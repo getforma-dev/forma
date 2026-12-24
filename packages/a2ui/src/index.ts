@@ -2,5 +2,6 @@
 export * from './engine.js';
 export type { Instance, InstanceState } from './renderer/kernel.js';
 export { mountSurface, renderSurfaces, type SurfaceView } from './renderer/mount.js';
-export type { CatalogParts, Gesture, Handlers, Parts, Placed } from './renderer/parts.js';
-export type { ComponentImplementation, MountOptions, RenderContext } from './renderer/types.js';
+export { createCatalog } from './renderer/compiled.js';
+export { component, type CatalogParts, type Gesture, type Handlers, type Parts, type Placed } from './renderer/parts.js';
+export type { ComponentImplementation, MountOptions, RenderContext, WritableBinding } from './renderer/types.js';

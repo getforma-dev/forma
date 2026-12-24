@@ -12,7 +12,7 @@ export function PeriodPicker(props: PeriodPickerProps) {
           <span>{() => period.name}</span> <time>{() => period.from}</time> <time>{() => period.to}</time>
         </label> as HTMLElement
       ))}
-      <button type="button">Compare</button>
+      <button type="button" data-key="compare">Compare</button>
       <p role="alert">{() => props.error}</p>
     </fieldset>
   );
@@ -25,5 +25,5 @@ export const on: PeriodPickerHandlers = {
     const others = props.chosen.filter(name => name !== key);
     set('chosen', props.mode === 'one' ? [key] : others.length < props.chosen.length ? others : [...props.chosen, key]);
   },
-  click({ key, raise }) { if (key === undefined) raise('apply'); },
+  click({ key, raise }) { if (key === 'compare') raise('apply'); },
 };

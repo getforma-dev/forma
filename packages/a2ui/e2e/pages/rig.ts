@@ -1,10 +1,12 @@
 // The page of the renderer's tests: a processor, a place to draw in, and a count of what the DOM was asked to do.
 import * as core from '@getforma/core';
 import { basicCatalog } from '../../src/basic.js';
-import { MessageProcessor, mountSurface, renderSurfaces, type A2uiReport, type SurfaceModel, type SurfaceView, type UserAction } from '../../src/index.js';
+import { MessageProcessor, mountSurface, renderSurfaces, STRICT_VALIDATION, type A2uiReport, type MountOptions, type SurfaceModel, type SurfaceView, type UserAction } from '../../src/index.js';
 import { createView, drawRoot, type Instance, type Position } from '../../src/renderer/kernel.js';
 import type { ComponentImplementation } from '../../src/renderer/types.js';
 import { describeView, type ViewNode } from '../../src/testing.js';
+import { catalog as controlsCatalog } from '../../tests/fixtures/controls/generated/page.js';
+import { catalog as reportsCatalog } from '../../tests/fixtures/reports/generated/page.js';
 import { optionsFor } from '../../tests/renderer/options.js';
 import { hook, OWN_CATALOG_ID, ownCatalog, runs } from './components.js';
 
@@ -48,9 +50,14 @@ const messages = {
   remove: (surfaceId = 's'): Body => message('deleteSurface', { surfaceId }),
 };
 
+/** The example catalogs, each with what a form of an application needs beside them: the standard's layout and functions. */
+const withBasic = (catalog: typeof basicCatalog): typeof basicCatalog => ({ ...catalog, functions: basicCatalog.functions, components: { ...basicCatalog.components, ...catalog.components } });
+const controls = withBasic(controlsCatalog);
+const figures = withBasic(reportsCatalog);
+
 /** A processor and an empty place on the page. It takes what upstream's permissive settings take, so the renderer meets all of it. */
 function stage() {
-  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [ownCatalog, basicCatalog], ...optionsFor('permissive') });
+  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [ownCatalog, basicCatalog, controls, figures], ...optionsFor('permissive') });
   const host = document.createElement('main');
   document.body.append(host);
   const reports: A2uiReport[] = [];
@@ -62,12 +69,12 @@ function stage() {
 }
 
 /** A stage with the surface `s` drawn on it, counted from there. */
-function draw(body: Body) {
+function draw(body: Body, options?: MountOptions) {
   const set = stage();
   set.send(messages.create(body));
   const surface = set.processor.surface('s');
   if (surface === undefined) throw new Error(JSON.stringify(set.reports));
-  const view = mountSurface(surface, set.host);
+  const view = mountSurface(surface, set.host, options);
   const first = set.count();
   return { ...set, surface, view, first, find: (selector: string) => set.host.querySelector<HTMLElement>(selector)!, findAll: (selector: string) => [...set.host.querySelectorAll<HTMLElement>(selector)] };
 }
@@ -99,16 +106,17 @@ function serve(view: SurfaceView, keyOf: (row: Element) => string | undefined): 
   return copy(view.element.lastElementChild!)[0] as HTMLElement;
 }
 
-/** Takes over what `serve` gave, for the same surface. */
-function adopt(surface: SurfaceModel<ComponentImplementation>, served: HTMLElement): { instances: Position; dispose(): void } {
+/** Takes over what `serve` gave, for the same surface. `done` says that it is over. */
+function adopt(surface: SurfaceModel<ComponentImplementation>, served: HTMLElement): { instances: Position; done(): void; dispose(): void } {
   return core.createRoot(dispose => {
     let instances: Position = () => [];
+    const [adopting, setAdopting] = core.createSignal(true);
     core.hydrateIsland(() => {
-      const drawn = drawRoot(createView(surface, 'adopted'));
+      const drawn = drawRoot(createView(surface, 'adopted', {}, adopting));
       instances = drawn.instances;
       return drawn.node;
     }, served);
-    return { instances, dispose };
+    return { instances, done: () => setAdopting(false), dispose };
   });
 }
 
@@ -125,6 +133,6 @@ core.onError((error, info) => errors.push(`${info?.source ?? ''}: ${error instan
 const violations: string[] = [];
 document.addEventListener('securitypolicyviolation', event => violations.push(event.violatedDirective));
 
-export const rig = { core, stage, draw, counter, messages, outline, describeView, mountSurface, renderSurfaces, serve, adopt, errors, violations, runs, hook, basicCatalog, ownCatalog, OWN_CATALOG_ID };
+export const rig = { core, stage, draw, counter, messages, outline, describeView, mountSurface, renderSurfaces, serve, adopt, errors, violations, runs, hook, basicCatalog, ownCatalog, OWN_CATALOG_ID, controls, figures, STRICT_VALIDATION };
 export type Rig = typeof rig;
 Object.assign(globalThis, { rig });

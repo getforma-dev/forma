@@ -34,6 +34,15 @@ test('the total is all page code once: never larger than its parts, never missin
   assert(total.raw >= measure(code).raw);
 });
 
+test('what a page loads later is no part of its size, and is still part of the bundle that the guards read', async () => {
+  const { code, loaded } = await bundle('export { basicCatalog } from "@getforma/a2ui/basic";');
+  assert.match(code.toString(), /The text content to display/);
+  assert.doesNotMatch(loaded.toString(), /The text content to display/);
+  assert.match(loaded.toString(), /a2ui-button/);
+  const { code: all, loaded: once } = await bundle('export { A2UI_PROTOCOL_VERSION } from "@getforma/a2ui";');
+  assert.deepEqual(once, all);
+});
+
 test("the ceiling is the allowance the build gives a route", () => {
   const source = readFileSync(resolve(ROOT, 'packages/build/src/route-size.ts'), 'utf8');
   assert.equal(Number(/AGENT_UI_CEILING_GZIP = ([\d_]+);/.exec(source)[1].replaceAll('_', '')), CEILING_GZIP);

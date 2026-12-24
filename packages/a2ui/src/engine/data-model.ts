@@ -36,7 +36,7 @@ export function memberOf(node: Json | undefined, segment: string): Json | undefi
 }
 
 /** What is at these segments. */
-const readAt = (root: Json | undefined, segments: readonly string[]): Json | undefined => segments.reduce(memberOf, root);
+export const readAt = (root: Json | undefined, segments: readonly string[]): Json | undefined => segments.reduce(memberOf, root);
 
 function listIndex(segment: string, path: string): number {
   if (!isIndex(segment)) throw new A2uiError('DATA_ERROR', `Cannot address a list with the non-numeric segment "${segment}" in "${path}".`, { path });

@@ -687,6 +687,7 @@ export function reportOf(error: unknown, componentId?: string): Omit<A2uiReport,
 | A fallback was drawn (`UNKNOWN_COMPONENT_TYPE`, `CYCLIC_REFERENCE`) | error, message | Yes |
 | A component or a function of the page threw (`EXECUTION_ERROR`) | error, renderer | Yes, without the thrown text |
 | An unknown message kind or property was ignored | warning, message | No |
+| A function in the `derive` of a view threw | warning, message | No |
 | A callback of the application threw | error, host | No |
 
 - Everything goes to the listeners of `MessageProcessor.onReport`. The renderer and the functions report through `SurfaceModel.report`, which reaches the same sink.
@@ -703,14 +704,16 @@ All paths are under `packages/a2ui/src/renderer/`.
 |---|---|---|
 | `types.ts` | `ComponentImplementation`, `RenderContext`, `MountOptions`, `Fallbacks` | FORMA-486; each member named below with another ticket comes with it |
 | `kernel.ts` | One tree of keyed lists: a list for each child position, an instance for each component in it, rebuild on a change of type, late children, components that throw, the guards against cycles, depth and size | FORMA-486 |
-| `context.ts` | The `RenderContext` of one instance | FORMA-486; FORMA-489 adds `media` |
+| `context.ts` | The `RenderContext` of one instance: what it reads, `bind` and `checks` | FORMA-486; FORMA-488 adds `bind`, `checks`, `media`, `adopting`, `report` and a child in a list, for the component tickets to build side by side |
+| `media.ts` | The rule for an address of a picture, a sound or a film: `checkAddress` and the page's `mediaOrigins` | FORMA-488 |
 | `tracked.ts` | `tracked`: the reads of D12. The one way an instance reads its component and the data | FORMA-486 |
 | `children.ts` | Which components stand in a child position: the one a property names, a list of ids, a template | FORMA-486; FORMA-490 adds the key hint |
-| `element.ts` | `dress`: adds attributes and listeners to the element a component returned | FORMA-486 |
+| `element.ts` | `dress`: adds attributes to the element a component returned, and hands the element out once it is there. `keepSliders`: a slider stays on its value when its range changes | FORMA-486; FORMA-488 |
 | `mount.ts` | `mountSurface`, `renderSurfaces`, and the labelled frame around each surface (AS-12) | FORMA-486 |
-| `parts.ts` | `CatalogParts`, `Parts`, `Placed`, `Handlers`, `Gesture`: what a generated page is made of, as types only | FORMA-488 |
-| `compiled.ts` | `createCatalog`, `component`: the adapter between a compiled view and a `RenderContext`. It brings each value to its declared type, keeps rows live, holds state, runs the derived values and calls the handlers | FORMA-486 starts it with `compiled`: types, live rows, the action of a press. FORMA-488 makes `createCatalog` of it; FORMA-492 adds the editing rule: when to call `editing` ([DEFINITION.md](DEFINITION.md) section 7) |
-| `binding.ts` | `bind`: two-way binding | FORMA-491; FORMA-492 adds `editing`, which holds an incoming value, and `checks` |
+| `parts.ts` | `CatalogParts`, `Parts`, `Placed`, `Handlers`, `Gesture`: what a generated page is made of, as types; and `component`, which has no code of its own | FORMA-488 |
+| `compiled.ts` | `createCatalog`, and the adapter between a compiled view and a `RenderContext`: props by name, state, the values that are worked out, checks | FORMA-486 started it; FORMA-488 |
+| `values.ts` | Each declared type of [DEFINITION.md](DEFINITION.md) section 7: how a value is brought to it, and the row, the object and the list that a view keeps | FORMA-488 |
+| `gestures.ts` | The handlers of a view: whose event it is, `key`, `set`, `raise`, and the editing rule | FORMA-488 |
 | `accessibility.ts`, `focus.ts` | The `@accessibility` settings, mapped in one place; focus that survives a repaint | FORMA-495 |
 | `fallbacks.ts`, `status.ts` | Pending and error fallbacks, and the table of built-in sentences; `renderStatuses`: the placeholder and the failure sentence of [BRIDGE.md](BRIDGE.md) 2.6 | FORMA-497 |
 | `adopt.ts`, `describe.ts` | `hydrateSurface`, exported from `./adopt` only; `describeView`, exported from `./testing` only | FORMA-511; FORMA-486 |
@@ -724,19 +727,24 @@ export interface RenderContext {
   readonly surfaceId: string; readonly componentId: string; readonly scope: Scope;
   prop<T = unknown>(name: string, as?: (value: unknown, count: (characters: number) => void) => T): () => T | undefined;   // tracked: the resolved value, in the type `as` makes of it. An `as` that makes text gives its length to `count`. Called once for each property, and the getter is kept: never in a function that runs again
   has(name: string): () => boolean;
-  bind<T = unknown>(name: string): WritableBinding<T>;   checks(): () => readonly ValidationResult[];   // every failed result, in rule order (FORMA-491, FORMA-492)
-  child(name: string): Node;                           // keeps one referenced component drawn. A setting. FORMA-490 adds a place in a list: tabs/0/child
-  children(name: string): Node;                        // keeps a child list drawn
-  rows<T>(source: () => readonly T[]): () => readonly T[];   // the same rows, for a `createList` of the component's own (D14, Owners)
+  bind<T = unknown>(name: string, as?): WritableBinding<T>;   // the getter of `prop`, with a way to write
+  checks(): () => readonly ValidationResult[];         // every failed result, in rule order. Without an answer: one error
+  child(name: string, now?: () => unknown): Node;      // keeps one referenced component drawn. A setting, or a place in a list: tabs/0/child. `now`: what the row holds, for rows that move
+  children(name: string, now?: () => unknown): Node;   // keeps a child list drawn
+  rows<T>(source: () => T): () => T;                   // the same rows, or what they are made from, for a `createList` of the component's own (D14, Owners)
   action(name: string): (event?: Event) => void;       // call it inside the gesture's own handler
   metadata(): () => Metadata | undefined;              // (FORMA-480)
-  media(address: unknown): string | undefined;         // the address if AS-6 and `mediaOrigins` allow it (FORMA-489)
+  media(address: unknown): string | undefined;         // the address if AS-6 and `mediaOrigins` allow it
   domId(part?: string): string;                        // unique on the page: `idPrefix`, then the way from the root
-  adopting(): boolean;                                 // tracked: true until the server's HTML is taken over. Always false without ./adopt (FORMA-488, FORMA-511)
-  report(report: Pick<A2uiReport, 'code' | 'level' | 'message' | 'path'>): void;   // the rest is filled in (FORMA-488)
+  adopting(): boolean;                                 // tracked: true until the server's HTML is taken over. Always false without ./adopt (FORMA-511)
+  report(report: Pick<A2uiReport, 'code' | 'level' | 'message' | 'path' | 'detail'>): void;   // the rest is filled in
   focusTarget(element: HTMLElement): void;             // where focus returns; default: the first focusable (FORMA-495)
 }
-export interface WritableBinding<T> { value(): T | undefined; set(value: T): void; editing(on: boolean): void }
+export interface WritableBinding<T> {
+  value(): T | undefined;                              // tracked
+  set(value: T): boolean;                              // writes the bound path. False without one, for a path that refuses, and once the component has left
+  editing(on: boolean, text?: string): boolean;        // true: `value` stays as it is now, whatever arrives. Again after a `set`: as it is then, unless that reads other than `text`. false: it follows the data. Without `text` it says whether something was written that `value` had not shown, so that the field has to be written
+}
 
 // renderer/mount.ts
 export function mountSurface(surface: SurfaceModel<ComponentImplementation>, host: Element, options?: MountOptions): SurfaceView;
@@ -748,7 +756,7 @@ export function renderSurfaces(
 export interface SurfaceView { readonly element: HTMLElement; readonly instances: () => readonly Instance[]; dispose(): void }   // the frame; the tree, from the root, to read only
 export interface MountOptions {
   label?: string;                                   // the application's name for the frame; no message can change it (AS-12). Default: Assistant
-  mediaOrigins?: readonly string[];                 // origins, each with an optional path prefix; default: the page's own (AS-11)
+  mediaOrigins?: readonly string[];                 // origins, each with an optional path, which counts as in the page's policy; default: the page's own. A list replaces it (AS-11)
   fallbacks?: Fallbacks;                            // upstream's shape: pending(info), error(info)
   messages?: Partial<Record<MessageKey, string>>;   // the built-in sentences, to replace or translate
   idPrefix?: string;                                // default: a2ui-<surfaceId>
@@ -764,7 +772,7 @@ export function renderStatuses(
 
 **D14. The kernel knows a component only as `render`, and builds one tree of keyed lists.** Every place where a component may stand is a `createList` with a row for each component there. The key of a row says what is drawn in it. So a component that arrives, leaves, moves or changes its type is a row that does, and core touches that row alone.
 
-The tree is made only of what core can describe while it takes over a server's HTML: elements, keyed lists, and functions that give a text or an attribute's value. So the tree that is mounted is also the one that FORMA-511 adopts, whole, and a component needs no second way to draw. The kernel never calls `h` and never imports a compiled template. A component written with `h()` is `{ render: (context) => h(...) }`. A compiled view is wrapped once by `compiled.ts`, which hands it the context's getters as props and hears events on the instance's own element. So how components are declared and written changes `define.ts`, `build/`, `compiled.ts` and `basic/`, and no line of the kernel.
+The tree is made only of what core can describe while it takes over a server's HTML: elements, keyed lists, and functions that give a text or an attribute's value. So the tree that is mounted is also the one that FORMA-511 adopts, whole, and a component needs no second way to draw. The kernel never calls `h` and never imports a compiled template. A component written with `h()` is `{ render: (context) => h(...) }`. A compiled view is wrapped once by `compiled.ts`, which hands it the context's getters as props and hears events on the instance's own element. So how components are declared and written changes `define.ts`, `build/`, `compiled.ts` with the two files beside it, and `basic/`, and no line of the kernel.
 
 | Concern | Decision |
 |---|---|
@@ -773,6 +781,7 @@ The tree is made only of what core can describe while it takes over a server's H
 | **Instance tree** | Each instance knows the instances in its child positions, drawn or not, and `SurfaceView.instances` gives the first. `describeView`, focus and the inspector read it. Only `kernel.ts` writes it: the published `Instance` is read-only, and the kernel's own record, `Held`, stays inside `renderer/` |
 | **Instance mark** | The kernel writes `data-a2ui-id`, the component id, on each instance's element, and the server writes the same. An adapter uses it to tell its own markup from a nested component's |
 | **Values** | A component gets every value in its declared type, whatever the agent bound it to. In a list of objects each field of a row is a getter of its own, because core draws a row once for a key |
+| **Children in rows** | A child, or a child list, in a row of a list setting has a position named after the row: `tabs/0/child`, and with a key `panels/summary/body`. So a row that moves takes its component along. When the row leaves, so does the position. `references` in `check.ts` finds these children too, so the rules of the tree hold for them |
 | **Child lists** | A list of ids is matched by id: a reorder moves nodes. An id listed twice is two instances |
 | **Templates** | One instance per row of the bound list, matched by index, with the scope `<path>/<index>`. A list that grows or shrinks changes only at its end. A null row keeps its place. A template that points at another list makes other rows |
 | **Key hint** | Optional: a `dev_getforma_` extension on the component ([PROFILE.md](PROFILE.md), Forma's additions). Rows are then matched by the value at that path, and a reorder moves nodes. A moved row keeps its instance, because its `Scope` reads `path` and `index` from a signal. Without the hint, or with a duplicate key, rows are matched by index |
@@ -786,8 +795,8 @@ The tree is made only of what core can describe while it takes over a server's H
 | **Teardown** | The frame leaves first, in one piece. Then every instance ends and lets go of its data. `deleteSurface`, `SurfaceView.dispose()` and the end of the owner do the same, with `activeSubscriptions()` at 0 |
 | **Two surfaces on one page** | Everything hangs off a `MessageProcessor` or a `SurfaceView`. DOM ids come from `domId`. A page that draws one surface twice gives each its own `idPrefix` |
 | **A full paint** | `deleteSurface` and `createSurface` with one id in one call. `renderSurfaces` leaves a comment where the old frame stood until the turn is over, and puts the new one there |
-| **Focus** | A field that keeps its instance keeps focus, selection and text, also when its row moves. A box that is scrolled goes back to its start when its own row moves: core takes the row out and puts it back. When its instance is itself removed, `focus.ts` records which it was, and its selection (FORMA-495). After the batch, the same one gets focus on its `focusTarget`. `renderSurfaces` keeps the record across a full paint |
-| **A field being edited** | While `editing(true)`, an incoming value for the bound path is held. It is applied at `editing(false)` |
+| **Focus** | A field that keeps its instance keeps focus, selection and text, also when its row moves. A box that is scrolled goes back to its start when its own row moves: core takes the row out and puts it back. The view looks after it in one place, `View.commit`, so it holds for a component's own lists too. When its instance is itself removed, `focus.ts` records which it was, and its selection (FORMA-495). After the batch, the same one gets focus on its `focusTarget`. `renderSurfaces` keeps the record across a full paint |
+| **A field being edited** | While `editing(true)`, this setting of this component keeps its value for the view. The data has the new one at once, and so has every other reader of the path. The view gets it at `editing(false)`. What was written and reads other than the field, such as `1` for `1.`, waits until then too. The field alone is then written in any case, and `value` never passes through a value that nobody wrote. `gestures.ts` does both ([DEFINITION.md](DEFINITION.md) section 7) |
 | **Accessibility** | After `render`, `accessibility.ts` maps `@accessibility` onto the instance's element, or onto the element the component names. A component infers its default label from visible text |
 | **Actions** | The handler that `action(name)` returns resolves and dispatches synchronously. `isUserActivated` is `event.isTrusted === true`: a call with no event, or with a made-up one, is not a gesture |
 | **Workarounds** | Each carries a comment naming its ticket from FORMA-453, so that FORMA-541 can find it |
@@ -800,7 +809,7 @@ All paths are under `packages/a2ui/src/`.
 
 | File | One job | Owner |
 |---|---|---|
-| `basic/index.ts` | `basicCatalog`, `BASIC_CATALOG_ID`, and `createBasicCatalog`, which lays an application's replacements over the generated `parts` ([DEFINITION.md](DEFINITION.md) section 9). `createCatalog` over those, the functions, and `root`, which applies `weight` | FORMA-486; FORMA-488 joins the generated parts and adds `createBasicCatalog` |
+| `basic/index.ts` | `basicCatalog`, `BASIC_CATALOG_ID`, and `createBasicCatalog`, which lays an application's replacements over the generated `parts` ([DEFINITION.md](DEFINITION.md) section 9). `createCatalog` over those, the functions, and `root`, which applies `weight` | FORMA-486; FORMA-488 |
 | `basic/catalog.ts` | `fromDocument` with upstream's document: the entries of [DEFINITION.md](DEFINITION.md) section 9, and `pending`, the components with no view yet. Runs in Node only | FORMA-488; each component ticket shortens `pending` |
 | `basic/{Text,Image,Icon,Divider,Video,AudioPlayer}.tsx`, `basic/icons.ts`, `basic/rich-text.ts` | The display set; the default icon set; `richText`, the optional Text that builds DOM nodes | FORMA-488 writes Text; FORMA-489 |
 | `basic/{Row,Column,List,Card,Tabs,Modal}.tsx` | The layout set | FORMA-488 writes the first four; FORMA-490 |
@@ -813,7 +822,7 @@ All paths are under `packages/a2ui/src/`.
 | `bridge/approval.ts` | An interrupt's response schema drawn as a form | FORMA-517 |
 | `inspector/`, `testing/` | The development panel; the conformance helpers, `describeView` and the catalog loader from JSON Schema (`catalogFromDocument`) | FORMA-525; FORMA-476 and FORMA-486 start `testing/`, FORMA-526 completes it |
 
-**D16. One view per file, four tickets by set.** Each component is `basic/<Name>.tsx`: a compiled view, with its handlers and `inPage` functions. FORMA-486 writes six of them, with only the settings that its cases need, and joins them in `basic/index.ts`. They stand in `basic/simple/`, because all 18 are still `pending` for the generator, and it refuses a pending component that has a view. FORMA-488 puts declared ones in their place, one folder up, and leaves the other twelve `pending`. After that each component ticket adds its own files and takes its lines out of `pending`, so the four can be built at once. FORMA-478 creates `basic/functions.ts`, and `basic/index.ts` joins its `functions`. Code that a view's handlers share goes beside it, in `basic/<name>.ts`.
+**D16. One view per file, four tickets by set.** Each component is `basic/<Name>.tsx`: a compiled view, with its handlers and `inPage` functions. FORMA-486 wrote six of them, with only the settings that its cases need. The other twelve are `pending` for the generator, each with its ticket. A component ticket adds its own files and takes its lines out of `pending`, and touches nothing else, so the four can be built at once. [DEFINITION.md](DEFINITION.md) section 9 says how. FORMA-478 creates `basic/functions.ts`, and `basic/index.ts` joins its `functions`. Code that a view's handlers share goes beside it, in `basic/<name>-values.ts`: a name that differs from the view's only in case is refused, because macOS takes one for the other.
 
 ```ts
 // bridge/index.ts — imports engine/, and types from @getforma/ag-ui
@@ -1237,7 +1246,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** |
 | Kernel, context, child lists, mount | 5,946 | 4,000 |
 | Binding, checks, the editing rule, accessibility, focus, fallbacks | new | 2,500 |
-| `compiled.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600 |
+| `compiled.ts`, `values.ts`, `gestures.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600. Built: 2,900, with the handlers, the editing rule and what keeps a slider in place. Beside it the members of `RenderContext` add 1,100 to every page that draws, whether it uses them or not: `checks` 305, `media` 270 with the address rule, `bind` 240 |
 | **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** |
 | Tables for 18 components and 14 functions | new. 1,861 gzip as generated | 1,900 |
 | Display set, with the default icons | 1 of its 6 is in the proof | 2,200 |
@@ -1254,7 +1263,8 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 - A group takes from the reserve only with a note in the pull request that does it.
 - Each component ticket reports its bytes per component (FORMA-489 to FORMA-492). FORMA-493 measures the whole page as soon as all 18 exist.
 - `./adopt` gets its allowance and its own ratchet from FORMA-507. The final ceiling is set at FORMA-499.
-- Sentences for a developer go in development-only code. The production message of a report is a short template.
+- Sentences for a developer go in development-only code, behind `process.env.NODE_ENV !== 'production'` where they are used: every bundler replaces that and drops the rest. The production message of a report is a short template.
+- What a page loads later is not in its size. A catalog's document is a file of its own behind an `import()`.
 
 ## 10. Seams for tickets that own no module above
 

@@ -461,7 +461,7 @@ test('every value is brought to its declared type', async ({ page }) => {
     const flags = set.find('.flags');
     const read = (): unknown[] => ['on', 'size', 'count', 'note'].map(name => flags.dataset[name] ?? null);
     const steps = [read()];
-    for (const [path, value] of [['/on', 'TRUE'], ['/on', 'yes'], ['/on', { valid: true }], ['/on', [1]], ['/on', 2], ['/size', 'huge'], ['/size', 'large'], ['/size', { small: true }], ['/count', '3'], ['/count', 0], ['/count', null], ['/note', ['a', { b: 1 }]], ['/note', false], ['/note', null]] as const) {
+    for (const [path, value] of [['/on', 'TRUE'], ['/on', 'yes'], ['/on', { valid: true }], ['/on', [1]], ['/on', 2], ['/size', 'huge'], ['/size', 'large'], ['/size', { small: true }], ['/count', '3'], ['/count', '3 pieces'], ['/count', 0], ['/count', null], ['/note', ['a', { b: 1 }]], ['/note', false], ['/note', null]] as const) {
       set.send(messages.data(path, value));
       steps.push([path, JSON.stringify(value), ...read()]);
     }
@@ -471,7 +471,7 @@ test('every value is brought to its declared type', async ({ page }) => {
     ['false', null, null, null],
     ['/on', '"TRUE"', 'true', null, null, null], ['/on', '"yes"', 'false', null, null, null], ['/on', '{"valid":true}', 'true', null, null, null], ['/on', '[1]', 'false', null, null, null], ['/on', '2', 'true', null, null, null],
     ['/size', '"huge"', 'true', null, null, null], ['/size', '"large"', 'true', 'large', null, null], ['/size', '{"small":true}', 'true', null, null, null],
-    ['/count', '"3"', 'true', null, null, null], ['/count', '0', 'true', null, '0', null], ['/count', 'null', 'true', null, null, null],
+    ['/count', '"3"', 'true', null, '3', null], ['/count', '"3 pieces"', 'true', null, null, null], ['/count', '0', 'true', null, '0', null], ['/count', 'null', 'true', null, null, null],
     ['/note', '["a",{"b":1}]', 'true', null, null, '["a",{"b":1}]'], ['/note', 'false', 'true', null, null, 'false'], ['/note', 'null', 'true', null, null, null],
   ]);
 });
@@ -494,6 +494,28 @@ test('messages sent from an effect make rows that outlive its next run', async (
     return [set.findAll('td:nth-child(2)').map(cell => cell.textContent), set.findAll('.a2ui-list > *').map(item => item.textContent)];
   });
   expect(seen).toEqual([['0!', '1!', '2!'], ['0!', '1!', '2!']]);
+});
+
+test('what a view shows after a message from an effect follows the data once that effect has run again', async ({ page }) => {
+  const seen = await page.evaluate(() => {
+    const { controls, core, messages } = rig;
+    const sheet = (open: boolean): object => ({ id: 'root', component: 'Sheet', title: 'T', open, count: { '@path': '/count' }, lines: { '@path': '/lines' } });
+    const set = rig.draw({ catalogId: controls.id, dataModel: { count: 0, lines: [{ id: 'a', text: 'before' }] }, components: [sheet(false)] });
+    const [sent, setSent] = core.createSignal(0);
+    const stop = core.createRoot(dispose => {
+      core.createEffect(() => set.send(sent() === 1 ? messages.components([sheet(true)]) : messages.data('/count', sent())));
+      return dispose;
+    });
+    const line = () => set.findAll('li').map(each => each.firstChild!.textContent);
+    setSent(1);
+    const steps = [line()];
+    setSent(2);
+    set.send(messages.data('/lines/0/text', 'after'));
+    steps.push(line());
+    stop();
+    return steps;
+  });
+  expect(seen).toEqual([['before'], ['after']]);
 });
 
 // Each row has a child position of its own, and one message changes them all.

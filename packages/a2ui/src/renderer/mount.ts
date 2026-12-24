@@ -18,9 +18,9 @@ export interface SurfaceView {
  * Draws a surface at the end of `host` and keeps it in step until it is disposed, the surface is deleted, or the root or
  * effect it was called in ends. Do not call it in a function child: what a later run of one makes has no owner (FORMA-558).
  */
-export function mountSurface(surface: SurfaceModel<ComponentImplementation>, host: Element, { label = 'Assistant', idPrefix = `a2ui-${surface.id}` }: MountOptions = {}): SurfaceView {
+export function mountSurface(surface: SurfaceModel<ComponentImplementation>, host: Element, { label = 'Assistant', idPrefix = `a2ui-${surface.id}`, ...options }: MountOptions = {}): SurfaceView {
   return createRoot(end => untrack(() => {
-    const view = createView(surface, idPrefix);
+    const view = createView(surface, idPrefix, options);
     let gone = false;
     const { element, content } = frame(surface.id, label);
     const dispose = (): void => {

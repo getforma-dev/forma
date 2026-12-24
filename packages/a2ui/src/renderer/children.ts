@@ -12,18 +12,19 @@ interface Template {
   readonly rows: number;
 }
 
-export function childOf({ surface }: View, { componentId, scope }: Held, name: string): () => Reference[] {
+/** `now` is what names the child, or the children, as the component was sent. */
+export function childOf({ scope }: Held, now: () => unknown): () => Reference[] {
   return () => {
-    const id = surface.component(componentId).property(name);
+    const id = now();
     return typeof id === 'string' ? [{ id, scope, suffix: '' }] : [];
   };
 }
 
-export function childrenOf(view: View, instance: Held, name: string): () => Reference[] {
-  const { componentId, scope } = instance;
+export function childrenOf(view: View, instance: Held, now: () => unknown): () => Reference[] {
+  const { scope } = instance;
   // A change inside a row does not change which rows there are.
   const list = tracked<readonly unknown[] | Template>(view, instance, read => {
-    const value = view.surface.component(componentId).property(name);
+    const value = now();
     if (Array.isArray(value)) return value;
     if (!isObject(value) || typeof value.componentId !== 'string' || typeof value.path !== 'string') return [];
     const path = resolvePath(value.path, scope.path);

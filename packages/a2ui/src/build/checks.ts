@@ -96,10 +96,13 @@ export function buildChecks(model: Model, roots: readonly string[], { extend = [
     const { kind } = model.resolve(type);
     if (kind !== 'union' && kind !== 'values') return node;
     if (!model.composed) throw new Error('a union by JSON type has a member that is itself a union or a list of values, which this source does not use');
+    // That a member may be bound is said by the union around it. What else it is for stays with the member.
     const { role: _, ...rest } = type.kind === 'ref' ? build(model.resolve(type)) : nodeAt(node);
-    const jsonType = model.jsonType(type);
-    return add({ ...(jsonType !== undefined && { type: jsonType }), ...rest });
+    const [jsonType, role] = [model.jsonType(type), roleOf(type)];
+    return add({ ...(jsonType !== undefined && { type: jsonType }), ...rest, ...(role !== undefined && { role }) });
   };
+  /** The part that a type plays by its name, or by the name of what it stands for. */
+  const roleOf = (type: Type | undefined): Role | undefined => (type?.kind === 'ref' ? marks?.roles[type.name] ?? roleOf(model.type(type.name)) : undefined);
   const ofProperty = (type: Type): Held => {
     const resolved = model.resolve(type);
     const [only, ...others] = resolved.kind === 'values' ? resolved.values : [];

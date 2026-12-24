@@ -1,6 +1,6 @@
 // Reads back what a view shows, for tests: the tree of instances, held against the elements on the page.
 import { ID } from './element.js';
-import type { Instance, InstanceState } from './kernel.js';
+import type { InstanceState, Position } from './kernel.js';
 import type { SurfaceView } from './mount.js';
 
 /** One place of a surface where a component is referenced. */
@@ -27,20 +27,30 @@ function elementsIn(parent: Element): Element[] {
 
 /** The tree that a view shows, or undefined for a view that was disposed. Throws when the page does not show what the renderer holds. */
 export function describeView({ element, instances }: SurfaceView): ViewNode | undefined {
-  if (element.parentNode === null) return undefined;
-  return describe(instances(), elementsIn(element))[0];
+  return element.parentNode === null ? undefined : describe([instances], element)[0];
 }
 
-function describe(instances: readonly Instance[], elements: Element[]): ViewNode[] {
-  // A position that its component took down keeps its last instances. They have left the page, and one that failed never was on it.
-  const nodes = instances.filter(({ released, state }) => !released || state === 'failed').map(({ componentId: id, type, state, scope, positions }): ViewNode => {
-    const node: ViewNode = { id, state, ...(scope.index !== undefined && { index: scope.index }), ...(type !== undefined && { type }) };
-    if (state !== 'resolved') return node;
-    const element = elements.shift();
-    if (element?.getAttribute(ID) !== id) throw new Error(`"${id}" is not on the page where it should be`);
-    if (positions.size === 0) return { ...node, element, text: element.textContent };
-    return { ...node, element, children: describe([...positions.values()].flatMap(position => position()), elementsIn(element)) };
-  });
-  if (elements.length > 0) throw new Error(`"${elements[0]?.getAttribute(ID)}" is on the page and in no position`);
-  return nodes;
+/** What the positions of one component hold, in the order of the page, held against the elements inside it. */
+function describe(positions: readonly Position[], inside: Element): ViewNode[] {
+  const elements = new Set(elementsIn(inside));
+  const found = positions.map(position => {
+    const { start } = position;
+    // A position that its component took down keeps its last instances. They have left the page, and one that failed never was on it.
+    const instances = position().filter(({ released, state }) => !released || state === 'failed');
+    let last = start;
+    const nodes = instances.map(({ componentId: id, type, state, scope, positions }): ViewNode => {
+      const node: ViewNode = { id, state, ...(scope.index !== undefined && { index: scope.index }), ...(type !== undefined && { type }) };
+      if (state !== 'resolved') return node;
+      do last = last?.nextSibling; while (last instanceof Comment);
+      if (!(last instanceof Element) || last.getAttribute(ID) !== id) throw new Error(`"${id}" is not on the page where it should be`);
+      elements.delete(last);
+      if (positions.size === 0) return { ...node, element: last, text: last.textContent };
+      return { ...node, element: last, children: describe([...positions.values()], last) };
+    });
+    return { start, nodes };
+  }).filter(({ nodes }) => nodes.length > 0);
+  const [extra] = elements;
+  if (extra !== undefined) throw new Error(`"${extra.getAttribute(ID)}" is on the page and in no position`);
+  const before = (a?: Node | null, b?: Node | null): boolean => !!a && !!b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  return found.sort((a, b) => (before(a.start, b.start) ? -1 : 1)).flatMap(({ nodes }) => nodes);
 }
