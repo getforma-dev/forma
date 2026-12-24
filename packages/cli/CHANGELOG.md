@@ -6,6 +6,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 
 ## [Unreleased]
 
+- `forma check` names each package that npm links in from a folder outside the
+  app, as `npm i ../../packages/fmt` does, and says that it was not checked.
+  Before, it said "no findings" while the app's own `tsc` failed on that package.
+
 ## [3.2.4]
 
 [Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.4) ·

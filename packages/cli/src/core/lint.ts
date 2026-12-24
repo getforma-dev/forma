@@ -47,6 +47,7 @@ import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { BUNDLE_FAILURE, missingEntry } from './compiler.js';
 import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
+import { inNodeModules, linkedPackages, type LinkedPackages } from './linked-packages.js';
 import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
 import { versionInText } from './versions.js';
 import { isInsideRel, lintBoundInfo, notRegularEntryInfo, projectPath, projectText, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
@@ -118,7 +119,7 @@ interface RequiredImport {
 
 interface FileAnalysis {
   findings: ReactiveReadFinding[];
-  /** Relative specifiers this file imports or re-exports at runtime. */
+  /** What this file imports or re-exports at runtime: a relative specifier, or another that the build does not drop. */
   imports: string[];
   /** The relative imports the build must resolve, or it fails (BB-169), each where it is written; none of a file that was not read. */
   required?: RequiredImport[];
@@ -542,14 +543,14 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
   const imports: string[] = [];
   let mount: FileAnalysis['mount'] = null;
   const required: RequiredImport[] = [];
-  const relative = (value: unknown) => {
-    if (typeof value === 'string' && (value.startsWith('.') || value.startsWith('/'))) imports.push(value);
+  const follow = (value: unknown, kept: () => boolean = () => true) => {
+    if (typeof value === 'string' && (value.startsWith('.') || value.startsWith('/') || kept())) imports.push(value);
   };
   /** The module of an import() or a require(), which the build looks for unless it drops the call or the code handles its failure. */
   const called = (call: Node, arg: Node) => {
     const value = arg?.type === 'TemplateLiteral' && arg.expressions.length === 0 ? arg.quasis[0].value.cooked : arg?.type === 'StringLiteral' ? arg.value : null;
     if (typeof value !== 'string') return;
-    relative(value);
+    follow(value);
     const attributes = (call.arguments?.length ?? 0) > 1 || !!call.options;
     must({ value, loc: arg.loc }, () => !scope.failureHandled(call) && !scope.mayBeDropped(call), attributes);
   };
@@ -565,15 +566,17 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
   const usedAsValue = (specifier: Node) => specifier.importKind !== 'type' && (used ??= usedImports(ast.program, scope)).has(specifier);
   walk(ast.program, (node) => {
     switch (node.type) {
-      case 'ImportDeclaration':
+      case 'ImportDeclaration': {
         if (node.importKind === 'type') break;
-        relative(node.source.value);
-        must(node.source, () => script || node.specifiers.length === 0 || node.specifiers.some(usedAsValue), declared(node));
+        const kept = () => script || node.specifiers.length === 0 || node.specifiers.some(usedAsValue);
+        follow(node.source.value, kept);
+        must(node.source, kept, declared(node));
         break;
+      }
       case 'ExportNamedDeclaration':
       case 'ExportAllDeclaration':
         if (!node.source || node.exportKind === 'type') break;
-        relative(node.source.value);
+        follow(node.source.value);
         must(node.source, undefined, declared(node));
         break;
       case 'ImportExpression':
@@ -697,12 +700,18 @@ function unloadable(fromDir: string, specifier: string): string | null {
   return null;
 }
 
+/** A package's name at the start of a specifier. */
+const PACKAGE_NAME = /^(?:@[^/]+\/)?[^/]+/;
+/** An import that names a file the build loads and that holds no code. */
+const NO_CODE = /\.(?:css|json|txt)$/;
+
 /**
  * What a walk tells of the files it did not check (BB-073): one this parser
  * could not read, with the place it stopped; one the bounded read refused (not
  * a regular file, over the cap, unreadable); one whose real path, given, is
- * outside the app root (BB-167); and the bound itself, when modules were left
- * unvisited past it.
+ * outside the app root (BB-167); a package linked in from there, by its real
+ * folder (BB-242); and the bound itself, when modules were left unvisited past
+ * it.
  */
 export interface WalkHooks {
   /** A relative import that resolves to no file, in a module that was read (BB-169). */
@@ -710,13 +719,20 @@ export interface WalkHooks {
   /** A relative import that the build keeps, of a file it has no loader for (BB-184), in a module that was read. */
   onNoLoader?: (file: string, at: RequiredImport, loaded: string) => void;
   onOutside?: (real: string) => void;
+  onPackage?: (folder: string) => void;
   onUnparsed?: (file: string, at: { line: number; column: number }) => void;
   onUnread?: (file: string, why: NotRead) => void;
   onBound?: (max: number) => void;
 }
 
 /** Every module an entry reaches through relative imports inside the app root, with its findings. */
-export function reactiveReadsFrom(entry: string, root: string, hooks: WalkHooks = {}, max: number = MAX_GRAPH_FILES): Array<{ file: string; findings: ReactiveReadFinding[] }> {
+export function reactiveReadsFrom(
+  entry: string,
+  root: string,
+  hooks: WalkHooks = {},
+  max: number = MAX_GRAPH_FILES,
+  packages: LinkedPackages = linkedPackages({ root, npmDir: root }),
+): Array<{ file: string; findings: ReactiveReadFinding[] }> {
   const seen = new Set<string>();
   const modules = new Set<string>();
   const queue = [entry];
@@ -732,7 +748,7 @@ export function reactiveReadsFrom(entry: string, root: string, hooks: WalkHooks 
       continue;
     }
     if (!isInsideRel(path.relative(root, real))) {
-      // A linked package's file is passed over without a word, as the types layer does.
+      // An installed package's file is passed over without a word, as the types layer does.
       if (!NODE_MODULES.test(real)) hooks.onOutside?.(real);
       continue;
     }
@@ -755,6 +771,11 @@ export function reactiveReadsFrom(entry: string, root: string, hooks: WalkHooks 
       }
     }
     for (const specifier of analysis.imports) {
+      if (!specifier.startsWith('.') && !specifier.startsWith('/')) {
+        const folder = NO_CODE.test(specifier) ? null : packages.folder(dir, PACKAGE_NAME.exec(specifier)?.[0] ?? '');
+        if (folder !== null && !inNodeModules(folder) && !isInsideRel(path.relative(root, folder))) hooks.onPackage?.(folder);
+        continue;
+      }
       const resolved = resolveRelative(dir, specifier);
       if (!resolved || seen.has(resolved) || NODE_MODULES.test(resolved)) continue;
       if (!SOURCE_EXTENSIONS.has(path.extname(resolved).toLowerCase())) continue;
@@ -936,10 +957,19 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     );
   } else {
     const unparsed = new Set<string>();
+    const packages = linkedPackages(project);
+    const linked = new Set<string>();
+    /** One line for a package linked in from outside the root, else one for the file. */
+    const outside = (real: string, byName: boolean) => {
+      const unread = packages.unread(real, byName);
+      if (unread === null) layer.outside.add(`skipped ${projectPath(real, ctx)}: its real path is outside the app root`);
+      else linked.add(unread);
+    };
     for (const { page, file, browser } of files) {
       const hooks: WalkHooks = {
         onBound: (max) => layer.info.push(lintBoundInfo(page, max)),
-        onOutside: (real) => layer.outside.add(`skipped ${projectPath(real, ctx)}: its real path is outside the app root`),
+        onOutside: (real) => outside(real, false),
+        onPackage: (folder) => outside(folder, true),
         // A browser page's files are read by this layer alone: each one it
         // could not check is said (a server-rendered page's are the compiler layer's).
         ...(browser
@@ -961,7 +991,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
             }
           : {}),
       };
-      for (const result of reactiveReadsFrom(file, project.root, hooks)) {
+      for (const result of reactiveReadsFrom(file, project.root, hooks, undefined, packages)) {
         for (const f of result.findings) {
           add({
             layer: 'lint',
@@ -976,6 +1006,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
         }
       }
     }
+    layer.info.push(...linked);
   }
 
   // CHECK-102: only where build.ts keeps an ssrEntryPoints table for its SSR build.
