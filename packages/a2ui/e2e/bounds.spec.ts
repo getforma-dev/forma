@@ -689,6 +689,76 @@ test.describe('what the name, the stand-in and the voice of a row ask for again 
     expect(seen).toEqual([ROWS, 1, true, 1, ['RECURSION_LIMIT_EXCEEDED row']]);
   });
 
+  test('a name of blanks counts as it came: of 9,998 rows with one of a million characters, and a description of as many, four are looked at', async ({ page }) => {
+    const seen = await page.evaluate(async rows => {
+      const { messages } = rig;
+      const both = { '@path': '/w' };
+      const row = { id: 'row', component: 'Text', text: 't', '@accessibility': { label: both, description: both } };
+      const set = rig.stage();
+      set.count.stop();
+      set.send(messages.create({ catalogId: rig.basicCatalog.id, dataModel: { rows: Array.from({ length: rows }, () => 0), w: ' '.repeat(1_000_000) }, components: [{ id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, row] }));
+      const real = String.prototype.trim;
+      let trimmed = 0;
+      String.prototype.trim = function (this: string) { trimmed += this.length; return real.call(this); };
+      const turn = (): Promise<void> => new Promise(resolve => setTimeout(resolve));
+      const view = rig.mountSurface(set.processor.surface('s')!, set.host);
+      await turn();
+      const drawn = trimmed;
+      trimmed = 0;
+      set.send(messages.data('/w', ' '.repeat(999_999)));
+      await turn();
+      String.prototype.trim = real;
+      return [view.element.querySelectorAll('.a2ui-text').length, view.element.querySelectorAll('.a2ui-text[aria-label]').length, Math.round(drawn / 1e6), Math.round(trimmed / 1e6), set.codes()];
+    }, ROWS);
+    // Beside the texts of the rows there is room for four with both: eight million characters. The other rows look at nothing.
+    expect(seen).toEqual([ROWS, 0, 8, 8, ['RECURSION_LIMIT_EXCEEDED row']]);
+  });
+
+  test('a name of characters that each stand for eighteen: 9,998 rows with 990 of them are all named, and each is compared with the name of the frame up to its first letter', async ({ page }) => {
+    const seen = await page.evaluate(async rows => {
+      const { messages } = rig;
+      const set = rig.stage();
+      set.count.stop();
+      const create = { catalogId: rig.basicCatalog.id, dataModel: { rows: Array.from({ length: rows }, () => 0) }, components: [
+        { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'Text', text: 't', '@accessibility': { label: '\ufdfa'.repeat(990) } }] };
+      set.send(messages.create(create));
+      const real = RegExp.prototype.exec;
+      let steps = 0;
+      RegExp.prototype.exec = function (this: RegExp, text: string) { steps += 1; return real.call(this, text); };
+      const view = rig.mountSurface(set.processor.surface('s')!, set.host, { label: 'Assistant' });
+      await new Promise(resolve => setTimeout(resolve));
+      RegExp.prototype.exec = real;
+      return [view.element.querySelectorAll('.a2ui-text[aria-label]').length, steps < rows * 10, set.codes()];
+    }, ROWS);
+    // To write each name without its spaces takes three thousand steps for a row.
+    expect(seen).toEqual([ROWS, true, []]);
+  });
+
+  test('the names in a button: forty buttons around ten names of 900,000 characters each read a thousand of them', async ({ page }) => {
+    const seen = await page.evaluate(async () => {
+      const { messages } = rig;
+      const deep = 40;
+      const buttons = Array.from({ length: deep }, (_, index) => ({ id: `b${index}`, component: 'Button', child: index + 1 < deep ? `b${index + 1}` : 'list', action: { event: { name: 'go' } } }));
+      const set = rig.stage();
+      set.count.stop();
+      set.send(messages.create({ catalogId: rig.basicCatalog.id, dataModel: { w: 'a '.repeat(450_000), rows: Array.from({ length: 10 }, () => 0) }, components: [
+        { id: 'root', component: 'Column', children: ['b0'] }, ...buttons, { id: 'list', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'Text', text: 'Pay', '@accessibility': { label: { '@path': '/w' } } }] }));
+      const real = String.prototype.replace as (this: string, ...given: unknown[]) => string;
+      let read = 0;
+      String.prototype.replace = function (this: string, ...given: unknown[]) {
+        read += this.length;
+        // Without the bound this goes on for minutes.
+        if (read > 1e9) throw new Error('Too much was read.');
+        return real.apply(this, given);
+      } as typeof String.prototype.replace;
+      const view = rig.mountSurface(set.processor.surface('s')!, set.host);
+      await new Promise(resolve => setTimeout(resolve));
+      String.prototype.replace = real as typeof String.prototype.replace;
+      return [view.element.querySelectorAll('.a2ui-text[aria-label]').length, view.element.querySelector('button')!.getAttribute('aria-description'), read < 40_000_000, set.codes()];
+    });
+    expect(seen).toEqual([10, Array.from({ length: 10 }, () => 'Pay').join(' '), true, []]);
+  });
+
   test('the words on a button: forty buttons around 4,950 named texts and 4,950 fields each read their first thousand nodes and characters, and look for their control in their own markup', async ({ page }) => {
     const seen = await page.evaluate(async () => {
       const { messages } = rig;

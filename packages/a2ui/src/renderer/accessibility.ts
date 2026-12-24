@@ -50,8 +50,20 @@ export function attributesOf({ label, description, live, hidden }: Settings, tag
   };
 }
 
-/** What is left of a name for the question whether two are the same. */
-const fold = (text: string): string => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const plain = (text: string): string => text.normalize('NFKC').toLowerCase();
+/**
+ * Whether two names have the same letters and digits, and any. It reads on only while they agree, because every row may
+ * have a long name of its own, and one character may stand for eighteen.
+ */
+function isAlike(text: string, name: string): boolean {
+  const wanted = plain(name).replace(/[^\p{L}\p{N}]/gu, '');
+  let at = 0;
+  if (wanted !== '') for (const [sign] of plain(text).matchAll(/[\p{L}\p{N}]/gu)) {
+    if (!wanted.startsWith(sign, at)) return false;
+    at += sign.length;
+  }
+  return at > 0 && at === wanted.length;
+}
 /** A word or a number, and not a sign such as the "X" on a button that closes something. */
 const WORD = /\p{L}{2}|\p{N}|(?!\p{Script=Latin})\p{L}/u;
 const INLINE = 'b, code, em, i, small, strong';
@@ -76,7 +88,9 @@ export function wordsIn(node: { readonly childNodes: ArrayLike<Node> }, left = '
       words += child.data.slice(0, room.more);
       room.more -= child.length;
     } else if (child instanceof Element && !child.matches(`${left}, [hidden], input, select, textarea`)) {
-      const inner = name?.(child) ?? wordsIn(child, left, name, room);
+      const named = name?.(child)?.slice(0, room.more);
+      room.more -= named?.length ?? 0;
+      const inner = named ?? wordsIn(child, left, name, room);
       words += child.matches(INLINE) ? inner : ` ${inner} `;
     }
   }
@@ -94,10 +108,25 @@ function shownOn(control: Element, left?: string): string {
   return Array.from(sources, source => wordsIn(source, left, undefined, room)).join(' ');
 }
 
-/** Whether a reader says these words, one after the other. Whole ones: there is no "no" in "I know". */
+/** How much of the words on a control is read after its name, and how much of a text is looked at for that. */
+const SAID = 200;
+/**
+ * Whether a reader says these words, one after the other. Whole ones: there is no "no" in "I know". To find the words
+ * takes long, and every row may ask. So of a longer name only the start counts, and of longer words on a control it is
+ * not known. Something is then read twice at worst.
+ */
 function says(told: string, shown: string): boolean {
-  const words = (text: string): string => ` ${Array.from(new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text.normalize('NFKC').toLowerCase().replace(/\p{Cf}/gu, '')), ({ segment, isWordLike }) => (isWordLike ? segment : '')).filter(Boolean).join(' ')} `;
-  return words(told).includes(words(shown));
+  if (told === shown) return true;
+  const words = (text: string): { isWhole: boolean; line: string } => {
+    const all = plain(text.slice(0, SAID + 1)).replace(/\p{Cf}/gu, '');
+    const isWhole = text.length <= SAID && all.length <= SAID;
+    const found = Array.from(new Intl.Segmenter(undefined, { granularity: 'word' }).segment(all.slice(0, SAID)), ({ segment, isWordLike }) => (isWordLike ? segment : '')).filter(Boolean);
+    // It may be a part of a word.
+    if (!isWhole) found.pop();
+    return { isWhole, line: ` ${found.join(' ')} ` };
+  };
+  const needed = words(shown);
+  return needed.isWhole && words(told).line.includes(needed.line);
 }
 
 /** Keeps the settings of an instance on its element, and on its control. */
@@ -167,7 +196,7 @@ function settle(view: View, instance: Held, context: Context, element: Element):
     const isButton = on.matches(BUTTON);
     const shown = label === undefined && !isButton ? '' : shownOn(on, UNSEEN);
     const name = (label ?? (had('aria-label') || wordsIn(on, undefined, nameOf, { more: READ }))).slice(0, READ);
-    const words = WORD.test(shown) && !says(name, shown) ? shown.slice(0, 200) : undefined;
+    const words = WORD.test(shown) && !says(name, shown) ? shown.slice(0, SAID) : undefined;
     // The error of a field stays a part of what is said of it.
     const notes = description === undefined && words === undefined ? [] : (had('aria-describedby') ?? '').split(' ').flatMap(id => {
       const note = id && element.querySelector(`#${CSS.escape(id)}`);
@@ -253,16 +282,16 @@ const boxOf = ({ parentElement }: Element): HTMLElement | undefined => (parentEl
  */
 export function settingsOf(value: unknown, frame: string, count: Count = () => {}, textOf: (value: unknown) => string = toText): Settings {
   if (!isObject(value)) return {};
-  const text = (value: unknown): string | undefined => {
-    const text = textOf(value).trim();
+  // Both are counted, as they came, before either is looked at: a row that finds no room for them does no work on them.
+  const [label = '', description = ''] = [value.label, value.description].map(value => {
+    const text = textOf(value);
     count(text.length);
-    return text || undefined;
-  };
+    return text;
+  });
   const { live, hidden } = value;
-  const label = text(value.label);
   return {
-    label: label !== undefined && fold(label) !== '' && fold(label) === fold(frame) ? undefined : label,
-    description: text(value.description),
+    label: isAlike(label, frame) ? undefined : label.trim() || undefined,
+    description: description.trim() || undefined,
     live: live === 'off' || live === 'polite' || live === 'assertive' ? live : undefined,
     hidden: toBoolean(hidden),
   };
