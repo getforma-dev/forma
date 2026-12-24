@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Plugin } from 'esbuild';
+import { transform, type Plugin } from 'esbuild';
 import { defineConfig } from 'tsup';
 
 /**
@@ -37,6 +37,21 @@ const notices: Plugin = {
   },
 };
 
+/**
+ * Shortens the names in the bundled packages, for the packed budget (tests/slow/pack-size.test.ts). Our own names stay,
+ * and so does the line that names each module: a stack trace says where, and tests/mcp-nonet.test.ts reads which
+ * modules are in. That is also why the output as a whole is shortened only in its syntax, below.
+ */
+const shortenPackages: Plugin = {
+  name: 'shorten-packages',
+  setup(build) {
+    build.onLoad({ filter: /[\\/]node_modules[\\/].*\.[cm]?js$/ }, async ({ path: file }) => {
+      const { code } = await transform(readFileSync(file, 'utf8'), { minifyIdentifiers: true });
+      return { contents: code, loader: 'js' };
+    });
+  },
+};
+
 // The ESM entry that bin/forma.js imports (dist/cli.js), plus the chunks of its
 // dynamic imports. zod stays an installed dependency (exact pin,
 // npm-shrinkwrap.json), not bundled. The MCP SDK is a devDependency that is
@@ -53,10 +68,8 @@ export default defineConfig({
   clean: true,
   sourcemap: false,
   splitting: true,
-  // The packed budget (tests/slow/pack-size.test.ts). Names stay whole and lines short, so that a stack trace still says where.
   esbuildOptions(options) {
-    options.minifyWhitespace = true;
-    options.lineLimit = 200;
+    options.minifySyntax = true;
   },
-  esbuildPlugins: [notices],
+  esbuildPlugins: [notices, shortenPackages],
 });
