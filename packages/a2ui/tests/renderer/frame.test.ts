@@ -2,13 +2,14 @@ import { h } from '@getforma/core';
 import { afterEach, expect, it } from 'vitest';
 import { basicCatalog } from '../../src/basic.js';
 import { MessageProcessor, renderSurfaces, type ComponentImplementation } from '../../src/index.js';
+import { settingsFor } from '../conformance/settings.js';
 
 /** Stands in for the catalog's Modal until FORMA-490 draws it. */
 const Modal: ComponentImplementation = { render: context => h('div', null, context.child('trigger'), h('dialog', { open: true }, context.child('content'))) };
 const catalog = { ...basicCatalog, components: { ...basicCatalog.components, Modal: { ...basicCatalog.components.Modal!, impl: Modal } } };
 
 function draw(components: object[], options?: Parameters<typeof renderSurfaces>[2]) {
-  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog] });
+  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog], ...settingsFor('permissive') });
   const host = document.body.appendChild(document.createElement('main'));
   const before = new Set(document.querySelectorAll('*'));
   renderSurfaces(processor, host, options);

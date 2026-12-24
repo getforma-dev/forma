@@ -5,6 +5,7 @@ import { MessageProcessor, mountSurface, renderSurfaces, type A2uiReport, type S
 import { createView, drawRoot, type Instance, type Position } from '../../src/renderer/kernel.js';
 import type { ComponentImplementation } from '../../src/renderer/types.js';
 import { describeView, type ViewNode } from '../../src/testing.js';
+import { settingsFor } from '../../tests/conformance/settings.js';
 import { hook, OWN_CATALOG_ID, ownCatalog, runs } from './components.js';
 
 /** What happened under a node since the last count. A node taken out and put back in is moved, neither made nor removed. */
@@ -47,9 +48,9 @@ const messages = {
   remove: (surfaceId = 's'): Body => message('deleteSurface', { surfaceId }),
 };
 
-/** A processor and an empty place on the page. */
+/** A processor and an empty place on the page. It takes what upstream's permissive settings take, so the renderer meets all of it. */
 function stage() {
-  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [ownCatalog, basicCatalog] });
+  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [ownCatalog, basicCatalog], ...settingsFor('permissive') });
   const host = document.createElement('main');
   document.body.append(host);
   const reports: A2uiReport[] = [];
