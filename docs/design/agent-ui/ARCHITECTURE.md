@@ -702,7 +702,7 @@ export interface RenderContext {
 export interface WritableBinding<T> {
   value(): T | undefined;                              // tracked
   set(value: T): boolean;                              // writes the bound path. False without one, for a path that refuses, and once the component has left
-  editing(on: boolean, text?: string): void;           // true: `value` stays as it is now, whatever arrives. Again after a `set`: as it is then, unless that reads other than `text`. false: it follows the data
+  editing(on: boolean, text?: string): boolean;        // true: `value` stays as it is now, whatever arrives. Again after a `set`: as it is then, unless that reads other than `text`. false: it follows the data. Without `text` it says whether something was written that `value` had not shown, so that the field has to be written
 }
 
 // renderer/mount.ts
@@ -755,7 +755,7 @@ The tree is made only of what core can describe while it takes over a server's H
 | **Two surfaces on one page** | Everything hangs off a `MessageProcessor` or a `SurfaceView`. DOM ids come from `domId`. A page that draws one surface twice gives each its own `idPrefix` |
 | **A full paint** | `deleteSurface` and `createSurface` with one id in one call. `renderSurfaces` leaves a comment where the old frame stood until the turn is over, and puts the new one there |
 | **Focus** | A field that keeps its instance keeps focus, selection and text, also when its row moves. A box that is scrolled goes back to its start when its own row moves: core takes the row out and puts it back. The view looks after it in one place, `View.commit`, so it holds for a component's own lists too. When its instance is itself removed, `focus.ts` records which it was, and its selection (FORMA-495). After the batch, the same one gets focus on its `focusTarget`. `renderSurfaces` keeps the record across a full paint |
-| **A field being edited** | While `editing(true)`, this setting of this component keeps its value for the view. The data has the new one at once, and so has every other reader of the path. The view gets it at `editing(false)`. What was written and reads other than the field, such as `1` for `1.`, waits until then too, and the field is then written in any case. `gestures.ts` calls both ([DEFINITION.md](DEFINITION.md) section 7) |
+| **A field being edited** | While `editing(true)`, this setting of this component keeps its value for the view. The data has the new one at once, and so has every other reader of the path. The view gets it at `editing(false)`. What was written and reads other than the field, such as `1` for `1.`, waits until then too. The field alone is then written in any case, and `value` never passes through a value that nobody wrote. `gestures.ts` does both ([DEFINITION.md](DEFINITION.md) section 7) |
 | **Accessibility** | After `render`, `accessibility.ts` maps `@accessibility` onto the instance's element, or onto the element the component names. A component infers its default label from visible text |
 | **Actions** | The handler that `action(name)` returns resolves and dispatches synchronously. `isUserActivated` is `event.isTrusted === true`: a call with no event, or with a made-up one, is not a gesture |
 | **Workarounds** | Each carries a comment naming its ticket from FORMA-453, so that FORMA-541 can find it |

@@ -12,8 +12,8 @@ const text = (id: string, value: unknown): Body => ({ id, component: 'Text', tex
 const dom = (counts: Partial<Counts> = {}): Counts => ({ created: 0, removed: 0, moved: 0, texts: 0, attributes: 0, ...counts });
 
 /** Draws the controls, and leaves the stage for the steps of the test. */
-const draw = (page: Page, components: Body[], dataModel: Body = {}): Promise<void> =>
-  page.evaluate(body => { globalThis.stage = rig.draw({ catalogId: rig.controls.id, ...body }); }, { components, dataModel });
+const draw = (page: Page, components: Body[], dataModel: Body = {}, options: { mediaOrigins?: string[] } = {}): Promise<void> =>
+  page.evaluate(([body, options]) => { globalThis.stage = rig.draw({ catalogId: rig.controls.id, ...body }, options); }, [{ components, dataModel }, options] as const);
 const data = (page: Page, path: string, value: unknown): Promise<void> => page.evaluate(([path, value]) => globalThis.stage.send(rig.messages.data(path, value)), [path, value] as const);
 const send = (page: Page, ...components: Body[]): Promise<void> => page.evaluate(components => globalThis.stage.send(rig.messages.components(components)), components);
 /** The data, and that the page shows what the renderer holds. */
@@ -202,8 +202,8 @@ test.describe('a field that a person is typing in', () => {
     expect(await reports(page)).toEqual([]);
   });
 
-  test('keeps the text that a handler or the page makes less of, and shows what was written when they leave', async ({ page }) => {
-    await draw(page, [{ id: 'root', component: 'Reference', name: at('/name'), link: at('/link'), named: at('/named') }], { name: 'ab' });
+  for (const mediaOrigins of [undefined, ['https://cdn.example']]) test(`keeps the text that a handler or the page makes less of, and shows what was written when they leave: media from ${mediaOrigins ?? 'the page itself'}`, async ({ page }) => {
+    await draw(page, [{ id: 'root', component: 'Reference', name: at('/name'), link: at('/link'), named: at('/named') }], { name: 'ab' }, { ...(mediaOrigins && { mediaOrigins }) });
     const [name, link] = [page.getByLabel('Name'), page.getByLabel('Link')];
     await name.click();
     await page.evaluate(() => (document.activeElement as HTMLInputElement).setSelectionRange(0, 0));
@@ -212,6 +212,11 @@ test.describe('a field that a person is typing in', () => {
     await session.send('Input.imeSetComposition', { text: ' にほ', selectionStart: 3, selectionEnd: 3 });
     await session.send('Input.insertText', { text: ' 日本' });
     expect([await field(page), await model(page)]).toEqual([[' 日本ab', 3], { name: '日本ab', named: true }]);
+    await link.click();
+    await expect(name).toHaveValue('日本ab');
+    // Only blanks more, so what is written is what was there.
+    await name.fill(' 日本ab ');
+    await expect(name).toHaveValue(' 日本ab ');
     await link.click();
     await expect(name).toHaveValue('日本ab');
     // Each step on the way to an address that the page allows: some are none, and those are absent for the view.
@@ -226,6 +231,47 @@ test.describe('a field that a person is typing in', () => {
     await expect(name).toHaveValue(' ');
     await expect(page.locator('.reference')).not.toHaveAttribute('data-named');
     expect(await model(page)).toEqual({ name: '', named: false, link: 'https://evil.example/' });
+  });
+
+  for (const typed of ['1.5', '1.50']) test(`leaves the rest of the view alone when they leave, so what they press or go to next is still there: ${typed}`, async ({ page }) => {
+    await draw(page, [{ id: 'root', component: 'Amount', label: 'N', value: at('/n') }], { n: 1 });
+    const [input, clear] = [page.getByRole('textbox', { name: 'N' }), page.getByRole('button', { name: 'Clear' })];
+    const button = await clear.elementHandle();
+    await input.fill(typed);
+    await page.keyboard.press('Tab');
+    expect(await button!.evaluate(element => element === document.activeElement)).toBe(true);
+    await expect(input).toHaveValue('1.5');
+    await input.fill(typed);
+    await clear.click();
+    expect(await model(page)).toEqual({});
+    await expect(input).toHaveValue('');
+    await expect(clear).toHaveCount(0);
+  });
+
+  test('shows at once what the component itself writes while they are in it, also when the data held that before', async ({ page }) => {
+    await draw(page, [{ id: 'root', component: 'Amount', label: 'N', value: at('/n') }]);
+    const input = page.getByRole('textbox', { name: 'N' });
+    await input.click();
+    for (const typed of ['7', '-', '1.50']) {
+      await page.keyboard.type(typed);
+      await expect(input).toHaveValue(typed);
+      await page.keyboard.press('Enter');
+      expect([await field(page), await model(page)]).toEqual([['', 0], {}]);
+    }
+    // From a part of the component that does not take the focus, where the view had nothing before either.
+    await page.keyboard.type('-');
+    await page.evaluate(() => {
+      const output = globalThis.stage.find('output');
+      output.dataset.key = 'clear';
+      output.click();
+    });
+    expect([await field(page), await model(page)]).toEqual([['', 0], {}]);
+    // They are still typing, so what an agent sends waits.
+    await page.keyboard.type('2.');
+    await data(page, '/n', 9);
+    await expect(input).toHaveValue('2.');
+    await input.blur();
+    await expect(input).toHaveValue('9');
   });
 
   test('holds only its own cell in a list, so the agent can change the others meanwhile', async ({ page }) => {

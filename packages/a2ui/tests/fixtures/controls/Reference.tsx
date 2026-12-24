@@ -4,7 +4,7 @@ import type { ReferenceHandlers, ReferenceProps } from './generated/types';
 export function Reference(props: ReferenceProps) {
   return (
     <p class="reference" data-named={() => props.named}>
-      <input aria-label="Name" data-key="name" value={() => props.name as string} />
+      <textarea aria-label="Name" data-key="name">{() => props.name}</textarea>
       <input aria-label="Link" data-key="link" value={() => props.link as string} />
     </p>
   );

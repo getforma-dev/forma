@@ -32,10 +32,12 @@ export interface WritableBinding<T> {
   /**
    * From `true` on, `value` stays what it is at that moment, whatever arrives. With `false` it follows the data again.
    * For a field that a person is typing in. Called with `true` again after a `set`, it holds what was written, unless
-   * that would read other than `text`, which is what the field says: then `value` stays as it was until the person is
-   * done, and is absent for a moment before it follows, so that the field is written even if the data ends where it was.
+   * that would read other than `text`, which is what the field says: then `value` stays as it was.
+   *
+   * Without `text` it says whether something was written that `value` had not shown until now. Then write the field too,
+   * because `value` may end where it was and wake no reader.
    */
-  editing(on: boolean, text?: string): void;
+  editing(on: boolean, text?: string): boolean;
 }
 
 /** What one instance draws with. It is good for as long as the instance is on the page. */

@@ -217,9 +217,14 @@ export interface AmountProps {
   label?: string;
   /** What was entered. */
   value?: number;
+  /** Worked out from the others. */
+  given: boolean;
   domId: string;
 }
 export type AmountHandlers = Handlers<AmountProps, { label: string; value: number }, never>;
+export interface AmountDerive {
+  given: (props: AmountProps) => boolean;
+}
 
 /** A number that a person picks on a scale. */
 export interface LevelProps {

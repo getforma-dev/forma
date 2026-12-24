@@ -13,6 +13,13 @@
       }
     }
   },
+  "Amount": {
+    "derive": {
+      "given": {
+        "inPage": false
+      }
+    }
+  },
   "Level": {
     "derive": {
       "step": {

@@ -11,26 +11,29 @@ const PICKED = /^(?:range|checkbox|radio|color|file|select)/;
 
 /** Listens on the element of an instance to the events that its handlers name. */
 export function listen(on: Handlers<never, never, never>, { context, props, bindings }: Self): (element: Element) => void {
-  /** The settings that a person is typing in. */
-  const typing = new Set<string>();
+  /** The settings that a person is typing in, each with its field. */
+  const typing = new Map<string, HTMLInputElement>();
 
   const write = (event: Event, name: string, value: unknown): void => {
     // A setting that no view has read yet has its binding from here on.
     untrack(() => props[name]);
     const binding = bindings.get(name);
     if (binding === undefined) return;
-    const field = event.target as HTMLInputElement;
-    const typed = event.type === 'input' && hasFocus(field) && !PICKED.test(field.type);
+    const target = event.target as HTMLInputElement;
+    const typed = event.type === 'input' && hasFocus(target) && !PICKED.test(target.type);
     if (typed && !typing.has(name)) {
-      typing.add(name);
+      typing.set(name, target);
       binding.editing(true);
-      whenLeft(field, () => {
+      whenLeft(target, () => {
         typing.delete(name);
-        binding.editing(false);
+        if (binding.editing(false)) showBound(target);
       });
     }
+    const field = typing.get(name);
+    if (!binding.set(value) || field === undefined) return;
     // What was written may say less than what was typed: "1." is on its way to "1.5", and the view must not make it "1".
-    if (binding.set(value) && typed) binding.editing(true, field.value);
+    // What another event writes, such as Enter to clear, is the component's own doing, and the field shows it at once.
+    if (binding.editing(true, typed ? target.value : undefined)) showBound(field);
   };
 
   return element => {
@@ -63,6 +66,14 @@ function touched(target: Element | null, element: Element): { own: boolean; key:
     }
   }
   return { own, key };
+}
+
+/**
+ * Makes a field say what the view gave it last. The view may have had that value since before the person typed, and core
+ * writes only what changes. Core keeps it in the attribute, or in a `<textarea>` as its text.
+ */
+function showBound(field: HTMLInputElement): void {
+  field.value = field.getAttribute('value') ?? field.defaultValue;
 }
 
 const hasFocus = (field: Element): boolean => (field.getRootNode() as Document | ShadowRoot).activeElement === field;

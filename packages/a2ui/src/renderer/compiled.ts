@@ -136,5 +136,5 @@ function compiled(schema: Schema, parts: Parts<never>): ComponentImplementation 
 /** Something that a person changes and that is not data. No agent can write it, so there is nothing to hold back. */
 function stateOf(first: unknown): WritableBinding<unknown> {
   const [value, set] = createSignal(first);
-  return { value, set: next => { set(() => next); return true; }, editing() {} };
+  return { value, set: next => { set(() => next); return true; }, editing: () => false };
 }

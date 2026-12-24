@@ -21,6 +21,7 @@ const Amount = defineComponent({
     label: [bound(string), 'What to enter.'],
     value: [bound(number), 'What was entered. Bind it: typing writes it.'],
   },
+  derive: { given: inPage(false) },
 });
 
 const Level = defineComponent({

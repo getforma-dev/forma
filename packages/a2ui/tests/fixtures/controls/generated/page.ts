@@ -3,7 +3,7 @@
 import { component, createCatalog, extendSchema, type CatalogParts } from '@getforma/a2ui';
 import type { EntryProps, AmountProps, LevelProps, ReferenceProps, PlayerProps, SectionsProps, PanelsProps, PopupProps, PhotoProps, SheetProps } from './types.js';
 import { Entry, on as entryOn, derive as entryDerive } from '../Entry.js';
-import { Amount, on as amountOn } from '../Amount.js';
+import { Amount, on as amountOn, derive as amountDerive } from '../Amount.js';
 import { Level, on as levelOn, derive as levelDerive } from '../Level.js';
 import { Reference, on as referenceOn } from '../Reference.js';
 import { Player } from '../Player.js';
@@ -68,6 +68,8 @@ export const parts: CatalogParts = {
       at: 64,
       draw: Amount,
       on: amountOn,
+      first: { given: false },
+      later: amountDerive,
     }),
     Level: /* @__PURE__ */ component<LevelProps>({
       at: 65,

@@ -69,19 +69,12 @@ export class Context implements RenderContext {
       }),
       editing(on, text) {
         const value = inData();
-        if (on) {
-          if (text !== undefined && !reads(shown(value), text)) return;
-          behind = false;
-          // A copy, because the data is changed in place.
-          hold({ value: copyJson(value) });
-          return;
-        }
-        if (behind) {
-          // The view may have this very value since before the person typed, and would then not write the field again.
-          hold({ value: undefined });
-          if (shown(value) === undefined) hold({ value: 0 });
-        }
-        hold(undefined);
+        if (text !== undefined && !reads(shown(value), text)) return false;
+        const late = behind && text === undefined;
+        behind = false;
+        // A copy, because the data is changed in place.
+        hold(on ? { value: copyJson(value) } : undefined);
+        return late;
       },
     };
   }
