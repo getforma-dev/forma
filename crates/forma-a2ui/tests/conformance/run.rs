@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::suites::Case;
-use crate::{agreement, answers, catalogs, common_types, messages, surfaces};
+use crate::{agreement, answers, capabilities, catalogs, common_types, messages, surfaces};
 
 /// How much a pass says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +36,8 @@ fn driver(case: &Case) -> Result<Driver, String> {
         (None, Some("renderer_state_turns")) => Ok(surfaces::turns),
         (None, Some("resolve_catalogs")) => Ok(agreement::resolve),
         (None, Some("process_renderer_message")) => Ok(answers::process),
+        (None, Some("read_renderer_capabilities")) => Ok(capabilities::read),
+        (Some("agent_capabilities.json"), None) => Ok(capabilities::declared),
         (Some("catalog_definition.json"), None) => Ok(catalogs::definition),
         (Some("agent_to_renderer.json"), None) => Ok(messages::judge),
         (Some("renderer_to_agent.json"), None) => Ok(answers::judge),

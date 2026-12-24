@@ -977,7 +977,10 @@ impl ServedCatalogs {
     pub fn older(self, catalog: Arc<Catalog>, until: SystemTime) -> Self;       // only for a page that names it
     /// What both have, in the page's order: create a surface with the first. `None`, for a page that states nothing, gives the current ones.
     pub fn agree(&self, capabilities: Option<&Value>, now: SystemTime) -> Result<Vec<Arc<Catalog>>, CapabilitiesError>;
+    pub fn agent_capabilities(&self, now: SystemTime) -> AgentCapabilities;     // `"acceptsInlineCatalogs": false`
 }
+/// The `a2uiRendererCapabilities` in the metadata of a transport, as strict as upstream's reader. Never an inline catalog.
+pub fn read_renderer_capabilities(metadata: &Value) -> Result<Option<RendererCapabilities>, CapabilitiesError>;
 pub struct CapabilitiesError { pub code: ErrorCode, pub path: String, pub message: String }   // CATALOG_NOT_FOUND when nothing is in common
 
 /// The one report a page would send for a message with these problems.

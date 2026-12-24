@@ -13,6 +13,8 @@ export interface Catalog<I = unknown> {
   readonly components: Readonly<Record<string, ComponentEntry<I>>>;
   readonly functions: Readonly<Record<string, FunctionEntry>>;
   readonly metadata?: Metadata;
+  /** The catalog as JSON Schema. Called only when the page describes its catalogs to the agent. */
+  readonly document?: () => Promise<unknown>;
 }
 
 export interface ComponentEntry<I = unknown> {

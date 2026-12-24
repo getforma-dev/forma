@@ -18,3 +18,4 @@
 - The conformance harness for the validator's side: 190 of upstream's cases pass, and the pending list names the rest.
 - `ServedCatalogs`: the catalogs that a page and a server have in common, in the page's order. An older version is served until a moment the application states. Nothing in common is `CATALOG_NOT_FOUND`. Upstream's 13 cases on agreeing about catalogs pass.
 - The conformance harness for the validator's side: 388 of upstream's cases pass, and the pending list names the rest.
+- `read_renderer_capabilities` reads what a page declares, and `ServedCatalogs::agent_capabilities` is what this server declares: the catalogs it serves, and that it accepts none that a page describes (FORMA-479). The 16 cases on capabilities pass, and the pending list is empty.

@@ -57,7 +57,7 @@ mod topology;
 mod validate;
 
 pub use action::{decode_action, read_message, ActionError, DecodedAction, IssuedActions};
-pub use capabilities::{CapabilitiesError, ServedCatalogs};
+pub use capabilities::{read_renderer_capabilities, CapabilitiesError, ServedCatalogs};
 pub use catalog::{Catalog, CatalogError, ComponentEntry, FunctionEntry};
 pub use check::{
     check_call, check_component, check_message, nested_calls, read_older_keys, references,

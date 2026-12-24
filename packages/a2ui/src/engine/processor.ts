@@ -1,6 +1,7 @@
 // The message processor. Each message is read, checked against what its surface would become, and only then written.
 import { batch, untrack } from '@getforma/core';
-import type { AgentToRendererMessage, Component, CreateSurface, UpdateComponents, UpdateDataModel, UserAction } from '../generated/types.js';
+import type { AgentToRendererMessage, Component, CreateSurface, RendererCapabilities, RendererDataModel, UpdateComponents, UpdateDataModel, UserAction } from '../generated/types.js';
+import { rendererCapabilities, rendererDataModel } from './capabilities.js';
 import type { Catalog } from './catalog.js';
 import { checkMessage, refusalOf } from './check.js';
 import { DataModel } from './data-model.js';
@@ -116,6 +117,22 @@ export class MessageProcessor<out I = unknown> {
   /** Calls `listener` with each action for the agent. */
   onAction(listener: (action: UserAction) => void): () => void {
     return this.#actions.add(listener);
+  }
+
+  /**
+   * What this page can draw, for the agent: its catalogs, preferred first. `includeInlineCatalogs` adds their documents.
+   * Turn that on only for an agent that is known to take them.
+   */
+  getRendererCapabilities({ includeInlineCatalogs = false }: { includeInlineCatalogs?: boolean } = {}): Promise<RendererCapabilities> {
+    return rendererCapabilities([...this.#catalogs.values()], includeInlineCatalogs, error => this.#hostFailed('', error));
+  }
+
+  /**
+   * A copy of the data of each surface that was created with `sendDataModel`, what a person typed included. Send it only
+   * to the agent that made the surfaces. Undefined without such a surface.
+   */
+  getRendererDataModel(): RendererDataModel | undefined {
+    return rendererDataModel([...this.#surfaces.values()].map(({ surface }) => surface));
   }
 
   /** The data subscriptions that are live, over all surfaces. */

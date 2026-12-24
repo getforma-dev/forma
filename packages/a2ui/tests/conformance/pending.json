@@ -1,11 +1,4 @@
 {
-  "FORMA-479": {
-    "conformance/core/message_processor_v1_0.yaml": [
-      "test_v10_get_renderer_capabilities",
-      "test_v10_get_renderer_capabilities_inline_catalogs",
-      "test_v10_get_renderer_data_model_includes_surface_without_default"
-    ]
-  },
   "FORMA-480": {
     "conformance/core/actions.yaml": [
       "test_action_event_with_dispatch_metadata",
