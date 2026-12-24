@@ -24,10 +24,24 @@ Each folder holds:
 3. **Nothing here ships.** No npm package or crate includes this folder.
 4. **The pin moves on purpose.** A new commit is a reviewed change to
    `PROVENANCE.json`, made with the command below.
+5. **An edit inside a version counts as a new minor version.** Upstream still edits
+   its 1.0 schemas after the stable label. When a 1.0 schema changed, or a newer
+   version folder appeared, the pin does not move until a decision on the report
+   is recorded. A change of formatting alone does not count.
 
 ## Commands
 
 ```sh
 node scripts/agent-ui-vendor.mjs                                 # verify every file, offline
 node scripts/agent-ui-vendor.mjs --write a2ui --from <checkout>  # copy the pinned commit from a local clone
+node scripts/agent-ui-sync.mjs a2ui                              # what changed on upstream's default branch
+node scripts/agent-ui-sync.mjs ag-ui <commit, tag or branch>     # what changed at one reference
 ```
+
+The report lists the schema definitions, conformance cases, texts and bridge
+sources that differ, and ends with the decision rule 5 asks for. A
+[weekly workflow](../../.github/workflows/agent-ui-upstream.yml) writes it to one
+open issue for both standards, and adds a comment when the decision changes. A
+comparison that fails is named in the issue and fails the workflow run. The report also compares the upstream packages we
+test against ([`agent-ui-packages.json`](../../scripts/agent-ui-packages.json))
+with npm. Nothing it fetches is installed or run, and it never moves a pin.
