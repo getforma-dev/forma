@@ -11,9 +11,9 @@ own 0.x line. It is not part of the coordinated Forma release.
 | `@getforma/a2ui` | The engine and the renderer | Works |
 | `@getforma/a2ui/engine` | The engine alone, without a DOM | Works |
 | `@getforma/a2ui/basic` | The standard's 18 basic components | Text, Row, Column, List, Card and Button in a simple form, and the 14 functions |
-| `@getforma/a2ui/ag-ui` | A2UI carried by an AG-UI run | Empty |
+| `@getforma/a2ui/ag-ui` | A2UI carried by an AG-UI run | Works |
 | `@getforma/a2ui/define` | The words a catalog of your own components is declared in. For a build, in Node | Works |
-| `@getforma/a2ui/build` | `writeCatalog`: the document, types, page, server notes and model instructions of a declared catalog. For a build, in Node | Works. The page it writes needs `createCatalog`, which is still to come |
+| `@getforma/a2ui/build` | `writeCatalog`: the document, types, page, server notes and model instructions of a declared catalog. For a build, in Node | Works |
 | `@getforma/a2ui/inspector` | A development panel. Not for production pages | Empty |
 | `@getforma/a2ui/testing` | Helpers for an application's tests | Works |
 
