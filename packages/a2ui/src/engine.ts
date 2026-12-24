@@ -2,9 +2,11 @@
 export type * from './generated/types.js';
 export { resolveAction } from './engine/action.js';
 export type { Catalog, ComponentEntry, ComponentTable, FunctionContext, FunctionEntry, FunctionTable } from './engine/catalog.js';
+export { coerce } from './engine/coerce.js';
 export { DataModel, type Subscription } from './engine/data-model.js';
-export { newBudget, resolveDynamic, type Evaluation, type Read, type Scope } from './engine/dynamic.js';
+export { newBudget, resolveDynamic, type Budget, type Evaluation, type Read, type Scope } from './engine/dynamic.js';
 export { A2uiError, reportOf, toWireError, type A2uiReport, type ReportCode } from './engine/errors.js';
+export { callFunction, evaluateChecks, type CheckResults } from './engine/functions.js';
 export type { Json } from './engine/json.js';
 export { formatPointer, parsePointer, resolvePath } from './engine/pointer.js';
 export { MessageProcessor, type ProcessorOptions } from './engine/processor.js';

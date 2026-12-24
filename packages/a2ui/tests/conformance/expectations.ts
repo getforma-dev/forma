@@ -1,6 +1,6 @@
 // What a case expects, compared with what the engine did.
 import assert from 'node:assert/strict';
-import { newBudget, resolveDynamic, toWireError, type A2uiReport, type Evaluation, type MessageProcessor, type ReportCode, type Scope, type SurfaceModel } from '../../src/engine.js';
+import { coerce, evaluateChecks, newBudget, resolveDynamic, toWireError, type A2uiReport, type Evaluation, type MessageProcessor, type ReportCode, type Scope, type SurfaceModel } from '../../src/engine.js';
 import { isFields, onlyKeys, type Fields } from './suites.js';
 
 /** Upstream's language-neutral categories. Its harness guide makes integrity and recursion failures kinds of validation failure. */
@@ -95,14 +95,62 @@ export const evaluationOf = (surface: SurfaceModel, more: Partial<Omit<Evaluatio
   surface, scope: { path: '/' }, read: path => surface.dataModel.get(path), isUserActivated: false, inAction: false, budget: newBudget(), ...more,
 });
 
-/** The property as it was sent, or what it stands for: the suites that test functions expect the second. */
-function assertProperty(surface: SurfaceModel, id: string, name: string, expected: unknown, where: string): void {
+interface Place { id: string; scope: Scope }
+
+/**
+ * The component that a name stands for, and where it is drawn. Upstream names the row 2 of a repeated component
+ * `row_2`. The engine draws nothing, so the row is found by the list whose template holds the component.
+ */
+function placeOf(surface: SurfaceModel, name: string): Place | undefined {
+  if (surface.component(name).has('component')) return { id: name, scope: { path: '/' } };
+  const row = /^(.+)_(\d+)$/.exec(name);
+  if (row === null) return undefined;
+  const [, id = '', index] = row;
+  const holds = (parent: string): boolean => {
+    const children = surface.component(parent).property('children');
+    return parent === id || (Array.isArray(children) && children.some(child => holds(String(child))));
+  };
+  for (const list of surface.componentIds()) {
+    const template = surface.component(list).property('children');
+    if (!isFields(template) || !holds(String(template.componentId))) continue;
+    const rows = surface.dataModel.get(String(template.path));
+    if (Array.isArray(rows) && Number(index) < rows.length) return { id, scope: { path: `${String(template.path)}/${index}`, index: Number(index) } };
+  }
+  return undefined;
+}
+
+/** The property as it was sent, or what it stands for in its place, in the type its catalog asks for: the suites that test functions expect the second. */
+function assertProperty(surface: SurfaceModel, { id, scope }: Place, name: string, expected: unknown, where: string): void {
   const component = surface.component(id);
-  const sent = name === 'component' ? component.type() : component.property(name);
+  const type = component.type();
+  const sent = name === 'component' ? type : component.property(name);
   try {
     assert.deepEqual(sent, expected);
   } catch {
-    assert.deepEqual(resolveDynamic(sent, evaluationOf(surface)), expected, `${where}: component ${id}, ${name}`);
+    const table = component.catalog()?.components[String(type)]?.table;
+    assert(table, `${where}: component ${id}, ${name}: ${JSON.stringify(sent)} is not ${JSON.stringify(expected)}`);
+    assert.deepEqual(coerce(table, { [name]: resolveDynamic(sent, evaluationOf(surface, { scope })) })[name], expected, `${where}: component ${id}, ${name}`);
+  }
+}
+
+/** What the checks of a component say, by upstream's names. */
+const CHECKS = ['isValid', 'validationErrors', 'validationResults', 'validationResult'];
+
+function assertChecks(surface: SurfaceModel, expected: Fields, where: string): void {
+  for (const kind of CHECKS) for (const [id, value] of Object.entries((expected[kind] ?? {}) as Fields)) {
+    assert(surface.component(id).has('@checks'), `${where}: component ${id} has no checks`);
+    const failures: unknown[] = [];
+    const results = evaluateChecks(surface.component(id).property('@checks'), evaluationOf(surface, { failed: error => failures.push(error) }));
+    assert.deepEqual(failures, [], `${where}: the checks of ${id}`);
+    const at = `${where}: ${kind} of ${id}`;
+    if (kind === 'isValid') assert.equal(results.isValid, value, at);
+    else if (kind === 'validationErrors') assert.deepEqual(results.validationErrors, value, at);
+    else {
+      // A result is compared by the members the case names. In the list, every result has to be there.
+      const wanted = (kind === 'validationResult' ? [value] : value) as Fields[];
+      if (kind === 'validationResults') assert.equal(results.validationResults.length, wanted.length, at);
+      wanted.forEach((result, index) => assert.partialDeepStrictEqual(results.validationResults[index], result, at));
+    }
   }
 }
 
@@ -111,13 +159,14 @@ export function assertSurfaces(expect: unknown, processor: MessageProcessor, whe
   onlyKeys(expect, ['surfaces'], `${where} expect`);
   for (const [id, expected] of Object.entries(expect.surfaces)) {
     assert(isFields(expected));
-    onlyKeys(expected, ['exists', 'sendDataModel', 'dataModel', 'metadata', 'components'], `${where} surface ${id}`);
+    onlyKeys(expected, ['exists', 'sendDataModel', 'dataModel', 'metadata', 'components', ...CHECKS], `${where} surface ${id}`);
     const surface = processor.surface(id);
     assert.equal(surface !== undefined, expected.exists ?? true, `${where}: surface ${id} exists`);
     if (surface === undefined) continue;
     if ('sendDataModel' in expected) assert.equal(surface.sendDataModel, expected.sendDataModel, `${where}: ${id} sendDataModel`);
     if ('dataModel' in expected) assert.deepEqual(surface.dataModel.get('/'), expected.dataModel, `${where}: ${id} data`);
     if ('metadata' in expected) assert.deepEqual(surface.metadata(), expected.metadata, `${where}: ${id} metadata`);
+    assertChecks(surface, expected, where);
     if (!('components' in expected)) continue;
 
     // A list names every component of the surface. An object names some of them.
@@ -125,8 +174,9 @@ export function assertSurfaces(expect: unknown, processor: MessageProcessor, whe
     const entries = Array.isArray(components) ? (components as Fields[]).map(({ id, ...rest }) => [String(id), rest] as const) : Object.entries(components as Record<string, Fields>);
     if (Array.isArray(components)) assert.deepEqual(surface.componentIds().sort(), entries.map(([id]) => id).sort(), `${where}: the components of ${id}`);
     for (const [component, properties] of entries) {
-      assert(surface.component(component).has('component'), `${where}: ${id} has no component ${component}`);
-      for (const [name, value] of Object.entries(properties)) assertProperty(surface, component, name, value, where);
+      const place = placeOf(surface, component);
+      assert(place, `${where}: ${id} has no component ${component}`);
+      for (const [name, value] of Object.entries(properties)) assertProperty(surface, place, name, value, where);
     }
   }
 }

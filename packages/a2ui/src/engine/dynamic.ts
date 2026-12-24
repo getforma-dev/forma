@@ -1,7 +1,9 @@
 // What a value in a component stands for: a literal, a place in the data, or a call.
+import type { FunctionCall } from '../generated/types.js';
 import { A2uiError } from './errors.js';
+import { callFunction } from './functions.js';
 import { isObject, type Json } from './json.js';
-import { MAX_EXPRESSION_NESTING, MAX_EXPRESSION_PARTS } from './limits.js';
+import { MAX_EXPRESSION_LENGTH, MAX_EXPRESSION_NESTING, MAX_EXPRESSION_OUTPUT, MAX_EXPRESSION_PARTS } from './limits.js';
 import { resolvePath } from './pointer.js';
 import type { SurfaceModel } from './surface.js';
 
@@ -16,6 +18,18 @@ export interface Scope {
 /** Reads the data at an absolute path. The caller decides whether a read is tracked. */
 export type Read = (path: string) => Json | undefined;
 
+/** What one evaluation may still spend, everything inside it included. */
+export interface Budget {
+  /** Calls inside the outermost one, and the work of `regex`. */
+  steps: number;
+  /** Levels of calls inside the outermost one. */
+  depth: number;
+  /** Characters of `${...}` templates to read. */
+  text: number;
+  /** Characters for templates to write. */
+  output: number;
+}
+
 /** One resolution: every binding and every call in the value shares it. */
 export interface Evaluation {
   readonly surface: SurfaceModel;
@@ -27,16 +41,15 @@ export interface Evaluation {
   readonly isUserActivated: boolean;
   /** Only in an action may a function write data. */
   readonly inAction: boolean;
-  budget: { steps: number; depth: number };
+  readonly budget: Budget;
   /**
    * Takes the failure of one binding, which then stands for null while the others keep resolving. A call and its
-   * arguments are one binding. Without it a failure is thrown, as an action needs it.
+   * arguments are one binding, with a budget of its own. Without it a failure is thrown, as an action needs it.
    */
   readonly failed?: ((error: unknown) => void) | undefined;
 }
 
-/** What one evaluation may spend: calls and template parts in all, and levels of nesting. */
-export const newBudget = (): Evaluation['budget'] => ({ steps: MAX_EXPRESSION_PARTS, depth: MAX_EXPRESSION_NESTING });
+export const newBudget = (): Budget => ({ steps: MAX_EXPRESSION_PARTS, depth: MAX_EXPRESSION_NESTING, text: MAX_EXPRESSION_LENGTH, output: MAX_EXPRESSION_OUTPUT });
 
 /**
  * - `{"@path": p}` is the data at `p`, which continues the scope unless it starts with "/".
@@ -58,7 +71,7 @@ function resolveBinding(value: Record<string, unknown>, evaluation: Evaluation):
   if (failed !== undefined) {
     try {
       // What is inside this binding throws up to here.
-      return resolveBinding(value, { ...evaluation, failed: undefined });
+      return resolveBinding(value, { ...evaluation, failed: undefined, budget: newBudget() });
     } catch (error) {
       failed(error);
       return null;
@@ -70,7 +83,7 @@ function resolveBinding(value: Record<string, unknown>, evaluation: Evaluation):
     return evaluation.read(resolvePath(path, evaluation.scope.path));
   }
   if (value['@call'] === '@index') return rowNumber(value.args, evaluation);
-  throw new A2uiError('EXPRESSION_ERROR', `Cannot call ${JSON.stringify(value['@call'])}: this renderer has no such function.`);
+  return callFunction(value as unknown as FunctionCall, evaluation);
 }
 
 /** `@index`, the one system function: the number of the row around the value, plus an offset. */

@@ -146,6 +146,8 @@ export class SurfaceModel<out I = unknown> {
   readonly sendDataModel: boolean;
   readonly environment: Environment;
   readonly dataModel: DataModel;
+  /** What the functions keep between calls: see `FunctionContext.once`. */
+  readonly kept = new Map<string, unknown>();
 
   private readonly host: SurfaceHost<I>;
   /** Every id that was read or sent, up to MAX_COMPONENTS. Nothing leaves it: an effect may still hold a signal of any of them. */
