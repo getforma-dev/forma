@@ -1,4 +1,5 @@
 // The catalogs a case runs with.
+import { functions } from '../../src/basic/functions.js';
 import type { Catalog } from '../../src/engine.js';
 import { catalogFromDocument } from '../../src/testing.js';
 import { isFields, readUpstreamJson, type Case, type Fields } from './suites.js';
@@ -12,11 +13,16 @@ const NOT_VENDORED: Record<string, Fields> = {
 const loaded = new Map<string, Catalog>();
 export function catalogAt(path: string): Catalog {
   let catalog = loaded.get(path);
-  if (catalog === undefined) loaded.set(path, catalog = catalogFromDocument(NOT_VENDORED[path] ?? readUpstreamJson(path)));
+  if (catalog === undefined) {
+    catalog = catalogFromDocument(NOT_VENDORED[path] ?? readUpstreamJson(path));
+    // The document says what the functions are. The package says what they do.
+    if (path === BASIC) catalog = { ...catalog, functions };
+    loaded.set(path, catalog);
+  }
   return catalog;
 }
 
-/** The Basic Catalog, from its published document. */
+/** The Basic Catalog: the components of its published document, and the functions of the package. */
 export const basicCatalog = (): Catalog => catalogAt(BASIC);
 
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);

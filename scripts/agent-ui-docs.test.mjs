@@ -24,8 +24,10 @@ const LANDED = [
   'FORMA-473',
   'FORMA-475',
   'FORMA-476',
+  'FORMA-478',
   'FORMA-482',
   'FORMA-501',
+  'FORMA-556',
 ];
 
 /** Rows of landed tickets that name no test we can find: row id and its tickets, then the reason. */

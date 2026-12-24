@@ -1,7 +1,9 @@
 // What a value in a component stands for: a literal, a place in the data, or a call.
+import type { FunctionCall } from '../generated/types.js';
 import { A2uiError } from './errors.js';
+import { callFunction } from './functions.js';
 import { isObject, type Json } from './json.js';
-import { MAX_EXPRESSION_NESTING, MAX_EXPRESSION_PARTS } from './limits.js';
+import { MAX_EXPRESSION_INPUT, MAX_EXPRESSION_LENGTH, MAX_EXPRESSION_NESTING, MAX_EXPRESSION_OUTPUT, MAX_EXPRESSION_PARTS } from './limits.js';
 import { resolvePath } from './pointer.js';
 import type { SurfaceModel } from './surface.js';
 
@@ -16,6 +18,20 @@ export interface Scope {
 /** Reads the data at an absolute path. The caller decides whether a read is tracked. */
 export type Read = (path: string) => Json | undefined;
 
+/** What one evaluation may still spend, everything inside it included. */
+export interface Budget {
+  /** Calls inside the outermost one, and the work of `regex`. */
+  steps: number;
+  /** Levels of calls inside the outermost one. */
+  depth: number;
+  /** Characters of `${...}` templates to read. */
+  text: number;
+  /** Characters for templates to write. */
+  output: number;
+  /** Characters of the texts that functions work on. */
+  input: number;
+}
+
 /** One resolution: every binding and every call in the value shares it. */
 export interface Evaluation {
   readonly surface: SurfaceModel;
@@ -27,16 +43,18 @@ export interface Evaluation {
   readonly isUserActivated: boolean;
   /** Only in an action may a function write data. */
   readonly inAction: boolean;
-  budget: { steps: number; depth: number };
+  readonly budget: Budget;
   /**
    * Takes the failure of one binding, which then stands for null while the others keep resolving. A call and its
-   * arguments are one binding. Without it a failure is thrown, as an action needs it.
+   * arguments are one binding, with a budget of its own. Without it a failure is thrown, as an action needs it.
    */
   readonly failed?: ((error: unknown) => void) | undefined;
 }
 
-/** What one evaluation may spend: calls and template parts in all, and levels of nesting. */
-export const newBudget = (): Evaluation['budget'] => ({ steps: MAX_EXPRESSION_PARTS, depth: MAX_EXPRESSION_NESTING });
+export const newBudget = (): Budget => ({ steps: MAX_EXPRESSION_PARTS, depth: MAX_EXPRESSION_NESTING, text: MAX_EXPRESSION_LENGTH, output: MAX_EXPRESSION_OUTPUT, input: MAX_EXPRESSION_INPUT });
+
+/** Whether an object stands for something else, whatever else is in it. */
+export const isBinding = (value: Record<string, unknown>): boolean => Object.hasOwn(value, '@path') || Object.hasOwn(value, '@call');
 
 /**
  * - `{"@path": p}` is the data at `p`, which continues the scope unless it starts with "/".
@@ -49,7 +67,7 @@ export const newBudget = (): Evaluation['budget'] => ({ steps: MAX_EXPRESSION_PA
 export function resolveDynamic(value: unknown, evaluation: Evaluation): unknown {
   if (Array.isArray(value)) return value.map(item => resolveDynamic(item, evaluation));
   if (!isObject(value)) return value;
-  if (Object.hasOwn(value, '@path') || Object.hasOwn(value, '@call')) return resolveBinding(value, evaluation);
+  if (isBinding(value)) return resolveBinding(value, evaluation);
   return Object.fromEntries(Object.entries(value).map(([key, member]) => [key.startsWith('@@') ? key.slice(1) : key, resolveDynamic(member, evaluation)]));
 }
 
@@ -58,7 +76,7 @@ function resolveBinding(value: Record<string, unknown>, evaluation: Evaluation):
   if (failed !== undefined) {
     try {
       // What is inside this binding throws up to here.
-      return resolveBinding(value, { ...evaluation, failed: undefined });
+      return resolveBinding(value, { ...evaluation, failed: undefined, budget: newBudget() });
     } catch (error) {
       failed(error);
       return null;
@@ -70,7 +88,7 @@ function resolveBinding(value: Record<string, unknown>, evaluation: Evaluation):
     return evaluation.read(resolvePath(path, evaluation.scope.path));
   }
   if (value['@call'] === '@index') return rowNumber(value.args, evaluation);
-  throw new A2uiError('EXPRESSION_ERROR', `Cannot call ${JSON.stringify(value['@call'])}: this renderer has no such function.`);
+  return callFunction(value as unknown as FunctionCall, evaluation);
 }
 
 /** `@index`, the one system function: the number of the row around the value, plus an offset. */

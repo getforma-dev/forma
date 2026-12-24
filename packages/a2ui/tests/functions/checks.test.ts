@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { evaluateChecks, reportOf, resolveDynamic } from '../../src/engine.js';
+import { bind, evaluationOf } from '../engine/support.js';
+import { call, local, page, withFunctions } from './support.js';
+
+const DATA = { email: 'not one', warning: { valid: false, message: 'Weak.', severity: 'warning' }, info: { valid: false, severity: 'info' }, passed: { valid: true, message: 'Fine.', severity: 'error' }, bare: { valid: false, code: 'X', fix: 'y' }, odd: { valid: false, message: { a: 1 }, severity: 'fatal' }, no: false, yes: true };
+const at = (path: string, message?: string): Record<string, unknown> => ({ condition: { '@path': path }, ...(message !== undefined && { message }) });
+const email = call('email', { value: { '@path': '/email' } });
+
+function results(...rules: unknown[]) {
+  const { surface } = page(DATA);
+  return evaluateChecks(rules, evaluationOf(surface));
+}
+
+describe('the checks of a component', () => {
+  it('stop what depends on them when one fails as an error, and only then', () => {
+    expect(results().isValid).toBe(true);
+    expect(results(at('/yes'), at('/passed'))).toEqual({ isValid: true, validationErrors: [], validationResults: [] });
+    expect(results(at('/warning'), at('/info'))).toEqual({ isValid: true, validationErrors: [], validationResults: [DATA.warning, DATA.info] });
+    expect(results(at('/warning'), at('/no', 'No.'))).toEqual({ isValid: false, validationErrors: ['No.'], validationResults: [DATA.warning, { valid: false, message: 'No.', severity: 'error' }] });
+  });
+
+  it('take the sentence of the rule over that of a function, and that of the data over the rule', () => {
+    expect(results({ condition: email, message: 'Your address, please.' }).validationErrors).toEqual(['Your address, please.']);
+    expect(results({ condition: email }).validationErrors).toEqual(['Please enter a valid email address (e.g. user@example.com).']);
+    expect(results(at('/warning', 'From the rule.')).validationResults[0]!.message).toBe('Weak.');
+    expect(results(at('/bare', 'From the rule.')).validationResults).toEqual([{ valid: false, code: 'X', fix: 'y', message: 'From the rule.', severity: 'error' }]);
+  });
+
+  it('fail for anything that is not true, and an error without a sentence is still an error', () => {
+    expect(results(at('/missing'), at('/bare'))).toEqual({ isValid: false, validationErrors: [], validationResults: [{ valid: false, severity: 'error' }, { valid: false, code: 'X', fix: 'y', severity: 'error' }] });
+    // A severity that is not one of the three is an error, and a message that is no text is none.
+    expect(results(at('/odd')).validationResults).toEqual([{ valid: false, severity: 'error' }]);
+    // A rule that is no rule has not passed.
+    expect(results(null, 'x', {}).isValid).toBe(false);
+    expect([undefined, null, 'x'].map(rules => evaluateChecks(rules, evaluationOf(page().surface)).isValid)).toEqual([true, true, true]);
+  });
+
+  it('fail when the condition cannot be worked out, which is reported, and the others go on', () => {
+    const { surface, reports } = page(DATA, { catalogs: [withFunctions({ broken: local(() => { throw new Error('a secret'); }) })] });
+    const rules = [{ condition: call('nothing'), message: 'Not now.' }, { condition: call('nothing') }, { condition: call('broken') }, at('/no', 'No.')];
+    const found = evaluateChecks(rules, evaluationOf(surface, { failed: error => surface.report(reportOf(error)) }));
+    expect(found.validationErrors).toEqual(['Not now.', 'Function "nothing" is not in catalog urn:test:catalog.', 'A component or a function threw.', 'No.']);
+    expect(reports.map(({ code }) => code)).toEqual(['EXPRESSION_ERROR', 'EXPRESSION_ERROR', 'EXECUTION_ERROR']);
+  });
+
+  it('are worked out again when the data they read changes, and not for other data', () => {
+    const { surface, model } = page(DATA);
+    const binding = bind(model, read => evaluateChecks([{ condition: email }, at('/warning')], evaluationOf(surface, { read })));
+    expect(binding.value!.isValid).toBe(false);
+    model.set('/yes', false);
+    expect(binding.runs).toBe(1);
+    model.set('/email', 'ada@example.com');
+    expect([binding.runs, binding.value]).toEqual([2, { isValid: true, validationErrors: [], validationResults: [DATA.warning] }]);
+    binding.dispose();
+  });
+
+  it('do not share one budget', () => {
+    const { surface } = page({ text: 'x'.repeat(9000) });
+    const rule = { condition: call('length', { value: call('formatString', { value: { '@path': '/text' } }), max: 9000 }) };
+    expect(evaluateChecks([rule, rule, rule], evaluationOf(surface))).toMatchObject({ isValid: true });
+    expect(resolveDynamic(rule.condition, evaluationOf(surface))).toEqual({ valid: true });
+  });
+});
