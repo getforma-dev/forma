@@ -51,6 +51,16 @@ describe('the rows of the lists in the settings of a surface', () => {
   });
 });
 
+describe('what a list brings to its type', () => {
+  it('is work of the drawing, a value for each entry: a list of a million is not walked, and one that fits is', async () => {
+    // Nothing in it is text that counts for much, and no row of a list: only the work is over.
+    const drawn = sheet({ tags: { '@path': '/tags' } }, { tags: Array.from({ length: 1_000_000 }, () => '') });
+    expect([drawn.props.tags, await drawn.codes()]).toEqual([[], ['RECURSION_LIMIT_EXCEEDED root']]);
+    const fits = sheet({ tags: { '@path': '/tags' } }, { tags: Array.from({ length: 400_000 }, () => '') });
+    expect([fits.props.tags!.length, await fits.codes()]).toEqual([400_000, []]);
+  });
+});
+
 describe('a setting that meets a limit of the drawing while it is resolved', () => {
   /** A component written by hand, whose one setting is a list of texts that may each be bound. */
   function loose(items: unknown[], dataModel: object) {

@@ -56,7 +56,8 @@ describe('what was left out', () => {
     let tries = 0;
     const again = (): void => {
       tries += 1;
-      // It did not fit again, and gave back what it had taken.
+      // It did not fit again, and gave back what it had taken. Without an end, a fault here would hold the test for good.
+      if (tries > 10) return;
       counts.wait(again);
       counts.freed();
     };

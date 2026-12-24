@@ -9,56 +9,57 @@ declare const rig: Rig;
 const ROWS = 9998;
 
 test.describe('what every row of a template asks for again has a bound on the sum', () => {
-  test('the rows of a list in a setting: of 9,998 choices with 1,000 options each, ten are drawn whole, and the next when there is room', async ({ page }) => {
+  test('the rows of a list in a setting: beside a choice of 9,000 options, one of 9,996 with 1,000 each is drawn whole, and nine more when the large one has left', async ({ page }) => {
     const seen = await page.evaluate(async rows => {
       const { messages } = rig;
-      const options = Array.from({ length: 1000 }, (_, index) => ({ label: '', value: `${index}` }));
+      const options = (count: number): object[] => Array.from({ length: count }, (_, index) => ({ label: '', value: `${index}` }));
+      const large = (count: number): object => ({ id: 'large', component: 'ChoicePicker', label: 'Large', options: options(count), value: [] });
       const create = { catalogId: rig.basicCatalog.id, dataModel: { rows: Array.from({ length: rows }, () => 0) }, components: [
-        { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'ChoicePicker', label: 'Pick', options, value: [] }] };
+        { id: 'root', component: 'Column', children: ['large', 'list'] }, large(9000),
+        { id: 'list', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'ChoicePicker', label: 'Pick', options: options(1000), value: [] }] };
       const set = rig.show(create);
       await null;
-      /** How many options each choice shows. */
+      /** How many choices show how many options. */
       const sizes = (): Record<number, number> => Object.fromEntries(Object.entries(Object.groupBy(set.findAll('.a2ui-choice'), choice => choice.querySelectorAll('input').length)).map(([size, all]) => [size, all!.length]));
-      /** The choices that show their label, among those with options and among all. */
-      const labelled = (): number[] => [set.findAll('.a2ui-choice').filter(choice => choice.querySelector('input') !== null), set.findAll('.a2ui-choice')].map(all => all.filter(choice => choice.querySelector('legend')!.textContent === 'Pick').length);
-      const steps: unknown[] = [JSON.stringify(messages.create(create)).length < 1_048_576, sizes(), labelled()[0], set.codes()];
-      // Rows leave, and what waited is tried again: first too many of them, then all.
-      for (const left of [12, 7]) {
-        set.send(messages.data('/rows', Array.from({ length: left }, () => 0)));
-        await null;
-        steps.push(sizes(), labelled()[1]);
-      }
+      /** Whether each choice that shows options shows its label too. */
+      const whole = (): boolean => set.findAll('.a2ui-choice').every(choice => choice.querySelector('input') === null || choice.querySelector('legend')!.textContent !== '');
+      const steps: unknown[] = [JSON.stringify(messages.create(create)).length < 1_048_576, sizes(), whole(), set.codes()];
+      // The rows themselves do not change. What makes room is that another component holds fewer.
+      set.send(messages.components([large(0)]));
+      await null;
+      steps.push(sizes(), whole(), set.codes());
       return steps;
-    }, ROWS);
-    // A choice has all of its options or none of them. To read a list of a thousand in every row is work too, of which one
-    // drawing does so much and no more: so most of the others were drawn without their label, and have it when they are tried again.
-    expect(seen).toEqual([true, { 0: ROWS - 10, 1000: 10 }, 10, ['RECURSION_LIMIT_EXCEEDED row'], { 0: 2, 1000: 10 }, 12, { 1000: 7 }, 7]);
+    }, ROWS - 2);
+    // A choice has all of its options or none of them: 9,000 and 1,000 are the 10,000 rows of a surface.
+    expect(seen).toEqual([true, { 0: ROWS - 3, 1000: 1, 9000: 1 }, true, ['RECURSION_LIMIT_EXCEEDED row'], { 0: ROWS - 11, 1000: 10 }, true, ['RECURSION_LIMIT_EXCEEDED row']]);
   });
 
-  test('check rules: of 9,998 rows with 1,000 rules each, one drawing judges those of some 250 rows, and the others stay invalid until they are judged', async ({ page }) => {
-    const seen = await page.evaluate(async rows => {
+  test('check rules: of 600 rows with 1,000 rules each, one drawing judges those of some 250, and as many again when something has left', async ({ page }) => {
+    const seen = await page.evaluate(async () => {
       const { messages } = rig;
       const rule = { condition: { '@call': 'required', args: { value: { '@path': 'v' } } }, message: 'm' };
-      const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { rows: Array.from({ length: rows }, () => ({})) }, components: [
-        { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'CheckBox', label: 'l', value: false, '@checks': Array.from({ length: 1000 }, () => rule) }] });
+      const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { other: Array.from({ length: 9000 }, () => 0), rows: Array.from({ length: 600 }, () => ({})) }, components: [
+        { id: 'root', component: 'Column', children: ['others', 'list'] }, { id: 'others', component: 'List', children: { path: '/other', componentId: 'text' } }, { id: 'text', component: 'Text', text: 't' },
+        { id: 'list', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'CheckBox', label: 'l', value: false, '@checks': Array.from({ length: 1000 }, () => rule) }] });
       await null;
       const all = (): HTMLElement[] => set.findAll('.a2ui-checkbox');
       /** The rows whose rules were judged say what the first one found. The others are invalid, and say nothing. */
       const judged = (): number => all().filter(row => row.querySelector('.a2ui-error')!.textContent === 'm').length;
       const invalid = (): number => all().filter(row => row.querySelector('input')!.getAttribute('aria-invalid') === 'true').length;
       const steps: unknown[] = [all().length, judged(), invalid(), set.codes()];
-      // What a drawing left out for its work is tried again when something has left: here most of the rows.
-      set.send(messages.data('/rows', Array.from({ length: 100 }, () => ({}))));
+      // Nothing changes for the rows. Other components leave, and what waited is tried in a drawing of its own.
+      set.send(messages.data('/other', []));
       await null;
-      steps.push([all().length, judged()]);
+      steps.push(judged(), invalid());
       return steps;
-    }, ROWS);
-    const [drawn, judged, invalid, codes, later] = seen as [number, number, number, string[], unknown];
-    // A rule with its call is four values, and a drawing looks at a million.
-    expect([drawn, invalid, codes]).toEqual([ROWS, ROWS, ['RECURSION_LIMIT_EXCEEDED row']]);
+    });
+    const [drawn, judged, invalid, codes, later, still] = seen as [number, number, number, string[], number, number];
+    // A rule with its call is four values, and a drawing looks at a million. A row that was not judged lets nobody go on.
+    expect([drawn, invalid, still, codes]).toEqual([600, 600, 600, ['RECURSION_LIMIT_EXCEEDED row']]);
     expect(judged).toBeGreaterThan(200);
     expect(judged).toBeLessThanOrEqual(250);
-    expect(later).toEqual([100, 100]);
+    expect(later - judged).toBeGreaterThan(200);
+    expect(later - judged).toBeLessThanOrEqual(250);
   });
 
   test('work on patterns: of 9,998 rows that each hold one long text against a broad pattern, one drawing judges about a hundred', async ({ page }) => {
@@ -270,6 +271,30 @@ test.describe('what the page writes itself has the same bounds as what a message
     // The root, the field and the lists are 4,992 of the ten thousand. When the long list is short again, each list draws its row.
     expect(seen).toEqual([10_000, 10_000, 5008, true, ['RECURSION_LIMIT_EXCEEDED row'], 'a', 4990, 4992 + 4990]);
   });
+});
+
+test('rows that found no place are drawn when others leave, though nothing changed for them', async ({ page }) => {
+  const seen = await page.evaluate(async () => {
+    const list = (id: string, path: string): object => ({ id, component: 'List', children: { path, componentId: 'row' } });
+    const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { a: [], b: [] }, components: [
+      { id: 'root', component: 'Column', children: ['a', 'b'] }, list('a', '/a'), list('b', '/b'), { id: 'row', component: 'Text', text: { '@path': 't' } }] });
+    const rows = (count: number, text: string): object[] => Array.from({ length: count }, () => ({ t: text }));
+    const texts = (): Record<string, number> => Object.fromEntries(Object.entries(Object.groupBy(set.findAll('.a2ui-text'), text => text.textContent!)).map(([text, all]) => [text, all!.length]));
+    // The page writes these itself. A message that brings as many is refused before it is stored.
+    set.surface.dataModel.set('/a', rows(9997, 'a'));
+    set.surface.dataModel.set('/b', rows(50, 'b'));
+    await null;
+    const steps: unknown[] = [texts(), set.codes()];
+    set.surface.dataModel.set('/a', rows(9960, 'a'));
+    await null;
+    steps.push(texts());
+    set.surface.dataModel.set('/a', rows(100, 'a'));
+    await null;
+    steps.push(texts());
+    return steps;
+  });
+  // The root and the two lists are three of the ten thousand. Of the rows that wait, the last ones come first.
+  expect(seen).toEqual([{ a: 9997 }, ['RECURSION_LIMIT_EXCEEDED row'], { a: 9960, b: 37 }, { a: 100, b: 50 }]);
 });
 
 test.describe('the largest honest surfaces draw whole, and nothing is reported', () => {
