@@ -52,6 +52,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   redirects to itself for ever is `VERIFY-004` there too. A page that sets a
   cookie on the first visit and redirects to itself is no finding any more: an
   info line names it, since `verify` follows no redirect and keeps no cookie.
+- The fix line of `RENDER-601` for a router layout whose outlet `div` has a class
+  or a child says what that `div` must be, and the `add-layout` recipe says it
+  too. The `add-page` recipe says what the server writes in a page's head.
 - `forma check` names each package that npm links in from a folder outside the
   app, as `npm i ../../packages/fmt` does, and says that it was not checked.
   Before, it said "no findings" while the app's own `tsc` failed on that package.

@@ -216,6 +216,12 @@ const MESSAGE_FIXES: readonly { code: string; message: string; fix: string }[] =
     message: 'owner reuse key requires',
     fix: "render_owner's reuse key (its third argument) is 1 to 128 of A-Z a-z 0-9 - _ . : (no / or space): a fixed name per owner, never the route path.",
   },
+  {
+    // forma-server 3.2.0's check of a layout's outlet div.
+    code: 'RENDER-601',
+    message: 'owner outlet must be',
+    fix: `The outlet in the layout's page file is exactly <div data-forma-outlet="main"></div>, with no other attribute, no children and not inside an island; put a class on an element around it.`,
+  },
 ];
 
 /** `entry` with the fix line of the rule its finding's message names first (MESSAGE_FIXES). */

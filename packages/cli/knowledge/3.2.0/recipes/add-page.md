@@ -2,11 +2,11 @@
 
 Template: minimal. A page inside the native router's layout: [add-layout](recipes/add-layout). A dashboard page: [browser-page](recipes/browser-page).
 
-Example: `/settings`, with two props. `forma add page settings --route /settings --props "theme:String,count:u32" --write` does steps 1 to 3 (else it prints the diff); then give the handler real props. By hand:
+Example: `/settings`. `forma add page settings --route /settings --props "theme:String,count:u32" --write` does steps 1 to 3 (else it prints the diff); then give the handler real props. By hand:
 
 ## 1. The page file
 
-Create `admin/src/settings/app.tsx`:
+`admin/src/settings/app.tsx`:
 
 ```tsx
 import { h, mount } from '@getforma/core';
@@ -14,13 +14,11 @@ import { h, mount } from '@getforma/core';
 type SettingsProps = { theme: string; count: number };
 
 function Settings(props: SettingsProps) {
-  return (
-    <main class="page">
-      <h1>Settings</h1>
-      <p>Theme: {props.theme}</p>
-      <p>Saved items: {props.count}</p>
-    </main>
-  );
+  return <main class="page">
+    <h1>Settings</h1>
+    <p>Theme: {props.theme}</p>
+    <p>Saved items: {props.count}</p>
+  </main>;
 }
 
 mount(() => Settings({ theme: '', count: 0 }), '#app');
@@ -41,25 +39,13 @@ ssrEntryPoints: { /* ... */ settings: 'src/settings/app.tsx' },
 
 ## 3. src/main.rs: struct, bind, route, handler
 
-1. Beside `AboutProps`:
-   ```rust
-   #[derive(PageProps)]
-   struct SettingsProps {
-       theme: String,
-       count: u32,
-   }
-   ```
-   Rust `snake_case` fields are `camelCase` on the wire (`user_name` is TS `userName`).
+1. Beside `AboutProps`: `#[derive(PageProps)] struct SettingsProps { theme: String, count: u32 }`. Rust `snake_case` fields are `camelCase` on the wire (`user_name` is TS `userName`).
 2. `AppState` gets `settings: Option<PageHandle<SettingsProps>>,`.
 3. Copy the `let about_page = match manifest.route("/about") ... };` statement to just before `pages.finalize()`; in the copy use `settings_page`, `"/settings"`, `SettingsProps` and `("settings")`. Add `settings: settings_page,` to the `AppState { ... }` literal.
 4. Add `.route("/settings", get(settings))` after the `/about` route.
-5. Copy `async fn about` to `async fn settings`, with `"/settings"`, the title `"Settings"`, `&state.settings`, and real props:
-   ```rust
-   Some(page) => page.render(&SettingsProps { theme: "dark".to_string(), count: 3 }, &ctx),
-   ```
-   Compute in Rust, never in JSX (BUILD-610).
+5. Copy `async fn about` to `async fn settings`, with `"/settings"`, the title `"Settings"`, `&state.settings`, and real props: `Some(page) => page.render(&SettingsProps { theme: "dark".to_string(), count: 3 }, &ctx),`. Compute in Rust, never in JSX (BUILD-610).
 
-The title is `RenderCtx::new().with_title(..)` in the handler. Forma 3.2 has no API for a meta description or Open Graph tags: tell the user so, do not rewrite the response.
+The title is `RenderCtx::new().with_title(..)` in the handler. The server already writes the charset, the viewport tag for phones and the title, so the page file does not. Forma 3.2 has no API for a meta description or Open Graph tags: tell the user so, do not rewrite the response.
 
 ## 4. Check, then done
 
