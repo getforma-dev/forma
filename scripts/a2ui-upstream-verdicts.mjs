@@ -52,6 +52,9 @@ function* everySequence() {
   for (const { messages } of readExamples()) for (const [index, message] of messages.entries()) yield { setup: messages.slice(0, index), message };
   for (const message of TREES) for (const changed of [message, ...breakages(message)]) yield { setup, message: changed };
 
+  // An address is any text with a scheme and no whitespace. The examples have only plain ones.
+  for (const rest of ['Käse', '?q={x}', 'a|b', '%zz']) yield { setup, message: update([{ id: 'a', component: 'Text', text: { '@call': 'openUrl', args: { url: `https://example.com/${rest}` } } }]) };
+
   const all = seeds();
   /** The smallest value of each name. */
   const smallest = (definition, name) => [...new Map(all.get(definition).toReversed().map(value => [value[name], value])).values()];

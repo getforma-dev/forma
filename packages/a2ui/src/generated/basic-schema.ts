@@ -75,7 +75,7 @@ export const A2UI_BASIC_SCHEMA: Schema<'A2UI_SCHEMA' | 'A2UI_BASIC_SCHEMA'> = /*
   /* 125 OpenUrlCall */ { p: { '@call': 'openUrl', args: 126, catalogId: 0 }, q: 2, c: 1 },
   /* 126 */ { p: { url: 127 }, q: 1, c: 1 },
   /* 127 */ { u: [128, 3], r: 'value' },
-  /* 128 */ { t: 'string', x: /^[A-Za-z][A-Za-z0-9+.\-]*:([!#$&-;=?-Z\[\]_a-z~]|%[0-9A-Fa-f]{2})+$/u },
+  /* 128 */ { t: 'string', x: /^[A-Za-z][A-Za-z0-9+.\-]*:\S*$/u },
   /* 129 AndCall */ { p: { '@call': 'and', args: 64, catalogId: 0 }, q: 2, c: 1 },
   /* 130 */ { t: 'array', i: 14, j: 2 },
   /* 131 OrCall */ { p: { '@call': 'or', args: 64, catalogId: 0 }, q: 2, c: 1 },

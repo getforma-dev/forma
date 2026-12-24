@@ -62,8 +62,9 @@ export const A2UI = {
       // What a catalog says about itself.
       'protocolVersion', 'catalogId', 'instructions',
     ],
-    // Upstream's own cases expect an `openUrl` whose address is no URI to be refused. RFC 3986: a scheme, then only the characters it allows.
-    formats: { uri: '^[A-Za-z][A-Za-z0-9+.\\-]*:([!#$&-;=?-Z\\[\\]_a-z~]|%[0-9A-Fa-f]{2})+$' },
+    // Upstream's own cases expect an `openUrl` whose address is no URI to be refused. A scheme, and nothing that upstream
+    // refuses after it: an address with a letter such as "ä" is a link. Which ones may open is the address policy's to say.
+    formats: { uri: '^[A-Za-z][A-Za-z0-9+.\\-]*:\\S*$' },
     names: {
       ...Object.fromEntries([
         ...['CreateSurface', 'UpdateComponents', 'UpdateDataModel', 'DeleteSurface', 'CallRendererFunction', 'AgentFunctionResponse'].map(name => `${DOWN}/${name}Message`),

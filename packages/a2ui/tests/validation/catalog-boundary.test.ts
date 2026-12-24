@@ -1,6 +1,8 @@
 // What an agent may name: the catalogs the page was built with, and what is in them (AS-2).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSIVE_VALIDATION, toWireError, type Catalog } from '../../src/engine.js';
+import { A2UI_BASIC_SCHEMA, OPEN_URL_CALL } from '../../src/generated/basic-schema.js';
+import { check } from '../../../shared/check.js';
 import { basicCatalog } from '../conformance/catalogs.js';
 import { box, CATALOG, create, page, text, update } from './support.js';
 
@@ -59,6 +61,24 @@ describe('a call is checked where it stands, also inside another and inside plai
     const { errors, send } = page(undefined, [catalog]);
     send(create([text('root')], { catalogId: catalog.id }), update(text('a', call)));
     expect(errors()).toEqual([['VALIDATION_FAILED', path, 's']]);
+  });
+
+  it.each([
+    'https://de.wikipedia.org/wiki/Käse', 'https://example.com/?q={x}', 'https://example.com/a|b', 'https://example.com/%zz', 'mailto:me@example.com', 'x:',
+  ])('and %s is an address, which the policy of openUrl judges when it is clicked', url => {
+    const call = { '@call': 'openUrl', args: { url } };
+    const catalog = basicCatalog();
+    const { errors, send } = page(undefined, [catalog]);
+    send(create([text('root', call)], { catalogId: catalog.id }));
+    expect([errors(), check(A2UI_BASIC_SCHEMA, OPEN_URL_CALL, call)]).toEqual([[], []]);
+  });
+
+  it.each(['', 'example.com', '/a', 'https://example.com/a b', ' https://example.com', 'https://example.com\n', '1x:a'])('and %j is none', url => {
+    const call = { '@call': 'openUrl', args: { url } };
+    const catalog = basicCatalog();
+    const { errors, send } = page(undefined, [catalog]);
+    send(create([text('root', call)], { catalogId: catalog.id }));
+    expect([errors(), check(A2UI_BASIC_SCHEMA, OPEN_URL_CALL, call).map(({ path }) => path)]).toEqual([[['VALIDATION_FAILED', '/components/0/text/args/url', 's']], ['/args/url']]);
   });
 
   it('and a function for the agent alone is refused with any settings', () => {

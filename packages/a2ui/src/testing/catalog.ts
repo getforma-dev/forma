@@ -19,7 +19,7 @@ const COMMON: Readonly<Record<string, number>> = {
 };
 
 /** The one `format` that is a rule, as in the generated tables. */
-const URI = /^[A-Za-z][A-Za-z0-9+.\-]*:([!#$&-;=?-Z\[\]_a-z~]|%[0-9A-Fa-f]{2})+$/u;
+const URI = /^[A-Za-z][A-Za-z0-9+.\-]*:\S*$/u;
 
 type JsonSchema = Record<string, unknown>;
 
