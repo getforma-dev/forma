@@ -1359,7 +1359,7 @@ Two rows are over by more than their group: the tools by 2,965, and the tree wit
 | FORMA-490: layout set | 3,100 |
 | FORMA-491: choice inputs | 2,200 |
 | FORMA-492: text inputs | 1,700 |
-| FORMA-495, FORMA-497: accessibility, focus, fallbacks, statuses. At most 800 of this line are built | 2,500 |
+| FORMA-495, FORMA-497: accessibility, focus, fallbacks, statuses. At most 800 of this line are built. FORMA-497 took 1,503: the page went from 55,250 to 56,753 | 2,500 |
 | FORMA-517, FORMA-522: approvals; reasoning and subagents | none |
 | **Sum** | **11,700** |
 
