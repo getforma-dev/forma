@@ -63,6 +63,8 @@ export interface Held extends Instance {
   /** It failed, and the agent has sent its component again since. */
   mended: boolean;
   released: boolean;
+  /** How many characters of text its properties hold. */
+  characters: number;
   readonly positions: Map<string, () => readonly Held[]>;
   /** What to run when it ends. */
   readonly releases: (() => void)[];
@@ -76,6 +78,8 @@ export interface View {
   readonly idPrefix: string;
   /** How many instances are on the page and stay there. */
   drawn: number;
+  /** How many characters of text they hold. */
+  characters: number;
   /**
    * Runs `write`, which writes a signal that a list follows. Every such write goes through here, one after the other
    * and each once. In core a write inside an effect runs the effects that wait inside that effect: thousands of
@@ -96,7 +100,7 @@ export function createView(surface: SurfaceModel<ComponentImplementation>, idPre
   const [turn, setTurn] = createSignal(0);
   createEffect(() => { turn(); });
   return {
-    surface, idPrefix, drawn: 0,
+    surface, idPrefix, drawn: 0, characters: 0,
     commit(write) {
       waiting.add(write);
       if (busy) return;
@@ -198,6 +202,7 @@ function leave(view: View, instance: Held): void {
   if (instance.released) return;
   instance.released = true;
   if (instance.end !== undefined) view.drawn -= 1;
+  view.characters -= instance.characters;
   for (const position of instance.positions.values()) for (const inner of untrack(position)) leave(view, inner);
 }
 
@@ -227,7 +232,7 @@ function instanceOf({ surface }: View, parent: Held | undefined, property: strin
     : 'resolved';
   return {
     key, round, componentId: id, type, catalog, scope, suffix, parent, property, depth, state,
-    mended: false, released: false, positions: new Map(), releases: [],
+    mended: false, released: false, characters: 0, positions: new Map(), releases: [],
   };
 }
 

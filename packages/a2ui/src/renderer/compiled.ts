@@ -5,11 +5,9 @@ import { createComputed } from '@getforma/core';
 import type { Schema, SchemaNode } from '../../../shared/check.js';
 import type { ComponentTable } from '../engine/catalog.js';
 import { toBoolean, toText } from '../engine/coerce.js';
-import { newBudget } from '../engine/dynamic.js';
-import { spend } from '../engine/functions.js';
 import { isObject, own } from '../engine/json.js';
 import { dress } from './element.js';
-import type { ComponentImplementation, RenderContext } from './types.js';
+import type { ComponentImplementation, Count, RenderContext } from './types.js';
 
 /** A compiled component and what it is drawn with. */
 export interface CompiledParts {
@@ -39,15 +37,6 @@ function settingsAt(schema: Schema, at: number): Setting[] {
     const literals = node.u?.filter(member => !own(schema[member]?.m ?? {}, '@path')) ?? [place as number];
     return [{ name, role: node.r, literal: literals.length === 1 ? schema[literals[0] as number] : undefined, required: index < q }];
   });
-}
-
-/** Hears the length of each text that is handed on, and throws when it has been too much. */
-type Count = (characters: number) => void;
-
-/** What one reading of a property may make: as much as the functions of one evaluation. A list may name one large object in each of its rows. */
-function newCount(): Count {
-  const budget = newBudget();
-  return characters => spend(budget, 'input', characters);
 }
 
 /** The text of a value. What is not there stays absent. */
@@ -90,7 +79,7 @@ export function compiled({ draw, keys = {}, press }: CompiledParts, { schema, at
       get(this: Props) {
         const { context, getters } = this[STATE];
         if (role === 'child' || role === 'children') return context[role](name);
-        return (getters[index] ??= context.prop(name, value => fit(setting, value, newCount())))();
+        return (getters[index] ??= context.prop(name, (value, count) => fit(setting, value, count)))();
       },
     });
   }
@@ -119,9 +108,8 @@ type Row = Readonly<Record<string, unknown>>;
 function rowsOf(context: RenderContext, name: string, fields: readonly Setting[], key: string | undefined): () => readonly object[] {
   // A child position in a row comes with the first component that has one.
   const shown = fields.filter(({ role }) => role !== 'child');
-  const data = context.prop(name, value => {
+  const data = context.prop(name, (value, count) => {
     const rows = new Map<string, Row>();
-    const count = newCount();
     if (Array.isArray(value)) value.forEach((row: unknown, index) => {
       const id = !isObject(row) ? undefined : key === undefined ? String(index) : textOf(own(row, key), count);
       if (id !== undefined && !rows.has(id)) rows.set(id, Object.fromEntries(shown.map(field => [field.name, fit(field, own(row as Row, field.name), count)])));

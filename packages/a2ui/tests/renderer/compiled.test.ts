@@ -39,7 +39,7 @@ it.each([[true], ['TRUE'], ['yes'], [2], [0], [-0], [1e21], [{ valid: true }], [
   expect(await reports()).toEqual([]);
 });
 
-it('a list that names one large object in each of its rows stops at the budget of one reading', async () => {
+it('a list that names one large object in each of its rows stops at the text that one surface may draw', async () => {
   const rows = (count: number): object[] => Array.from({ length: count }, (_, index) => ({ id: `r${index}`, on: true, text: { '@path': '/large' } }));
   const large = { of: 'x'.repeat(1_000_000) };
   // What nine rows make is under ten million characters, and what a hundred make is not.
@@ -48,7 +48,7 @@ it('a list that names one large object in each of its rows stops at the budget o
   const refused = page({ on: true, text: 'title', rows: rows(100) }, { large });
   expect([refused.texts('li').length, refused.texts('b')]).toEqual([0, ['[true,"title"]']]);
   expect(await refused.reports()).toEqual([['RECURSION_LIMIT_EXCEEDED', 'root']]);
-  // The next reading has a budget of its own.
+  // What was refused took no room, and the next reading may be drawn.
   refused.processor.processMessages({ version: '1.0', updateDataModel: { surfaceId: 's', path: '/large', value: 'short' } });
   expect(new Set(refused.texts('li'))).toEqual(new Set(['[true,"short"]']));
   expect(refused.texts('li')).toHaveLength(100);

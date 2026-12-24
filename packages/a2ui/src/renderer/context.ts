@@ -2,15 +2,21 @@
 import { createEffect, createSignal, on, untrack } from '@getforma/core';
 import { resolveAction } from '../engine/action.js';
 import { newBudget, resolveDynamic, type Read, type Scope } from '../engine/dynamic.js';
-import { reportOf } from '../engine/errors.js';
+import { A2uiError, reportOf } from '../engine/errors.js';
+import { MAX_TEXT } from '../engine/limits.js';
 import type { ComponentModel } from '../engine/surface.js';
 import { childOf, childrenOf } from './children.js';
 import type { Held, Reference, View } from './kernel.js';
 import { tracked } from './tracked.js';
-import type { RenderContext } from './types.js';
+import type { Count, RenderContext } from './types.js';
 
 /** Keeps the components it is given drawn. The kernel's own, handed in because the kernel makes the contexts. */
 export type Place = (view: View, parent: Held, property: string, references: () => readonly Reference[]) => Node;
+
+function asItIs<T>(value: unknown, count: Count): T {
+  if (typeof value === 'string') count(value.length);
+  return value as T;
+}
 
 export class Context implements RenderContext {
   readonly surfaceId: string;
@@ -25,8 +31,25 @@ export class Context implements RenderContext {
     this.model = view.surface.component(instance.componentId);
   }
 
-  prop<T>(name: string, as: (value: unknown) => T = value => value as T): () => T | undefined {
-    return tracked(this.view, this.instance, read => as(this.resolve(this.model.property(name), read)));
+  prop<T>(name: string, as: (value: unknown, count: Count) => T = asItIs): () => T | undefined {
+    const { view, instance } = this;
+    let held = 0;
+    const hold = (characters: number): void => {
+      view.characters += characters - held;
+      instance.characters += characters - held;
+      held = characters;
+    };
+    const count: Count = characters => {
+      hold(held + characters);
+      if (view.characters <= MAX_TEXT) return;
+      // What is refused is not drawn, so it takes no room from the others.
+      hold(0);
+      throw new A2uiError('RECURSION_LIMIT_EXCEEDED', `Surface "${this.surfaceId}" draws more than ${MAX_TEXT} characters of text. The rest is left out.`);
+    };
+    return tracked(view, instance, read => {
+      hold(0);
+      return as(this.resolve(this.model.property(name), read), count);
+    });
   }
 
   has(name: string): () => boolean {

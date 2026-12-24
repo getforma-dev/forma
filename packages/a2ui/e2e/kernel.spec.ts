@@ -201,6 +201,63 @@ test.describe('what cannot be drawn', () => {
     expect(seen).toEqual([[6000, 'b5999', []], [6000, '', []], [6000, 'b5999', []], [3, 'c2', []], [9999, '9999', ['RECURSION_LIMIT_EXCEEDED row']], [9999, 'again', ['RECURSION_LIMIT_EXCEEDED row']]]);
   });
 
+  test('one large value in every row of a template is drawn up to ten million characters, and costs no more than that', async ({ page }) => {
+    const seen = await page.evaluate(async () => {
+      const wide = '\u6f22'.repeat(99_990);
+      const steps: unknown[] = [];
+      for (const [value, dataModel, component] of [
+        // An object becomes a new text in each row, and so does what a template writes. A text is one and the same.
+        [{ '@path': '/large' }, { large: { a: wide } }, 'Field'],
+        [{ '@call': 'formatString', args: { value: 'as a text ${/large}' }, catalogId: rig.basicCatalog.id }, { large: wide.slice(20) }, 'Field'],
+        [{ '@path': '/large' }, { large: wide }, 'Field'],
+        // This one is written by hand, and draws what `prop` gives it.
+        [{ '@path': '/large' }, { large: wide }, 'Probe'],
+      ] as const) {
+        const set = rig.draw({ dataModel: { ...dataModel, rows: Array.from({ length: 9999 }, () => 0) }, components: [
+          { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component, ...(component === 'Field' ? { label: value, value } : { text: value }) }] });
+        set.count.stop();
+        await null;
+        const long = set.findAll('.field span, .field input, output').map(place => (place as HTMLInputElement).value || place.title || place.textContent!).filter(text => text.length > 99_900);
+        steps.push([set.findAll('.a2ui-list > *').length, long.length, set.codes()]);
+        set.view.dispose();
+        set.host.remove();
+      }
+      return steps;
+    });
+    expect(seen).toEqual([1, 2, 3, 4].map(() => [9999, 100, ['RECURSION_LIMIT_EXCEEDED row']]));
+  });
+
+  test('text that makes room for other text does not count against the ten million characters', async ({ page }) => {
+    const seen = await page.evaluate(async () => {
+      const { messages } = rig;
+      const rows = (letter: string, count: number): object[] => Array.from({ length: count }, () => ({ t: letter.repeat(1_000_000) }));
+      const list = (path: string): object => ({ id: 'root', component: 'List', children: { path, componentId: 'row' } });
+      const set = rig.draw({ dataModel: { a: rows('a', 10), b: rows('b', 10) }, components: [list('/a'), { id: 'row', component: 'Text', text: { '@path': 't' } }] });
+      set.count.stop();
+      const steps: unknown[] = [];
+      const step = async (...sent: Parameters<typeof set.send>): Promise<void> => {
+        set.send(...sent);
+        await null;
+        const texts = set.findAll('.a2ui-list > *').map(({ textContent }) => textContent!);
+        steps.push([texts.filter(text => text.length === 1_000_000).length, texts.map(text => text.charAt(0)).join(''), set.codes()]);
+      };
+      await step();
+      // Other rows, other text in the same rows, and the same rows drawn as another component and back.
+      await step(messages.components([list('/b')]));
+      await step(...Array.from({ length: 10 }, (_, index) => messages.data(`/b/${index}/t`, 'c'.repeat(1_000_000))));
+      await step(messages.components([{ id: 'row', component: 'Card', child: 'none' }]));
+      await step(messages.components([{ id: 'row', component: 'Text', text: { '@path': 't' } }]));
+      // There is no room for one character more, and there is again once a row has left.
+      await step(messages.data('/b/10', { t: 'd' }));
+      await step(messages.data('/b', rows('e', 9)), messages.data('/b/9', { t: 'f' }));
+      // A text that is one character too long takes no room from the one after it.
+      await step(messages.data('/b/9/t', 'g'.repeat(1_000_001)), messages.data('/b/10', { t: 'h' }));
+      return steps;
+    });
+    const over = ['RECURSION_LIMIT_EXCEEDED row'];
+    expect(seen).toEqual([[10, 'a'.repeat(10), []], [10, 'b'.repeat(10), []], [10, 'c'.repeat(10), []], [0, '', []], [10, 'c'.repeat(10), []], [10, 'c'.repeat(10), over], [9, `${'e'.repeat(9)}f`, over], [9, `${'e'.repeat(9)}h`, over]]);
+  });
+
   for (const [type, about] of [['ThrowsInBody', 'in its body'], ['ThrowsInBinding', 'in the first run of a binding'], ['ReturnsNothing', 'by returning nothing'], ['ReturnsTwo', 'by returning two elements']] as const) {
     test(`a component that fails ${about} is reported once, leaves nothing alive, and is drawn when the agent mends it`, async ({ page }) => {
       const seen = await page.evaluate(async type => {

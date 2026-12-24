@@ -14,6 +14,9 @@ export interface ComponentImplementation {
   render(context: RenderContext): unknown;
 }
 
+/** Hears the length of each text that will be drawn. It throws when the surface draws too much text already. */
+export type Count = (characters: number) => void;
+
 /** What one instance draws with. It is good for as long as the instance is on the page. */
 export interface RenderContext {
   readonly surfaceId: string;
@@ -23,8 +26,11 @@ export interface RenderContext {
   /**
    * A tracked getter for what a property stands for. `as` makes the value a component wants of what the agent sent,
    * which can be of any type. A text, number or boolean wakes a reader only when it is another one.
+   *
+   * An `as` that makes text gives the length of each to `count`, inside a list too. Every row of a template may make
+   * one of the same large object, and only the surface as a whole can tell that it is too much.
    */
-  prop<T = unknown>(name: string, as?: (value: unknown) => T): () => T | undefined;
+  prop<T = unknown>(name: string, as?: (value: unknown, count: Count) => T): () => T | undefined;
   /** A tracked getter: whether the agent sent the property at all. */
   has(name: string): () => boolean;
   /**
