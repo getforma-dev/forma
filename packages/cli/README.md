@@ -315,12 +315,12 @@ The printed command changes to the install directory when needed so npm can
 resolve workspace packages. For example, a stack app with an admin lockfile
 prints `cd admin && npm ci` at the app root. Forma's build packages and the
 CLI are dev dependencies. Where npm leaves those out, for example with
-`NODE_ENV=production` or with `omit=dev` in `.npmrc`, each printed install
-command ends with `--include=dev`.
+`NODE_ENV=production` or with `omit=dev` in `.npmrc`, each npm install command
+that the CLI suggests ends with `--include=dev`.
 
 | Code | Exit | Meaning | Next |
 | --- | --- | --- | --- |
-| `CLI-001` | 3 | Version mismatch | `npm i -D -E @getforma/cli@<version>` |
+| `CLI-001` | 3 | Version mismatch | `npm i -D -E @getforma/cli@<version> --include=dev` |
 | `CLI-002` | 2 | Path outside the root or not resolvable | Check the path and use a file in the app |
 | `CLI-003` | 3 | No app or missing dependencies | Check the working directory and restore the app dependencies |
 | `CLI-004` | 2 | Ambiguous edit target | Check the named file and place the snippet by hand if supplied |

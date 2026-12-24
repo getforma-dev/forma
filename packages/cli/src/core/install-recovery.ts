@@ -74,7 +74,7 @@ try {
 export function installRecovery(moduleURL: string | URL): { message: string; next: string[] } {
   const fallback = {
     message: "part of @getforma/cli's install is missing or broken; run npm ci in the folder whose node_modules holds it",
-    next: ['npm ci'],
+    next: ['npm ci --include=dev'],
   };
   try {
     // Both the launcher and installed dist chunks sit one directory below the package.

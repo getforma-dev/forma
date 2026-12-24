@@ -65,7 +65,7 @@ try {
 function installRecovery(moduleURL) {
   const fallback = {
     message: "part of @getforma/cli's install is missing or broken; run npm ci in the folder whose node_modules holds it",
-    next: ["npm ci"]
+    next: ["npm ci --include=dev"]
   };
   try {
     const modules = path.resolve(path.dirname(fileURLToPath(moduleURL)), "../../..");

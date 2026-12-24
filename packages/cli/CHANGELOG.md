@@ -12,9 +12,11 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 [Source](https://github.com/getforma-dev/forma/tree/cli-v3.2.5/packages/cli)
 
 - Where npm leaves out dev dependencies, for example with
-  `NODE_ENV=production` or `omit=dev`, every install command that the CLI
-  prints ends with `--include=dev`, and `CLI-003` says why. Before, its
+  `NODE_ENV=production` or `omit=dev`, every npm install command that the CLI
+  suggests ends with `--include=dev`, and `CLI-003` says why. Before, its
   `npm ci` left the build packages out again and the same refusal came back.
+  The `npm ci` in the `AGENTS.md` rules and in `forma explain CLI-003` always
+  has the flag.
 - `forma mcp` started from an `npx` or global copy, in an app without the CLI,
   gives the line that installs it and then the line that starts the server.
   Before, `CLI-015` gave only the second, which ran a file that was not there.

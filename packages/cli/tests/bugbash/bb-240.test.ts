@@ -6,7 +6,7 @@
 // says why. Everywhere else the lines are as they were.
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, renameSync, symlinkSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { agentsCommand, type AgentsData } from '../../src/commands/agents.js';
@@ -257,6 +257,27 @@ describe('BB-240: each npm install line that forma prints for such an app', () =
     expect(found).toHaveLength(2);
     for (const line of found) expect(line).toContain(' --include=dev');
   }, 60_000);
+});
+
+describe('BB-240: the texts that do not know the shell always have the flag', () => {
+  /** The npm install commands of a text. */
+  const lines = (text: string) => text.match(/npm (?:ci|install|i)\b(?: -[DE]| @getforma\/cli@\S+| --include=dev)*/g) ?? [];
+
+  it('the rules block that forma agents writes', () => {
+    const root = makeStack(tempDir());
+    agentsNext(root);
+    expect(lines(readFileSync(path.join(root, 'AGENTS.md'), 'utf8')).filter((line) => line.startsWith('npm ci'))).toEqual(['npm ci --include=dev']);
+  });
+
+  it.each(['CLI-001', 'CLI-003'])('forma explain %s, in the shell and in forma mcp', async (code) => {
+    const root = coreOnly();
+    const mcp = await call(await connect(root), 'explain', { code });
+    for (const text of [(await forma(root, ['explain', code, '--json'])).out, JSON.stringify(mcp.structuredContent)]) {
+      const found = lines(text);
+      expect(found).not.toEqual([]);
+      for (const line of found) expect(line).toMatch(/ --include=dev$/);
+    }
+  });
 });
 
 describe('BB-240: the printed line, run where it was printed, ends the refusal', () => {
