@@ -7,6 +7,8 @@
  *
  * Without a reference it reads upstream's default branch. `--weekly` reads the
  * default branch and the newest tag of both standards, for the scheduled issue.
+ * There, a comparison that fails is a line in the report and not an exit code,
+ * so that it cannot hide the others; the first line then says `incomplete`.
  * It reports and never moves a pin; `agent-ui-vendor.mjs --write` does that.
  *
  * Upstream is data. Git fetches one commit into an empty bare repository in a
@@ -52,12 +54,16 @@ function openRepository(remote) {
 const text = bytes => bytes.toString('utf8').trim();
 const blobId = bytes => createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 
-/** The newest tag by commit date. Both projects tag many packages from one repository, so names do not sort. */
+/**
+ * The newest tag by date. Both projects tag many packages from one repository, so names do not sort.
+ * It is fetched by `id`: git allows names we would not pass on, so the name is only printed.
+ */
 function newestTag(remote) {
   const repository = openRepository(remote);
   try {
     repository.fetch('tree:0', ['refs/tags/*:refs/tags/*']);
-    return text(repository.git(['for-each-ref', '--sort=-creatordate', '--count=1', '--format=%(refname:strip=2)', 'refs/tags']));
+    const [id, name] = text(repository.git(['for-each-ref', '--sort=-creatordate', '--count=1', '--format=%(objectname)%0a%(refname:strip=2)', 'refs/tags'])).split('\n');
+    return { kind: 'newest tag', name, id };
   } finally {
     repository.close();
   }
@@ -89,6 +95,7 @@ function readUpstream(remote, name, provenance, vendored) {
   try {
     fetch('blob:none', [name]);
     const [commit, committed] = text(git(['log', '-1', '--format=%H%n%cI', 'FETCH_HEAD'])).split('\n');
+    if (!commit) throw new Error('the reference does not lead to a commit');
     const entries = git(['ls-tree', '-r', '-z', '--full-tree', commit]).toString('utf8').split('\0').filter(Boolean).map(line => {
       const [, mode, id, path] = /^(\d+) \w+ ([0-9a-f]+)\t([\s\S]+)$/.exec(line);
       return { path, id, regular: mode === '100644' || mode === '100755' };
@@ -123,16 +130,15 @@ function packageVersions(manifests) {
   }));
 }
 
-/** Compare one standard's vendored copy with upstream at `reference`: `{ kind, name }`. */
+/** Compare one standard's vendored copy with upstream at `reference`: `{ kind, name, id? }`. */
 export function compareWithUpstream(standard, reference, { root = VENDOR_ROOT, remote } = {}) {
   // A leading dash would be an option to git, and a colon would write a ref.
-  if (!/^[\w@][\w.@+/-]*$/.test(reference.name)) throw new Error('the reference is not a commit, tag or branch name');
+  const wanted = reference.id ?? reference.name;
+  if (!/^[\w@][\w.@+/-]*$/.test(wanted)) throw new Error('the reference is not a commit, tag or branch name');
   const problems = verifySource(standard, root);
   if (problems.length > 0) throw new Error(`the vendored copy is not intact, so there is nothing to compare with:\n${problems.join('\n')}`);
   const provenance = readProvenance(standard, root);
   const vendored = new Map([...readManifest(standard, root).keys()].map(path => [path.slice('upstream/'.length), readFileSync(join(root, standard, path))]));
-  // The full name, because a branch may have the same name as a tag.
-  const wanted = reference.kind === 'newest tag' ? `refs/tags/${reference.name}` : reference.name;
   const upstream = readUpstream(remote ?? provenance.repository, wanted, provenance, vendored);
   const versions = packageVersions(upstream.manifests);
   const result = {
@@ -145,12 +151,24 @@ export function compareWithUpstream(standard, reference, { root = VENDOR_ROOT, r
   return { ...result, level: classify(result, standard) };
 }
 
-/** The default branch and the newest tag. A tag that adds nothing to the comparison is only named. */
+/** Why a comparison failed. For git that is its last line, not node's message, which begins with the whole command. */
+const reasonOf = error => error.stderr?.toString('utf8').trim().split('\n').at(-1)
+  || (error.status ? 'git stopped without a message, as it does when there is nothing to fetch' : error.message);
+
+/**
+ * The default branch and the newest tag. A tag that adds nothing to the comparison is only named.
+ * Whatever goes wrong with one of them becomes its `failed` reason, and the other is still compared.
+ */
 export function compareWeekly(standard, options = {}) {
+  const attempt = (reference, work) => {
+    try { return work(); } catch (error) { return { standard, reference, failed: reasonOf(error) }; }
+  };
+  const compare = reference => attempt(reference, () => compareWithUpstream(standard, reference, options));
   const provenance = readProvenance(standard, options.root);
-  const branch = compareWithUpstream(standard, { kind: 'default branch', name: 'HEAD' }, options);
-  const name = newestTag(options.remote ?? provenance.repository);
-  const tag = compareWithUpstream(standard, { kind: 'newest tag', name }, options);
+  const branch = compare({ kind: 'default branch', name: 'HEAD' });
+  const newest = attempt({ kind: 'newest tag' }, () => ({ reference: newestTag(options.remote ?? provenance.repository) }));
+  const tag = newest.failed === undefined ? compare(newest.reference) : newest;
+  if (tag.failed !== undefined) return [branch, tag];
   const { reference, commit, committed } = tag;
   if (commit === branch.commit) return [branch, { standard, reference, commit, committed, skipped: 'same' }];
   if (Date.parse(committed) < Date.parse(provenance.committed)) return [branch, { standard, reference, commit, committed, skipped: 'older' }];

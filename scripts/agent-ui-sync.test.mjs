@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -52,6 +52,16 @@ test('an edited option is compared with the option it replaced; a new option is 
   const [a, b, c] = [{ $ref: '#/a' }, { type: 'object', maxProperties: 1 }, { $ref: '#/c' }];
   assert.deepEqual(diffSchema({ oneOf: [a, b] }, { oneOf: [a, { ...b, maxProperties: 2 }] }), [{ at: 'oneOf[1]', change: 'maxProperties', from: 1, to: 2 }]);
   assert.deepEqual(diffSchema({ oneOf: [a, b] }, { oneOf: [c, a, b] }), [{ at: '', change: 'oneOf option added', to: c }]);
+});
+
+test('an empty object of names that appears or goes is a change', () => {
+  assert.deepEqual(diffSchema({}, { properties: {} }), [{ at: '', change: 'properties', from: undefined, to: {} }]);
+  assert.deepEqual(diffSchema({ a: { $defs: {} } }, { a: {} }), [{ at: 'a', change: '$defs', from: {}, to: undefined }]);
+});
+
+test('a property named title inside dependentRequired is not wording', () => {
+  const [before, after] = [{ dependentRequired: { title: ['a'] } }, { dependentRequired: { title: ['b'] } }];
+  assert.deepEqual(diffSchema(before, after), [{ at: '', change: 'dependentRequired', from: { title: ['a'] }, to: { title: ['b'] } }]);
 });
 
 test('definitions, components and functions are added, removed and changed by name', () => {
@@ -119,6 +129,16 @@ test('only a schema change or a newer version asks for a decision', () => {
   assert.equal(level({}, { 'conformance/core/x.yaml': '- name: "' }), 'ordinary', 'an unreadable suite');
   assert.equal(level({}, {}, { newerVersions: ['specification/v1_1/'] }), 'minor');
   assert.equal(level({}, {}, { bridgePackages: [{ name: 'p', pinned: '1.0.0', found: '1.0.1' }] }), 'ordinary');
+});
+
+test('a schema nested too deeply to print is listed as unreadable', () => {
+  const schema = 'spec/1.0/schema.json';
+  const nested = depth => `{"$defs":{"A":{"const":${'['.repeat(depth)}${']'.repeat(depth)}}}}`;
+  const at = depth => compare('ag-ui', { [schema]: '{}' }, { [schema]: nested(depth) });
+  assert.deepEqual(at(20_000).unreadable, [{ path: schema, reason: 'nested more than 200 levels deep' }]);
+  assert.equal(at(20_000).level, 'minor');
+  assert.deepEqual(at(100).unreadable, []);
+  assert.deepEqual(at(100).schemas[0].added, ['A']);
 });
 
 test('a higher version folder beside a copied one is found', () => {
@@ -206,6 +226,40 @@ test('the weekly run compares a newer tag and only names an older or equal one',
   assert.deepEqual(tagged(), ['ancient', 'older']);
 });
 
+test('the name of the newest tag is only printed, whatever git allows in it', t => {
+  const { upstream, commit, options } = fixture(t);
+  commit({ 'docs/spec/1.0/index.mdx': 'two\n' }, '2026-01-04T00:00:00Z');
+  git(upstream, 'tag', '--annotate', '--message=x', 'v2(beta)#1');
+  commit({ 'docs/spec/1.0/index.mdx': 'three\n' }, '2026-01-05T00:00:00Z');
+  const [, tag] = compareWeekly('ag-ui', options);
+  assert.equal(tag.level, 'ordinary');
+  assert.equal(tag.commit, git(upstream, 'rev-parse', 'main~1'));
+  assert.match(renderReport({ runs: [tag], packages: [] }), /newest tag `v2\(beta\)#1` at /);
+});
+
+test('a comparison that fails is a line in the weekly report and does not hide the other', t => {
+  const { upstream, commit, options } = fixture(t);
+  commit({ 'spec/1.0/schema.json': { $defs: { Tool: { type: 'string' } } } }, '2026-01-03T00:00:00Z');
+  const withoutTags = compareWeekly('ag-ui', options);
+  assert.deepEqual(withoutTags.map(({ level, failed }) => level ?? failed), ['minor', 'git stopped without a message, as it does when there is nothing to fetch']);
+  assert.match(renderReport({ runs: withoutTags, packages: [] }), /\n- \*\*AG-UI\*\*, newest tag: could not be compared: `git stopped [^`]+`\.\n/);
+
+  git(upstream, 'tag', '--annotate', '--message=x', 'blob', 'HEAD:LICENSE');
+  const runs = compareWeekly('ag-ui', options);
+  assert.deepEqual(runs.map(({ level, failed }) => level ?? failed), ['minor', 'the reference does not lead to a commit']);
+  const report = renderReport({ runs, packages: [] });
+  assert.match(report, /^<!-- agent-ui-sync: incomplete -->\n/);
+  assert.match(report, /newest tag `blob`: could not be compared: `the reference does not lead to a commit`\./);
+  assert.match(report, /`type added`: `string`/, 'the default branch is still reported');
+  assert.match(report, /\*\*Decision needed: AG-UI\.\*\* .+\n$/);
+
+  git(upstream, 'tag', '--force', 'blob', 'main');
+  git(upstream, 'symbolic-ref', 'HEAD', 'refs/heads/gone');
+  const [branch, tag] = compareWeekly('ag-ui', options);
+  assert.match(branch.failed, /^fatal: .*HEAD/, "git's own reason");
+  assert.equal(tag.level, 'minor', 'the tag is still compared');
+});
+
 test('a reference that git could read as an option or a refspec is refused', () => {
   for (const name of ['--upload-pack=x', '-x', 'a:b', 'a b', 'a\nb', '']) {
     assert.throws(() => compareWithUpstream('ag-ui', { kind: 'given', name }), /not a commit, tag or branch name/, JSON.stringify(name));
@@ -262,6 +316,28 @@ test('upstream text cannot leave its code span', () => {
   assert.doesNotMatch(report, /[\u2028\u202e]/);
 });
 
+test('without a known answer the report says so instead of "no decision needed"', () => {
+  const failed = { standard: 'a2ui', reference: { kind: 'default branch', name: 'HEAD' }, failed: HOSTILE };
+  const report = renderReport({ runs: [failed], packages: [] });
+  assert.equal(hasNews({ runs: [failed], packages: [] }), true);
+  assert.match(report, /\*\*Decision not known: A2UI\.\*\* .+\n$/);
+  assert.doesNotMatch(report, /[Nn]o decision needed/);
+  assert.doesNotMatch(report.replace(/`[^`\n]*`/g, ''), /@|#1|closes/);
+});
+
+test('"wording only" is said only when every change is wording', () => {
+  const summary = (before, after) => {
+    const path = 'spec/1.0/schema.json';
+    const result = compare('ag-ui', { [path]: { $defs: { A: before } } }, { [path]: { $defs: { A: after } } });
+    const commit = 'a'.repeat(40);
+    return renderReport({ runs: [{ standard: 'ag-ui', reference: { kind: 'given', name: 'main' }, commit, committed: '2026-01-01', ...result }], packages: [] });
+  };
+  assert.match(summary({ title: 'a' }, { title: 'b' }), /1 changed \(wording only\)/);
+  const emptied = summary({}, { properties: {} });
+  assert.match(emptied, /1 changed;/);
+  assert.match(emptied, /`A` in `spec\/1\.0\/schema\.json`: `properties` added: `\{\}`/);
+});
+
 test('code() always gives one closed span', () => {
   for (const value of ['', '`', '\n', ' a ', '😀'.repeat(500), undefined, null, { a: '`' }]) assert.match(code(value), /^`[^`\n]+`$/u);
 });
@@ -293,4 +369,56 @@ test('the weekly workflow has least permissions, skips forks and gives the token
   assert.doesNotMatch(JSON.stringify(workflow), /secrets\./);
   // An expression inside a script would paste text into the shell.
   for (const step of report.steps) assert.doesNotMatch(step.run ?? '', /\$\{\{/);
+});
+
+/** Run one step's script with a stand-in for `gh` that answers from `issue` and records each call that writes. */
+async function runStep(t, name, report, issue) {
+  const { parse } = await import('yaml');
+  const workflow = parse(readFileSync(new URL('../.github/workflows/agent-ui-upstream.yml', import.meta.url), 'utf8'));
+  const folder = temporary(t);
+  writeFileSync(join(folder, 'report.md'), report);
+  writeFileSync(join(folder, 'body'), issue ?? '');
+  writeFileSync(join(folder, 'calls'), '');
+  writeFileSync(join(folder, 'gh'), `#!/usr/bin/env bash
+case "$*" in
+  *--method*) printf '%s\\n' "$*" >> "$RUNNER_TEMP/calls" ;;
+  *"issues?"*) ${issue === undefined ? ':' : 'echo 7'} ;;
+  *"issues/7 --jq .body") cat "$RUNNER_TEMP/body"; echo ;;
+  *) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+`, { mode: 0o755 });
+  const { run } = workflow.jobs.report.steps.find(step => step.name === name);
+  const { status, stderr } = spawnSync('bash', ['-e', '-c', run], {
+    encoding: 'utf8', env: { PATH: `${folder}:${process.env.PATH}`, RUNNER_TEMP: folder, GITHUB_REPOSITORY: 'o/r', TITLE: 'the title' },
+  });
+  return { status, stderr, folder, calls: readFileSync(join(folder, 'calls'), 'utf8').split('\n').filter(Boolean) };
+}
+
+test('the issue is opened on news, and a changed decision is also a comment', async t => {
+  const step = 'Open or update the one report issue';
+  const written = async (report, issue) => {
+    const { status, stderr, folder, calls } = await runStep(t, step, report, issue);
+    assert.equal(status, 0, stderr);
+    return calls.map(call => call.replace(folder, '')).map(call => call.replace('api --silent --method ', ''));
+  };
+  const [news, quiet] = [renderReport({ runs: [hostileRun()], packages: [] }), renderReport({ runs: [], packages: [] })];
+  const open = 'POST repos/o/r/issues -f title=the title -F body=@/report.md';
+  const edit = 'PATCH repos/o/r/issues/7 -F body=@/report.md';
+  assert.deepEqual(await written(quiet), []);
+  assert.deepEqual(await written(news), [open]);
+  assert.deepEqual(await written(news, news), [edit]);
+  assert.deepEqual(await written(news, news.replaceAll('\n', '\r\n')), [edit], 'a body edited on the site has other line ends');
+  const [comment, ...rest] = await written(news, quiet);
+  assert.match(comment, /^POST repos\/o\/r\/issues\/7\/comments -f body=\*\*Decision needed: A2UI\.\*\* [^`@]+$/);
+  assert.deepEqual(rest, [edit]);
+});
+
+test('a comparison that failed fails the job, after the issue is written', async t => {
+  const { parse } = await import('yaml');
+  const step = 'Fail when a comparison could not be made';
+  const workflow = parse(readFileSync(new URL('../.github/workflows/agent-ui-upstream.yml', import.meta.url), 'utf8'));
+  assert.equal(workflow.jobs.report.steps.at(-1).name, step);
+  const failed = { standard: 'a2ui', reference: { kind: 'default branch', name: 'HEAD' }, failed: 'x' };
+  assert.equal((await runStep(t, step, renderReport({ runs: [failed], packages: [] }))).status, 1);
+  assert.equal((await runStep(t, step, renderReport({ runs: [hostileRun()], packages: [] }))).status, 0);
 });

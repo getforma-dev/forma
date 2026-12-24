@@ -53,7 +53,7 @@ const NAMED_SCHEMAS = new Map([
 ]);
 const VALUE_SETS = new Map([['required', 'required property'], ['enum', 'enum value'], ['type', 'type']]);
 const SCHEMA_LISTS = new Set(['oneOf', 'anyOf', 'allOf', 'prefixItems']);
-const PLAIN_VALUES = new Set(['const', 'default', 'examples']);
+const PLAIN_VALUES = new Set(['const', 'default', 'examples', 'dependentRequired']);
 const WORDING = new Set(['title', 'description', '$comment', 'examples', 'instructions']);
 
 /** The changes between two schemas, as `{ at, change, from?, to? }`. `at` is the place inside the definition. */
@@ -68,7 +68,10 @@ export function diffSchema(before, after, at = '') {
     if (isDeepStrictEqual(from, to)) return [];
     if (NAMED_SCHEMAS.has(key) && isObject(from ?? {}) && isObject(to ?? {})) {
       const label = NAMED_SCHEMAS.get(key);
-      return keysOf(from ?? {}, to ?? {}).flatMap(name => {
+      const names = keysOf(from ?? {}, to ?? {});
+      // An empty object that appeared or went has no name to report, but it is a change.
+      if (names.length === 0) return [{ at, change: key, from, to }];
+      return names.flatMap(name => {
         if (!Object.hasOwn(from ?? {}, name)) return [{ at, change: `${label} added`, to: name }];
         if (!Object.hasOwn(to ?? {}, name)) return [{ at, change: `${label} removed`, from: name }];
         return diffSchema(from[name], to[name], inside(name));
@@ -119,9 +122,22 @@ function definitionsOf(schema) {
   return definitions;
 }
 
+// The vendored schemas nest 12 levels. Far beyond that, comparing or printing one would exhaust the stack.
+const DEEPEST = 200;
+
+function parseSchema(bytes) {
+  const schema = JSON.parse(bytes.toString('utf8'));
+  let level = [schema];
+  for (let depth = 0; level.length > 0; depth += 1) {
+    if (depth > DEEPEST) throw new Error(`nested more than ${DEEPEST} levels deep`);
+    level = level.flatMap(value => (typeof value === 'object' && value !== null ? Object.values(value) : []));
+  }
+  return schema;
+}
+
 /** Definitions added, removed and changed between two texts of one schema file. A missing file has no definitions. */
 export function diffSchemaFile(before, after) {
-  const read = bytes => (bytes === undefined ? new Map() : definitionsOf(JSON.parse(bytes.toString('utf8'))));
+  const read = bytes => (bytes === undefined ? new Map() : definitionsOf(parseSchema(bytes)));
   const [from, to] = [read(before), read(after)];
   const { added, removed, changed } = diffNames(from, to);
   return { added, removed, changed: changed.map(name => ({ name, changes: diffSchema(from.get(name), to.get(name)) })) };

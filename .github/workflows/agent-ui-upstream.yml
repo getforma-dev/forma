@@ -43,7 +43,20 @@ jobs:
           number=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
             --jq 'map(select(.pull_request == null and .title == env.TITLE)) | .[0].number // empty')
           if [ -n "$number" ]; then
+            # GitHub notifies nobody of an edited body, so a new decision is also a comment.
+            # The report's last line is the decision, in our own words only.
+            previous=$(gh api "repos/$GITHUB_REPOSITORY/issues/$number" --jq .body)
+            decision=$(tail -n 1 "$RUNNER_TEMP/report.md")
+            if [ "$(tail -n 1 <<< "$previous" | tr -d '\r')" != "$decision" ]; then
+              gh api --silent --method POST "repos/$GITHUB_REPOSITORY/issues/$number/comments" -f "body=$decision"
+            fi
             gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/$number" -F "body=@$RUNNER_TEMP/report.md"
           elif [ "$(head -n 1 "$RUNNER_TEMP/report.md")" != '<!-- agent-ui-sync: no change -->' ]; then
             gh api --silent --method POST "repos/$GITHUB_REPOSITORY/issues" -f "title=$TITLE" -F "body=@$RUNNER_TEMP/report.md"
+          fi
+      - name: Fail when a comparison could not be made
+        run: |
+          if [ "$(head -n 1 "$RUNNER_TEMP/report.md")" = '<!-- agent-ui-sync: incomplete -->' ]; then
+            echo '::error::A comparison with upstream failed. The report names it.'
+            exit 1
           fi

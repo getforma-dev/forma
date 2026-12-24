@@ -41,6 +41,7 @@ node scripts/agent-ui-sync.mjs ag-ui <commit, tag or branch>     # what changed 
 The report lists the schema definitions, conformance cases, texts and bridge
 sources that differ, and ends with the decision rule 5 asks for. A
 [weekly workflow](../../.github/workflows/agent-ui-upstream.yml) writes it to one
-open issue for both standards. The report also compares the upstream packages we
+open issue for both standards, and adds a comment when the decision changes. A
+comparison that fails is named in the issue and fails the workflow run. The report also compares the upstream packages we
 test against ([`agent-ui-packages.json`](../../scripts/agent-ui-packages.json))
 with npm. Nothing it fetches is installed or run, and it never moves a pin.

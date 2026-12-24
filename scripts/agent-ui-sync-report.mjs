@@ -38,11 +38,13 @@ const onlyWording = schemas => schemas.every(({ added, removed, changed }) => ad
   && changed.every(({ changes }) => changes.every(change => change.wording)));
 
 function reference({ standard, reference: { kind, name }, commit, committed }) {
-  const from = kind === 'default branch' ? 'default branch' : kind === 'newest tag' ? `newest tag ${code(name)}` : code(name);
-  return `**${TITLES[standard]}**, ${from} at \`${commit.slice(0, 12)}\` (${day(committed)})`;
+  const from = kind === 'given' ? code(name) : kind === 'newest tag' && name !== undefined ? `${kind} ${code(name)}` : kind;
+  const at = commit === undefined ? '' : ` at \`${commit.slice(0, 12)}\` (${day(committed)})`;
+  return `**${TITLES[standard]}**, ${from}${at}`;
 }
 
 function verdict(run) {
+  if (run.failed !== undefined) return `${reference(run)}: could not be compared: ${code(run.failed)}.`;
   if (run.skipped === 'older') return `${reference(run)}: older than the pinned commit, not compared.`;
   if (run.skipped === 'same') return `${reference(run)}: the same commit as the default branch.`;
   if (run.level === 'none') return `${reference(run)}: no change.`;
@@ -114,18 +116,24 @@ function packageLine({ name, version, why, latest }) {
   return `- ${code(name)} pinned at ${code(version)}: ${state}. ${why}`;
 }
 
+/** Always the last line of the report, and made only of our own words: the workflow posts it as a comment when it changes. */
 function decision(runs) {
-  const needing = [...new Set(runs.filter(run => run.level === 'minor').map(run => TITLES[run.standard]))];
+  const standards = wanted => [...new Set(runs.filter(wanted).map(run => TITLES[run.standard]))];
+  const needing = standards(run => run.level === 'minor');
   if (needing.length > 0) {
     return `**Decision needed: ${needing.join(' and ')}.** A 1.0 schema changed inside its version, or a newer version exists. `
       + 'We treat that like a new minor version: the pin does not move until a decision on this report is recorded.';
   }
+  const unknown = standards(run => run.failed !== undefined);
+  if (unknown.length > 0) return `**Decision not known: ${unknown.join(' and ')}.** A comparison failed, so the pin does not move until it works again.`;
   if (runs.some(run => run.level === 'ordinary')) return '**No decision needed.** No 1.0 schema changed. The pin can move in an ordinary reviewed change.';
   return '**No decision needed.** The pin stays where it is.';
 }
 
-/** Whether there is anything to tell. */
-export const hasNews = ({ runs, packages }) => runs.some(run => run.level !== undefined && run.level !== 'none')
+const hasFailure = ({ runs }) => runs.some(run => run.failed !== undefined);
+
+/** Whether there is anything to tell. A comparison that failed is news. */
+export const hasNews = ({ runs, packages }) => runs.some(run => run.failed !== undefined || (run.level !== undefined && run.level !== 'none'))
   || packages.some(({ version, latest }) => latest !== undefined && latest !== version);
 
 /** The report, folded, with long lists shortened until it fits in `maxLength` characters. */
@@ -134,7 +142,8 @@ export function renderReport(report, maxLength = Infinity) {
   const behind = packages.filter(({ version, latest }) => latest !== undefined && latest !== version).length;
   const unknown = packages.filter(({ latest }) => latest === undefined).length;
   const write = limit => [
-    `<!-- agent-ui-sync: ${hasNews(report) ? 'news' : 'no change'} -->`,
+    // The workflow reads this line.
+    `<!-- agent-ui-sync: ${hasFailure(report) ? 'incomplete' : hasNews(report) ? 'news' : 'no change'} -->`,
     [
       ...runs.map(run => `- ${verdict(run)}`),
       `- **Pinned development packages**: ${behind === 0 ? 'no newer version seen' : `${behind} of ${packages.length} differ from npm's latest`}${unknown > 0 ? `; ${unknown} could not be checked` : ''}.`,
