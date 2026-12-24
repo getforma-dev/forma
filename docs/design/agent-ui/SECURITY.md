@@ -119,10 +119,10 @@ The engine's caps are fixed. The reader's and the server's are defaults that an 
 |---|---|---|---|---|
 | Line of a stream | 1,048,576 bytes | Reader | Chosen | JSON has no raw newline, so one event is one line. 36 times the largest measured event |
 | One event (joined `data:` lines) | 1,048,576 bytes | Reader | Chosen | The same number, so joining lines cannot pass the line cap |
-| Bytes received and not yet handed on | 2,097,152 bytes | Reader | Chosen | One event being put together and one waiting. Past it the reader stops reading |
+| Bytes held for an event that is not complete | 2,097,152 bytes | Reader | Chosen | The `data` read so far and the line being read: the line cap and the event cap together. A chunk is not counted, because the browser chooses its size: a page that was busy gets close to 2 MiB in one, full of complete events. The cap on the response bounds it |
 | Bytes in one response, comments included | 16,777,216 bytes | Reader | Chosen | Stops endless comments and small events. Counted across every run in the response, so a series of small runs does not pass it. 555 times the measured first run |
 | Events in one response | 10,000 | Reader | Chosen | The measured run has 8 and upstream's largest scaling case feeds 4,000 messages. Text sent one token an event reaches it near 10,000 tokens |
-| Silence, and whole response | 30 s, 300 s | Reader | Chosen | Our producer sends a keep-alive comment every 15 s, so 30 s is two missed. An interrupt ends its run, so no run waits for a person |
+| Silence, and whole response | 30 s, 300 s | Reader | Chosen | The reader gives the page a turn when more than 50 ms have passed since the last one it gave, so both also hold while a flood is read. Our producer sends a keep-alive comment every 15 s, so 30 s is two missed. An interrupt ends its run, so no run waits for a person |
 | Nesting depth: components, data model values, JSON in a message | 50 | Engine, `forma-a2ui` | Upstream | `a2ui_protocol.md` (`RECURSION_LIMIT_EXCEEDED`); `validator_v1_0.yaml` passes 50 and refuses 51 |
 | Expression nesting | 100 | Engine | Upstream | The same passage; `expressions.yaml` passes 100 and refuses 101 |
 | Expression text and parts | 10,000 characters, 1,000 parts | Engine | Upstream | `conformance_harness_implementation_guide.md`, expression parsers |
@@ -132,7 +132,7 @@ The engine's caps are fixed. The reader's and the server's are defaults that an 
 | Components held in one surface | 10,000 | Engine | Chosen | A component that is never drawn still costs memory. Same number as expanded nodes |
 | Live surfaces in one engine | 32 | Engine | Chosen | The reference dashboard has 1. Stops a thread that creates surfaces and never deletes them |
 | Operations in one patch | 1,000 | Reader | Chosen | The largest measured change has 2. Past 1,000 a snapshot is cheaper |
-| Size of state, or of one activity's content, after a patch | 100,000 JSON values | Reader | Chosen | Stops `copy` doubling (A7). At about ten bytes a value it is one event's worth |
+| Size of state, or of one activity's content, after a patch | 100,000 JSON values | Reader | Chosen | Stops `copy` doubling (A7). At about ten bytes a value it is one event's worth. The operations of one patch may copy, move and compare ten times as many, because a `copy` over the last one takes time and no room |
 | Messages in one surface activity | 200 | Bridge | Bridge contract | Past it the page asks for a full paint, which starts a new log ([BRIDGE.md](BRIDGE.md) 2.4) |
 | JSON depth outside A2UI: state, patch values, request body | 64 | Reader, `forma-ag-ui` | Chosen | Holds an A2UI payload of depth 50 and its envelope. forma-ir uses 64 too |
 | Request body | 2,097,152 bytes | `forma-ag-ui` | Measured, Axum's default | 870 times the largest measured request. Holds the 42,686-byte Basic Catalog 49 times |
@@ -210,7 +210,7 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-3 | FORMA-483 | `crates/forma-a2ui/tests/builder.rs` > "every_surface_the_builder_writes_passes_strict_validation" | planned |
 | AS-4 | FORMA-467 | `crates/forma-ag-ui/tests/trust_policy.rs` > "client_system_and_assistant_messages_never_reach_the_history"; "client_tools_outside_the_allow_list_are_dropped_and_named"; "client_state_that_fails_its_schema_is_refused"; "undeclared_context_and_forwarded_props_are_dropped" | planned |
 | AS-4 | FORMA-467 | `crates/forma-ag-ui/tests/thread_store.rs` > "a_thread_id_from_another_owner_reads_no_history" | planned |
-| AS-5 | FORMA-469 | `packages/ag-ui/tests/reader/caps.test.ts` > "cap %s: one over ends the run with %s, and exactly at the cap passes" (line, event, buffered, response bytes, events, silence, response time, JSON depth inside a state snapshot); "many small runs in one response do not reset the caps" | planned |
+| AS-5 | FORMA-469 | `packages/ag-ui/tests/reader/caps.test.ts` > "cap %s: one over ends the run with %s, and exactly at the cap passes" (line, event, buffered, response bytes, events, silence, response time, JSON depth inside a state snapshot); "many small runs in one response do not reset the caps"; `packages/ag-ui/tests/reader/stop.test.ts` > "a timer that calls stop() ends it"; "the time for the whole response ends it"; `packages/ag-ui/tests/state/json-patch.test.ts` > "hundreds of %s stop at the cap on the work, and a few do not" | proved |
 | AS-5 | FORMA-554 | upstream `validator_v1_0.yaml` > `test_v10_component_nesting_depth_at_limit`, `test_v10_component_nesting_depth_one_past_limit_error`; then `packages/a2ui/tests/validation/caps.test.ts` > "nested templates past 10,000 expanded nodes are refused before any node is built"; "the 10,001st component and the 33rd surface are refused" | planned |
 | AS-5 | FORMA-473 | `packages/ag-ui/tests/state/patch-caps.test.ts` > "a patch of 1,001 operations is refused whole"; "thirty copy operations that double %s stop at 100,000 values" (state, activity content) | planned |
 | AS-5 | FORMA-467 | `crates/forma-ag-ui/tests/limits.rs` > "a_body_one_byte_over_the_cap_gets_413_and_no_stream"; "a_conversation_longer_than_the_kept_history_is_served"; "json_nested_65_deep_is_refused_without_a_panic" | planned |
@@ -222,7 +222,7 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-8 | FORMA-466 | `crates/forma-ag-ui/tests/errors.rs` > "run_error_carries_a_code_and_a_fixed_sentence_never_the_source_error" | planned |
 | AS-8 | FORMA-476 | `packages/a2ui/tests/engine/error-report.test.ts` > "an error report names the path and never a value from the data model" | planned |
 | AS-9 | FORMA-534 | `packages/a2ui/e2e/policy.spec.ts` > "the gallery and a full run raise no policy violation in Chromium, Firefox and WebKit"; "the packages create no Trusted Types policy" | planned |
-| AS-9 | FORMA-469 | `packages/ag-ui/tests/reader/same-origin.test.ts` > "an endpoint on another origin is refused before any request" | planned |
+| AS-9 | FORMA-469 | `packages/ag-ui/tests/reader/same-origin.test.ts` > "an endpoint on another origin is refused before any request" | proved |
 | AS-10 | FORMA-483 | `crates/forma-a2ui/tests/action_decoder.rs` > "an_action_not_issued_for_the_surface_is_refused"; "an_action_issued_on_another_thread_is_refused"; "a_context_outside_the_declared_shape_is_refused" | planned |
 | AS-11 | FORMA-534 | `packages/a2ui/e2e/exfiltration.spec.ts` > "a surface with image, video and audio addresses on another origin sends no request there" | planned |
 | AS-11 | FORMA-489 | `packages/a2ui/tests/basic/media-address.test.ts` > "an address whose origin is not on the host's list is left absent" | planned |
@@ -242,8 +242,8 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-18 | FORMA-473 | `packages/ag-ui/tests/state/json-patch-prototype.test.ts` > "a patch path through %s is refused and Object.prototype is unchanged" | planned |
 | AS-18 | FORMA-554 | upstream `error_responses.yaml` > `test_error_response_update_data_model_prototype_pollution` | planned |
 | AS-18 | FORMA-476 | `packages/a2ui/tests/engine/prototype-keys.test.ts` > "a data path, component id or surface id named %s is refused and Object.prototype is unchanged" | planned |
-| AS-19 | FORMA-469 | `packages/ag-ui/tests/reader/truncation.test.ts` > "a stream that ends without its last event is reported as cut, never as finished" | planned |
-| AS-19 | FORMA-469 | `packages/ag-ui/tests/reader/order.test.ts` > "after RUN_FINISHED only RUN_ERROR or a new RUN_STARTED reaches application code" | planned |
+| AS-19 | FORMA-469 | `packages/ag-ui/tests/reader/truncation.test.ts` > "a stream that ends without its last event is reported as cut, never as finished" | proved |
+| AS-19 | FORMA-469 | `packages/ag-ui/tests/reader/order.test.ts` > "after RUN_FINISHED only RUN_ERROR or a new RUN_STARTED reaches application code" | proved |
 | AS-19 | FORMA-466 | `crates/forma-ag-ui/tests/builder.rs` > "every_sequence_the_builder_allows_validates_against_the_official_schema" | planned |
 | AS-20 | FORMA-556 | upstream `expressions.yaml` > `test_expr_error_max_depth_nested_interpolations` | planned |
 | AS-20 | FORMA-478 | `packages/a2ui/tests/functions/regex-safety.test.ts` > "the pattern %s is refused before any match runs" | planned |

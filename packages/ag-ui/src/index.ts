@@ -1,2 +1,16 @@
-/** The protocol version this package implements and declares. */
-export const AG_UI_PROTOCOL_VERSION = '1.0';
+export { createAgUiClient, RunActiveError } from './client.js';
+export type { AgUiClient, ClientOptions, Middleware, RunHooks, RunResult } from './client.js';
+export { activities, selectActivities } from './families/activities.js';
+export { selectState, state } from './families/state.js';
+export { selectSteps, steps } from './families/steps.js';
+export type { Step } from './families/steps.js';
+export { selectMessages, text } from './families/text.js';
+export type { TextMessage } from './families/text.js';
+export type * from './generated/types.js';
+export type { Limits } from './limits.js';
+export { ProtocolViolation } from './sequence.js';
+export type { SequenceRule } from './sequence.js';
+export { createRunStore } from './store.js';
+export type { Conversation, Draft, EventFamily, RunFailure, RunStatus, RunStore } from './store.js';
+export type { RunRequest } from './transport.js';
+export { AG_UI_PROTOCOL_VERSION } from './version.js';

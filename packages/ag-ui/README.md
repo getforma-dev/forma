@@ -12,6 +12,37 @@ own 0.x line. It is not part of the coordinated Forma release.
 | `@getforma/ag-ui/forma` | The run store as Forma signals. Needs `@getforma/core` |
 | `@getforma/ag-ui/testing` | Helpers for an application's tests |
 
+## Read a run
+
+```ts
+import { activities, createAgUiClient, selectMessages, text } from '@getforma/ag-ui';
+
+const client = createAgUiClient({ url: '/agent', families: [text(), activities()] });
+client.store.subscribe(() => draw(selectMessages(client.store)));
+
+const { status, failure } = await client.run({
+  threadId, runId: crypto.randomUUID(),
+  messages: [...client.store.conversation(), { id: crypto.randomUUID(), role: 'user', content: question }],
+});
+```
+
+A page names the event families it reads, and a bundler leaves the others out. An event that no
+family reads still reaches `onEvent`, checked.
+
+| `status` | What happened |
+|---|---|
+| `finished` | The agent said so, in the last run of the response. `store.outcome()` tells a cancelled or interrupted run from a complete one |
+| `failed` | The agent reported an error |
+| `rejected` | The request failed, or the stream broke the standard or passed a cap. `failure.kind` says which |
+| `truncated` | The stream was cut or went silent. What came before the cut is still there |
+| `aborted` | `stop()`, `dispose()`, or the page went away |
+
+One client serves one thread, because its store holds that thread's messages and state. For another
+conversation, make another client.
+
+`run()` rejects only when a run is already open. The endpoint must be on the page's own origin, and
+every try needs a new `runId`. `limits` changes a cap and cannot remove one.
+
 The Rust side is [`forma-ag-ui`](../../crates/forma-ag-ui/README.md).
 
 ## Use it before the first release
