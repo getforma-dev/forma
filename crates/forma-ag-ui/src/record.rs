@@ -6,6 +6,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde_json::Value;
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
@@ -59,6 +60,8 @@ pub struct ThreadSink {
     /// a write that is dropped does not leave open whether the store has it.
     saving: Option<Saving>,
     not_saved: bool,
+    /// While the page is given what the thread has, there is nothing to write down.
+    pub(crate) is_restating: bool,
 }
 
 /// Why a [`ThreadSink`] took no event.
@@ -172,6 +175,7 @@ impl ThreadSink {
             open: Some(open),
             saving: None,
             not_saved: false,
+            is_restating: true,
         }
     }
 }
@@ -203,10 +207,16 @@ impl Sink for ThreadSink {
         }
         let page = self.page.as_mut().ok_or(ThreadSinkError::Over)?;
         page.send(event).await.map_err(ThreadSinkError::Page)?;
-        if let Some(open) = &mut self.open {
+        if let Some(open) = self.open.as_mut().filter(|_| !self.is_restating) {
             open.record.take(event);
         }
         Ok(())
+    }
+
+    fn keep(&mut self, name: &str, value: Value) {
+        if let Some(open) = &mut self.open {
+            open.record.thread.keep(name, value);
+        }
     }
 
     fn end(&mut self, mut last: Vec<Event>) {
@@ -306,6 +316,8 @@ pub(crate) struct Record {
     page_tools: BTreeSet<String>,
     /// The page tools called in this run: the call and the tool.
     called: Vec<(String, String)>,
+    /// Whether an activity was sent whole.
+    painted: bool,
     /// What each agent is sending in chunks: a call or a message, and its id.
     chunks: BTreeMap<Option<String>, (bool, String)>,
 }
@@ -317,6 +329,7 @@ impl Record {
             thread,
             page_tools: page_tools.iter().cloned().collect(),
             called: Vec::new(),
+            painted: false,
             chunks: BTreeMap::new(),
         }
     }
@@ -424,7 +437,18 @@ impl Record {
                     subagent_run_id: event.subagent_run_id.clone(),
                 }));
             }
-            Event::MessagesSnapshot(event) => self.thread.replace(&event.messages),
+            Event::MessagesSnapshot(event) => {
+                let mut messages = event.messages.iter();
+                self.painted |= messages.any(|message| matches!(message, Message::Activity(_)));
+                self.thread.replace(&event.messages);
+            }
+            Event::StateSnapshot(event) => self.thread.set_state(event.snapshot.clone()),
+            Event::StateDelta(event) => self.thread.change_state(event),
+            Event::ActivitySnapshot(event) => {
+                self.painted = true;
+                self.thread.paint(event);
+            }
+            Event::ActivityDelta(event) => self.thread.change_activity(event),
             _ => {}
         }
     }
@@ -533,7 +557,7 @@ impl Record {
         let in_order = matches!(end, Event::RunFinished(end)
             if !matches!(end.outcome, Some(RunFinishedOutcome::Cancelled(_))));
         let mut thread = self.thread.clone();
-        thread.finish(in_order, self.called.clone());
+        thread.finish(in_order, self.painted, self.called.clone());
         if let Some(interrupts) = asks(end) {
             thread.ask(interrupts);
         }

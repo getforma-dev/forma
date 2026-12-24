@@ -197,7 +197,7 @@ fn weight(value: &Value) -> usize {
 }
 
 /// Equality as RFC 6902 has it: numbers by value, so `1` equals `1.0`.
-fn same(left: &Value, right: &Value) -> bool {
+pub(crate) fn same(left: &Value, right: &Value) -> bool {
     let fields = |left: &Map<String, Value>, right: &Map<String, Value>| {
         left.len() == right.len()
             && left

@@ -20,6 +20,8 @@ mod limits;
 mod patch;
 #[cfg(feature = "axum")]
 mod record;
+#[cfg(feature = "axum")]
+mod replay;
 mod run;
 mod sequence;
 pub mod sse;
@@ -41,7 +43,7 @@ pub use sequence::{SequenceError, Sequencer};
 pub use store::{Entry, MemoryThreadStore, Origin, StoreError, Stored, Thread, ThreadStore};
 pub use trust::{
     reads_as, result_reads_as, Admitted, DefaultTrustPolicy, Dropped, DroppedKind, TrustPolicy,
-    TrustedInput, INPUT_DROPPED,
+    TrustedInput, INPUT_DROPPED, NO_RESULT,
 };
 
 /// The protocol version this crate implements and declares.

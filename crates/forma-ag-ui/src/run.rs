@@ -50,6 +50,10 @@ pub trait Sink {
     /// a drop cannot. Nothing is sent after it.
     fn end(&mut self, last: Vec<Event>);
 
+    /// Keeps a value with the thread of the run, for [`Run::keep`]. A sink without a
+    /// thread keeps nothing.
+    fn keep(&mut self, _name: &str, _value: Value) {}
+
     /// Whether the run was stopped on purpose, and not by a failure. A run that
     /// is dropped after a stop ends as cancelled.
     fn is_cancelled(&self) -> bool {
@@ -342,6 +346,26 @@ impl<S: Sink> Run<S> {
     /// cancelled: that one has no result.
     pub fn set_result(&mut self, result: Value) {
         self.result = Some(result);
+    }
+
+    /// Keeps a value with the thread under a name of yours, until a later run keeps
+    /// another or `null`. The next request has it in `TrustedInput::kept`.
+    ///
+    /// It is for what belongs to the conversation and not to the page, such as what
+    /// its surfaces offer. The page never gets it. It is saved with the thread when
+    /// the run ends, however it ends, and it goes when the thread goes. So nothing of
+    /// a deleted conversation is left somewhere else.
+    ///
+    /// Behind `RunRequest` the sink has a thread. Any other sink keeps nothing.
+    pub fn keep(&mut self, name: &str, value: Value) {
+        if let Some(sink) = &mut self.sink {
+            sink.keep(name, value);
+        }
+    }
+
+    #[cfg(feature = "axum")]
+    pub(crate) fn sink_mut(&mut self) -> Option<&mut S> {
+        self.sink.as_mut()
     }
 
     async fn write(&mut self, event: Event) -> Result<(), RunError<S::Error>> {
