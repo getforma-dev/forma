@@ -45,6 +45,8 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   `forma-ir` where the app's `Cargo.toml` lacks that crate, as the dashboard
   template's does. Without it the placed page did not compile. The snippet also
   repeats the route's `css` where `build.ts` is written in double quotes.
+- `forma add page` without `--props` no longer writes a comment into
+  `src/main.rs` that names a TypeScript type which the new page does not have.
 - `forma verify full` reads the address of a redirect as UTF-8, as browsers do.
   It names an address with accents as the app sent it, and a page that
   redirects to itself for ever is `VERIFY-004` there too. A page that sets a
