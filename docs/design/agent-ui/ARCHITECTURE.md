@@ -876,7 +876,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 
 | Group | In the proof | Allowance, gzip |
 |---|---|---|
-| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300**. Built, without `interrupts()`: 12,800 |
+| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300**. Built: 13,208, with every family. The difference comes out of the reserve |
 | Transport, stop, timeouts, framing, limits, client | 4,695 | 2,400. Built: 2,850 |
 | Enforcement and its table, for every event type | 4,222. The generated table with `check.ts` is 8,576, and 2,470 gzip | 2,600. Built: 2,700 |
 | Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700. Built: 2,530 |
