@@ -41,7 +41,7 @@ engine of `@getforma/a2ui` applies them.
 
 ## The pin
 
-`@ag-ui/client` is a development tool, installed here and nowhere else. It is 1.0.5, the newest release that is
-not later than the commit we vendor (2026-12-17). A later release may already follow a later text of the
-standard. The pin moves with the vendored commit, after the weekly report of `scripts/agent-ui-sync.mjs`, which
-reads it from `scripts/agent-ui-packages.json`.
+`@ag-ui/client` is a development tool, installed here and nowhere else. It is 1.0.7 (2026-12-22). A release may follow
+a later text of the standard than the one we vendor, so the pin moves only to a release from before a commit at which
+the weekly report of `scripts/agent-ui-sync.mjs` finds no change in AG-UI. The report reads the pin from
+`scripts/agent-ui-packages.json`. [`UPSTREAM.md`](../../docs/design/agent-ui/UPSTREAM.md) has the steps.

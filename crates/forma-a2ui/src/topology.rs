@@ -821,9 +821,7 @@ fn too_many(id: &str, path: String) -> Fault {
         code: ErrorCode::RecursionLimitExceeded,
         component_id: Some(id.to_owned()),
         path,
-        says: format!(
-            "Expanded component tree limit exceeded: a surface may draw {MAX_NODES} nodes."
-        ),
+        says: format!("The surface would draw more than {MAX_NODES} nodes."),
     }
 }
 

@@ -83,7 +83,7 @@ const FAULTS = [
   ['a suite with neither a side nor a status', copy => { feature(copy, 'a2ui-a2a').covers = []; }, /a2a_integration\.yaml > .*: nothing in the profile says/],
   ['an adopted suite that no side runs', copy => { suite(copy, 'conformance/core/data_model.yaml').sides = {}; }, /data_model\.yaml > .*adopts it, but the suite has no side and no owner/],
   ['a suite that is not upstream', copy => { suite(copy, PROCESSOR).path = 'conformance/core/gone.yaml'; }, /gone\.yaml: no such suite upstream/],
-  ['a wrong case count', copy => { suite(copy, PROCESSOR).cases = 83; }, /84 cases upstream, 83 in the profile/],
+  ['a wrong case count', copy => { suite(copy, PROCESSOR).cases -= 1; }, /87 cases upstream, 86 in the profile/],
   ['a case name upstream does not have', copy => { feature(copy, 'agui-role-fatal').covers[0].cases = ['unknown-enum-value-role']; }, /has no case 'unknown-enum-value-role'/],
   ['Later without a reason', copy => { delete feature(copy, 'agui-reasoning').reason; }, /agui-reasoning: later, but no reason/],
   ['Later without a reopening event', copy => { delete feature(copy, 'agui-reasoning').reopens; }, /agui-reasoning: later, but no event that reopens it/],

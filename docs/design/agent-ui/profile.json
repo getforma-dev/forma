@@ -1512,7 +1512,7 @@
       "title": "Functions and expressions (the 15 standard functions)",
       "status": "adapt",
       "use": "Approvals, the dashboard",
-      "rule": "Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes only a complete http or https address: see \"Addresses\".",
+      "rule": "Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes only a complete http or https address: see \"Addresses\". `regex` applies the safety check of A2UI `1dec625a`. The stricter one of `c2e13e5a` has no case yet: patterns that only it refuses, such as `(a{1,2})+` and a lookahead inside a lookahead, are still matched, in time that grows with the pattern and the value.",
       "ticket": [
         "FORMA-478",
         "FORMA-556"
