@@ -33,7 +33,7 @@ Four rules hold the profile together.
 | The data model and bindings by JSON Pointer | **Adopt** | The dashboard |  | FORMA-476 |
 | Inputs that write back to the data model | **Adopt** | Approvals |  | FORMA-491, FORMA-492 |
 | Actions and error reports to the agent | **Adopt** | The dashboard | Our own server accepts only an action it issued for that surface. The browser engine does not restrict action names. | FORMA-476, FORMA-483 |
-| Functions and expressions (the 15 standard functions) | **Adapt** | Approvals, the dashboard | Formatters use the page's locale. An evaluation budget applies. `openUrl` takes http and https only, inside a user gesture, as upstream's does. | FORMA-478 |
+| Functions and expressions (the 15 standard functions) | **Adapt** | Approvals, the dashboard | Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes only a complete http or https address: see "Addresses". | FORMA-478 |
 | Checks on inputs and their results | **Adopt** | Approvals |  | FORMA-478, FORMA-492 |
 | Message validation | **Adapt** | Everything we draw or send | Set rule by rule: see "Validation, rule by rule" | FORMA-477, FORMA-482 |
 | The capabilities report, the returned data model and catalog agreement | **Adopt** | A platform card | Catalogs are immutable and versioned by address | FORMA-479, FORMA-503 |
@@ -44,7 +44,7 @@ Four rules hold the profile together.
 | Accessibility settings | **Adopt** | Everything we draw | Target: WCAG 2.2 level AA | FORMA-495 |
 | Styling through `--a2ui-*` properties and the host classes | **Adapt** | Everything we draw | Defaults come from Forma's tokens. No theme is read from a message. | FORMA-496 |
 | Rich text in Text | **Adapt** | Everything we draw | Text nodes by default. An optional entry builds DOM nodes from a small subset. Never an HTML string. | FORMA-489 |
-| Media and image addresses | **Adapt** | Everything we draw | http and https only, under the page's policy | FORMA-489 |
+| Media and image addresses | **Adapt** | Everything we draw | http, https, or a relative path on the same host, under the page's policy: see "Addresses" | FORMA-489 |
 | An update to a field the person is editing | **Adapt** | Approvals | Applied when they leave the field, so typing is never overwritten | FORMA-492 |
 | Metadata and extensions | **Adopt** | Every Forma addition | Forma's keys start with `dev_getforma_`. Unknown keys are kept and ignored. | FORMA-480 |
 | The batch wrapper, the older catalog key and catalog version checks | **Adopt** | The upstream listing | Small, and the 1.0 suites require them of every renderer | FORMA-480, FORMA-498 |
@@ -53,7 +53,7 @@ Four rules hold the profile together.
 | Direct JSON from a model | **Adopt** | The dashboard with a model | Asked for as a typed tool call, then validated and repaired on the server | FORMA-514, FORMA-516 |
 | Direct JSON as tagged text in a reply | **Later** |  | The suites parse a model's prose: tags around JSON, and repair of text that is almost JSON. Our model kit asks for a typed tool call, whose arguments arrive as JSON. Reopens: FORMA-514 chooses text replies for a provider without tool calls, or FORMA-516 streams from text. | FORMA-514 |
 | The compact Express format | **Later** |  | It saves tokens only if a model writes it as reliably as JSON. That is decided with our own numbers. Reopens: The comparison in FORMA-515 favours it. | FORMA-515 |
-| The address policy upstream is still drafting | **Later** |  | It is an upstream proposal with its own policy object, host lists and rewriting. No upstream core harness runs the suite yet. Ours allows http and https only. Reopens: Upstream adopts the proposal (#4045). | FORMA-478 |
+| The address policy upstream is still drafting | **Later** |  | It is an upstream proposal with its own policy object, host lists and rewriting. No upstream core harness runs the suite yet. Ours is fixed: see "Addresses". Reopens: Upstream adopts the proposal (#4045). | FORMA-478 |
 | Function calls between renderer and agent | **Later** |  | No Forma use needs them. A call to a function the page does not have is reported as an error. Reopens: A named use. | FORMA-523 |
 | The MCP binding | **Later** |  | No host is named. Reopens: A named host and a named use. | FORMA-524 |
 | Protocol versions before 1.0 | **Decline** |  | Forma speaks 1.x only. A second dialect would touch every rule of the engine. Reopens: A named integration needs 0.9.1. |  |
@@ -81,16 +81,32 @@ What Forma chooses is the default a Forma app gets.
 | A message that breaks the protocol's schema | Refused | As upstream | Never sent |
 | A component type or setting that is not in the surface's catalogs | The message is refused | The unknown-component fallback is drawn, with a diagnostic | Never sent |
 | A call to a function that its catalog does not declare | The message is refused | Accepted, and reported as an error when it runs | Never sent |
-| A cycle among components | The batch is refused and rolled back whole | The cyclic fallback is drawn, with a diagnostic | Never sent |
+| A cycle among components | The message is refused whole | The cyclic fallback is drawn, with a diagnostic | Never sent |
 | Duplicate ids in one message | Refused | As upstream | Never sent |
 | A child that has not arrived, or a component not yet reachable from the root | Accepted while the run is open. Reported if still unresolved when the run ends | Accepted | Allowed during a run. An error if unresolved at its end |
 | A component that a later message left behind, unreachable | Accepted | Accepted | Allowed. The protocol has no message that deletes one component |
 | Depth or size beyond the caps | Refused, with any settings | Refused | Never sent |
 | An unknown message kind, or an unknown property on a known message | Ignored with a warning, so a newer 1.x peer still works | As upstream | Not applicable |
 
+The unit is one message: it is applied whole or not at all. A refused message does not undo the others of its batch.
+
 The last row is a setting of its own. With upstream's strict rules an unknown property is refused, and the strict cases test that.
 
 A comparison with upstream's own validator, used as a development tool, shows that we refuse everything its permissive mode refuses, and that every difference from its strict mode is a row of this table (FORMA-477).
+
+### Addresses
+
+The [Basic Catalog guide](../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/basic_catalog_implementation_guide.md) says which addresses `openUrl` and the media components may use. It calls its rules a target while upstream's own address policy is a draft (#4045). We apply them now, and accept fewer schemes.
+
+| Address | `openUrl` | Media and images |
+|---|---|---|
+| `http://host` or `https://host` | Accepted | Accepted, under the page's policy |
+| A relative path on the same host | Refused | Accepted, under the page's policy |
+| `//host`, `https:host`, or an address with a user name | Refused | Refused |
+| Whitespace, a control or format character, or a backslash anywhere | Refused, never trimmed | Refused, never trimmed |
+| `mailto:` and `tel:` | Refused. The guide accepts them | Refused |
+| `data:` | Refused | Refused. The guide accepts most image, audio and video types |
+| Any other scheme | Refused | Refused |
 
 ## AG-UI 1.0
 
@@ -117,7 +133,7 @@ A comparison with upstream's own validator, used as a development tool, shows th
 | Declared capabilities | **Later** |  | Our page is built with our server, so it knows what the server can do. Reopens: The gateway (FORMA-521) or a named agent. | FORMA-522 |
 | The protobuf binding | **Decline** |  | It is optional upstream, and SSE is always required. Reopens: A measured need. |  |
 | A WebSocket transport | **Decline** |  | Upstream does not specify one. Reopens: Upstream specifies one. |  |
-| Shims for peers older than 1.0 | **Decline** |  | Forma speaks 1.x only. The specification permits these translations and does not require them; upstream retires them on 2027-09-17. Reopens: A named peer older than 1.0. |  |
+| Shims for peers older than 1.0 | **Decline** |  | Forma speaks 1.x only. The specification allows a client to translate for an older peer (MAY), and recommends translating a retired shape until its translation expires (SHOULD). We depart from that recommendation: a retired event is dropped with a warning, like any unknown one. Reopens: A named peer older than 1.0. |  |
 | An unknown message role ends the run | **Decline** |  | The corpus says this stream pins a gap of the reference client: the specification wants the unknown value stripped. We follow the specification. Reopens: Upstream changes the rule or the stream. |  |
 <!-- end: ag-ui -->
 

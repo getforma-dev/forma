@@ -21,7 +21,7 @@
     "G1": "FORMA-474",
     "G2": "FORMA-485",
     "adapter": "FORMA-498",
-    "G4": "FORMA-505"
+    "catalogs": "FORMA-503"
   },
   "versions": {
     "supported": [
@@ -697,7 +697,7 @@
       "sides": {
         "validator": {
           "owner": "FORMA-503",
-          "gate": "G4"
+          "gate": "catalogs"
         }
       }
     },
@@ -1271,7 +1271,8 @@
           "owner": "FORMA-465",
           "gate": "G1"
         }
-      }
+      },
+      "reading": "These cases judge the generated check table, not what the reader does with an issue. An unknown property counts as a refusal here, although the reader strips it with a warning and goes on. `AgentCapabilities` and its parts have a table of their own, which only tests load. In Rust the crate's table answers, because a serde type passes over an unknown member. The `.expect.json` beside an invalid case gives the keyword and the place."
     }
   ],
   "features": [
@@ -1510,7 +1511,7 @@
       "title": "Functions and expressions (the 15 standard functions)",
       "status": "adapt",
       "use": "Approvals, the dashboard",
-      "rule": "Formatters use the page's locale. An evaluation budget applies. `openUrl` takes http and https only, inside a user gesture, as upstream's does.",
+      "rule": "Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes only a complete http or https address: see \"Addresses\".",
       "ticket": [
         "FORMA-478"
       ],
@@ -1558,7 +1559,6 @@
             "test_v10_function_call_with_empty_name_errors",
             "test_v10_call_without_catalog_id_on_surface_without_default_errors_without_strict_mode",
             "test_v10_call_naming_unknown_catalog_errors_without_strict_mode",
-            "test_v10_call_naming_catalog_of_other_protocol_version_errors",
             "test_v10_call_with_non_string_catalog_id_errors"
           ]
         },
@@ -1987,7 +1987,7 @@
       "title": "Media and image addresses",
       "status": "adapt",
       "use": "Everything we draw",
-      "rule": "http and https only, under the page's policy",
+      "rule": "http, https, or a relative path on the same host, under the page's policy: see \"Addresses\"",
       "ticket": [
         "FORMA-489"
       ],
@@ -2074,7 +2074,8 @@
             "test_v10_update_components_rejects_null_legacy_catalog_id",
             "test_v10_component_update_without_catalog_id_on_surface_without_default_errors",
             "test_batch_message_array_and_wrapper",
-            "test_v10_update_components_mismatched_catalog_protocol_version_error"
+            "test_v10_update_components_mismatched_catalog_protocol_version_error",
+            "test_v10_call_naming_catalog_of_other_protocol_version_errors"
           ]
         },
         {
@@ -2086,6 +2087,24 @@
             "multi_catalog_mixed_surface_rendering"
           ],
           "ticket": "FORMA-498"
+        },
+        {
+          "suite": "conformance/core/error_responses.yaml",
+          "sides": [
+            "engine"
+          ],
+          "cases": [
+            "test_error_response_create_surface_incompatible_catalog_version"
+          ]
+        },
+        {
+          "suite": "conformance/core/functions.yaml",
+          "sides": [
+            "engine"
+          ],
+          "cases": [
+            "test_evaluate_function_v10_catalog_of_other_protocol_version_errors"
+          ]
         }
       ]
     },
@@ -2253,7 +2272,7 @@
       "ticket": [
         "FORMA-478"
       ],
-      "reason": "It is an upstream proposal with its own policy object, host lists and rewriting. No upstream core harness runs the suite yet. Ours allows http and https only.",
+      "reason": "It is an upstream proposal with its own policy object, host lists and rewriting. No upstream core harness runs the suite yet. Ours is fixed: see \"Addresses\".",
       "reopens": "Upstream adopts the proposal (#4045).",
       "upstream": [
         "F-CORE-47"
@@ -2782,6 +2801,13 @@
         {
           "suite": "spec/1.0/conformance/streams",
           "ticket": "FORMA-469"
+        },
+        {
+          "suite": "spec/1.0/conformance/streams",
+          "cases": [
+            "conformant-run-is-quiet"
+          ],
+          "ticket": "FORMA-473"
         }
       ]
     },
@@ -2895,7 +2921,7 @@
             "state-snapshot-replaces",
             "open-object-patch-op-extras"
           ],
-          "ticket": "FORMA-469"
+          "ticket": "FORMA-473"
         }
       ]
     },
@@ -3166,7 +3192,7 @@
       "use": null,
       "rule": null,
       "ticket": [],
-      "reason": "Forma speaks 1.x only. The specification permits these translations and does not require them; upstream retires them on 2027-09-17.",
+      "reason": "Forma speaks 1.x only. The specification allows a client to translate for an older peer (MAY), and recommends translating a retired shape until its translation expires (SHOULD). We depart from that recommendation: a retired event is dropped with a warning, like any unknown one.",
       "reopens": "A named peer older than 1.0.",
       "covers": [
         {

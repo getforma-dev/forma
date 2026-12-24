@@ -32,10 +32,11 @@ This page lists every suite, how to run a case, and what each gate must print. [
 | G2 (FORMA-485) | engine | 688 | 128 | 267 | 1083 |
 | G2 (FORMA-485) | validator | 404 | 123 | 98 | 625 |
 | adapter (FORMA-498) | renderer | 43 | 1 | 20 | 64 |
-| G4 (FORMA-505) | validator | 13 | 0 | 15 | 28 |
+| catalogs (FORMA-503) | validator | 13 | 0 | 15 | 28 |
 <!-- end: gates -->
 
-A gate also needs 0 failed, 0 unexplained and an empty pending list.
+A gate also needs 0 failed, 0 unexplained and no pending case in its own suites. `conformance.json` names the gate of each suite.
+The validator has two gates, because catalog agreement (FORMA-503) is built after G2.
 G1 counts the event streams and the schema documents together. The [AG-UI table](#ag-ui-suites) has them apart.
 
 ## The answer for a case
@@ -98,6 +99,7 @@ The column follows upstream's harness guide: an unmarked `validate` case is stri
 - `conformance/e2e/login_form_action.yaml`: The renderer's half: feed each turn's `expectWire` messages. The agent's half parses upstream's text formats and is not run.
 - `conformance/agent/agent_functions.yaml`: The decoder cases run: `callbacks` says which kinds the server reads.
 - `conformance/agent/renderer_state.yaml`: One turn is one run: it is closed after its messages. For a `direct_json` turn the harness takes the JSON between the tags.
+- `spec/1.0/fixtures`: These cases judge the generated check table, not what the reader does with an issue. An unknown property counts as a refusal here, although the reader strips it with a warning and goes on. `AgentCapabilities` and its parts have a table of their own, which only tests load. In Rust the crate's table answers, because a serde type passes over an unknown member. The `.expect.json` beside an invalid case gives the keyword and the place.
 <!-- end: readings -->
 
 ## Cases that are not built yet
@@ -130,17 +132,19 @@ The harness runs every case the profile answers with `run`, pending ones too, an
 | A case the profile leaves out ran | **Red** |
 
 A pending case may crash or hang, so run each one with a time limit and count a crash as a failure.
-A list only shrinks. A ticket is done when its key is gone, and the gate tests (FORMA-474, FORMA-485, FORMA-498) require `{}`.
+A list only shrinks. A ticket is done when its key is gone. A case that needs two tickets belongs to the one that is built last.
+
+A gate test judges only the suites of its own gate, with `{}` as the pending list. So G2 can pass while the validator's list still holds the key of FORMA-503.
 `node scripts/agent-ui-profile.mjs --pending engine` prints the list a new harness starts from.
 
 <!-- generated: tickets -->
 | Ticket | Side | Cases it makes pass |
 |---|---|---|
 | FORMA-476 | engine | 122 |
-| FORMA-477 | engine | 241 |
-| FORMA-478 | engine | 295 |
+| FORMA-477 | engine | 240 |
+| FORMA-478 | engine | 293 |
 | FORMA-479 | engine | 3 |
-| FORMA-480 | engine | 27 |
+| FORMA-480 | engine | 30 |
 | FORMA-486 | renderer | 12 |
 | FORMA-489 | renderer | 8 |
 | FORMA-490 | renderer | 3 |
@@ -153,9 +157,10 @@ A list only shrinks. A ticket is done when its key is gone, and the gate tests (
 | FORMA-483 | validator | 19 |
 | FORMA-503 | validator | 13 |
 | FORMA-465 | reader | 219 |
-| FORMA-469 | reader | 36 |
+| FORMA-469 | reader | 28 |
 | FORMA-470 | reader | 11 |
 | FORMA-471 | reader | 7 |
+| FORMA-473 | reader | 8 |
 | FORMA-465 | producer | 219 |
 <!-- end: tickets -->
 

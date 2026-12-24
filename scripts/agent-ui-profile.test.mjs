@@ -11,6 +11,7 @@ const reference = JSON.parse(readFileSync(new URL('./fixtures/agent-ui-reference
 const SIDES = ['engine', 'renderer', 'validator', 'reader', 'producer'];
 const PROCESSOR = 'conformance/core/message_processor_v1_0.yaml';
 const STREAMS = 'spec/1.0/conformance/streams';
+const readStream = name => JSON.parse(readFileSync(new URL(`../spec/vendor/ag-ui/upstream/${STREAMS}/${name}.json`, import.meta.url), 'utf8'));
 
 test('every upstream case has one explained answer', () => {
   assert.deepEqual(checkProfile(profile, upstream), []);
@@ -48,7 +49,7 @@ test('what a gate must print', () => {
   assert.deepEqual(rows, [
     'G1 reader 273/7/7', 'G1 producer 219/0/0',
     'G2 engine 688/128/267', 'G2 validator 404/123/98',
-    'adapter renderer 43/1/20', 'G4 validator 13/0/15',
+    'adapter renderer 43/1/20', 'catalogs validator 13/0/15',
   ]);
 });
 
@@ -120,6 +121,19 @@ test("a case's own version and mark win over its suite's", () => {
   assert.equal(answerFor('engine', PROCESSOR, 'test_batch_multi_stage_lifecycle_pipeline').rules, 'permissive', 'no mark');
   assert.equal(answerFor('engine', PROCESSOR, 'test_batch_atomic_rollback_on_candidate_topology_cycle').rules, 'strict', 'marked strict');
   assert.equal(answerFor('validator', PROCESSOR, 'test_batch_multi_stage_lifecycle_pipeline').rules, 'streaming', 'the validator has no permissive mode');
+});
+
+test('a case waits for the ticket whose module makes it pass', () => {
+  const streams = upstream.suites.get(STREAMS).filter(({ name }) => answerFor('reader', STREAMS, name).answer === 'run');
+  const expectsState = streams.filter(({ name }) => 'state' in readStream(name).expect);
+  assert.equal(expectsState.length, 8);
+  for (const { name } of expectsState) assert.equal(answerFor('reader', STREAMS, name).ticket, 'FORMA-473', name);
+  for (const [path, name] of [
+    ['conformance/core/error_responses.yaml', 'test_error_response_create_surface_incompatible_catalog_version'],
+    ['conformance/core/functions.yaml', 'test_evaluate_function_v10_catalog_of_other_protocol_version_errors'],
+    [PROCESSOR, 'test_v10_call_naming_catalog_of_other_protocol_version_errors'],
+    [PROCESSOR, 'test_v10_update_components_mismatched_catalog_protocol_version_error'],
+  ]) assert.equal(answerFor('engine', path, name).ticket, 'FORMA-480', `${name} needs the check of a catalog's version`);
 });
 
 test('every case marked strict or permissive runs that way on the engine', () => {
@@ -207,4 +221,15 @@ test('a harness may judge one suite at a time', () => {
   const run = { [STREAMS]: everything('passed')[STREAMS] };
   assert.deepEqual(judgeRun('reader', run, {}, { suites: [STREAMS] }), []);
   assert.equal(judgeRun('reader', run).length, 219);
+});
+
+test('a gate passes with the work of a later gate still unbuilt, and only then', () => {
+  const suites = suitesFor('validator');
+  const outcomes = Object.fromEntries(suites.map(({ path, gate, cases }) => [path, Object.fromEntries(
+    cases.filter(name => answerFor('validator', path, name).answer === 'run').map(name => [name, gate === 'G2' ? 'passed' : 'failed']))]));
+  const judge = wanted => judgeRun('validator', outcomes, {}, { suites: suites.filter(({ gate }) => gate === wanted).map(({ path }) => path) });
+  assert.deepEqual(judge('G2'), []);
+  assert.equal(judge('catalogs').length, 13);
+  outcomes['conformance/core/validator_v1_0.yaml'].test_v10_unknown_component_type = 'failed';
+  assert.equal(judge('G2').length, 1);
 });

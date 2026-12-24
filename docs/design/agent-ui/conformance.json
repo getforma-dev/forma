@@ -506,7 +506,6 @@
       "ticket": "FORMA-477",
       "cases": [
        "test_error_response_create_surface_unknown_catalog_id",
-       "test_error_response_create_surface_incompatible_catalog_version",
        "test_error_response_create_surface_duplicate_surface_id",
        "test_error_response_update_components_unknown_surface",
        "test_error_response_update_components_duplicate_id_in_batch",
@@ -524,6 +523,15 @@
        "test_error_response_update_data_model_prototype_pollution",
        "test_error_response_update_data_model_invalid_json_pointer",
        "test_error_response_delete_surface_missing_surface_id"
+      ]
+     },
+     {
+      "answer": "run",
+      "rules": "strict",
+      "feature": "a2ui-transition-forms",
+      "ticket": "FORMA-480",
+      "cases": [
+       "test_error_response_create_surface_incompatible_catalog_version"
       ]
      },
      {
@@ -785,7 +793,6 @@
        "test_evaluate_function_v10_runs_in_surface_default",
        "test_evaluate_function_v10_without_catalog_id_on_surface_without_default_errors",
        "test_evaluate_function_v10_unknown_catalog_id_errors",
-       "test_evaluate_function_v10_catalog_of_other_protocol_version_errors",
        "test_evaluate_function_v10_nested_call_does_not_inherit_catalog",
        "test_evaluate_function_v10_format_string_template_call_inherits_catalog_without_default",
        "test_evaluate_function_v10_format_string_template_call_inherits_named_catalog_over_default",
@@ -852,6 +859,15 @@
        "test_evaluate_function_v09_pluralize_string_binding",
        "test_evaluate_function_v09_format_number_string_binding",
        "test_evaluate_function_v09_format_currency_string_binding"
+      ]
+     },
+     {
+      "answer": "run",
+      "rules": "strict",
+      "feature": "a2ui-transition-forms",
+      "ticket": "FORMA-480",
+      "cases": [
+       "test_evaluate_function_v10_catalog_of_other_protocol_version_errors"
       ]
      }
     ]
@@ -1123,7 +1139,8 @@
        "test_v10_component_from_named_catalog_with_closed_schema_accepted",
        "test_v10_component_with_non_string_catalog_id_errors",
        "test_v10_index_function_on_surface_without_default",
-       "test_v10_component_update_without_catalog_id_on_surface_without_default_errors"
+       "test_v10_component_update_without_catalog_id_on_surface_without_default_errors",
+       "test_v10_call_naming_catalog_of_other_protocol_version_errors"
       ]
      },
      {
@@ -1146,7 +1163,6 @@
        "test_v10_call_in_list_with_invalid_args_errors",
        "test_v10_undefined_system_function_errors",
        "test_v10_function_call_with_empty_name_errors",
-       "test_v10_call_naming_catalog_of_other_protocol_version_errors",
        "test_v10_call_with_non_string_catalog_id_errors"
       ]
      },
@@ -1325,7 +1341,7 @@
       "answer": "later",
       "feature": "a2ui-url-policy",
       "ticket": "FORMA-478",
-      "reason": "It is an upstream proposal with its own policy object, host lists and rewriting. No upstream core harness runs the suite yet. Ours allows http and https only.",
+      "reason": "It is an upstream proposal with its own policy object, host lists and rewriting. No upstream core harness runs the suite yet. Ours is fixed: see \"Addresses\".",
       "reopens": "Upstream adopts the proposal (#4045).",
       "cases": [
        "baseline_media_allows_http_data_and_relative_urls",
@@ -2910,7 +2926,7 @@
    },
    "conformance/agent/catalog_resolution.yaml": {
     "owner": "FORMA-503",
-    "gate": "G4",
+    "gate": "catalogs",
     "groups": [
      {
       "answer": "run",
@@ -3463,9 +3479,16 @@
      {
       "answer": "run",
       "feature": "agui-lifecycle",
+      "ticket": "FORMA-473",
+      "cases": [
+       "conformant-run-is-quiet"
+      ]
+     },
+     {
+      "answer": "run",
+      "feature": "agui-lifecycle",
       "ticket": "FORMA-469",
       "cases": [
-       "conformant-run-is-quiet",
        "content-without-start-fatal",
        "encrypted-value-unknown-entity-tolerated",
        "event-after-run-finished-fatal",
@@ -3499,7 +3522,7 @@
      {
       "answer": "declined",
       "feature": "agui-old-peers",
-      "reason": "Forma speaks 1.x only. The specification permits these translations and does not require them; upstream retires them on 2027-09-17.",
+      "reason": "Forma speaks 1.x only. The specification allows a client to translate for an older peer (MAY), and recommends translating a retired shape until its translation expires (SHOULD). We depart from that recommendation: a retired event is dropped with a warning, like any unknown one.",
       "reopens": "A named peer older than 1.0.",
       "cases": [
        "era-0-0-39-flattens-content",
@@ -3532,7 +3555,7 @@
      {
       "answer": "run",
       "feature": "agui-state",
-      "ticket": "FORMA-469",
+      "ticket": "FORMA-473",
       "cases": [
        "open-object-patch-op-extras",
        "state-delta-applies",
