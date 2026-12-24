@@ -24,7 +24,7 @@ string or a pending checklist does not authorize publication.
 
 3.2.N (N≥1) is the `@getforma/cli` bridge line. The [compiler exception](#compiler-321-exception) is separate. The
 [CLI changelog](../packages/cli/CHANGELOG.md) links the published packages
-and source tags for 3.2.1, 3.2.2 and 3.2.3. The coordinated framework baseline stays at 3.2.0.
+and source tags for 3.2.1 to 3.2.4. The coordinated framework baseline stays at 3.2.0.
 From 3.3.0 the coordinated set is nine packages.
 
 - **Bridge releases.** `@getforma/cli@3.2.N` holds only `packages/cli`, with its
@@ -64,11 +64,18 @@ From 3.3.0 the coordinated set is nine packages.
      rounds, and for 3.2.2 and later it re-runs the earlier stages' e2e.
      For 3.2.1 only, the release owner accepted the fourteen completed
      rounds on 2026-12-12. The last round found one defect, fixed in #285.
+     For 3.2.4 only, the owner accepted one round on 2026-12-24 that confirmed
+     nine defects: 3.2.4 has the program files of 3.2.3, so none was new, and
+     it stopped the downloads of FORMA-550. The nine are for 3.2.5.
      Two consecutive dry rounds are still required to close the bug bash
      and to qualify each later bridge release.
   2. Bump `packages/cli/package.json` (and its shrinkwrap root) to `3.2.N` on
      main; `cli-bridge` and `node packages/cli/scripts/qualify-bridge.mjs` pass
-     on that commit.
+     on that commit. When main holds CLI changes for a framework version that
+     is not released, start a branch at an earlier main commit, bump there, run
+     the three CLI workflows on it by hand, and bring it into main with a merge
+     commit, never a squash. 3.2.4 was released this way. The commit to tag is
+     then the last one of that branch.
   3. Tag that exact main commit `cli-v3.2.N` and push the tag. Never retag.
      The `npm-publish` environment must allow `cli-v*` tags, and `cli-v*` tags
      carry the same admin-only tag rule as `v*`.
