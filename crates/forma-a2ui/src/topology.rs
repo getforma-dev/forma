@@ -13,7 +13,7 @@ use crate::catalog::{Catalog, ComponentEntry};
 use crate::check::MAX_DEPTH;
 use crate::data::{index, length_for, longest_list, Data};
 use crate::evaluator::{Reference, MAX_PROBLEMS};
-use crate::pointer;
+use crate::pointer::DataPath;
 use crate::types::ErrorCode;
 use crate::validate::ValidationConfig;
 
@@ -25,8 +25,6 @@ pub(crate) const MAX_COMPONENTS: usize = 10_000;
 /// The nodes a surface draws, with every row of every list counted.
 pub(crate) const MAX_NODES: i64 = 10_000;
 
-const TOO_DEEP: &str = "Global recursion limit exceeded: the components nest too deep.";
-
 /// Why the tree refuses a message, or what a run left open. The words are the browser engine's.
 #[derive(Debug)]
 pub(crate) struct Fault {
@@ -37,17 +35,53 @@ pub(crate) struct Fault {
     pub(crate) says: String,
 }
 
+/// A child as its parent names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Child {
+    id: String,
+    /// The JSON Pointer to the id, from the parent.
+    path: String,
+    /// For a template, the list whose rows it is drawn for.
+    list: Option<DataPath>,
+}
+
+impl From<Reference> for Child {
+    fn from(reference: Reference) -> Self {
+        let template = reference.template.as_deref();
+        Self {
+            // Data nests no deeper than the cap, so a path that goes on leads to nothing.
+            list: template.map(|path| DataPath::new(path, MAX_DEPTH + 1)),
+            id: reference.component_id,
+            path: reference.path,
+        }
+    }
+}
+
 /// A component in its place.
 #[derive(Debug, Clone)]
 pub(crate) struct Placed {
     pub(crate) component: Value,
-    pub(crate) catalog: Arc<Catalog>,
-    pub(crate) references: Vec<Reference>,
+    catalog: Arc<Catalog>,
+    children: Vec<Child>,
     /// The path of a call of `@index`, from the component.
-    pub(crate) index_call: Option<String>,
+    index_call: Option<String>,
 }
 
 impl Placed {
+    pub(crate) fn new(
+        component: Value,
+        catalog: Arc<Catalog>,
+        references: Vec<Reference>,
+        index_call: Option<String>,
+    ) -> Self {
+        Self {
+            component,
+            catalog,
+            children: references.into_iter().map(Child::from).collect(),
+            index_call,
+        }
+    }
+
     fn kind(&self) -> &str {
         let kind = self.component.get("component").and_then(Value::as_str);
         kind.unwrap_or_default()
@@ -62,7 +96,7 @@ impl Placed {
         Arc::ptr_eq(&self.catalog, &other.catalog)
             && self.kind() == other.kind()
             && self.index_call == other.index_call
-            && self.references == other.references
+            && self.children == other.children
     }
 }
 
@@ -84,6 +118,9 @@ struct Size {
     /// `n - 1` templates. So a list that grows changes no count.
     counts: Vec<i64>,
 }
+
+/// A child that has not arrived. The renderer keeps a place for it, so it counts as one node.
+const PENDING: [i64; 2] = [0, 1];
 
 impl Size {
     /// Adds what a child draws. A template puts everything one level further in.
@@ -202,9 +239,8 @@ impl Tree {
         // What a message takes out of the tree was in it, and so was what is below. No message can delete it.
         for (id, was) in &order {
             let named = |placed: &Placed| -> HashSet<String> {
-                let ids = placed.references.iter();
-                ids.map(|reference| reference.component_id.clone())
-                    .collect()
+                let ids = placed.children.iter();
+                ids.map(|child| child.id.clone()).collect()
             };
             let before = was.as_ref().map(named).unwrap_or_default();
             let kept = self.placed.get(id).map(named).unwrap_or_default();
@@ -297,9 +333,7 @@ impl Tree {
         // Without a root nothing is reached, and that was said.
         if rooted && !self.loose.is_empty() {
             let reached = self.reach(vec![ROOT.to_owned()], true);
-            // One report for a component is enough.
             let lost = sent.difference(&reached);
-            let lost = lost.filter(|id| !holders.contains(id));
             found.extend(lost.map(|id| open(id, unreachable(id))));
         }
         found.truncate(MAX_PROBLEMS);
@@ -310,7 +344,7 @@ impl Tree {
     fn fresh_ids(&self, incoming: &[(String, Placed)]) -> Result<HashSet<String>, Fault> {
         let mut fresh = HashSet::new();
         for (id, placed) in incoming {
-            let named = placed.references.iter().map(|child| &child.component_id);
+            let named = placed.children.iter().map(|child| &child.id);
             for id in std::iter::once(id).chain(named) {
                 if !self.ids.contains(id) && !fresh.contains(id) {
                     fresh.insert(id.clone());
@@ -331,15 +365,15 @@ impl Tree {
     /// Puts a component in its place, or takes it out, and gives back the one that was there.
     fn put(&mut self, id: &str, placed: Option<Placed>) -> Option<Placed> {
         let mut touched = BTreeSet::from([id.to_owned()]);
-        for reference in placed.iter().flat_map(|placed| &placed.references) {
-            touched.insert(reference.component_id.clone());
+        for child in placed.iter().flat_map(|placed| &placed.children) {
+            touched.insert(child.id.clone());
         }
         let was = match placed {
             Some(placed) => self.placed.insert(id.to_owned(), placed),
             None => self.placed.remove(id),
         };
-        for reference in was.iter().flat_map(|was| &was.references) {
-            let child = &reference.component_id;
+        for child in was.iter().flat_map(|was| &was.children) {
+            let child = &child.id;
             if let Some(holders) = self.parents.get_mut(child) {
                 holders.remove(id);
                 if holders.is_empty() {
@@ -348,10 +382,10 @@ impl Tree {
             }
             touched.insert(child.clone());
         }
-        for reference in self.placed.get(id).iter().flat_map(|now| &now.references) {
-            let holders = self.parents.entry(reference.component_id.clone());
+        for child in self.placed.get(id).iter().flat_map(|now| &now.children) {
+            let holders = self.parents.entry(child.id.clone());
             let edge = holders.or_default().entry(id.to_owned()).or_default();
-            if reference.template.is_some() {
+            if child.list.is_some() {
                 edge.repeated += 1;
             } else {
                 edge.plain += 1;
@@ -384,18 +418,18 @@ impl Tree {
             if !reached.insert(id) {
                 continue;
             }
-            let children = placed.references.iter();
-            let children = children.filter(|child| through_templates || child.template.is_none());
-            ids.extend(children.map(|child| child.component_id.clone()));
+            let children = placed.children.iter();
+            let children = children.filter(|child| through_templates || child.list.is_none());
+            ids.extend(children.map(|child| child.id.clone()));
         }
         reached
     }
 
-    fn missing_from(&self, id: &str) -> Vec<&Reference> {
-        let references = self.placed.get(id).map(|placed| &placed.references);
-        let references = references.into_iter().flatten();
-        references
-            .filter(|reference| self.missing.contains(&reference.component_id))
+    fn missing_from(&self, id: &str) -> Vec<&Child> {
+        let children = self.placed.get(id).map(|placed| &placed.children);
+        let children = children.into_iter().flatten();
+        children
+            .filter(|child| self.missing.contains(&child.id))
             .collect()
     }
 
@@ -438,14 +472,14 @@ impl Tree {
                     return Err(Fault {
                         code: ErrorCode::ValidationFailed,
                         path: place(places, &id, call).unwrap_or_else(|| "/components".to_owned()),
-                        says: "@index function can only be evaluated inside a collection template iteration scope.".to_owned(),
+                        says: format!("@index function can only be evaluated inside a collection template iteration scope. Component '{id}' can be reached outside one."),
                         component_id: Some(id),
                     });
                 }
             }
         }
 
-        if !config.allow_orphan_components && self.placed.contains_key(ROOT) {
+        if !config.allow_orphan_components && !config.allow_missing_root {
             let mut own = incoming.iter().map(|(id, _)| id);
             let lost = own.find(|id| self.loose.contains(*id));
             if let Some(id) = lost.or_else(|| self.loose.first()) {
@@ -472,9 +506,9 @@ impl Tree {
             let holder = self.placed.get(parent);
             check_pair((parent, holder), (id, placed), places)?;
         }
-        for Reference { component_id, .. } in &placed.references {
-            if let Some(child) = self.placed.get(component_id) {
-                check_pair((id, Some(placed)), (component_id, child), places)?;
+        for Child { id: child_id, .. } in &placed.children {
+            if let Some(child) = self.placed.get(child_id) {
+                check_pair((id, Some(placed)), (child_id, child), places)?;
             }
         }
         Ok(())
@@ -549,21 +583,15 @@ impl Tree {
                         height: 0,
                         counts: vec![i64::from(placed.index_call.is_some()), 1],
                     };
-                    for child in &placed.references {
-                        let below = measured.get(&child.component_id);
-                        let known = self.sizes.get(&child.component_id).filter(|_| !all);
-                        let Some(below) = below.or(known) else {
-                            continue;
-                        };
-                        size.height = size.height.max(below.height + 1);
-                        size.add(
-                            &below.counts,
-                            if child.template.is_some() {
-                                EACH_ROW
-                            } else {
-                                ONCE
-                            },
-                        );
+                    for child in &placed.children {
+                        let known = self.sizes.get(&child.id).filter(|_| !all);
+                        let edge = if child.list.is_some() { EACH_ROW } else { ONCE };
+                        if let Some(below) = measured.get(&child.id).or(known) {
+                            size.height = size.height.max(below.height + 1);
+                            size.add(&below.counts, edge);
+                        } else {
+                            size.add(&PENDING, edge);
+                        }
                     }
                 }
             }
@@ -574,25 +602,18 @@ impl Tree {
                 // The bound may be higher than the tree is.
                 return self.measure(changed, places, true);
             }
-            // Also with one row in each list. It keeps the numbers small, whatever multiplies here.
+            // Also with one row in each list: one without rows counts as much. It keeps the numbers small,
+            // whatever multiplies here.
             if size.nodes(1) > MAX_NODES {
                 let path = place(places, id, "").unwrap_or_else(|| "/components".to_owned());
                 return Err(too_many(id, path));
             }
-            // What it draws more than before, or less.
+            // What it draws more than before, or less. Before it arrived it was pending.
             let mut more = Size {
                 height: 0,
                 counts: size.counts.clone(),
             };
-            if let Some(was) = was {
-                more.add(
-                    &was.counts,
-                    Edge {
-                        plain: -1,
-                        repeated: 0,
-                    },
-                );
-            }
+            more.add(was.map_or(&PENDING, |was| was.counts.as_slice()), LESS);
             for (parent, edge) in self.parents.get(id).into_iter().flatten() {
                 let gain = gained.entry(parent).or_default();
                 gain.height = gain.height.max(size.height + 1);
@@ -611,6 +632,10 @@ const ONCE: Edge = Edge {
 const EACH_ROW: Edge = Edge {
     plain: 0,
     repeated: 1,
+};
+const LESS: Edge = Edge {
+    plain: -1,
+    repeated: 0,
 };
 
 /// The way up from the components that changed.
@@ -675,39 +700,45 @@ impl Count<'_> {
         if most <= MAX_NODES {
             return Ok(());
         }
-        self.draw(ROOT, &mut Vec::new(), &mut { MAX_NODES })
+        self.draw(ROOT, &[], &mut { MAX_NODES })
     }
 
     /// The tree holds no cycle and is no deeper than the cap, so this ends and never goes deep.
-    fn draw(&self, id: &str, scope: &mut Vec<String>, left: &mut i64) -> Result<(), String> {
+    fn draw(&self, id: &str, item: &[String], left: &mut i64) -> Result<(), String> {
         let Some(placed) = self.tree.placed.get(id) else {
-            return Ok(());
+            return spend(1, id, left);
         };
-        let fixed = self.size(id).and_then(Size::fixed);
-        *left = left.saturating_sub(fixed.unwrap_or(1));
-        if *left < 0 {
-            return Err(id.to_owned());
+        if let Some(nodes) = self.size(id).and_then(Size::fixed) {
+            return spend(nodes, id, left);
         }
-        if fixed.is_some() {
-            return Ok(());
-        }
-        for child in &placed.references {
-            let id = &child.component_id;
-            match &child.template {
-                None => self.draw(id, scope, left)?,
-                Some(path) if self.tree.placed.contains_key(id) => {
-                    let mut list = pointer::resolve(path, scope);
-                    for row in 0..(self.rows)(&list) {
-                        list.push(row.to_string());
-                        self.draw(id, &mut list, left)?;
-                        list.pop();
-                    }
-                }
-                Some(_) => {}
+        spend(1, id, left)?;
+        for child in &placed.children {
+            let Some(list) = &child.list else {
+                self.draw(&child.id, item, left)?;
+                continue;
+            };
+            let mut at = list.inside(item);
+            let rows = (self.rows)(&at);
+            if rows == 0 {
+                // The renderer keeps a place for a list without rows too, and to look at it takes time.
+                spend(1, id, left)?;
+            }
+            for row in 0..rows {
+                at.push(row.to_string());
+                self.draw(&child.id, &at, left)?;
+                at.pop();
             }
         }
         Ok(())
     }
+}
+
+fn spend(nodes: i64, id: &str, left: &mut i64) -> Result<(), String> {
+    *left = left.saturating_sub(nodes);
+    if *left < 0 {
+        return Err(id.to_owned());
+    }
+    Ok(())
 }
 
 /// `allowedParents` and `allowedChildren`, for one child in one parent. The parent of the root is the
@@ -728,9 +759,9 @@ fn check_pair(
     // The standard names the child's own place for the first code, and its place in the parent for the second.
     let here = || place(places, child_id, "");
     let in_parent = || {
-        let mut references = parent?.references.iter();
-        let reference = references.find(|reference| reference.component_id == child_id)?;
-        place(places, parent_id, &reference.path)
+        let mut children = parent?.children.iter();
+        let child = children.find(|child| child.id == child_id)?;
+        place(places, parent_id, &child.path)
     };
     let (code, path) = if refuses(parents, parent_kind) {
         (ErrorCode::UnallowedParent, here().or_else(in_parent))
@@ -767,7 +798,8 @@ fn refused(code: ErrorCode, places: &Places, id: &str, says: String) -> Fault {
 
 fn too_deep(places: &Places, id: &str) -> Fault {
     let code = ErrorCode::RecursionLimitExceeded;
-    refused(code, places, id, TOO_DEEP.to_owned())
+    let says = format!("Global recursion limit exceeded: the components nest too deep at '{id}'.");
+    refused(code, places, id, says)
 }
 
 fn too_many(id: &str, path: String) -> Fault {
@@ -788,10 +820,10 @@ fn unreachable(id: &str) -> String {
 }
 
 /// The first ten of the children that are not there, each with its place as upstream writes it: `tabs[0].child`.
-fn dangling(id: &str, references: &[&Reference]) -> String {
-    let children = references.iter().take(10).map(|reference| {
+fn dangling(id: &str, children: &[&Child]) -> String {
+    let children = children.iter().take(10).map(|child| {
         let mut field = String::new();
-        for name in reference.path.split('/').skip(1) {
+        for name in child.path.split('/').skip(1) {
             if name.bytes().all(|byte| byte.is_ascii_digit()) {
                 field.push_str(&format!("[{name}]"));
             } else {
@@ -801,7 +833,7 @@ fn dangling(id: &str, references: &[&Reference]) -> String {
                 field.push_str(name);
             }
         }
-        format!("'{}' in field '{field}'", reference.component_id)
+        format!("'{}' in field '{field}'", child.id)
     });
     let children: Vec<String> = children.collect();
     format!(

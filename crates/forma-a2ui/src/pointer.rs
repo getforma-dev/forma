@@ -53,18 +53,33 @@ pub(crate) fn check_binding(path: &str) -> Result<(), PointerError> {
     segments(path).map(drop)
 }
 
-/// The place a binding means inside the item of a list. One that starts with `/` stands alone, and `""` and
-/// `.` are the item itself. A malformed one, which no checked message holds, means the item too.
-pub(crate) fn resolve(path: &str, scope: &[String]) -> Vec<String> {
-    let mut place = if path.starts_with('/') {
-        Vec::new()
-    } else {
-        scope.to_vec()
-    };
-    if path != "." {
-        place.extend(segments(path).unwrap_or_default());
+/// The path of a list, read once for the many items it is used in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DataPath {
+    /// Whether it goes on from the item of a list. One that starts with `/` stands alone.
+    relative: bool,
+    segments: Vec<String>,
+}
+
+impl DataPath {
+    /// Keeps the first `most` segments: a path may be as long as a message. `""` and `.` are the item
+    /// itself. So is a malformed path, which no checked message holds.
+    pub(crate) fn new(path: &str, most: usize) -> Self {
+        let mut segments = segments(path).unwrap_or_default();
+        segments.truncate(most);
+        if path == "." {
+            segments.clear();
+        }
+        Self {
+            relative: !path.starts_with('/'),
+            segments,
+        }
     }
-    place
+
+    pub(crate) fn inside(&self, item: &[String]) -> Vec<String> {
+        let item = if self.relative { item } else { &[] };
+        [item, &self.segments].concat()
+    }
 }
 
 fn segments(text: &str) -> Result<Vec<String>, PointerError> {
@@ -194,14 +209,15 @@ mod tests {
     }
 
     #[test]
-    fn a_binding_means_a_place_inside_its_item() {
+    fn the_path_of_a_list_goes_on_from_the_item_it_is_in() {
         let item = ["rows".to_owned(), "1".to_owned()];
-        let place = |path| resolve(path, &item).join("|");
+        let place = |path| DataPath::new(path, 3).inside(&item).join("|");
         assert_eq!(place("/a~1b/c"), "a/b|c");
         assert_eq!(place("/"), "");
         assert_eq!(place("cells/2"), "rows|1|cells|2");
         assert_eq!(place(""), "rows|1");
         assert_eq!(place("."), "rows|1");
+        assert_eq!(place("/a/b/c/d/e"), "a|b|c");
     }
 
     #[test]

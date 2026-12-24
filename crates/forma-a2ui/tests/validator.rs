@@ -456,6 +456,26 @@ fn a_surface_draws_10_000_nodes_and_no_more() {
 }
 
 #[test]
+fn the_long_path_of_a_list_is_not_read_for_every_row() {
+    // Read for each of the 4,000 rows, these paths are 4 GB of text.
+    for path in ["x/".repeat(500_000), "/x".repeat(500_000)] {
+        let inner = json!({ "componentId": "cell", "path": path });
+        let components = json!([
+            boxed("root", &json!({ "componentId": "row", "path": "/rows" })),
+            boxed("row", &inner),
+            text("cell", "x")
+        ]);
+        let mut message = create("s", &components);
+        // Three nodes a row could be too many, so each list is looked at. They have no rows, and count as one.
+        message["createSurface"]["dataModel"] = json!({ "rows": vec![0; 4_000] });
+        let started = Instant::now();
+        assert_eq!(validator().check(&message), Ok(()));
+        let took = started.elapsed();
+        assert!(took < Duration::from_secs(3), "{took:?}");
+    }
+}
+
+#[test]
 fn a_list_that_is_written_far_out_costs_no_memory() {
     // Each message asks for 25 lists of 10,001 places. Kept as they are, 4,000 of these are a billion values.
     let mut validator = surface();

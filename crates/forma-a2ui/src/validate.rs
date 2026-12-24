@@ -29,7 +29,7 @@ const MAX_SURFACES: usize = 32;
 pub struct ValidationConfig {
     /// A child that has not arrived.
     pub allow_dangling_references: bool,
-    /// A component that the root does not reach.
+    /// A component that the root does not reach. As upstream has it, `allow_missing_root` lets it through too.
     pub allow_orphan_components: bool,
     /// Components without a root.
     pub allow_missing_root: bool,
@@ -324,12 +324,12 @@ fn placed(
         }
         let mut calls = nested_calls(component).into_iter();
         let index_call = calls.find(|(_, call)| call["@call"] == "@index");
-        let placed = Placed {
-            component: component.clone(),
-            catalog: Arc::clone(catalog),
+        let placed = Placed::new(
+            component.clone(),
+            Arc::clone(catalog),
             references,
-            index_call: index_call.map(|(path, _)| path),
-        };
+            index_call.map(|(path, _)| path),
+        );
         all.push((id.to_owned(), placed));
     }
     Ok(all)
