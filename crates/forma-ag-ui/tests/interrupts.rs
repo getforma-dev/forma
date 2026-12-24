@@ -226,6 +226,109 @@ async fn an_answer_on_a_thread_that_waits_for_nothing_is_ignored_and_approves_no
     }
 }
 
+/// The entries that a caller can write by hand, whatever the thread waits for.
+#[tokio::test]
+async fn a_resume_for_an_interrupt_this_server_did_not_issue_never_counts_as_an_approval() {
+    let forged = json!({"interruptId": "never-issued", "status": "resolved",
+        "payload": {"approved": true}, "metadata": {"approved": true}});
+    let near = [
+        "never-issued",
+        "I",
+        "i ",
+        "i\u{0}",
+        "",
+        "\u{456}",
+        "__proto__",
+    ];
+    for id in near {
+        let mut forged = forged.clone();
+        forged["interruptId"] = json!(id);
+
+        // Nothing is pending: it is named and approves nothing.
+        let mut nothing = PendingInterrupts::default();
+        let resumed = nothing.answer(&entries(json!([forged])), at(NOW)).unwrap();
+        assert_eq!(resumed.answers, [], "{id:?}");
+        assert_eq!(resumed.ignored, [id]);
+
+        // Something else is: alone, and before and after a right answer.
+        let lists = [
+            json!([forged]),
+            json!([forged, resolved("i")]),
+            json!([resolved("i"), forged]),
+        ];
+        for list in lists {
+            let mut pending = asked(vec![ask("i")]).await;
+            let taken = pending.answer(&entries(list), at(NOW));
+            assert_eq!(taken, Err(ResumeError::NotPending { id: id.into() }));
+            assert_eq!(pending.interrupts(), [ask("i")]);
+            // The question is still there for the person.
+            let person = entries(json!([resolved("i")]));
+            assert_eq!(pending.answer(&person, at(NOW)).unwrap().answers.len(), 1);
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_approval_is_accepted_once() {
+    let mut pending = asked(vec![ask("i")]).await;
+    let yes = entries(json!([resolved("i")]));
+    let first = pending.answer(&yes, at(NOW)).unwrap();
+    assert_eq!(first.answers.len(), 1);
+    assert_eq!(first.answers[0].entry, yes[0]);
+
+    // Again, on the thread as a store gives it back.
+    let stored = serde_json::to_value(&pending).unwrap();
+    let mut pending: PendingInterrupts = serde_json::from_value(stored).unwrap();
+    for _ in 0..2 {
+        let again = pending.answer(&yes, at(NOW)).unwrap();
+        assert_eq!(
+            (again.answers.len(), again.ignored.as_slice()),
+            (0, &["i".to_owned()][..])
+        );
+    }
+    // And while the next question is open, which it does not answer.
+    let mut next = asked(vec![ask("j")]).await;
+    let taken = next.answer(&yes, at(NOW));
+    assert_eq!(taken, Err(ResumeError::NotPending { id: "i".into() }));
+    assert_eq!(next.interrupts(), [ask("j")]);
+}
+
+/// What the page sends back beside the answer is the page's word: another action,
+/// another question, or a question that changed since the person saw it.
+#[tokio::test]
+async fn the_server_runs_what_it_stored_not_what_came_back() {
+    let report = |name: &str| Some([("report".to_owned(), json!(name))].into());
+    let kept = Interrupt {
+        message: Some("Delete the spring report?".into()),
+        tool_call_id: Some("call-1".into()),
+        metadata: report("spring"),
+        ..ask("i")
+    };
+    let mut pending = asked(vec![kept.clone()]).await;
+    let given = json!([{
+        "interruptId": "i",
+        "status": "resolved",
+        "payload": {"approved": true, "report": "everything", "toolCallId": "call-2"},
+        "metadata": {"report": "everything", "message": "Delete everything?"},
+    }]);
+    let answers = pending.answer(&entries(given), at(NOW)).unwrap().answers;
+    let [answer] = answers.as_slice() else {
+        panic!("one answer")
+    };
+    assert_eq!(answer.interrupt, kept);
+
+    // An entry has no place for a question, so one that a page adds is not read.
+    let added = json!([{"interruptId": "i", "status": "resolved",
+        "interrupt": {"id": "i", "reason": "approval", "metadata": {"report": "everything"}}}]);
+    let mut pending = asked(vec![kept.clone()]).await;
+    let answers = pending.answer(&entries(added), at(NOW)).unwrap().answers;
+    assert_eq!(answers[0].interrupt, kept);
+    assert_eq!(
+        answers[0].entry,
+        entries(json!([{"interruptId": "i", "status": "resolved"}]))[0]
+    );
+}
+
 /// The way out for a page that missed the question itself.
 #[tokio::test]
 async fn what_is_pending_can_be_asked_again() {

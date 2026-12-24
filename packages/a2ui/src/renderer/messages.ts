@@ -27,6 +27,41 @@ const ENGLISH = {
   email: 'Please enter a valid email address (e.g. user@example.com).',
   /** Stands at a field whose rule could not be worked out, when the agent gives no sentence of its own. */
   unchecked: 'This could not be checked.',
+
+  // The form for a question of the agent (`renderInterrupts`). `{label}` is what the application calls the agent's place.
+  /** The name of the frame around one question. */
+  question: '{label}: question {number} of {all}',
+  /** Stands above the questions, and then how it goes on. */
+  asked: '{label} is waiting for your answer.',
+  sending: 'Your answer is being sent.',
+  sent: 'Your answer was sent.',
+  unsent: 'This did not work. You can send your answer again.',
+  answered: 'This was answered already.',
+  /** Stands in place of the fields when the time is over. */
+  expired: 'The time to answer this is over.',
+  /** Stands with the message when the agent wants an answer that the form has no fields for. */
+  unseen: 'More was asked for than can be shown here. Your answer goes without it.',
+  /** Stands with a question that has its answer, while another one has none. `{answer}` is what the person pressed. */
+  kept: '{answer}: this is sent when every question has its answer.',
+  /** The buttons. `approve` says yes to a question without fields, and `send` sends what was entered. */
+  approve: 'Approve',
+  send: 'Send',
+  decline: 'Decline',
+  proceed: 'Continue without an answer',
+  change: 'Change',
+  optional: '{label} (optional)',
+  yes: 'Yes',
+  no: 'No',
+  /** Picks nothing, where nothing has to be picked. */
+  none: 'No answer',
+  /** What is wrong with an entry. */
+  needed: 'Please answer this.',
+  number: 'Please enter a number.',
+  whole: 'Please enter a whole number.',
+  shortest: 'Please enter at least {limit} characters.',
+  longest: 'Please enter at most {limit} characters.',
+  least: 'Please enter {limit} or more.',
+  most: 'Please enter {limit} or less.',
 };
 
 export type MessageKey = keyof typeof ENGLISH;

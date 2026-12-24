@@ -88,6 +88,15 @@ const NONE: readonly PendingInterrupt[] = [];
 export const selectInterrupts = (store: RunStore): readonly PendingInterrupt[] => store.state(INTERRUPTS).open ?? NONE;
 
 /**
+ * What a form for the person shows: the interrupts that are pending, and those whose answers went out in a run that broke
+ * off, until a run has finished. The same answers may go out again, and other ones are refused by the server.
+ */
+export function selectAnswerable(store: RunStore): readonly PendingInterrupt[] {
+  const { open = NONE, answered = NONE } = store.state(INTERRUPTS);
+  return open.length > 0 || store.status() === 'running' ? open : answered;
+}
+
+/**
  * What the request that goes on with the thread carries, beside its ids: the conversation, and one entry for
  * each pending interrupt, resolved with a payload or cancelled.
  */
