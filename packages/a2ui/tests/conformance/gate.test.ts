@@ -134,7 +134,7 @@ it('red: each thing that the gate is there for stops it', () => {
   expect(problems({ files: facts.files.filter(file => file !== path) })).toEqual([`${path}: the profile lists this suite, and upstream has no such file`]);
   expect(problems({ thin: [...facts.thin, place] })).toEqual([`${place}: passes and checks little, and weak.json does not list it`]);
   expect(problems({ thin: facts.thin.slice(1) })).toEqual([`${facts.thin[0]}: weak.json lists it, and it is not a pass that checks little`]);
-  expect(problems({ page: facts.page.replace('| engine | 688 |', '| engine | 689 |') })).toEqual([expect.stringMatching(counted)]);
+  expect(problems({ page: facts.page.replace(/(\| engine \| )\d+/, '$10') })).toEqual([expect.stringMatching(counted)]);
   expect(problems({ page: '' })).toEqual([expect.stringMatching(/says nothing$/)]);
 });
 

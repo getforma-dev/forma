@@ -52,7 +52,7 @@ function broken(tree: Tree, rows: Rows, config: ValidationConfig): Set<string> {
     }
   };
   if (tree.has('root')) draw('root', rows, []);
-  if (nodes > MAX_NODES) codes.add('INTEGRITY_ERROR');
+  if (nodes > MAX_NODES) codes.add('RECURSION_LIMIT_EXCEEDED');
 
   if (!config.allowMissingRoot && !tree.has('root')) codes.add('INTEGRITY_ERROR');
   if (!config.allowDanglingReferences && [...tree.values()].some(component => refsOf(component).some(({ id }) => !tree.has(id)))) codes.add('INTEGRITY_ERROR');

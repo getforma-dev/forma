@@ -155,9 +155,9 @@
         {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/gone/9999","value":null}},
         {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/gone/4999","value":1}}
       ],
-      "forma": [null,null,{"code":"INTEGRITY_ERROR","path":"/value"},null,null,{"code":"INTEGRITY_ERROR","path":"/value"}],
-      "permissive": [null,null,{"code":"INTEGRITY_ERROR","path":"/value"},null,null,{"code":"INTEGRITY_ERROR","path":"/value"}],
-      "strict": [null,null,{"code":"INTEGRITY_ERROR","path":"/value"},null,null,{"code":"INTEGRITY_ERROR","path":"/value"}]
+      "forma": [null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"},null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"}],
+      "permissive": [null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"},null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"}],
+      "strict": [null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"},null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"}]
     }
   ]
 }

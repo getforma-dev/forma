@@ -351,7 +351,7 @@
       "path": "conformance/core/message_processor_v1_0.yaml",
       "protocol": "a2ui",
       "tests": "The message processor, protocol 1.0: lifecycle, batches, catalogs, calls, metadata, reports",
-      "cases": 84,
+      "cases": 87,
       "unlabelled": "1.0",
       "rules": "permissive",
       "sides": {
@@ -828,7 +828,7 @@
       "path": "conformance/agent/express/compiler.yaml",
       "protocol": "a2ui",
       "tests": "The Express notation to messages",
-      "cases": 139,
+      "cases": 140,
       "unlabelled": "1.0",
       "rules": null,
       "sides": {}
@@ -1729,7 +1729,10 @@
             "test_v10_create_surface_theme_rejected_strict",
             "test_v10_component_update_without_catalog_id_uses_surface_default",
             "test_v10_component_naming_catalog_is_checked_against_that_catalog",
-            "test_batch_atomic_rollback_on_candidate_topology_cycle"
+            "test_batch_atomic_rollback_on_candidate_topology_cycle",
+            "test_expanded_node_limit_dag_bomb_error",
+            "test_expanded_node_limit_at_limit",
+            "test_expanded_node_limit_one_past_limit_error"
           ],
           "ticket": "FORMA-554"
         }

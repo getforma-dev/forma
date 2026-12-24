@@ -319,11 +319,7 @@ fn red_each_thing_the_gate_is_there_for_stops_it() {
         "weak.json lists it, and it is not",
     );
     one(
-        &|facts| {
-            facts.page = facts
-                .page
-                .replace("| validator | 404 |", "| validator | 405 |")
-        },
+        &|facts| facts.page = facts.page.replace("| validator | ", "| validator | 1"),
         "counts: ",
     );
     one(&|facts| facts.page.clear(), "counts: ");

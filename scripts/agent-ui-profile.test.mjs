@@ -20,10 +20,10 @@ test('every upstream case has one explained answer', () => {
 test('the inventory is the whole of upstream, not a part of it', () => {
   const count = path => upstream.suites.get(path).length;
   assert.equal(upstream.suites.size, 92);
-  assert.equal([...upstream.suites.values()].flat().length, 2621);
+  assert.equal([...upstream.suites.values()].flat().length, 2625);
   assert.equal(count(STREAMS), 68);
   assert.equal(count('conformance/core/data_model.yaml'), 52);
-  assert.equal(count(PROCESSOR), 84);
+  assert.equal(count(PROCESSOR), 87);
   assert.equal(count('conformance/agent/builder/builder.yaml'), 22);
   assert.equal(upstream.features.length > 100, true);
 });
@@ -48,7 +48,7 @@ test('what a gate must print', () => {
   const rows = expectedCounts(profile, resolveProfile(profile, upstream)).map(({ gate, side, run, later, declined }) => `${gate} ${side} ${run}/${later}/${declined}`);
   assert.deepEqual(rows, [
     'G1 reader 273/7/7', 'G1 producer 219/0/0',
-    'G2 engine 688/128/267', 'G2 validator 404/123/98',
+    'G2 engine 691/128/267', 'G2 validator 407/123/98',
     'adapter renderer 43/1/20', 'catalogs validator 13/0/15',
   ]);
 });

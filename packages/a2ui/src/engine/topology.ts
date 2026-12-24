@@ -273,7 +273,7 @@ export function componentTree(data: () => Json | undefined, work: Work): Compone
     return (known?.get(ROOT)?.height ?? 0) > maxDepth ? measure([], config, undefined) : measured;
   };
 
-  const tooMany = (id: string, path?: string): never => refuse('INTEGRITY_ERROR', `The surface would draw more than ${MAX_NODES} nodes.`, id, path);
+  const tooMany = (id: string, path?: string): never => refuse('RECURSION_LIMIT_EXCEEDED', `Expanded component tree limit exceeded: a surface may draw ${MAX_NODES} nodes.`, id, path);
 
   /** Counts the nodes, with a row for each item of a list. Only a surface that could draw too much is walked. `value` is what will be written at the path `written`. */
   const checkDrawn = (sizeOf: ((id: string) => Size | undefined) | undefined, longest: number, maxDepth: number, path: string, written: readonly string[] = [], value: Json | undefined = data()): void => {
