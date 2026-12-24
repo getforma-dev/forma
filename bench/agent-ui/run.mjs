@@ -144,7 +144,7 @@ async function checkPictures(browser) {
     if (step < 0) continue;
     const [mine, theirs] = [seen.forma.pictures[step], pictures[step]];
     const at = [...mine.words].findIndex((letter, index) => letter !== theirs.words[index]);
-    differences.push(`${id}: another picture than forma after message ${step}: ${mine.words === theirs.words ? ['controls', 'drawings'].map(part => `${part} ${mine[part]} / ${theirs[part]}`).join(', ') : `"${mine.words.slice(Math.max(0, at - 30), at + 60)}" / "${theirs.words.slice(Math.max(0, at - 30), at + 60)}"`}`);
+    differences.push(`${id}: another picture than forma after message ${step}: ${mine.words === theirs.words ? ['controls', 'drawings'].filter(part => `${mine[part]}` !== `${theirs[part]}`).map(part => `${part} ${mine[part]} / ${theirs[part]}`).join(', ') : `"${mine.words.slice(Math.max(0, at - 30), at + 60)}" / "${theirs.words.slice(Math.max(0, at - 30), at + 60)}"`}`);
   }
   if (differences.length) throw new Error(`Not the same picture, so no race:\n  ${differences.join('\n  ')}`);
   return seen;
