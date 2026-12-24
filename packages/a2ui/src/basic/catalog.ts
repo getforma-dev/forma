@@ -10,6 +10,7 @@ export default fromDocument(document, {
     keys: { options: 'value' }, state: { filter: '' },
     derive: {
       type: when('variant', { multipleSelection: 'checkbox', mutuallyExclusive: 'radio' }),
+      role: when('variant', { multipleSelection: 'group', mutuallyExclusive: 'radiogroup' }),
       'options.chosen': keyIn('value'), 'options.hidden': inPage(false),
     },
   },
@@ -45,7 +46,6 @@ export default fromDocument(document, {
   pending: {
     Image: 'FORMA-489', Icon: 'FORMA-489', Divider: 'FORMA-489', Video: 'FORMA-489', AudioPlayer: 'FORMA-489',
     Tabs: 'FORMA-490', Modal: 'FORMA-490',
-    CheckBox: 'FORMA-491', ChoicePicker: 'FORMA-491', Slider: 'FORMA-491',
     TextField: 'FORMA-492', DateTimeInput: 'FORMA-492',
   },
 });

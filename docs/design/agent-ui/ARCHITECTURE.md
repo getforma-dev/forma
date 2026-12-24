@@ -813,7 +813,7 @@ All paths are under `packages/a2ui/src/`.
 | `basic/catalog.ts` | `fromDocument` with upstream's document: the entries of [DEFINITION.md](DEFINITION.md) section 9, and `pending`, the components with no view yet. Runs in Node only | FORMA-488; each component ticket shortens `pending` |
 | `basic/{Text,Image,Icon,Divider,Video,AudioPlayer}.tsx`, `basic/icons.ts`, `basic/rich-text.ts` | The display set; the default icon set; `richText`, the optional Text that builds DOM nodes | FORMA-488 writes Text; FORMA-489 |
 | `basic/{Row,Column,List,Card,Tabs,Modal}.tsx` | The layout set | FORMA-488 writes the first four; FORMA-490 |
-| `basic/{Button,CheckBox,ChoicePicker,Slider}.tsx`; `basic/{TextField,DateTimeInput}.tsx` | The choice set; the text set | FORMA-488 writes Button; FORMA-491; FORMA-492 |
+| `basic/{Button,CheckBox,ChoicePicker,Slider}.tsx`, `basic/slider-values.ts`; `basic/{TextField,DateTimeInput}.tsx` | The choice set, and the numbers of a slider; the text set | FORMA-488 writes Button; FORMA-491; FORMA-492 |
 | `basic/functions.ts` | The 14 standard functions of the catalog, as one record, `functions` | FORMA-478 |
 | `basic/regex.ts`, `basic/date.ts` | The patterns of `regex`: dialect, safety check, match; the patterns of `formatDate` | FORMA-478 |
 | `basic/basic.css` | One stylesheet: the `--a2ui-*` properties, logical properties, no inline style | FORMA-496 |
@@ -1251,7 +1251,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | Tables for 18 components and 14 functions | new. 1,861 gzip as generated | 1,900 |
 | Display set, with the default icons | 1 of its 6 is in the proof | 2,200 |
 | Layout set | 4 of its 6 | 3,100 |
-| Choice inputs | 1 of its 4 | 2,200 |
+| Choice inputs | 1 of its 4 | 2,200. Built: 1,010, of which Button 185, CheckBox 70, ChoicePicker 300 and Slider 350, each as what the page loses without it |
 | Text inputs | new | 1,700 |
 | The 14 functions | new | 1,200 |
 | **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000**. Built: 2,569. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |

@@ -21,8 +21,7 @@
   },
   "FORMA-491": {
     "conformance/core/adapter_conformance.yaml": [
-      "two_way_binding_control_write_updates_dependents",
-      "action_execution_event_vs_local_function_call"
+      "two_way_binding_control_write_updates_dependents"
     ]
   },
   "FORMA-492": {

@@ -81,6 +81,13 @@
           "mutuallyExclusive": "radio"
         }
       },
+      "role": {
+        "when": "variant",
+        "cases": {
+          "multipleSelection": "group",
+          "mutuallyExclusive": "radiogroup"
+        }
+      },
       "options.chosen": {
         "keyIn": "value"
       },

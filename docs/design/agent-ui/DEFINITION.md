@@ -108,6 +108,7 @@ export default fromDocument(document, {
     keys: { options: 'value' }, state: { filter: '' },
     derive: {
       type: when('variant', { multipleSelection: 'checkbox', mutuallyExclusive: 'radio' }),
+      role: when('variant', { multipleSelection: 'group', mutuallyExclusive: 'radiogroup' }),
       'options.chosen': keyIn('value'), 'options.hidden': inPage(false),
     },
   },   // the other entries are in section 9
@@ -122,27 +123,35 @@ import type { ChoicePickerDerive, ChoicePickerHandlers, ChoicePickerProps } from
 
 export function ChoicePicker(props: ChoicePickerProps) {
   return (
-    <fieldset class="a2ui-choice" data-style={() => props.displayStyle} aria-invalid={() => props.invalid}>
-      <legend id={props.domId}>{() => props.label}</legend>
-      {createShow(() => props.filterable, () => <input type="search" aria-labelledby={props.domId} /> as HTMLElement)}
-      {createList(() => props.options, option => option.value, option => (
-        <label hidden={() => option.hidden}>
-          <input type={() => props.type} name={props.domId} data-key={() => option.value} checked={() => option.chosen} />
-          <span>{() => option.label}</span>
-        </label> as HTMLElement
-      ))}
-      <p class="a2ui-error" role="alert">{() => props.error}</p>
-      <p class="a2ui-hint">{() => props.hint}</p>
+    <fieldset class="a2ui-choice" role={() => props.role} data-style={() => props.displayStyle} aria-invalid={() => props.invalid} aria-describedby={props.domId}>
+      <legend>{() => props.label}</legend>
+      {createShow(() => props.filterable, () => <input type="search" value={() => props.filter} aria-label={() => props.label} /> as HTMLElement)}
+      <div class="a2ui-options">
+        {createList(() => props.options, option => option.value, option => (
+          <label hidden={() => option.hidden}>
+            <input type={() => props.type} name={props.domId} data-key={() => option.value} checked={() => option.chosen} />
+            <span>{() => option.label}</span>
+          </label> as HTMLElement
+        ))}
+      </div>
+      <div class="a2ui-notes" id={props.domId}>
+        <p class="a2ui-error" role="alert">{() => props.error}</p>
+        <p class="a2ui-hint">{() => props.hint}</p>
+      </div>
     </fieldset>
   );
 }
-export const derive: ChoicePickerDerive = { 'options.hidden': (props, option) => !(option.label ?? '').toLowerCase().includes(props.filter.toLowerCase()) };
+export const derive: ChoicePickerDerive = {
+  // Without the field nobody could take the filter away again.
+  'options.hidden': (props, option) => props.filterable && !(option.label ?? '').toLowerCase().includes(props.filter.toLowerCase()),
+};
 export const on: ChoicePickerHandlers = {
   input({ event, key, set }) { if (key === undefined) set('filter', (event.target as HTMLInputElement).value); },
-  change({ key, props, set }) {
+  change({ event, key, props, set }) {
     if (key === undefined) return;
-    const others = props.value.filter(value => value !== key);
-    set('value', props.variant === 'mutuallyExclusive' ? [key] : others.length < props.value.length ? others : [...props.value, key]);
+    // Of several, one that is not among the options stays: the agent put it there, and nobody has taken it away.
+    const others = props.variant === 'multipleSelection' ? props.value.filter(value => value !== key) : [];
+    set('value', (event.target as HTMLInputElement).checked ? [...others, key] : others);
   },
 };
 ```
@@ -287,11 +296,16 @@ Upstream's vendored file is their only declaration. When it changes, the generat
 | Modal | `state: { open: false }` |
 | TextField | `type` and `multiline`: `when('variant', ...)` |
 | DateTimeInput | `type`: `when('enableDate', ...)` over `when('enableTime', ...)`. `shown`, `earliest` and `latest`: `inPage('')`, from `value`, `min` and `max` |
-| Slider | `step`: `inPage('any')`, from `min`, `max` and `steps`. A browser moves a slider into its range. The adapter puts it back on its value when `min`, `max` or `step` change, so the view does nothing for it |
+| Slider | `step`: `inPage('any')`, from `min`, `max` and `steps` (`basic/slider-values.ts`). A browser moves a slider into its range. The adapter puts it back on its value when `min`, `max` or `step` change, so the view does nothing for it |
 | Icon | `path`: `inPage('')`, from the default icon set. `name` can be a word or an object with `svgPath`, and the view gets both as `name` and `svgPath` |
 
 - **Only what is open is in the tree**, as upstream's `tabs_switch_content` and `modal_open_shows_content` require. Tabs draws a panel in `createShow(() => tab.selected, ...)`, and Modal its dialog and content in `createShow(() => props.open, ...)`. What a closed panel held in state is gone. What it held in the data is not.
 - **Tabs moves focus from its `keydown` handler**: the arrow keys, Home and End `set` the open tab and focus its button, since only that one can be reached with Tab. Modal calls `showModal()` after its `click` handler has `set` `open`, and `close()` from its close button. Its `close` handler sets `open` back. The browser then keeps focus inside and returns it.
+- **Button is disabled with `aria-disabled`**, so the Tab key still finds it and a screen reader says why nothing happens. The reason stands inside the button, which is the component's one element, and is hidden there from the button's name.
+- **A Button's press counts once.** The clicks of a double click are one press, and so is any quick row of them. So is Enter held down. A control inside the button has its own press. A press that a script makes sends an event too, but never counts as a person's: what needs one, such as `openUrl`, is refused. "On its way" can mean no more here than these: the page knows when an action has left, and nothing in the standard says that the agent took it or is done with it. The application knows whether a run is open, and ignores a press while one is ([ARCHITECTURE.md](ARCHITECTURE.md), D17).
+- **What Button cannot tell** is an event from a function that runs here, because the view gets `true` for both. So a function of an application's own that should count each click, such as a step up, counts a quick row of them as one. The smallest change: `compiled.ts` hands the view `'event'` or `'functionCall'` in place of `true`.
+- **ChoicePicker writes a list of texts in both variants.** Of several, a value that is not among the options stays in the list, because the agent put it there. Of one, it gives way. The filter is not data: it hides options and changes no choice, and it does nothing once `filterable` is gone. The options are a list in the component, as upstream has it, and only their labels can be bound. A list with two values where one can be chosen is the agent's mistake: the browser shows one of them.
+- **Slider writes at every step while it is dragged**, not at the end. What else shows the number follows the hand, and the agent hears nothing before an action. With `steps` it writes the number of the step without what a division leaves behind, and the last step is `max` also where 100 is divided in three. Without, it writes thousandths of the range or less, not the fifteen digits of a pixel. The number beside it is what the data holds.
 - **DateTimeInput converts both ways**, because a native control accepts only its own format: `2026-01-31T09:30:00Z` would draw an empty field. Its `input` handler converts back before `set`. A value with a zone is shown in the person's and written back with a zone. One without is written back without, and with its seconds, as `two_way_binding_inputs_checkbox_choice_slider_datetime` expects. HTML from the server shows the field empty until the page runs.
 - **An application replaces a part of a component with `createBasicCatalog`**, and passes the result in place of `basicCatalog`. Its own icons: `{ Icon: { later: { path } } }`, where `path` is typed by `IconDerive['path']`, which `./basic` exports. The default set stays in the bundle. Rich text: `{ Text: { impl: richText } }`, where `richText` is an export of `./basic` (FORMA-489) that a page pays for only if it names it. The server draws the generated entry: no path for an icon, and plain text.
 - `basic/index.ts` calls `createCatalog({ ...parts, functions, root })`, with the replacements laid over `parts.components`. `weight` is on all 18 and is drawn by none: `root` sets it as `flex-grow` on the instance's element, as a style property, which a strict policy allows. The server leaves it out.

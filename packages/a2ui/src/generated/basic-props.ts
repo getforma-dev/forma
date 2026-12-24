@@ -208,6 +208,8 @@ export interface ChoicePickerProps {
   filter: string;
   /** Worked out from the others. */
   type: 'checkbox' | 'radio';
+  /** Worked out from the others. */
+  role: 'group' | 'radiogroup';
   invalid: boolean;
   error: string;
   hint: string;
