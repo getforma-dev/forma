@@ -666,14 +666,14 @@ impl Sequencer {
                     self.activities.insert(id, Activity { owner, content });
                     continue;
                 }
-                Some("developer" | "system" | "assistant" | "user") => {
-                    // An open message goes on as its opener described it.
-                    if !self.open.contains(&Open::Item(Kind::Message, id.clone())) {
-                        let form = self.messages.get(&id).and_then(|known| known.form);
-                        self.messages
-                            .insert(id.clone(), Item::message(message, form));
-                    }
+                Some("developer" | "system" | "assistant" | "user")
+                    if !self.open.contains(&Open::Item(Kind::Message, id.clone())) =>
+                {
+                    let form = self.messages.get(&id).and_then(|known| known.form);
+                    self.messages
+                        .insert(id.clone(), Item::message(message, form));
                 }
+                // An open message goes on as its opener described it.
                 _ => {}
             }
             self.activities.remove(&id);

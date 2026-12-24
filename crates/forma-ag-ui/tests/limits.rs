@@ -3,7 +3,7 @@
 mod support;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::body::Body;
@@ -260,24 +260,25 @@ async fn a_second_run_on_a_thread_with_an_open_run_is_refused() {
     assert_eq!(server.post("ada", &ask("t", "hi")).await.status(), 200);
 }
 
-struct Ledger(Arc<AtomicUsize>);
+/// How many runs may still start.
+struct Ledger(Arc<Mutex<usize>>);
 
 impl RunBudget for Ledger {
     fn allow<'a>(&'a self, owner: &'a str, thread_id: &'a str) -> BoxFuture<'a, bool> {
         Box::pin(async move {
             assert_eq!((owner, thread_id), ("ada", "t"));
             tokio::task::yield_now().await;
-            let left = |n: usize| n.checked_sub(1);
-            self.0
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, left)
-                .is_ok()
+            let mut left = self.0.lock().unwrap();
+            let allowed = *left > 0;
+            *left = left.saturating_sub(1);
+            allowed
         })
     }
 }
 
 #[tokio::test]
 async fn a_budget_hook_that_says_no_stops_the_run_before_any_model_call() {
-    let credit = Arc::new(AtomicUsize::new(1));
+    let credit = Arc::new(Mutex::new(1));
     let store = Arc::new(MemoryThreadStore::new());
     let endpoint = RunEndpoint::new(Arc::clone(&store)).budget(Ledger(Arc::clone(&credit)));
     let server = Server::answering(endpoint);
@@ -293,12 +294,12 @@ async fn a_budget_hook_that_says_no_stops_the_run_before_any_model_call() {
         "a refused run left something"
     );
     // It is asked last: a request that is refused anyway costs nothing.
-    credit.store(1, Ordering::SeqCst);
+    *credit.lock().unwrap() = 1;
     let bad = with(second.clone(), json!({"state": {"x": 1}}));
     refused(server.post("ada", &bad).await, 422, "STATE_REFUSED").await;
     let used = with(second.clone(), json!({"runId": first["runId"]}));
     refused(server.post("ada", &used).await, 409, "RUN_ID_USED").await;
-    assert_eq!(credit.load(Ordering::SeqCst), 1);
+    assert_eq!(*credit.lock().unwrap(), 1);
     // The very same request passes once there is credit.
     let events: Vec<Value> = server.run("ada", &second).await;
     assert_eq!(events.last().unwrap()["type"], "RUN_FINISHED");
