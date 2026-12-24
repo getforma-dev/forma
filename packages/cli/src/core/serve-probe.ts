@@ -196,6 +196,8 @@ export interface Elsewhere {
   route: string;
   status: number;
   to: string | null;
+  /** The redirect leads to the page itself, with the cookie that the answer sets (BB-254). */
+  withCookie: boolean;
 }
 
 /**
@@ -295,10 +297,10 @@ export async function serveAndProbe(
  * One GET per probe route of the manifest on the server at `base` (a loopback
  * URL the server printed). A route that would leave that origin is a finding,
  * never a request, and so is a status other than 200, but for the answers a
- * page gives a visitor who is not signed in (`elsewhere`). The requests stop
- * when the server `exited`; `last` is the route they came to. A page that got
- * no answer is given the panic that `app`'s server printed while it was
- * requested, and no other (BB-131).
+ * page gives a visitor who is not signed in or has no cookie yet
+ * (`elsewhere`). The requests stop when the server `exited`; `last` is the
+ * route they came to. A page that got no answer is given the panic that
+ * `app`'s server printed while it was requested, and no other (BB-131).
  */
 export async function probePages(
   base: string,
@@ -337,15 +339,16 @@ export async function probePages(
       if (exited()) return { findings, pages, last, elsewhere };
       pages++;
       const before = app.printed().map((text) => text.length);
-      const { status, refused, slow, to = null } = await get(url, route, accept, session);
+      const { status, refused, slow, to = null, cookie = false } = await get(url, route, accept, session);
       if (refused !== undefined) {
         // A sandbox refused the connection (BB-094): that says nothing about any page.
         return { findings: [localRefusalFinding('serve', refused)], pages, last, elsewhere };
       }
       for (const until = Date.now() + EXIT_GRACE_MS; status === null && !exited() && Date.now() < until; ) await sleep(25);
       if (status === null && exited()) return { findings, pages, last, elsewhere };
-      if (status !== null && sentElsewhere(status, to, url)) {
-        if (!elsewhere.some((e) => e.route === route)) elsewhere.push({ route, status, to });
+      const withCookie = cookie && to !== null && toItself(to, url);
+      if (status !== null && (withCookie || sentElsewhere(status, to, url))) {
+        if (!elsewhere.some((e) => e.route === route)) elsewhere.push({ route, status, to, withCookie });
       } else if (status !== 200) {
         const panic = status !== null ? undefined : app.printed().map((text, i) => lastPanic(readLines(text.slice(before[i])))).find((p) => p !== undefined);
         const said = `GET ${projectText(route)}${accept ? ` (Accept: ${accept})` : ''} ${status !== null ? `answered ${status}` : slow ? `gave no answer within ${GET_TIMEOUT_MS / 1000} s` : 'answered nothing (no response)'}`;
@@ -359,11 +362,16 @@ export async function probePages(
 /** Whether the page at `url`, on this machine, sent the visitor elsewhere (BB-123): a redirect to another address, a 401 or a 403. */
 function sentElsewhere(status: number, to: string | null, url: URL): boolean {
   if (status === 401 || status === 403) return true;
-  if (to === null || !URL.canParse(to, url.href)) return false;
+  return to !== null && URL.canParse(to, url.href) && !toItself(to, url);
+}
+
+/** Whether a redirect to `to` leads to the page at `url`, on this machine, itself. */
+function toItself(to: string, url: URL): boolean {
+  if (!URL.canParse(to, url.href)) return false;
   const there = new URL(to, url);
   there.hash = '';
   if (LOOPBACK_HOSTNAMES.has(there.hostname)) there.hostname = url.hostname;
-  return there.href !== url.href;
+  return there.href === url.href;
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -387,6 +395,8 @@ interface Answer {
   slow?: boolean;
   /** Where a redirect leads, as the server wrote it. */
   to?: string | null;
+  /** Whether the answer sets a cookie: a client that keeps it makes another request next. */
+  cookie?: boolean;
   /** The refusal (`connect EPERM`) of a sandbox that lets no connection out. */
   refused?: string;
 }
@@ -410,7 +420,7 @@ async function get(url: URL, route: string, accept: string | null, session: Pick
       signal: bound,
     });
     await res.arrayBuffer();
-    return { status: res.status, to: res.status >= 300 && res.status < 400 ? locationOf(res.headers) : null };
+    return { status: res.status, to: res.status >= 300 && res.status < 400 ? locationOf(res.headers) : null, cookie: res.headers.has('set-cookie') };
   } catch (err) {
     // A bound under the GET's own is what was left of the run's.
     if (session.remainingMs() <= 0 || (bound.aborted && ms < GET_TIMEOUT_MS)) throw new ExecTimeout(`GET ${projectText(route)}`);
