@@ -1483,7 +1483,7 @@ Two rows are over by more than their group: the tools by 2,965, and the tree wit
 | FORMA-491: choice inputs | 2,200 |
 | FORMA-492: text inputs | 1,700 |
 | FORMA-495, FORMA-497: accessibility, focus, fallbacks, statuses. At most 800 of this line are built. FORMA-497 took 1,693: the page went from 55,250 to 56,943 | 2,500 |
-| FORMA-517, FORMA-522: approvals; reasoning and subagents. FORMA-517 took 4,127: the page went from 62,774 to 66,901 | none |
+| FORMA-517, FORMA-522: approvals; reasoning and subagents. FORMA-517 took 4,124: the page went from 62,774 to 66,898 | none |
 | **Sum** | **11,700** |
 
 - By the plan's lines the page ends at 56,800 to 57,750 bytes, about 9,000 to 10,000 over the ceiling. What is left after the reserve is an eighth of these lines, so no ticket can be held to a share of it. Not even the smallest of the four sets fits.
