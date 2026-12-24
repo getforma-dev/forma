@@ -25,6 +25,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - The snippet of `forma add page` and `scaffold` has the `cargo add` line for
   `forma-ir` where the app's `Cargo.toml` lacks that crate, as the dashboard
   template's does. Without it the placed page did not compile.
+- `forma verify full` reads the address of a redirect as UTF-8, as browsers do.
+  It names an address with accents as the app sent it, and a page that
+  redirects to itself for ever is `VERIFY-004` there too.
 
 ## [3.2.4]
 
