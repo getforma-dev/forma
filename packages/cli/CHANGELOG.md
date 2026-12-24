@@ -36,7 +36,8 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - After an upgrade, `forma agents --client <client>` names a `forma-stack`
   skill copy that is still for another CLI version and says how to refresh it,
   and `--check` calls it stale and exits 2. Both said nothing of it, while the
-  copy told the agent to install the older CLI.
+  copy told the agent to install the older CLI. Only the install commands in the
+  copy count: a note of yours that mentions an older version is no reason.
 - `forma agents` refuses a half-upgraded app with `CLI-001`, as `forma info` and
   `forma check` do, for example with `Cargo.lock` still at another Forma minor.
   It wrote that the app is on 3.2.0 and must not change its Forma versions.

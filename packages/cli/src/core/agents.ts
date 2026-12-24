@@ -529,9 +529,16 @@ function skillFiles(destDir: string): Array<{ rel: string; text: string }> {
   return listFiles(src).map((rel) => ({ rel: `${destDir}/${rel}`, text: readFileSync(path.join(src, rel), 'utf8') }));
 }
 
-/** The CLI versions a skill's install lines pin. A version that a note only mentions is not one (BB-244). */
+/** The start of a command that installs or runs a package: an option, the package, or a verb that takes one stands behind the tool. In a sentence another word does. */
+const PACKAGE_COMMAND = /\b(?:npm|npx|pnpm|yarn|bunx)\s+(?:-\S|["']?@|(?:i|install|add|exec|x|dlx|global|workspace)\s)/;
+
+/** The CLI versions that a skill's install commands pin, each command on one line and in one code span. A version that a note only mentions is not one (BB-244, BB-255). */
 function cliVersionsIn(text: string): string[] {
-  return [...text.matchAll(/@getforma\/cli@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/g)].map((m) => m[1]);
+  return text.split(/[\r\n`;|&]/).flatMap((command) => {
+    const at = command.search(PACKAGE_COMMAND);
+    const pin = at === -1 ? null : /@getforma\/cli@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/.exec(command.slice(at));
+    return pin === null ? [] : [pin[1]];
+  });
 }
 
 /** A file of a skill copy that --skill did not ask for (BB-244): it refuses nothing, and one that is there and is not read gets an info line. */
