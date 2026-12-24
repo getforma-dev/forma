@@ -1,0 +1,140 @@
+// The adapter between the kernel and a compiled view. A view holds markup and bindings and no guard, so each setting is
+// handed over under its own name, resolved, and always in the type that its catalog declares.
+import { createComputed, createSignal, untrack } from '@getforma/core';
+import type { Schema, SchemaNode } from '../../../shared/check.js';
+import type { Catalog, ComponentEntry } from '../engine/catalog.js';
+import { isObject, own } from '../engine/json.js';
+import { dress, keepSliders } from './element.js';
+import { listen } from './gestures.js';
+import type { CatalogParts, Parts } from './parts.js';
+import type { ComponentImplementation, Count, RenderContext, WritableBinding } from './types.js';
+import { formsOf, kindsOf, type Get, type Kind, type Rule } from './values.js';
+
+/** A catalog that a page can draw, from the parts that the generator wrote. */
+export function createCatalog({ id, schema, components, functions = {}, document, root }: CatalogParts): Catalog<ComponentImplementation> {
+  const drawnBy = (parts: CatalogParts['components'][string]): ComponentImplementation | undefined => {
+    const impl = 'impl' in parts ? parts.impl : 'draw' in parts ? compiled(schema, parts) : undefined;
+    return impl && root ? { render: context => dress(impl.render(context), {}, element => root(element, context)) } : impl;
+  };
+  return {
+    id, protocolVersion: '1.0', functions, document,
+    components: Object.fromEntries(Object.entries(components).map(([name, parts]): [string, ComponentEntry<ComponentImplementation>] => {
+      const { at, allowedParents, allowedChildren } = parts;
+      const impl = drawnBy(parts);
+      return [name, { table: { schema, at, ...(allowedParents && { allowedParents }), ...(allowedChildren && { allowedChildren }) }, ...(impl && { impl }) }];
+    })),
+  };
+}
+
+/** What one instance of a compiled component holds. */
+export interface Self {
+  readonly context: RenderContext;
+  /** What the view reads. */
+  readonly props: Readonly<Record<string, unknown>>;
+  /** What the members of `props` are read with, each made when it is read first. */
+  readonly getters: Get[];
+  /** What a handler may write: the states, and each setting that may be bound once it was read. */
+  readonly bindings: Map<string, WritableBinding<unknown>>;
+}
+
+/** Behind the props of an instance, under a name that no setting can have. */
+const SELF = Symbol('self');
+
+function compiled(schema: Schema, parts: Parts<never>): ComponentImplementation {
+  const { at, draw, on, inside = {}, state = {}, derive = {}, first = {}, later = {} } = parts;
+  const { p: settings = {} } = schema[at] ?? {};
+  const rules = Object.entries({ ...derive, ...later } as Record<string, (props: object, row?: object) => unknown>).map(([target, work]): Rule => {
+    const dot = target.lastIndexOf('.');
+    return {
+      list: target.slice(0, Math.max(dot, 0)), name: target.slice(dot + 1),
+      work({ context, props }, row) {
+        if (!Object.hasOwn(first, target)) return work(props, row);
+        if (context.adopting()) return first[target];
+        try {
+          return work(props, row);
+        } catch (detail) {
+          // Thrown on, it would take the row off the page and keep it off.
+          context.report({ code: 'DATA_ERROR', level: 'warning', path: `/${target.replaceAll('.', '/')}`, detail, message: `Component "${context.componentId}": "${target}" could not be worked out, and has its first value.` });
+          return first[target];
+        }
+      },
+    };
+  });
+  const kindOf = kindsOf(schema, parts, rules);
+  const nodeOf = (name: string): SchemaNode | undefined => {
+    const place = settings[name];
+    return typeof place === 'number' ? schema[place] : undefined;
+  };
+
+  // The props of all instances share one prototype, whose getters find the instance.
+  const prototype = {};
+  let members = 0;
+  const give = (name: string, make: (self: Self) => Get): void => {
+    const member = members++;
+    Object.defineProperty(prototype, name, { get(this: { readonly [SELF]: Self }) { return (this[SELF].getters[member] ??= make(this[SELF]))(); } });
+  };
+
+  /** The settings that must be there from the start: a list has to belong to the instance, and not to what reads it first. */
+  const lists: string[] = [];
+  /** One setting. `held` is the property it is in, and `pick` finds it there. */
+  const giveValue = (name: string, held: string, kind: Kind, pick: (value: unknown) => unknown): void => {
+    // Only a component with handlers writes, and what it writes and what it reads is then one binding.
+    const bound = on !== undefined && name === held && nodeOf(name)?.r === 'value';
+    if (kind.rows) lists.push(name);
+    give(name, self => {
+      const { context, bindings } = self;
+      const as = (value: unknown, count: Count): unknown => kind.fit(pick(value), { context, count });
+      if (bound) bindings.set(name, context.bind(name, as));
+      const now = bindings.get(name)?.value ?? context.prop(held, as);
+      return kind.show(kind.rows ? context.rows(now) : now, self, name);
+    });
+  };
+
+  const holders = Object.values(inside);
+  for (const [name, place] of Object.entries(settings)) {
+    if (name === 'component' || name === 'id' || name.startsWith('@')) continue;
+    const kind = kindOf(place, name);
+    const { child } = kind;
+    if (nodeOf(name)?.r === 'action') give(name, ({ context }) => context.has(name));
+    else if (child !== undefined) give(name, ({ context }) => () => context[child](name));
+    // The object form of a setting is handed over field by field, and the setting itself is then absent.
+    else giveValue(name, name, kind, value => (holders.includes(name) && isObject(value) ? undefined : value));
+  }
+  for (const [name, held] of Object.entries(inside)) {
+    const place = formsOf(schema, settings[held] as number).map(form => own(schema[form]?.p ?? {}, name)).find(each => each !== undefined);
+    if (place !== undefined) giveValue(name, held, kindOf(place, name), value => (isObject(value) ? own(value, name) : undefined));
+  }
+  for (const name of Object.keys(state)) give(name, ({ bindings }) => (bindings.get(name) as WritableBinding<unknown>).value);
+  for (const { list, name, work } of rules) if (list === '') give(name, self => createComputed(() => work(self)));
+  give('domId', ({ context }) => () => context.domId());
+  if (Object.hasOwn(settings, '@checks')) {
+    give('@checks', ({ context }) => context.checks());
+    /** The first rule that failed, of those that make a control invalid or of the others. */
+    const failed = ({ props }: Self, invalid: boolean) => (props['@checks'] as ReturnType<ReturnType<RenderContext['checks']>>).find(({ severity }) => (severity === 'error') === invalid);
+    give('invalid', self => createComputed(() => failed(self, true) !== undefined));
+    give('error', self => createComputed(() => failed(self, true)?.message ?? ''));
+    give('hint', self => createComputed(() => failed(self, false)?.message ?? ''));
+  }
+
+  /** A number that a person changes may be on a slider. */
+  const slides = on !== undefined && Object.keys(settings).some(name => nodeOf(name)?.r === 'value' && formsOf(schema, settings[name] as number).some(form => /^(?:number|integer)$/.test(schema[form]?.t ?? '')));
+  return {
+    render(context) {
+      const props = Object.create(prototype) as Self['props'];
+      const self: Self = { context, props, getters: [], bindings: new Map(Object.entries(state).map(([name, value]) => [name, stateOf(value)])) };
+      Object.defineProperty(props, SELF, { value: self });
+      for (const name of lists) untrack(() => props[name]);
+      const element = draw(props as never);
+      return on === undefined ? element : dress(element, {}, element => {
+        listen(on, self)(element);
+        if (slides) keepSliders(element);
+      });
+    },
+  };
+}
+
+/** Something that a person changes and that is not data. No agent can write it, so there is nothing to hold back. */
+function stateOf(first: unknown): WritableBinding<unknown> {
+  const [value, set] = createSignal(first);
+  return { value, set: next => { set(() => next); return true; }, editing: () => false };
+}

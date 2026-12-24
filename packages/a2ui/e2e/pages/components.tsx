@@ -1,0 +1,118 @@
+// An application's own components for the tests: compiled ones, and some written by hand that go wrong.
+import { createEffect, createList, createSignal, h } from '@getforma/core';
+import type { Catalog } from '../../src/engine.js';
+import { basicCatalog } from '../../src/basic.js';
+import { component as view, createCatalog, type ComponentImplementation, type Parts, type Placed } from '../../src/index.js';
+import { catalogFromDocument } from '../../src/testing.js';
+
+export const OWN_CATALOG_ID = 'https://example.com/catalogs/own/v1/catalog.json';
+
+type SummaryRow = { id: string; label: string; value: string; delta: string };
+
+interface SummaryTableProps { title?: string; rows: SummaryRow[] }
+function SummaryTable(props: SummaryTableProps) {
+  return (
+    <table class="summary">
+      <caption>{() => props.title}</caption>
+      <tbody>
+        {createList(() => props.rows, row => row.id, row => (
+          <tr><td>{() => row.label}</td><td>{() => row.value}</td><td>{() => row.delta}</td></tr> as HTMLElement
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+interface FieldProps { label?: string; value?: string }
+function Field(props: FieldProps) {
+  return <label class="field"><span>{() => props.label}</span><input type="text" value={() => props.value as string} /></label>;
+}
+
+interface FlagsProps { on: boolean; size?: 'small' | 'large'; count?: number; note?: string }
+function Flags(props: FlagsProps) {
+  return <p class="flags" data-on={() => String(props.on)} data-size={() => props.size} data-count={() => props.count} data-note={() => props.note}></p>;
+}
+
+const text = { $ref: 'common_types.json#/$defs/DynamicString' };
+const bound = (literal: object): object => ({ anyOf: [literal, { $ref: 'common_types.json#/$defs/DataBinding' }] });
+const component = (name: string, properties: object, required: string[] = []): object =>
+  ({ type: 'object', properties: { component: { const: name }, ...properties }, required: ['component', ...required] });
+const cells = { id: { type: 'string' }, label: text, value: text, delta: text };
+
+/** How often each hand-written component ran a binding, by component id. A test clears it. */
+export const runs = new Map<string, number>();
+const count = (id: string): void => { runs.set(id, (runs.get(id) ?? 0) + 1); };
+const broken = (where: string): never => { throw new Error(`secret detail: ${where}`); };
+
+/** What the component `Calls` does while it is made. */
+export const hook: { call: () => void } = { call: () => {} };
+
+const byHand: Record<string, ComponentImplementation> = {
+  Probe: {
+    render(context) {
+      const value = context.prop('text');
+      createEffect(() => { value(); count(`${context.componentId} effect`); });
+      return h('output', { title: () => { count(context.componentId); return String(value()); } });
+    },
+  },
+  ThrowsInBody: {
+    render(context) {
+      const value = context.prop('text');
+      if (value() === 'bad') broken('body');
+      return h('i', null, () => String(value()));
+    },
+  },
+  ThrowsInBinding: {
+    render(context) {
+      const value = context.prop('text');
+      createEffect(() => { value(); count(context.componentId); });
+      return h('i', null, h('b', null, 'made before it threw'), () => (value() === 'bad' ? broken('binding') : String(value())));
+    },
+  },
+  /** It keeps a state of its own in step, in an effect. */
+  Echo: {
+    render(context) {
+      const value = context.prop('text');
+      const [echo, setEcho] = createSignal<unknown>('');
+      createEffect(() => setEcho(value()));
+      return h('i', null, () => String(echo()));
+    },
+  },
+  Calls: { render: () => { hook.call(); return h('i', null); } },
+  /** It cannot read every text. */
+  Picky: { render: context => h('i', null, context.prop('text', value => (value === 'bad' ? broken('reading') : String(value)))) },
+  ReturnsNothing: { render: () => null },
+  ReturnsTwo: { render: () => [h('i', null), h('i', null)] },
+  Handles: {
+    render(context) {
+      // Read in the handler and nowhere else.
+      const text = context.prop('text');
+      const press = context.action('press');
+      const attributes = { type: 'button', id: context.domId(), 'aria-describedby': context.domId('hint') };
+      return h('button', { ...attributes, onClick: (event: Event) => { runs.set('pressed with', Number(text())); press(event); } }, () => (context.has('text')() ? 'has text' : 'no text'));
+    },
+  },
+};
+
+const document = {
+  catalogId: OWN_CATALOG_ID, protocolVersion: '1.0',
+  components: {
+    SummaryTable: component('SummaryTable', { title: text, rows: bound({ type: 'array', items: { type: 'object', properties: cells, required: ['id', 'label', 'value', 'delta'] } }) }, ['title', 'rows']),
+    Field: component('Field', { label: text, value: text }, ['label', 'value']),
+    Flags: component('Flags', { on: { $ref: 'common_types.json#/$defs/DynamicBoolean' }, size: bound({ type: 'string', enum: ['small', 'large'] }), count: { $ref: 'common_types.json#/$defs/DynamicNumber' }, note: text }, ['on']),
+    ...Object.fromEntries(Object.keys(byHand).map(name => [name, component(name, { text, press: { $ref: 'common_types.json#/$defs/Action' } })])),
+  },
+};
+
+const { components } = catalogFromDocument(document);
+const placeOf = (name: string): number => components[name]!.table.at;
+const drawnBy: Record<string, Parts<never> | Placed> = {
+  ...Object.fromEntries(Object.entries(byHand).map(([name, impl]) => [name, { at: placeOf(name), impl }])),
+  SummaryTable: view<SummaryTableProps>({ at: placeOf('SummaryTable'), draw: SummaryTable, keys: { rows: 'id' } }),
+  Field: view<FieldProps>({ at: placeOf('Field'), draw: Field }),
+  Flags: view<FlagsProps>({ at: placeOf('Flags'), draw: Flags }),
+};
+const own = createCatalog({ id: OWN_CATALOG_ID, schema: components.Flags!.table.schema, components: drawnBy, document: async () => document });
+
+/** The Basic Catalog's components and the application's, under the application's id. */
+export const ownCatalog: Catalog<ComponentImplementation> = { ...basicCatalog, ...own, functions: basicCatalog.functions, components: { ...basicCatalog.components, ...own.components } };

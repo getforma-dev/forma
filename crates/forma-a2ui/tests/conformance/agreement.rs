@@ -8,7 +8,7 @@ use forma_a2ui::{Catalog, ServedCatalogs};
 use serde_json::{json, Map, Value};
 
 use crate::catalogs::load;
-use crate::run::{Pass, Verdict};
+use crate::run::Verdict;
 use crate::suites::{only_keys, upstream, Case};
 
 pub(crate) fn resolve(case: &Case) -> Verdict {
@@ -43,7 +43,7 @@ pub(crate) fn resolve(case: &Case) -> Verdict {
     match (case.fields.get("expect"), case.fields.get("expect_error")) {
         (Some(expected), None) => {
             let agreed = agreed.map_err(|error| error.to_string())?;
-            active(object(Some(expected), "expect")?, &agreed).map(|()| Pass::Checked)
+            active(object(Some(expected), "expect")?, &agreed)
         }
         (None, Some(expected)) => {
             let expected = object(Some(expected), "expect_error")?;
@@ -63,7 +63,7 @@ pub(crate) fn resolve(case: &Case) -> Verdict {
                     error.code
                 ));
             }
-            Ok(Pass::Checked)
+            Ok(())
         }
         _ => Err("the case expects nothing, or two things".to_owned()),
     }

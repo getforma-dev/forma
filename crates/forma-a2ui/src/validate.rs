@@ -1,8 +1,7 @@
 //! What a page holds of each surface, as far as it takes to judge the next message.
 //!
 //! This is not a second engine: no function runs and nothing is drawn. Its verdicts are those of the
-//! browser's engine (`packages/a2ui/src/engine/`). `spec/agent-ui/corpus/validation/` holds this side to them
-//! now, and the browser's once its catalog and tree checks are there (FORMA-554).
+//! browser's engine (`packages/a2ui/src/engine/`), and `spec/agent-ui/corpus/validation/` holds both to them.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -19,7 +18,7 @@ use crate::types::ErrorCode;
 use crate::PROTOCOL_VERSION;
 
 /// How many surfaces may be live at once: a page refuses one more.
-const MAX_SURFACES: usize = 32;
+pub(crate) const MAX_SURFACES: usize = 32;
 
 /// What a [`Validator`] lets through. Everything else is refused with any settings.
 ///
@@ -111,6 +110,11 @@ impl SurfaceState {
     #[must_use]
     pub fn data(&self) -> Value {
         self.data.value()
+    }
+
+    /// What a page draws of it: each component with its id and its catalog.
+    pub(crate) fn drawn(&self) -> impl Iterator<Item = (String, &Value, &Arc<Catalog>)> {
+        self.tree.drawn()
     }
 
     fn store(

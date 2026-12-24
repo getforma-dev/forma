@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { CatalogError, type JsonSchema, type Trace } from '../define.ts';
 
 const FOLDER = 'published';
+/** docs/DIAGNOSTICS.md explains it. */
+const CHANGED = 'FORMA_E_CATALOG_PUBLISHED';
 /** How many changes a message names. */
 const SHOWN = 3;
 
@@ -29,7 +31,7 @@ export function keepPublished(document: JsonSchema, folder: string, at: Trace): 
   let next = version;
   do next = next.replace(/\d+$/, last => `${BigInt(last) + 1n}`); while (published.has(next));
   const free = `${id.slice(0, found.at)}${next}${id.slice(found.at + version.length)}`;
-  if (released.catalogId !== id) throw new CatalogError(`${FOLDER}/${version}.json already holds "${String(released.catalogId)}", and a released document is never replaced. Give this catalog a version that no file there has: "${free}"`, at);
+  if (released.catalogId !== id) throw new CatalogError(`${FOLDER}/${version}.json already holds "${String(released.catalogId)}", and a released document is never replaced. Give this catalog a version that no file there has: "${free}"`, at, CHANGED);
 
   const every = changesIn(released, document);
   if (every.length === 0) return;
@@ -39,7 +41,7 @@ export function keepPublished(document: JsonSchema, folder: string, at: Trace): 
 
   const more = changes.length > SHOWN ? `, and ${changes.length - SHOWN} more` : '';
   throw new CatalogError(`"${id}" is published, and a published catalog never changes: pages in use were built with it. Since ${FOLDER}/${version}.json, ${changes.slice(0, SHOWN).join(', ')}${more}. `
-    + `Give the changed catalog the id "${free}" and keep ${FOLDER}/${version}.json, or take the change back`, at);
+    + `Give the changed catalog the id "${free}" and keep ${FOLDER}/${version}.json, or take the change back`, at, CHANGED);
 }
 
 /** The documents in `published/`, by version. A file under another version's name would protect nothing. */

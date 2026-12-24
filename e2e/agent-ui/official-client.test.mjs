@@ -2,11 +2,14 @@
 // reader. Upstream has no suite for a producer, so this is the strongest check there is.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import { HttpAgent } from '@ag-ui/client';
 import { activities, createAgUiClient, interrupts, resume, selectInterrupts, selectState, state, steps, text, tools } from '../../packages/ag-ui/dist/index.js';
-import { startServer } from './server.mjs';
+import { MessageProcessor } from '../../packages/a2ui/dist/engine.js';
+import { catalogFromDocument } from '../../packages/a2ui/dist/testing.js';
+import { SURFACES, startServer } from './server.mjs';
 import { LIMIT_MS, assertValid, called, eventsIn, isEvent, isRequest, said } from './support.mjs';
 
 /** Every family our reader has. A ticket that adds one adds it here. */
@@ -299,6 +302,54 @@ test('a thread goes on when the page never saw its answer arrive, and nothing ru
   }
 });
 
+test('the official client draws the same run with the Forma additions present and absent', async () => {
+  const surfaces = await startServer(SURFACES);
+  const catalog = catalogFromDocument(JSON.parse(readFileSync(new URL('../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json', import.meta.url), 'utf8')));
+  try {
+    /** A conversation of the official client, and what a renderer of the standard draws from the messages it holds. */
+    const hold = async (visitor, forwardedProps) => {
+      const wire = recorder();
+      const agent = new HttpAgent({ url: `${surfaces.origin}/agent`, threadId: 'list', headers: { Origin: surfaces.origin, Cookie: `visitor=${visitor}` }, fetch: wire.fetch });
+      const ends = [];
+      for (const [index, words] of ['Milk', 'Bread', 'Tea'].entries()) {
+        agent.addMessage({ id: `said-${index}`, role: 'user', content: words });
+        await agent.runAgent({ runId: `run-${index}`, forwardedProps: index === 0 ? {} : forwardedProps }, {
+          onRunFinishedEvent: ({ event }) => { ends.push(event.outcome); },
+          onRunFailed: ({ error }) => { throw error; },
+        });
+      }
+      const [activity] = agent.messages.filter(({ role }) => role === 'activity');
+      const processor = new MessageProcessor({ catalogs: [catalog] });
+      processor.onReport(report => assert.fail(report.message));
+      processor.processMessages(activity.content.a2ui_operations);
+      const surface = processor.surface('shopping');
+      const events = eventsIn(wire.chunks);
+      for (const event of events) assertValid(isEvent, event);
+      return {
+        types: new Set(events.map(({ type, name }) => name ?? type)),
+        held: {
+          ends, state: agent.state, words: agent.messages.filter(({ role }) => role !== 'activity').map(({ id, role, content }) => ({ id, role, content })),
+          components: Object.fromEntries(surface.componentIds().sort().map(id => [id, surface.component(id).definition()])), data: surface.dataModel.get('/'),
+        },
+      };
+    };
+    const absent = await hold('absent', {});
+    // The page asks for changes, says what it can draw, and sends something the server drops, which it says in a custom event.
+    const present = await hold('present', {
+      unknown: 1,
+      forma: { surface: { version: 1, surfaceId: 'shopping' }, a2ui: { version: 1, a2uiRendererCapabilities: { '1.0': { supportedCatalogIds: [catalog.id] } } } },
+    });
+    // The additions did something, on both ways.
+    const additions = types => ['ACTIVITY_DELTA', 'forma.input.dropped'].map(type => types.has(type));
+    assert.deepEqual([additions(absent.types), additions(present.types)], [[false, false], [true, true]]);
+    assert.deepEqual(present.held, absent.held);
+    assert.deepEqual(present.held.data.items.map(({ name }) => name), ['Milk', 'Bread', 'Tea']);
+    assert.deepEqual(present.held.words.at(-1), { id: 'run-2/answer', role: 'assistant', content: 'Tea is on the list.' });
+  } finally {
+    await surfaces.stop();
+  }
+});
+
 test('a server that goes silent fails its scenario and does not hang the lane', async t => {
   t.mock.method(console, 'error', () => undefined); // the official client prints the end of the wait
   const silent = createServer((request, response) => {
@@ -309,7 +360,7 @@ test('a server that goes silent fails its scenario and does not hang the lane', 
   await once(silent, 'listening');
   try {
     for (const path of ['/nothing', '/begun']) await t.test(path, async () => {
-      const wire = recorder(undefined, 300);
+      const wire = recorder(undefined, 1_000);
       const agent = new HttpAgent({ url: `http://127.0.0.1:${silent.address().port}${path}`, threadId: 'silent', fetch: wire.fetch });
       const reading = readOfficially(agent, { runId: 'silent-1' }).then(() => 'accepted', () => 'failed');
       let timer;

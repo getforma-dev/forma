@@ -441,7 +441,7 @@ describe('forma verify, the command', () => {
     expect(verify.caps).toEqual({ writes: true, execs: true });
     expect(verify.mcpTool).toBeUndefined();
     expect(verify.positional).toBe('level');
-    expect(COMMANDS.filter((c) => c.caps.execs).map((c) => c.name)).toEqual(['verify', 'new']);
+    expect(COMMANDS.filter((c) => c.caps.execs).map((c) => c.name)).toEqual(['verify', 'new', 'catalog']);
     expect(commandTableProblems(COMMANDS)).toEqual([]);
   });
 

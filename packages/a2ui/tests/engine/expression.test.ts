@@ -32,10 +32,14 @@ it.each([
   ['an interpolation that never opens its value', '${'.repeat(4999)], ['a call that never ends', '${f(a: '.repeat(1400)], ['a text that never ends', `\${'${"\\'".repeat(4900)}`], ['digits without end', `\${${'1'.repeat(9900)}.1.1}`],
   ['a name without end', `\${${'a'.repeat(9900)}-()}`], ['blanks without end', `\${${' '.repeat(9900)}`], ['nothing in it', '${}'], ['an argument without a value', '${f(a: )}'], ['a quote of the other kind', `\${'a"}`], ['text behind a call', '${f() x}'],
 ])('%s ends with an error, soon', (_, template) => {
-  const start = performance.now();
-  expect(read(template)).toMatch(/^(EXPRESSION_ERROR|RECURSION_LIMIT_EXCEEDED)$/);
-  // Work that grows with the square of 10,000 characters takes far longer than this on any machine.
-  expect(performance.now() - start).toBeLessThan(250);
+  // The fastest of three, because a busy machine may stop one of them for longer than the limit.
+  const times = [0, 0, 0].map(() => {
+    const start = performance.now();
+    expect(read(template)).toMatch(/^(EXPRESSION_ERROR|RECURSION_LIMIT_EXCEEDED)$/);
+    return performance.now() - start;
+  });
+  // It takes less than one. Work that grows with the square of 10,000 characters takes 50 on a fast machine.
+  expect(Math.min(...times)).toBeLessThan(20);
 });
 
 it('a name that reaches an object\'s prototype is an ordinary argument', () => {

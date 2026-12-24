@@ -72,6 +72,19 @@ describe('the checks of a component', () => {
     expect(evaluateChecks([{ condition: length('/short') }], evaluationOf(surface, { failed })).isValid).toBe(true);
   });
 
+  it('make no more text of a large object once they have read as much as one drawing may', () => {
+    const { surface } = page({ yes: true });
+    let made = 0;
+    const large = { toJSON: () => { made += 1; return 'x'.repeat(1_000_000); } };
+    const conditions = (path: string): object[] => [call('length', { value: { '@path': path }, min: 1 }), ...[`\${${path}}`, { '@path': path }].map(value => call('formatString', { value }))];
+    const evaluation = evaluationOf(surface, { read: path => (path === '/large' ? large as never : surface.dataModel.get(path)) });
+    // One budget for all of them, as for the rows of a template. The limit is reached with the tenth text.
+    for (let row = 0; row < 50; row += 1) for (const condition of conditions('/large')) evaluateChecks([{ condition }], evaluation);
+    expect(made).toBe(10);
+    // What asks for no such text is still worked out.
+    expect(evaluateChecks([{ condition: { '@path': '/yes' } }, { condition: call('not', { value: false }) }], evaluation).isValid).toBe(true);
+  });
+
   it('do not share one budget', () => {
     const { surface } = page({ text: 'x'.repeat(9000) });
     const rule = { condition: call('length', { value: call('formatString', { value: { '@path': '/text' } }), max: 9000 }) };

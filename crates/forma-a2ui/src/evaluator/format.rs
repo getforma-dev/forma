@@ -39,9 +39,7 @@ impl Format {
             Self::Uri => is_uri(text),
             Self::Date => is_date(text),
             Self::Time => is_time(text),
-            Self::DateTime => text
-                .split_once(['T', 't'])
-                .is_some_and(|(date, time)| is_date(date) && is_time(time)),
+            Self::DateTime => is_date_time(text),
         }
     }
 }
@@ -87,6 +85,11 @@ fn is_date(text: &str) -> bool {
         _ => 31,
     };
     digits(day, 2, 1..=days).is_some()
+}
+
+pub(crate) fn is_date_time(text: &str) -> bool {
+    text.split_once(['T', 't'])
+        .is_some_and(|(date, time)| is_date(date) && is_time(time))
 }
 
 fn is_time(text: &str) -> bool {

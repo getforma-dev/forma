@@ -246,6 +246,7 @@ export function instructionsFor(tools: readonly string[], docsOnly = false): str
     : [
         "They write no files and never run npm, cargo, the build or the server; check runs the app's own compiler and esbuild.",
         ...(tools.includes('scaffold') ? ['scaffold gives the diff of a new page or island, for you to apply.'] : []),
+        ...(tools.includes('catalog_diff') ? ['catalog_diff compares two documents of an A2UI catalog.'] : []),
         'Call info once. After each edit under admin/src or admin/build.ts, call check and fix every finding at its file:line; explain CODE gives why, the fix and a fail/pass pair.',
       ];
   return [

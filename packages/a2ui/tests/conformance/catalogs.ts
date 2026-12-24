@@ -41,7 +41,8 @@ const expectsCatalogError = (testCase: Case): boolean =>
 
 /**
  * What the case declares. A `createSurface` that names an id nobody declared gets the Basic Catalog under that id,
- * because upstream writes placeholders there, unless the case is about a catalog that is not found.
+ * because upstream writes placeholders there, unless the case is about a catalog that is not found. A component or a
+ * call may name it `basic`, as upstream does in two cases.
  */
 export function catalogsFor(testCase: Case, messages: unknown): Catalog[] {
   const documents = [testCase.catalog, ...list(testCase.catalogs)]
@@ -50,7 +51,8 @@ export function catalogsFor(testCase: Case, messages: unknown): Catalog[] {
     .filter(document => document.catalogId !== undefined);
   const catalogs = [...list(testCase.catalogPaths).map(path => catalogAt(String(path))), ...documents.map(catalogFromDocument)];
   if (!expectsCatalogError(testCase)) {
-    for (const id of idsIn(messages)) if (!catalogs.some(catalog => catalog.id === id)) catalogs.push({ ...basicCatalog(), id });
+    const ids = [...idsIn(messages), ...(JSON.stringify(messages).includes('"catalogId":"basic"') ? ['basic'] : [])];
+    for (const id of ids) if (!catalogs.some(catalog => catalog.id === id)) catalogs.push({ ...basicCatalog(), id });
   }
   return catalogs;
 }

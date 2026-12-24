@@ -2,11 +2,15 @@
 import { createSignal } from '@getforma/core';
 import type { Component, Metadata, UserAction } from '../generated/types.js';
 import type { Catalog } from './catalog.js';
+import { indexCallIn, references } from './check.js';
 import type { DataModel } from './data-model.js';
-import type { A2uiReport, ReportCode } from './errors.js';
-import { jsonEquals, own } from './json.js';
-import { MAX_COMPONENTS } from './limits.js';
+import { A2uiError, type A2uiReport, type ReportCode } from './errors.js';
+import { asKey, jsonEquals, own, type Json } from './json.js';
+import { MAX_COMPONENTS, type Work } from './limits.js';
 import { Listeners } from './listeners.js';
+import { parsePointer } from './pointer.js';
+import { componentTree, listOf, type ComponentTree, type Placed } from './topology.js';
+import type { ValidationConfig } from './validation.js';
 
 /** What the page is, for everything that runs in a surface. One object for every surface of a processor. */
 export interface Environment {
@@ -37,17 +41,6 @@ export interface ResolvedComponent<I = unknown> {
   readonly catalog: Catalog<I>;
 }
 
-/** What a surface would become if a message were applied: the components it brings, laid over the ones that are there. */
-export interface Candidate<I = unknown> {
-  readonly surfaceId: string;
-  /** In the order of the message. `/components/<index>` is the place of each. */
-  readonly incoming: readonly ResolvedComponent<I>[];
-  /** What the surface holds now under an id. */
-  stored(id: string): ResolvedComponent<I> | undefined;
-  /** How many ids the surface would hold: those that were sent, and those that a reader waits for. */
-  readonly idCount: number;
-}
-
 /** What the processor gives a surface it makes. */
 export interface SurfaceHost<I> {
   readonly id: string;
@@ -56,6 +49,8 @@ export interface SurfaceHost<I> {
   readonly metadata: Metadata | undefined;
   readonly environment: Environment;
   readonly dataModel: DataModel;
+  /** Where every surface of a processor writes down what its messages cost. */
+  readonly work: Work;
   catalog(id: string): Catalog<I> | undefined;
   dispatch(action: UserAction): void;
   report(report: A2uiReport): void;
@@ -65,9 +60,16 @@ export interface SurfaceHost<I> {
 /** The processor's own handle on a surface. Nothing else can store a component or end the surface. */
 export interface SurfaceControl<I> {
   readonly surface: SurfaceModel<I>;
-  candidate(incoming: readonly ResolvedComponent<I>[]): Candidate<I>;
-  /** Replaces the component of that id whole, and keeps the object it is given. Call it in a batch: a reader must not see half a component. */
-  store(resolved: ResolvedComponent<I>): void;
+  /**
+   * Stores the components of one message, each whole, and keeps the objects it is given. Throws before anything that
+   * can be read has changed if the surface may not become what they make of it. Call it in a batch: a reader must not
+   * see half a message.
+   */
+  store(incoming: readonly ResolvedComponent<I>[], config: ValidationConfig): void;
+  /** Writes to the data. Throws before anything has changed if it may not. */
+  write(path: string, value: Json | undefined): void;
+  /** What a run left open: see ComponentTree. */
+  unresolved: ComponentTree['unresolved'];
   /** Tells the onDisposed listeners, then ends the data model. */
   dispose(): void;
 }
@@ -88,10 +90,10 @@ class StoredComponent<I> implements ComponentModel<I> {
   readonly id: string;
   /** Untracked, for the processor. */
   current: ResolvedComponent<I> | undefined;
-  private readonly whole = cell<ResolvedComponent<I> | undefined>(undefined);
-  private readonly from = cell<Catalog<I> | undefined>(undefined);
+  readonly #whole = cell<ResolvedComponent<I> | undefined>(undefined);
+  readonly #from = cell<Catalog<I> | undefined>(undefined);
   /** One signal per property that somebody has read. */
-  private readonly properties = new Map<string, Cell<unknown>>();
+  readonly #properties = new Map<string, Cell<unknown>>();
 
   constructor(id: string) {
     this.id = id;
@@ -102,12 +104,12 @@ class StoredComponent<I> implements ComponentModel<I> {
   }
 
   catalog(): Catalog<I> | undefined {
-    return this.from.get();
+    return this.#from.get();
   }
 
   property(name: string): unknown {
-    let signal = this.properties.get(name);
-    if (signal === undefined) this.properties.set(name, signal = cell(this.sent(name)));
+    let signal = this.#properties.get(name);
+    if (signal === undefined) this.#properties.set(name, signal = cell(this.#sent(name)));
     return signal.get();
   }
 
@@ -116,23 +118,23 @@ class StoredComponent<I> implements ComponentModel<I> {
   }
 
   definition(): Component | undefined {
-    return this.whole.get()?.component;
+    return this.#whole.get()?.component;
   }
 
   store({ component, catalog }: ResolvedComponent<I>): void {
     if (catalog === this.current?.catalog && jsonEquals(this.current.component, component)) return;
     // A property that did not change keeps its old value, so its signal is set to what it holds and wakes nobody.
     const members = Object.entries(component).map(([name, value]) => {
-      const before = this.sent(name);
+      const before = this.#sent(name);
       return [name, jsonEquals(before, value) ? before : value];
     });
     this.current = { component: Object.fromEntries(members) as Component, catalog };
-    this.from.set(catalog);
-    this.whole.set(this.current);
-    for (const [name, property] of this.properties) property.set(this.sent(name));
+    this.#from.set(catalog);
+    this.#whole.set(this.current);
+    for (const [name, property] of this.#properties) property.set(this.#sent(name));
   }
 
-  private sent(name: string): unknown {
+  #sent(name: string): unknown {
     return this.current && own(this.current.component, name);
   }
 }
@@ -149,21 +151,23 @@ export class SurfaceModel<out I = unknown> {
   /** What the functions keep between calls: see `FunctionContext.once`. */
   readonly kept = new Map<string, unknown>();
 
-  private readonly host: SurfaceHost<I>;
-  /** Every id that was read or sent, up to MAX_COMPONENTS. Nothing leaves it: an effect may still hold a signal of any of them. */
+  readonly #host: SurfaceHost<I>;
+  readonly #tree: ComponentTree;
+  /** Every id that was read, sent or named by a component, up to MAX_COMPONENTS. Nothing leaves it: an effect may still hold a signal of any of them. */
   private readonly models = new Map<string, StoredComponent<I>>();
   /** The codes already reported for a component, until it is sent again. */
-  private readonly reported = new Map<string, Set<ReportCode>>();
-  private readonly disposedListeners = new Listeners<[]>();
-  private disposed = false;
+  readonly #reported = new Map<string, Set<ReportCode>>();
+  readonly #disposedListeners = new Listeners<[]>();
+  #disposed = false;
 
   private constructor(host: SurfaceHost<I>) {
-    this.host = host;
+    this.#host = host;
     this.id = host.id;
     this.catalogId = host.catalogId;
     this.sendDataModel = host.sendDataModel;
     this.environment = host.environment;
     this.dataModel = host.dataModel;
+    this.#tree = componentTree(() => host.dataModel.get('/'), host.work);
   }
 
   /** For the message processor only. */
@@ -171,12 +175,13 @@ export class SurfaceModel<out I = unknown> {
     const surface = new SurfaceModel<I>(host);
     return {
       surface,
-      candidate: incoming => ({
-        surfaceId: surface.id, incoming, stored: id => surface.models.get(id)?.current,
-        idCount: surface.models.size + new Set(incoming.map(({ component }) => component.id).filter(id => !surface.models.has(id))).size,
-      }),
-      store: resolved => surface.store(resolved),
-      dispose: () => surface.dispose(),
+      store: (incoming, config) => surface.#store(incoming, config),
+      write: (path, value) => {
+        surface.#tree.acceptData(parsePointer(path), value);
+        surface.dataModel.set(path, value);
+      },
+      unresolved: surface.#tree.unresolved,
+      dispose: () => surface.#dispose(),
     };
   }
 
@@ -185,7 +190,7 @@ export class SurfaceModel<out I = unknown> {
    * gives an object that is not kept and stays empty: no component of that id can arrive any more.
    */
   component(id: string): ComponentModel<I> {
-    if (this.models.has(id) || this.models.size < MAX_COMPONENTS) return this.model(id);
+    if (this.models.has(id) || this.models.size < MAX_COMPONENTS) return this.#model(id);
     this.report({ code: 'INTEGRITY_ERROR', level: 'warning', origin: 'message', message: `Surface ${this.id} names more than ${MAX_COMPONENTS} components. The others are left out.` });
     return new StoredComponent<I>(id);
   }
@@ -197,28 +202,31 @@ export class SurfaceModel<out I = unknown> {
 
   /** The catalog of that id, or the surface's default when none is given. Undefined when the page does not have it. */
   resolveCatalog(catalogId: string | undefined = this.catalogId): Catalog<I> | undefined {
-    return catalogId === undefined ? undefined : this.host.catalog(catalogId);
+    return catalogId === undefined ? undefined : this.#host.catalog(catalogId);
   }
 
   /** What `createSurface` said. No message changes it. */
   metadata(): Metadata | undefined {
-    return this.host.metadata;
+    return this.#host.metadata;
   }
 
   /** Hands an action to the listeners of `MessageProcessor.onAction`. A surface that is gone sends nothing. */
   dispatch(action: UserAction): void {
-    if (!this.disposed) this.host.dispatch(action);
+    if (!this.#disposed) this.#host.dispatch(action);
   }
 
-  /** Hands a report to the listeners of `MessageProcessor.onReport`: one for each component and code, until the component is sent again. */
+  /**
+   * Hands a report to the listeners of `MessageProcessor.onReport`: an error once for each component and code, until the
+   * component is sent again. The processor gives a warning once by itself.
+   */
   report(report: Omit<A2uiReport, 'surfaceId'>): void {
-    const { componentId, code } = report;
-    if (componentId !== undefined) {
-      const codes = this.reported.get(componentId) ?? new Set();
+    const { componentId, code, level } = report;
+    if (componentId !== undefined && level === 'error') {
+      const codes = this.#reported.get(componentId) ?? new Set();
       if (codes.has(code)) return;
-      this.reported.set(componentId, codes.add(code));
+      this.#reported.set(componentId, codes.add(code));
     }
-    this.host.report({ ...report, surfaceId: this.id });
+    this.#host.report({ ...report, surfaceId: this.id });
   }
 
   /**
@@ -226,25 +234,42 @@ export class SurfaceModel<out I = unknown> {
    * Make no surface of the same id in it: `onSurfaceDeleted` is told of this one only afterwards. Do that there.
    */
   onDisposed(listener: () => void): () => void {
-    return this.disposedListeners.add(listener);
+    return this.#disposedListeners.add(listener);
   }
 
-  private model(id: string): StoredComponent<I> {
+  #model(id: string): StoredComponent<I> {
     let model = this.models.get(id);
-    if (model === undefined) this.models.set(id, model = new StoredComponent<I>(id));
+    if (model === undefined) {
+      model = new StoredComponent<I>(asKey(id));
+      this.models.set(model.id, model);
+    }
     return model;
   }
 
-  private store(resolved: ResolvedComponent<I>): void {
-    const model = this.model(resolved.component.id);
-    model.store(resolved);
-    this.reported.delete(model.id);
+  #store(incoming: readonly ResolvedComponent<I>[], config: ValidationConfig): void {
+    const placed = incoming.map(({ component, catalog }): Placed => {
+      const { id, component: type, '@metadata': _, ...settings } = component;
+      const table = own(catalog.components, type)?.table;
+      return { id: asKey(id), type, table, references: table === undefined ? [] : references(table, component).map(reference => ({ ...reference, list: listOf(reference) })), indexCall: indexCallIn(settings) };
+    });
+    // A child that is named costs memory too, whether it comes or not.
+    const ids = new Set(placed.flatMap(({ id, references }) => [id, ...references.map(({ componentId }) => componentId)]));
+    let count = this.models.size;
+    for (const id of ids) if (!this.models.has(id)) count += 1;
+    if (count > MAX_COMPONENTS) throw new A2uiError('INTEGRITY_ERROR', `Surface ${this.id} would hold more than ${MAX_COMPONENTS} components.`, { path: '/components' });
+    this.#tree.accept(placed, config);
+
+    ids.forEach(id => this.#model(id));
+    for (const resolved of incoming) {
+      this.#model(resolved.component.id).store(resolved);
+      this.#reported.delete(resolved.component.id);
+    }
   }
 
-  private dispose(): void {
-    this.disposed = true;
-    this.disposedListeners.emit(this.host.hostFailed);
-    this.disposedListeners.close();
+  #dispose(): void {
+    this.#disposed = true;
+    this.#disposedListeners.emit(this.#host.hostFailed);
+    this.#disposedListeners.close();
     this.dataModel.dispose();
   }
 }

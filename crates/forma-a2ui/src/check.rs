@@ -10,10 +10,13 @@ use std::sync::Arc;
 use serde_json::{Map, Value};
 
 use crate::catalog::{is_identifier, Catalog, ComponentEntry, ENVELOPE_KEYS};
-use crate::evaluator::{about_a_name, words, Outcome, Reference, Steps, MAX_PROBLEMS};
+use crate::evaluator::{
+    about_a_name, is_date_time, words, Outcome, Reference, Steps, MAX_PROBLEMS,
+};
 use crate::generated::check::{check, Issue, Kind};
 use crate::generated::schema::{
-    AGENT_TO_RENDERER_MESSAGE, COMPONENT, DATA_BINDING, FUNCTION_CALL, SCHEMA,
+    AGENT_TO_RENDERER_MESSAGE, COMPONENT, DATA_BINDING, FUNCTION_CALL, RENDERER_DATA_MODEL,
+    RENDERER_TO_AGENT_MESSAGE, SCHEMA,
 };
 use crate::pointer::{self, is_prototype_key, join, past_limit, Limit, PointerError, MAX_PATH};
 use crate::types::{ErrorCode, FunctionDefinitionAllowedCallers};
@@ -44,6 +47,16 @@ const MESSAGE_KINDS: [&str; 6] = [
     "callRendererFunction",
     "agentFunctionResponse",
 ];
+
+/// The messages of a page.
+const ANSWER_KINDS: [&str; 4] = [
+    "action",
+    "callAgentFunction",
+    "rendererFunctionResponse",
+    "error",
+];
+/// A timestamp is kept with an action that counts once. A browser writes 24 bytes.
+const MAX_TIMESTAMP: usize = 64;
 
 /// One reason a message may not be sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -206,7 +219,13 @@ pub(crate) fn judge(message: &Value, scope: Option<Scope<'_>>, newer: Newer) -> 
     for issue in issues {
         let path = of_body(&issue.path, kind);
         let passes = match issue.kind {
-            Kind::Unknown => newer.properties && !path.starts_with("/components/"),
+            // What this version does not know has its place in `extensions`, so nothing else goes into metadata.
+            Kind::Unknown => {
+                newer.properties
+                    && !["/components/", "/metadata/"]
+                        .iter()
+                        .any(|closed| path.starts_with(closed))
+            }
             Kind::Variant => newer.messages && path.is_empty() && holds_another_key(message),
             _ => false,
         };
@@ -247,6 +266,46 @@ pub(crate) fn judge(message: &Value, scope: Option<Scope<'_>>, newer: Newer) -> 
         _ => {}
     }
     found.into()
+}
+
+/// Every reason a message of a page is not one of the standard's.
+pub(crate) fn judge_answer(message: &Value) -> Vec<Problem> {
+    let mut kinds = ANSWER_KINDS.into_iter();
+    let (kind, body) = kinds
+        .find_map(|kind| Some((kind, message.get(kind)?)))
+        .unzip();
+    let body = body.unwrap_or(&Value::Null);
+    let mut found = Found::about(body);
+    if let Some(limit) = past_limit(message, MAX_DEPTH) {
+        found.add_limit(of_body(&limit.path, kind), &limit);
+        return found.problems;
+    }
+    for issue in check(SCHEMA, RENDERER_TO_AGENT_MESSAGE, message) {
+        found.add_issue(of_body(&issue.path, kind).to_owned(), &issue);
+    }
+    found.id(body.get("surfaceId"), "/surfaceId");
+    if kind == Some("action") {
+        found.data(body.get("context"), "/context");
+        let timestamp = body.get("timestamp").and_then(Value::as_str);
+        if timestamp.is_some_and(|text| text.len() > MAX_TIMESTAMP || !is_date_time(text)) {
+            let says = "must be a date and a time";
+            found.add(ErrorCode::ValidationFailed, "/timestamp".to_owned(), says);
+        }
+    }
+    found.problems
+}
+
+/// Every reason the data models a page returns are not what the standard describes.
+pub(crate) fn judge_returned_data(returned: &Value) -> Vec<Problem> {
+    let mut found = Found::about(&Value::Null);
+    // The two levels around a model are not the model's own.
+    if let Some(limit) = past_limit(returned, MAX_DEPTH + 2) {
+        found.add_limit(&limit.path, &limit);
+        return found.problems;
+    }
+    found.table(RENDERER_DATA_MODEL, returned, "");
+    found.data(returned.get("surfaces"), "/surfaces");
+    found.problems
 }
 
 /// The surface a message is for, when it names one and only one.
@@ -329,6 +388,30 @@ impl Catalog {
     }
 }
 
+impl Catalog {
+    /// Whether a value may be this part of the context of an action, as far as the catalog declares it.
+    /// `setting` is the JSON Pointer to the action.
+    pub(crate) fn context_fits(
+        &self,
+        component: &str,
+        setting: &str,
+        part: &str,
+        value: &Value,
+    ) -> bool {
+        let declared = |entry: &ComponentEntry| {
+            let action = entry.actions.get(setting.strip_prefix('/')?)?;
+            action.get(part).copied()
+        };
+        let Some(at) = self.components().get(component).and_then(declared) else {
+            return true;
+        };
+        let mut steps = Steps::new(MAX_STEPS);
+        let value = Value::Array(vec![value.clone()]);
+        let fits = self.schemas.run(at, &value, &[], &mut steps);
+        !steps.exhausted() && fits.issues.is_empty()
+    }
+}
+
 fn one_component(component: &Value, catalogs: Catalogs<'_>) -> Vec<Problem> {
     let mut found = Found::about(&Value::Null);
     found.component_id = short(component.get("id"));
@@ -346,28 +429,32 @@ fn one_component(component: &Value, catalogs: Catalogs<'_>) -> Vec<Problem> {
 /// past a limit.
 #[must_use]
 pub fn references(component: &Value, scope: &Scope<'_>) -> Vec<Reference> {
-    let named = component.get("@catalogId");
-    let id = named.map_or(scope.default, Value::as_str);
-    let Some(catalog) = id.and_then(|id| scope.find(id)) else {
-        return Vec::new();
+    read(component, scope).references
+}
+
+/// The JSON Pointer to each action of a component, found as [`references`] finds its children.
+pub(crate) fn actions(component: &Value, scope: &Scope<'_>) -> Vec<String> {
+    read(component, scope).actions
+}
+
+fn read(component: &Value, scope: &Scope<'_>) -> Outcome {
+    let catalog = scope.catalog_of(component);
+    let entry = scope.entry(component.get("@catalogId"), component);
+    let (Some(catalog), Some(entry)) = (catalog, entry) else {
+        return Outcome::default();
     };
     if past_limit(component, MAX_DEPTH).is_some() {
-        return Vec::new();
+        return Outcome::default();
     }
-    match scope.entry(named, component) {
-        Some(entry) => {
-            let mut steps = Steps::new(MAX_STEPS);
-            let outcome =
-                catalog
-                    .schemas
-                    .run(entry.schema, component, &COMPONENT_ENVELOPE, &mut steps);
-            if steps.exhausted() {
-                return Vec::new();
-            }
-            outcome.references
-        }
-        None => Vec::new(),
+    let mut steps = Steps::new(MAX_STEPS);
+    let envelope = &COMPONENT_ENVELOPE;
+    let outcome = catalog
+        .schemas
+        .run(entry.schema, component, envelope, &mut steps);
+    if steps.exhausted() {
+        return Outcome::default();
     }
+    outcome
 }
 
 /// Every call written as `{"@call": ...}` in a component, with its JSON Pointer from the component.
@@ -383,6 +470,19 @@ pub fn nested_calls(component: &Value) -> Vec<(String, &Value)> {
         });
     }
     calls
+}
+
+/// Whether a binding or a call is anywhere in a value, which has passed the depth cap.
+pub(crate) fn holds_binding(value: &Value) -> bool {
+    match value {
+        Value::Array(items) => items.iter().any(holds_binding),
+        Value::Object(object) => {
+            object.contains_key("@path")
+                || object.contains_key("@call")
+                || object.values().any(holds_binding)
+        }
+        _ => false,
+    }
 }
 
 /// Gives the bare `catalogId`, `metadata`, `accessibility` and `checks` of early 1.0 drafts their

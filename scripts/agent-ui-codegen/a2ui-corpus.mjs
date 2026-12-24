@@ -147,9 +147,10 @@ export function readCatalogs() {
 /**
  * The raw schemas, judged by ajv: `judge(definition)(value)` is the first error, or undefined.
  *
- * Two things differ from the vendored files, both on purpose. What `unread` in
- * `a2ui.mjs` lists is taken out, and a JSON Schema inside a catalog document
- * only has to be a boolean or an object.
+ * Three things differ from the vendored files, all on purpose. What `unread` in
+ * `a2ui.mjs` lists is taken out, a JSON Schema inside a catalog document only
+ * has to be a boolean or an object, and of the formats only `uri` is a rule. It
+ * is judged by the platform's own URL parser, not by the pattern of the tables.
  */
 export function rawSchemas() {
   const schemas = new Map(A2UI.documents.map(({ file, path }) => [file, readJson(join(REPOSITORY, A2UI.vendor, path))]));
@@ -163,7 +164,7 @@ export function rawSchemas() {
     const { $ref: _, ...rest } = copy;
     return { type: ['boolean', 'object'], ...rest };
   };
-  const ajv = new Ajv({ strict: false, validateFormats: false });
+  const ajv = new Ajv({ strict: false, formats: { uri: text => !/\s/.test(text) && URL.canParse(text), date: true, time: true, 'date-time': true } });
   for (const schema of schemas.values()) ajv.addSchema(loosen(schema));
   // The catalog refers to the common types as if they were beside it.
   const common = schemas.get('common_types.json');

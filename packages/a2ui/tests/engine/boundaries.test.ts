@@ -7,7 +7,7 @@ import { expect, it } from 'vitest';
 const ENGINE = resolve(__dirname, '../../src/engine').replaceAll('\\', '/');
 const files = readdirSync(ENGINE).filter(file => file.endsWith('.ts')).map(file => `${ENGINE}/${file}`);
 /** What the engine may take from the framework: signals and their owners, and nothing that draws. */
-const REACTIVE = new Set(['batch', 'createComputed', 'createEffect', 'createMemo', 'createRoot', 'createSignal', 'onCleanup', 'untrack']);
+const REACTIVE = new Set(['batch', 'createComputed', 'createEffect', 'createMemo', 'createRoot', 'createSignal', 'onCleanup', 'runWithOwner', 'untrack']);
 
 /** The imports of one file that break the direction `generated <- engine`. */
 function wrongImports(code: string): string[] {

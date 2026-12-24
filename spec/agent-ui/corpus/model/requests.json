@@ -1,0 +1,185 @@
+[
+ {
+  "id": "b01",
+  "catalog": "basic",
+  "ask": "Make a contact card for Priya Raman, product designer at Northwind, priya@example.com, +1 555 0134. Her photo is at https://example.com/priya.jpg. I want a button to email her."
+ },
+ {
+  "id": "b02",
+  "catalog": "basic",
+  "ask": "What's the weather in Lisbon? It is 18 degrees and cloudy, feels like 16, wind 22 km/h, humidity 71%. Tomorrow 21 and sunny."
+ },
+ {
+  "id": "b03",
+  "catalog": "basic",
+  "ask": "My order A-2291 shipped today. Two ceramic mugs for 24 euros each, delivery 4.90, arriving Friday 20 March. Show me the confirmation with a way to track it."
+ },
+ {
+  "id": "b04",
+  "catalog": "basic",
+  "ask": "List my playlist, numbered, with title, artist and length, and a play button on every song: Harbour Lights by Mara Voss 3:42, Slow Current by The Tidemen 4:15, Paper Boats by Mara Voss 2:58, Northbound by Elin Dahl 5:01, Undertow by The Tidemen 3:20."
+ },
+ {
+  "id": "b05",
+  "catalog": "basic",
+  "ask": "Compare the Basic, Team and Business plans in tabs. Basic is free for 1 user with 2 GB. Team is 12 dollars per user a month with 100 GB and shared folders. Business is 24 dollars with 1 TB, single sign-on and an audit log. Each tab needs a button to choose that plan."
+ },
+ {
+  "id": "b06",
+  "catalog": "basic",
+  "ask": "Notification settings: email on or off, push on or off, how often (instantly, daily, weekly), which topics (billing, security, product news), and a quiet-hours volume from 0 to 10. Email is on, push is off, daily, security only, volume 3. With a save button."
+ },
+ {
+  "id": "b07",
+  "catalog": "basic",
+  "ask": "I need a sign-up form: name, email, a password of at least 12 characters, a five-digit postcode, and a box to accept the terms. Tell people what is wrong next to each field, and don't let them press Create account until everything is right."
+ },
+ {
+  "id": "b08",
+  "catalog": "basic",
+  "ask": "Show these expenses as a list with the date written out nicely and the amount in dollars, and let me delete any line, asking me first: 3 March 2026 Train to Boston 84.50; 4 March 2026 Hotel, two nights 412; 6 March 2026 Dinner with client 137.25. Put the count and the total at the bottom."
+ },
+ {
+  "id": "b09",
+  "catalog": "basic",
+  "ask": "Book a table: date and time between 1 April and 30 June 2026, party size 1 to 12, indoors or outdoors, notes. They have to leave a phone number or an email, either one is fine. Book stays off until there is a date and a way to reach them, and for more than 8 people show them where to call us: +1 555 0199."
+ },
+ {
+  "id": "b10",
+  "catalog": "basic",
+  "ask": "Add one desk lamp for 39 euros, change the pens to three (10.50 together), and update the total. Also let me take a line out of the cart.",
+  "shown": [
+   {
+    "version": "1.0",
+    "createSurface": {
+     "surfaceId": "cart",
+     "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+     "components": [
+      {
+       "id": "root",
+       "component": "Card",
+       "child": "layout"
+      },
+      {
+       "id": "layout",
+       "component": "Column",
+       "children": [
+        "title",
+        "lines",
+        "total_row",
+        "pay"
+       ]
+      },
+      {
+       "id": "title",
+       "component": "Text",
+       "text": "## Your cart"
+      },
+      {
+       "id": "lines",
+       "component": "List",
+       "children": {
+        "path": "/cart/items",
+        "componentId": "line"
+       }
+      },
+      {
+       "id": "line",
+       "component": "Row",
+       "justify": "spaceBetween",
+       "children": [
+        "line_name",
+        "line_price"
+       ]
+      },
+      {
+       "id": "line_name",
+       "component": "Text",
+       "text": {
+        "@call": "formatString",
+        "args": {
+         "value": "${quantity} × ${name}"
+        }
+       }
+      },
+      {
+       "id": "line_price",
+       "component": "Text",
+       "text": {
+        "@call": "formatCurrency",
+        "args": {
+         "value": {
+          "@path": "price"
+         },
+         "currency": "EUR"
+        }
+       }
+      },
+      {
+       "id": "total_row",
+       "component": "Row",
+       "justify": "spaceBetween",
+       "children": [
+        "total_label",
+        "total_value"
+       ]
+      },
+      {
+       "id": "total_label",
+       "component": "Text",
+       "text": "Total"
+      },
+      {
+       "id": "total_value",
+       "component": "Text",
+       "text": {
+        "@call": "formatCurrency",
+        "args": {
+         "value": {
+          "@path": "/cart/total"
+         },
+         "currency": "EUR"
+        }
+       }
+      },
+      {
+       "id": "pay",
+       "component": "Button",
+       "variant": "primary",
+       "child": "pay_label",
+       "action": {
+        "event": {
+         "name": "pay"
+        }
+       }
+      },
+      {
+       "id": "pay_label",
+       "component": "Text",
+       "text": "Pay now"
+      }
+     ],
+     "dataModel": {
+      "cart": {
+       "items": [
+        {
+         "id": "a1",
+         "name": "Notebook",
+         "quantity": 2,
+         "price": 9
+        },
+        {
+         "id": "b2",
+         "name": "Pen",
+         "quantity": 1,
+         "price": 3.5
+        }
+       ],
+       "total": 12.5
+      }
+     }
+    }
+   }
+  ]
+ }
+]

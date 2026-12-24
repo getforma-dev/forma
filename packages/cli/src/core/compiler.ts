@@ -114,12 +114,12 @@ function readPackageJson(dir: string): Record<string, unknown> | null {
   return read.ok && read.value !== null && typeof read.value === 'object' ? (read.value as Record<string, unknown>) : null;
 }
 
-/** The ESM entry a package declares: exports['.'].import (or a string export), else `main` when allowed. */
-export function importTarget(pkg: Record<string, unknown>, allowMain: boolean): string | null {
+/** The ESM entry a package declares: exports['.'].import (or a string export), else `main` when allowed; or that of another `entry`. */
+export function importTarget(pkg: Record<string, unknown>, allowMain: boolean, entry = '.'): string | null {
   const exp = pkg.exports;
-  if (typeof exp === 'string') return exp;
+  if (typeof exp === 'string') return entry === '.' ? exp : null;
   if (exp !== null && typeof exp === 'object') {
-    const dot = (exp as Record<string, unknown>)['.'];
+    const dot = (exp as Record<string, unknown>)[entry];
     if (typeof dot === 'string') return dot;
     if (dot !== null && typeof dot === 'object') {
       const imp = (dot as Record<string, unknown>).import;
@@ -140,13 +140,16 @@ export function importTarget(pkg: Record<string, unknown>, allowMain: boolean): 
  * under the real path of `npmDir/node_modules`; refuses with CLI-002 otherwise.
  * Returns null when the package is not installed.
  */
-export function resolveInstalled(npmDir: string, name: string, allowMain: boolean): { file: string; version: string } | null {
+export function resolveInstalled(npmDir: string, name: string, allowMain: boolean, entry = '.'): { file: string; version: string } | null {
   const nodeModules = path.join(npmDir, 'node_modules');
   const pkgDir = path.join(nodeModules, ...name.split('/'));
   if (!existsSync(path.join(pkgDir, 'package.json'))) return null;
   const pkg = readPackageJson(pkgDir);
   if (!pkg) throw new CliRefusal('CLI-003', `${name} in node_modules has an unreadable package.json; run npm ci`, ['npm ci']);
-  const target = importTarget(pkg, allowMain);
+  const target = importTarget(pkg, allowMain, entry);
+  if (!target && entry !== '.') {
+    throw new CliRefusal('CLI-003', `the installed ${name} ${versionInText(String(pkg.version))} has no ${name}${entry.slice(1)}, which this command needs`, [`Update ${name} to a version that has it`]);
+  }
   if (!target) {
     throw new CliRefusal('CLI-003', `${name} in node_modules declares no ESM entry (exports['.'].import); run npm ci`, ['npm ci']);
   }

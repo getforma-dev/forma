@@ -35,7 +35,7 @@
     },
     {
       "id": "s08",
-      "label": "cargo test --locked -p forma-server --all-features"
+      "label": "cargo test --locked -p forma-server --all-features, and the agent UI crates"
     },
     {
       "id": "s09",
@@ -131,7 +131,7 @@
     },
     {
       "id": "s32",
-      "label": "agent UI: types, packed public exports, sizes, source guard, inventory and vendored specs"
+      "label": "agent UI: types, packed public exports, sizes, source guard, inventory and vendored specs, the renderer in Chromium"
     },
     {
       "id": "s33",
