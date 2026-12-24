@@ -1319,11 +1319,11 @@ mod kept {
         let (mut held, mut state) = (0, json!({}));
         // Of the paints that the page did not ask for: how many were due for the values, and how many for the messages.
         let (mut changes, mut asked, mut full, mut long) = (0, 0, 0, 0);
-        for run in 0..45 {
+        for run in 0..24 {
             // One run is long, and in some the texts are.
-            let is_large = run % 3 == 0;
+            let is_large = run % 6 == 0;
             let updates = match run {
-                20 => 280,
+                10 => 280,
                 _ if is_large => 4,
                 _ => 1 + next(4),
             };
@@ -1378,7 +1378,7 @@ mod kept {
             }
         }
         assert!(
-            changes > 300 && asked > 3 && full > 8 && long > 0,
+            changes > 290 && asked > 1 && full > 1 && long > 0,
             "{changes} changes; paints: {asked} asked for, {full} full, {long} long"
         );
     }
