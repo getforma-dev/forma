@@ -15,8 +15,8 @@
 //   3. no runtime dependency on the MCP SDK (D38: it is bundled into dist);
 //   4. dist/THIRD-PARTY-NOTICES.txt is present and names the bundled SDK;
 //   5. a clean install from a registry, as users do it (scripts/user-install.mjs,
-//      FORMA-550), puts exactly the shrinkwrap's runtime packages on disk, and
-//      their count and total unpacked size stay within BUDGET;
+//      FORMA-550), puts exactly the shrinkwrap's runtime packages on disk, with
+//      none missing, and their count and total unpacked size stay within BUDGET;
 //   6. `npm audit signatures` passes on the locked graph;
 //   7. the bundled knowledge/3.2.0 is the byte-identical regeneration of tag
 //      v3.2.0 (bundle-knowledge --check --dir <the packed copy>);
@@ -166,10 +166,11 @@ export function checkPacked(files) {
     else if (root.name !== manifest.name || root.version !== manifest.version) {
       problems.push(`npm-shrinkwrap.json's root is ${root.name}@${root.version}, the package is ${manifest.name}@${manifest.version}`);
     }
-    // 2. npm installs every entry of a published lock for each user (FORMA-550):
-    // no development entry (packCli leaves them out), and no install script.
+    // 2. npm 11 and older install every entry of a published lock for each user
+    // (FORMA-550): no development entry (packCli leaves them out), and no install
+    // script.
     const development = Object.values(shrinkwrap.packages ?? {}).filter((entry) => entry?.dev).length;
-    if (development) problems.push(`npm-shrinkwrap.json locks ${development} development packages, which npm would install for every user; pack with packCli (scripts/e2e-npm.mjs)`);
+    if (development) problems.push(`npm-shrinkwrap.json locks ${development} development packages, which npm 11 and older install for every user; pack with packCli (scripts/e2e-npm.mjs)`);
     for (const [key, entry] of runtimeEntries(shrinkwrap)) {
       if (entry.hasInstallScript) problems.push(`locked runtime package ${pkgName(key)}@${entry.version} has an install script (hasInstallScript)`);
     }

@@ -79,7 +79,7 @@ describe('qualify-bridge: the packed tarball', () => {
     expect(r.problems.join('\n')).toMatch(/npm-shrinkwrap\.json is not in the tarball/);
   });
 
-  it('fails a lock with development packages, which npm would install for every user', () => {
+  it('fails a lock with development packages, which npm 11 and older install for every user', () => {
     const r = packed((_m, s) => {
       s.packages['node_modules/esbuild'] = { version: '0.28.1', dev: true };
       s.packages['node_modules/vitest'] = { version: '4.1.12', dev: true };

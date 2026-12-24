@@ -73,11 +73,12 @@ export function npm(args, cwd, extraEnv = {}) {
 /**
  * Packs the built packages/cli into `out` as it is published; the tarball's path.
  * The committed npm-shrinkwrap.json also locks the development tools, which
- * `npm ci` needs here. npm installs every entry of a published lock for each
- * user of the package, so the packed copy keeps the runtime entries only
- * (FORMA-550).
+ * `npm ci` needs here. npm 11 and older install every entry of a published lock
+ * for each user of the package, so the packed copy keeps the runtime entries
+ * only (FORMA-550).
  */
 export function packCli(out) {
+  const target = path.resolve(out);
   const stage = mkdtempSync(path.join(tmpdir(), 'forma-cli-pack-'));
   try {
     const { files } = JSON.parse(readFileSync(path.join(CLI_DIR, 'package.json'), 'utf8'));
@@ -86,8 +87,8 @@ export function packCli(out) {
     const lock = JSON.parse(readFileSync(lockFile, 'utf8'));
     for (const [key, entry] of Object.entries(lock.packages)) if (entry.dev) delete lock.packages[key];
     writeFileSync(lockFile, `${JSON.stringify(lock, null, 2)}\n`);
-    const [packed] = JSON.parse(npm(['pack', '--json', '--ignore-scripts', '--pack-destination', out], stage));
-    return path.join(out, packed.filename);
+    const [packed] = JSON.parse(npm(['pack', '--json', '--ignore-scripts', '--pack-destination', target], stage));
+    return path.join(target, packed.filename);
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }

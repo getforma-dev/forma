@@ -1,9 +1,9 @@
-// scripts/e2e-npm.mjs packCli (FORMA-550): the package as it is published. npm
-// installs every entry of a published npm-shrinkwrap.json for the people who
-// install the CLI, development entries included, so the packed lock holds the
+// scripts/e2e-npm.mjs packCli (FORMA-550): the package as it is published. npm 11
+// and older install every entry of a published npm-shrinkwrap.json for the people
+// who install the CLI, development entries included, so the packed lock holds the
 // runtime packages only.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CLI_DIR, NPM, packCli } from '../scripts/e2e-npm.mjs';
@@ -44,5 +44,16 @@ describe('packCli', () => {
     expect([...ours.keys()].sort()).toEqual([...plain.keys()].sort());
     for (const [name, body] of plain) if (name !== LOCK) expect(ours.get(name)!.equals(body), name).toBe(true);
     expect(readFileSync(path.join(CLI_DIR, 'npm-shrinkwrap.json')).equals(committed)).toBe(true);
+  });
+
+  it('writes the tarball to a folder named from where the caller stands', () => {
+    const [from, dir] = [process.cwd(), tempDir()];
+    mkdirSync(path.join(dir, 'out'));
+    try {
+      process.chdir(dir);
+      expect(packCli('out')).toBe(path.join(dir, 'out', readdirSync('out')[0]!));
+    } finally {
+      process.chdir(from);
+    }
   });
 });

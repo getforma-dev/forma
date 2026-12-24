@@ -1,9 +1,10 @@
 // Installs the packed CLI as its users do, for the release check in
-// qualify-bridge.mjs (FORMA-550). npm reads a dependency's npm-shrinkwrap.json
-// only when the package's registry says that it has one, and then installs every
-// entry in it. From a .tgz file npm never reads it, so an install of the file
-// cannot show what a published lock brings along. This serves the tarball from
-// a registry on this machine and sends every other request to the real one.
+// qualify-bridge.mjs (FORMA-550). npm 11 and older read a dependency's
+// npm-shrinkwrap.json only when the package's registry says that it has one, and
+// then install every entry in it. From a .tgz file they never read it, so an
+// install of the file cannot show what a published lock brings along. This serves
+// the tarball from a registry on this machine and sends every other request to
+// the real one. npm 12 reads no npm-shrinkwrap.json at all (FORMA-561).
 // Node built-ins only.
 
 import { execFile } from 'node:child_process';
@@ -28,7 +29,8 @@ function packagesIn(modules) {
 
 /**
  * Runs `npm install <name>@<version>` in the new folder `app`, with an empty npm
- * cache, and lists the packages npm put on disk beside the installed one.
+ * cache and none of the user's npm settings, and lists the packages npm put on
+ * disk beside the installed one. Throws when a package it needs is missing.
  * @param {{ manifest: { name: string, version: string }, tarball: Buffer, app: string, upstream?: string }} input
  * @returns {Promise<{ name: string, version: string, dir: string }[]>}
  */
@@ -47,13 +49,17 @@ export async function installAsUser({ manifest, tarball, app, upstream = 'https:
   try {
     mkdirSync(app, { recursive: true });
     writeFileSync(path.join(app, 'package.json'), '{"private":true}\n');
-    const registry = `http://127.0.0.1:${server.address().port}`;
-    await promisify(execFile)(process.execPath, [NPM, 'install', '--ignore-scripts', `--registry=${registry}`, `${name}@${version}`], {
-      cwd: app,
-      env: { ...baseEnv(), npm_config_cache: path.join(app, '.npm-cache') },
-      timeout: 600_000,
-      maxBuffer: 64 * 1024 * 1024,
-    });
+    const settings = [
+      `--registry=http://127.0.0.1:${server.address().port}`,
+      `--cache=${path.join(app, '.npm-cache')}`,
+      `--userconfig=${path.join(app, '.no-npmrc')}`,
+    ];
+    const run = (...args) =>
+      promisify(execFile)(process.execPath, [NPM, ...args, ...settings], { cwd: app, env: baseEnv(), timeout: 600_000, maxBuffer: 64 * 1024 * 1024 });
+    await run('install', '--ignore-scripts', `${name}@${version}`);
+    // npm installs what the lock lists, even when the lock lacks a package that
+    // the CLI needs. This fails then, and names the package.
+    await run('ls', '--all');
   } finally {
     server.close();
   }

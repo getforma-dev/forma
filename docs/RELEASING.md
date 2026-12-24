@@ -49,13 +49,16 @@ From 3.3.0 the coordinated set is nine packages.
   `cli-bridge` workflow on Linux, Windows and macOS, with the bug bash limited
   to the minimal app.
 - **The published lock.** The committed `packages/cli/npm-shrinkwrap.json` also
-  locks the development tools, which `npm ci` needs in this repository. npm
-  installs every entry of a published lock for each user of the package. So the
-  release packs with `packCli` (`packages/cli/scripts/e2e-npm.mjs`), which keeps
-  the runtime entries only. Never publish what a plain `npm pack` writes there:
-  3.2.1, 3.2.2 and 3.2.3 did, and each install brought over 400 MB of tools
-  with npm 11 (FORMA-550). An install of the `.tgz` file does not show this:
-  npm reads a dependency's lock only when the package comes from a registry.
+  locks the development tools, which `npm ci` needs in this repository. npm 11
+  and older install every entry of a published lock for each user of the
+  package. So the release packs with `packCli`
+  (`packages/cli/scripts/e2e-npm.mjs`), which keeps the runtime entries only.
+  Never publish what a plain `npm pack` writes there: 3.2.1, 3.2.2 and 3.2.3
+  did, and each install brought over 400 MB of tools with npm 11 (FORMA-550).
+  An install of the `.tgz` file does not show this: npm reads a dependency's
+  lock only when the package comes from a registry. npm 12 does not read
+  `npm-shrinkwrap.json` at all, so run the release check with npm 11 or older
+  (FORMA-561).
 - **Procedure for a bridge release.**
   1. The bug bash gate (plan D35): the packed tarball's bash is dry for two
      rounds, and for 3.2.2 and later it re-runs the earlier stages' e2e.
