@@ -25,7 +25,12 @@ export const RATCHETS = 'scripts/agent-ui-size.json';
 export const CEILING_GZIP = 68_500;
 /** Development entries: measured like the rest, never part of a page and so never part of the total. */
 export const DEVELOPMENT_ENTRIES = Object.freeze(['./testing', './inspector', './define', './build']);
-/** Of those, the ones a build runs in Node. A page that reaches one must not bundle. */
+/**
+ * Page entries that most pages do not have, with what each may add to the page that has everything else, gzip. They are
+ * no part of the total, so that the ceiling says what it costs to draw what an agent sends.
+ */
+export const ADDED_ENTRIES = Object.freeze({ './approvals': 4_600 });
+/** Of the development entries, the ones a build runs in Node. A page that reaches one must not bundle. */
 export const NODE_ENTRIES = Object.freeze(['./define', './build']);
 const MEASURES = ['raw', 'gzip', 'brotli'];
 
@@ -35,7 +40,7 @@ export function publicEntries(root = ROOT) {
     const manifest = JSON.parse(readFileSync(resolve(root, `packages/${name}/package.json`), 'utf8'));
     return Object.entries(manifest.exports).map(([entry, target]) => {
       const style = entry.endsWith('.css') ? resolve(root, `packages/${name}`, target) : undefined;
-      return { specifier: manifest.name + entry.slice(1), page: !style && !DEVELOPMENT_ENTRIES.includes(entry), node: NODE_ENTRIES.includes(entry), ...(style && { style }) };
+      return { specifier: manifest.name + entry.slice(1), page: !style && !DEVELOPMENT_ENTRIES.includes(entry) && !(entry in ADDED_ENTRIES), adds: ADDED_ENTRIES[entry], node: NODE_ENTRIES.includes(entry), ...(style && { style }) };
     });
   });
 }
@@ -77,8 +82,12 @@ export async function measureEntries(root = ROOT) {
     // Named one by one: `export *` twice would drop a name that both entries export.
     if (page && built.exports.length) everything.push(`export { ${built.exports.map(name => `${name} as e${index}_${name}`).join(', ')} } from ${JSON.stringify(specifier)};`);
   }
-  const page = everything.join('\n');
-  return { entries, page, total: measure((await bundle(page, root)).loaded) };
+  const page = everything.join('\n'), total = measure((await bundle(page, root)).loaded), added = {};
+  for (const { specifier, adds } of publicEntries(root)) if (adds !== undefined) {
+    const { gzip } = measure((await bundle(`${page}\nexport * from ${JSON.stringify(specifier)};`, root)).loaded);
+    added[specifier] = { gzip: gzip - total.gzip, allowance: adds };
+  }
+  return { entries, page, total, added };
 }
 
 const show = size => MEASURES.map(name => `${size[name].toLocaleString('en-US')} B ${name}`).join(', ');
@@ -86,8 +95,8 @@ const show = size => MEASURES.map(name => `${size[name].toLocaleString('en-US')}
 /** Raw bytes are exact. A compressor may differ by a few bytes between processors, so its figures get 0.2 percent. */
 const allowed = (ratchet, name) => name === 'raw' ? ratchet : Math.ceil(ratchet * 1.002);
 
-/** Why the measured sizes may not pass: growth, an entry without a ratchet, a ratchet without an entry, the ceiling. */
-export function sizeFailures({ entries, total }, ratchets) {
+/** Why the measured sizes may not pass: growth, an entry without a ratchet, a ratchet without an entry, the ceiling, an allowance. */
+export function sizeFailures({ entries, total, added = {} }, ratchets) {
   const failures = [];
   for (const [entry, size] of Object.entries(entries)) {
     const ratchet = ratchets[entry];
@@ -96,6 +105,7 @@ export function sizeFailures({ entries, total }, ratchets) {
   }
   for (const entry of Object.keys(ratchets)) if (!entries[entry]) failures.push(`${entry} has a ratchet and is not a public entry`);
   if (total.gzip > CEILING_GZIP) failures.push(`the two packages together are ${total.gzip} B gzip, over the ${CEILING_GZIP} B ceiling`);
+  for (const [entry, { gzip, allowance }] of Object.entries(added)) if (!(gzip <= allowance)) failures.push(`${entry} adds ${gzip} B gzip to a page, over its allowance of ${allowance} B`);
   return failures;
 }
 
@@ -110,6 +120,7 @@ async function main(args) {
   console.log('Agent UI sizes (minified ESM, production, without @getforma/core and alien-signals)');
   for (const [entry, size] of Object.entries(measured.entries)) console.log(`  ${entry}: ${show(size)}`);
   console.log(`  both packages, all components: ${show(measured.total)}; ceiling ${CEILING_GZIP.toLocaleString('en-US')} B gzip`);
+  for (const [entry, { gzip, allowance }] of Object.entries(measured.added)) console.log(`  ${entry} adds to that page: ${gzip.toLocaleString('en-US')} B gzip; allowance ${allowance.toLocaleString('en-US')} B`);
   // Against themselves the sizes can only fail on the ceiling, which --write does not accept.
   if (args.length && sizeFailures(measured, measured.entries).length === 0) {
     for (const entry of new Set([...Object.keys(ratchets), ...Object.keys(measured.entries)])) {

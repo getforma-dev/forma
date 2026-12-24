@@ -47,7 +47,7 @@ family reads still reaches `onEvent`, checked.
 | `steps()` | `selectSteps` | The phases of a run |
 | `activities()` | `selectActivities` | Activities and the changes to them |
 | `tools(registry)` | `selectToolCalls` | Tool calls, and [the tools that the page runs](#tools-the-page-runs) |
-| `interrupts()` | `selectInterrupts` | [What the agent asks](#answer-what-the-agent-asks) before it goes on |
+| `interrupts()` | `selectInterrupts`, `selectAnswerable` | [What the agent asks](#answer-what-the-agent-asks) before it goes on |
 | `state()` | `selectState` | The state shared with the agent: whole copies, and changes as JSON Patch. It goes back with the next request, so the server has to allow it |
 | `snapshots()` | `store.conversation()` | The conversation as the agent restates it, which is how a thread comes back after a reload |
 | `metadata()` | `message.metadata` | Gathers the metadata of each event onto the message or tool call it builds. Name it last |
@@ -253,6 +253,10 @@ async function decide(open: readonly PendingInterrupt[]): Promise<ResumeEntry[]>
   return entries;
 }
 ```
+
+With [`@getforma/a2ui`](../a2ui/README.md#when-the-agent-asks) on the page, `renderInterrupts` draws a form for each question
+and gives you the entries. It reads `selectAnswerable(store)`: what is pending, and after a run that had the answers broke
+off the same questions again, because the same answers may go out again. `expired` is then `false`: the answers were in time.
 
 The server decides what a payload means. Here a `resolved` entry with `approved: true` is a yes, and all else is a no.
 

@@ -3,7 +3,7 @@ export type { AgUiClient, ClientOptions, Middleware, RunHooks, RunResult } from 
 export { activities, selectActivities } from './families/activities.js';
 export { metadata } from './families/metadata.js';
 export { snapshots } from './families/snapshots.js';
-export { interrupts, resume, selectInterrupts } from './families/interrupts.js';
+export { interrupts, resume, selectAnswerable, selectInterrupts } from './families/interrupts.js';
 export type { PendingInterrupt } from './families/interrupts.js';
 export { selectState, state } from './families/state.js';
 export { selectSteps, steps } from './families/steps.js';

@@ -3,7 +3,7 @@
 import { createEffect, createRoot } from '@getforma/core';
 import { placeholder } from './fallbacks.js';
 import type { View } from './kernel.js';
-import { say, type MessageKey, type Messages } from './messages.js';
+import { say, type Key, type Messages } from './messages.js';
 
 /** An activity that has a status in place of a surface, as the bridge gives it. */
 export interface Status {
@@ -39,7 +39,7 @@ export function renderStatuses(statuses: () => readonly Status[], host: Element,
     room.setAttribute('aria-busy', 'true');
     element.append(words);
     host.append(element);
-    let before: MessageKey | undefined;
+    let before: Key | undefined;
     createEffect(() => {
       const all = statuses();
       const now = all.some(({ status }) => status !== 'failed') ? 'building' : all.length > 0 ? 'failed' : undefined;
@@ -61,7 +61,7 @@ export function renderStatuses(statuses: () => readonly Status[], host: Element,
  */
 export function watchAbsent(view: View, frame: Element, messages?: Messages): void {
   let words: HTMLElement | undefined;
-  let before: MessageKey | undefined;
+  let before: Key | undefined;
   view.told = () => {
     const { absent } = view;
     const all = [...absent];

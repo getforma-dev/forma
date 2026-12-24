@@ -156,22 +156,26 @@ test('@getforma/ag-ui/forma reaches @getforma/core and nothing else, and is the 
   assert.deepEqual(sources.filter(name => /from ['"]@getforma\/core/.test(readFileSync(join(directory, 'src', name), 'utf8'))), ['forma.ts']);
 });
 
-test('@getforma/a2ui/ag-ui reaches @getforma/core and nothing else at run time, and is the only entry that names @getforma/ag-ui', async () => {
+test('@getforma/a2ui/ag-ui and ./approvals reach @getforma/core and nothing else at run time, and are the only entries that name @getforma/ag-ui', async () => {
   const directory = resolve(ROOT, 'packages/a2ui');
   assert.deepEqual(await outsideImports('dist/ag-ui.js', directory), ['@getforma/core']);
-  // Its types are where the two packages meet: a page without the protocol leaves both out.
+  assert.deepEqual([...new Set(await outsideImports('dist/approvals.js', directory))], ['@getforma/core']);
+  // Their types are where the two packages meet: a page without the protocol leaves all of it out.
   // Its script entries: the stylesheet of the Basic Catalog has neither types nor imports.
   const names = Object.keys(JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).exports).filter(entry => !entry.endsWith('.css')).map(entry => entry.slice(2) || 'index');
   assert(names.length > 4);
   const naming = names.filter(name => [...outsideTypes(join(directory, `dist/${name}.d.ts`)), readFileSync(join(directory, `dist/${name}.js`), 'utf8')].some(text => text.includes('@getforma/ag-ui')));
-  assert.deepEqual(naming, ['ag-ui']);
+  assert.deepEqual(naming, ['ag-ui', 'approvals']);
   const sources = readdirSync(join(directory, 'src'), { recursive: true }).map(String).filter(name => /\.tsx?$/.test(name));
   const code = sources.map(name => [name, readFileSync(join(directory, 'src', name), 'utf8')]);
-  assert.deepEqual(code.filter(([, text]) => /from ['"]@getforma\/ag-ui/.test(text)).map(([name]) => name).sort(), ['bridge/carriage.ts', 'bridge/index.ts']);
+  assert.deepEqual(code.filter(([, text]) => /from ['"]@getforma\/ag-ui/.test(text)).map(([name]) => name).sort(), ['approvals/forms.ts', 'bridge/carriage.ts', 'bridge/index.ts']);
   assert.deepEqual(code.filter(([, text]) => /^(?!import type ).*from ['"]@getforma\/ag-ui/m.test(text)), []);
   // The bridge works with the engine alone, so it knows neither what draws nor any catalog.
-  const reached = code.filter(([name]) => name.startsWith('bridge/')).flatMap(([, text]) => [...text.matchAll(/from '([^']+)'/g)].map(match => match[1]));
-  assert.deepEqual(reached.filter(from => !/^(\.|\.\.\/engine|\.\.\/generated|(\.\.\/){3}shared)\/[\w-]+\.js$|^@getforma\/(core|ag-ui)$/.test(from)), []);
+  const reached = folder => code.filter(([name]) => name.startsWith(folder)).flatMap(([, text]) => [...text.matchAll(/from '([^']+)'/g)].map(match => match[1]));
+  assert.deepEqual(reached('bridge/').filter(from => !/^(\.|\.\.\/engine|\.\.\/generated|(\.\.\/){3}shared)\/[\w-]+\.js$|^@getforma\/(core|ag-ui)$/.test(from)), []);
+  // The forms for an agent's questions draw, with whatever catalog the page gives them. They know neither the bridge nor a catalog.
+  assert(reached('approvals/').length > 4);
+  assert.deepEqual(reached('approvals/').filter(from => !/^(\.|\.\.\/engine|\.\.\/generated|\.\.\/renderer)\/[\w-]+\.js$|^@getforma\/(core|ag-ui)$/.test(from)), []);
 });
 
 test('each source rule goes red on the construct it refuses and stays quiet on its neighbours', () => {

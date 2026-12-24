@@ -7,6 +7,7 @@ import type { RunRequest } from '../transport.js';
 export interface PendingInterrupt extends Interrupt {
   /**
    * Whether its time is over, by this page's clock at the moment it is read. It can then only be cancelled.
+   * Once a run has had its answer it is false for good: that answer was in time, and may go out again.
    * No event says when, so a page that draws it sets a timer for `expiresAt`.
    */
   readonly expired: boolean;
@@ -60,8 +61,7 @@ const INTERRUPTS: EventFamily<InterruptsState> = {
     const left = new Map(asked.map(each => [each.id, each]));
     for (const { interruptId: id, status } of entries) {
       if (open && !left.has(id)) refuse(id, 'is not pending');
-      // The server has an answer that goes out again, so its time no longer counts.
-      if (!answered && left.get(id)?.expired && status !== 'cancelled') refuse(id, 'has expired, so it can only be cancelled');
+      if (left.get(id)?.expired && status !== 'cancelled') refuse(id, 'has expired, so it can only be cancelled');
       left.delete(id);
     }
     for (const id of left.keys()) refuse(id, 'has no entry');
@@ -72,7 +72,7 @@ const INTERRUPTS: EventFamily<InterruptsState> = {
   // They wait until a run has started with the answers, not until a request with them is tried.
   reset(draft, at) {
     const { open = [], answered } = draft.state;
-    if (at === 'run') draft.state = { open: [], answered: open.length > 0 ? open : answered };
+    if (at === 'run') draft.state = { open: [], answered: open.length > 0 ? open.map(each => ({ ...each, expired: false })) : answered };
   },
   failed({ kind, code = '' }, draft) {
     if (kind === 'http' && NOT_OPEN.includes(code)) draft.state = {};
@@ -86,6 +86,15 @@ const NONE: readonly PendingInterrupt[] = [];
 
 /** The interrupts that wait for an answer, in the order the agent gave them. */
 export const selectInterrupts = (store: RunStore): readonly PendingInterrupt[] => store.state(INTERRUPTS).open ?? NONE;
+
+/**
+ * What a form for the person shows: the interrupts that are pending, and those whose answers went out in a run that broke
+ * off, until a run has finished. The same answers may go out again, and other ones are refused by the server.
+ */
+export function selectAnswerable(store: RunStore): readonly PendingInterrupt[] {
+  const { open = NONE, answered = NONE } = store.state(INTERRUPTS);
+  return open.length > 0 || store.status() === 'running' ? open : answered;
+}
 
 /**
  * What the request that goes on with the thread carries, beside its ids: the conversation, and one entry for

@@ -13,7 +13,9 @@ const SAYS = /^(?:textContent|innerText|title|alt|placeholder|aria-label|aria-de
 const READS_LIKE_WORDS = /\p{L}{2,}[ ,.!?:]+\p{L}|^\p{Lu}\p{Ll}{2,}[.!?…]*$/u;
 const KEYS = new Set(['Enter', 'Escape', 'Home', 'End', 'Arrow']);
 /** For the browser, or for the build. */
-const NOT_SAID = new Set(['a2ui:failed:', 'noopener,noreferrer', 'Canvas']);
+const NOT_SAID = new Set(['a2ui:failed:', 'noopener,noreferrer', 'Canvas', 'input:invalid', '] :is(input, textarea)']);
+/** The parts that a form is made of, by their names in the catalog. */
+const PARTS = new Set(['Button', 'ChoicePicker', 'Column', 'DateTimeInput', 'Row', 'Text', 'TextField']);
 const TAGS = new Set(['a', 'audio', 'b', 'button', 'code', 'dialog', 'em', 'fieldset', 'i', 'input', 'label', 'select', 'small', 'strong', 'textarea', 'video']);
 /** A list of elements to look for: each is a tag, an attribute in brackets, or both. */
 const isSelector = (text: string): boolean => text.includes(',') && text.split(',').map(part => part.trim()).filter(Boolean).every(part => /^[a-z]*(?:\[[^\]]+\]|:[a-z]+\([^)]+\))*$/.test(part) && (/^[[:]/.test(part) || TAGS.has(/^[a-z]*/.exec(part)![0])));
@@ -47,10 +49,11 @@ function said(code: string, name = 'view.tsx'): string[] {
 }
 
 it('no other file of the renderer or the Basic Catalog has a word for a person', () => {
+  // Nor one of the forms for an agent's questions.
   // `basic/catalog.ts` runs in a build, in Node.
-  const files = ['renderer', 'basic'].flatMap(folder => readdirSync(join(SOURCE, folder)).map(name => `${folder}/${name}`)).filter(name => !['renderer/messages.ts', 'basic/catalog.ts'].includes(name));
+  const files = ['renderer', 'basic', 'approvals'].flatMap(folder => readdirSync(join(SOURCE, folder)).map(name => `${folder}/${name}`)).filter(name => !['renderer/messages.ts', 'basic/catalog.ts'].includes(name));
   expect(files.length).toBeGreaterThan(45);
-  expect(Object.fromEntries(files.map(name => [name, said(readFileSync(join(SOURCE, name), 'utf8'), name)] as const).filter(([, texts]) => texts.length > 0))).toEqual({});
+  expect(Object.fromEntries(files.map(name => [name, said(readFileSync(join(SOURCE, name), 'utf8'), name).filter(text => !(name.startsWith('approvals/') && PARTS.has(text)))] as const).filter(([, texts]) => texts.length > 0))).toEqual({});
 });
 
 it('finds the next one, wherever it is written', () => {

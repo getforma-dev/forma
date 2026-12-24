@@ -13,6 +13,7 @@ own 0.x line. It is not part of the coordinated Forma release.
 | `@getforma/a2ui/basic` | The standard's 18 basic components | Text, Row, Column, List, Card and Button in a simple form, and the 14 functions |
 | `@getforma/a2ui/basic.css` | The stylesheet of those components | Works |
 | `@getforma/a2ui/ag-ui` | A2UI carried by an AG-UI run | Works |
+| `@getforma/a2ui/approvals` | The questions of an agent that stops to ask, as forms | Works |
 | `@getforma/a2ui/define` | The words a catalog of your own components is declared in. For a build, in Node | Works |
 | `@getforma/a2ui/build` | `writeCatalog`: the document, types, page, server notes and model instructions of a declared catalog. For a build, in Node | Works |
 | `@getforma/a2ui/inspector` | A development panel. Not for production pages | Empty |
@@ -250,6 +251,59 @@ await run(); // the first paint
 | One client | One bridge, with its processor, serves one client. What a person typed goes back to the agent that made the surface, and to no other |
 | `inlineCatalogs` | Off. Turn it on only for an agent that you know takes catalogs from a page |
 
+## When the agent asks
+
+An agent that needs a yes, or a detail, ends its run with a question. `renderInterrupts` draws each one as a form, in a
+frame with your label, and sends the answers. Name `interrupts()` among the families of the client above, and add:
+
+```ts
+import { interrupts, resume, selectAnswerable } from '@getforma/ag-ui';
+import { mirror } from '@getforma/ag-ui/forma';
+import { renderInterrupts } from '@getforma/a2ui/approvals';
+
+renderInterrupts(mirror(client.store, selectAnswerable), document.querySelector('main')!, {
+  catalog: basicCatalog,
+  label: 'Reports assistant',
+  answer: entries => run({}, resume(client.store, entries)),
+});
+```
+
+The question is the agent's. The buttons and all other words are the package's, or yours through `messages`, so an agent
+cannot name the button that a person presses. No message of the agent reaches a form.
+
+| The interrupt | The form | What goes out |
+|---|---|---|
+| No `responseSchema` | The message, "Approve" and "Decline" | `resolved` without a payload, or `cancelled` |
+| A schema in the table below | The message, an input for each property, "Send" and "Decline" | `resolved` with an object that fits the schema, or `cancelled` |
+| Any other schema | The message, a sentence that more was asked for than can be shown, "Approve" and "Decline" | `resolved` **without a payload**, or `cancelled` |
+| No `message`, and no `title` or `description` in a schema of the table below, or only one that repeats the name of its property, such as `Approved` for `approved` | The `reason`, a sentence that the question could not be shown, and "Decline". A `reason` such as `tool_call` tells nobody what they agree to | `cancelled` |
+| Its time is over | The message, and "Continue without an answer" | `cancelled`. Nothing else may go out before it. The time does not count for an answer that a run already had |
+
+A server that asks with a schema takes `resolved` without a payload for what it is: a yes to the message alone. If that is
+not enough, it does not do the thing, and says so. It checks each payload too, because a request need not come from a form.
+
+| In the schema | Input |
+|---|---|
+| The whole: `type: "object"` with at most 50 `properties`. Also `required`, `title`, `description`, `$schema`, and `additionalProperties` if it is `true` or `false` | The form |
+| `type: "string"`, with `minLength`, `maxLength` | A text field, with several lines if `maxLength` is over 200 or the default has lines |
+| `type: "string"` with `format`: `email`, `date` or `date-time` | A text field that takes an address, a date, a date with a time. A time goes out with the zone of the person's clock |
+| `type: "number"` or `"integer"`, with `minimum`, `maximum` | A number field |
+| `type: "boolean"` | Yes or No, and neither until the person picks one |
+| `enum` of texts, numbers, `true` and `false`, or `oneOf` with nothing but `const` and `title` in each. At most 50 | One of a list |
+| `type: "array"` whose `items` are such a list, with or without `uniqueItems` | Several of a list. With nothing picked it goes out as `[]` if it is `required`, and not at all if it is not |
+| Each of them: `title`, `description`, `default` | The label, or else the name; a line below the input; what is there from the start. A default that does not fit is left out |
+
+- **Everything else is outside**, a keyword that is not known too, and one thing outside makes the whole schema so. That
+  holds for `pattern`, `anyOf`, `$ref`, `null`, an object in the object, a list of free text, a name or a text of more than 1,000
+  characters, and two names or two options that look the same. Letters of two scripts that look alike, such as the Latin
+  and the Cyrillic a, are not taken for the same.
+- What a person leaves empty is not in the payload. Do not put the default in its place: they may have taken it out.
+- Several questions are answered together, as the standard asks. Each has its own form, and an answer can be changed until
+  the last one has its own. More than 32 at once can only be declined.
+- After a run that failed the form stands again with what was entered. If another page was faster, the form goes and says so.
+- No form takes a press for half a second after one of them came or changed, so the second click of a double click never
+  answers a question.
+
 ## When the page is loaded again, and Back and Forward
 
 The server has the thread with its surfaces. Keep the thread's id in the address, and put these lines in place of the first
@@ -312,6 +366,6 @@ cd <application>
 npm install @getforma/core ./vendor/getforma-ag-ui-0.1.0.tgz ./vendor/getforma-a2ui-0.1.0.tgz
 ```
 
-`@getforma/core` 3.2 or later is a peer. Only `@getforma/a2ui/ag-ui` needs
+`@getforma/core` 3.2 or later is a peer. Only `@getforma/a2ui/ag-ui` and `@getforma/a2ui/approvals` need
 `@getforma/ag-ui`; leave that archive out if you carry A2UI another way.
 npm cannot install one folder of a git repository, so a git address does not work here.

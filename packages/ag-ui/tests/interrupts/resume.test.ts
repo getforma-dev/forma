@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAgUiClient, interrupts, resume, selectInterrupts, text, type AgUiClient, type ResumeEntry, type RunAgentInput } from '../../src/index.js';
+import { createAgUiClient, interrupts, resume, selectAnswerable, selectInterrupts, text, type AgUiClient, type ResumeEntry, type RunAgentInput } from '../../src/index.js';
 import { FINISHED, STARTED, frame, message, server } from '../support.js';
 
 const NOW = Date.parse('2027-01-15T08:00:00Z');
@@ -69,6 +69,38 @@ describe('what waits for an answer', () => {
     expect(ids(client)).toEqual(['spring', 'autumn']);
     expect((await client.run({ threadId: 't', runId: 'r2', ...answer() })).status).toBe('finished');
     expect(ids(client)).toEqual([]);
+    expect(sent).toHaveLength(3);
+  });
+
+  it('may be answered again after its run broke off, until a run has finished, and not while one is open', async () => {
+    const BROKEN = (runId: string) => [{ ...STARTED, runId }, { type: 'RUN_ERROR', message: 'the model did not answer' }];
+    const { client } = await asked(BROKEN('r2'), BROKEN('r3'), [{ ...STARTED, runId: 'r4' }, { ...FINISHED, runId: 'r4' }]);
+    const open = selectInterrupts(client.store);
+    expect(selectAnswerable(client.store)).toBe(open);
+    const during: number[] = [];
+    client.store.subscribe(() => during.push(selectAnswerable(client.store).length));
+    const answer = () => resume(client.store, [yes('spring'), no('autumn')]);
+    await client.run({ threadId: 't', runId: 'r2', ...answer() });
+    // Until the run has the answers, then not, then the same questions again.
+    expect([during[0], during.includes(0), during.at(-1)]).toEqual([2, true, 2]);
+    const again = selectAnswerable(client.store);
+    expect([again, selectInterrupts(client.store)]).toEqual([open, []]);
+    await client.run({ threadId: 't', runId: 'r3', ...answer() });
+    expect(selectAnswerable(client.store)).toBe(again);
+    await client.run({ threadId: 't', runId: 'r4', ...answer() });
+    expect(selectAnswerable(client.store)).toEqual([]);
+    expect(selectAnswerable(talk().client.store)).toEqual([]);
+  });
+
+  it('does not expire once a run had its answer, before that run broke off or after', async () => {
+    const { client, sent } = await asked([{ ...STARTED, runId: 'r2' }, { type: 'RUN_ERROR', message: 'the model did not answer' }], DONE);
+    const open = selectInterrupts(client.store)[1];
+    const answer = resume(client.store, [yes('spring'), yes('autumn')]);
+    await client.run({ threadId: 't', runId: 'r2', ...answer });
+    vi.setSystemTime(NOW + 60_000);
+    const { expiresAt, expired } = selectAnswerable(client.store)[1]!;
+    expect([expiresAt, expired, open?.expired]).toEqual([AUTUMN.expiresAt, false, true]);
+    expect(await client.run({ threadId: 't', runId: 'r3', ...answer })).toEqual({ status: 'finished' });
     expect(sent).toHaveLength(3);
   });
 

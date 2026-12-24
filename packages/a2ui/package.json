@@ -27,6 +27,10 @@
       "types": "./dist/ag-ui.d.ts",
       "default": "./dist/ag-ui.js"
     },
+    "./approvals": {
+      "types": "./dist/approvals.d.ts",
+      "default": "./dist/approvals.js"
+    },
     "./define": {
       "types": "./dist/define.d.ts",
       "default": "./dist/define.js"

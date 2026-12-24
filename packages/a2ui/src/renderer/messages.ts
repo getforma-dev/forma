@@ -1,4 +1,5 @@
-// Everything that the package itself says to a person, in one table. What an agent or an application says is not here.
+// Everything that the package itself says to a person. What an agent or an application says is not here. Two tables, so
+// that a page which draws no question of an agent does not carry the words for it.
 // Verified by: packages/a2ui/tests/renderer/messages.test.ts > "no other file of the renderer or the Basic Catalog has a word for a person"
 import { own } from '../engine/json.js';
 
@@ -29,7 +30,46 @@ const ENGLISH = {
   unchecked: 'This could not be checked.',
 };
 
-export type MessageKey = keyof typeof ENGLISH;
+/** The forms for the questions of an agent (`renderInterrupts`). `{label}` is what the application calls the agent's place. */
+const QUESTIONS = {
+  /** The name of the frame around one question. */
+  question: '{label}: question {number} of {all}',
+  /** Stands above the questions, and then how it goes on. */
+  asked: '{label} is waiting for your answer.',
+  sending: 'Your answer is being sent.',
+  sent: 'Your answer was sent.',
+  unsent: 'This did not work. You can send your answer again.',
+  answered: 'This was answered already.',
+  /** Stands in place of the fields when the time is over. */
+  expired: 'The time to answer this is over.',
+  /** Stands with the message when the agent wants an answer that the form has no fields for. */
+  unseen: 'More was asked for than can be shown here. Your answer goes without it.',
+  /** Stands with a question that has its answer, while another one has none. `{answer}` is what the person pressed. */
+  kept: '{answer}: this is sent when every question has its answer.',
+  /** The buttons. `approve` says yes to a question without fields, and `send` sends what was entered. */
+  approve: 'Approve',
+  send: 'Send',
+  decline: 'Decline',
+  proceed: 'Continue without an answer',
+  change: 'Change',
+  optional: '{label} (optional)',
+  yes: 'Yes',
+  no: 'No',
+  /** Picks nothing, where nothing has to be picked. */
+  none: 'No answer',
+  /** What is wrong with an entry. */
+  needed: 'Please answer this.',
+  number: 'Please enter a number.',
+  whole: 'Please enter a whole number.',
+  shortest: 'Please enter at least {limit} characters.',
+  longest: 'Please enter at most {limit} characters.',
+  least: 'Please enter {limit} or more.',
+  most: 'Please enter {limit} or less.',
+};
+
+/** What the renderer and the components say. */
+export type Key = keyof typeof ENGLISH;
+export type MessageKey = Key | keyof typeof QUESTIONS;
 
 /** The words of an application, in place of the package's own. What it leaves out stays as it is, in English. */
 export interface Messages extends Partial<Readonly<Record<MessageKey, string>>> {
@@ -50,10 +90,14 @@ const chosen = (messages: Messages, given: string | undefined, english: string):
 /** What stands in the braces of a sentence, by its name. */
 export type Values = Readonly<Record<string, string | number>>;
 
-export function wordsFor(key: MessageKey, messages: Messages = {}, values: Values = {}): Words {
-  const { text, lang } = chosen(messages, messages[key], ENGLISH[key]);
+function filled(key: MessageKey, english: string, messages: Messages = {}, values: Values = {}): Words {
+  const { text, lang } = chosen(messages, messages[key], english);
   return { text: text.replace(/\{(\w+)\}/g, (whole, name: string) => String(own(values, name) ?? whole)), lang };
 }
+
+export const wordsFor = (key: Key, messages?: Messages, values?: Values): Words => filled(key, ENGLISH[key], messages, values);
+/** The same for a form, which says some of the others too. */
+export const questionWords = (key: MessageKey, messages?: Messages, values?: Values): Words => filled(key, { ...ENGLISH, ...QUESTIONS }[key], messages, values);
 
 /** `shoppingCart` in words. An ending that only tells two drawings of one thing apart is left out. */
 const inWords = (name: string): string => name.replace(/(?:Circle|Horiz|On|Today|Vert)$/, '').replace(/[A-Z]/g, ' $&').toLowerCase();
@@ -61,9 +105,10 @@ const inWords = (name: string): string => name.replace(/(?:Circle|Horiz|On|Today
 /** What an icon is called. The name is the agent's, so it is looked up as one. */
 export const iconWords = (name: string, messages: Messages = {}): Words => chosen(messages, own(messages.icons ?? {}, name), inWords(name));
 
+export const say = (element: Element, key: Key, messages?: Messages, values?: Values): void => sayWords(element, wordsFor(key, messages, values));
+
 /** Writes a sentence, with its language where that is not the page's. */
-export function say(element: Element, key: MessageKey, messages?: Messages, values?: Values): void {
-  const { text, lang } = wordsFor(key, messages, values);
+export function sayWords(element: Element, { text, lang }: Words): void {
   element.textContent = text;
   if (lang === undefined) element.removeAttribute('lang');
   else element.setAttribute('lang', lang);
