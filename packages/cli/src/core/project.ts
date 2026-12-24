@@ -12,6 +12,7 @@ import { CARGO_LOCK_CAP, crateFolders, readToml, type TomlTable, type TomlValue 
 import { CliRefusal, isPermissionError } from './codes.js';
 import { parseJson } from './json.js';
 import { isInsideRel, projectText, quoteArg } from './render.js';
+import { lockAccepts } from './versions.js';
 
 export type ProjectMode = 'stack' | 'ts-only';
 
@@ -43,9 +44,14 @@ function isFile(p: string): boolean {
   }
 }
 
-/** npm ci needs a lockfile in the folder where npm installs (BB-207). */
+/** npm ci needs a lockfile in the folder where npm installs (BB-207), and one that agrees with package.json (BB-251). */
 export function npmInstallVerb(npmDir: string): 'ci' | 'install' {
-  return ['package-lock.json', 'npm-shrinkwrap.json'].some((name) => isFile(path.join(npmDir, name))) ? 'ci' : 'install';
+  return ['package-lock.json', 'npm-shrinkwrap.json'].some((name) => isFile(path.join(npmDir, name))) ? repairVerb(npmDir) : 'install';
+}
+
+/** The verb for an install that is there and broken: npm ci, or npm install where the lockfile disagrees. */
+export function repairVerb(npmDir: string): 'ci' | 'install' {
+  return lockDisagrees(npmDir) ? 'install' : 'ci';
 }
 
 /** The lines of an .npmrc that leave a kind of dependency out. npm takes a key without a value as true, and what follows a `;` or `#` as a comment. */
@@ -62,6 +68,28 @@ function npmFile(npmDir: string, name: string, cap: number): string | null {
   } catch {
     // The folder itself is gone.
     return null;
+  }
+}
+
+/**
+ * Whether npm refuses npm ci in the app's npm folder (BB-251): the lockfile
+ * that it reads there does not hold a package that package.json declares, at a
+ * version in its range. One that forma cannot read, or that has no entry of the
+ * app itself, is not known to.
+ */
+function lockDisagrees(npmDir: string): boolean {
+  const read = (name: string, cap: number) => parseJson(npmFile(npmDir, name, cap) ?? 'null');
+  try {
+    const lock = read('npm-shrinkwrap.json', CARGO_LOCK_CAP) ?? read('package-lock.json', CARGO_LOCK_CAP);
+    if (lock?.packages?.[''] === undefined) return false;
+    const pkg = read('package.json', CONFIG_FILE_CAP);
+    const peers = Object.entries(pkg.peerDependencies ?? {}).filter(([name]) => pkg.peerDependenciesMeta?.[name]?.optional !== true);
+    // npm installs an app's own peers too, and takes the last of these that names a package.
+    const declared = { ...Object.fromEntries(peers), ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.devDependencies };
+    return Object.entries(declared).some(([name, range]) => !lockAccepts(lock, name, String(range)));
+  } catch {
+    // Not JSON, or not of npm's shape: npm's own words on it are what helps.
+    return false;
   }
 }
 

@@ -18,6 +18,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   `--include=optional`: the program of esbuild is one. Before, `npm ci` left the
   packages out again and the same refusal came back. The `npm ci` in the
   `AGENTS.md` rules and in `forma explain CLI-003` always has `--include=dev`.
+- Where the lockfile does not hold what `package.json` declares, for example
+  after a package was typed into `package.json` by hand, `CLI-003`, `forma mcp`
+  and `forma agents` suggest `npm install`. They suggested `npm ci`, which npm
+  refuses there.
 - `forma mcp` started from an `npx` or global copy, in an app without the CLI,
   gives the line that installs it and then the line that starts the server.
   Before, `CLI-015` gave only the second, which ran a file that was not there.

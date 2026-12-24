@@ -353,20 +353,24 @@ function dependencyRange(name: string, requested: string): string {
 }
 
 /** npm ci requires live declarations to agree with the actual resolutions. */
-function lockAccepts(doc: unknown, name: string, requested: string): boolean {
-  const version = lockedVersion(doc, name);
-  const spec = dependencyRange(name, requested);
-  if (version !== null) {
-    const fits = rangeAdmitsVersion(spec, version);
-    if (fits !== null) return fits;
+export function lockAccepts(doc: unknown, name: string, requested: string): boolean {
+  const packages = field(doc, 'packages');
+  const entry = field(packages, `node_modules/${name}`);
+  // A linked package, such as one of the app's own workspace, has no version there.
+  if (field(entry, 'link') !== true) {
+    const version = lockedVersion(doc, name);
+    const spec = dependencyRange(name, requested);
+    if (version !== null) {
+      const fits = rangeAdmitsVersion(spec, version);
+      if (fits !== null) return fits;
+    }
+    // A registry range still needs a real version to compare.
+    if (rangeAdmitsMinor(spec, '0.0') !== null) return false;
   }
   // A modern lock records the original request for a tag, tarball, or link.
-  // A registry range still needs a real version to compare.
-  if (rangeAdmitsMinor(spec, '0.0') !== null) return false;
-  const packages = field(doc, 'packages');
   const root = field(packages, '');
-  const saved = field(field(root, 'devDependencies'), name) ?? field(field(root, 'optionalDependencies'), name) ?? field(field(root, 'dependencies'), name);
-  return requested === saved && field(packages, `node_modules/${name}`) !== undefined;
+  const saved = ['devDependencies', 'optionalDependencies', 'dependencies', 'peerDependencies'].map((group) => field(field(root, group), name)).find((range) => range !== undefined);
+  return requested === saved && entry !== undefined;
 }
 
 /** The install that repairs every mismatched npm dependency without changing
