@@ -1,0 +1,136 @@
+//! The example server, scenario by scenario, through its router.
+
+mod support;
+
+#[allow(dead_code)] // its `main` runs in the example
+#[path = "../examples/run_server.rs"]
+mod server;
+
+use axum::body::{to_bytes, Body};
+use axum::http::{Request, StatusCode};
+use axum::response::Response;
+use axum::Router;
+use serde_json::{json, Value};
+use support::reader::Reader;
+use tower::ServiceExt;
+
+async fn post(app: &Router, path: &str, body: String) -> Response {
+    let request = Request::post(path).body(Body::from(body)).unwrap();
+    app.clone().oneshot(request).await.unwrap()
+}
+
+fn input() -> String {
+    json!({
+        "threadId": "t",
+        "runId": "r",
+        "messages": [],
+        "tools": [{"name": "confirm", "description": "Asks the person"}],
+    })
+    .to_string()
+}
+
+async fn events(response: Response) -> Vec<Value> {
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let mut reader = Reader::new(&["confirm"], json!({}));
+    let events: Vec<Value> = std::str::from_utf8(&body)
+        .unwrap()
+        .split_terminator("\n\n")
+        .filter_map(|block| block.strip_prefix("data: "))
+        .map(|data| serde_json::from_str(data).unwrap())
+        .collect();
+    for event in &events {
+        reader
+            .read(event)
+            .unwrap_or_else(|why| panic!("{event}: {why}"));
+    }
+    assert!(reader.is_over());
+    events
+}
+
+#[tokio::test(start_paused = true)]
+async fn every_scenario_is_one_whole_legal_stream() {
+    let app = server::app();
+    let mut seen = Vec::new();
+    for scenario in server::SCENARIOS {
+        let events = events(post(&app, &format!("/run/{scenario}"), input()).await).await;
+        let last = events.last().unwrap();
+        let end = last["outcome"]["type"].as_str().or(last["code"].as_str());
+        seen.push((scenario, events.len(), end.unwrap().to_owned()));
+        if scenario == "page-tool" {
+            assert_eq!(last["outcome"]["pendingToolCallIds"], json!(["call-1"]));
+        }
+    }
+    let expected = [
+        ("text", 11, "success"),
+        ("tool", 10, "success"),
+        ("page-tool", 5, "success"),
+        ("state", 4, "success"),
+        ("activity", 6, "success"),
+        ("interrupt", 5, "interrupt"),
+        ("error", 4, "REPORT_FAILED"),
+        ("cancel", 7, "cancelled"),
+    ];
+    assert_eq!(
+        seen,
+        expected.map(|(name, count, end)| (name, count, end.to_owned()))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_stop_button_ends_the_run_it_names() {
+    let app = server::app();
+    let response = post(&app, "/run/cancel", input()).await;
+    let begun = tokio::time::Instant::now();
+    assert_eq!(
+        post(&app, "/stop/other", String::new()).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    // Let the run write up to where it waits.
+    tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    assert_eq!(
+        post(&app, "/stop/r", String::new()).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let events = events(response).await;
+    assert!(
+        begun.elapsed().as_millis() < 900,
+        "it waited for its own limit"
+    );
+    assert_eq!(events.last().unwrap()["outcome"]["type"], "cancelled");
+    assert_eq!(
+        post(&app, "/stop/r", String::new()).await.status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+/// This handler runs outside the runtime's worker threads, so one of them can
+/// end a short run while the handler still works. It is rare, so it takes many.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_that_ended_is_not_left_in_the_list() {
+    let app = server::app();
+    let input = |round| json!({"threadId": "t", "runId": format!("{round}"), "messages": []});
+    for round in 0..20_000 {
+        let response = post(&app, "/run/state", input(round).to_string()).await;
+        to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    }
+    // The response closes with the run, and its work a moment later.
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    for round in 0..20_000 {
+        let stopped = post(&app, &format!("/stop/{round}"), String::new()).await;
+        assert_eq!(stopped.status(), StatusCode::NOT_FOUND, "run {round}");
+    }
+}
+
+#[tokio::test]
+async fn a_request_that_is_not_a_run_gets_an_http_error() {
+    let app = server::app();
+    assert_eq!(
+        post(&app, "/run/text", "{}".into()).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        post(&app, "/run/none", input()).await.status(),
+        StatusCode::NOT_FOUND
+    );
+}
