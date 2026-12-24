@@ -11,7 +11,7 @@ use crate::catalog::is_identifier;
 /// The most memory one compiled pattern may take.
 const MAX_BYTES: usize = 256 * 1024;
 
-/// The size up to which a pattern costs one step for each byte of text.
+/// The size up to which a pattern costs one step at each position in a text.
 const SMALL: usize = 4 * 1024;
 
 /// What `.` stands for in ECMA-262. The engine's own `.` also takes the last three.
@@ -49,9 +49,10 @@ impl Pattern {
         })
     }
 
-    /// The steps it takes to match a text: at each byte the engine may look at every state.
+    /// The steps it takes to match a text: the engine may look at every state before the first
+    /// byte, and again after each one.
     pub(super) fn cost(&self, text: &str) -> usize {
-        text.len().saturating_mul(self.size / SMALL)
+        (text.len() + 1).saturating_mul(self.size / SMALL)
     }
 
     pub(super) fn matches(&self, text: &str) -> bool {

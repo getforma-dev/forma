@@ -850,6 +850,10 @@ fn a_check_ends_soon_whatever_the_catalog_and_the_message_ask() {
     );
     let large = json!({ "pattern": r"(([a-z]*)*[a-z]{0,1500}){1}\d$" });
     refused("a large pattern", &large, &none, &text(100_000));
+    // The engine walks the pattern once before the first character, so no text is free.
+    let empty = json!(vec![""; 70_000]);
+    let each = json!({ "items": large });
+    refused("a large pattern on empty texts", &each, &none, &empty);
     let format = all(json!({ "format": "uri" }), 1_000);
     refused("a format", &format, &none, &text(100_000));
     let length = all(json!({ "maxLength": 1_000_000 }), 1_000);
