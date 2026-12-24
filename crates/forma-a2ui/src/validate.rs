@@ -18,7 +18,7 @@ use crate::types::ErrorCode;
 use crate::PROTOCOL_VERSION;
 
 /// How many surfaces may be live at once: a page refuses one more.
-const MAX_SURFACES: usize = 32;
+pub(crate) const MAX_SURFACES: usize = 32;
 
 /// What a [`Validator`] lets through. Everything else is refused with any settings.
 ///

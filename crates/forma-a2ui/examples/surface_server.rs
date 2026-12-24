@@ -106,6 +106,11 @@ async fn reply(
     let shown = page.shown("shopping").and_then(read);
     let old = shown.and_then(|shown| screen(&page.catalogs, &shown, draft).ok());
 
+    // What was taken away in a run that the page lost. This server takes nothing away, and yours may.
+    for gone in surfaces.remove_again(page) {
+        gone.send(&mut run).await?;
+    }
+
     let mut shopping = read(input.state()).unwrap_or_default();
     let mut bought = None;
     match &page.asks {

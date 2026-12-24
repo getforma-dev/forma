@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Catalog } from '../../src/engine.js';
 import { catalogFromDocument } from '../../src/testing.js';
-import { append, BASIC, CANCELLED, data, FAILED, page, shown, snapshot, status, surface, type Answer, type Fields } from './support.js';
+import { append, BASIC, CANCELLED, data, FAILED, page, remove, shown, snapshot, status, surface, type Answer, type Fields } from './support.js';
 
 const ROOT = resolve(__dirname, '../../../..');
 const CONTRACT = readFileSync(`${ROOT}/docs/design/agent-ui/BRIDGE.md`, 'utf8');
@@ -144,6 +144,21 @@ describe('a run that did not finish', () => {
       expect(it.asked().forma.surface, name).toEqual({ version: 1, surfaceId: 's' });
       await asksForAll(it);
     }
+  });
+
+  it('a removal that was lost with its run takes the surface away when it is sent again', async () => {
+    const { run, bridge, processor, asked, reports } = page();
+    const removal = snapshot([{ version: '1.0', createSurface: { surfaceId: 'c' } }, remove('c')], 'c');
+    await run([snapshot([surface('B', 'b', { sendDataModel: true })], 'b'), snapshot([surface('C', 'c', { sendDataModel: true })], 'c')]);
+    await run({ events: [], end: null });
+    await run([removal, snapshot([surface('B again', 'b', { sendDataModel: true })], 'b')]);
+    expect(asked().forma).not.toHaveProperty('surface');
+    expect([processor.surfaceIds(), bridge.trusted(), reports]).toEqual([['b'], true, []]);
+    // A page that never had it, or has nothing, is left as it is.
+    await run([removal]);
+    expect([processor.surfaceIds(), bridge.trusted(), reports]).toEqual([['b'], true, []]);
+    expect(asked().forma).toMatchObject({ surface: { surfaceId: 'b' }, a2ui: { a2uiRendererDataModel: { surfaces: { b: {} } } } });
+    expect(asked().forma.a2ui.a2uiRendererDataModel).not.toHaveProperty('surfaces.c');
   });
 
   it("so does a person's stop, in the middle of a run", async () => {

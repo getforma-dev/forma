@@ -96,7 +96,8 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
     for (const family of families) family.checkRequest?.(input, store.state(family));
     thread = threadId;
     sentIds.add(runId);
-    const body = JSON.stringify(input);
+    // Half of a surrogate pair, as half an emoji is, is no text to a server: many refuse the whole request for it.
+    const body = JSON.stringify(input).replace(/\\(ud...|.)/g, (escape, what: string) => (what.length > 1 ? '\\ufffd' : escape));
     safely(() => hooks.onRequest?.(input));
     const stream = await openStream(url, body, limits, signal, timeouts.heard, options.fetch);
     if (!stream) return { status: 'truncated' };

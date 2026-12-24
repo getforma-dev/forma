@@ -52,6 +52,25 @@ const MAX_WAITING = 32;
 const MAX_REPORT = 4_096;
 /** Bytes. A server takes no more data than this back, and a request that is too large never gets through. */
 const MAX_DATA = 1_048_576;
+/** JSON values. A server takes 100,000 in a request, and the rest of it needs room too. */
+const MAX_DATA_VALUES = 50_000;
+
+/** By surface id, the activity that has it now. Empty when none changes hands. */
+type Heirs = ReadonlyMap<string, string>;
+
+/** 3.1: whether a server takes this much data back. It counts values as `forma-ag-ui` does, before it reads them. */
+function isTaken(json: string): boolean {
+  if (new TextEncoder().encode(json).length > MAX_DATA) return false;
+  let values = 1;
+  let isText = false;
+  for (let index = 0; index < json.length; index += 1) {
+    const char = json.charAt(index);
+    if (char === '"') isText = !isText;
+    else if (isText) index += Number(char === '\\');
+    else if (',[{'.includes(char)) values += 1;
+  }
+  return values <= MAX_DATA_VALUES;
+}
 
 /** One bridge, with its processor, serves one client: the data of a surface goes to the agent that made it. */
 export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalogs = false }: BridgeOptions = {}): SurfaceBridge {
@@ -75,11 +94,15 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     sure.clear();
   };
 
-  const stop = processor.onReport(report => {
+  const stopReports = processor.onReport(report => {
     const error = toWireError(report);
     if (error === undefined) return;
     doubt();
     if (waiting.length < MAX_WAITING && JSON.stringify(error).length <= MAX_REPORT) waiting.push({ version: '1.0', error });
+  });
+  const stopDeletions = processor.onSurfaceDeleted(surfaceId => {
+    owners.delete(surfaceId);
+    sure.delete(surfaceId);
   });
 
   /** For the developer. An error also goes to the agent, and puts the surfaces in doubt. */
@@ -117,8 +140,8 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     }
   };
 
-  /** 2.3: draws an activity from its start. What it drew before, and does not any more, goes. */
-  const paint = (activity: string, messages: readonly unknown[]): void => {
+  /** 2.3: draws an activity from its start. What it drew before, and does not any more, goes, unless this is a part of it. */
+  const paint = (activity: string, messages: readonly unknown[], isWhole = true): void => {
     const created = createdBy(messages);
     const kept = new Map<string, unknown[]>();
     if ([...created].some(surfaceId => sure.has(surfaceId))) {
@@ -130,7 +153,7 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
       }
     }
     const attempt = (): boolean => apply([
-      ...processor.surfaceIds().filter(surfaceId => !kept.has(surfaceId) && (created.has(surfaceId) || owners.get(surfaceId) === activity)).map(removal),
+      ...processor.surfaceIds().filter(surfaceId => !kept.has(surfaceId) && (created.has(surfaceId) || (isWhole && owners.get(surfaceId) === activity))).map(removal),
       ...messages.filter(message => !kept.has(targetOf(message) ?? '') && mayDraw(activity, message, created)),
       ...[...kept.values()].flat(),
     ]);
@@ -151,13 +174,17 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     own(activity, created, apply(added.filter(message => mayDraw(activity, message, created))));
   };
 
-  const draw = (activity: string, content: Content): void => {
+  const draw = (activity: string, content: Content, heirs: Heirs): void => {
     contents.set(activity, content);
     const messages = messagesIn(content);
     const status = messages ? undefined : statusIn(content);
     if (!messages && !status) say('warning', 'A surface activity holds neither messages nor a known status.');
     note(activity, status);
-    paint(activity, messages ?? []);
+    const created = createdBy(messages ?? []);
+    paint(activity, (messages ?? []).filter(message => {
+      const surfaceId = targetOf(message) ?? '';
+      return !created.has(surfaceId) || (heirs.get(surfaceId) ?? activity) === activity;
+    }));
   };
 
   const drop = (activity: string): void => {
@@ -166,9 +193,30 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     paint(activity, []);
   };
 
+  /** 2.5: for each surface that a restated conversation draws otherwise than before, the last activity that makes it. */
+  const heirsIn = (live: ReadonlyMap<string, Content>): Heirs => {
+    const heirs = new Map<string, string>();
+    const surfacesOf = (content: Content | undefined): Set<string> => createdBy((content && messagesIn(content)) ?? []);
+    const changed = new Set([...contents.keys(), ...live.keys()].filter(activity => !jsonEquals(contents.get(activity), live.get(activity)))
+      .flatMap(activity => [...surfacesOf(contents.get(activity)), ...surfacesOf(live.get(activity))]));
+    if (changed.size > 0) for (const [activity, content] of live) for (const surfaceId of surfacesOf(content)) if (changed.has(surfaceId)) heirs.set(surfaceId, activity);
+    return heirs;
+  };
+
+  /** An activity that stayed as it was gets the surfaces that another one had until now. */
+  const inherit = (activity: string, content: Content, heirs: Heirs): void => {
+    if (heirs.size === 0) return;
+    const messages = (messagesIn(content) ?? []).filter(message => {
+      const surfaceId = targetOf(message) ?? '';
+      return heirs.get(surfaceId) === activity && owners.get(surfaceId) !== activity;
+    });
+    if (messages.length > 0) paint(activity, messages, false);
+  };
+
   /** Brings the page to what the store holds after this event. */
   const follow = (event: AgUiEvent, store: RunStore): void => {
     const live = new Map(store.conversation().filter(isSurfaceActivity).map(({ id, content }) => [id, content]));
+    const heirs: Heirs = event.type === 'MESSAGES_SNAPSHOT' ? heirsIn(live) : new Map();
     for (const activity of contents.keys()) if (!live.has(activity)) drop(activity);
 
     const about = activityOf(event);
@@ -179,14 +227,16 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
       const change = activity === about ? event : undefined;
       const added = change?.type === 'ACTIVITY_DELTA' ? addedBy(change.patch) : undefined;
       // The store keeps the content when a snapshot says the same, and the page may still have changed since.
-      if (before === undefined || (change?.type === 'ACTIVITY_SNAPSHOT' && change.replace !== false)) draw(activity, content);
+      if (before === undefined || (change?.type === 'ACTIVITY_SNAPSHOT' && change.replace !== false)) draw(activity, content, heirs);
       else if (content === before) {
         // The patch did not apply. Or it changed nothing, and then this costs one full paint.
         if (change?.type === 'ACTIVITY_DELTA') doubt();
+        inherit(activity, content, heirs);
       } else if (added !== undefined) {
         contents.set(activity, content);
         append(activity, added, messagesIn(content) ?? []);
-      } else if (!jsonEquals(content, before)) draw(activity, content);
+      } else if (jsonEquals(content, before)) inherit(activity, content, heirs);
+      else draw(activity, content, heirs);
     }
   };
 
@@ -231,7 +281,9 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
       // The page then has another state than the one the surface was drawn from, and would name the wrong one.
       if (source?.warnings().some(warning => warning.startsWith('patch-not-applied:STATE'))) doubt();
       // 2.6: a run that is over sends no other state.
-      for (const messageId of states.keys()) note(messageId, 'failed');
+      const open = [...states.values()].filter(({ status }) => status !== 'failed');
+      for (const { messageId } of open) states.set(messageId, { messageId, status: 'failed' });
+      if (open.length > 0) setStatuses([...states.values()]);
     },
 
     async input({ action, paint = false, shows } = {}) {
@@ -240,7 +292,7 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
       const data = processor.getRendererDataModel();
       return writeRequest({
         action, paint, shows, capabilities, messages: [...waiting], surfaceId: nameable(action?.surfaceId), catalog: processor.catalogs[0],
-        data: new TextEncoder().encode(JSON.stringify(data)).length > MAX_DATA ? undefined : data,
+        data: data && isTaken(JSON.stringify(data)) ? data : undefined,
       });
     },
 
@@ -248,7 +300,8 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     trusted: () => nameable() !== undefined,
     dispose() {
       isDisposed = true;
-      stop();
+      stopReports();
+      stopDeletions();
     },
   };
 }

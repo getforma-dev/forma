@@ -20,12 +20,12 @@ use crate::capabilities::{CapabilitiesError, ServedCatalogs, RENDERER_CAPABILITI
 use crate::catalog::Catalog;
 use crate::check::{refusal_of, Problem};
 use crate::diff::{diff, Difference};
-use crate::returned_data::read_data_model;
+use crate::returned_data::read_each;
 use crate::surface::{message, Surface};
 use crate::types::{
     AgentToRendererMessage, RendererDataModel, RendererError, RendererToAgentMessage,
 };
-use crate::validate::{ValidationConfig, Validator};
+use crate::validate::{ValidationConfig, Validator, MAX_SURFACES};
 use crate::PROTOCOL_VERSION;
 
 /// The type of an activity that carries a surface, and how its message id begins (2.1, 2.5).
@@ -69,7 +69,8 @@ pub struct PageRequest {
     pub catalogs: Vec<Arc<Catalog>>,
     /// What the request is for.
     pub asks: Asks,
-    /// The data of the surfaces that return it. **It is user input.**
+    /// The data of the surfaces that return it. **It is user input.** What the page returns for a surface that
+    /// this thread does not have, or did not create to return its data, is not in it.
     pub data: Option<RendererDataModel>,
     /// What went wrong on the page since its last request, such as a message it refused. The words are the page's.
     pub errors: Vec<RendererError>,
@@ -77,6 +78,8 @@ pub struct PageRequest {
     pub ignored: Vec<String>,
     /// The surface the page wants changes for, and the state it was drawn from.
     shows: Option<(String, Value)>,
+    /// Whether it names a surface at all. Only a page whose last run came to its end does (2.7).
+    is_whole: bool,
 }
 
 /// What a request is for, in the order in which a server looks (4.2).
@@ -88,7 +91,8 @@ pub enum Asks {
     /// A person used a surface. Whether this person may do it is for the application to decide.
     Action(DecodedAction),
     /// A person used something that this server does not offer now, such as a button on a surface that was
-    /// replaced. Do nothing of it, and draw the surface as it is: the page may show an old one.
+    /// replaced. Do nothing of it, and draw the surface as it is: the page may show an old one. When this thread
+    /// has the surface, [`PageRequest::shown`] is `None` for it, so the page gets all of it.
     Refused(ActionError),
     /// The person said something: [`TrustedInput::question`].
     Question,
@@ -140,9 +144,20 @@ impl PageRequest {
         };
         let data = a2ui.and_then(|a2ui| a2ui.get("a2uiRendererDataModel"));
         let data = data.and_then(|data| {
-            let read = read_data_model(data, &surfaces.issued);
-            read.map_err(|problems| ignored.push(format!("the data model: {}", first(&problems))))
-                .ok()
+            let mut ignore = |problems: &[Problem]| {
+                ignored.push(format!("the data model: {}", first(problems)));
+            };
+            match read_each(data, &surfaces.issued) {
+                Ok((model, refused)) => {
+                    // A page has no more surfaces than this, so what is over it is no page's.
+                    refused.chunks(1).take(MAX_SURFACES).for_each(ignore);
+                    Some(model)
+                }
+                Err(problems) => {
+                    ignore(&problems);
+                    None
+                }
+            }
         });
         let messages = a2ui.and_then(|a2ui| a2ui.get("messages"));
         let errors = messages.map_or_else(Vec::new, |messages| errors_in(messages, &mut ignored));
@@ -164,6 +179,14 @@ impl PageRequest {
             }
             Some((id?.to_owned(), state.clone()))
         });
+        let is_whole = shows.is_some();
+        // The page has the surface, and a button on it that this server does not offer there. So it was drawn by
+        // another release, and the difference between two surfaces of this one would not show it (6).
+        let refused = action.filter(|_| matches!(asks, Asks::Refused(_)));
+        let refused = refused.and_then(|action| action.get("surfaceId")?.as_str());
+        let shows = shows.filter(|(id, _)| {
+            refused != Some(id.as_str()) || surfaces.issued.sends_data_model(id).is_none()
+        });
         Ok(Self {
             catalogs,
             asks,
@@ -171,6 +194,7 @@ impl PageRequest {
             errors,
             ignored,
             shows,
+            is_whole,
         })
     }
 
@@ -242,6 +266,10 @@ impl From<CapabilitiesError> for Rejection {
 #[serde(rename_all = "camelCase")]
 pub struct PageSurfaces {
     issued: IssuedActions,
+    /// The surfaces that were taken away since a page last said that it has everything (2.7). The last one is at
+    /// the end.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    removed: Vec<String>,
     #[serde(skip)]
     page: Option<Validator>,
 }
@@ -254,8 +282,9 @@ impl PageSurfaces {
 
     /// Takes the page to `new`, and records what it offers.
     ///
-    /// `old` is what the page shows: built from [`PageRequest::shown`], or sent earlier in this run. It then gets
-    /// what changed. Without it the page gets a full paint, and so it does when a change would not do.
+    /// `old` is what the page shows: built from [`PageRequest::shown`], or what you sent before in this same run,
+    /// which every client has then. The page gets what changed. Without `old` it gets a full paint, and so it does
+    /// when a change would not do.
     ///
     /// # Errors
     ///
@@ -281,19 +310,40 @@ impl PageSurfaces {
     }
 
     /// Takes a surface off the page. Nothing on it can be used any more.
+    ///
+    /// The page may lose the run that says so. [`remove_again`](Self::remove_again) says it once more.
     pub fn remove(&mut self, surface_id: &str) -> SurfaceUpdate {
         self.issued.withdraw(surface_id);
-        let body = json!({ "surfaceId": surface_id });
-        let gone = message("deleteSurface", body.clone());
         if let Some(page) = &mut self.page {
             // To delete what is not there does nothing.
-            let _ = page.check(&gone);
+            let _ = page.check(&deletion(surface_id));
         }
-        // A snapshot draws its surface in a page that never had it, so this one makes it first (5).
-        SurfaceUpdate(Some(paint(
-            surface_id,
-            vec![message("createSurface", body), gone],
-        )))
+        self.removed.retain(|id| id != surface_id);
+        if self.removed.len() >= MAX_SURFACES {
+            // A page has no more surfaces than this.
+            self.removed.remove(0);
+        }
+        self.removed.push(surface_id.to_owned());
+        SurfaceUpdate(Some(removal(surface_id)))
+    }
+
+    /// Takes away again what [`remove`](Self::remove) took, as long as the page may have lost it. Send these at
+    /// the start of each run. There are none once the page says that it has all of its last run.
+    ///
+    /// A full paint does not do this: it is of the surfaces that are there. A client that is not Forma's never
+    /// says what it has, so it gets the last 32 removals with every run. They change nothing on a page that has
+    /// had them.
+    #[must_use = "the page has nothing of it until it is sent"]
+    pub fn remove_again(&mut self, page: &PageRequest) -> Vec<SurfaceUpdate> {
+        if page.is_whole {
+            self.removed.clear();
+        }
+        // One that was drawn again since is there.
+        let issued = &self.issued;
+        self.removed
+            .retain(|id| issued.sends_data_model(id).is_none());
+        let again = self.removed.iter().map(|id| removal(id));
+        again.map(|event| SurfaceUpdate(Some(event))).collect()
     }
 
     /// Whether the page takes these messages, as far as this server knows it. The differ does not know what
@@ -313,7 +363,7 @@ impl PageSurfaces {
         creation: AgentToRendererMessage,
     ) -> Result<Event, Vec<Problem>> {
         let creation = json!(creation);
-        let gone = message("deleteSurface", json!({ "surfaceId": new.id() }));
+        let gone = deletion(new.id());
         let known = self.page.as_mut().is_some_and(|page| {
             let _ = page.check(&gone);
             page.check(&creation).is_ok()
@@ -361,6 +411,16 @@ impl SurfaceUpdate {
 
 fn activity_id(surface_id: &str) -> String {
     format!("{ACTIVITY}-{surface_id}")
+}
+
+fn deletion(surface_id: &str) -> Value {
+    message("deleteSurface", json!({ "surfaceId": surface_id }))
+}
+
+/// A snapshot draws its surface in a page that never had it, so this one makes it first (5).
+fn removal(surface_id: &str) -> Event {
+    let creation = message("createSurface", json!({ "surfaceId": surface_id }));
+    paint(surface_id, vec![creation, deletion(surface_id)])
 }
 
 /// A full paint (2.3).

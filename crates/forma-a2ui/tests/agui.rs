@@ -411,20 +411,131 @@ async fn data_that_is_refused_is_dropped_and_the_run_goes_on() {
         json!({ "orders": { "note": "typed" } })
     );
 
-    // After a cut run the page may still have a surface that is gone here.
-    let page = read(
-        &returned(&json!({ "orders": { "note": "typed" }, "gone": {} })),
-        &surfaces,
-    )
-    .await;
+    // After a cut run the page may still have a surface that is gone here. The others count all the same.
+    let mut surfaces = surfaces;
+    let _ = surfaces
+        .show(None, &screen("report", &json!(["p"]), &[]))
+        .expect("shown");
+    let mixed =
+        json!({ "gone": { "note": "old" }, "orders": { "note": "typed" }, "report": { "x": 1 } });
+    let page = read(&returned(&mixed), &surfaces).await;
     assert_eq!(
-        (page.data, page.ignored.len()),
-        (None, 1),
-        "{:?}",
-        page.ignored
+        json!(page.data.expect("one is taken").surfaces),
+        json!({ "orders": { "note": "typed" } })
     );
-    assert!(page.ignored[0].contains("gone"));
+    assert_eq!(
+        page.ignored,
+        [
+            "the data model: Surface not found for the returned data: gone.",
+            "the data model: Surface report was not created to return its data."
+        ]
+    );
     assert_eq!(page.asks, Asks::Paint);
+
+    // The log is not the page's to fill.
+    let many: BTreeMap<String, Value> = (0..1000).map(|id| (format!("s{id}"), json!({}))).collect();
+    let page = read(&returned(&json!(many)), &surfaces).await;
+    assert_eq!(page.ignored.len(), 32);
+
+    // What is no data model at all is refused as a whole.
+    let page = read(&returned(&json!({ "orders": [1] })), &surfaces).await;
+    assert_eq!((page.data, page.ignored.len()), (None, 1));
+}
+
+/// What a page has after a run that brought it these.
+fn take(page: &mut Validator, updates: &[SurfaceUpdate]) {
+    for update in updates {
+        let event = event(update);
+        let id = event["messageId"].as_str().expect("an id");
+        let id = id.strip_prefix("a2ui-surface-").expect("a surface");
+        // A full paint, over what is there.
+        let gone = json!({ "version": "1.0", "deleteSurface": { "surfaceId": id } });
+        assert_eq!(page.check(&gone), Ok(()));
+        for message in event["content"]["a2ui_operations"]
+            .as_array()
+            .expect("a list")
+        {
+            assert_eq!(page.check(message), Ok(()));
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_removal_is_sent_again_until_a_page_says_that_it_has_all_of_its_last_run() {
+    let ids = |page: &Validator| page.surface_ids().map(str::to_owned).collect::<Vec<_>>();
+    let extra = || screen("extra", &json!(["p"]), &[]);
+    let mut surfaces = PageSurfaces::default();
+    let mut shown = page_of(&[pairs::basic(), grid()]);
+    let first = [
+        surfaces.show(None, &orders("3 orders")).expect("shown"),
+        surfaces.show(None, &extra()).expect("shown"),
+    ];
+    take(&mut shown, &first);
+
+    // The run that takes one away is lost, and the thread is saved.
+    let _lost = surfaces.remove("extra");
+    let mut surfaces: PageSurfaces =
+        serde_json::from_value(json!(surfaces)).expect("it is plain data");
+    assert_eq!(ids(&shown), ["extra", "orders"]);
+
+    // The page names no surface, so it is told again, and so it is when that run is lost too.
+    let doubting = asking(&json!({}));
+    for _ in 0..2 {
+        let page = read(&doubting, &surfaces).await;
+        let again = surfaces.remove_again(&page);
+        assert_eq!(again, [PageSurfaces::default().remove("extra")]);
+    }
+    let page = read(&doubting, &surfaces).await;
+    take(&mut shown, &surfaces.remove_again(&page));
+    assert_eq!(ids(&shown), ["orders"]);
+
+    // Now it has everything and says so, also with a press that is not taken.
+    let mut press = examples()[3].clone();
+    press["forwardedProps"]["a2uiAction"]["userAction"]["name"] = json!("another");
+    let page = read(&press, &surfaces).await;
+    assert_eq!(page.asks, Asks::Refused(ActionError::NotIssued));
+    assert_eq!(surfaces.remove_again(&page), []);
+    let page = read(&doubting, &surfaces).await;
+    assert_eq!(surfaces.remove_again(&page), []);
+
+    // One that was drawn again is there, and stays.
+    let _lost = surfaces.remove("extra");
+    let _drawn = surfaces.show(None, &extra()).expect("shown");
+    assert_eq!(surfaces.remove_again(&page), []);
+
+    // A client that never says what it has gets the last 32, each once.
+    for index in (0..40).chain([39]) {
+        let _lost = surfaces.remove(&format!("s{index}"));
+    }
+    let again = surfaces.remove_again(&page);
+    let expected: Vec<_> = (8..40)
+        .map(|index| PageSurfaces::default().remove(&format!("s{index}")))
+        .collect();
+    assert_eq!(again, expected);
+}
+
+#[tokio::test]
+async fn a_press_that_is_refused_on_a_known_surface_gets_all_of_it() {
+    let surfaces = painted();
+    let mut press = examples()[3].clone();
+    let state = json!({ "range": "today" });
+    // Taken, so nothing says that the page has another surface than this server drew.
+    assert_eq!(read(&press, &surfaces).await.shown("orders"), Some(&state));
+
+    press["forwardedProps"]["a2uiAction"]["userAction"]["name"] = json!("send_all");
+    let page = read(&press, &surfaces).await;
+    assert_eq!(page.asks, Asks::Refused(ActionError::NotIssued));
+    assert_eq!(page.shown("orders"), None);
+
+    // After a restart the thread does not know the surface. The page keeps what a person typed.
+    let page = read(&press, &PageSurfaces::default()).await;
+    assert_eq!(page.asks, Asks::Refused(ActionError::NotIssued));
+    assert_eq!(page.shown("orders"), Some(&state));
+
+    // The press was on another surface than the one the page names.
+    press["forwardedProps"]["a2uiAction"]["userAction"]["surfaceId"] = json!("gone");
+    let page = read(&press, &surfaces).await;
+    assert_eq!(page.shown("orders"), Some(&state));
 }
 
 #[tokio::test]
@@ -708,6 +819,14 @@ async fn what_a_removed_or_replaced_surface_offered_cannot_be_used() {
     );
     // It leaves nothing on a page that has the surface, and nothing on one that does not.
     let content = event(&update)["content"]["a2ui_operations"].clone();
+    // A page refuses a deletion in an activity that did not make the surface, and a client may replay it alone.
+    assert_eq!(
+        content,
+        json!([
+            { "version": "1.0", "createSurface": { "surfaceId": "orders" } },
+            { "version": "1.0", "deleteSurface": { "surfaceId": "orders" } },
+        ])
+    );
     let mut page = page_of(&[pairs::basic()]);
     for message in content.as_array().expect("a list") {
         assert_eq!(page.check(message), Ok(()));

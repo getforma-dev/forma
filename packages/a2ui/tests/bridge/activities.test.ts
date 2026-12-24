@@ -68,6 +68,14 @@ describe('one owner for a surface', () => {
     expect(processor.surfaceIds()).toEqual(['mine']);
   });
 
+  it('a surface that is gone belongs to no activity, so one of that name that the application makes is its own', async () => {
+    const { run, processor, errors } = page();
+    await run([snapshot([surface('One')])]);
+    processor.processMessages([remove(), surface('Mine')]);
+    await run([append([components([label('root', 'Intruder')])])]);
+    expect([textOf(processor), errors()]).toEqual(['Mine', [['INTEGRITY_ERROR', 's']]]);
+  });
+
   it('other activities are not looked at, also when one becomes a surface or stops being one', async () => {
     const { run, processor, bridge } = page();
     const search = { ...snapshot([surface('No')], 'x'), activityType: 'search' };
@@ -115,9 +123,67 @@ describe('a conversation that is restated', () => {
     const { run, processor, reports } = page();
     await run([restated(activity('one', [surface('One')]), activity('two', [surface('Two')]))]);
     expect([textOf(processor), reports]).toEqual(['Two', []]);
+    // The agent went back to a time before the later one, so the page does too.
     await run([restated(activity('one', [surface('One')]))]);
-    expect(processor.surfaceIds()).toEqual([]);
+    expect([textOf(processor), reports]).toEqual(['One', []]);
+    await run([append([components([label('root', 'One more')])], 'one')]);
+    expect([textOf(processor), reports]).toEqual(['One more', []]);
   });
+
+  it('a change of the older of two activities leaves the surface with the later one, and what a person typed in it', async () => {
+    const { run, processor, reports, bridge } = page();
+    const later = activity('two', [surface('Two')]);
+    await run([restated(activity('one', [surface('One'), surface('Own', 'own')]), later)]);
+    const live = processor.surface('s')!;
+    live.dataModel.set('/typed', 'x');
+    await run([restated(activity('one', [surface('One changed'), surface('Own changed', 'own')]), later)]);
+    expect(processor.surface('s')).toBe(live);
+    expect([textOf(processor), live.dataModel.get('/typed'), textOf(processor, 'own')]).toEqual(['Two', 'x', 'Own changed']);
+    expect([reports, bridge.trusted()]).toEqual([[], true]);
+  });
+
+  it('what an activity gets back is that surface and no other of its own', async () => {
+    const { run, processor } = page();
+    const first = activity('one', [surface('One'), surface('Own', 'own')]);
+    await run([restated(first, activity('two', [surface('Two')]))]);
+    const own = processor.surface('own')!;
+    own.dataModel.set('/typed', 'x');
+    await run([restated(first, activity('two', [surface('Other', 'other')]))]);
+    expect(processor.surface('own')).toBe(own);
+    expect([textOf(processor), own.dataModel.get('/typed'), textOf(processor, 'other')]).toEqual(['One', 'x', 'Other']);
+  });
+
+  it('however it is restated, the page has what a page that is loaded with it has', async () => {
+    const counts = { shared: 0, back: 0 };
+    for (let seed = 1; seed <= 150; seed += 1) {
+      let state = seed;
+      const pick = (below: number): number => { state = (state * 48_271) % 2_147_483_647; return state % below; };
+      const live = page();
+      const contents = new Map<string, Fields[]>();
+      for (let turn = 0; turn < 6; turn += 1) {
+        for (const id of ['one', 'two', 'three']) {
+          const what = pick(5);
+          if (what === 0) contents.delete(id);
+          else if (what < 4) contents.set(id, ['s', 't', 'u'].filter(() => pick(2)).flatMap(each => [surface(`${id} ${pick(3)}`, each), ...(pick(5) ? [] : [remove(each)])]));
+        }
+        // With none at all the snapshot would say nothing about activities.
+        contents.set('last', [surface('Last', 'last')]);
+        const had = live.processor.surfaceIds().length;
+        const held = new Set(live.client.store.conversation().map(({ id }) => id));
+        // The store keeps the place of an activity that it has, so the loaded page gets that order.
+        const order = [...[...held].filter(id => contents.has(id)), ...[...contents.keys()].filter(id => !held.has(id))];
+        await live.run([restated(...[...contents].map(([id, messages]) => activity(id, messages)))]);
+        const loaded = page();
+        await loaded.run([restated(...order.map(id => activity(id, contents.get(id)!)))]);
+        expect(shown(live.processor), `seed ${seed}, turn ${turn}`).toEqual(shown(loaded.processor));
+        expect(live.reports).toEqual([]);
+        const made = [...contents.values()].flat().filter(message => 'createSurface' in message).length;
+        if (made > live.processor.surfaceIds().length) counts.shared += 1;
+        if (had > 0 && live.processor.surfaceIds().length > had) counts.back += 1;
+      }
+    }
+    for (const count of Object.values(counts)) expect(count, JSON.stringify(counts)).toBeGreaterThan(100);
+  }, 60_000);
 
   it('makes room before it draws: a page holds 32 surfaces', async () => {
     const { run, processor, reports } = page();
@@ -172,6 +238,17 @@ describe('a status', () => {
     await run([status({ status: 'failed', error: 'other words' }, 'one'), status({ status: 'failed' }, 'two')]);
     expect(seen).toHaveLength(3);
     expect(bridge.statuses()[0]).toBe(first);
+  });
+
+  it('all that are open when a run ends are closed in one step', async () => {
+    const { createEffect, createRoot } = await import('@getforma/core');
+    const { run, bridge } = page();
+    const seen: string[] = [];
+    createRoot(() => createEffect(() => { seen.push(bridge.statuses().map(({ status }) => status).join()); }));
+    await run([status({ status: 'building' }, 'one'), status({ status: 'failed' }, 'two'), status({ status: 'retrying' }, 'three')]);
+    expect(seen).toEqual(['', 'building', 'building,failed', 'building,failed,retrying', 'failed,failed,failed']);
+    await run([]);
+    expect(seen).toHaveLength(5);
   });
 
   it('that nobody knows, or content that is no list, draws nothing and warns the developer', async () => {
@@ -272,6 +349,26 @@ describe('what the next request says', () => {
     await run([]);
     expect(asked().forma.a2ui).not.toHaveProperty('a2uiRendererDataModel');
     expect(asked().forma).toHaveProperty('surface');
+  });
+
+  it('leaves the data out while it holds more than 50,000 values, however few its bytes', async () => {
+    const { run, asked, processor } = page();
+    await run([snapshot([create('form', { sendDataModel: true, dataModel: { note: '' } })])]);
+    const { dataModel } = processor.surface('form')!;
+    const sends = async (values: unknown): Promise<boolean> => {
+      dataModel.set('/', values);
+      await run([]);
+      return 'a2uiRendererDataModel' in asked().forma.a2ui;
+    };
+    // `{"version":"1.0","surfaces":{"form":{"rows":[0,0]}}}` is 7 by the count of a server: 1, four braces and brackets, and two commas.
+    const rows = (values: number): Fields => ({ rows: Array.from({ length: values - 5 }, () => 0) });
+    const weight = (value: unknown): number => 1 + (JSON.stringify({ version: '1.0', surfaces: { form: value } }).match(/[,{[]/g) ?? []).length;
+    expect([weight(rows(50_000)), weight(rows(50_001))]).toEqual([50_000, 50_001]);
+    expect(await sends(rows(50_000))).toBe(true);
+    expect(await sends(rows(50_001))).toBe(false);
+    // What stands in a text is no value.
+    expect(await sends({ note: `"${',[{'.repeat(40_000)}\\"` })).toBe(true);
+    expect(await sends({ [`"${'\\",['.repeat(20_000)}`]: 1 })).toBe(true);
   });
 
   it('describes the page in both ways, and its catalogs only when the author says so', async () => {

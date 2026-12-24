@@ -272,6 +272,76 @@ test('a server that was started again does not know the page, and the page can g
   }
 });
 
+test('a page that an earlier release of the server drew gets the new surface once a press on the old one is refused', async () => {
+  const other = await startServer(SURFACES);
+  try {
+    let origin = server.origin;
+    // The earlier release called the action of the button by another name.
+    const earlier = response => new Response(response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new TransformStream({
+      transform(chunk, out) { out.enqueue(chunk.replaceAll('"name":"add"', '"name":"add_item"')); },
+    })).pipeThrough(new TextEncoderStream()), response);
+    const page = openPage({ origin: () => origin, hear: response => (origin === server.origin ? earlier(response) : response) });
+    await page.run();
+    await page.say('Milk');
+    assert.equal(page.action().name, 'add_item');
+    origin = other.origin;
+    page.type('Bread');
+    const presses = [];
+    for (let press = 0; press < 3; press += 1) {
+      const { name } = page.action();
+      await page.press();
+      presses.push([name, page.carried(), page.rows()]);
+    }
+    // The first tells the new server which surface the page has. A page that was only connected to it again needs no more.
+    assert.deepEqual(presses, [['add_item', [], ['Milk']], ['add_item', PAINT, ['Milk']], ['add', CHANGE, ['Milk', 'Bread']]]);
+    assertShowsItsState(page);
+    assert.deepEqual(page.reports, []);
+  } finally {
+    await other.stop();
+  }
+});
+
+/** Lets something else into a run, before its end, as if the server had sent it. */
+const withEvent = event => response => new Response(response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new TransformStream({
+  transform(chunk, out) { out.enqueue(chunk.replace(/(?=data: \{[^\n]*"type":"RUN_FINISHED")/, `data: ${JSON.stringify(event)}\n\n`)); },
+})).pipeThrough(new TextEncoderStream()), response);
+const big = dataModel => ({
+  type: 'ACTIVITY_SNAPSHOT', messageId: 'big', activityType: 'a2ui-surface', replace: true,
+  content: { a2ui_operations: [{ version: '1.0', createSurface: { surfaceId: 'big', catalogId: catalog.id, sendDataModel: true, components: [{ id: 'root', component: 'Text', text: 'Big' }], dataModel } }] },
+});
+
+test('a surface with more values than a request may hold does not keep the next one from the server', async () => {
+  let hear = withEvent(big({ rows: Array.from({ length: 110_000 }, () => 0) }));
+  const page = openPage({ hear: response => hear(response) });
+  await page.run();
+  hear = response => response;
+  assert.deepEqual([page.processor.surfaceIds().sort(), page.reports], [['big', 'shopping'], []]);
+  for (const name of ['Milk', 'Tea']) {
+    const { status, failure } = await page.say(name);
+    assert.deepEqual([status, failure], ['finished', undefined]);
+    assert(!('a2uiRendererDataModel' in page.runs.at(-1).request.forwardedProps.forma.a2ui));
+  }
+  page.processor.surface('big').dataModel.set('/rows', [0]);
+  await page.say('Bread');
+  assert.deepEqual(page.runs.at(-1).request.forwardedProps.forma.a2ui.a2uiRendererDataModel.surfaces.big, { rows: [0] });
+  assert.deepEqual(page.rows(), ['Milk', 'Tea', 'Bread']);
+});
+
+test('half an emoji, typed or in a report, does not keep a request from the server', async () => {
+  const page = openPage();
+  await page.run();
+  page.type('half \ud83d');
+  page.processor.processMessages([{ version: '1.0', deleteSurface: { surfaceId: 'x' } }, { version: '1.0', updateDataModel: { surfaceId: 'x\ud800', path: '/', value: {} } }]);
+  assert.equal(page.reports.length, 1);
+  const { status, failure } = await page.say('Milk \ud83d');
+  assert.deepEqual([status, failure], ['finished', undefined]);
+  assert.equal(page.runs.at(-1).request.forwardedProps.forma.a2ui.messages.length, 1);
+  assert.deepEqual(page.rows(), ['Milk \ufffd']);
+  // The report went out, so it is not sent again.
+  await page.say('Tea');
+  assert(!('messages' in page.runs.at(-1).request.forwardedProps.forma.a2ui));
+});
+
 test('a page without a catalog of the server hears it before the stream', async () => {
   const page = openPage({ catalogs: [{ ...catalog, id: 'https://example.com/catalogs/other/v1/catalog.json' }] });
   const { status, failure } = await page.run();

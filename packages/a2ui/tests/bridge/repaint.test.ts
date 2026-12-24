@@ -271,6 +271,16 @@ describe('a patch', () => {
     expect(bridge.trusted()).toBe(true);
   });
 
+  it('of the state that does not apply is noticed also when the page has a hundred other warnings', async () => {
+    const { run, bridge, client } = page();
+    await run([{ type: 'STATE_SNAPSHOT', snapshot: { n: 1 } }, snapshot(FORM)]);
+    const others = Array.from({ length: 100 }, (_, index) => ({ ...patch([], `x${index}`), activityType: 'search' }));
+    await run(others);
+    expect([client.store.warnings().length, bridge.trusted()]).toEqual([100, true]);
+    await run([...others, { type: 'STATE_DELTA', delta: [{ op: 'replace', path: '/gone', value: 3 }] }, snapshot(FORM)]);
+    expect(bridge.trusted()).toBe(false);
+  });
+
   it('that is refused in part leaves the rest', async () => {
     const { run, processor, bridge, errors } = page();
     await run([snapshot(FORM)]);

@@ -18,7 +18,7 @@ The root install comes first: it has the schema validator and the build tools. T
 |---|---|
 | `official-client.test.mjs` | One scenario for each way a run can go. Our reader reads the bytes the official client read, and both have to end in the same state |
 | `conversation.test.mjs` | The guarded route, `POST /agent`: both clients hold one conversation with a page tool and an approval, and end in the same state after every run. Then a connection lost at every point, a second tab, and the headers a client needs |
-| `surfaces.test.mjs` | A page and the server hold one list, through the bridge of `@getforma/a2ui` and the feature `agui` of `forma-a2ui`: after every run the page shows what a fresh page would. Then an older and a newer page, a connection lost at every point, a press the server did not offer, and a server that was started again |
+| `surfaces.test.mjs` | A page and the server hold one list, through the bridge of `@getforma/a2ui` and the feature `agui` of `forma-a2ui`: after every run the page shows what a fresh page would. Then an older and a newer page, a connection lost at every point, a press the server did not offer, a server that was started again, also as another release, and data that would keep a request from the server |
 | `page-tool.test.mjs` | The page-tool round trip of `packages/ag-ui`, against this server |
 | `pin.test.mjs` | The official client is pinned, and no published package has it |
 

@@ -87,6 +87,11 @@ The run finds out what the request is for, and what the page shows:
 // What the page shows, when it asks for changes only. It can say anything, so this may find nothing.
 let shown = page.shown("shopping").and_then(read);
 let old = shown.and_then(|shown| screen(&page.catalogs, &shown, draft).ok());
+
+// What was taken away in a run that the page lost. This server takes nothing away, and yours may.
+for gone in surfaces.remove_again(page) {
+    gone.send(&mut run).await?;
+}
 ```
 
 ```rust
@@ -115,7 +120,8 @@ run.complete().await?;
 |---|---|
 | `screen` | One function from a state to a surface. The state of the request makes the new one, and the state that the page names makes the old one, so the server needs no copy of what it sent |
 | Save before you send | A page that loses the connection still shows the old surface. When the new one is saved first, a button that it does not have any more cannot be used twice |
-| `Asks::Refused` | Someone used what this thread does not offer now, as on an old page or after a restart. Do nothing of it, and draw the surface. The page can then use it |
+| `Asks::Refused` | Someone used what this thread does not offer now, as on an old page or after a restart. Do nothing of it, and draw the surface. After a restart the next press is taken. If the page shows a button of an earlier release, the next press is refused too and brings the whole new surface, and the one after it is taken |
+| `surfaces.remove`, `remove_again` | `remove` takes a surface off the page. A full paint of the others does not, so a removal that a lost connection swallowed has to be sent again. `remove_again` gives those at the start of each run, until the page says that it has everything |
 | What a person typed | `page.data`, for a surface built with `send_data_model`. Build both surfaces with it, and the text stays, also through a full paint |
 | `page.errors`, `page.ignored` | For your log: what the page could not draw, and what of the request was not taken. Neither fails the run |
 | Every other client | Gets full paints that are right on their own. Nothing is said only in Forma's additions |

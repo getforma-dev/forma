@@ -26,14 +26,25 @@ pub fn read_data_model(
     returned: &Value,
     issued: &IssuedActions,
 ) -> Result<RendererDataModel, Vec<Problem>> {
-    let refused = |surface_id: &str, says: String| {
-        vec![Problem {
-            code: ErrorCode::DataError,
-            surface_id: surface_id.to_owned(),
-            component_id: None,
-            path: String::new(),
-            message: says,
-        }]
+    let (model, refused) = read_each(returned, issued)?;
+    match refused.into_iter().next() {
+        Some(problem) => Err(vec![problem]),
+        None => Ok(model),
+    }
+}
+
+/// The same, surface by surface: the data that is taken, and why that of each other surface is not. An error
+/// stands for the whole.
+pub(crate) fn read_each(
+    returned: &Value,
+    issued: &IssuedActions,
+) -> Result<(RendererDataModel, Vec<Problem>), Vec<Problem>> {
+    let refused = |surface_id: &str, says: String| Problem {
+        code: ErrorCode::DataError,
+        surface_id: surface_id.to_owned(),
+        component_id: None,
+        path: String::new(),
+        message: says,
     };
     // How deep it nests comes first: measuring its size goes through every level.
     let problems = judge_returned_data(returned);
@@ -42,16 +53,18 @@ pub fn read_data_model(
     }
     if json_bytes(returned) > MAX_RETURNED {
         let says = format!("The returned data is larger than {MAX_RETURNED} bytes.");
-        return Err(refused("", says));
+        return Err(vec![refused("", says)]);
     }
-    let model: RendererDataModel = typed(returned.clone())?;
-    for id in model.surfaces.keys() {
+    let mut model: RendererDataModel = typed(returned.clone())?;
+    let mut problems = Vec::new();
+    model.surfaces.retain(|id, _| {
         let says = match issued.sends_data_model(id) {
-            Some(true) => continue,
+            Some(true) => return true,
             Some(false) => format!("Surface {id} was not created to return its data."),
             None => format!("Surface not found for the returned data: {id}."),
         };
-        return Err(refused(id, says));
-    }
-    Ok(model)
+        problems.push(refused(id, says));
+        false
+    });
+    Ok((model, problems))
 }
