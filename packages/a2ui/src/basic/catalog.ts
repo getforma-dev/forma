@@ -29,6 +29,8 @@ export default fromDocument(document, {
     },
   },
   Icon: { derive: { path: inPage('') } },
+  // An image without the attribute is read out by its address.
+  Image: { derive: { alt: inPage('') } },
   Modal: { state: { open: false } },
   Slider: { derive: { step: inPage('any'), empty: inPage(false), said: inPage('') } },
   Tabs: {
@@ -52,7 +54,6 @@ export default fromDocument(document, {
 }, {
   // The views that are still to be written, each with its ticket.
   pending: {
-    Image: 'FORMA-489', Icon: 'FORMA-489', Divider: 'FORMA-489', Video: 'FORMA-489', AudioPlayer: 'FORMA-489',
     Tabs: 'FORMA-490', Modal: 'FORMA-490',
   },
 });

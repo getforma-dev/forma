@@ -31,8 +31,11 @@ function script(name: string, mode: Mode): Promise<string> {
   return text;
 }
 
-/** Opens a page with one script and nothing else. What goes wrong on it is added to `problems`. */
-export async function open(page: Page, name: string, problems: string[], mode: Mode = 'production'): Promise<void> {
+/**
+ * Opens a page with one script and nothing else. What goes wrong on it is added to `problems`. `media` names the sources
+ * that the policy lets pictures, sound and film come from. Without it there is none.
+ */
+export async function open(page: Page, name: string, problems: string[], mode: Mode = 'production', media = ''): Promise<void> {
   const body = await script(name, mode);
   page.on('pageerror', error => problems.push(`uncaught: ${error.message}`));
   page.on('console', message => { if (message.type() === 'error' || message.type() === 'warning') problems.push(`console: ${message.text()}`); });
@@ -40,7 +43,7 @@ export async function open(page: Page, name: string, problems: string[], mode: M
   await page.context().route('**/*', route => {
     const { origin, pathname } = new URL(route.request().url());
     if (origin !== ORIGIN) return route.fulfill({ contentType: 'text/html', body: '' });
-    if (pathname === '/') return route.fulfill({ contentType: 'text/html', headers: { 'content-security-policy': POLICY }, body: '<!doctype html><html lang="en"><title>A2UI</title><body><script type="module" src="/page.js"></script>' });
+    if (pathname === '/') return route.fulfill({ contentType: 'text/html', headers: { 'content-security-policy': POLICY + (media && `; img-src ${media}; media-src ${media}`) }, body: '<!doctype html><html lang="en"><title>A2UI</title><body><script type="module" src="/page.js"></script>' });
     if (pathname === '/page.js') return route.fulfill({ contentType: 'text/javascript', body });
     return route.fulfill({ status: 404, body: '' });
   });
@@ -48,11 +51,12 @@ export async function open(page: Page, name: string, problems: string[], mode: M
 }
 
 /** A test of the renderer's source on the page `pages/rig.ts`. It fails if the page reports a problem it did not expect. */
-export const test = base.extend<{ problems: string[]; mode: Mode; rigPage: void }>({
+export const test = base.extend<{ problems: string[]; mode: Mode; media: string; rigPage: void }>({
   mode: ['production', { option: true }],
+  media: ['', { option: true }],
   problems: async ({}, use) => { await use([]); },
-  rigPage: [async ({ page, problems, mode }, use) => {
-    await open(page, 'rig.ts', problems, mode);
+  rigPage: [async ({ page, problems, mode, media }, use) => {
+    await open(page, 'rig.ts', problems, mode, media);
     await use();
     base.expect(problems).toEqual([]);
   }, { auto: true }],

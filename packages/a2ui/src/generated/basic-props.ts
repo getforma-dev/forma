@@ -23,9 +23,14 @@ export interface ImageProps {
   /** A hint for the image size and style. */
   variant: 'icon' | 'avatar' | 'smallFeature' | 'mediumFeature' | 'largeFeature' | 'header';
   weight?: number;
+  /** Worked out from the others. */
+  alt: string;
   domId: string;
 }
 export type ImageHandlers = Handlers<ImageProps, { url: string; description: string }, never>;
+export interface ImageDerive {
+  alt: (props: ImageProps) => string;
+}
 
 export interface IconProps {
   /** The name of the icon to display. */

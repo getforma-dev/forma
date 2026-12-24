@@ -3,12 +3,17 @@
 
 import { component, type CatalogParts } from '../renderer/parts.js';
 import { A2UI_BASIC_SCHEMA, TEXT_COMPONENT, IMAGE_COMPONENT, ICON_COMPONENT, VIDEO_COMPONENT, AUDIO_PLAYER_COMPONENT, ROW_COMPONENT, COLUMN_COMPONENT, LIST_COMPONENT, CARD_COMPONENT, TABS_COMPONENT, MODAL_COMPONENT, DIVIDER_COMPONENT, BUTTON_COMPONENT, TEXT_FIELD_COMPONENT, CHECK_BOX_COMPONENT, CHOICE_PICKER_COMPONENT, SLIDER_COMPONENT, DATE_TIME_INPUT_COMPONENT } from './basic-schema.js';
-import type { TextProps, RowProps, ColumnProps, ListProps, CardProps, ButtonProps, TextFieldProps, CheckBoxProps, ChoicePickerProps, SliderProps, DateTimeInputProps } from './basic-props.js';
+import type { TextProps, ImageProps, IconProps, VideoProps, AudioPlayerProps, RowProps, ColumnProps, ListProps, CardProps, DividerProps, ButtonProps, TextFieldProps, CheckBoxProps, ChoicePickerProps, SliderProps, DateTimeInputProps } from './basic-props.js';
 import { Text } from '../basic/Text.js';
+import { Image, derive as imageDerive } from '../basic/Image.js';
+import { Icon, derive as iconDerive } from '../basic/Icon.js';
+import { Video } from '../basic/Video.js';
+import { AudioPlayer } from '../basic/AudioPlayer.js';
 import { Row } from '../basic/Row.js';
 import { Column } from '../basic/Column.js';
 import { List } from '../basic/List.js';
 import { Card } from '../basic/Card.js';
+import { Divider } from '../basic/Divider.js';
 import { Button, on as buttonOn } from '../basic/Button.js';
 import { TextField, on as textFieldOn, derive as textFieldDerive } from '../basic/TextField.js';
 import { CheckBox, on as checkBoxOn } from '../basic/CheckBox.js';
@@ -25,10 +30,28 @@ export const parts: CatalogParts = {
       draw: Text,
       defaults: { variant: 'body' },
     }),
-    Image: { at: IMAGE_COMPONENT },
-    Icon: { at: ICON_COMPONENT },
-    Video: { at: VIDEO_COMPONENT },
-    AudioPlayer: { at: AUDIO_PLAYER_COMPONENT },
+    Image: /* @__PURE__ */ component<ImageProps>({
+      at: IMAGE_COMPONENT,
+      draw: Image,
+      defaults: { fit: 'fill', variant: 'mediumFeature' },
+      first: { alt: '' },
+      later: imageDerive,
+    }),
+    Icon: /* @__PURE__ */ component<IconProps>({
+      at: ICON_COMPONENT,
+      draw: Icon,
+      inside: { svgPath: 'name' },
+      first: { path: '' },
+      later: iconDerive,
+    }),
+    Video: /* @__PURE__ */ component<VideoProps>({
+      at: VIDEO_COMPONENT,
+      draw: Video,
+    }),
+    AudioPlayer: /* @__PURE__ */ component<AudioPlayerProps>({
+      at: AUDIO_PLAYER_COMPONENT,
+      draw: AudioPlayer,
+    }),
     Row: /* @__PURE__ */ component<RowProps>({
       at: ROW_COMPONENT,
       draw: Row,
@@ -50,7 +73,11 @@ export const parts: CatalogParts = {
     }),
     Tabs: { at: TABS_COMPONENT },
     Modal: { at: MODAL_COMPONENT },
-    Divider: { at: DIVIDER_COMPONENT },
+    Divider: /* @__PURE__ */ component<DividerProps>({
+      at: DIVIDER_COMPONENT,
+      draw: Divider,
+      defaults: { axis: 'horizontal' },
+    }),
     Button: /* @__PURE__ */ component<ButtonProps>({
       at: BUTTON_COMPONENT,
       draw: Button,

@@ -1,27 +1,8 @@
 {
-  "FORMA-489": {
-    "conformance/core/adapter_conformance.yaml": [
-      "media_components_bind_url_and_name"
-    ],
-    "conformance/adapter/markdown_subset.yaml": [
-      "emphasis_and_strong",
-      "headings",
-      "lists",
-      "inline_code",
-      "raw_html_shown_as_text",
-      "image_syntax_not_rendered_as_image",
-      "link_rendered_as_text_without_target"
-    ]
-  },
   "FORMA-490": {
     "conformance/core/adapter_conformance.yaml": [
       "tabs_switch_content",
       "modal_open_shows_content"
-    ]
-  },
-  "FORMA-492": {
-    "conformance/core/adapter_conformance.yaml": [
-      "divider_and_slider_datetime_render"
     ]
   },
   "FORMA-495": {

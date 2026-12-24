@@ -265,6 +265,53 @@ async fn extensions_add_sources_to_their_own_directive_only() {
     assert_eq!(one(&headers, "cache-control"), "no-store");
 }
 
+#[tokio::test]
+async fn media_loads_from_nowhere_until_a_source_is_named_and_then_only_from_there() {
+    let manifest = manifest();
+    let policy = |extensions: PolicyExtensions| {
+        let response = page(&manifest, &extensions).into_response();
+        async move {
+            let (_, headers, html) = fetch(response).await;
+            let csp = one(&headers, "content-security-policy").to_string();
+            let nonce = CspNonce::parse(&html_nonce(&html)).expect("nonce");
+            (csp, build_csp_header(&nonce))
+        }
+    };
+
+    // Unextended, or extended in any other way, no policy names media: the
+    // strict one is what it was, byte for byte.
+    let (csp, strict) = policy(PolicyExtensions::new()).await;
+    assert_eq!(csp, strict);
+    assert_eq!(directive(&csp, "default-src"), Some(vec!["'none'"]));
+    let others = PolicyExtensions::new()
+        .img_src("https:")
+        .frame_src("'self'")
+        .form_action("https://idp.example.com");
+    let (csp, _) = policy(others).await;
+    assert_eq!(directive(&csp, "media-src"), None);
+
+    // The first source adds the directive, with that source alone.
+    let (csp, strict) =
+        policy(PolicyExtensions::new().media_src("https://media.example.com")).await;
+    assert_eq!(
+        csp,
+        format!("{strict}; media-src https://media.example.com")
+    );
+
+    // The application's own files are named like any other, and once.
+    let (csp, strict) = policy(
+        PolicyExtensions::new()
+            .media_src("'self'")
+            .media_src("https://media.example.com/films/")
+            .media_src("'self'"),
+    )
+    .await;
+    assert_eq!(
+        csp,
+        format!("{strict}; media-src 'self' https://media.example.com/films/")
+    );
+}
+
 #[test]
 fn an_invalid_extension_fails_instead_of_sending_a_page_without_the_policy() {
     let manifest = manifest();
@@ -295,6 +342,7 @@ fn an_invalid_extension_fails_instead_of_sending_a_page_without_the_policy() {
     for source in hostile {
         for (directive, extensions) in [
             ("img-src", PolicyExtensions::new().img_src(source)),
+            ("media-src", PolicyExtensions::new().media_src(source)),
             ("frame-src", PolicyExtensions::new().frame_src(source)),
             ("form-action", PolicyExtensions::new().form_action(source)),
         ] {
@@ -318,6 +366,7 @@ fn an_invalid_extension_fails_instead_of_sending_a_page_without_the_policy() {
     let extensions = PolicyExtensions::new()
         .img_src("https://cdn.example.com")
         .img_src("https://*.example.com:8443/images/")
+        .media_src("https://media.example.com/films/")
         .frame_src("blob:")
         .form_action("'self'");
     let page = page(&manifest, &extensions);

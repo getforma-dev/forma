@@ -40,7 +40,7 @@ test('every component has its place, its types and its signature, and one withou
     assert.match(text('basic-instructions.md'), new RegExp(`^${name} \\{\\n`, 'm'), name);
   }
   for (const [name, ticket] of Object.entries(declared.pending)) assert.match(ticket, /^FORMA-\d+$/, name);
-  assert.deepEqual(Object.keys(JSON.parse(text('basic-server.json'))).sort(), ['ChoicePicker', 'DateTimeInput', 'Icon', 'Modal', 'Slider', 'Tabs', 'TextField']);
+  assert.deepEqual(Object.keys(JSON.parse(text('basic-server.json'))).sort(), ['ChoicePicker', 'DateTimeInput', 'Icon', 'Image', 'Modal', 'Slider', 'Tabs', 'TextField']);
 });
 
 test('what upstream changes reaches the files with no edit, and what no longer fits stops the run', () => {

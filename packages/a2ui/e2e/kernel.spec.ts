@@ -452,7 +452,7 @@ test('a component may change the list it stands in while it is being drawn for t
     describeView(view);
     return [set.host.querySelector('.a2ui-column')!.innerHTML.replaceAll(/<!--.*?-->/g, ''), set.processor.activeSubscriptions(), rig.errors];
   });
-  expect(seen).toEqual(['<span class="a2ui-text" data-a2ui-id="new">new</span><i data-a2ui-id="calls"></i>', 0, []]);
+  expect(seen).toEqual(['<span class="a2ui-text" data-variant="body" data-a2ui-id="new">new</span><i data-a2ui-id="calls"></i>', 0, []]);
 });
 
 test('every value is brought to its declared type', async ({ page }) => {
