@@ -1,5 +1,5 @@
 // A page for a browser test: one bundled script, under the policy a forma-server page has. Nothing leaves the test.
-import { readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test as base, type Page } from '@playwright/test';
 import { formaClientPlugin } from '@getforma/compiler';
@@ -7,7 +7,7 @@ import { build } from 'esbuild';
 
 const PACKAGE = resolve(import.meta.dirname, '../..');
 const ORIGIN = 'https://page.test';
-const POLICY = "default-src 'none'; script-src 'self'; require-trusted-types-for 'script'; trusted-types forma";
+const POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; require-trusted-types-for 'script'; trusted-types forma";
 
 /** `development` takes the build of `@getforma/core` that says what it does not like. */
 export type Mode = 'production' | 'development';
@@ -45,6 +45,8 @@ export async function open(page: Page, name: string, problems: string[], mode: M
     if (origin !== ORIGIN) return route.fulfill({ contentType: 'text/html', body: '' });
     if (pathname === '/') return route.fulfill({ contentType: 'text/html', headers: { 'content-security-policy': POLICY + (media && `; img-src ${media}; media-src ${media}`) }, body: '<!doctype html><html lang="en"><title>A2UI</title><body><script type="module" src="/page.js"></script>' });
     if (pathname === '/page.js') return route.fulfill({ contentType: 'text/javascript', body });
+    // The published stylesheet, for a page that links it.
+    if (pathname === '/basic.css') return route.fulfill({ contentType: 'text/css', body: readFileSync(resolve(PACKAGE, 'dist/basic.css')) });
     return route.fulfill({ status: 404, body: '' });
   });
   await page.goto(ORIGIN);

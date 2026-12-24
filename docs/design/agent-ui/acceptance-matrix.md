@@ -195,10 +195,10 @@ Source: `spec/vendor/a2ui/upstream/blueprints/modules/a2ui_framework_adapter.blu
 | A-14 | 518 | Teardown & Cleanup | Removing a surface or a component releases every subscription. | FORMA-486 | cases `teardown_unmount_releases_subscriptions`, `delete_surface_unmounts_view`, `removed_components_release_subscriptions`<br>`packages/a2ui/e2e/teardown.spec.ts` > "no listener or effect is left after teardown" |
 | A-15 | 545 | Gallery: Static Rendering | Each component draws. | FORMA-494, FORMA-489 | `packages/a2ui/e2e/gallery.spec.ts` > "%s draws in every state" |
 | A-16 | 546 | Gallery: Layout Integrity | Row and Column arrange their children. | FORMA-494, FORMA-490 | `packages/a2ui/e2e/gallery.spec.ts` > "Row and Column place their children along their axis" |
-| A-17 | 547 | Gallery: Two-Way Binding | A field updates the screen and the data model together. | FORMA-494, FORMA-491, FORMA-492 | The cases of A-05 |
-| A-18 | 548 | Gallery: Reactive Logic | A change in one component updates those that depend on it. | FORMA-494, FORMA-491 | The cases of A-05 |
+| A-17 | 547 | Gallery: Two-Way Binding | A field updates the screen and the data model together. | FORMA-494, FORMA-491, FORMA-492 | cases `two_way_binding_control_write_updates_dependents`, `two_way_binding_inputs_checkbox_choice_slider_datetime`<br>`packages/a2ui/e2e/gallery.spec.ts` > "a field of the gallery changes the page and the data model together" |
+| A-18 | 548 | Gallery: Reactive Logic | A change in one component updates those that depend on it. | FORMA-494, FORMA-491 | case `two_way_binding_control_write_updates_dependents`<br>`packages/a2ui/e2e/gallery.spec.ts` > "a change in one component of the gallery updates those that depend on it" |
 | A-19 | 549 | Gallery: Action Context Scoping | An action from a list row carries that row's data. | FORMA-476, FORMA-490 | `packages/a2ui/e2e/list-action.spec.ts` > "an action from row 3 carries the data of row 3" |
-| A-20 | 550 | Gallery: Version Coverage | A 1.0 sample with inline components and data draws. Older versions are Declined (`a2ui-old-versions`). | FORMA-494, FORMA-498 | The case of A-02, and `catalogs/basic/v1/examples/` in the gallery |
+| A-20 | 550 | Gallery: Version Coverage | A 1.0 sample with inline components and data draws. Older versions are Declined (`a2ui-old-versions`). | FORMA-494, FORMA-498 | case `single_message_v10_surface_render`<br>`packages/a2ui/e2e/gallery.spec.ts` > "each of upstream's example surfaces of the Basic Catalog draws without a report" |
 
 ## 3. The conformance suites
 

@@ -14,6 +14,9 @@ export interface Status {
 /** How high the room is that is kept for a surface. Nobody has said how high it will be. */
 const SURFACE_LINES = 6;
 
+/** The class of the element that `renderStatuses` makes. A surface that comes later goes before it. */
+export const STATUS = 'a2ui-status';
+
 /** An empty sentence. It is on the page before it says something, or a screen reader may miss that. */
 function sentence(className: string): HTMLElement {
   const element = document.createElement('div');
@@ -23,14 +26,14 @@ function sentence(className: string): HTMLElement {
 }
 
 /**
- * Says at the end of `host` how the surfaces stand that are not there yet. However many there are, it is one sentence
+ * Says at the end of `host`, under its surfaces, how those stand that are not there yet. However many there are, it is one sentence
  * with one box, which stay while any of them is being made. After that it is one sentence if one of them failed, and
  * otherwise nothing. Gives the function that takes it away, which also happens when the root or effect it was called in ends.
  */
 export function renderStatuses(statuses: () => readonly Status[], host: Element, messages?: Messages): () => void {
   return createRoot(end => {
     const element = document.createElement('div');
-    element.className = 'a2ui-status';
+    element.className = STATUS;
     const words = sentence('a2ui-status-text');
     const room = placeholder(SURFACE_LINES);
     room.setAttribute('aria-busy', 'true');

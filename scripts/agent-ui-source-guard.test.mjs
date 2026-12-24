@@ -160,7 +160,8 @@ test('@getforma/a2ui/ag-ui reaches @getforma/core and nothing else at run time, 
   const directory = resolve(ROOT, 'packages/a2ui');
   assert.deepEqual(await outsideImports('dist/ag-ui.js', directory), ['@getforma/core']);
   // Its types are where the two packages meet: a page without the protocol leaves both out.
-  const names = Object.keys(JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).exports).map(entry => entry.slice(2) || 'index');
+  // Its script entries: the stylesheet of the Basic Catalog has neither types nor imports.
+  const names = Object.keys(JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).exports).filter(entry => !entry.endsWith('.css')).map(entry => entry.slice(2) || 'index');
   assert(names.length > 4);
   const naming = names.filter(name => [...outsideTypes(join(directory, `dist/${name}.d.ts`)), readFileSync(join(directory, `dist/${name}.js`), 'utf8')].some(text => text.includes('@getforma/ag-ui')));
   assert.deepEqual(naming, ['ag-ui']);

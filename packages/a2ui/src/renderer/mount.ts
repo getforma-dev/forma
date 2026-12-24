@@ -8,7 +8,7 @@ import { ID } from './element.js';
 import { keepFocus, type Kept } from './focus.js';
 import { createView, drawRoot, type Position } from './kernel.js';
 import { wordsFor } from './messages.js';
-import { watchAbsent } from './status.js';
+import { STATUS, watchAbsent } from './status.js';
 import type { ComponentImplementation, MountOptions } from './types.js';
 
 export interface SurfaceView {
@@ -21,7 +21,7 @@ export interface SurfaceView {
 }
 
 /**
- * Draws a surface at the end of `host` and keeps it in step until it is disposed, the surface is deleted, or the root or
+ * Draws a surface at the end of `host`, before the status of `renderStatuses` if that is last there, and keeps it in step until it is disposed, the surface is deleted, or the root or
  * effect it was called in ends. Do not call it in a function child: what a later run of one makes has no owner (FORMA-558).
  */
 export function mountSurface(surface: SurfaceModel<ComponentImplementation>, host: Element, options: MountOptions = {}): SurfaceView {
@@ -89,7 +89,9 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
     const { node, instances } = drawRoot(view);
     content.append(node);
     if (!gone) {
-      host.append(element);
+      // The status is not moved to the end instead: it is a live region, which a screen reader may read again or lose.
+      const last = host.lastElementChild;
+      host.insertBefore(element, last?.classList.contains(STATUS) ? last : null);
       changed.observe(content, { subtree: true, childList: true, characterData: true, characterDataOldValue: true, attributeFilter: ['inert'] });
     }
     return { element, instances, dispose, leave: focus.leave };

@@ -10,7 +10,13 @@ import { join, resolve } from 'node:path';
 import { ROOT, publicEntries } from './agent-ui-size.mjs';
 import { run } from './release-set.mjs';
 
-const pack = (folder, out) => join(out, JSON.parse(run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', out], resolve(ROOT, folder)))[0].filename);
+/** What `npm pack` says of each archive it wrote: its files too. */
+const packed = new Map();
+const pack = (folder, out) => {
+  const [archive] = JSON.parse(run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', out], resolve(ROOT, folder)));
+  packed.set(folder, archive.files.map(file => file.path));
+  return join(out, archive.filename);
+};
 
 /** A project outside the checkout with only these archives installed. */
 function application(scratch, name, archives) {
@@ -31,7 +37,9 @@ test('packed archives install and import in a project outside the checkout', t =
   // Core's one dependency, from this install: the test asks no registry for anything.
   const signalsFolder = resolve(createRequire(resolve(ROOT, 'packages/core/package.json')).resolve('alien-signals'), '../..');
   const [agUi, a2ui, core, signals] = ['packages/ag-ui', 'packages/a2ui', 'packages/core', signalsFolder].map(folder => pack(folder, out));
-  const entries = publicEntries().map(entry => entry.specifier);
+  // A stylesheet is linked by a page and never imported by Node.
+  const entries = publicEntries().filter(entry => !entry.style).map(entry => entry.specifier);
+  const styles = publicEntries().filter(entry => entry.style);
 
   // The base entry on its own: core is an optional peer, and npm installs nothing for it.
   const alone = application(scratch, 'protocol-only', [agUi]);
@@ -43,6 +51,18 @@ test('packed archives install and import in a project outside the checkout', t =
   assert.deepEqual(Object.keys(loaded), entries);
   for (const [name, [url]] of Object.entries(loaded)) assert(url.includes('/surface/node_modules/@getforma/'), `${name} resolved to ${url}`);
   assert(loaded['@getforma/a2ui'][1].includes('A2UI_PROTOCOL_VERSION'));
+
+  // The stylesheet of the Basic Catalog is in the archive, under the name a page links, and is the built file.
+  assert.deepEqual(styles.map(entry => entry.specifier), ['@getforma/a2ui/basic.css']);
+  const sheet = JSON.parse(run(process.execPath, ['--input-type=module', '-e', "console.log(JSON.stringify(import.meta.resolve('@getforma/a2ui/basic.css')))"], both));
+  assert(sheet.endsWith('/surface/node_modules/@getforma/a2ui/dist/basic.css'), sheet);
+  const text = readFileSync(new URL(sheet), 'utf8');
+  assert.equal(text, readFileSync(styles[0].style, 'utf8'));
+  assert.match(text, /^@layer a2ui\{/);
+  // The gallery is a fixture of the repository: its page, its data and its tests stay out of what is published.
+  const files = packed.get('packages/a2ui');
+  assert(files.includes('dist/basic.css') && files.includes('dist/basic.js'), 'the list of packed files must be read');
+  assert.deepEqual(files.filter(file => /gallery|e2e|tests|\.png$|^src\//.test(file)), []);
 
   // The three-line script of an application without the Forma build: Node runs its catalog.ts as it is, and the
   // archive holds all that the generator reads.
