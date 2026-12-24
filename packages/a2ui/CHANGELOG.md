@@ -10,6 +10,7 @@
 - `MessageProcessor.complete()`, for the end of a run: it reports a missing root, children that did not arrive and components that nothing reaches.
 - A `@path` or a `@call` where a catalog asks for an object of settings is refused, in a component and in the arguments of a call, also when the catalog leaves that object open.
 - Caps that no setting moves: 50 levels, 10,000 components, 10,000 drawn nodes with every row of every list, 32 surfaces.
+- One call of `processMessages` has a budget of work, counted and never timed. Thousands of small messages that are each dear to judge end in one report instead of a page that hangs.
 - `@getforma/a2ui/define` and `@getforma/a2ui/build`: declare a catalog of your own components in TypeScript, or take a document that someone else wrote, and `writeCatalog` writes its document, its types, its page, its notes for the server and its text for a model. A mistake is reported in words, with its file, line and column. The generated page needs `createCatalog`, which is still to come.
 - `catalogFromDocument` in `@getforma/a2ui/testing`: a catalog from its JSON Schema document.
 - Functions: `{"@call": ...}` in a property, in an argument, in a `${...}` template and as an action, each in the catalog it belongs to, with the caller rule, the gesture rule and one budget for a whole evaluation. `evaluateChecks` runs the `@checks` of a component, and `coerce` gives a resolved value the type its table asks for.

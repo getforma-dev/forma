@@ -303,8 +303,8 @@ All paths are under `packages/a2ui/src/`.
 | `engine/listeners.ts` | `Listeners`: the listeners of one event, where one that throws stops no other | FORMA-476 |
 | `engine/catalog.ts` | `Catalog`, `ComponentEntry`, `ComponentTable`, `FunctionEntry`, `FunctionTable`, `FunctionContext` | FORMA-476; FORMA-488 adds `extendSchema`, the rows of a generated catalog after those of `A2UI_SCHEMA`; FORMA-479 adds `document` |
 | `engine/surface.ts` | `SurfaceModel`, `ComponentModel`, `SurfaceControl`, `Environment` | FORMA-476; FORMA-554 lets nothing be stored that the tree refuses |
-| `engine/processor.ts` | `MessageProcessor`: read, check, commit | FORMA-476; FORMA-554 adds the check phase, the settings per rule and `complete()`; FORMA-480 adds the wrapper and the protocol version of a catalog |
-| `engine/limits.ts` | Every engine cap of [SECURITY.md](SECURITY.md) section 6, as constants | FORMA-476 |
+| `engine/processor.ts` | `MessageProcessor`: read, check, commit | FORMA-476; FORMA-554 adds the check phase, the settings per rule and `complete()`; FORMA-480 adds the wrapper and the protocol version of a catalog; FORMA-563 the budget of a call |
+| `engine/limits.ts` | Every engine cap of [SECURITY.md](SECURITY.md) section 6, as constants; `Work`, the count of what one processor's calls cost | FORMA-476; FORMA-563 adds `Work` |
 | `engine/validation.ts` | `ValidationConfig`, the three presets, `settingsOf` | FORMA-477 |
 | `engine/check.ts` | The one reader of a table: `checkMessage` for messages and properties, `checkCall` for a call in a message and for one that runs, `refusalOf`, `references`, `describes`, `isBinding`. `dynamic.ts` and `functions.ts` import it | FORMA-477; FORMA-478 shares `checkCall` |
 | `engine/topology.ts` | `ComponentTree`: composition, cycles, depth, drawn nodes, references, root | FORMA-554 |
@@ -338,7 +338,7 @@ export interface ProcessorOptions<I = unknown> {
 export interface ExecutionContext { validationConfig?: Partial<ValidationConfig> }   // one call only; a rule left out is strict
 export class MessageProcessor<I = unknown> {
   constructor(options: ProcessorOptions<I>);
-  processMessages(messages: unknown, context?: ExecutionContext): void;   // never throws
+  processMessages(messages: unknown, context?: ExecutionContext): void;   // never throws. One call has a budget of work (4.4)
   complete(surfaceId?: string): void;       // a completeness boundary: the end of a run
   surface(id: string): SurfaceModel<I> | undefined;   surfaceIds(): string[];
   onSurfaceCreated(listener: (surface: SurfaceModel<I>) => void): () => void;
@@ -398,18 +398,30 @@ export interface ComponentModel<I = unknown> {
 
 **What a message costs.** The tree keeps, for each component, a bound on the levels below it and the nodes it draws, counted apart by how many lists they are repeated over. A message changes those of the components it brings and of the ones above them. So one update that is accepted costs the same on a surface of 10,000 components as on one of 100, with any preset. All of it is measured again only when the bound on the depth is passed, or while the surface holds a cycle. The nodes are counted one by one only when the longest list in the data, taken for every list, would pass the cap.
 
-That count has a cost for data too. The tree knows the length of the longest list there ever was, and not which list is whose. So once that length, taken for every template, passes the cap, each write that brings a list counts the drawn nodes again, also when no template reads that list. It stops at the cap, but it reads the list of every row at its full path, so a long path costs more. A write that brings no list costs nothing here.
+That count has a cost for data too. The tree knows the length of the longest list there ever was, and not which list is whose. So once that length, taken for every template, passes the cap, each write that brings a list counts the drawn nodes again, also when no template reads that list. Rows without a list of their own are counted in one step, whatever their number. Others are read one by one, each from its row and not from the root of the data. A write that brings no list costs nothing here.
 
-**A small message can still cost the whole surface, and no cap counts the messages of one call.** Nothing is kept from a message that is refused, so the next one like it costs the same again. Processor time for one message of about 100 bytes, on Node 24 and an Apple M-series:
+**A refusal costs little when what is wrong can be seen from what is known.** A bound on the depth remembers the child it comes from. When a message passes the cap, the engine follows those children: if the levels are there, it refuses at once, and only a bound that is out of date makes it measure all again.
 
-| Message | Surface | Time |
-|---|---|---|
-| An update that nests one level too deep: refused, after all is measured again | 9,500 components | 9.3 ms |
-| An update that takes 9,000 children from their parent, and is refused: they are taken out and put back | 9,001 components | 6.9 ms |
-| A write that brings a list | 9,801 nodes in nested lists, template paths of 1 part | 1.2 to 1.5 ms |
-| The same | the same, template paths of about 40 parts | 5.6 ms |
+**One call has a budget of work.** A small message can still make the engine look at a whole surface, and nothing is kept from a message that is refused, so the next one like it costs the same again. So what is looked at is counted, over all messages of one `processMessages` call: 10,000,000 (`MAX_WORK`).
 
-One event of 1 MB holds thousands of these, and `processMessages` applies them without a pause: 7,500 of the first kind took 70 s. A cap on the messages of a call would have to let through the 4,002 that upstream's largest scaling case sends in one, so it would still leave most of a minute. What would bound it is a cap on the work of one call, counted in components and rows that are visited. That is not built ([SECURITY.md](SECURITY.md) section 10).
+| Counts | As |
+|---|---|
+| A row, a part of a path, or a component that is visited while the drawn nodes or the reach of the root are found | 1 |
+| A subscriber that a write to the data reaches, or a place below the written one that somebody watches | 1 |
+| A reference that is taken out of the tree or put back, a parent on the way up, a component or a reference when all is measured again | 6 (`TREE_WORK`), because it takes about six times as long |
+| What the message itself brings | Nothing. The size of an event bounds it, at about 0.3 s for each MB |
+
+- It is a count and never a time, so the same call ends at the same message on every machine.
+- It is looked at between two messages. So a message is whole or refused, as always, and the last one may go over by what one message can cost.
+- Past it the rest of the call is refused with one `RECURSION_LIMIT_EXCEEDED`, which names the surface of the first message that was not applied. The others may have been for other surfaces. What was applied stays, and the next call starts with a full budget.
+- What a listener of the application sends in between has a budget of its own, and counts in the call that woke it too.
+- The number was chosen by measuring. A full budget is 0.3 to 0.8 s of processor time on Node 24 and an Apple M-series, for every kind of message below. The dearest 200 honest messages that we found, which is what one activity may hold, take 5,900,000: each adds a row to nested lists that nearly fill the surface. Upstream's largest scaling case, 4,002 messages in one call, takes 48,000.
+
+| One event of about 1 MB | Messages | Before | Now |
+|---|---|---|---|
+| Updates that nest one level too deep, on 9,500 components | 7,500 | 70 s | 0.5 s. Each is refused by itself, and the budget is not used up |
+| Refused updates of a parent with 9,000 children | 8,500 | 58 s | 0.4 s, and 93 messages were looked at |
+| Writes that bring a row, under nested lists of 4,900 rows | 11,000 | 13 s | 0.45 s, and 681 messages were applied |
 
 **Checking a message never costs one size times another.** Names and paths are the sender's, and may be as long as a message. So the path of a problem is put together only for a problem that is kept, and the problems of one rule hold at most 1,000,000 characters together, and at most 100 problems. The path of a template is read once, when its component is accepted, and never again for a row. One of more than 50 segments leads to no data, so it has no rows. A segment of 16 characters or more is no list index, and that is known without reading it. JavaScript compares two texts letter by letter, unless both are the one copy it keeps of an object's key. So a name that is looked up for every row is made that copy once, where it is read: the segments of a template's path and of a written path, and the ids of components and of the children they name (`asKey` in `engine/json.ts`). `references` and `dataPath` give such names to the renderer too. The way to a child is kept as its parts, because a name in it may be long and stand over thousands of children.
 

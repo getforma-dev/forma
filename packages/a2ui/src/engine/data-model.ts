@@ -1,7 +1,7 @@
 // A surface's data: a plain JSON tree with subscriptions by path.
 import { A2uiError } from './errors.js';
 import { copyJson, hasPrototypeKey, isObject, jsonEquals, nestsDeeper, own, type Json } from './json.js';
-import { MAX_LIST_INDEX, MAX_NESTING } from './limits.js';
+import { MAX_LIST_INDEX, MAX_NESTING, type Work } from './limits.js';
 import { Listeners } from './listeners.js';
 import { formatPointer, parsePointer } from './pointer.js';
 
@@ -29,13 +29,14 @@ const isIndex = (segment: string): boolean => /^(0|[1-9]\d*)$/.test(segment);
 /** The index that a segment is in a list, or -1. No list has one of 16 digits, so a long segment is not read again for every row. */
 export const indexOf = (segment: string): number => (segment.length < 16 && isIndex(segment) ? Number(segment) : -1);
 
-function memberOf(node: Json | undefined, segment: string): Json | undefined {
+/** The member of an object, or the item of a list. */
+export function memberOf(node: Json | undefined, segment: string): Json | undefined {
   if (Array.isArray(node)) return node[indexOf(segment)];
   return isObject(node) ? own(node as Record<string, Json>, segment) : undefined;
 }
 
 /** What is at these segments. */
-export const readAt = (root: Json | undefined, segments: readonly string[]): Json | undefined => segments.reduce(memberOf, root);
+const readAt = (root: Json | undefined, segments: readonly string[]): Json | undefined => segments.reduce(memberOf, root);
 
 function listIndex(segment: string, path: string): number {
   if (!isIndex(segment)) throw new A2uiError('DATA_ERROR', `Cannot address a list with the non-numeric segment "${segment}" in "${path}".`, { path });
@@ -52,17 +53,19 @@ export class DataModel {
   #root: Json;
   private readonly watches = watchAt([]);
   readonly #listenerFailed: (error: unknown) => void;
+  readonly #work: Work;
   #live = 0;
   #disposed = false;
 
   /**
    * The model keeps a copy of `initial`. Throws like set. `listenerFailed` gets what a subscriber throws, after every
-   * other subscriber was told; by default it is thrown again.
+   * other subscriber was told; by default it is thrown again. `work` is where the subscribers that a write reaches are counted.
    */
-  constructor(initial: Json = {}, listenerFailed: (error: unknown) => void = error => { throw error; }) {
+  constructor(initial: Json = {}, listenerFailed: (error: unknown) => void = error => { throw error; }, work: Work = { done: 0 }) {
     this.#check(initial, [], '/');
     this.#root = copyJson(initial);
     this.#listenerFailed = listenerFailed;
+    this.#work = work;
   }
 
   /**
@@ -199,6 +202,7 @@ export class DataModel {
     const changed: Watch[] = [];
     const below = (watch: Watch, before: Json | undefined, after: Json | undefined): void => {
       changed.push(watch);
+      this.#work.done += watch.children.size;
       for (const [segment, child] of watch.children) {
         const [was, is] = [memberOf(before, segment), memberOf(after, segment)];
         if (!jsonEquals(was, is)) below(child, was, is);
@@ -214,6 +218,7 @@ export class DataModel {
 
     const failures: unknown[] = [];
     for (const { path, listeners } of changed) {
+      this.#work.done += listeners.size;
       if (listeners.size > 0) listeners.emit(error => failures.push(error), readAt(this.#root, path));
     }
     failures.forEach(this.#listenerFailed);

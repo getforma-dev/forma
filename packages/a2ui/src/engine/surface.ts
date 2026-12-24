@@ -6,7 +6,7 @@ import { indexCallIn, references } from './check.js';
 import type { DataModel } from './data-model.js';
 import { A2uiError, type A2uiReport, type ReportCode } from './errors.js';
 import { asKey, jsonEquals, own, type Json } from './json.js';
-import { MAX_COMPONENTS } from './limits.js';
+import { MAX_COMPONENTS, type Work } from './limits.js';
 import { Listeners } from './listeners.js';
 import { parsePointer } from './pointer.js';
 import { componentTree, listOf, type ComponentTree, type Placed } from './topology.js';
@@ -49,6 +49,8 @@ export interface SurfaceHost<I> {
   readonly metadata: Metadata | undefined;
   readonly environment: Environment;
   readonly dataModel: DataModel;
+  /** Where every surface of a processor writes down what its messages cost. */
+  readonly work: Work;
   catalog(id: string): Catalog<I> | undefined;
   dispatch(action: UserAction): void;
   report(report: A2uiReport): void;
@@ -165,7 +167,7 @@ export class SurfaceModel<out I = unknown> {
     this.sendDataModel = host.sendDataModel;
     this.environment = host.environment;
     this.dataModel = host.dataModel;
-    this.#tree = componentTree(() => host.dataModel.get('/'));
+    this.#tree = componentTree(() => host.dataModel.get('/'), host.work);
   }
 
   /** For the message processor only. */

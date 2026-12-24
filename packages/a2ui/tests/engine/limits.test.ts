@@ -24,6 +24,7 @@ it('every cap of the threat model is here with its number', () => {
     'Components held in one surface': [limits.MAX_COMPONENTS],
     'Live surfaces in one engine': [limits.MAX_SURFACES],
     'Diagnostics kept by one run store': [limits.MAX_WARNINGS],
+    'Work of one call of `processMessages`': [limits.MAX_WORK],
   });
 });
 

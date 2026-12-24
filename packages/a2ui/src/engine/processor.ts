@@ -6,7 +6,7 @@ import { checkMessage, refusalOf, type CheckScope } from './check.js';
 import { DataModel } from './data-model.js';
 import { A2uiError, reportOf, type A2uiReport } from './errors.js';
 import { copyJson, isObject, nestsDeeper, type Json } from './json.js';
-import { MAX_NESTING, MAX_SURFACES, MAX_WARNINGS } from './limits.js';
+import { MAX_NESTING, MAX_SURFACES, MAX_WARNINGS, MAX_WORK, type Work } from './limits.js';
 import { Listeners } from './listeners.js';
 import { readOlderKeys } from './older-keys.js';
 import { SurfaceModel, type Environment, type SurfaceControl } from './surface.js';
@@ -43,6 +43,7 @@ export class MessageProcessor<out I = unknown> {
   readonly #deleted = new Listeners<[surfaceId: string]>();
   readonly #reports = new Listeners<[report: A2uiReport]>();
   readonly #actions = new Listeners<[action: UserAction]>();
+  readonly #work: Work = { done: 0 };
   /** The warnings that were given. */
   readonly #warnings = new Set<string>();
   #disposed = false;
@@ -58,17 +59,22 @@ export class MessageProcessor<out I = unknown> {
   /**
    * Applies one message, a list of them or the wrapper `{ messages: [...] }`, in order. Never throws. Each message is applied whole or not at all: one
    * that is refused is reported, and the next is checked against what is there. The call is one batch, so an effect
-   * that reads what several messages change runs once, after the last.
+   * that reads what several messages change runs once, after the last. Past MAX_WORK the rest of the list is refused
+   * with one report, and what was applied stays.
    */
   processMessages(messages: unknown, { validationConfig }: ExecutionContext = {}): void {
     const config = validationConfig === undefined ? this.#validation : settingsOf(validationConfig);
     batch(() => untrack(() => {
       const list = listOf(messages);
+      // A listener may call this too. What that costs counts here as well.
+      const limit = this.#work.done + MAX_WORK;
       for (let index = 0; index < list.length; index += 1) {
         if (this.#disposed) return;
+        const isOver = this.#work.done >= limit;
         let message: unknown;
         try {
           message = list[index];
+          if (isOver) throw new A2uiError('RECURSION_LIMIT_EXCEEDED', 'The messages of one call take too much work. This one and all after it were not applied.');
           if (nestsDeeper(message, MAX_NESTING)) throw new A2uiError('RECURSION_LIMIT_EXCEEDED', `Global recursion limit exceeded: a message may nest ${MAX_NESTING} levels deep.`);
           // The caller's object may be live. From here on it is not read again, so what was checked is what is stored.
           message = copyJson(message);
@@ -76,6 +82,7 @@ export class MessageProcessor<out I = unknown> {
         } catch (error) {
           this.#report({ ...reportOf(error), surfaceId: surfaceIdOf(message) });
         }
+        if (isOver) return;
       }
     }));
   }
@@ -164,8 +171,8 @@ export class MessageProcessor<out I = unknown> {
     const hostFailed = (error: unknown): void => this.#hostFailed(surfaceId, error);
     const control = SurfaceModel.create<I>({
       id: surfaceId, catalogId, sendDataModel, metadata, hostFailed,
-      environment: this.#environment,
-      dataModel: new DataModel(dataModel as Json, hostFailed),
+      environment: this.#environment, work: this.#work,
+      dataModel: new DataModel(dataModel as Json, hostFailed, this.#work),
       catalog: id => this.#catalogs.get(id),
       dispatch: action => this.#actions.emit(hostFailed, action),
       report: report => this.#report(report),

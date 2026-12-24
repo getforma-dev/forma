@@ -27,3 +27,13 @@ export const MAX_REGEX_PATTERN = 256;
 export const MAX_REGEX_VALUE = 4_096;
 /** Warnings one processor gives. The same warning is given once. */
 export const MAX_WARNINGS = 100;
+
+/**
+ * What the calls of one processor cost, counted where a small message can make the engine look at much that is there
+ * already: components, references, rows, parts of paths and subscribers. What a message brings itself is not counted.
+ */
+export interface Work { done: number }
+/** Work that one call of `processMessages` may take. It is looked at between two messages, so the last one is whole. */
+export const MAX_WORK = 10_000_000;
+/** What a component or a reference of the tree counts for that is taken out, put back or measured. It takes about as long as this many rows. */
+export const TREE_WORK = 6;
