@@ -309,7 +309,7 @@ export const DIAGNOSTIC_CATALOGUE: readonly DiagnosticEntry[] = Object.freeze([
     'A protected immutable JS/CSS/WASM filename or its full canonical SHA-384 digest is invalid.',
     'Generate the worker from the completed manifest after final asset bytes are written; do not substitute a filename hash or abbreviated digest.'),
   entry('BUILD-819', 'A route is over its size policy',
-    "A cold-route gzip -9 metric exceeds its effective error threshold. Ordinary defaults are 28,420 B estimated Forma code and 75 KiB total JavaScript (365 KiB for a declared canvas); verified native navigation groups have their separate class. A route without an interactive region must ship zero JavaScript. Missing bundling attribution is also refused. Previous assets remain intact and measured size failures retain an external JSON report.",
+    "A cold-route gzip -9 metric exceeds its effective error threshold. Ordinary defaults are 28,420 B estimated Forma code and 75 KiB total JavaScript (365 KiB for a declared canvas); verified native navigation groups have their separate class, and a route that bundles an agent UI package has up to 48,000 B more, for that code only. A route without an interactive region must ship zero JavaScript. Missing bundling attribution is also refused. Previous assets remain intact and measured size failures retain an external JSON report.",
     "Inspect the metric and import graph, then try a bounded safe optimization. An explicit application sizeBudgets policy can express a reviewed tradeoff; framework qualification and no-JavaScript/security contracts remain unchanged. See the build package README."),
   entry('BUILD-820', 'The previous release for retention is not usable',
     "previousDist names something that is not the previous release's dist/: a path that does not exist or is not a directory, one with no readable manifest.json, another application's dist, a watch build's, one whose asset names are not flat file names, or a directory that is, holds or sits inside outputDir (which the build replaces whole).",
@@ -335,8 +335,8 @@ export const DIAGNOSTIC_CATALOGUE: readonly DiagnosticEntry[] = Object.freeze([
     "Use the versioned size policy documented in the build package README. Configuration is validated in development/watch mode too; watch does not measure unminified bytes against production budgets."),
 
   entry('BUILD-827', 'Navigation group is not a closed native product',
-    'The navigation group has ambiguous owners, incompatible assets, unsupported output mode, conflicting island declarations, or executable imports outside its verified bootstrap.',
-    'Use distinct native owner entries, one initialization module, identical route CSS/fonts, literal bundled imports and a production build without watch or code splitting.'),
+    'The navigation group has ambiguous or isolated owners, incompatible assets, unsupported output mode, conflicting island declarations, or executable imports outside its verified bootstrap.',
+    'Use distinct native owner entries that are not isolated, one initialization module, identical route CSS/fonts, literal bundled imports and a production build without watch or code splitting.'),
 
   // ── 9xx: the compiler's own deprecated entry points ──────────────────────
 ]);

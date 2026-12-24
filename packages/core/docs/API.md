@@ -186,6 +186,8 @@ createList(
 );
 ```
 
+A row is one element. Wrap several nodes in one.
+
 Static item fields (`src: item.art`) bake into the element when the row renders
 — the row is re-created when its key changes. Function props
 (`src: () => coverUrl()`) are reactive and update the attribute in place.
@@ -409,6 +411,9 @@ onError((error, info) => {
 });
 ```
 
+Production builds print nothing when an effect, a computed or a later run of a
+binding throws. Register `onError` in every application that should know.
+
 **Error boundaries** — catch rendering errors with fallback UI:
 
 ```ts
@@ -610,6 +615,10 @@ The sections above cover application APIs with non-obvious semantics.
 | Events | `createBus`, `delegate(container, selector, event, handler)`, `onKey(combo, handler, options?)` |
 | DOM utils | `$`, `$$`, `addClass`, `removeClass`, `toggleClass`, `setStyle`, `setAttr`, `setText`, `setHTMLUnsafe`, `closest`, `children`, `siblings`, `parent`, `nextSibling`, `prevSibling`, `onResize`, `onIntersect`, `onMutation` |
 | Raw HTML | `trustedHtml(markup)` — the one raw-HTML entry, which every raw sink takes ([below](#trustedhtml-the-one-raw-entry)) |
+
+`createText` writes under [value rule 1](../../../docs/parity-rules.md): CRLF and CR
+become LF, and NUL becomes U+FFFD, as the server writes it. The signal keeps the
+exact string.
 
 Verified by `src/__tests__/docs-truth.test.ts` > "documents every symbol the root entry exports"
 

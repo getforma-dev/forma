@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "writer": "3.2.0",
+  "app": "notes",
+  "build": "0123456789abcdef",
+  "aliases": {},
+  "assets": {
+    "catalogs/notes/v1/catalog.json": { "immutable": false, "integrity": "sha384-P0SkccPo6lhepuFBxklOU/uZ/TlfhiOvwzz6VlwQS+YirMDNszH6hwtIvdTHwH8t" }
+  },
+  "routes": {}
+}

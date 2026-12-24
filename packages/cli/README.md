@@ -359,7 +359,11 @@ code, `forma verify` reports a `VERIFY` finding and exits 2.
 Run these commands in `packages/cli` in the
 [Forma repository](https://github.com/getforma-dev/forma/tree/main/packages/cli).
 This package has its own `npm-shrinkwrap.json`, CI job and test suites
-outside the root npm workspaces.
+outside the root npm workspaces. Use npm 11 or older here, because npm 12
+does not read `npm-shrinkwrap.json`. The committed lock includes the
+development tools and the published one leaves them out. To make the
+package as it is published, run
+`node scripts/qualify-bridge.mjs --skip-e2e --out <folder>`, not `npm pack`.
 
 ```sh
 npm ci --ignore-scripts

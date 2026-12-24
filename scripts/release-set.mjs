@@ -15,6 +15,7 @@ import { FINAL_WAIVER_GATES, validateFinalWaiverGate } from './release-final-wai
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 import { NPM_PACKAGES, CRATE_PACKAGES, npmPackagesForVersion, ROUTER_PACKAGE_SET } from './release-package-inventory.mjs';
+import { COORDINATED_CARGO_SELECTION, EXPERIMENTAL_NPM_PACKAGES } from './experimental-line.mjs';
 export const NPM = NPM_PACKAGES;
 export const CRATES = CRATE_PACKAGES;
 // Pre-release counters start at 1: the first alpha is -alpha.1, never -alpha.0.
@@ -158,6 +159,14 @@ export function versionFiles(root, version, { legacyInventory = false } = {}) {
     files.set(path, JSON.stringify(p, null, 2) + '\n');
   }
   for (const [path, p] of Object.entries(lock.packages)) {
+    // An experimental package keeps its own version. Only its core peer follows, as the
+    // router's does: `npm ci` refuses a workspace whose peer excludes the core beside it.
+    if (EXPERIMENTAL_NPM_PACKAGES.some(name => path === `packages/${name}`)) {
+      const manifest = JSON.parse(read(`${path}/package.json`));
+      for (const owner of [p, manifest]) owner.peerDependencies['@getforma/core'] = compatibilityPeer(version);
+      files.set(`${path}/package.json`, JSON.stringify(manifest, null, 2) + '\n');
+      continue;
+    }
     if (npm.some(name => path === `packages/${name}`)) p.version = version;
     const member = npm.find(name => path === `packages/${name}`);
     updateRequirements(p, version, member ? `@getforma/${member}` : p.name);
@@ -447,7 +456,7 @@ export function packCargoWorkspace(root, packages, out, { dryRun = false, offlin
   const target = mkdtempSync(join(tmpdir(), 'forma-release-package-'));
   const lockBefore = digest(join(root, 'Cargo.lock'));
   try {
-    run('cargo', ['package', '--workspace', '--no-verify', '--locked', '--target-dir', target,
+    run('cargo', ['package', ...COORDINATED_CARGO_SELECTION, '--no-verify', '--locked', '--target-dir', target,
       ...(dryRun ? ['--allow-dirty'] : []), ...(offline ? ['--offline'] : [])], root);
     assert.equal(digest(join(root, 'Cargo.lock')), lockBefore, 'cargo packaging changed committed lock');
     for (const p of packages.filter(p => p.registry === 'crates')) {

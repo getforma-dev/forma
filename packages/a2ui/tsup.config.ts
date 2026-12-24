@@ -1,0 +1,20 @@
+import { defineConfig } from 'tsup';
+
+// ESM only, like @getforma/build and @getforma/compiler: one copy of the module state,
+// and Node 22's require() can load it. Shared code goes to chunks, so an entry an
+// application does not import adds nothing to its page.
+export default defineConfig({
+  entry: {
+    index: 'src/index.ts', engine: 'src/engine.ts', basic: 'src/basic.ts', 'ag-ui': 'src/ag-ui.ts', inspector: 'src/inspector.ts', testing: 'src/testing.ts',
+    // For a build, in Node. The vendored schemas the generator reads are bundled into ./build.
+    define: 'src/define.ts', build: 'src/build/index.ts',
+  },
+  format: ['esm'],
+  target: 'es2022',
+  dts: true,
+  clean: true,
+  splitting: true,
+  // `node:fs` stays `node:fs`, so a page that reaches ./build fails to bundle instead of finding some `fs` package.
+  removeNodeProtocol: false,
+  external: [/^@getforma\/core/, /^@getforma\/ag-ui/],
+});

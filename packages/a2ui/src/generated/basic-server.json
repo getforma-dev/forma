@@ -1,0 +1,125 @@
+{
+  "Icon": {
+    "derive": {
+      "path": {
+        "inPage": ""
+      }
+    }
+  },
+  "Tabs": {
+    "keys": {
+      "tabs": "@index"
+    },
+    "state": {
+      "open": "0"
+    },
+    "derive": {
+      "tabs.selected": {
+        "keyIn": "open"
+      },
+      "tabs.state": {
+        "when": "tabs.selected",
+        "cases": {
+          "true": "true",
+          "false": "false"
+        }
+      },
+      "tabs.tabindex": {
+        "when": "tabs.selected",
+        "cases": {
+          "true": 0,
+          "false": -1
+        }
+      }
+    }
+  },
+  "Modal": {
+    "state": {
+      "open": false
+    }
+  },
+  "TextField": {
+    "derive": {
+      "type": {
+        "when": "variant",
+        "cases": {
+          "shortText": "text",
+          "longText": "text",
+          "number": "text",
+          "obscured": "password"
+        }
+      },
+      "multiline": {
+        "when": "variant",
+        "cases": {
+          "shortText": false,
+          "longText": true,
+          "number": false,
+          "obscured": false
+        }
+      }
+    }
+  },
+  "ChoicePicker": {
+    "keys": {
+      "options": "value"
+    },
+    "state": {
+      "filter": ""
+    },
+    "derive": {
+      "type": {
+        "when": "variant",
+        "cases": {
+          "multipleSelection": "checkbox",
+          "mutuallyExclusive": "radio"
+        }
+      },
+      "options.chosen": {
+        "keyIn": "value"
+      },
+      "options.hidden": {
+        "inPage": false
+      }
+    }
+  },
+  "Slider": {
+    "derive": {
+      "step": {
+        "inPage": "any"
+      }
+    }
+  },
+  "DateTimeInput": {
+    "derive": {
+      "type": {
+        "when": "enableDate",
+        "cases": {
+          "true": {
+            "when": "enableTime",
+            "cases": {
+              "true": "datetime-local",
+              "false": "date"
+            }
+          },
+          "false": {
+            "when": "enableTime",
+            "cases": {
+              "true": "time",
+              "false": "date"
+            }
+          }
+        }
+      },
+      "shown": {
+        "inPage": ""
+      },
+      "earliest": {
+        "inPage": ""
+      },
+      "latest": {
+        "inPage": ""
+      }
+    }
+  }
+}

@@ -18,6 +18,15 @@ export interface BuildEntry {
   outfile: string;
   /** Disable SSR for this entry in an otherwise SSR-enabled application. */
   ssr?: boolean;
+  /**
+   * With `codeSplitting`, keep this entry out of the graph the others share:
+   * it is bundled on its own, with its own copy of everything it uses, so
+   * adding it changes no file another route loads. Its own `import()` calls
+   * stay separate chunks. Without `codeSplitting` every entry is already
+   * bundled so. An owner of a navigation group cannot be isolated
+   * (`BUILD-827`): a group is one script.
+   */
+  isolated?: boolean;
 }
 
 export interface CssEntry {
@@ -41,7 +50,8 @@ export interface RouteMapping {
    * Declare the route a canvas (N2, FORMA-190): a page that hosts many modules
    * and is JavaScript-heavy by design. The size report holds all of its
    * JavaScript to 365 KiB gzip -9 instead of the 75 KiB of other pages; Forma's
-   * own code stays under N2's 28,420 B either way. It raises nothing for a
+   * own code stays under N2's 28,420 B either way (the agent UI packages have
+   * their own 48,000 B, canvas or not). It raises nothing for a
    * route without JavaScript. A heavy page that is not a canvas can use an
    * explicit measured sizeBudgets policy after bounded optimization.
    */
@@ -84,7 +94,8 @@ export interface BuildConfig {
   outputDir: string;
   /** 3.x migration bridge for 'formajs'; warns once per build() with importing files. Prefer '@getforma/core'. */
   formaAlias?: string;
-  /** Bundle one shared ESM graph, preserving import() as separately loaded chunks. */
+  /** Bundle one shared ESM graph, preserving import() as separately loaded chunks.
+   * An entry marked `isolated` stays out of it. */
   codeSplitting?: boolean;
   /** Opt in to compiler-owned templates for eligible inline createList rows.
    * Intended for frequently created lists: adds a helper and changes compiled
@@ -123,6 +134,21 @@ export interface BuildConfig {
    * anything is written.
    */
   previewFrame?: boolean;
+  /**
+   * The application's A2UI catalogs: the path of each `catalog.ts`, whose default
+   * export is a `defineCatalog(...)` or `fromDocument(...)` of `@getforma/a2ui/define`.
+   * Before it bundles, and again on each save in watch mode, the build writes the
+   * catalog's `generated/` folder beside the file, with the application's own
+   * `@getforma/a2ui` (experimental, and not on npm yet; `BUILD-809` when none is
+   * installed). The page it writes cannot be bundled until that package has
+   * `createCatalog`. Each
+   * document goes into the output at the path of its id:
+   * `https://example.com/catalogs/reports/v1/catalog.json` is
+   * `catalogs/reports/v1/catalog.json`, listed in the manifest's `assets`. So does
+   * each released document kept in `published/`. A catalog that is refused fails a
+   * production build before anything is bundled, and is printed in watch mode.
+   */
+  catalogs?: readonly string[];
   /** Directory containing .woff2 font files to copy */
   fontDir?: string;
   /** Enable SSR IR emission */
@@ -281,7 +307,9 @@ export interface BuildResult {
    * Without application policy, these are:
    * Forma's code over N2's `FORMA_CODE_CEILING_GZIP` (28,420 B under the 3.1
    * performance decision; authenticated navigation groups use 40,708 B), all of its JavaScript over its class's (64 KiB for a group, none for a
-   * route without an interactive region, 75 KiB, 365 KiB for a canvas). Empty in watch mode,
+   * route without an interactive region, 75 KiB, 365 KiB for a canvas). A route that bundles `@getforma/ag-ui` or
+   * `@getforma/a2ui` reports that code as `agentUi`, against 48,000 B of its own;
+   * its JavaScript ceiling grows by the bytes measured, up to that. Empty in watch mode,
    * whose unminified bytes are not what a route ships. The same objects as
    * `sizeReport.routes`.
    */

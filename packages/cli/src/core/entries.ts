@@ -28,6 +28,8 @@ export interface BuildEntryPoint {
   page: string;
   /** `false` when the entry declares `ssr: false`. */
   ssr: boolean;
+  /** Where build.ts gives `isolated: true`, when the entry has it. */
+  isolated?: { line: number; column: number };
 }
 
 export interface NavigationGroup {
@@ -539,6 +541,7 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
         outfile: e.outfile,
         page: path.posix.basename(e.outfile.replace(/\\/g, '/'), '.js'),
         ssr: e.ssr !== false,
+        ...(e.isolated === true && known(e, 'isolated') ? { isolated: valueAt(e, 'isolated') } : {}),
       });
       if (config.entryPoints.slice(0, -1).some((before) => before.outfile === e.outfile)) {
         (config.repeated ??= []).push({ outfile: e.outfile, ...valueAt(e, 'outfile') });
@@ -686,6 +689,15 @@ export function callsInfo(config: BuildConfig, root: string): string[] {
 export function repeatedOutfile(outfile: string): string {
   const shown = projectText(outfile);
   return `entryPoints: duplicate outfile ${shown.startsWith('"') ? shown : `'${shown}'`}`;
+}
+
+/** The entries a navigation group owns and build.ts marks `isolated`, which the build refuses: the group is one script. */
+export function isolatedOwners(config: BuildConfig): Array<{ page: string; line: number; column: number; message: string }> {
+  return config.entryPoints.flatMap(({ page, isolated }) => {
+    const group = isolated && config.navigationGroups.find((g) => g.owners.includes(page));
+    if (!group) return [];
+    return [{ page, ...isolated, message: `navigationGroups: owner ${page} cannot be isolated: group ${group.id} is bundled as one script; remove isolated, or put the page outside the group` }];
+  });
 }
 
 /** The pages whose outfile two entries give (BB-127): which entry is the page's is not known. */

@@ -1188,7 +1188,7 @@ BUILD-818 worker asset app.3f2a91c4.js needs its full canonical SHA-384 integrit
 
 ### BUILD-819 — A route is over its size policy
 
-**Why.** A cold-route gzip -9 metric exceeds its effective error threshold. Ordinary defaults are 28,420 B estimated Forma code and 75 KiB total JavaScript (365 KiB for a declared canvas); verified native navigation groups have their separate class. A route without an interactive region must ship zero JavaScript. Missing bundling attribution is also refused. Previous assets remain intact and measured size failures retain an external JSON report.
+**Why.** A cold-route gzip -9 metric exceeds its effective error threshold. Ordinary defaults are 28,420 B estimated Forma code and 75 KiB total JavaScript (365 KiB for a declared canvas); verified native navigation groups have their separate class, and a route that bundles an agent UI package has up to 48,000 B more, for that code only. A route without an interactive region must ship zero JavaScript. Missing bundling attribution is also refused. Previous assets remain intact and measured size failures retain an external JSON report.
 
 **Fix.** Inspect the metric and import graph, then try a bounded safe optimization. An explicit application sizeBudgets policy can express a reviewed tradeoff; framework qualification and no-JavaScript/security contracts remain unchanged. See the build package README.
 
@@ -1365,9 +1365,9 @@ BUILD-826 invalid size budget: sizeBudgets.routes["/typo"] is not a configured r
 
 ### BUILD-827 — Navigation group is not a closed native product
 
-**Why.** The navigation group has ambiguous owners, incompatible assets, unsupported output mode, conflicting island declarations, or executable imports outside its verified bootstrap.
+**Why.** The navigation group has ambiguous or isolated owners, incompatible assets, unsupported output mode, conflicting island declarations, or executable imports outside its verified bootstrap.
 
-**Fix.** Use distinct native owner entries, one initialization module, identical route CSS/fonts, literal bundled imports and a production build without watch or code splitting.
+**Fix.** Use distinct native owner entries that are not isolated, one initialization module, identical route CSS/fonts, literal bundled imports and a production build without watch or code splitting.
 
 **Build result.** Error: publication is refused.
 

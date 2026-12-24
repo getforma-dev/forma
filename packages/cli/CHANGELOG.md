@@ -6,6 +6,14 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 
 ## [Unreleased]
 
+- `forma check` reads `isolated: true` on an entry of build.ts. Such an entry
+  names its own source, so check passes on a clean clone with no build. On an
+  owner of a navigation group it is `BUILD-827`, as the build refuses it.
+- Install only the packages that the CLI needs to run. With npm 11 and
+  older, versions 3.2.1 to 3.2.3 also brought the CLI's own build and test
+  tools, through both `npm install` and `npx`. That was over 400 MB with
+  npm 11, and `npm audit` reported a critical advisory in one of the tools.
+  The CLI never used them.
 - Document the page and island workflow, five MCP tools, client setup,
   static diagnostics and the scope of full verification.
 - `forma mcp` says that it serves only full stack apps when it finds a
