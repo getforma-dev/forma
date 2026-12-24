@@ -26,6 +26,8 @@ export class Bounds {
   private later: (() => void)[] = [];
   /** A try is asked for, or under way. */
   private busy = false;
+  /** Something left during the try. */
+  private more = false;
 
   /**
    * `commit` runs what writes the lists of the view, so that one try draws each list once. `changed` is called when
@@ -80,21 +82,28 @@ export class Bounds {
   /**
    * Say it when the surface holds less than before, and not for what a component took before it failed. Whatever waits
    * is tried once the drawing is done, all in one go. What a try gives back is what it took a moment before, so that
-   * asks for no other try: the next one comes when something else has left.
+   * asks for no other try: the next one comes when something else has left. With `isGone` a component or a setting has
+   * ended. That may be because of what the try brought back, and then there is room that was not there for those tried
+   * before it, so another try follows.
    */
-  freed(): void {
+  freed(isGone = false): void {
+    if (this.busy) this.more ||= isGone;
     if (this.busy || this.waiting.size === 0) return;
     this.busy = true;
     queueMicrotask(() => {
       const all = [...this.waiting];
       this.waiting.clear();
+      this.more = false;
       try {
         this.commit(() => { for (const again of all) again(); });
       } finally {
         this.busy = false;
-        const { later } = this;
-        this.later = [];
-        for (const run of later) run();
+        if (this.more) this.freed();
+        if (!this.busy) {
+          const { later } = this;
+          this.later = [];
+          for (const run of later) run();
+        }
       }
     });
   }

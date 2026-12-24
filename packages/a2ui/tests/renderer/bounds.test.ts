@@ -71,6 +71,34 @@ describe('what was left out', () => {
     expect(tries).toBe(2);
   });
 
+  it('is tried once more when something has gone during the try, and is reported after the last one', async () => {
+    const counts = bounds();
+    const order: string[] = [];
+    let isFirst = true;
+    const early = (): void => {
+      order.push('early');
+      if (!isFirst) return;
+      isFirst = false;
+      // No room yet. What is tried next makes some.
+      counts.wait(early);
+      counts.after(() => order.push('said'));
+    };
+    counts.wait(early);
+    counts.wait(() => { order.push('late'); counts.freed(true); });
+    counts.after(() => order.push('said first'));
+    // What goes before the try is no reason for a second one.
+    counts.freed(true);
+    counts.freed(true);
+    await turn();
+    expect(order.splice(0)).toEqual(['early', 'late', 'early', 'said first', 'said']);
+    counts.wait(() => order.push('again'));
+    counts.freed(true);
+    counts.freed(true);
+    counts.wait(() => order.push('and again'));
+    await turn();
+    expect(order).toEqual(['again', 'and again']);
+  });
+
   it('is reported after the try, and at once when nothing has left', async () => {
     const counts = bounds();
     const order: string[] = [];

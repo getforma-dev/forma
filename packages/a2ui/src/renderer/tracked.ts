@@ -51,9 +51,12 @@ export function tracked<T>(view: View, instance: Held, compute: (read: Read, bud
   let version: ReturnType<typeof createSignal<number>> | undefined;
   /** Made for a getter that was left out. */
   let again: (() => void) | undefined;
+  /** What reads a getter that was left out. The page may not, where it is in a part that is closed, and then nobody would hear that it fits. */
+  let reader: (() => void) | undefined;
   /** The limit that the last run met. */
   let short: unknown;
   let spent: { readonly of: Budget; readonly input: number; readonly values: number } | undefined;
+  const readIt = (): (() => void) => runWithOwner(null, () => createEffect(() => { cell(); }));
   const cell = createComputed<{ readonly value: T | undefined }>(before => {
     version?.[0]();
     if (over || instance.released || !isOwn(view, instance)) return before ?? { value: undefined };
@@ -93,7 +96,10 @@ export function tracked<T>(view: View, instance: Held, compute: (read: Read, bud
         (version ??= createSignal(0))[0]();
         bounds.wait(again ??= () => version?.[1](count => count + 1));
         short = error;
-        bounds.after(() => { if (short !== undefined) view.surface.report(reportOf(short, instance.componentId)); });
+        bounds.after(() => {
+          if (!over) reader ??= readIt();
+          if (short !== undefined) view.surface.report(reportOf(short, instance.componentId));
+        });
       } else view.report(error, instance);
     }
     if (again !== undefined && short === undefined) bounds.fits(again);
@@ -124,8 +130,8 @@ export function tracked<T>(view: View, instance: Held, compute: (read: Read, bud
     if (again !== undefined) bounds.fits(again);
     // A signal holds on to a computed until its last reader ends, and one that was read outside a binding never had a
     // reader. So it gets one, which ends at once.
-    runWithOwner(null, () => createEffect(() => { cell(); }))();
-    if (isAlone) bounds.freed();
+    (reader ?? readIt())();
+    if (isAlone) bounds.freed(true);
   };
   instance.releases.add(release);
   const getter: Tracked<T> = () => cell().value;

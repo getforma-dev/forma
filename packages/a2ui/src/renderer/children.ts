@@ -92,11 +92,10 @@ export function childrenOf(view: View, instance: Held, now: () => unknown): Refe
       });
     }
     const seen = new Map<string, number>();
-    return value.slice(0, most).flatMap(id => {
-      if (typeof id !== 'string') return [];
+    return value.filter(id => typeof id === 'string').slice(0, most).map(id => {
       const earlier = seen.get(id) ?? 0;
       seen.set(id, earlier + 1);
-      return [{ id, scope, suffix: earlier > 0 ? `#${earlier}` : '' }];
+      return { id, scope, suffix: earlier > 0 ? `#${earlier}` : '' };
     });
   };
   // The scopes follow nothing but the list, so they end with it.
