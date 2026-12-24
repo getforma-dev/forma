@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { CatalogError, type DeclaredCatalog, type Drawing, type JsonSchema, type Trace } from '../define.ts';
 import { evaluate, isAbsent, names, ruleData, type Given, type GivenField, type RowsOf, type Source, type Worked } from './derive.ts';
 import { firstSentence, readModel, SchemaError, type Literal, type Model, type ObjectType, type Property, type RawSchema, type Type } from './model.ts';
-import { ANNOTATIONS, BASIC_COMPONENTS, CATALOG_FILE, COMPONENTS_SECTION, DOCUMENTS, FORMATS, NAMES } from './standard.ts';
+import { ANNOTATIONS, BASIC_COMPONENTS, CATALOG_FILE, COMPONENTS_SECTION, DOCUMENTS, FORMATS, NAMES, STANDS } from './standard.ts';
 import { IDENTIFIER, WHOLE_NUMBER } from './typescript.ts';
 
 export interface Setting extends GivenField {
@@ -92,7 +92,7 @@ function modelOf(document: CatalogDocument): Model {
   const { functions = {}, $defs = {}, ...rest } = document;
   if (Object.keys(functions).length > 0) throw new SchemaError(`${CATALOG_FILE}#/functions`, 'a generated catalog has no functions of its own yet. Leave them out, and use those of the Basic Catalog');
   const { anyComponent: _, anyFunction: __, ...shared } = $defs;
-  return readModel([...DOCUMENTS, { file: CATALOG_FILE, schema: { ...rest, $defs: shared }, sections: { components: COMPONENTS_SECTION } }], { composed: true, annotations: ANNOTATIONS, formats: FORMATS, names: NAMES });
+  return readModel([...DOCUMENTS, { file: CATALOG_FILE, schema: { ...rest, $defs: shared }, sections: { components: COMPONENTS_SECTION }, stands: STANDS }], { composed: true, annotations: ANNOTATIONS, formats: FORMATS, names: NAMES });
 }
 
 /** Names and defaults that the files could not hold, or would tell in two ways, wherever they stand in a type. */
@@ -130,7 +130,7 @@ function fits(model: Model, type: Type, value: unknown): boolean {
   }
 }
 
-type Views = (component: string) => { readonly file: string; exports(name: string): boolean } | undefined;
+type Views = (component: string) => { readonly file: string; /** Another file that an import of the view may find instead. */ readonly twin: string | undefined; exports(name: string): boolean } | undefined;
 /** The files beside the declaration. Names are compared as they are written, also where the file system does not. */
 function viewsIn(folder: string): Views {
   const files = readdirSync(folder);
@@ -138,7 +138,9 @@ function viewsIn(folder: string): Views {
     const file = [`${component}.tsx`, `${component}.ts`].find(name => files.includes(name));
     if (file === undefined) return undefined;
     const text = readFileSync(join(folder, file), 'utf8');
-    return { file, exports: name => new RegExp(`^export (?:(?:async )?function|const|class) ${name}\\b|^export \\{[^}]*\\b${name}\\b *[,}]`, 'm').test(text) };
+    // The page imports `Icon.js`. Where names are compared without their case, `icon.ts` answers to that before `Icon.tsx`.
+    const twin = files.find(name => name !== file && /\.[jt]sx?$/.test(name) && name.replace(/\.\w+$/, '').toLowerCase() === component.toLowerCase());
+    return { file, twin, exports: name => new RegExp(`^export (?:(?:async )?function|const|class) ${name}\\b|^export \\{[^}]*\\b${name}\\b *[,}]`, 'm').test(text) };
   };
 }
 
@@ -202,6 +204,7 @@ function readComponent(name: string, schema: RawSchema, notes: Drawing, model: M
   const view = views(name);
   if (ticket !== undefined && view !== undefined) refuse(`is pending (${ticket}) and has a view, ${view.file}. Take it out of pending`);
   if (ticket === undefined && view?.exports(name) !== true) refuse(`there is no ${name}.tsx beside the declaration that exports ${name}`);
+  if (view?.twin !== undefined) refuse(`${view.twin} and ${view.file} differ only in case or ending, so on some computers one is taken for the other. Give ${view.twin} another name, such as ${view.twin.replace('.', '-values.')}`);
   const later = derived.filter(each => each.first !== undefined);
   if (view !== undefined && later.length > 0 && !view.exports('derive')) refuse(`${view.file} does not export "derive", which holds the function for ${names(later.map(each => `"${each.target}"`))}`, derive[later[0]?.target ?? '']?.at);
 
@@ -295,6 +298,8 @@ class ValueReader {
   private list(items: Type, path: string, loose: boolean): Given {
     const { type: item } = this.value(items, path, loose);
     if (item.kind === 'list') return this.refuse(`"${path}" is a list of lists, which a view cannot draw`);
+    // Several components are drawn as one is: the view places them, and does not go through them.
+    if (item.kind === 'string' && item.role === 'child') return item;
     if (item.kind !== 'object') return { kind: 'list', item };
     this.keyed.add(path);
     const key = own(this.keys, path) ?? this.refuse(`"${path}" is a list of objects with no key. Name the field that tells its rows apart, or "@index" for their position`);

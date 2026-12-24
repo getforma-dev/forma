@@ -20,7 +20,7 @@ test('every module of the page is in a row of the byte plan, and the rows hold t
 });
 
 test('a row names its modules one by one, and a module that no row names has none', () => {
-  assert.equal(rowOf('a2ui:src/renderer/compiled.ts'), 'a2ui renderer: compiled.ts');
+  assert.equal(rowOf('a2ui:src/renderer/compiled.ts'), 'a2ui renderer: compiled.ts, values.ts, gestures.ts, parts.ts');
   assert.equal(rowOf('a2ui:src/renderer/kernel.ts'), 'a2ui renderer: kernel, context, child lists, mount');
   assert.equal(rowOf('ag-ui:../shared/check.ts'), 'ag-ui: enforcement, its table and the checker');
   assert.equal(rowOf('a2ui:src/basic/Tabs.tsx'), 'a2ui basic: layout set');

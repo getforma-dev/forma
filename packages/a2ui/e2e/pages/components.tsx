@@ -2,15 +2,15 @@
 import { createEffect, createList, createSignal, h } from '@getforma/core';
 import type { Catalog } from '../../src/engine.js';
 import { basicCatalog } from '../../src/basic.js';
-import { compiled } from '../../src/renderer/compiled.js';
-import type { ComponentImplementation } from '../../src/renderer/types.js';
+import { component as view, createCatalog, type ComponentImplementation, type Parts, type Placed } from '../../src/index.js';
 import { catalogFromDocument } from '../../src/testing.js';
 
 export const OWN_CATALOG_ID = 'https://example.com/catalogs/own/v1/catalog.json';
 
 type SummaryRow = { id: string; label: string; value: string; delta: string };
 
-function SummaryTable(props: { title: string; rows: SummaryRow[] }) {
+interface SummaryTableProps { title?: string; rows: SummaryRow[] }
+function SummaryTable(props: SummaryTableProps) {
   return (
     <table class="summary">
       <caption>{() => props.title}</caption>
@@ -23,11 +23,13 @@ function SummaryTable(props: { title: string; rows: SummaryRow[] }) {
   );
 }
 
-function Field(props: { label: string; value: string }) {
-  return <label class="field"><span>{() => props.label}</span><input type="text" value={() => props.value} /></label>;
+interface FieldProps { label?: string; value?: string }
+function Field(props: FieldProps) {
+  return <label class="field"><span>{() => props.label}</span><input type="text" value={() => props.value as string} /></label>;
 }
 
-function Flags(props: { on: boolean; size?: 'small' | 'large'; count?: number; note?: string }) {
+interface FlagsProps { on: boolean; size?: 'small' | 'large'; count?: number; note?: string }
+function Flags(props: FlagsProps) {
   return <p class="flags" data-on={() => String(props.on)} data-size={() => props.size} data-count={() => props.count} data-note={() => props.note}></p>;
 }
 
@@ -103,15 +105,14 @@ const document = {
 };
 
 const { components } = catalogFromDocument(document);
-const drawnBy: Record<string, ComponentImplementation> = {
-  ...byHand,
-  SummaryTable: compiled({ draw: SummaryTable, keys: { rows: 'id' } }, components.SummaryTable!.table),
-  Field: compiled({ draw: Field }, components.Field!.table),
-  Flags: compiled({ draw: Flags }, components.Flags!.table),
+const placeOf = (name: string): number => components[name]!.table.at;
+const drawnBy: Record<string, Parts<never> | Placed> = {
+  ...Object.fromEntries(Object.entries(byHand).map(([name, impl]) => [name, { at: placeOf(name), impl }])),
+  SummaryTable: view<SummaryTableProps>({ at: placeOf('SummaryTable'), draw: SummaryTable, keys: { rows: 'id' } }),
+  Field: view<FieldProps>({ at: placeOf('Field'), draw: Field }),
+  Flags: view<FlagsProps>({ at: placeOf('Flags'), draw: Flags }),
 };
+const own = createCatalog({ id: OWN_CATALOG_ID, schema: components.Flags!.table.schema, components: drawnBy, document: async () => document });
 
 /** The Basic Catalog's components and the application's, under the application's id. */
-export const ownCatalog: Catalog<ComponentImplementation> = {
-  ...basicCatalog, id: OWN_CATALOG_ID,
-  components: { ...basicCatalog.components, ...Object.fromEntries(Object.entries(components).map(([name, entry]) => [name, { ...entry, impl: drawnBy[name]! }])) },
-};
+export const ownCatalog: Catalog<ComponentImplementation> = { ...basicCatalog, ...own, functions: basicCatalog.functions, components: { ...basicCatalog.components, ...own.components } };

@@ -215,10 +215,13 @@ export class SurfaceModel<out I = unknown> {
     if (!this.#disposed) this.#host.dispatch(action);
   }
 
-  /** Hands a report to the listeners of `MessageProcessor.onReport`: one for each component and code, until the component is sent again. */
+  /**
+   * Hands a report to the listeners of `MessageProcessor.onReport`: an error once for each component and code, until the
+   * component is sent again. The processor gives a warning once by itself.
+   */
   report(report: Omit<A2uiReport, 'surfaceId'>): void {
-    const { componentId, code } = report;
-    if (componentId !== undefined) {
+    const { componentId, code, level } = report;
+    if (componentId !== undefined && level === 'error') {
       const codes = this.#reported.get(componentId) ?? new Set();
       if (codes.has(code)) return;
       this.#reported.set(componentId, codes.add(code));

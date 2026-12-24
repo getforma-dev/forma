@@ -28,6 +28,8 @@ export const BASIC_COMPONENTS: readonly string[] = Object.keys(basicCatalog.comp
 /** Every catalog is read under this name. Its components stay open, because the envelope adds properties of its own and closes the result. */
 export const CATALOG_FILE = 'catalog.json';
 export const COMPONENTS_SECTION = { suffix: 'Component', base: 'ComponentCommon' };
+/** A catalog that types a setting as an id means another component, and the engine has to follow it. */
+export const STANDS: Readonly<Record<string, string>> = { ComponentId: 'Child' };
 
 /** Keywords that only describe. */
 export const ANNOTATIONS: readonly string[] = [

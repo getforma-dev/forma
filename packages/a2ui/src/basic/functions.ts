@@ -1,9 +1,9 @@
 // The 14 functions of the Basic Catalog. Each gets its arguments resolved, checked and typed: see engine/functions.ts.
 import { checkAddress } from '../engine/address.js';
 import type { FunctionContext, FunctionEntry } from '../engine/catalog.js';
-import { toBoolean, toText } from '../engine/coerce.js';
+import { toBoolean, toNumber, toText } from '../engine/coerce.js';
 import { A2uiError } from '../engine/errors.js';
-import { NUMBER, parseTemplate } from '../engine/expression.js';
+import { parseTemplate } from '../engine/expression.js';
 import { MAX_EXPRESSION_PARTS } from '../engine/limits.js';
 import { A2UI_BASIC_SCHEMA, BASIC_FUNCTIONS } from '../generated/basic-schema.js';
 import type { ValidationResult } from '../generated/types.js';
@@ -18,8 +18,11 @@ const check = (passes: (args: Args, context: FunctionContext) => boolean, failed
 
 /** The text of an argument that may be anything. A text was counted when it was handed over, and one made from an object is counted here. */
 function textOf(value: unknown, { spend }: FunctionContext): string {
+  if (typeof value !== 'object') return toText(value);
+  // Asked before too: a thousand rows may each ask for the text of one large object after the limit is reached.
+  spend('input', 0);
   const text = toText(value);
-  if (typeof value === 'object') spend('input', text.length);
+  spend('input', text.length);
   return text;
 }
 
@@ -28,12 +31,6 @@ function countCharacters(text: string): number {
   let count = 0;
   for (const _ of text) count += 1;
   return count;
-}
-
-/** A number, or a text that is a decimal number, as a text field leaves it in the data. Anything else is NaN. */
-function toNumber(value: unknown): number {
-  const number = typeof value === 'number' ? value : typeof value === 'string' && NUMBER.test(value.trim()) ? Number(value) : NaN;
-  return Number.isFinite(number) ? number : NaN;
 }
 
 /** Whether a number is inside the bounds that are given. NaN is not. */
@@ -104,7 +101,7 @@ const EXECUTE: Readonly<Record<string, Execute>> = {
     context.spend('text', template.length);
     // In one call: the failure of a part that is resolved after another one is reported without its words.
     return (context.resolve(parseTemplate(template)) as unknown[]).map(part => {
-      const text = toText(part);
+      const text = textOf(part, context);
       context.spend('output', text.length);
       return text;
     }).join('');

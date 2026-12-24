@@ -11,7 +11,7 @@
 // that change different entries merge. The total has no ratchet, only the ceiling.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
@@ -35,14 +35,22 @@ export function publicEntries(root = ROOT) {
   });
 }
 
-/** The production bundle of `source`, whose imports resolve as an application's would. For a page, unless it is for Node. */
+/**
+ * The production bundle of `source`, whose imports resolve as an application's would. For a page, unless it is for Node.
+ * `code` is all of it, and `loaded` what a page downloads at once: a part behind an `import()`, such as a catalog's
+ * document, is a file of its own that most pages never ask for.
+ */
 export async function bundle(source, root = ROOT, platform = 'browser', plugins = []) {
-  const result = await build({
-    stdin: { contents: source, resolveDir: root }, absWorkingDir: root, write: false, metafile: true, logLevel: 'silent',
+  const { metafile: { inputs, outputs }, outputFiles } = await build({
+    stdin: { contents: source, resolveDir: root }, absWorkingDir: root, write: false, metafile: true, logLevel: 'silent', splitting: true, outdir: root,
     bundle: true, minify: true, format: 'esm', target: 'es2022', platform, conditions: ['production'], legalComments: 'none',
     external: ['@getforma/core', '@getforma/core/*', 'alien-signals'], plugins,
   });
-  return { code: result.outputFiles[0].contents, exports: Object.values(result.metafile.outputs)[0].exports, inputs: Object.keys(result.metafile.inputs) };
+  const entry = Object.keys(outputs).find(path => outputs[path].entryPoint === '<stdin>');
+  const first = new Set([entry]);
+  for (const path of first) for (const { path: next, kind, external } of outputs[path].imports) if (!external && kind !== 'dynamic-import') first.add(next);
+  const text = paths => Buffer.concat(outputFiles.filter(({ path }) => paths.has(relative(root, path))).map(({ contents }) => contents));
+  return { code: text(new Set(Object.keys(outputs))), loaded: text(first), exports: outputs[entry].exports, inputs: Object.keys(inputs) };
 }
 
 export const measure = code => ({
@@ -56,12 +64,12 @@ export async function measureEntries(root = ROOT) {
   const entries = {}, everything = [];
   for (const [index, { specifier, page, node }] of publicEntries(root).entries()) {
     const built = await bundle(`export * from ${JSON.stringify(specifier)};`, root, node ? 'node' : 'browser');
-    entries[specifier] = measure(built.code);
+    entries[specifier] = measure(built.loaded);
     // Named one by one: `export *` twice would drop a name that both entries export.
     if (page && built.exports.length) everything.push(`export { ${built.exports.map(name => `${name} as e${index}_${name}`).join(', ')} } from ${JSON.stringify(specifier)};`);
   }
   const page = everything.join('\n');
-  return { entries, page, total: measure((await bundle(page, root)).code) };
+  return { entries, page, total: measure((await bundle(page, root)).loaded) };
 }
 
 const show = size => MEASURES.map(name => `${size[name].toLocaleString('en-US')} B ${name}`).join(', ');

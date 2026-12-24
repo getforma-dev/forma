@@ -1,5 +1,5 @@
 // The message processor. Each message is read, checked against what its surface would become, and only then written.
-import { batch, untrack } from '@getforma/core';
+import { batch, runWithOwner, untrack } from '@getforma/core';
 import type { AgentToRendererMessage, Component, CreateSurface, RendererCapabilities, RendererDataModel, UpdateComponents, UpdateDataModel, UserAction } from '../generated/types.js';
 import { rendererCapabilities, rendererDataModel } from './capabilities.js';
 import type { Catalog } from './catalog.js';
@@ -65,7 +65,8 @@ export class MessageProcessor<out I = unknown> {
    */
   processMessages(messages: unknown, { validationConfig }: ExecutionContext = {}): void {
     const config = validationConfig === undefined ? this.#validation : settingsOf(validationConfig);
-    batch(() => untrack(() => {
+    // What a message draws belongs to its surface, and not to an effect that happens to send it (FORMA-336).
+    runWithOwner(null, () => batch(() => untrack(() => {
       const list = listOf(messages);
       // A listener may call this too. What that costs counts here as well.
       const limit = this.#work.done + MAX_WORK;
@@ -85,7 +86,7 @@ export class MessageProcessor<out I = unknown> {
         }
         if (isOver) return;
       }
-    }));
+    })));
   }
 
   /**

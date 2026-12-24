@@ -1,7 +1,8 @@
 // What a generated catalog is made of, as types. A page's `generated/page.ts` holds these parts, `generated/types.ts`
-// types a view's handlers with them, and `createCatalog` joins them to the renderer. Nothing here runs.
+// types a view's handlers with them, and `createCatalog` joins them to the renderer.
 import type { Schema } from '../../../shared/check.js';
 import type { FunctionEntry } from '../engine/catalog.js';
+import type { ComponentImplementation, RenderContext } from './types.js';
 
 type Value = string | number | boolean;
 
@@ -11,7 +12,11 @@ export interface Gesture<P, Written, Raised extends string> {
   readonly props: Readonly<P>;
   /** The nearest `data-key` in the component's own markup. */
   readonly key: string | undefined;
-  /** Writes a setting that is bound to the data, or the component's own state. */
+  /**
+   * Writes a setting that the agent bound to the data, or the component's own state. Where the agent gave a value and no
+   * path there is no place for it, and nothing happens. NaN empties the path: it is what a number field without a number
+   * gives.
+   */
   set<K extends keyof Written>(name: K, value: Written[K]): void;
   /** Runs the action that the agent put in this setting. */
   raise(name: Raised): void;
@@ -20,12 +25,12 @@ export interface Gesture<P, Written, Raised extends string> {
 export type Handlers<P, Written, Raised extends string> = { readonly [E in 'click' | 'change' | 'input' | 'keydown' | 'close']?: (gesture: Gesture<P, Written, Raised>) => void };
 
 /** A component's place in the table, and what may be around it. Without `impl` it is checked, and drawn as the fallback. */
-export interface Placed<I = unknown> {
+export interface Placed {
   readonly at: number;
   readonly allowedParents?: readonly string[];
   readonly allowedChildren?: readonly string[];
   /** A component written by hand. */
-  readonly impl?: I;
+  readonly impl?: ComponentImplementation;
 }
 /** A view and what it is drawn with. A name with a dot is a field of a list's rows, or a value worked out for each row. */
 export interface Parts<P> extends Omit<Placed, 'impl'> {
@@ -43,11 +48,16 @@ export interface Parts<P> extends Omit<Placed, 'impl'> {
   /** What the view's file exports as `derive`. */
   readonly later?: object;
 }
-export interface CatalogParts<I = unknown> {
+export interface CatalogParts {
   readonly id: string;
   readonly schema: Schema;
-  readonly components: Readonly<Record<string, Parts<never> | Placed<I>>>;
+  readonly components: Readonly<Record<string, Parts<never> | Placed>>;
   /** The catalog's document, loaded only when the page sends its catalog in band. */
   readonly document: () => Promise<unknown>;
   readonly functions?: Readonly<Record<string, FunctionEntry>>;
+  /** Runs once for the element of each instance: for what every component of the catalog has and none draws. */
+  readonly root?: (element: Element, context: RenderContext) => void;
 }
+
+/** Checks a view against its generated type. It has no code of its own. */
+export const component = <P>(parts: Parts<P>): Parts<P> => parts;

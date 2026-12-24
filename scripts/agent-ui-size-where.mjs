@@ -29,9 +29,9 @@ export const ROWS = [
   ['a2ui engine: check.ts, topology.ts, validation.ts, limits.ts, the message table and the checker', /^a2ui:(src\/engine\/(check|topology|validation|limits)\.ts|src\/generated\/schema\.ts|\.\.\/shared\/check\.ts)$/],
   ['a2ui engine: dynamic values, expressions, functions.ts, actions', /^a2ui:src\/engine\/(dynamic|expression|functions|action|coerce|address)\.ts$/],
   ['a2ui engine: reports, capabilities, metadata', /^a2ui:src\/engine\/(errors|capabilities|metadata)\.ts$/],
-  ['a2ui renderer: compiled.ts', /^a2ui:src\/renderer\/compiled\.ts$/],
+  ['a2ui renderer: compiled.ts, values.ts, gestures.ts, parts.ts', /^a2ui:src\/renderer\/(compiled|values|gestures|parts)\.ts$/],
   ['a2ui renderer: binding, checks, the editing rule, accessibility, focus, fallbacks', /^a2ui:src\/renderer\/(binding|accessibility|focus|fallbacks|status)\.ts$/],
-  ['a2ui renderer: kernel, context, child lists, mount', /^a2ui:src\/renderer\/(kernel|context|tracked|children|element|mount)\.ts$/],
+  ['a2ui renderer: kernel, context, child lists, mount', /^a2ui:src\/renderer\/(kernel|context|media|tracked|children|element|mount)\.ts$/],
   ['a2ui basic: the tables and the catalog', /^a2ui:src\/(generated\/basic-|basic\/index\.ts$)/],
   ['a2ui basic: the 14 functions', /^a2ui:src\/basic\/(functions|date|regex)\.ts$/],
   ['a2ui basic: display set', /^a2ui:src\/basic\/(simple\/)?(Text|Image|Icon|Divider|Video|AudioPlayer|icons|rich-text)\./],
@@ -59,7 +59,7 @@ const marks = {
 
 /** The page as `[{ module, text }]`, in the order of the bundle. The texts together are the page. */
 export async function pageParts(root = ROOT) {
-  const code = new TextDecoder().decode((await bundle((await measureEntries(root)).page, root, 'browser', [marks])).code);
+  const code = new TextDecoder().decode((await bundle((await measureEntries(root)).page, root, 'browser', [marks])).loaded);
   const parts = [];
   let last = 0, module;
   for (const match of [...code.matchAll(MARK), { index: code.length, 0: '' }]) {

@@ -1,32 +1,40 @@
-// The Basic Catalog: the table that checks each of its components, what draws those that are built, and its functions.
-// FORMA-488 writes the tables and the views together, and FORMA-489 to FORMA-492 complete the views.
-import type { Catalog, ComponentEntry } from '../engine/catalog.js';
+// The Basic Catalog: the generated parts with the catalog's functions, and what an application puts in place of a part.
+import { createEffect } from '@getforma/core';
+import type { Catalog } from '../engine/catalog.js';
 import { own } from '../engine/json.js';
-import { A2UI_BASIC_SCHEMA as schema, BASIC_COMPONENT } from '../generated/basic-schema.js';
-import { compiled, type CompiledParts } from '../renderer/compiled.js';
-import type { ComponentImplementation } from '../renderer/types.js';
+import { parts } from '../generated/basic-page.js';
+import { createCatalog } from '../renderer/compiled.js';
+import type { ComponentImplementation, RenderContext } from '../renderer/types.js';
 import { functions } from './functions.js';
-// Not beside this file yet: the generator refuses a view whose component `catalog.ts` still lists as pending. FORMA-488 moves them up.
-import { Button } from './simple/Button.js';
-import { Card } from './simple/Card.js';
-import { Column } from './simple/Column.js';
-import { List } from './simple/List.js';
-import { Row } from './simple/Row.js';
-import { Text } from './simple/Text.js';
 
-export const BASIC_CATALOG_ID = 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
+export const BASIC_CATALOG_ID = parts.id;
 
-const PARTS: Readonly<Record<string, CompiledParts>> = {
-  Text: { draw: Text }, Row: { draw: Row }, Column: { draw: Column }, List: { draw: List }, Card: { draw: Card }, Button: { draw: Button, press: 'action' },
-};
+/** What an application draws in its own way: a whole component, or the values that a view works out in the page. */
+export type BasicReplacement = { readonly impl: ComponentImplementation } | { readonly later: object };
+
+/**
+ * The standard's Basic Catalog, with `components` laid over the parts of the same name. What an agent may send stays as
+ * the catalog says. Throws for a name that is not one of the 18.
+ */
+export function createBasicCatalog({ components = {} }: { readonly components?: Readonly<Record<string, BasicReplacement>> } = {}): Catalog<ComponentImplementation> {
+  const unknown = Object.keys(components).find(name => !Object.hasOwn(parts.components, name));
+  if (unknown !== undefined) throw new Error(`"${unknown}" is not a component of the Basic Catalog. There is ${Object.keys(parts.components).join(', ')}.`);
+  return createCatalog({
+    ...parts, functions, root: weigh,
+    components: Object.fromEntries(Object.entries(parts.components).map(([name, part]) => [name, { ...part, ...own(components, name) }])),
+  });
+}
 
 /** The standard's Basic Catalog. Give it to a `MessageProcessor`, and the page can draw the surfaces that name it. */
-export const basicCatalog: Catalog<ComponentImplementation> = {
-  id: BASIC_CATALOG_ID,
-  protocolVersion: '1.0',
-  components: Object.fromEntries(Object.entries(schema[BASIC_COMPONENT]?.m ?? {}).map(([name, at]): [string, ComponentEntry<ComponentImplementation>] => {
-    const parts = own(PARTS, name);
-    return [name, { table: { schema, at }, ...(parts && { impl: compiled(parts, { schema, at }) }) }];
-  })),
-  functions,
-};
+export const basicCatalog: Catalog<ComponentImplementation> = /* @__PURE__ */ createBasicCatalog();
+
+/** Every component has a weight, which is its share of the free room in a Row or a Column, and no view draws it. */
+function weigh(element: Element, context: RenderContext): void {
+  const weight = context.prop<number>('weight');
+  let before: number | undefined;
+  createEffect(() => {
+    const now = weight();
+    if (now !== before) (element as HTMLElement).style.flexGrow = String(now ?? '');
+    before = now;
+  });
+}
