@@ -11,6 +11,7 @@ import { resolvePath } from '../engine/pointer.js';
 import type { ComponentModel } from '../engine/surface.js';
 import type { ValidationResult } from '../generated/types.js';
 import { childOf, childrenOf } from './children.js';
+import { openDialog } from './dialog.js';
 import type { Held, Reference, View } from './kernel.js';
 import { tracked } from './tracked.js';
 import type { Count, RenderContext, WritableBinding } from './types.js';
@@ -122,6 +123,10 @@ export class Context implements RenderContext {
         surface.report(reportOf(error, componentId));
       }
     });
+  }
+
+  openDialog(dialog: HTMLDialogElement | null): void {
+    if (dialog !== null) openDialog(this.instance, dialog);
   }
 
   media(address: unknown): string | undefined {

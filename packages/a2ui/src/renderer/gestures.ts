@@ -9,7 +9,7 @@ type Handler = (gesture: Gesture<object, Record<string, unknown>, string>) => vo
 /** What a person picks rather than types. It has no half-written text to spare, and follows the data at once. */
 const PICKED = /^(?:range|checkbox|radio|color|file|select)/;
 
-/** Listens on the element of an instance to the events that its handlers name. */
+/** Listens to the events that the handlers name: on the element of an instance, and on a dialog of its own that is open. */
 export function listen(on: Handlers<never, never, never>, { context, props, bindings }: Self): (element: Element) => void {
   /** The settings that a person is typing in, each with its field. */
   const typing = new Map<string, HTMLInputElement>();
@@ -37,21 +37,24 @@ export function listen(on: Handlers<never, never, never>, { context, props, bind
     if (binding.editing(true, typed ? target.value : undefined) && [...typing].find(([, each]) => each === field)?.[0] === name) field.value = given(field);
   };
 
-  return element => {
-    for (const [type, handle] of Object.entries(on) as [string, Handler][]) {
-      element.addEventListener(type, event => {
-        const { own, key } = touched(event.target as Element | null, element);
-        // It is heard on the way down, because it does not bubble. So whoever is around the dialog hears it too.
-        if (type === 'close' && !own) return;
-        // What a handler opens must outlive it, and what it reads is no reason to run anything again.
-        untrack(() => runWithOwner(null, () => handle({
-          event, props, key,
-          set: (name, value) => write(event, name, value),
-          raise: name => context.action(name)(event),
-        })));
-      }, type === 'close');
-    }
-  };
+  // One function for each event, so that a dialog which is opened again does not hear it twice.
+  const heard = (Object.entries(on) as [string, Handler][]).map(([type, handle]) => [type, (event: Event): void => {
+    const { own, key } = touched(event.target as Element | null, event.currentTarget as Element);
+    // It is heard on the way down, because it does not bubble. So whoever is around the dialog hears it too.
+    if (type === 'close' && !own) return;
+    // What a handler opens must outlive it, and what it reads is no reason to run anything again.
+    untrack(() => runWithOwner(null, () => handle({
+      event, props, key,
+      set: (name, value) => write(event, name, value),
+      raise: name => context.action(name)(event),
+      openDialog(dialog) {
+        if (dialog !== null) hear(dialog);
+        context.openDialog(dialog);
+      },
+    })));
+  }] as const);
+  const hear = (element: Element): void => { for (const [type, listener] of heard) element.addEventListener(type, listener, type === 'close'); };
+  return hear;
 }
 
 /** Whether an event came from the component's own markup, and the nearest `data-key` there. A mark in a component inside it is that one's. */

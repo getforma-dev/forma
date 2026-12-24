@@ -27,6 +27,30 @@ export function dress(node: unknown, attributes: Readonly<Record<string, string>
 }
 
 /**
+ * What stands for a button because the agent may put a button there, or only a text or a picture. A view marks it with
+ * `data-press`, directly in its element. While nothing in it can take the focus it is itself a button, for the keyboard
+ * and for a screen reader.
+ */
+export function keepPressable(element: Element): void {
+  const mark = element.querySelector<HTMLElement>(':scope > [data-press]');
+  if (mark === null) return;
+  const look = (): void => {
+    const isButton = [...mark.querySelectorAll<HTMLElement>('*')].every(({ tabIndex }) => tabIndex < 0);
+    for (const [name, value] of [['role', 'button'], ['tabindex', '0']] as const) {
+      if (isButton) mark.setAttribute(name, value);
+      else mark.removeAttribute(name);
+    }
+  };
+  look();
+  new MutationObserver(look).observe(mark, { childList: true, subtree: true });
+  mark.addEventListener('keydown', event => {
+    if (event.target !== mark || (event.key !== 'Enter' && event.key !== ' ')) return;
+    event.preventDefault();
+    mark.click();
+  });
+}
+
+/**
  * Keeps each slider inside an element at the number it was given last. A browser moves a slider that is outside its
  * range, and nothing moves it back when the range changes: core writes the number again only when it is another one.
  */

@@ -4,7 +4,7 @@ import { createComputed, createSignal, untrack } from '@getforma/core';
 import type { Schema, SchemaNode } from '../../../shared/check.js';
 import type { Catalog, ComponentEntry } from '../engine/catalog.js';
 import { isObject, own } from '../engine/json.js';
-import { dress, keepSliders } from './element.js';
+import { dress, keepPressable, keepSliders } from './element.js';
 import { listen } from './gestures.js';
 import type { CatalogParts, Parts } from './parts.js';
 import type { ComponentImplementation, Count, RenderContext, WritableBinding } from './types.js';
@@ -127,6 +127,7 @@ function compiled(schema: Schema, parts: Parts<never>): ComponentImplementation 
       const element = draw(props as never);
       return on === undefined ? element : dress(element, {}, element => {
         listen(on, self)(element);
+        keepPressable(element);
         if (slides) keepSliders(element);
       });
     },

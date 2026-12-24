@@ -10,13 +10,14 @@ export function Popup(props: PopupProps) {
   );
 }
 export const on: PopupHandlers = {
-  click({ event, key, set }) {
-    const own = (event.currentTarget as Element);
+  click({ event, key, set, openDialog }) {
+    const own = event.currentTarget as Element;
     if (key === 'open') {
       set('open', true);
-      own.querySelector('dialog')?.showModal();
+      openDialog(own.querySelector('dialog'));
     }
-    if (key === 'close') own.querySelector('dialog')?.close();
+    // A view may take its dialog away without closing it. For the Escape key it hears `close`.
+    if (key === 'close') set('open', false);
   },
   close({ set }) { set('open', false); },
 };
