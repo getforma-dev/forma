@@ -167,7 +167,7 @@ Each one sits in an extension point and carries a version.
 | The placeholder hint | Component metadata: `@metadata.extensions.dev_getforma_placeholder` | `version` inside the entry | Keeps it and ignores it | Missing components while streaming (#2013) | FORMA-497 |
 | The key hint for list children | Component metadata: `@metadata.extensions.dev_getforma_key` | `version` inside the entry | Ignores it and matches by position | Unkeyed children (#1745) | FORMA-490 |
 | The actions a component can raise | The catalog document: `metadata.extensions.dev_getforma_actions` on a component | `version` inside the entry | Ignores it |  | FORMA-488 |
-| The server-rendering handshake | Designed in FORMA-507. The applied operations travel with the page as data | Set by FORMA-507 | Is not involved: it draws from the stream as usual |  | FORMA-507, FORMA-511 |
+| The server-rendering handshake | A JSON block in the frame of a surface that the server drew, with the paint beside the HTML ([SSR.md](SSR.md) 4.1) | `v` in the block | Is not involved: it draws from the stream as usual |  | FORMA-507, FORMA-511 |
 | Catalog ids | Addresses under `https://getforma.dev/a2ui/catalogs/` | The version is part of the address | Treats them as any custom catalog |  | FORMA-503 |
 <!-- end: additions -->
 

@@ -3418,8 +3418,8 @@
         "FORMA-507",
         "FORMA-511"
       ],
-      "where": "Designed in FORMA-507. The applied operations travel with the page as data",
-      "versionField": "Set by FORMA-507",
+      "where": "A JSON block in the frame of a surface that the server drew, with the paint beside the HTML ([SSR.md](SSR.md) 4.1)",
+      "versionField": "`v` in the block",
       "peer": "Is not involved: it draws from the stream as usual",
       "covers": []
     },
