@@ -1,0 +1,24 @@
+[package]
+name = "forma-a2ui"
+# The experimental agent UI line, versioned apart from the coordinated crates.
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "A2UI 1.0 for Rust servers: build a surface from a catalog, check it, and send only what changed"
+readme = "README.md"
+rust-version = "1.85"
+documentation = "https://docs.rs/forma-a2ui"
+keywords = ["a2ui", "agent", "ui", "ssr", "forma"]
+categories = ["web-programming"]
+# Nothing is published before the first experimental release.
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

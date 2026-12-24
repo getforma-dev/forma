@@ -4,7 +4,7 @@
 set -euo pipefail
 crate=${1:?usage: check-msrv-fresh.sh crate rust-version}
 floor=${2:?usage: check-msrv-fresh.sh crate rust-version}
-case "$crate" in forma-ir|forma-ir-derive|forma-server) ;; *) exit 2 ;; esac
+case "$crate" in forma-ir|forma-ir-derive|forma-server|forma-ag-ui|forma-a2ui) ;; *) exit 2 ;; esac
 [[ "$floor" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || exit 2
 repo=$(git rev-parse --show-toplevel)
 cd "$repo"

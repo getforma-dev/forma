@@ -1,0 +1,302 @@
+# Conformance: every upstream suite, and who runs it
+
+Both standards ship their tests as data. We run them as they are, from the [vendored copy](../../../spec/vendor/README.md).
+This page lists every suite, how to run a case, and what each gate must print. [`PROFILE.md`](PROFILE.md) says why a case is left out.
+
+| File | What it is | Who writes it |
+|---|---|---|
+| [`profile.json`](profile.json) | What we do with each feature and suite | People |
+| [`conformance.json`](conformance.json) | The answer for every case on every side | `node scripts/agent-ui-profile.mjs --write` |
+| [`scripts/agent-ui-profile.mjs`](../../../scripts/agent-ui-profile.mjs) | The check, the writer, and the lookup for JavaScript harnesses | People |
+
+`node --test scripts/agent-ui-profile.test.mjs` fails when an upstream case has no answer, or when a generated file is out of date.
+
+## Sides
+
+| Side | What runs there |
+|---|---|
+| engine | `@getforma/a2ui` without a browser |
+| renderer | `@getforma/a2ui` drawing in a real browser |
+| validator | `forma-a2ui`, the Rust crate: catalog loader, validator, and the decoder for what a page sends |
+| reader | `@getforma/ag-ui` |
+| producer | `forma-ag-ui`, the Rust crate |
+| none | Upstream's own SDK interfaces. No harness loads these suites |
+
+## What each gate must print
+
+<!-- generated: gates -->
+| Gate | Side | Run and pass | Later | Declined | All |
+|---|---|---|---|---|---|
+| G1 (FORMA-474) | reader | 273 | 7 | 7 | 287 |
+| G1 (FORMA-474) | producer | 219 | 0 | 0 | 219 |
+| G2 (FORMA-485) | engine | 688 | 128 | 267 | 1083 |
+| G2 (FORMA-485) | validator | 404 | 123 | 98 | 625 |
+| adapter (FORMA-498) | renderer | 43 | 1 | 20 | 64 |
+| catalogs (FORMA-503) | validator | 13 | 0 | 15 | 28 |
+<!-- end: gates -->
+
+A gate also needs 0 failed, 0 unexplained and no pending case in its own suites. `conformance.json` names the gate of each suite.
+The validator has two gates, because catalog agreement (FORMA-503) is built after G2.
+G1 counts the event streams and the schema documents together. The [AG-UI table](#ag-ui-suites) has them apart.
+
+## The answer for a case
+
+A harness asks one question: what should happen with this case on this side?
+
+```js
+import { answerFor, suitesFor } from '../../scripts/agent-ui-profile.mjs';
+
+for (const { path, cases } of suitesFor('engine')) {
+  for (const name of cases) {
+    const answer = answerFor('engine', path, name);
+    // { answer: 'run', rules: 'strict', feature: 'a2ui-validation', ticket: 'FORMA-477' }
+    // { answer: 'later', feature, ticket, reason, reopens }
+    // { answer: 'declined', feature, reason, reopens }
+  }
+}
+```
+
+A Rust harness reads `conformance.json`: `sides`, then the side, then the suite path, then the group whose `cases` holds the name. The group's other members are the answer. There is nothing to compute, so the two languages cannot disagree.
+
+Suite paths are relative to `spec/vendor/a2ui/upstream/` or `spec/vendor/ag-ui/upstream/`. A case is named by its `name`, else its `id`, else its `description`. A document of `spec/1.0/fixtures` is named by its path without `.json`.
+
+The answer comes from the most specific statement in the profile: the case by name, then its protocol version, then its action, then the whole suite. Two statements at one level are an error.
+
+### Versions
+
+A case's version is its `protocolVersion`, else its catalog's, else `args.version`, else the version the suite is read as, in the "Version labels" column. A version before 1.0 is Declined, with one exception: the actions `data_model` and `resolve_path` test the data model's own interface, which is the same in every version, so they run.
+
+Seven cases of `core/actions.yaml` have no version. Four use nothing that changed, and run as 1.0. Three use a spelling that only 0.9 has (`path` for a binding, an action name without `event`), and are Declined.
+
+### Rules for a case with no mark
+
+| Rules | Meaning on the engine and the renderer | Meaning on the validator |
+|---|---|---|
+| strict | Every rule on, for every message | Each step is checked as one closed run: the tree must be complete when the step ends |
+| streaming | Strict, except that a missing root, a missing child and an unreachable component are accepted | The run stays open: those three are not checked |
+| permissive | Upstream's default: the tree is not checked, and unknown components and functions are accepted. Duplicate ids and the parent and child rules still count | Not offered. Such a case runs as streaming |
+
+`conformance.json` gives the rules of each case. They come from the case's `strictMode`, else from the suite's "Rules" column. A `validationConfig` on a case or a step always wins, and a rule it leaves out is strict.
+
+The column follows upstream's harness guide: an unmarked `validate` case is strict, and an unmarked `process_messages` case runs without a configuration. This matters. `test_v10_unknown_component_type` has no mark and expects a refusal, which permissive rules would not give.
+
+### Reading a case
+
+- Fail on any key the harness does not know, as upstream's guide asks. A key that is ignored is a check that never ran.
+- Fail when a suite file yields no cases.
+- Compare the error category, and the code, path and surface id where the case gives them. A `message` is upstream's wording: match it only where the case has no code or path that pins the cause.
+- Many cases name a catalog by a placeholder id (`basic`, `test-catalog-v10`, or the older address of the Basic Catalog). Unless the case expects a `CatalogError`, register the Basic Catalog under that id.
+- The renderer suites run in Chromium. FORMA-534 repeats them in three browsers.
+- The renderer harness sets `mediaOrigins` to the origins the case uses. The default is the page's own origin, which would leave the addresses of `media_components_bind_url_and_name` off the elements.
+- In an AG-UI stream, skip `expectOverrides`: it describes another client. `errorContains` and `warnings` hold the reference client's wording, so tie each to the rule it stands for and check the rule.
+- Print apart the passes that would hold for almost any implementation.
+
+<!-- generated: readings -->
+- `conformance/core/catalog.yaml`: On the engine only the cases that judge component instances run: the harness generates the validator from the case's catalog, as a build does.
+- `conformance/core/error_responses.yaml`: One case names the 0.9 Basic Catalog, which is not vendored. The harness registers an empty catalog with that id and version.
+- `conformance/core/expressions.yaml`: The six `validate` cases go through `formatString`. Two of them expect the step to refuse a bad template: `test_expression_parser_syntax_error_unclosed_brace` and `test_expression_parser_max_depth_exceeded_error`. For these two the harness resolves every bound property after the step, and the first error report is the step's error ([ARCHITECTURE.md](ARCHITECTURE.md), section 4.6).
+- `conformance/core/functions.yaml`: In 1.0 the five check functions return an object with `valid`. An unlabelled case that expects true or false is compared with that member. One case names the 0.9 Basic Catalog: register an empty catalog with that id and version.
+- `conformance/core/message_processor_scaling.yaml`: Timing cases: run apart from the other tests, one at a time. `args.validation_config` names the rules.
+- `conformance/core/multi_catalog.yaml`: A `select_catalog` case becomes a processor holding `supportedCatalogIds`, a surface with `defaultCatalogId`, and one message with the components.
+- `conformance/e2e/login_form_action.yaml`: The renderer's half: feed each turn's `expectWire` messages. The agent's half parses upstream's text formats and is not run.
+- `conformance/agent/agent_functions.yaml`: The decoder cases run: `callbacks` says which kinds the server reads.
+- `conformance/agent/renderer_state.yaml`: One turn is one run: it is closed after its messages. For a `direct_json` turn the harness takes the JSON between the tags.
+- `spec/1.0/fixtures`: These cases judge the generated check table, not what the reader does with an issue. An unknown property counts as a refusal here, although the reader strips it with a warning and goes on. `AgentCapabilities` and its parts have a table of their own, which only tests load. In Rust the crate's table answers, because a serde type passes over an unknown member. The `.expect.json` beside an invalid case gives the keyword and the place.
+<!-- end: readings -->
+
+## Cases that are not built yet
+
+While the packages are being built, a harness also needs to know what is merely unfinished. That is not a decision, so it does not belong in the profile. Each harness has its own pending list beside its tests. FORMA-553 builds the engine and the validator harness, with their lists.
+
+| Harness | Pending list |
+|---|---|
+| engine | `packages/a2ui/tests/conformance/pending.json` |
+| renderer | `packages/a2ui/tests/conformance/pending-renderer.json` |
+| validator | `crates/forma-a2ui/tests/conformance/pending.json` |
+| reader | `packages/ag-ui/tests/conformance/pending.json` |
+| producer | `crates/forma-ag-ui/tests/conformance/pending.json` |
+
+The list maps the ticket that will make a case pass to suites and case names:
+
+```json
+{ "FORMA-478": { "conformance/core/expressions.yaml": ["test_expr_absolute_path"] } }
+```
+
+The harness runs every case the profile answers with `run`, pending ones too, and applies these rules. `judgeRun` in the script does it for JavaScript; a Rust harness does the same.
+
+| What happened | Result |
+|---|---|
+| A case passes and is not pending | Good |
+| A case fails and is pending | Allowed. Printed with its ticket |
+| A case passes and is pending | **Red.** Take it off the list |
+| A case fails, or did not run, and is not pending | **Red** |
+| The list names a case that does not exist, that the profile leaves out, or that another ticket already lists | **Red** |
+| A case the profile leaves out ran | **Red** |
+
+A pending case may crash or hang, so run each one with a time limit and count a crash as a failure.
+A list only shrinks. A ticket is done when its key is gone. A case that needs two tickets belongs to the one that is built last.
+
+A gate test judges only the suites of its own gate, with `{}` as the pending list. So G2 can pass while the validator's list still holds the key of FORMA-503.
+`node scripts/agent-ui-profile.mjs --pending engine` prints the list a new harness starts from.
+
+<!-- generated: tickets -->
+| Ticket | Side | Cases it makes pass |
+|---|---|---|
+| FORMA-476 | engine | 122 |
+| FORMA-477 | engine | 149 |
+| FORMA-478 | engine | 188 |
+| FORMA-479 | engine | 3 |
+| FORMA-480 | engine | 30 |
+| FORMA-554 | engine | 91 |
+| FORMA-556 | engine | 105 |
+| FORMA-486 | renderer | 12 |
+| FORMA-489 | renderer | 8 |
+| FORMA-490 | renderer | 3 |
+| FORMA-491 | renderer | 3 |
+| FORMA-492 | renderer | 4 |
+| FORMA-495 | renderer | 8 |
+| FORMA-498 | renderer | 5 |
+| FORMA-479 | validator | 16 |
+| FORMA-482 | validator | 190 |
+| FORMA-483 | validator | 19 |
+| FORMA-503 | validator | 13 |
+| FORMA-555 | validator | 179 |
+| FORMA-465 | reader | 219 |
+| FORMA-469 | reader | 28 |
+| FORMA-470 | reader | 11 |
+| FORMA-471 | reader | 7 |
+| FORMA-473 | reader | 8 |
+| FORMA-465 | producer | 219 |
+<!-- end: tickets -->
+
+## A2UI suites
+
+Paths are under `conformance/`, and the last group is under `specification/v1_0/test/cases/`. The version labels are the ones upstream wrote. A suite on no side names the profile entry that leaves it out.
+
+<!-- generated: inventory-a2ui -->
+| Suite | Cases | Version labels | What it tests | Side, owner: run / later / declined | Rules |
+|---|---|---|---|---|---|
+| `core/accessibility.yaml` | 7 | 1.0 ×7 | The accessibility settings on the drawn tree: label, description, live, hidden, inferred labels and roles | renderer, FORMA-495: 7 / 0 / 0 | permissive |
+| `core/actions.yaml` | 18 | none ×7 (read as 1.0), 1.0 ×11 | What an action becomes when a person uses a component: name, context, user message, metadata, local functions | engine, FORMA-476: 15 / 0 / 3 | permissive |
+| `core/adapter_conformance.yaml` | 22 | 1.0 ×22 | A surface drawn, updated, used and removed, step by step | renderer, FORMA-498: 21 / 1 / 0 | permissive |
+| `core/add_catalog.yaml` | 4 | 1.0 ×4 | Adding a catalog to a processor that already runs | engine, FORMA-476: 0 / 0 / 4 | permissive |
+| `core/agent_function_routing.yaml` | 43 | 1.0 ×42, 0.9 ×1 | A function the page does not have is called on the agent | engine, FORMA-523: 0 / 42 / 1 | permissive |
+| `core/agent_to_renderer.yaml` | 4 | 0.8 ×1, 0.9 ×1, 0.9.1 ×1, 1.0 ×1 | The message schema an SDK generates from its own models equals the published one | engine, FORMA-475: 0 / 0 / 4 |  |
+| `core/catalog.yaml` | 79 | 0.8 ×4, 0.9 ×16, 1.0 ×45, none ×10 (read as 1.0), 0.9.1 ×4 | Reading, writing, deriving and checking catalog documents | engine, FORMA-477: 6 / 0 / 73<br>validator, FORMA-482: 35 / 0 / 44 | strict |
+| `core/common_types.yaml` | 24 | 0.9 ×5, 0.9.1 ×5, 1.0 ×14 | The shared types: ids, extensions, dynamic values, function calls, child lists | engine, FORMA-477: 13 / 0 / 11<br>validator, FORMA-482: 13 / 0 / 11 | strict |
+| `core/composition_constraints.yaml` | 10 | 1.0 ×10 | Which component may sit inside which | engine, FORMA-554: 10 / 0 / 0<br>validator, FORMA-555: 9 / 0 / 1 | strict |
+| `core/data_context.yaml` | 11 | 0.9 ×11 | Relative and absolute paths | engine, FORMA-476: 11 / 0 / 0 |  |
+| `core/data_deletion.yaml` | 7 | 1.0 ×7 | A null value deletes | engine, FORMA-476: 7 / 0 / 0<br>validator, FORMA-555: 7 / 0 / 0 | strict |
+| `core/data_model.yaml` | 52 | 0.9 ×52 | The data model: read, write, delete, notify | engine, FORMA-476: 52 / 0 / 0 |  |
+| `core/data_model_pointers.yaml` | 7 | 1.0 ×7 | JSON Pointer edge cases on a surface | engine, FORMA-476: 7 / 0 / 0<br>validator, FORMA-555: 7 / 0 / 0 | strict |
+| `core/error_responses.yaml` | 24 | 0.9 ×1, 1.0 ×23 | The error report each refusal sends to the agent: code, surface, path | engine, FORMA-554: 20 / 3 / 1<br>validator, FORMA-555: 20 / 3 / 1 | strict |
+| `core/expressions.yaml` | 111 | none ×105 (read as 1.0), 1.0 ×6 | The formatString template language, and its coercions | engine, FORMA-556: 111 / 0 / 0 | strict |
+| `core/functions.yaml` | 160 | 1.0 ×95, none ×55 (read as 1.0), 0.9 ×10 | What each standard function returns, and which catalog a call runs in | engine, FORMA-478: 150 / 0 / 10 | strict |
+| `core/index_function.yaml` | 4 | 1.0 ×4 | @index inside and outside a list template | engine, FORMA-478: 4 / 0 / 0<br>renderer, FORMA-486: 4 / 0 / 0 | strict |
+| `core/message_processor_scaling.yaml` | 3 | 1.0 ×3 | Many small messages cost time in proportion to their number | engine, FORMA-554: 3 / 0 / 0 | permissive |
+| `core/message_processor_v0_8.yaml` | 9 | 0.8 ×6, none ×3 (read as 0.8) | The message processor, protocol 0.8 | engine, FORMA-476: 0 / 0 / 9 | permissive |
+| `core/message_processor_v0_9.yaml` | 48 | none ×36 (read as 0.9), 0.9 ×11, 0.9.1 ×1 | The message processor, protocol 0.9 | engine, FORMA-476: 4 / 0 / 44 | permissive |
+| `core/message_processor_v1_0.yaml` | 84 | 1.0 ×76, none ×7 (read as 1.0), 0.9.1 ×1 | The message processor, protocol 1.0: lifecycle, batches, catalogs, calls, metadata, reports | engine, FORMA-476: 81 / 0 / 3<br>validator, FORMA-555: 72 / 0 / 12 | permissive |
+| `core/multi_catalog.yaml` | 8 | 1.0 ×6, none ×2 (read as 1.0) | Which catalog a component or a call belongs to | engine, FORMA-480: 7 / 0 / 1 | strict |
+| `core/node_resolution.yaml` | 34 | none ×34 (read as 1.0) | Upstream's tree of resolved node objects: identity, callbacks, disposal | engine, FORMA-476: 0 / 0 / 34 | permissive |
+| `core/reserved_keys.yaml` | 10 | 1.0 ×10 | Keys that start with @, and how to escape them | engine, FORMA-477: 10 / 0 / 0<br>validator, FORMA-555: 8 / 0 / 2 | strict |
+| `core/rpc_functions.yaml` | 38 | 1.0 ×38 | Function calls between renderer and agent | engine, FORMA-523: 0 / 38 / 0 | permissive |
+| `core/url_security_policy.yaml` | 47 | none ×35 (read as 1.0), 1.0 ×10, 0.9 ×1, 0.9.1 ×1 | Upstream's draft policy for addresses | engine, FORMA-478: 0 / 45 / 2 | permissive |
+| `core/validation_result.yaml` | 7 | 1.0 ×7 | Checks on a component and their results | engine, FORMA-478: 7 / 0 / 0 | strict |
+| `core/validator_v0_8.yaml` | 27 | 0.8 ×27 | Message validation, protocol 0.8 | engine, FORMA-554: 0 / 0 / 27 | strict |
+| `core/validator_v0_9.yaml` | 40 | 0.9 ×39, none ×1 (read as 0.9) | Message validation, protocol 0.9 | engine, FORMA-554: 0 / 0 / 40 | strict |
+| `core/validator_v1_0.yaml` | 50 | 1.0 ×50 | Message validation, protocol 1.0: schema, ids, tree, depth, calls | engine, FORMA-554: 50 / 0 / 0<br>validator, FORMA-555: 50 / 0 / 0 | strict |
+| `adapter/adapter_conformance_v0_9.yaml` | 16 | 0.9 ×16 | The adapter cases, lowered to protocol 0.9 | renderer, FORMA-498: 0 / 0 / 16 | permissive |
+| `adapter/markdown_subset.yaml` | 7 | none ×7 (read as 1.0) | The rich text subset in Text | renderer, FORMA-489: 7 / 0 / 0 |  |
+| `e2e/login_form_action.yaml` | 1 | 1.0 ×1 | A whole conversation: messages, the drawn tree, input, what is sent back | renderer, FORMA-498: 1 / 0 / 0 | permissive |
+| `e2e/missing_surface_error.yaml` | 1 | 1.0 ×1 | A whole conversation: messages, the drawn tree, input, what is sent back | renderer, FORMA-498: 1 / 0 / 0 | permissive |
+| `e2e/newsletter_signup.yaml` | 1 | 1.0 ×1 | A whole conversation: messages, the drawn tree, input, what is sent back | renderer, FORMA-498: 1 / 0 / 0 | permissive |
+| `e2e/restaurant_list_booking.yaml` | 1 | 1.0 ×1 | A whole conversation: messages, the drawn tree, input, what is sent back | renderer, FORMA-498: 1 / 0 / 0 | permissive |
+| `e2e/v0_9_1/login_form_action.yaml` | 1 | 0.9 ×1 | The same conversation, lowered to protocol 0.9.1 | renderer, FORMA-498: 0 / 0 / 1 | permissive |
+| `e2e/v0_9_1/missing_surface_error.yaml` | 1 | 0.9 ×1 | The same conversation, lowered to protocol 0.9.1 | renderer, FORMA-498: 0 / 0 / 1 | permissive |
+| `e2e/v0_9_1/newsletter_signup.yaml` | 1 | 0.9 ×1 | The same conversation, lowered to protocol 0.9.1 | renderer, FORMA-498: 0 / 0 / 1 | permissive |
+| `e2e/v0_9_1/restaurant_list_booking.yaml` | 1 | 0.9 ×1 | The same conversation, lowered to protocol 0.9.1 | renderer, FORMA-498: 0 / 0 / 1 | permissive |
+| `agent/agent_functions.yaml` | 64 | none ×64 (read as 1.0) | Functions an agent offers, and how an agent reads what a page sends | validator, FORMA-483: 7 / 57 / 0 |  |
+| `agent/renderer_state.yaml` | 28 | none ×28 (read as 1.0) | The agent's mirror of a page's surfaces, turn by turn, with rollback | validator, FORMA-555: 6 / 7 / 15 | strict |
+| `agent/renderer_capabilities.yaml` | 25 | 1.0 ×18, 0.9 ×4, 0.9.1 ×1, 0.8 ×2 | Reading the capabilities a page declares | validator, FORMA-479: 13 / 0 / 12 |  |
+| `agent/catalog_resolution.yaml` | 28 | none ×28 (read as 1.0) | Agreeing on catalogs | validator, FORMA-503: 13 / 0 / 15 |  |
+| `agent/renderer_function_calls.yaml` | 30 | none ×30 (read as 1.0) | Calling a page's function from the agent | validator, FORMA-523: 0 / 30 / 0 |  |
+| `agent/atom/compiler.yaml` | 7 | none ×7 | The experimental Atom format | none: Decline, `a2ui-agent-sdk` |  |
+| `agent/builder/builder.yaml` | 22 | none ×22 | Upstream's Python builder API | none: Decline, `a2ui-agent-sdk` |  |
+| `agent/catalog_provider.yaml` | 10 | none ×10 | Upstream's catalog providers (files and overrides) | none: Decline, `a2ui-agent-sdk` |  |
+| `agent/catalog_transformer.yaml` | 15 | none ×15 | Pruning a catalog before it reaches a prompt | none: Decline, `a2ui-agent-sdk` |  |
+| `agent/direct_json/compiler.yaml` | 39 | none ×39 | One JSON block of model text to messages, with repair | none: Later, `a2ui-direct-json-text` |  |
+| `agent/direct_json/decompiler.yaml` | 11 | none ×11 | Messages back to JSON text for prompt examples | none: Decline, `a2ui-agent-sdk` |  |
+| `agent/direct_json/prompt_generator.yaml` | 15 | none ×15 | Upstream's prompt text for direct JSON | none: Decline, `a2ui-agent-sdk` |  |
+| `agent/direct_json/response_parser.yaml` | 36 | none ×36 | Finding tagged JSON blocks in model text | none: Later, `a2ui-direct-json-text` |  |
+| `agent/direct_json/response_streaming.yaml` | 140 | none ×140 | The same, chunk by chunk | none: Later, `a2ui-direct-json-text` |  |
+| `agent/direct_json/scaling.yaml` | 7 | none ×7 | Time to parse direct JSON | none: Later, `a2ui-direct-json-text` |  |
+| `agent/elemental/compiler.yaml` | 8 | none ×8 | The experimental Elemental format | none: Decline, `a2ui-agent-sdk` |  |
+| `agent/experimental/catalog_inspector.yaml` | 17 | 1.0 ×14, 0.9 ×2, 0.8 ×1 | Upstream's catalog inspector | none: Decline, `a2ui-agent-sdk` |  |
+| `agent/express/compiler.yaml` | 139 | none ×139 | The Express notation to messages | none: Later, `a2ui-express` |  |
+| `agent/express/decompiler.yaml` | 52 | none ×52 | Messages to Express | none: Later, `a2ui-express` |  |
+| `agent/express/prompt_generator.yaml` | 32 | none ×32 | Upstream's prompt text for Express | none: Later, `a2ui-express` |  |
+| `agent/express/response_parser.yaml` | 39 | none ×39 | Finding Express blocks in model text | none: Later, `a2ui-express` |  |
+| `agent/express/response_streaming.yaml` | 47 | none ×47 | The same, chunk by chunk | none: Later, `a2ui-express` |  |
+| `agent/express/scaling.yaml` | 1 | none ×1 | Time to compile Express | none: Later, `a2ui-express` |  |
+| `agent/legacy/inference_format.yaml` | 22 | none ×10, 0.8 ×6, 0.9 ×2, 1.0 ×4 | The interface before the current SDK | none: Decline, `a2ui-agent-sdk` |  |
+| `agent/legacy/parser.yaml` | 23 | none ×23 | The interface before the current SDK | none: Decline, `a2ui-agent-sdk` |  |
+| `agent/legacy/streaming_parser.yaml` | 88 | 0.8 ×39, 0.9 ×43, 1.0 ×6 | The interface before the current SDK | none: Decline, `a2ui-agent-sdk` |  |
+| `agent/macros/macros.yaml` | 70 | none ×70 | Upstream's Python macros | none: Decline, `a2ui-agent-sdk` |  |
+| `agent/multi_catalog_formats.yaml` | 36 | none ×36 | Both text formats with several catalogs | none: Decline, `a2ui-agent-sdk` |  |
+| `agent/request_processor.yaml` | 29 | none ×29 | Upstream's request facade | none: Decline, `a2ui-agent-sdk` |  |
+| `agent/skill.yaml` | 23 | none ×23 | Skill files generated from a catalog | none: Decline, `a2ui-agent-sdk` |  |
+| `agent/streamed_answer.yaml` | 6 | none ×6 | Upstream's helper for an app that is agent and renderer at once | none: Decline, `a2ui-agent-sdk` |  |
+| `extensions/a2a/a2a_integration.yaml` | 11 | 0.9.1 ×1, none ×7, 0.8 ×3 | The A2A binding | none: Decline, `a2ui-a2a` |  |
+| `extensions/adk/adk_extensions.yaml` | 8 | none ×8 | Google's Agent Development Kit | none: Decline, `a2ui-adk` |  |
+| `agent_capabilities.json` | 3 | none ×3 (read as 1.0) | What an agent declares about itself | validator, FORMA-479: 3 / 0 / 0 |  |
+| `button_checks.json` | 8 | none ×8 (read as 1.0) | Button with checks | engine, FORMA-477: 8 / 0 / 0<br>validator, FORMA-482: 8 / 0 / 0 | streaming |
+| `call_agent_function_message.json` | 8 | none ×8 (read as 1.0) | The call to an agent function | validator, FORMA-523: 0 / 8 / 0 |  |
+| `call_function_message.json` | 8 | none ×8 (read as 1.0) | The call to a renderer function | validator, FORMA-523: 0 / 8 / 0 |  |
+| `catalog_schema_relaxation.json` | 7 | none ×7 (read as 1.0) | What a catalog document may hold | validator, FORMA-482: 7 / 0 / 0 |  |
+| `checkable_components.json` | 15 | none ×15 (read as 1.0) | Every input with checks | engine, FORMA-477: 15 / 0 / 0<br>validator, FORMA-482: 15 / 0 / 0 | streaming |
+| `composition_constraints.json` | 6 | none ×6 (read as 1.0) | Allowed parents and children in a catalog document | validator, FORMA-482: 6 / 0 / 0 |  |
+| `contact_form_example_test.json` | 3 | none ×3 (read as 1.0) | One complete form | engine, FORMA-477: 3 / 0 / 0<br>validator, FORMA-482: 3 / 0 / 0 | streaming |
+| `dynamic_value_validation.json` | 12 | none ×12 (read as 1.0) | Bindings, calls and literals in dynamic values | engine, FORMA-477: 12 / 0 / 0<br>validator, FORMA-482: 12 / 0 / 0 | streaming |
+| `function_catalog_validation.json` | 49 | none ×49 (read as 1.0) | The arguments of each standard function | engine, FORMA-477: 49 / 0 / 0<br>validator, FORMA-482: 49 / 0 / 0 | streaming |
+| `function_definitions.json` | 9 | none ×9 (read as 1.0) | Function declarations in a catalog document | validator, FORMA-482: 9 / 0 / 0 |  |
+| `function_response.json` | 10 | none ×10 (read as 1.0) | The answer to a function call | validator, FORMA-523: 0 / 10 / 0 |  |
+| `icon_checks.json` | 6 | none ×6 (read as 1.0) | Icon names | engine, FORMA-477: 6 / 0 / 0<br>validator, FORMA-482: 6 / 0 / 0 | streaming |
+| `initial_state_validation.json` | 22 | none ×22 (read as 1.0) | createSurface with components and data | engine, FORMA-477: 22 / 0 / 0<br>validator, FORMA-482: 22 / 0 / 0 | streaming |
+| `renderer_messages.json` | 12 | none ×12 (read as 1.0) | Actions and errors as the agent receives them | validator, FORMA-483: 12 / 0 / 0 |  |
+| `tabs_checks.json` | 2 | none ×2 (read as 1.0) | Tabs need at least one tab | engine, FORMA-477: 2 / 0 / 0<br>validator, FORMA-482: 2 / 0 / 0 | streaming |
+| `text_variants.json` | 3 | none ×3 (read as 1.0) | Text variants | engine, FORMA-477: 3 / 0 / 0<br>validator, FORMA-482: 3 / 0 / 0 | streaming |
+<!-- end: inventory-a2ui -->
+
+## AG-UI suites
+
+Paths are under `spec/1.0/`.
+
+<!-- generated: inventory-ag-ui -->
+| Suite | Cases | Version labels | What it tests | Side, owner: run / later / declined | Rules |
+|---|---|---|---|---|---|
+| `conformance/streams` | 68 | none ×68 (read as 1.0) | One event stream each, and what a client must do with it | reader, FORMA-474: 54 / 7 / 7 |  |
+| `fixtures` | 219 | none ×219 (read as 1.0) | One JSON document per case against one definition of the schema, valid or invalid | reader, FORMA-465: 219 / 0 / 0<br>producer, FORMA-465: 219 / 0 / 0 |  |
+<!-- end: inventory-ag-ui -->
+
+## Rules only a declined suite tests
+
+`core/node_resolution.yaml` tests upstream's node objects, which we do not have. A few of its cases also state rules of the 1.0 specification that no other suite states. Our own tests cover them, written as 1.0 messages.
+
+| Rule | Upstream cases | Our test belongs to |
+|---|---|---|
+| Any value becomes a boolean where a boolean is expected: `"True"` is true, `"hello"` and `null` are false, a number is false only when 0, a check result gives its `valid` | `dynamic_boolean_coercion_*` (8) | FORMA-478 |
+| Any value becomes text where text is expected: objects and lists as compact JSON, numbers as JavaScript prints them | `dynamic_string_coercion_*` (2) | FORMA-478 |
+| Only an object whose single property is `event` is an action. A plain property named `event` is data | `event_property_is_not_an_action` | FORMA-476 |
+| A property may be typed as a binding or a call directly | `direct_data_binding_and_function_call_schemas` | FORMA-478 |
+| Data in `createSurface` is there before its components are drawn | `inline_create_applies_data_before_components` | FORMA-486 |
+
+## Other upstream material
+
+These are not suites with expected results, but we use them.
+
+| Material | Used by |
+|---|---|
+| `catalogs/basic/v1/examples/` (43 surfaces) | The gallery (FORMA-494), and the comparison of our Basic Catalog with upstream's (FORMA-498) |
+| `middlewares/a2ui-middleware/__tests__/fixtures/` | The bridge between the two standards (FORMA-484) |
+| `middlewares/a2ui-middleware/__tests__/*.test.ts` | Read for the bridge contract (FORMA-461). They test the middleware's code and cannot run here |

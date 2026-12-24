@@ -35,7 +35,7 @@ fresh() {
   cp "$root/Cargo.toml" "$work/ws/Cargo.toml"
   # Cargo loads every workspace member, including the derive placeholder,
   # before returning metadata for the two crates whose requirements we test.
-  for crate in forma-ir forma-ir-derive forma-server; do
+  for crate in forma-ir forma-ir-derive forma-server forma-ag-ui forma-a2ui; do
     mkdir -p "$work/ws/crates/$crate/src"
     cp "$root/crates/$crate/Cargo.toml" "$work/ws/crates/$crate/Cargo.toml"
     : > "$work/ws/crates/$crate/src/lib.rs"

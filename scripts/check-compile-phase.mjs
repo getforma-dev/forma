@@ -15,7 +15,7 @@ export const compileSpecs = [
   { id: 'cargo', browserWorkers: 0, cargoPools: 1 },
   { id: 'npm', browserWorkers: 0, cargoPools: 0 },
 ];
-export const buildPackages = ['packages/compiler', 'packages/build', 'packages/core', 'packages/router', 'packages/create-app'];
+export const buildPackages = ['packages/compiler', 'packages/build', 'packages/core', 'packages/router', 'packages/ag-ui', 'packages/a2ui', 'packages/create-app'];
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const save = (path, value) => writeFileSync(path, JSON.stringify(value, null, 2) + '\n', { flag: 'wx' });
@@ -103,7 +103,7 @@ export function verifyImport(directory, root = ROOT) {
     productsSha256: hash(readFileSync(resolve(directory, 'products.json'))),
     joinSha256: hash(readFileSync(resolve(directory, 'join.json'))),
     parent: parentIdentity(), commands, join });
-  console.log(`check: imported this invocation's five owned builds; retained ${directory}`);
+  console.log(`check: imported this invocation's ${buildPackages.length} owned builds; retained ${directory}`);
 }
 
 async function compile(directory, started) {

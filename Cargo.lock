@@ -340,6 +340,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "forma-a2ui"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "forma-ag-ui"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "forma-ir"
 version = "3.2.0"
 dependencies = [

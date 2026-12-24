@@ -1,0 +1,24 @@
+[package]
+name = "forma-ag-ui"
+# The experimental agent UI line, versioned apart from the coordinated crates.
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "AG-UI 1.0 for Axum: a run stream that cannot be written out of order, and requests that are not trusted"
+readme = "README.md"
+rust-version = "1.85"
+documentation = "https://docs.rs/forma-ag-ui"
+keywords = ["ag-ui", "agent", "sse", "axum", "forma"]
+categories = ["web-programming"]
+# Nothing is published before the first experimental release.
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

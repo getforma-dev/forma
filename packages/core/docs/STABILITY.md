@@ -71,7 +71,9 @@ Verified by `src/__tests__/runtime-tiered-mount.test.ts` > "a production build c
 ## Development builds
 
 Development-only warnings sit behind `__DEV__`: remaining deprecations,
-props the renderer drops, raw-HTML/children ambiguity and a signal's debug name.
+props the renderer drops, raw-HTML/children ambiguity, a signal's debug name, and
+the console line for an error thrown in an effect, a computed or a later run of a
+binding.
 Strict hydration refusals and raw-type violations also report in production;
 they do not disappear when this flag is false. `__DEV__` is true in a development build, which is one of:
 

@@ -7,11 +7,13 @@
 #
 #   Rust    fmt, clippy over every target and feature, the workspace's tests
 #           and docs (forma's CI `test` job)
-#   npm     the five packages built in dependency order and their unit suites
+#   npm     the packages built in dependency order and their unit suites
 #           (formajs, forma-tools and create-forma-app's `test` jobs); core's
 #           type check, size gate, packaging lint and probe-anchor check
 #           (formajs's `test`, `package` and `probes-check` jobs); the packed
-#           forma-raw-lint bin as an application installs it (forma-tools)
+#           forma-raw-lint bin as an application installs it (forma-tools); the
+#           two experimental agent UI packages' types, exports, sizes and source
+#           guard (docs/RELEASING.md, "The experimental agent UI line")
 #   FMIR    the compiler in this tree emits the corpus committed for forma-ir's
 #           cross-implementation contract, and forma-ir reads it (forma-tools'
 #           `fmir-contract` job, which used to check out another repository)
