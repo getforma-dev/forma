@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAgUiClient, selectMessages, selectPendingToolCalls, selectToolCalls, snapshots, text, tools, type Message } from '../../src/index.js';
+import { createAgUiClient, metadata, selectMessages, selectPendingToolCalls, selectToolCalls, snapshots, text, tools, type Message } from '../../src/index.js';
 import { replayFetch } from '../../src/testing.js';
 import { FINISHED, REQUEST, STARTED, frame, message, respond } from '../support.js';
 
@@ -172,6 +172,13 @@ describe('a message snapshot between the events of a call', () => {
     expect(client.store.conversation()).toEqual([holding('[1,2]')]);
     expect(selectToolCalls(client.store)).toMatchObject([{ id: 'c', args: [1, 2] }]);
     expect(client.store.warnings()).toEqual([]);
+  });
+
+  it('may name one call in two messages, and the rest goes to the last, which is the one that waits for the page', async () => {
+    const twice = restated({ ...holding('[1'), id: 'first' }, { ...holding('[1'), id: 'last' });
+    const { client } = await respond([frame(STARTED, start('c'), args('c', '[1'), twice, { ...args('c', ',2]'), metadata: { a: 1 } }, end('c'), FINISHED)], { families: [...FAMILIES, metadata()] });
+    expect(client.store.conversation()).toEqual([{ ...holding('[1'), id: 'first' }, { id: 'last', role: 'assistant', toolCalls: [{ ...made('c', '[1,2]'), metadata: { a: 1 } }] }]);
+    expect(selectPendingToolCalls(client.store)).toMatchObject([{ id: 'c', args: [1, 2] }]);
   });
 
   it('may leave out the result, and then the call shows none', async () => {

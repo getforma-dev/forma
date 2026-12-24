@@ -7,9 +7,18 @@ export const callIn = (message: Message, id: string): ToolCall | undefined =>
 /** Whether `message` is an answer to the call. */
 export const isAnswerTo = (message: Message, id: string): boolean => message.role === 'tool' && message.toolCallId === id;
 
+/** The last message that holds the call. An open call is near the end, and each piece of its arguments asks, so a long thread is not searched from its start. */
+export function holderOf(messages: readonly Message[], id: string): AssistantMessage | undefined {
+  for (let at = messages.length; at--;) {
+    const message = messages[at];
+    if (message?.role === 'assistant' && callIn(message, id)) return message;
+  }
+  return undefined;
+}
+
 /** The message that holds the call, as it is with the call changed. One message may hold several calls. */
 export function withCall(messages: readonly Message[], id: string, change: (call: ToolCall) => ToolCall): AssistantMessage | undefined {
-  const holder = messages.find(message => callIn(message, id)) as AssistantMessage | undefined;
+  const holder = holderOf(messages, id);
   return holder && { ...holder, toolCalls: holder.toolCalls?.map(call => (call.id === id ? change(call) : call)) };
 }
 

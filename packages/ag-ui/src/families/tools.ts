@@ -1,5 +1,5 @@
 import { MAX_DEPTH } from '../../../shared/check.js';
-import { callIn, isAnswerTo, withCall } from '../messages.js';
+import { callIn, holderOf, isAnswerTo, withCall } from '../messages.js';
 import type { AssistantMessage, ContentPart, Message, ToolCall, ToolMessage } from '../generated/types.js';
 import { nestsDeeper, present } from '../json.js';
 import { checkItems } from '../sequence.js';
@@ -41,9 +41,6 @@ interface ToolsState {
 const change = (calls: readonly RunCall[], ids: readonly (string | undefined)[], changes: Partial<RunCall>): RunCall[] =>
   calls.map(call => (ids.includes(call.id) ? { ...call, ...changes } : call));
 
-/** The message that holds the call, whichever run made it. */
-const holderOf = (conversation: Conversation, id: string): Message | undefined => conversation.all().find(message => callIn(message, id));
-
 /** The message that answers the call. */
 const answerTo = (conversation: Conversation, id: string): Message | undefined => conversation.all().find(message => isAnswerTo(message, id));
 
@@ -51,7 +48,7 @@ const answerTo = (conversation: Conversation, id: string): Message | undefined =
 function closeAll(draft: Draft<ToolsState>): void {
   const { calls, views } = draft.state;
   for (const { id, open } of calls) {
-    const holder = open && holderOf(draft.conversation, id);
+    const holder = open && holderOf(draft.conversation.all(), id);
     const call = holder && callIn(holder, id);
     if (call) views.set(call, { ...call, open: false, problem: 'the arguments were cut off' });
   }
@@ -87,7 +84,7 @@ const TOOLS: EventFamily<ToolsState> = {
     switch (event.type) {
       case 'TOOL_CALL_START': {
         const { toolCallId: id, toolCallName, parentMessageId = id, subagentRunId } = event;
-        const before = holderOf(conversation, id);
+        const before = holderOf(conversation.all(), id);
         const { name } = (before && callIn(before, id))?.function ?? { name: toolCallName };
         // A call without a parent, or whose parent is no assistant message, gets a message of its own.
         const message = before ?? assistantMessage(conversation, parentMessageId, subagentRunId) ?? assistantMessage(conversation, id, subagentRunId);
@@ -114,7 +111,7 @@ const TOOLS: EventFamily<ToolsState> = {
         const { messageId: id, toolCallId, content, subagentRunId } = event;
         const answer = answerTo(conversation, toolCallId);
         // Kept, because the page may not have the whole history.
-        if (!holderOf(conversation, toolCallId)) draft.warn(`result-without-a-call:${toolCallId}`);
+        if (!holderOf(conversation.all(), toolCallId)) draft.warn(`result-without-a-call:${toolCallId}`);
         // A call is answered once, by the page or by the agent, so the first answer stands.
         if (answer && answer.id !== id) draft.warn(`already-answered:${toolCallId}`);
         // Nor may a result take the place of what somebody said, or of the answer to another call. Then the call has none.
