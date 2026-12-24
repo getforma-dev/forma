@@ -494,13 +494,19 @@ fn what_a_newer_peer_adds_passes_only_where_it_may() {
         ["VALIDATION_FAILED  -"]
     );
 
-    // However much passes, it hides nothing: neither a bad component nor the end of what is read.
-    for count in [99, 100, 101, 20_000] {
-        let mut message = update(&json!([{ "id": 5, "component": "Text", "text": "x" }]));
+    // However much passes, it hides nothing: neither a mistake before it nor one after it.
+    for count in [99, 101, 20_000] {
+        let mut message = create("t", &json!([text("root", "x")]));
         for index in 0..count {
-            message["updateComponents"][format!("k{index}")] = json!(1);
+            message["createSurface"][format!("k{index}")] = json!(1);
         }
-        assert!(forma.check(&message).is_err(), "{count} unknown properties");
+        let (mut before, mut after) = (message.clone(), message);
+        before["createSurface"]["components"][0]["id"] = json!(5);
+        after["createSurface"]["sendDataModel"] = json!(5);
+        for message in [before, after] {
+            let refused = forma.check(&message).is_err();
+            assert!(refused, "{count} unknown properties");
+        }
     }
 }
 

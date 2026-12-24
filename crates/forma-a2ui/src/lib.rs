@@ -1,7 +1,8 @@
 //! A2UI 1.0 for Rust servers: surfaces, catalogs and checks.
 //!
 //! [`Catalog::from_json`] reads a catalog document once. [`check_message`] then says, for one message
-//! of a surface with such catalogs, every reason a page would refuse it.
+//! of a surface with such catalogs, every reason a page would refuse it. A [`Validator`] holds the
+//! surfaces of a page, and also sees what takes more than one message to see.
 //!
 //! ```
 //! use std::sync::Arc;

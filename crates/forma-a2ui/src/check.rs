@@ -200,7 +200,6 @@ pub(crate) fn judge(message: &Value, scope: Option<Scope<'_>>, newer: Newer) -> 
         found.add_limit(of_body(&limit.path, kind), &limit);
         return found.into();
     }
-    let mut passed = 0;
     for issue in check(SCHEMA, AGENT_TO_RENDERER_MESSAGE, message) {
         let path = of_body(&issue.path, kind);
         let passes = match issue.kind {
@@ -208,10 +207,8 @@ pub(crate) fn judge(message: &Value, scope: Option<Scope<'_>>, newer: Newer) -> 
             Kind::Variant => newer.messages && path.is_empty() && holds_another_key(message),
             _ => false,
         };
-        // The table stops after many issues, so what passes may not hide the rest.
-        if passes && passed < MAX_PROBLEMS {
-            passed += 1;
-        } else {
+        // Where the table stops for too many issues it says so with one of its own, which never passes.
+        if !passes {
             found.add_issue(path.to_owned(), &issue);
         }
     }

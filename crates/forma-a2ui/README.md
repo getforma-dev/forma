@@ -31,4 +31,26 @@ for problem in check_message(&message, &scope) {
 | A catalog | The JSON Schema document of A2UI 1.0. A `$ref` leads to a leaf definition in the document or to the standard's common types. Nothing is fetched |
 | Keywords | `type`, `const`, `enum`, `properties`, `required`, `additionalProperties`, `unevaluatedProperties`, `items`, `$ref`, `allOf`, `anyOf`, `oneOf`, `not`, `if`/`then`/`else`, the bounds on numbers, lengths and items, `pattern`, and the formats `uri`, `date`, `time`, `date-time`. A document with any other is refused |
 | A problem | The standard's error code, a JSON Pointer such as `/components/0/text`, the component's id, and a sentence without any data value |
-| What it does not see | Rules that need the state of the surface: missing and duplicate ids, cycles, and who may sit in whom |
+| What it does not see | Rules that need the state of the surface: missing and duplicate ids, cycles, and who may sit in whom. A `Validator` sees them |
+
+## Hold the surfaces of a page
+
+```rust
+use forma_a2ui::{ValidationConfig, Validator};
+
+let mut validator = Validator::new(catalogs, ValidationConfig::outgoing());   // one for each page
+for message in &messages {
+    validator.check(message)?;    // send it only after this
+}
+validator.complete("main")?;      // the run ends: everything that was named must be there
+```
+
+| | |
+|---|---|
+| A refused message | Changes nothing. The error is a list of problems, and `refusal_of` makes the one report of it that a page would send |
+| While a run is open | A child, the root, or the way to a component may still be missing. `complete` reports what is |
+| Left behind | A component that a later message took out of the tree is no problem: no message can delete one |
+| Another agent's messages | `ValidationConfig::forma()` also lets through what a newer 1.x peer adds, as a Forma page does |
+| Caps | Those of a page: 50 levels, 10,000 components and 10,000 drawn nodes in a surface, 32 surfaces |
+| Cost | It follows the message, not the surface: a few microseconds for one changed component |
+| To undo a run | Keep a clone from before it |

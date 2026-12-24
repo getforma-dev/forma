@@ -8,4 +8,6 @@
 - `Catalog::from_json`: a catalog document read and compiled once. An unknown reference, keyword or format is an error at load, and nothing is fetched.
 - `check_message`, `check_component` and `check_call`: every reason a page would refuse a message, with the standard's code, a JSON Pointer and the component id. `references`, `nested_calls` and `read_older_keys` beside them.
 - The generated check table is `forma_a2ui::table`.
-- The conformance harness for the validator's side: 190 of upstream's cases pass, and the pending list names the rest.
+- `Validator`: holds each surface of a page and checks every message against it before it is sent, with `ValidationConfig` and `complete` for the end of a run. `refusal_of` makes one report of several problems.
+- A reserved key and a malformed binding are also refused in a component's plain data, as in the browser.
+- The conformance harness for the validator's side: 369 of upstream's cases pass, and the pending list names the rest.

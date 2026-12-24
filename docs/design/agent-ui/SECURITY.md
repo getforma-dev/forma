@@ -113,7 +113,7 @@ These come from `crates/forma-server/src/csp.rs` (`strict_directives`) and `type
 
 Source says where the number comes from. *Upstream* numbers are fixed by the vendored text or suite, and upstream's own cases test both sides of them. *Measured* numbers come from the reference dashboard's recorded runs: a first run of 8 events and 30,232 bytes, a largest event of 28,794 bytes (a full paint), a largest change of 2 patch operations, and requests of 613 to 2,408 bytes. *Chosen* numbers are judgment; the reason says what they protect.
 
-The engine's caps are fixed. The reader's and the server's are defaults that an application sets in code.
+The engine's caps are fixed. The reader's and the server's are defaults that an application sets in code. `forma-a2ui` holds four of the engine's caps too, on list indexes, drawn nodes, components and live surfaces, so that a server never sends what a page refuses.
 
 | Cap | Number | Enforcer | Source | Reason |
 |---|---|---|---|---|
