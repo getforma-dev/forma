@@ -94,6 +94,7 @@ The column follows upstream's harness guide: an unmarked `validate` case is stri
 <!-- generated: readings -->
 - `conformance/core/catalog.yaml`: On the engine only the cases that judge component instances run: the harness generates the validator from the case's catalog, as a build does.
 - `conformance/core/error_responses.yaml`: One case names the 0.9 Basic Catalog, which is not vendored. The harness registers an empty catalog with that id and version.
+- `conformance/core/expressions.yaml`: The six `validate` cases go through `formatString`. Two of them expect the step to refuse a bad template: `test_expression_parser_syntax_error_unclosed_brace` and `test_expression_parser_max_depth_exceeded_error`. For these two the harness resolves every bound property after the step, and the first error report is the step's error ([ARCHITECTURE.md](ARCHITECTURE.md), section 4.6).
 - `conformance/core/functions.yaml`: In 1.0 the five check functions return an object with `valid`. An unlabelled case that expects true or false is compared with that member. One case names the 0.9 Basic Catalog: register an empty catalog with that id and version.
 - `conformance/core/message_processor_scaling.yaml`: Timing cases: run apart from the other tests, one at a time. `args.validation_config` names the rules.
 - `conformance/core/multi_catalog.yaml`: A `select_catalog` case becomes a processor holding `supportedCatalogIds`, a surface with `defaultCatalogId`, and one message with the components.
@@ -105,7 +106,7 @@ The column follows upstream's harness guide: an unmarked `validate` case is stri
 
 ## Cases that are not built yet
 
-While the packages are being built, a harness also needs to know what is merely unfinished. That is not a decision, so it does not belong in the profile. Each harness has its own pending list beside its tests.
+While the packages are being built, a harness also needs to know what is merely unfinished. That is not a decision, so it does not belong in the profile. Each harness has its own pending list beside its tests. FORMA-553 builds the engine and the validator harness, with their lists.
 
 | Harness | Pending list |
 |---|---|
@@ -142,10 +143,12 @@ A gate test judges only the suites of its own gate, with `{}` as the pending lis
 | Ticket | Side | Cases it makes pass |
 |---|---|---|
 | FORMA-476 | engine | 122 |
-| FORMA-477 | engine | 240 |
-| FORMA-478 | engine | 293 |
+| FORMA-477 | engine | 149 |
+| FORMA-478 | engine | 188 |
 | FORMA-479 | engine | 3 |
 | FORMA-480 | engine | 30 |
+| FORMA-554 | engine | 91 |
+| FORMA-556 | engine | 105 |
 | FORMA-486 | renderer | 12 |
 | FORMA-489 | renderer | 8 |
 | FORMA-490 | renderer | 3 |
@@ -154,9 +157,10 @@ A gate test judges only the suites of its own gate, with `{}` as the pending lis
 | FORMA-495 | renderer | 8 |
 | FORMA-498 | renderer | 5 |
 | FORMA-479 | validator | 16 |
-| FORMA-482 | validator | 369 |
+| FORMA-482 | validator | 190 |
 | FORMA-483 | validator | 19 |
 | FORMA-503 | validator | 13 |
+| FORMA-555 | validator | 179 |
 | FORMA-465 | reader | 219 |
 | FORMA-469 | reader | 28 |
 | FORMA-470 | reader | 11 |
@@ -180,28 +184,28 @@ Paths are under `conformance/`, and the last group is under `specification/v1_0/
 | `core/agent_to_renderer.yaml` | 4 | 0.8 ×1, 0.9 ×1, 0.9.1 ×1, 1.0 ×1 | The message schema an SDK generates from its own models equals the published one | engine, FORMA-475: 0 / 0 / 4 |  |
 | `core/catalog.yaml` | 79 | 0.8 ×4, 0.9 ×16, 1.0 ×45, none ×10 (read as 1.0), 0.9.1 ×4 | Reading, writing, deriving and checking catalog documents | engine, FORMA-477: 6 / 0 / 73<br>validator, FORMA-482: 35 / 0 / 44 | strict |
 | `core/common_types.yaml` | 24 | 0.9 ×5, 0.9.1 ×5, 1.0 ×14 | The shared types: ids, extensions, dynamic values, function calls, child lists | engine, FORMA-477: 13 / 0 / 11<br>validator, FORMA-482: 13 / 0 / 11 | strict |
-| `core/composition_constraints.yaml` | 10 | 1.0 ×10 | Which component may sit inside which | engine, FORMA-477: 10 / 0 / 0<br>validator, FORMA-482: 9 / 0 / 1 | strict |
+| `core/composition_constraints.yaml` | 10 | 1.0 ×10 | Which component may sit inside which | engine, FORMA-554: 10 / 0 / 0<br>validator, FORMA-555: 9 / 0 / 1 | strict |
 | `core/data_context.yaml` | 11 | 0.9 ×11 | Relative and absolute paths | engine, FORMA-476: 11 / 0 / 0 |  |
-| `core/data_deletion.yaml` | 7 | 1.0 ×7 | A null value deletes | engine, FORMA-476: 7 / 0 / 0<br>validator, FORMA-482: 7 / 0 / 0 | strict |
+| `core/data_deletion.yaml` | 7 | 1.0 ×7 | A null value deletes | engine, FORMA-476: 7 / 0 / 0<br>validator, FORMA-555: 7 / 0 / 0 | strict |
 | `core/data_model.yaml` | 52 | 0.9 ×52 | The data model: read, write, delete, notify | engine, FORMA-476: 52 / 0 / 0 |  |
-| `core/data_model_pointers.yaml` | 7 | 1.0 ×7 | JSON Pointer edge cases on a surface | engine, FORMA-476: 7 / 0 / 0<br>validator, FORMA-482: 7 / 0 / 0 | strict |
-| `core/error_responses.yaml` | 24 | 0.9 ×1, 1.0 ×23 | The error report each refusal sends to the agent: code, surface, path | engine, FORMA-477: 20 / 3 / 1<br>validator, FORMA-482: 20 / 3 / 1 | strict |
-| `core/expressions.yaml` | 111 | none ×105 (read as 1.0), 1.0 ×6 | The formatString template language, and its coercions | engine, FORMA-478: 111 / 0 / 0 | strict |
+| `core/data_model_pointers.yaml` | 7 | 1.0 ×7 | JSON Pointer edge cases on a surface | engine, FORMA-476: 7 / 0 / 0<br>validator, FORMA-555: 7 / 0 / 0 | strict |
+| `core/error_responses.yaml` | 24 | 0.9 ×1, 1.0 ×23 | The error report each refusal sends to the agent: code, surface, path | engine, FORMA-554: 20 / 3 / 1<br>validator, FORMA-555: 20 / 3 / 1 | strict |
+| `core/expressions.yaml` | 111 | none ×105 (read as 1.0), 1.0 ×6 | The formatString template language, and its coercions | engine, FORMA-556: 111 / 0 / 0 | strict |
 | `core/functions.yaml` | 160 | 1.0 ×95, none ×55 (read as 1.0), 0.9 ×10 | What each standard function returns, and which catalog a call runs in | engine, FORMA-478: 150 / 0 / 10 | strict |
 | `core/index_function.yaml` | 4 | 1.0 ×4 | @index inside and outside a list template | engine, FORMA-478: 4 / 0 / 0<br>renderer, FORMA-486: 4 / 0 / 0 | strict |
-| `core/message_processor_scaling.yaml` | 3 | 1.0 ×3 | Many small messages cost time in proportion to their number | engine, FORMA-477: 3 / 0 / 0 | permissive |
+| `core/message_processor_scaling.yaml` | 3 | 1.0 ×3 | Many small messages cost time in proportion to their number | engine, FORMA-554: 3 / 0 / 0 | permissive |
 | `core/message_processor_v0_8.yaml` | 9 | 0.8 ×6, none ×3 (read as 0.8) | The message processor, protocol 0.8 | engine, FORMA-476: 0 / 0 / 9 | permissive |
 | `core/message_processor_v0_9.yaml` | 48 | none ×36 (read as 0.9), 0.9 ×11, 0.9.1 ×1 | The message processor, protocol 0.9 | engine, FORMA-476: 4 / 0 / 44 | permissive |
-| `core/message_processor_v1_0.yaml` | 84 | 1.0 ×76, none ×7 (read as 1.0), 0.9.1 ×1 | The message processor, protocol 1.0: lifecycle, batches, catalogs, calls, metadata, reports | engine, FORMA-476: 81 / 0 / 3<br>validator, FORMA-482: 72 / 0 / 12 | permissive |
+| `core/message_processor_v1_0.yaml` | 84 | 1.0 ×76, none ×7 (read as 1.0), 0.9.1 ×1 | The message processor, protocol 1.0: lifecycle, batches, catalogs, calls, metadata, reports | engine, FORMA-476: 81 / 0 / 3<br>validator, FORMA-555: 72 / 0 / 12 | permissive |
 | `core/multi_catalog.yaml` | 8 | 1.0 ×6, none ×2 (read as 1.0) | Which catalog a component or a call belongs to | engine, FORMA-480: 7 / 0 / 1 | strict |
 | `core/node_resolution.yaml` | 34 | none ×34 (read as 1.0) | Upstream's tree of resolved node objects: identity, callbacks, disposal | engine, FORMA-476: 0 / 0 / 34 | permissive |
-| `core/reserved_keys.yaml` | 10 | 1.0 ×10 | Keys that start with @, and how to escape them | engine, FORMA-477: 10 / 0 / 0<br>validator, FORMA-482: 8 / 0 / 2 | strict |
+| `core/reserved_keys.yaml` | 10 | 1.0 ×10 | Keys that start with @, and how to escape them | engine, FORMA-477: 10 / 0 / 0<br>validator, FORMA-555: 8 / 0 / 2 | strict |
 | `core/rpc_functions.yaml` | 38 | 1.0 ×38 | Function calls between renderer and agent | engine, FORMA-523: 0 / 38 / 0 | permissive |
 | `core/url_security_policy.yaml` | 47 | none ×35 (read as 1.0), 1.0 ×10, 0.9 ×1, 0.9.1 ×1 | Upstream's draft policy for addresses | engine, FORMA-478: 0 / 45 / 2 | permissive |
 | `core/validation_result.yaml` | 7 | 1.0 ×7 | Checks on a component and their results | engine, FORMA-478: 7 / 0 / 0 | strict |
-| `core/validator_v0_8.yaml` | 27 | 0.8 ×27 | Message validation, protocol 0.8 | engine, FORMA-477: 0 / 0 / 27 | strict |
-| `core/validator_v0_9.yaml` | 40 | 0.9 ×39, none ×1 (read as 0.9) | Message validation, protocol 0.9 | engine, FORMA-477: 0 / 0 / 40 | strict |
-| `core/validator_v1_0.yaml` | 50 | 1.0 ×50 | Message validation, protocol 1.0: schema, ids, tree, depth, calls | engine, FORMA-477: 50 / 0 / 0<br>validator, FORMA-482: 50 / 0 / 0 | strict |
+| `core/validator_v0_8.yaml` | 27 | 0.8 ×27 | Message validation, protocol 0.8 | engine, FORMA-554: 0 / 0 / 27 | strict |
+| `core/validator_v0_9.yaml` | 40 | 0.9 ×39, none ×1 (read as 0.9) | Message validation, protocol 0.9 | engine, FORMA-554: 0 / 0 / 40 | strict |
+| `core/validator_v1_0.yaml` | 50 | 1.0 ×50 | Message validation, protocol 1.0: schema, ids, tree, depth, calls | engine, FORMA-554: 50 / 0 / 0<br>validator, FORMA-555: 50 / 0 / 0 | strict |
 | `adapter/adapter_conformance_v0_9.yaml` | 16 | 0.9 ×16 | The adapter cases, lowered to protocol 0.9 | renderer, FORMA-498: 0 / 0 / 16 | permissive |
 | `adapter/markdown_subset.yaml` | 7 | none ×7 (read as 1.0) | The rich text subset in Text | renderer, FORMA-489: 7 / 0 / 0 |  |
 | `e2e/login_form_action.yaml` | 1 | 1.0 ×1 | A whole conversation: messages, the drawn tree, input, what is sent back | renderer, FORMA-498: 1 / 0 / 0 | permissive |
@@ -213,7 +217,7 @@ Paths are under `conformance/`, and the last group is under `specification/v1_0/
 | `e2e/v0_9_1/newsletter_signup.yaml` | 1 | 0.9 ×1 | The same conversation, lowered to protocol 0.9.1 | renderer, FORMA-498: 0 / 0 / 1 | permissive |
 | `e2e/v0_9_1/restaurant_list_booking.yaml` | 1 | 0.9 ×1 | The same conversation, lowered to protocol 0.9.1 | renderer, FORMA-498: 0 / 0 / 1 | permissive |
 | `agent/agent_functions.yaml` | 64 | none ×64 (read as 1.0) | Functions an agent offers, and how an agent reads what a page sends | validator, FORMA-483: 7 / 57 / 0 |  |
-| `agent/renderer_state.yaml` | 28 | none ×28 (read as 1.0) | The agent's mirror of a page's surfaces, turn by turn, with rollback | validator, FORMA-482: 6 / 7 / 15 | strict |
+| `agent/renderer_state.yaml` | 28 | none ×28 (read as 1.0) | The agent's mirror of a page's surfaces, turn by turn, with rollback | validator, FORMA-555: 6 / 7 / 15 | strict |
 | `agent/renderer_capabilities.yaml` | 25 | 1.0 ×18, 0.9 ×4, 0.9.1 ×1, 0.8 ×2 | Reading the capabilities a page declares | validator, FORMA-479: 13 / 0 / 12 |  |
 | `agent/catalog_resolution.yaml` | 28 | none ×28 (read as 1.0) | Agreeing on catalogs | validator, FORMA-503: 13 / 0 / 15 |  |
 | `agent/renderer_function_calls.yaml` | 30 | none ×30 (read as 1.0) | Calling a page's function from the agent | validator, FORMA-523: 0 / 30 / 0 |  |

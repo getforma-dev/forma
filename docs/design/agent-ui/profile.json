@@ -164,11 +164,11 @@
       "rules": "strict",
       "sides": {
         "engine": {
-          "owner": "FORMA-477",
+          "owner": "FORMA-554",
           "gate": "G2"
         },
         "validator": {
-          "owner": "FORMA-482",
+          "owner": "FORMA-555",
           "gate": "G2"
         }
       }
@@ -200,7 +200,7 @@
           "gate": "G2"
         },
         "validator": {
-          "owner": "FORMA-482",
+          "owner": "FORMA-555",
           "gate": "G2"
         }
       }
@@ -232,7 +232,7 @@
           "gate": "G2"
         },
         "validator": {
-          "owner": "FORMA-482",
+          "owner": "FORMA-555",
           "gate": "G2"
         }
       }
@@ -247,11 +247,11 @@
       "reading": "One case names the 0.9 Basic Catalog, which is not vendored. The harness registers an empty catalog with that id and version.",
       "sides": {
         "engine": {
-          "owner": "FORMA-477",
+          "owner": "FORMA-554",
           "gate": "G2"
         },
         "validator": {
-          "owner": "FORMA-482",
+          "owner": "FORMA-555",
           "gate": "G2"
         }
       }
@@ -265,10 +265,11 @@
       "rules": "strict",
       "sides": {
         "engine": {
-          "owner": "FORMA-478",
+          "owner": "FORMA-556",
           "gate": "G2"
         }
-      }
+      },
+      "reading": "The six `validate` cases go through `formatString`. Two of them expect the step to refuse a bad template: `test_expression_parser_syntax_error_unclosed_brace` and `test_expression_parser_max_depth_exceeded_error`. For these two the harness resolves every bound property after the step, and the first error report is the step's error ([ARCHITECTURE.md](ARCHITECTURE.md), section 4.6)."
     },
     {
       "path": "conformance/core/functions.yaml",
@@ -313,7 +314,7 @@
       "reading": "Timing cases: run apart from the other tests, one at a time. `args.validation_config` names the rules.",
       "sides": {
         "engine": {
-          "owner": "FORMA-477",
+          "owner": "FORMA-554",
           "gate": "G2"
         }
       }
@@ -359,7 +360,7 @@
           "gate": "G2"
         },
         "validator": {
-          "owner": "FORMA-482",
+          "owner": "FORMA-555",
           "gate": "G2"
         }
       }
@@ -406,7 +407,7 @@
           "gate": "G2"
         },
         "validator": {
-          "owner": "FORMA-482",
+          "owner": "FORMA-555",
           "gate": "G2"
         }
       }
@@ -462,7 +463,7 @@
       "rules": "strict",
       "sides": {
         "engine": {
-          "owner": "FORMA-477",
+          "owner": "FORMA-554",
           "gate": "G2"
         }
       }
@@ -476,7 +477,7 @@
       "rules": "strict",
       "sides": {
         "engine": {
-          "owner": "FORMA-477",
+          "owner": "FORMA-554",
           "gate": "G2"
         }
       }
@@ -490,11 +491,11 @@
       "rules": "strict",
       "sides": {
         "engine": {
-          "owner": "FORMA-477",
+          "owner": "FORMA-554",
           "gate": "G2"
         },
         "validator": {
-          "owner": "FORMA-482",
+          "owner": "FORMA-555",
           "gate": "G2"
         }
       }
@@ -668,7 +669,7 @@
       "reading": "One turn is one run: it is closed after its messages. For a `direct_json` turn the harness takes the JSON between the tags.",
       "sides": {
         "validator": {
-          "owner": "FORMA-482",
+          "owner": "FORMA-555",
           "gate": "G2"
         }
       }
@@ -1513,7 +1514,8 @@
       "use": "Approvals, the dashboard",
       "rule": "Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes only a complete http or https address: see \"Addresses\".",
       "ticket": [
-        "FORMA-478"
+        "FORMA-478",
+        "FORMA-556"
       ],
       "upstream": [
         "F-CORE-19",
@@ -1533,6 +1535,21 @@
         },
         {
           "suite": "conformance/core/expressions.yaml"
+        },
+        {
+          "suite": "conformance/core/expressions.yaml",
+          "sides": [
+            "engine"
+          ],
+          "cases": [
+            "test_expression_parser_string_interpolation_multiple_bindings",
+            "test_expression_parser_escaped_interpolation_sequence",
+            "test_expression_parser_nested_function_call",
+            "test_expression_parser_data_type_coercion_matrix",
+            "test_expression_parser_syntax_error_unclosed_brace",
+            "test_expression_parser_max_depth_exceeded_error"
+          ],
+          "ticket": "FORMA-478"
         },
         {
           "suite": "conformance/core/index_function.yaml"
@@ -1628,7 +1645,9 @@
       "rule": "Set rule by rule: see \"Validation, rule by rule\"",
       "ticket": [
         "FORMA-477",
-        "FORMA-482"
+        "FORMA-554",
+        "FORMA-482",
+        "FORMA-555"
       ],
       "upstream": [
         "F-CORE-07",
@@ -1711,7 +1730,8 @@
             "test_v10_component_update_without_catalog_id_uses_surface_default",
             "test_v10_component_naming_catalog_is_checked_against_that_catalog",
             "test_batch_atomic_rollback_on_candidate_topology_cycle"
-          ]
+          ],
+          "ticket": "FORMA-554"
         }
       ]
     },

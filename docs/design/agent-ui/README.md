@@ -10,7 +10,8 @@ With both, a Forma app can show a screen that an agent composed from the app's o
 |---|---|
 | This file | The charter, the four deliverables, one request step by step, the three trust boundaries, and the decisions AU-1 to AU-17 |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | The building contract: modules, exports, dependency directions, the byte plan |
-| `PROFILE.md`, `profile.json` | What Forma does with each feature of the two standards, as a document and as data (FORMA-457) |
+| [PROFILE.md](PROFILE.md), [`profile.json`](profile.json) | What Forma does with each feature of the two standards, as a document and as data (FORMA-457) |
+| [CONFORMANCE.md](CONFORMANCE.md), [`conformance.json`](conformance.json) | Every upstream test suite, who runs it, and the answer for each case (FORMA-455) |
 | [BRIDGE.md](BRIDGE.md) | How every A2UI message travels inside AG-UI, in both directions (FORMA-461) |
 | [SECURITY.md](SECURITY.md) | The threat model, the requirements AS-n and every cap, each tied to a test (FORMA-460) |
 | [acceptance-matrix.md](acceptance-matrix.md) | Each rule of the standards we adopt, traced to a test and a ticket (FORMA-456) |
