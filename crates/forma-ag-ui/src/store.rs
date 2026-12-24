@@ -641,7 +641,7 @@ impl Thread {
     /// to hear that this is not all, as after a run that was cut.
     fn drop_what_no_page_reads(&mut self) {
         let is_too_large = |state: &mut Value| {
-            if patch::size(state) > MAX_STATE {
+            if patch::count_values(state) > MAX_STATE {
                 return true;
             }
             let event = replay::state_event(state.take());

@@ -36,6 +36,7 @@ pub use generated::{check, schema, types};
 pub use input::{parse_input, Rejection};
 pub use interrupt::{rfc3339, Answer, PendingInterrupts, ResumeError, Resumed};
 pub use limits::{BoxFuture, Limits, RunBudget};
+pub use patch::count_values;
 #[cfg(feature = "axum")]
 pub use record::{ThreadSink, ThreadSinkError};
 pub use run::{Run, RunError, RunIds, Sink, RUN_ABANDONED};

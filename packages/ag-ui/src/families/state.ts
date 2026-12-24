@@ -1,5 +1,6 @@
+import { countValues } from '../../../shared/json.js';
 import type { State } from '../generated/types.js';
-import { adopt, applyPatch, sizeOf, type DocumentSizes } from '../json-patch.js';
+import { adopt, applyPatch, type DocumentSizes } from '../json-patch.js';
 import { keepWithin } from '../limits.js';
 import type { EventFamily, RunStore } from '../store.js';
 
@@ -17,7 +18,7 @@ const STATE: EventFamily<SharedState> = {
     // Adopted whatever was skipped before it: that is how a page and an agent that drifted apart agree again.
     if (event.type === 'STATE_SNAPSHOT') {
       // It goes back with every request, and a server takes no larger one. A page that kept it could say nothing more.
-      keepWithin(draft.limits, 'maxPatchedValues', sizeOf(event.snapshot));
+      keepWithin(draft.limits, 'maxPatchedValues', countValues(event.snapshot));
       draft.state = { value: adopt(value, event.snapshot), sizes };
     } else if (event.type === 'STATE_DELTA') {
       const result = applyPatch(value === undefined ? {} : value, event.delta, draft.limits, sizes);

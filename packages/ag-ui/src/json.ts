@@ -1,4 +1,6 @@
-import { wellFormed } from '../../shared/json.js';
+import { isContainer, wellFormed } from '../../shared/json.js';
+
+export { isContainer };
 
 /** The object without its undefined members: as JSON has it, those are absent. */
 export const present = <const T extends object>(members: T): T =>
@@ -9,9 +11,6 @@ export function toJson(value: unknown): string | undefined {
   const json = JSON.stringify(value) as string | undefined;
   return json && wellFormed(json);
 }
-
-/** Whether `value` is an object or a list. */
-export const isContainer = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 /** Whether objects and arrays nest more than `levels` deep in `value`. It looks no deeper than that. */
 export const nestsDeeper = (value: unknown, levels: number): boolean =>

@@ -55,6 +55,15 @@ describe('a child that is named and never sent', () => {
   });
 });
 
+it('no id has half of a character, because no DOM id can be made of it', () => {
+  const scope = { catalog: () => CATALOG, surface: () => ({ catalogId: CATALOG.id }) };
+  /** What is refused of a surface id, a component id, a child in a list and the component of a template. */
+  const refused = (id: string): string[][] => [create([text('root')], {}, id), update(text(id, 'a')), update(box('a', 'b', id)), update(rowsOf('a', id, '/rows'))]
+    .map(message => checkMessage(message, scope).map(({ code, path }) => `${code} ${path}`));
+  for (const id of ['s\ud800', '\udc00s']) expect(refused(id)).toEqual(['/surfaceId', '/components/0/id', '/components/0/children/1', '/components/0/children/componentId'].map(path => [`VALIDATION_FAILED ${path}`]));
+  expect([refused('\u{20000}'), refused('\u{1f600}')[0]]).toEqual([[[], [], [], []], []]);
+});
+
 describe('the depth of the tree', () => {
   it.each(ANY)('is 50 with %s', (_name, validation) => {
     const { processor, errors, send } = page(validation);

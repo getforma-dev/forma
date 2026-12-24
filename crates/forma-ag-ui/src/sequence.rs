@@ -293,7 +293,7 @@ impl Sequencer {
         write_json(&state, io::sink()).map_err(|_| SequenceError::TooDeep)?;
         Ok(Self {
             page_tools: page_tools.iter().cloned().collect(),
-            state_size: state.as_ref().map_or(0, patch::size),
+            state_size: state.as_ref().map_or(0, patch::count_values),
             state,
             ..Self::default()
         })
@@ -387,7 +387,7 @@ impl Sequencer {
             }
             Event::StateSnapshot(_) => {
                 let snapshot = value.get_mut("snapshot").map(Value::take);
-                let size = snapshot.as_ref().map_or(0, patch::size);
+                let size = snapshot.as_ref().map_or(0, patch::count_values);
                 if size > MAX_STATE {
                     return Err(SequenceError::StateTooLarge);
                 }
@@ -398,7 +398,7 @@ impl Sequencer {
                 let state = self.state.as_mut().ok_or(SequenceError::NoState)?;
                 let is_copy = |it: &JsonPatchOperation| matches!(it, JsonPatchOperation::Copy(_));
                 let copies = event.delta.iter().any(is_copy);
-                let added = value.get("delta").map_or(0, patch::size);
+                let added = value.get("delta").map_or(0, patch::count_values);
                 let operations = operations(&mut value, "delta");
                 let refused = |error| refused_patch(error, "");
                 if !copies && self.state_size + added <= MAX_STATE {
@@ -407,7 +407,7 @@ impl Sequencer {
                 } else {
                     let mut next = state.clone();
                     patch::apply(&mut next, operations, false).map_err(refused)?;
-                    let size = patch::size(&next);
+                    let size = patch::count_values(&next);
                     if size > MAX_STATE {
                         return Err(SequenceError::StateTooLarge);
                     }

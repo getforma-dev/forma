@@ -75,7 +75,11 @@ Both paths must end in the state a fresh renderer would reach. So the bridge fir
 - A patch made only of such entries is applied by handing the new messages to the engine. Any other patch that applies is legal too: the bridge treats the patched content as a new snapshot.
 - The first event of an activity in a run is a delta only for a page that sent `forwardedProps.forma.surface` in this request (4.1). Every other client gets a full snapshot on every run. After either, more deltas may follow in the same run: whoever reads it has the content they add to.
 - A delta for an unknown activity, or a patch that does not apply, is skipped with a warning (S, `agui/docs/spec/1.0/events/activity.mdx:62-64` and `agui/docs/spec/1.0/basic/patterns/snapshots.mdx:60-68`) and puts the surface in doubt (F).
-- The content is a log and grows with each delta. Once it holds more than 200 messages, the page leaves out `forma.surface`, and the full paint that follows starts a new log (F). A server does not wait for that: after 256 messages with changes, also within one run, it paints in full. So what a thread keeps of a surface has a bound (F).
+- The content is a log and grows with each delta. Once it holds more than 200 messages or 50,000 JSON values, the page leaves out `forma.surface`, and the full paint that follows starts a new log (F).
+- A server does not wait for that, also within one run. In place of the next change it sends a full paint in two cases (F):
+  - The surface has had 256 messages with changes since its last full paint. So what a thread keeps of a surface has a bound.
+  - The changes would hold more than 50,000 values. A page refuses a delta after which the content holds more than 100,000, and the run ends there. It asks for changes with at most 50,000, so the other 50,000 are for the changes of one run. Of a paint, what is over 50,000 counts too, because the page may get changes after it in the same run. A surface with more values than that is therefore painted in full in each run.
+- **Both sides count alike** (F): each object, list, text, number, yes or no and `null` is one value, and a text is one more for every 16 characters (UTF-16 code units). A server that finds the activity in its thread at the start of a run counts from what is there.
 - The messages of one event are applied in order, and no state between two of them is ever drawn (F). If one is refused, the others stand and the surface is in doubt (2.7).
 
 ### 2.5 Message ids and surfaces
@@ -147,6 +151,8 @@ A removal makes its surface before it deletes it, and a page that already has 32
 | It finished, and the page names another surface | Nothing. The server forgets the removal |
 | It was cut, or the page names no surface for any other reason | The removal again, and full paints of the surfaces that are there |
 
+**This is kept for a thread, which has one page (F).** A second tab on the same thread draws and presses as the first does, but it never reads the runs of the first. So a surface that a run of the first tab took away stays on the second until that one is loaded again. What is pressed on it is refused. An application that opens one thread in several tabs loads the others again, or gives each tab a thread of its own.
+
 While the flag is false, or no surface is live, the request carries no `forma.surface`, and the server paints in full. The rule asks nothing about the reason and has no exceptions.
 AG-UI recommends the same to a producer that cannot be sure of the page's copy (S, `agui/docs/spec/1.0/basic/patterns/snapshots.mdx:26-29`).
 Its cost is one full redraw after an interrupted run, with text typed into the surface lost.
@@ -164,7 +170,7 @@ A producer that ends a run with an interrupt must first send every change that b
 | Function call to the agent | same (F) | Yes, when idle | Waits. The binding stays pending | The page reloads. On a timeout the binding becomes `null` (S, `a2ui/docs/a2ui_protocol.md:1631-1633`) |
 | Function response | same (F) | Yes, when the run ends, because the agent is waiting | Waits | The page reloads |
 | Capabilities and catalogs | `forwardedProps.forma.a2ui.a2uiRendererCapabilities` (F) and a `context` entry (U) | No, sent with every request | Not applicable | Never. Built fresh each time |
-| Returned data model | `forwardedProps.forma.a2ui.a2uiRendererDataModel` (F) | No, sent with every request | Edits stay on the page | Never sent if no request follows, or while it is over 1,048,576 bytes or 50,000 JSON values: the server would not take it, and a request that is too large never gets through. The values are counted as `forma-ag-ui` counts them, which refuses a request with more than 100,000 |
+| Returned data model | `forwardedProps.forma.a2ui.a2uiRendererDataModel` (F) | No, sent with every request | Edits stay on the page | Never sent if no request follows, or while it is over 1,048,576 bytes or 50,000 JSON values, together with the action that goes with it: the server would not take it, and a request that is too large never gets through. The values are counted as `forma-ag-ui` counts them, which refuses a request with more than 100,000 |
 
 A waiting error or function message is removed when `RUN_STARTED` of the run that carried it arrives (F). If the request fails before that, it is sent again. So a server may see a function message twice and must recognise its `functionCallId`.
 
@@ -243,7 +249,7 @@ A standard peer passes `forwardedProps` on untouched and gives it no meaning (S,
 - A page that was drawn on the server has a surface before its store has a state. It sends the state that came with the surface as `state`, with each request until one has started a run ([SSR.md](SSR.md) 4.4). `shows` cannot stand in for it: the new surface is built from `state`.
 - `shows` is a claim by the page. The server validates it like `state` and uses it only to compute the difference. A false claim can only spoil that page's own picture.
 - **The claim has to be the state that the thread's last run left.** Else another tab had a run since, or the page missed one, and its surface is not the one that the server has. It is then painted in full, and the thread, the page and the server's copy are one again. A server that does not know the thread takes the claim as it is.
-- On the page `shows` shares the room of the returned data (3.1). When there is none left for it, the page leaves out `surface`, and is painted in full.
+- On the page `shows` shares the room of the press and the returned data, and comes last (3.1). When there is none left for it, the page leaves out `surface`, and is painted in full.
 
 ### 4.2 `paint`
 
@@ -308,6 +314,7 @@ AG-UI versions, A2UI versions, catalogs and Forma's additions change independent
 | Newer page, older server | The server does not know the member or its version and ignores it. For `surface` that means a full paint. A page must accept a snapshot at any time, also after it asked for changes. Full paints and actions need nothing from `forma` |
 | The page's catalogs are unknown to the server | HTTP 422 `A2UI_CATALOG_MISMATCH` before the stream. The page asks the person to reload. A server that keeps the previous catalog during a rollout avoids this |
 | Same catalog, other layout: a page that an earlier release drew, and a release that calls the action of a button by another name | The page sends its state, and the new server finds no difference between two surfaces of its own. The press is refused. If the thread knows the surface, `shown` is empty for it and the page gets a full paint. If not, as when the threads did not outlive the release, the first press only makes the surface known, so that a plain restart does not cost what a person typed. The second press then brings the full paint |
+| Same catalog, other layout, and every action has the name it had | The page keeps what the earlier release drew. The server compares two surfaces of its own, so it sends the changes of the data and never the new layout. Nothing is refused, and nobody hears of it. A page that is loaded again has the new one. To bring it to open pages, put a number into the state that you raise when the layout changes, and build no old surface from a state with another number: the page then gets a full paint |
 | A message labelled `v0.9`, or any version but `1.0` | The engine refuses it and reports an error. The surface is not trusted. The usual cause is a missing `protocolVersion` in the context entry |
 | A newer AG-UI minor version | The run is served, with a warning (S, `agui/docs/spec/1.0/basic/versioning.mdx:93-99`) |
 | An unknown run outcome | The reader strips it and the run counts as a success (S, `agui/docs/spec/1.0/events/lifecycle.mdx:63-67`) |
@@ -426,9 +433,9 @@ Each name is followed by its line in the file.
 
 **FORMA-484, the bridge.** Size: M, at the upper end. Most of the risk is in the first two browser parts.
 
-- Browser: activity content to engine (snapshot, appended delta, any other patch, dropped activity); surface ownership across activities with keep-or-rebuild; status states, closed when a run ends; the trusted flag and the 200-message limit; the queue for `error` messages and the request builder. The application starts the runs ([ARCHITECTURE.md](ARCHITECTURE.md) section 6).
+- Browser: activity content to engine (snapshot, appended delta, any other patch, dropped activity); surface ownership across activities with keep-or-rebuild; status states, closed when a run ends; the trusted flag and the two limits on the log (2.4); the queue for `error` messages and the request builder. The application starts the runs ([ARCHITECTURE.md](ARCHITECTURE.md) section 6).
 - The run of a delta is not the run that made its activity, so the guard of `forma-ag-ui` has to be told that the page has it: `Run::continue_activity`.
-- Server: full-paint and delta events from the builder and differ of FORMA-483; reading `a2uiAction` and `forma` by version, and choosing the kind of request. A server that keeps a `Validator` for the thread's page applies the messages of a difference to it before it sends them, and paints in full if one is refused: the differ does not know what earlier surfaces left on the page ([ARCHITECTURE.md](ARCHITECTURE.md), D21).
+- Server: full-paint and delta events from the builder and differ of FORMA-483; reading `a2uiAction` and `forma` by version, and choosing the kind of request. A surface whose full paint is larger than one event may be is refused, and nothing is recorded. A change for which the page has no room (2.4) is sent as a full paint. A server that keeps a `Validator` for the thread's page applies the messages of a difference to it before it sends them, and paints in full if one is refused: the differ does not know what earlier surfaces left on the page ([ARCHITECTURE.md](ARCHITECTURE.md), D21).
 - *Unnecessary:* reading A2UI out of tool results, reading double-encoded text, sending status states, and taking message ids apart.
 - *Left to FORMA-523:* both function pairs. The place is fixed here and the queue is shared.
 - Of the two fixtures the ticket names, only `adk-express-1.0-live.json` is a stream. `a2ui-1.0-basic-catalog.json` is the catalog that goes in the context entry. The other captured streams are A2UI 0.9 or carry no A2UI, and are out of scope.

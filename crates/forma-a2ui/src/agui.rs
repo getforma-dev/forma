@@ -8,10 +8,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use forma_ag_ui::sse::frame;
 use forma_ag_ui::types::{
     ActivityDeltaEvent, ActivitySnapshotEvent, AddOperation, Event, JsonPatchOperation,
 };
-use forma_ag_ui::{DefaultTrustPolicy, Rejection, Run, RunError, Sink, TrustedInput};
+use forma_ag_ui::{count_values, DefaultTrustPolicy, Rejection, Run, RunError, Sink, TrustedInput};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -19,12 +20,10 @@ use crate::action::{decode_action, read_message, ActionError, DecodedAction, Iss
 use crate::capabilities::{CapabilitiesError, ServedCatalogs, RENDERER_CAPABILITIES};
 use crate::catalog::Catalog;
 use crate::check::{refusal_of, Problem};
-use crate::diff::{diff, Difference};
+use crate::diff::compare;
 use crate::returned_data::read_each;
-use crate::surface::{message, Surface};
-use crate::types::{
-    AgentToRendererMessage, RendererDataModel, RendererError, RendererToAgentMessage,
-};
+use crate::surface::{message, Surface, MAX_EVENT};
+use crate::types::{ErrorCode, RendererDataModel, RendererError, RendererToAgentMessage};
 use crate::validate::{ValidationConfig, Validator, MAX_SURFACES};
 use crate::PROTOCOL_VERSION;
 
@@ -46,6 +45,9 @@ const MAX_MESSAGES: usize = 32;
 const MAX_CHANGES: usize = 256;
 /// The name under which a thread keeps its [`PageSurfaces`].
 const KEPT: &str = "forma.a2ui";
+/// A page takes no change that makes an activity hold more than 100,000 JSON values. It asks for changes only while
+/// it holds at most half of them, and the other half is for the changes of one run (2.4).
+const MAX_CHANGED_VALUES: usize = 50_000;
 
 /// Lets a policy take what a page says about its surfaces: two keys of `forwardedProps` and one context entry.
 ///
@@ -271,8 +273,8 @@ impl From<CapabilitiesError> for Rejection {
 /// start of a run, and [`keep`](Self::keep) puts it back. So it goes when the thread is deleted or expires.
 ///
 /// It is plain data with serde. As JSON it holds what the surfaces offer. In memory it also holds the page as it was
-/// painted, from what the thread was shown or from the first full paint. Then no change is sent that such a page
-/// would refuse.
+/// painted, from what the thread was shown or from the first full paint, and how much was added since. Then no change
+/// is sent that such a page would refuse.
 ///
 /// **Keep it before you send the update.** A page that lost the connection still shows the old surface. What the
 /// new one does not offer any more can then not be pressed a second time there.
@@ -292,6 +294,9 @@ pub struct PageSurfaces {
     /// What drew the surfaces on the page, until `page` is made of it.
     #[serde(skip)]
     drawn: BTreeMap<String, Vec<Value>>,
+    /// By surface, how many JSON values its activity may hold beyond the half that a page starts a run with.
+    #[serde(skip)]
+    added: BTreeMap<String, usize>,
 }
 
 impl PageSurfaces {
@@ -306,6 +311,8 @@ impl PageSurfaces {
             let surface_id = surface_id.and_then(|id| id.strip_prefix('-'));
             let messages = activity.content.get(OPERATIONS).and_then(Value::as_array);
             if let (Some(id), Some(messages)) = (surface_id, messages) {
+                // Nothing as a rule: a page names no surface that is over it. One that does gets a full paint.
+                surfaces.added.insert(id.to_owned(), over_half(messages));
                 surfaces.drawn.insert(id.to_owned(), messages.clone());
             }
         }
@@ -327,27 +334,53 @@ impl PageSurfaces {
     ///
     /// `old` is what the page shows: built from [`PageRequest::shown`], or what you sent before in this same run,
     /// which every client has then. The page gets what changed. Without `old` it gets a full paint, and so it does
-    /// when a change would not do, and once 256 messages have come since the last one.
+    /// when a change would not do, and once 256 messages or 50,000 JSON values have come since the last one.
     ///
     /// # Errors
     ///
-    /// Why `new` cannot be painted. Nothing is recorded then.
+    /// Why `new` cannot be painted: it is not whole, or with all of its data it does not fit into one event of
+    /// 1,048,576 bytes, the largest that a page reads. That holds for a small change too: a page that lost the
+    /// connection needs all of it. Nothing is recorded then.
     pub fn show(
         &mut self,
         old: Option<&Surface>,
         new: &Surface,
     ) -> Result<SurfaceUpdate, Vec<Problem>> {
-        let difference = match old {
-            Some(old) => diff(old, new)?,
-            None => Difference::FullPaint(Box::new(new.paint()?)),
+        let (creation, changes) = match old {
+            Some(old) => compare(old, new)?,
+            None => (new.paint()?, None),
         };
-        let event = match difference {
-            Difference::Changes(messages) if self.page_takes(new, &messages) => {
-                change(new.id(), messages)
+        let creation = json!(creation);
+        let whole = paint(new.id(), vec![creation.clone()]);
+        if !fits(&whole) {
+            return Err(vec![Problem {
+                code: ErrorCode::ValidationFailed,
+                surface_id: new.id().to_owned(),
+                component_id: None,
+                path: String::new(),
+                message: format!("Must fit into one event of {MAX_EVENT} bytes with all of its data, because a page reads no larger one"),
+            }]);
+        }
+        let changes = changes.map(|messages| {
+            let messages: Vec<Value> = messages.iter().map(|message| json!(message)).collect();
+            (change(new.id(), &messages), messages)
+        });
+        let before = self.added.get(new.id()).copied().unwrap_or_default();
+        let (event, added) = match changes {
+            Some((None, messages)) if self.page_takes(new, &messages) => (None, before),
+            Some((Some(event), messages))
+                if before + count(&messages) <= MAX_CHANGED_VALUES
+                    && fits(&event)
+                    && self.page_takes(new, &messages) =>
+            {
+                (Some(event), before + count(&messages))
             }
-            Difference::Changes(_) => Some(self.repaint(new, new.paint()?)?),
-            Difference::FullPaint(paint) => Some(self.repaint(new, *paint)?),
+            _ => {
+                self.repaint(new, &creation)?;
+                (Some(whole), over_half([&creation]))
+            }
         };
+        self.added.insert(new.id().to_owned(), added);
         self.issued.issue(new);
         Ok(SurfaceUpdate(event))
     }
@@ -359,6 +392,7 @@ impl PageSurfaces {
         self.issued.withdraw(surface_id);
         self.changes.remove(surface_id);
         self.drawn.remove(surface_id);
+        self.added.remove(surface_id);
         if let Some(page) = &mut self.page {
             // To delete what is not there does nothing.
             let _ = page.check(&deletion(surface_id));
@@ -394,7 +428,7 @@ impl PageSurfaces {
 
     /// Whether the page takes these messages, as far as this server knows it, and there is room for them. The
     /// differ does not know what earlier surfaces left there.
-    fn page_takes(&mut self, new: &Surface, messages: &[AgentToRendererMessage]) -> bool {
+    fn page_takes(&mut self, new: &Surface, messages: &[Value]) -> bool {
         let changes = self.changes.get(new.id()).copied().unwrap_or_default() + messages.len();
         if changes > MAX_CHANGES {
             return false;
@@ -402,8 +436,7 @@ impl PageSurfaces {
         self.recall(new.catalogs());
         let takes = self.page.as_mut().is_none_or(|page| {
             let mut messages = messages.iter();
-            messages.all(|message| page.check(&json!(message)).is_ok())
-                && page.complete(new.id()).is_ok()
+            messages.all(|message| page.check(message).is_ok()) && page.complete(new.id()).is_ok()
         });
         if takes && changes > 0 {
             self.changes.insert(new.id().to_owned(), changes);
@@ -428,26 +461,21 @@ impl PageSurfaces {
     }
 
     /// The page drops the surface it has and makes the new one.
-    fn repaint(
-        &mut self,
-        new: &Surface,
-        creation: AgentToRendererMessage,
-    ) -> Result<Event, Vec<Problem>> {
+    fn repaint(&mut self, new: &Surface, creation: &Value) -> Result<(), Vec<Problem>> {
         self.recall(new.catalogs());
-        let creation = json!(creation);
         let gone = deletion(new.id());
         let known = self.page.as_mut().is_some_and(|page| {
             let _ = page.check(&gone);
-            page.check(&creation).is_ok()
+            page.check(creation).is_ok()
         });
         if !known {
             // The first paint. Or a page with other catalogs, or with no room left: it was loaded again.
             let mut page = Validator::new(new.catalogs().to_vec(), ValidationConfig::outgoing());
-            page.check(&creation)?;
+            page.check(creation)?;
             self.page = Some(page);
         }
         self.changes.remove(new.id());
-        Ok(paint(new.id(), vec![creation]))
+        Ok(())
     }
 }
 
@@ -508,12 +536,29 @@ fn paint(surface_id: &str, messages: Vec<Value>) -> Event {
     })
 }
 
+/// Whether a page reads an event of this size.
+fn fits(event: &Event) -> bool {
+    // One that nests too deep has no frame. The run says so when it is sent.
+    frame(event).map_or(true, |frame| frame.len() <= MAX_EVENT)
+}
+
+/// How many JSON values these messages are made of, as a page counts them.
+fn count<'a>(messages: impl IntoIterator<Item = &'a Value>) -> usize {
+    messages.into_iter().map(count_values).sum()
+}
+
+/// How far an activity with these messages is over the half that a page starts a run with. The content and its list
+/// are two values more.
+fn over_half<'a>(messages: impl IntoIterator<Item = &'a Value>) -> usize {
+    (2 + count(messages)).saturating_sub(MAX_CHANGED_VALUES)
+}
+
 /// Only what changed (2.4).
-fn change(surface_id: &str, messages: Vec<AgentToRendererMessage>) -> Option<Event> {
-    let add = |message| {
+fn change(surface_id: &str, messages: &[Value]) -> Option<Event> {
+    let add = |message: &Value| {
         JsonPatchOperation::Add(AddOperation {
             path: format!("/{OPERATIONS}/-"),
-            value: json!(message),
+            value: message.clone(),
             ..Default::default()
         })
     };
@@ -521,7 +566,7 @@ fn change(surface_id: &str, messages: Vec<AgentToRendererMessage>) -> Option<Eve
         Event::ActivityDelta(ActivityDeltaEvent {
             message_id: activity_id(surface_id),
             activity_type: ACTIVITY.to_owned(),
-            patch: messages.into_iter().map(add).collect(),
+            patch: messages.iter().map(add).collect(),
             ..Default::default()
         })
     })
