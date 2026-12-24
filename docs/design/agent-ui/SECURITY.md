@@ -136,6 +136,9 @@ The engine's caps are fixed. The reader's and the server's are defaults that an 
 | Messages in one surface activity | 200 | Bridge | Bridge contract | Past it the page asks for a full paint, which starts a new log ([BRIDGE.md](BRIDGE.md) 2.4) |
 | JSON depth outside A2UI: state, patch values, request body | 64 | Reader, `forma-ag-ui` | Chosen | Holds an A2UI payload of depth 50 and its envelope. forma-ir uses 64 too |
 | Request body | 2,097,152 bytes | `forma-ag-ui` | Measured, Axum's default | 870 times the largest measured request. Holds the 42,686-byte Basic Catalog 49 times |
+| Time for the request body | 30 s | `forma-ag-ui` | Chosen | The largest body at under 1 Mbit/s. A client that sends nothing holds a connection no longer |
+| JSON values in a request | 100,000 | `forma-ag-ui` | Chosen | A small value costs many times its text in memory. The same number as for state |
+| A thread, run or message id | 256 bytes | `forma-ag-ui` | Chosen | The store keeps ids. A UUID has 36 |
 | Messages read from a request | The last 200 | `forma-ag-ui` | Chosen | A standard client sends the whole conversation, and history comes from the server's store (AS-4). Older messages are skipped, not refused, so a long thread keeps working. The body cap bounds the parse |
 | Returned data model, all surfaces | 1,048,576 bytes, depth 50 | `forma-a2ui` | Chosen, upstream | It was sent in events no larger than this |
 | Error reports waiting on the page | 32 | Bridge | Bridge contract | The first 32 are kept |
@@ -143,7 +146,9 @@ The engine's caps are fixed. The reader's and the server's are defaults that an 
 | Runs open at once | 4 for one owner, 1 for one thread | `forma-ag-ui` | Chosen | The standard has no channel during a run, so two runs on a thread would race. Four allows a few tabs |
 | Events waiting to be sent | 64, then the run is cancelled after 30 s | `forma-ag-ui` | Chosen | A page that stops reading slows the producer instead of filling memory |
 | Repairs of one surface by the model | 2 | `forma-a2ui` | Chosen | Each repair is a paid model call. Cost is at most three times one call |
-| History kept for one thread | 200 messages; one snapshot and 256 changes per surface | `forma-ag-ui` | Chosen | 256 changes are then folded into a snapshot, so replay cost is bounded |
+| History kept for one thread | 200 messages and 4,194,304 bytes; 1,000 run ids; one snapshot and 256 changes per surface | `forma-ag-ui` | Chosen | Two of the largest requests fit. 256 changes are then folded into a snapshot, so replay cost is bounded |
+| All threads, default store | 268,435,456 bytes | `forma-ag-ui` | Chosen | The owner who holds most loses their longest idle thread, so nobody can push others out |
+| Saving a stopped run | 10 s | `forma-ag-ui` | Chosen | A store that hangs does not keep the thread closed |
 | Idle thread, default store | 24 hours | `forma-ag-ui` | Chosen | The default store is memory. An application with a real store sets its own period |
 | Diagnostics kept by one run store | 100, one warning for each kind | Reader, engine | Chosen | A hostile stream cannot grow the log |
 | Events kept by the inspector | 1,000 | Inspector, development only | Chosen | A ring. Absent from production builds |
@@ -265,7 +270,7 @@ The standards define no credential, and the crates add none. An endpoint mounted
 | Authenticate anyone | Sessions and identity are the application's | The run extractor takes an owner key from the application's own middleware. It has no default owner: a route without one does not serve |
 | Authorize an action, a tool or a thread | Only the application knows who may do what | AS-10 and AS-21 prove a request answers something the server issued. The decoded action or result is then a typed value for application code. Nothing runs by itself |
 | Limit spending for a user | The crates hold no prices and no ledger | A hook before each run that can refuse it, and token usage reported after each run (FORMA-519) |
-| Limit rate across processes | The built-in limiter is memory in one process | The limiter can be replaced. A deployment with several instances limits at its proxy or shared store |
+| Limit rate across processes | The built-in limiter is memory in one process | Its numbers are set in code, and the hook before each run can ask a shared counter. A deployment with several instances limits at its proxy or shared store |
 | Store threads durably, encrypt them, or decide how long to keep them | Storage and retention law differ by application | `ThreadStore`, with expiry and deletion calls (FORMA-520). The default is memory and is lost on restart |
 | Detect prompt injection or moderate content | No reliable method exists | `TrustPolicy` sees every request. AS-22 keeps page text out of instructions. AS-7 and AS-10 limit what a steered model can cause |
 | Draw the consent control | It must look like the application, not like the agent | A registry and a callback (FORMA-518). The inspector lists each call and its consent |
@@ -280,6 +285,7 @@ The standards define no credential, and the crates add none. An endpoint mounted
 4. **Browsers without Trusted Types** lose the second line of AS-1. The scan of built files and the text-node tests remain.
 5. **Any script already on the page** can call the shared `forma` mint ([docs/TRUSTED-TYPES.md](../../TRUSTED-TYPES.md)). The packages give no isolation from it.
 6. **Context values in an action are user input.** AS-10 proves the action was offered. It does not prove the values are honest.
+7. **An old browser on an open network.** Without `Sec-Fetch-Site`, the server compares `Origin` with `Host`, and it often cannot know whether TLS ended at a proxy. A forged `http` page of the same host then passes, unless the proxy sends `X-Forwarded-Proto`. HSTS closes it.
 
 ## 11. Decisions made in this document
 

@@ -377,9 +377,6 @@ impl<O: Owner> RunRequest<O> {
             Some(stored) => (stored.thread, Some(stored.revision)),
             None => (Thread::default(), None),
         };
-        if thread.has_run(&request.run_id) {
-            return Err(Rejection::RunIdUsed);
-        }
         let ids = RunIds {
             thread_id: request.thread_id.clone(),
             run_id: request.run_id.clone(),

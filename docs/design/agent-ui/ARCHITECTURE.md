@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D22, each with its reason.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D23, each with its reason.
 
 ## 1. Rules for builders
 
@@ -639,10 +639,11 @@ export interface SurfaceStatus { messageId: string; status: 'building' | 'retryi
 | `src/run.rs`, `src/sequence.rs` | `Run`, `RunIds`, `Sink`, `RunError`, `RUN_ABANDONED`; `Sequencer`, `SequenceError` | FORMA-466. FORMA-522 adds the order of reasoning and subagents to `sequence.rs`, which refuses both until then |
 | `src/patch.rs` | JSON Patch over the state and the activities the guard tracks. Private | FORMA-466 |
 | `src/sse.rs`, `src/channel.rs` | `frame`, `KEEP_ALIVE`, `RESPONSE_HEADERS` (AS-23); `RunStream`, the SSE response of a run; `ChannelSink`, a bounded channel that is a `Sink`; `Canceller`; `ChannelError`. The channel is behind the `axum` feature | FORMA-466 |
-| `src/input.rs`, `src/limits.rs` | `parse_input`, `Rejection`; body size, messages read, rate, open runs, and `RunBudget`, asked before a run starts (AS-14) | FORMA-467 |
-| `src/trust.rs`, `src/store.rs` | `TrustPolicy`, `DefaultTrustPolicy`, `TrustedInput`, `Dropped`; `ThreadStore`, `MemoryThreadStore` | FORMA-467; FORMA-520 adds replay, bounds and retention to the store |
+| `src/input.rs`, `src/limits.rs` | `parse_input`, `Rejection`; `Limits`: body size and time, messages read, rate, open runs; `RunBudget`, asked before a run starts (AS-14) | FORMA-467 |
+| `src/trust.rs`, `src/store.rs` | `TrustPolicy`, `DefaultTrustPolicy`, `Admitted`, `TrustedInput`, `Dropped`, `reads_as`, `result_reads_as`; `Thread`, `Entry`, `Origin`, `ThreadStore`, `Stored`, `StoreError`, `MemoryThreadStore` | FORMA-467; FORMA-520 adds replay, and the bounds and retention it needs, to the store |
+| `src/record.rs` | `ThreadSink`, the sink of a run on a stored thread: what goes to the page also goes into the thread. Behind the `axum` feature | FORMA-467 |
 | `src/interrupt.rs`, `src/audit.rs` | The interrupt outcome and the check of a resuming request; `AuditSink` and the default that writes log lines | FORMA-472, and FORMA-517 adds the approval state; FORMA-519 |
-| `src/axum.rs` | The extractor, the refusal of cross-site requests | FORMA-467 |
+| `src/axum.rs` | `RunRequest`, the extractor; `RunEndpoint`, what a route needs; `Owner`; the refusal of cross-site requests | FORMA-467 |
 | `examples/run_server.rs` | The server the verification lane starts, with one route for each way a run can go | FORMA-466. FORMA-468 adds the scenarios it needs |
 
 ```rust
@@ -685,9 +686,32 @@ impl IntoResponse for RunStream {}
 impl Canceller { pub fn cancel(&self); pub fn is_cancelled(&self) -> bool; }
 
 pub fn parse_input(body: &[u8], limits: &Limits) -> Result<RunAgentInput, Rejection>;
-pub trait TrustPolicy { fn admit(&self, input: RunAgentInput, thread: &Thread) -> Admitted; }
-pub trait RunBudget { fn allow(&self, owner: &str, thread: &str) -> impl Future<Output = bool> + Send; }
-pub struct Admitted { pub input: TrustedInput, pub dropped: Vec<Dropped> }
+pub trait TrustPolicy: Send + Sync {
+    fn admit(&self, input: RunAgentInput, thread: &Thread) -> Result<Admitted, Rejection>;
+}
+pub struct Admitted {
+    pub messages: Vec<Message>, pub page_tools: Vec<Tool>, pub state: Value,
+    pub context: Vec<Context>, pub forwarded_props: Map<String, Value>, pub dropped: Vec<Dropped>,
+}
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub trait RunBudget: Send + Sync {
+    fn allow<'a>(&'a self, owner: &'a str, thread_id: &'a str) -> BoxFuture<'a, bool>;
+}
+pub trait ThreadStore: Send + Sync { // each returns a `BoxFuture<Result<…, StoreError>>`
+    fn load(&self, owner: &str, thread_id: &str) -> Option<Stored>;
+    fn save(&self, owner: &str, thread_id: &str, over: Option<u64>, thread: &Thread) -> u64;
+    fn delete(&self, owner: &str, thread_id: &str);
+    fn delete_owner(&self, owner: &str);
+}
+
+// Behind the `axum` feature.
+pub trait Owner { fn owner_key(&self) -> String; }
+impl<S, O: Owner + FromRequestParts<S>> FromRequest<S> for RunRequest<O> where RunEndpoint: FromRef<S> {}
+impl<O> RunRequest<O> {
+    pub fn input(&self) -> &TrustedInput;
+    pub async fn respond<W, F>(self, work: W) -> Result<RunStream, Rejection>
+    where W: FnOnce(TrustedInput, Run<ThreadSink>) -> F + Send + 'static, F: Future<Output = ()> + Send + 'static;
+}
 ```
 
 **D18. The types carry the life of a run. A guard carries the rest.** `start` is the only way to write `RUN_STARTED`, and the endings take the run by value, so nothing can follow them. `emit` refuses the three run events and passes every other event through the `Sequencer`: what opens must close, nothing is open at the finish, and a tool the page runs gets no result. Those rules cannot be types, because the standard lets several messages and tool calls be open at once. A refused event is an `Err`, never a panic, and the run goes on without it. Typed helpers such as `text_start` only build an event and call `emit`.
@@ -702,6 +726,17 @@ pub struct Admitted { pub input: TrustedInput, pub dropped: Vec<Dropped> }
 Writing is `async`, because a page that stops reading has to slow the producer, and a synchronous `send` on a full channel can only fail or block a thread. `ChannelSink` waits for room, and after 30 seconds it cancels the run ([SECURITY.md](SECURITY.md) section 6). `RunStream::spawn` gives the work its own task, because a response body that nobody reads is not polled and could not see the time pass. It drops the work when the page goes away, when it stalls and when a `Canceller` says so, also while the work waits for something else. All three stop an open run only. The response closes when the work lets go of the sink, which the endings give back because a response may carry several runs, and what the work does after the end, such as saving the thread, goes on without the page and has no time limit here. It sends the keep-alive comment. `Vec<Event>` is the sink for tests: its future is always ready, so the default features need no async runtime. `fail` takes a code and a sentence, both `'static`, so the text of a source error does not compile (AS-8).
 
 **D19. `TrustedInput` is a different type from `RunAgentInput`.** Code that plans a run can only be handed what the policy admitted, with its history from the `ThreadStore` (AS-4). What the policy dropped becomes one `forma.input.dropped` custom event.
+
+- **The policy chooses, the thread insists.** A policy says what is taken. `Thread::begin` then holds four rules under every policy: a run id is new, a message id is new, an id is short, and a tool result answers a call that waits. `TrustedInput` has no public constructor.
+- **A standard page sends its whole history each time.** A message whose id the thread holds is therefore skipped without a word, and the server's copy counts. Any other message is dropped and named, but for the last one if a person wrote it, and results of page tools.
+- **A tool result that is not wanted** is dropped and named in front of a question. At the end of a request nothing else asks for a run, so it refuses the request. A wanted one that fails its schema always does, because a page that thinks it has answered would wait for ever.
+- **An unanswered call keeps waiting**, also after the next question. Its result then goes right behind its call, where models want it. `TrustedInput::unanswered_calls` names the open ones; the crate never makes up an answer.
+- **A state that is not accepted refuses the request.** To drop it would leave the page and the server with two baselines for the same changes.
+- **The model gets the application's description of a page tool**, not the one in the request.
+- **What the page wrote is marked** `Origin::Page` in the history: the role does not say it, because a tool message comes from the server or from the page.
+- **`unchecked_resume` hands on the answers to interrupts unjudged.** `src/interrupt.rs` judges them.
+
+**D23. A run on a thread is a lease and a revision.** One process allows one open run for each owner and thread. `ThreadStore::save` compares the revision and writes in one step, so servers that share a store cannot overwrite each other either: the later one is refused, and its page is told with `THREAD_NOT_SAVED`. The same rule keeps a run from bringing back a thread that was deleted under it. The thread is saved twice in a run: with the person's message before it starts, and with the answer **before the page sees the end**, because a page that ran a tool sends its result at once. A stopped run is saved as far as it came. The store saves a `Thread` whole, so it holds no rule but the comparison.
 
 | Feature | Adds | Default |
 |---|---|---|

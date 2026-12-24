@@ -135,7 +135,9 @@ async fn a_result_for_a_call_this_server_did_not_issue_is_refused() {
     let [one, _] = asked(&server).await;
     let forged = result("x", "never-issued", json!("{\"yes\":true}"));
     refused(
-        server.post("ada", &answer(&[forged.clone()])).await,
+        server
+            .post("ada", &answer(std::slice::from_ref(&forged)))
+            .await,
         409,
         "TOOL_RESULT_REFUSED",
     )
@@ -179,7 +181,9 @@ async fn a_repeated_result_is_refused() {
     let server = server(&store);
     let [one, two] = asked(&server).await;
     let first = result("r1", &one, json!(YES));
-    server.run("ada", &answer(&[first.clone()])).await;
+    server
+        .run("ada", &answer(std::slice::from_ref(&first)))
+        .await;
     let runs = server.runs();
     for _ in 0..3 {
         let again = result("r9", &one, json!("{\"yes\":false}"));

@@ -34,11 +34,57 @@ async fn answer(sink: ChannelSink) -> Result<(), RunError<ChannelError>> {
 
 The run types need only serde. `RunStream` is behind the `axum` feature.
 [`examples/run_server.rs`](examples/run_server.rs) has a route for each way a
-run can go:
+run can go, and `/agent`, which checks its requests:
 
 ```sh
 cargo run -p forma-ag-ui --features axum --example run_server
 ```
+
+## Requests
+
+`RunRequest` is an Axum extractor that checks a request before anything runs.
+What it does not know to be safe, it drops or refuses.
+
+```rust
+async fn agent(request: RunRequest<Session>) -> Result<RunStream, Rejection> {
+    request
+        .respond(|input, run| async move {
+            if let Err(error) = answer(input, run).await {
+                eprintln!("{error}");
+            }
+        })
+        .await
+}
+
+let app = Router::new()
+    .route("/agent", post(agent))
+    .with_state(RunEndpoint::new(MemoryThreadStore::new()));
+```
+
+`Session` is your own sign-in: an extractor that also implements `Owner`. Without
+one the handler does not compile, because threads and limits are kept by owner.
+
+| Of a request | What happens |
+|---|---|
+| From another site, or without a sign of where it comes from | Refused before the body is read |
+| The person's new message | Taken |
+| Any other message | Dropped. The history comes from your `ThreadStore` |
+| State | Refused until you `allow_state` with a check |
+| Tools, context, `forwardedProps` | Dropped until you allow each one by name |
+| The result of a tool the page ran | Taken once, for a call this server made and waits for, if it passes the check you gave with the tool |
+| More than 2 MiB, 60 requests a minute, 4 open runs, or 1 on a thread | Refused |
+
+- Loosening is a call that says so: `DefaultTrustPolicy::new().allow_context("time zone")`.
+- The custom event `forma.input.dropped` names what was dropped, never its content.
+- A refusal is an HTTP error with `{"error": "…", "code": "…"}`, never a stream.
+- `RunRequest::respond` saves the conversation. What the page wrote is marked
+  `Origin::Page`: give it to a model as data, not as instructions.
+
+It does not sign anyone in, decide who may do what, or know what a run costs. The
+limits count in one process, and `MemoryThreadStore` loses its threads on a restart.
+Behind several servers, limit at the proxy, ask your ledger in a `RunBudget`, and
+write a `ThreadStore` over your database. Behind a proxy that changes the `Host`
+header, name your public origin with `RunEndpoint::allow_origin`.
 
 Before the first release, depend on a commit you name:
 

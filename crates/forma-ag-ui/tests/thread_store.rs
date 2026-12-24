@@ -2,6 +2,7 @@
 
 mod support;
 
+use std::future::poll_fn;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,6 +11,7 @@ use forma_ag_ui::{
     BoxFuture, MemoryThreadStore, RunEndpoint, RunError, StoreError, Stored, Thread,
     ThreadSinkError, ThreadStore,
 };
+use futures_core::Stream;
 use serde_json::{json, Value};
 use support::event;
 use support::http::{ask, events, history, refused, with, Server};
@@ -326,9 +328,26 @@ async fn a_run_that_does_not_finish_is_kept_as_far_as_it_came() {
 #[tokio::test]
 async fn the_page_can_ask_again_the_moment_a_run_ends() {
     let store = Slow(MemoryThreadStore::new(), Duration::from_millis(3));
-    let server = Server::answering(RunEndpoint::new(store));
-    for turn in 0..30 {
-        server.run("ada", &ask("t", &turn.to_string())).await;
+    // The agent goes on after the run, and holds the sink all the time.
+    let server = Server::new(RunEndpoint::new(store), |input, mut run| async move {
+        let id = format!("{}/answer", input.run_id());
+        run.text(id, "Hello.").await.unwrap();
+        let _sink = run.complete().await.unwrap();
+        std::future::pending().await
+    });
+    let mut open = Vec::new();
+    for turn in 0..20 {
+        let response = server.post("ada", &ask("t", &turn.to_string())).await;
+        assert_eq!(response.status(), 200, "turn {turn}");
+        let mut body = Box::pin(response.into_body().into_data_stream());
+        loop {
+            let chunk = poll_fn(|cx| body.as_mut().poll_next(cx)).await;
+            let text = String::from_utf8(chunk.unwrap().unwrap().to_vec()).unwrap();
+            if text.contains("RUN_FINISHED") {
+                break;
+            }
+        }
+        open.push(body);
         assert_eq!(server.last_input().history().len(), 2 * turn + 1);
     }
 }
@@ -387,7 +406,7 @@ async fn runs_at_once_on_one_thread_lose_and_mix_nothing() {
 #[tokio::test]
 async fn two_servers_with_one_store_do_not_overwrite_each_other() {
     let store = Arc::new(MemoryThreadStore::new());
-    let (permit, given) = (Arc::new(tokio::sync::Semaphore::new(0)), ());
+    let permit = Arc::new(tokio::sync::Semaphore::new(0));
     let gate = Arc::clone(&permit);
     let slow = Server::new(RunEndpoint::new(Arc::clone(&store)), move |_, mut run| {
         let gate = Arc::clone(&gate);
@@ -401,7 +420,6 @@ async fn two_servers_with_one_store_do_not_overwrite_each_other() {
             ));
         }
     });
-    let () = given;
     let quick = Server::answering(RunEndpoint::new(Arc::clone(&store)));
     let open = slow.post("ada", &ask("t", "one")).await;
     quick.run("ada", &ask("t", "two")).await;

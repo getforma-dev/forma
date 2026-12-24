@@ -93,7 +93,7 @@ impl Thread {
     }
 
     /// Adds a run and what the page brought to it: the person's message and the
-    /// results of page tools. [`RunRequest`](crate::RunRequest) calls it with
+    /// results of page tools. `RunRequest` calls it with
     /// what the [`TrustPolicy`](crate::TrustPolicy) admitted.
     ///
     /// These rules hold under every policy. A result goes right behind its call,

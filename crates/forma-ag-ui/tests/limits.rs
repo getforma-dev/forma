@@ -39,33 +39,40 @@ async fn a_body_one_byte_over_the_cap_gets_413_and_no_stream() {
     )
     .await;
 
-    // Declared too large: not read. Not declared: read up to the cap.
+    // Declared too large: not read.
     let body = Untouched::default();
     let mut declared = request("ada", body.body());
     let length = (CAP + 1).to_string().parse().unwrap();
     declared.headers_mut().insert("content-length", length);
     refused(server.send(declared).await, 413, "BODY_TOO_LARGE").await;
     assert!(!body.was_read());
-    let chunks: Vec<_> = over.as_bytes().chunks(65_536).map(<[u8]>::to_vec).collect();
-    let body = Body::from_stream(Chunks(chunks.into_iter()));
+    // Not declared: read up to the cap and no further.
+    let read = Arc::new(AtomicUsize::new(0));
+    let body = Body::from_stream(Endless(Arc::clone(&read)));
     refused(
         server.send(request("ada", body)).await,
         413,
         "BODY_TOO_LARGE",
     )
     .await;
+    assert_eq!(read.load(Ordering::SeqCst), CAP / CHUNK + 1);
     assert_eq!(server.runs(), 1);
 }
 
-struct Chunks(std::vec::IntoIter<Vec<u8>>);
+const CHUNK: usize = 65_536;
 
-impl futures_core::Stream for Chunks {
+/// Spaces without end, in chunks it counts. It gives up long after the cap, so
+/// that a server without one fails and does not hang.
+struct Endless(Arc<AtomicUsize>);
+
+impl futures_core::Stream for Endless {
     type Item = Result<Vec<u8>, std::convert::Infallible>;
     fn poll_next(
-        mut self: std::pin::Pin<&mut Self>,
+        self: std::pin::Pin<&mut Self>,
         _: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Option<Self::Item>> {
-        std::task::Poll::Ready(self.0.next().map(Ok))
+        let read = self.0.fetch_add(1, Ordering::SeqCst);
+        std::task::Poll::Ready((read < 200).then(|| Ok(vec![b' '; CHUNK])))
     }
 }
 
