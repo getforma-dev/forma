@@ -21,7 +21,7 @@ jobs:
   report:
     if: github.repository == 'getforma-dev/forma'
     runs-on: ubuntu-24.04
-    # Measured on an Apple M-series, with nothing built: 35 s for the report. A runner takes a few minutes.
+    # Measured on an Apple M-series, with nothing built: 35 s for the report. The install and the first build of the crates come on top.
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -206,8 +206,6 @@ export async function checkPackages(packages = JSON.parse(readFileSync(PACKAGES,
   }));
 }
 
-const STATES = { open: 'open', closed: 'closed' };
-
 /**
  * The upstream discussions that touch something we added, as they stand now. Of GitHub's answer only
  * two known words, a number, a date and the title are taken. `state` is absent when it gave no usable answer.
@@ -217,8 +215,8 @@ export async function checkWatched(watched = JSON.parse(readFileSync(WATCHED, 'u
     try {
       const response = await get(`https://api.github.com/repos/${entry.repository}/issues/${entry.number}`, { headers: { accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(20_000) });
       const { state, title, comments, updated_at: updated } = response.ok ? await response.json() : {};
-      if (!Object.hasOwn(STATES, state) || typeof title !== 'string' || !Number.isSafeInteger(comments) || !/^\d{4}-\d\d-\d\dT/.test(updated)) return { ...entry };
-      return { ...entry, state: STATES[state], title, comments, updated: updated.slice(0, 10) };
+      if (!['open', 'closed'].includes(state) || typeof title !== 'string' || !Number.isSafeInteger(comments) || !/^\d{4}-\d\d-\d\dT/.test(updated)) return { ...entry };
+      return { ...entry, state, title, comments, updated: updated.slice(0, 10) };
     } catch { return { ...entry }; }
   }));
 }
