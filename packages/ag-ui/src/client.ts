@@ -93,6 +93,7 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
     const { threadId, runId } = input;
     if (thread !== undefined && threadId !== thread) throw new MalformedEventError('request/threadId: this client serves another thread');
     if (sentIds.has(runId)) throw new MalformedEventError('request/runId: it was used before on this thread');
+    for (const family of families) family.checkRequest?.(input, store.state(family));
     thread = threadId;
     sentIds.add(runId);
     const body = JSON.stringify(input);

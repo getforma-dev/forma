@@ -1,6 +1,8 @@
 export { createAgUiClient, RunActiveError } from './client.js';
 export type { AgUiClient, ClientOptions, Middleware, RunHooks, RunResult } from './client.js';
 export { activities, selectActivities } from './families/activities.js';
+export { interrupts, resume, selectInterrupts } from './families/interrupts.js';
+export type { PendingInterrupt } from './families/interrupts.js';
 export { selectState, state } from './families/state.js';
 export { selectSteps, steps } from './families/steps.js';
 export type { Step } from './families/steps.js';

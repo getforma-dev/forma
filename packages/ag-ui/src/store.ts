@@ -50,6 +50,8 @@ export interface EventFamily<S = unknown> {
   reset?(draft: Draft<S>, at: 'request' | 'run'): void;
   /** The request, as it was sent, when its first run has started: what the run's changes build on. Comes after `reset`. */
   start?(input: RunAgentInput, draft: Draft<S>): void;
+  /** Throws when the request, with every offer in it, may not be sent. The run then settles as `rejected`. */
+  checkRequest?(input: RunAgentInput, state: S): void;
   /** What this family offers for the next request. */
   input?(state: S): Partial<RunAgentInput>;
 }
