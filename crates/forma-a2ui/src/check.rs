@@ -1,8 +1,8 @@
 //! One message, one component or one call, held to the protocol and to the catalog it names.
 //!
-//! Every check is strict: this crate judges what a server is about to send. What takes the state of
-//! a surface to judge is not here: duplicate and missing ids, cycles, who may sit in whom, and
-//! `@index` outside a list template.
+//! Every public check is strict: this crate judges what a server is about to send. What takes the
+//! state of a surface to judge is in `validate.rs`: duplicate and missing ids, cycles, who may sit in
+//! whom, and `@index` outside a list template.
 
 use std::fmt;
 use std::sync::Arc;
@@ -11,8 +11,10 @@ use serde_json::{Map, Value};
 
 use crate::catalog::{is_identifier, Catalog, ComponentEntry, ENVELOPE_KEYS};
 use crate::evaluator::{about_a_name, words, Outcome, Reference, Steps, MAX_PROBLEMS};
-use crate::generated::check::{check, Issue};
-use crate::generated::schema::{AGENT_TO_RENDERER_MESSAGE, COMPONENT, FUNCTION_CALL, SCHEMA};
+use crate::generated::check::{check, Issue, Kind};
+use crate::generated::schema::{
+    AGENT_TO_RENDERER_MESSAGE, COMPONENT, DATA_BINDING, FUNCTION_CALL, SCHEMA,
+};
 use crate::pointer::{self, is_prototype_key, join, past_limit, Limit, PointerError, MAX_PATH};
 use crate::types::{ErrorCode, FunctionDefinitionAllowedCallers};
 
@@ -31,6 +33,8 @@ const COMPONENT_ENVELOPE: [&str; 5] = [
     "@accessibility",
     "@metadata",
 ];
+/// The keys with one `@` that a component may have. Whether it takes checks, its catalog says.
+const COMPONENT_KEYS: [&str; 4] = ["@catalogId", "@accessibility", "@metadata", "@checks"];
 const CALL_ENVELOPE: [&str; 3] = ["@call", "catalogId", "args"];
 const MESSAGE_KINDS: [&str; 6] = [
     "createSurface",
@@ -78,7 +82,7 @@ impl<'a> Scope<'a> {
     }
 
     /// The scope inside a message: a `createSurface` names its own default.
-    fn inside(self, kind: &str, body: &'a Value) -> Self {
+    pub(crate) fn inside(self, kind: &str, body: &'a Value) -> Self {
         match body.get("catalogId") {
             Some(Value::String(id)) if kind == "createSurface" => Self {
                 default: Some(id),
@@ -89,10 +93,17 @@ impl<'a> Scope<'a> {
     }
 
     fn find(&self, id: &str) -> Option<&'a Catalog> {
-        self.catalogs
-            .iter()
-            .find(|catalog| catalog.id() == id)
-            .map(Arc::as_ref)
+        self.shared(id).map(Arc::as_ref)
+    }
+
+    fn shared(&self, id: &str) -> Option<&'a Arc<Catalog>> {
+        self.catalogs.iter().find(|catalog| catalog.id() == id)
+    }
+
+    /// The catalog of a component: the one it names, else the default.
+    pub(crate) fn catalog_of(&self, component: &Value) -> Option<&'a Arc<Catalog>> {
+        let named = component.get("@catalogId");
+        self.shared(named.map_or(self.default, Value::as_str)?)
     }
 
     fn entry(&self, catalog: Option<&Value>, component: &Value) -> Option<&'a ComponentEntry> {
@@ -144,47 +155,146 @@ impl<'a> Catalogs<'a> {
 /// For the two messages about function calls only the protocol's own schema is held.
 #[must_use]
 pub fn check_message(message: &Value, scope: &Scope<'_>) -> Vec<Problem> {
-    let kind = MESSAGE_KINDS
-        .into_iter()
-        .find(|kind| message.get(kind).is_some());
-    let body = kind
-        .and_then(|kind| message.get(kind))
-        .unwrap_or(&Value::Null);
+    judge(message, Some(*scope), Newer::default()).problems
+}
+
+/// What passes although this version of the standard does not know it, so that a newer 1.x peer still works.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Newer {
+    /// A message of an unknown kind.
+    pub(crate) messages: bool,
+    /// An unknown property outside the components.
+    pub(crate) properties: bool,
+}
+
+/// What a check of one message found.
+pub(crate) struct Judged {
+    pub(crate) problems: Vec<Problem>,
+    /// The children each component names, by its place in the message. Complete when there is no problem.
+    pub(crate) references: Vec<(usize, Vec<Reference>)>,
+}
+
+impl From<Found<'_>> for Judged {
+    fn from(found: Found<'_>) -> Self {
+        Self {
+            problems: found.problems,
+            references: found.references,
+        }
+    }
+}
+
+/// The one key of a message that says what it is, and what stands under it.
+pub(crate) fn operation(message: &Value) -> Option<(&'static str, &Value)> {
+    let mut kinds = MESSAGE_KINDS.into_iter();
+    kinds.find_map(|kind| Some((kind, message.get(kind)?)))
+}
+
+/// Without a scope only the protocol is held: nothing can be said of the components of a surface that is
+/// not there.
+pub(crate) fn judge(message: &Value, scope: Option<Scope<'_>>, newer: Newer) -> Judged {
+    let (kind, body) = operation(message).unzip();
+    let body = body.unwrap_or(&Value::Null);
     let mut found = Found::about(body);
+    found.surface_id = surface_of(message).unwrap_or_default();
     if let Some(limit) = past_limit(message, MAX_DEPTH) {
         found.add_limit(of_body(&limit.path, kind), &limit);
-        return found.problems;
+        return found.into();
     }
-    for issue in check(SCHEMA, AGENT_TO_RENDERER_MESSAGE, message) {
-        found.add_issue(of_body(&issue.path, kind).to_owned(), &issue);
+    let mut issues = check(SCHEMA, AGENT_TO_RENDERER_MESSAGE, message);
+    // A body may hold a `version` too, and its path is the same. The message's own comes first and is kept.
+    issues.sort_by_key(|issue| issue.path != "/version");
+    for issue in issues {
+        let path = of_body(&issue.path, kind);
+        let passes = match issue.kind {
+            Kind::Unknown => newer.properties && !path.starts_with("/components/"),
+            Kind::Variant => newer.messages && path.is_empty() && holds_another_key(message),
+            _ => false,
+        };
+        // Where the table stops for too many issues it says so with one of its own, which never passes.
+        if !passes {
+            found.add_issue(path.to_owned(), &issue);
+        }
     }
     let Some(kind) = kind else {
-        return found.problems;
+        return found.into();
     };
 
     found.id(body.get("surfaceId"), "/surfaceId");
+    let path = body.get("path").and_then(Value::as_str);
+    if let ("updateDataModel", Some(Err(error))) = (kind, path.map(pointer::parse)) {
+        // What a path may name is a matter of the data, and without a surface there is none.
+        if error == PointerError::Syntax || scope.is_some() {
+            found.add_pointer("/path".to_owned(), error);
+        }
+    }
+    let Some(scope) = scope else {
+        return found.into();
+    };
     match kind {
         "createSurface" => {
             let scope = scope.inside(kind, body);
             if let Some(id) = body.get("catalogId").and_then(Value::as_str) {
                 if let Resolved::Missing(says) = Catalogs::Of(scope).resolve(Some(id)) {
                     found.add(ErrorCode::CatalogNotFound, "/catalogId".to_owned(), says);
-                    return found.problems;
+                    return found.into();
                 }
             }
             found.data(body.get("dataModel"), "/dataModel");
             found.components(body, Catalogs::Of(scope));
         }
-        "updateComponents" => found.components(body, Catalogs::Of(*scope)),
-        "updateDataModel" => {
-            if let Some(Err(error)) = body.get("path").and_then(Value::as_str).map(pointer::parse) {
-                found.add_pointer("/path".to_owned(), error);
-            }
-            found.data(body.get("value"), "/value");
-        }
+        "updateComponents" => found.components(body, Catalogs::Of(scope)),
+        "updateDataModel" => found.data(body.get("value"), "/value"),
         _ => {}
     }
-    found.problems
+    found.into()
+}
+
+/// The surface a message is for, when it names one and only one.
+fn surface_of(message: &Value) -> Option<String> {
+    let bodies = message.as_object()?.values();
+    let mut ids = bodies.filter_map(|body| body.get("surfaceId").filter(|id| id.is_string()));
+    let id = ids.next();
+    short(id).filter(|_| ids.next().is_none())
+}
+
+/// Whether a message without an operation of this version names something else.
+fn holds_another_key(message: &Value) -> bool {
+    let mut keys = message.as_object().into_iter().flat_map(Map::keys);
+    keys.any(|key| key != "version")
+}
+
+/// The one error to report for a message, as the page would report it.
+///
+/// It has the code and the sentence of the first problem. When a component has several, its path is the
+/// place that holds them all. `None` for an empty list.
+#[must_use]
+pub fn refusal_of(problems: &[Problem]) -> Option<Problem> {
+    let first = problems.first()?;
+    let segments =
+        |problem: &Problem| -> Vec<String> { problem.path.split('/').map(str::to_owned).collect() };
+    // `/components/0` is three segments, the first one empty.
+    let mut place = segments(first);
+    let Some([_, list, index]) = place
+        .get(..3)
+        .and_then(|part| <&[_; 3]>::try_from(part).ok())
+    else {
+        return Some(first.clone());
+    };
+    if list != "components" {
+        return Some(first.clone());
+    }
+    let component = [list.clone(), index.clone()];
+    for problem in problems {
+        let other = segments(problem);
+        if other.get(1..3) == Some(component.as_slice()) {
+            let shared = place.iter().zip(&other).take_while(|(one, two)| one == two);
+            place.truncate(shared.count());
+        }
+    }
+    Some(Problem {
+        path: place.join("/"),
+        ..first.clone()
+    })
 }
 
 /// Every reason a component may not be used on a surface with these catalogs, with paths from the
@@ -384,6 +494,7 @@ struct Found<'a> {
     component_id: Option<String>,
     body: &'a Value,
     steps: Steps,
+    references: Vec<(usize, Vec<Reference>)>,
 }
 
 impl<'a> Found<'a> {
@@ -394,6 +505,7 @@ impl<'a> Found<'a> {
             component_id: None,
             body,
             steps: Steps::new(MAX_STEPS),
+            references: Vec::new(),
         }
     }
 
@@ -497,24 +609,47 @@ impl<'a> Found<'a> {
             if self.done() {
                 return;
             }
-            self.component(component, &format!("/components/{index}"), catalogs);
+            let references = self.component(component, &format!("/components/{index}"), catalogs);
+            self.references.push((index, references));
         }
     }
 
-    /// Holds a component to its catalog. The envelope has been held to the table before.
-    fn component(&mut self, component: &Value, prefix: &str, catalogs: Catalogs<'_>) {
+    /// Holds a component to its catalog, and gives back the children it names. The envelope has been held
+    /// to the table before.
+    fn component(
+        &mut self,
+        component: &Value,
+        prefix: &str,
+        catalogs: Catalogs<'_>,
+    ) -> Vec<Reference> {
         self.id(component.get("id"), &format!("{prefix}/id"));
-        self.dynamic(component, prefix, catalogs);
+        let references = self.settings(component, prefix, catalogs);
+        if let Value::Object(object) = component {
+            self.reserved(object, prefix, &COMPONENT_KEYS);
+            for (name, value) in object.iter().filter(|(name, _)| *name != "@metadata") {
+                self.dynamic(value, &join(prefix, name), catalogs);
+            }
+        }
+        references
+    }
 
+    /// Holds the settings of a component to the schema its catalog gives them.
+    fn settings(
+        &mut self,
+        component: &Value,
+        prefix: &str,
+        catalogs: Catalogs<'_>,
+    ) -> Vec<Reference> {
         let named = component.get("@catalogId");
         let Some(name) = component.get("component").and_then(Value::as_str) else {
-            return;
+            return Vec::new();
         };
         if named.is_some_and(|named| !named.is_string()) {
-            return;
+            return Vec::new();
         }
-        match catalogs.resolve(named.and_then(Value::as_str)) {
-            Resolved::Elsewhere => {}
+        let catalog = match catalogs.resolve(named.and_then(Value::as_str)) {
+            Resolved::Found(catalog) => catalog,
+            Resolved::Elsewhere => return Vec::new(),
             Resolved::Missing(says) => {
                 let path = if named.is_some() {
                     format!("{prefix}/@catalogId")
@@ -522,50 +657,65 @@ impl<'a> Found<'a> {
                     prefix.to_owned()
                 };
                 self.add(ErrorCode::CatalogNotFound, path, says);
+                return Vec::new();
             }
-            Resolved::Found(catalog) => {
-                let Some(entry) = catalog.components().get(name) else {
-                    let says =
-                        format!("names the component {name:?}, which its catalog does not have");
-                    return self.add(
-                        ErrorCode::ValidationFailed,
-                        format!("{prefix}/component"),
-                        says,
-                    );
-                };
-                let envelope = &COMPONENT_ENVELOPE;
-                let outcome =
-                    catalog
-                        .schemas
-                        .run(entry.schema, component, envelope, &mut self.steps);
-                for reference in self.outcome(outcome, prefix) {
-                    let Some(path) = reference.template else {
-                        continue;
-                    };
-                    if let Err(error) = pointer::check_binding(&path) {
-                        let list = reference.path.trim_end_matches("/componentId");
-                        self.add_pointer(format!("{prefix}{list}/path"), error);
-                    }
-                }
+        };
+        let Some(entry) = catalog.components().get(name) else {
+            let says = format!("names the component {name:?}, which its catalog does not have");
+            let path = format!("{prefix}/component");
+            self.add(ErrorCode::ValidationFailed, path, says);
+            return Vec::new();
+        };
+        let envelope = &COMPONENT_ENVELOPE;
+        let outcome = catalog
+            .schemas
+            .run(entry.schema, component, envelope, &mut self.steps);
+        let references = self.outcome(outcome, prefix);
+        for reference in &references {
+            let list = reference.path.trim_end_matches("/componentId");
+            let path = reference.template.as_deref();
+            if let Some(Err(error)) = path.map(pointer::check_binding) {
+                self.add_pointer(format!("{prefix}{list}/path"), error);
             }
         }
+        references
     }
 
-    /// Holds every call and every binding inside a value to the rules it can be judged by before it runs.
+    /// Holds every call, binding and reserved key in a value, itself included, to the rules it can be
+    /// judged by before it runs.
     fn dynamic(&mut self, value: &Value, prefix: &str, catalogs: Catalogs<'_>) {
         walk(value, &mut String::new(), &mut |path, object, whole| {
             if self.done() {
                 return;
             }
+            let place = || format!("{prefix}{path}");
             if object.contains_key("@call") {
-                self.call(object, whole, &format!("{prefix}{path}"), catalogs);
+                self.call(object, whole, &place(), catalogs);
+            } else if object.contains_key("@path") {
+                let place = place();
+                // Where the catalog has said that a binding is wrong, its members add nothing.
+                if !self.problems.iter().any(|problem| problem.path == place) {
+                    self.table(DATA_BINDING, whole, &place);
+                }
             }
             if let Some(Value::String(bound)) = object.get("@path") {
                 if let Err(error) = pointer::check_binding(bound) {
                     self.add_pointer(format!("{prefix}{path}/@path"), error);
                 }
             }
+            self.reserved(object, &place(), &["@call", "@path"]);
         });
+    }
+
+    /// Refuses the keys that start with one `@` and are not the standard's own for this place.
+    fn reserved(&mut self, object: &Map<String, Value>, place: &str, known: &[&str]) {
+        for name in object.keys() {
+            let kept = name.starts_with('@') && !name.starts_with("@@");
+            if kept && !known.contains(&name.as_str()) {
+                let says = format!("is a reserved key. Write \"@{name}\" for data");
+                self.add(ErrorCode::InvalidReservedKey, join(place, name), says);
+            }
+        }
     }
 
     fn call(
@@ -596,7 +746,8 @@ impl<'a> Found<'a> {
             if !is_identifier(argument) {
                 let says = "is not a Unicode identifier (UAX #31)";
                 let path = join(&format!("{prefix}/args"), argument);
-                self.add(ErrorCode::ValidationFailed, path, says);
+                // `@call` has its place in a call, so it is only a name that does not fit here.
+                self.add(code_of(&path, argument != "@call"), path, says);
             }
         }
         let named = call.get("catalogId");
