@@ -190,7 +190,7 @@ async fn an_answer_to_an_interrupt_that_is_not_pending_is_refused() {
 }
 
 #[tokio::test]
-async fn two_answers_to_one_interrupt_are_refused_in_one_request_and_in_two() {
+async fn two_answers_to_one_interrupt_never_count_twice() {
     let resume = json!([resolved("i"), cancelled("i"), resolved("j")]);
     let wanted = ResumeError::Repeated { id: "i".into() };
     refused(resume, wanted, "INTERRUPT_REPEATED").await;
