@@ -7,11 +7,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::types::{Interrupt, ResumeEntry, ResumeEntryStatus};
+use crate::Rejection;
 
 /// The interrupts a thread waits on, from [`Run::interrupt`](crate::Run::interrupt).
 ///
-/// It is plain data for a thread store to keep, one for each thread, in memory
-/// or as JSON. A thread that waits for nothing has the empty one, the default.
+/// It is plain data to keep, one for each thread, in memory or as JSON. A thread
+/// that waits for nothing has the empty one, the default. A
+/// [`Thread`](crate::Thread) keeps its own, and `RunRequest` judges the answers,
+/// so only a server without them handles this type.
 ///
 /// Every request of the thread goes through [`answer`](Self::answer), also one
 /// without a `resume` list. Hold the thread's lock, or its row, from before the
@@ -21,7 +24,7 @@ use crate::types::{Interrupt, ResumeEntry, ResumeEntryStatus};
 pub struct PendingInterrupts(Vec<Interrupt>);
 
 /// The answer to one interrupt.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Answer {
     /// The interrupt as this server kept it. Take what to do from here, and
     /// from nothing the request says.
@@ -70,19 +73,35 @@ pub enum ResumeError {
         /// The id the entry names.
         id: String,
     },
+    /// A [`Thread`](crate::Thread) took another answer to this interrupt before.
+    Answered {
+        /// The id of the interrupt.
+        id: String,
+    },
 }
 
 impl ResumeError {
     /// A code for the page, such as `INTERRUPT_EXPIRED`.
     #[must_use]
     pub fn code(&self) -> &'static str {
+        self.refusal().code()
+    }
+
+    fn refusal(&self) -> Rejection {
         match self {
-            Self::Uncovered { .. } => "INTERRUPT_UNCOVERED",
-            Self::NotPending { .. } => "INTERRUPT_NOT_PENDING",
-            Self::Repeated { .. } => "INTERRUPT_REPEATED",
-            Self::Expired { .. } => "INTERRUPT_EXPIRED",
-            Self::Status { .. } => "INTERRUPT_STATUS",
+            Self::Uncovered { .. } => Rejection::InterruptUncovered,
+            Self::NotPending { .. } => Rejection::InterruptNotPending,
+            Self::Repeated { .. } => Rejection::InterruptRepeated,
+            Self::Expired { .. } => Rejection::InterruptExpired,
+            Self::Status { .. } => Rejection::InterruptStatus,
+            Self::Answered { .. } => Rejection::InterruptAnswered,
         }
+    }
+}
+
+impl From<ResumeError> for Rejection {
+    fn from(error: ResumeError) -> Self {
+        error.refusal()
     }
 }
 
@@ -102,6 +121,9 @@ impl fmt::Display for ResumeError {
                 f,
                 "the entry for the interrupt `{id}` is neither resolved nor cancelled"
             ),
+            Self::Answered { id } => {
+                write!(f, "the interrupt `{id}` has another answer already")
+            }
         }
     }
 }

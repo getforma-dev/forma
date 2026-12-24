@@ -30,7 +30,11 @@ function refuse(id: string, why: string): never {
   throw new MalformedEventError(`request/resume: interrupt ${id} ${why}`);
 }
 
-// `undefined` until this store has read a run: it cannot know what an earlier page left open.
+/** The server's words for: this thread does not wait for these any more, or never did. */
+const NOT_OPEN = ['INTERRUPT_ANSWERED', 'INTERRUPT_NOT_PENDING'];
+
+// `undefined` while this store cannot know what is open: before it has read a run, since an earlier page may have left
+// something, and once the server said that another page was faster. Then the server judges, and asks again what is open.
 const INTERRUPTS: EventFamily<readonly PendingInterrupt[] | undefined> = {
   name: 'interrupts',
   types: ['RUN_FINISHED'],
@@ -60,6 +64,9 @@ const INTERRUPTS: EventFamily<readonly PendingInterrupt[] | undefined> = {
   // They wait until a run has started with the answers, not until a request with them is tried.
   reset(draft, at) {
     if (at === 'run') draft.state = [];
+  },
+  failed({ kind, code = '' }, draft) {
+    if (kind === 'http' && NOT_OPEN.includes(code)) draft.state = undefined;
   },
 };
 

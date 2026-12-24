@@ -303,17 +303,15 @@ async fn a_policy_that_believes_everything_still_cannot_forge_a_result_or_an_id(
 }
 
 #[tokio::test]
-async fn answers_to_interrupts_are_handed_on_as_unchecked() {
+async fn an_answer_to_an_interrupt_nobody_raised_is_dropped_and_named() {
     let server = strict();
     let resume = json!([{"interruptId": "never-issued", "status": "resolved", "payload": {"approved": true}}]);
-    server
+    let events = server
         .run("ada", &with(ask("t", "hi"), json!({"resume": resume})))
         .await;
+    assert_eq!(dropped(&events), ["resumeEntry:never-issued"]);
     let input = server.last_input();
-    assert_eq!(
-        serde_json::to_value(input.unchecked_resume()).unwrap(),
-        resume
-    );
+    assert!(input.answers().is_empty() && input.repeated_answers().is_empty());
     assert_eq!(
         history(&input),
         ["user:hi"],

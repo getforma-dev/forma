@@ -15,9 +15,9 @@ use crate::limits::Lease;
 use crate::run::Sink;
 use crate::store::{Entry, Origin, StoreError, Thread, ThreadStore};
 use crate::types::{
-    AssistantMessage, DeveloperMessage, Event, FunctionCall, Message, RunErrorEvent,
-    RunFinishedOutcome, SystemMessage, TextMessageRole, ToolCall, ToolCallResultEventContent,
-    ToolMessage, ToolMessageContent, UserMessage, UserMessageContent,
+    AssistantMessage, DeveloperMessage, Event, FunctionCall, Interrupt, Message, RunErrorEvent,
+    RunFinishedEvent, RunFinishedOutcome, SystemMessage, TextMessageRole, ToolCall,
+    ToolCallResultEventContent, ToolMessage, ToolMessageContent, UserMessage, UserMessageContent,
 };
 
 /// How long a run that was stopped waits for the store before it lets go of the thread.
@@ -32,6 +32,10 @@ const SAVE_TIME: Duration = Duration::from_secs(10);
 /// whose arguments were not whole is left out. If the thread cannot be saved, the
 /// run ends with `RUN_ERROR` and the code `THREAD_NOT_SAVED`, however it would
 /// have ended.
+///
+/// A run that ends with questions leaves them with the thread, and the
+/// [`RunRequest`](crate::RunRequest) of the next one judges the answers. What
+/// [`Run::interrupt`](crate::Run::interrupt) gives back is not needed then.
 ///
 /// The application hears why from the ending it called. Nobody hears it of a run
 /// that was stopped or dropped, so the store has to log its own failures.
@@ -58,8 +62,8 @@ pub struct ThreadSink {
 pub enum ThreadSinkError {
     /// The page cannot be reached.
     Page(ChannelError),
-    /// The thread already holds a message or a call with this id. An id is never
-    /// used twice on a thread. End the run.
+    /// The thread already holds a message or a call with this id, or has raised an
+    /// interrupt with it. An id is never used twice on a thread. End the run.
     IdUsed {
         /// The id.
         id: String,
@@ -250,6 +254,17 @@ fn ends(event: &Event) -> bool {
     matches!(event, Event::RunFinished(_) | Event::RunError(_))
 }
 
+/// What the run stops to ask, if this is an end that asks.
+fn asks(event: &Event) -> Option<&[Interrupt]> {
+    match event {
+        Event::RunFinished(RunFinishedEvent {
+            outcome: Some(RunFinishedOutcome::Interrupt(outcome)),
+            ..
+        }) => Some(&outcome.interrupts),
+        _ => None,
+    }
+}
+
 /// The last events of a run whose thread is not saved. The end keeps its usage.
 fn not_saved(mut last: Vec<Event>) -> Vec<Event> {
     let usage = match last.pop() {
@@ -306,6 +321,11 @@ impl Record {
             }
         }
         // An id is used once.
+        if let Some(interrupts) = asks(event) {
+            let known = interrupts.iter().find(|each| !self.thread.may_ask(each))?;
+            let id = known.id.clone();
+            return Some(ThreadSinkError::IdUsed { id });
+        }
         let id = match event {
             Event::TextMessageStart(event) => Some(&event.message_id),
             Event::TextMessageChunk(event) => event.message_id.as_ref(),
@@ -485,6 +505,9 @@ impl Record {
             if !matches!(end.outcome, Some(RunFinishedOutcome::Cancelled(_))));
         let mut thread = self.thread.clone();
         thread.finish(in_order, self.called.clone());
+        if let Some(interrupts) = asks(end) {
+            thread.ask(interrupts);
+        }
         thread
     }
 }

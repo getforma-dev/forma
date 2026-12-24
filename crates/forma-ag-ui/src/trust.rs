@@ -9,10 +9,11 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 use crate::input::MAX_ID;
+use crate::interrupt::Answer;
 use crate::store::{id_of, unanswered, Entry, Origin, Thread};
 use crate::types::{
-    ContentPart, Context, Message, PartSource, ResumeEntry, RunAgentInput, Tool, ToolCall,
-    ToolMessage, ToolMessageContent, UserMessage, UserMessageContent,
+    ContentPart, Context, Message, PartSource, RunAgentInput, Tool, ToolCall, ToolMessage,
+    ToolMessageContent, UserMessage, UserMessageContent,
 };
 use crate::Rejection;
 
@@ -86,6 +87,9 @@ pub enum DroppedKind {
     Context,
     /// A key of `forwardedProps`.
     ForwardedProp,
+    /// An entry of `resume` that answers nothing the thread waits for, named by
+    /// the id of the interrupt.
+    ResumeEntry,
 }
 
 impl Dropped {
@@ -564,7 +568,8 @@ pub struct TrustedInput {
     pub(crate) state: Value,
     pub(crate) context: Vec<Context>,
     pub(crate) forwarded_props: Map<String, Value>,
-    pub(crate) resume: Vec<ResumeEntry>,
+    pub(crate) answers: Vec<Answer>,
+    pub(crate) repeated_answers: Vec<Answer>,
 }
 
 impl TrustedInput {
@@ -658,11 +663,26 @@ impl TrustedInput {
         &self.forwarded_props
     }
 
-    /// Answers to interrupts, as the request has them. **Nobody has checked them.**
-    /// An entry proves nothing before it is matched with an interrupt this
-    /// server raised on this thread.
+    /// The answers to what the thread's last run stopped to ask: all of them, in
+    /// the order they were raised, or none. Look here before
+    /// [`question`](Self::question), which can still be the one that led to them.
+    ///
+    /// Each comes with the interrupt as this server kept it. Take what to do from
+    /// there, and only the decision from the entry. An answer is listed once. The
+    /// payload is not checked against the response schema.
     #[must_use]
-    pub fn unchecked_resume(&self) -> &[ResumeEntry] {
-        &self.resume
+    pub fn answers(&self) -> &[Answer] {
+        &self.answers
+    }
+
+    /// Answers that an earlier request brought, sent again by a page that did not
+    /// hear of its run. That run may have done what they allow, or a part of it,
+    /// or nothing, because it is stopped when the page goes away.
+    ///
+    /// So keep a record of what was done under the id of the interrupt, which is
+    /// used once on a thread. Then do what is missing, and say what is done.
+    #[must_use]
+    pub fn repeated_answers(&self) -> &[Answer] {
+        &self.repeated_answers
     }
 }

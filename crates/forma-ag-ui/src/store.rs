@@ -10,8 +10,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::ser::{Formatter, Serializer};
 
 use crate::input::MAX_ID;
+#[cfg(feature = "axum")]
+use crate::interrupt::ResumeError;
+use crate::interrupt::{Answer, PendingInterrupts};
 use crate::limits::BoxFuture;
-use crate::types::{Message, ToolCall};
+#[cfg(feature = "axum")]
+use crate::types::ResumeEntry;
+use crate::types::{Interrupt, Message, ToolCall};
 use crate::Rejection;
 
 /// How many messages a thread keeps. The oldest go first.
@@ -20,6 +25,9 @@ const KEPT_MESSAGES: usize = 200;
 const KEPT_BYTES: usize = 4_194_304;
 /// How many run ids a thread remembers, so that none is used twice.
 const KEPT_RUN_IDS: usize = 1_000;
+/// The same for the ids of interrupts, so that no old answer fits a new question.
+#[cfg(feature = "axum")]
+const KEPT_INTERRUPT_IDS: usize = 1_000;
 
 /// Who wrote a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,18 +58,35 @@ struct Waiting {
 }
 
 /// What the server knows of a conversation: its messages, the runs it has had,
-/// and the page tools it waits for.
+/// the page tools it waits for, and what its last run stopped to ask.
 ///
 /// It is plain data for a [`ThreadStore`], as JSON or in memory. It keeps the
-/// last 200 messages, up to 4 MiB of them as JSON, and the last 1,000 run ids. A
-/// call that is answered at last stays for that run, however old it is, and so
-/// does what came after it.
+/// last 200 messages, up to 4 MiB of them as JSON, and the last 1,000 run ids
+/// and interrupt ids. A call that is answered at last stays for that run, however
+/// old it is, and so does what came after it. Of the answers to interrupts it
+/// keeps those that one request brought last.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Thread {
     entries: Vec<Entry>,
     run_ids: VecDeque<String>,
     waiting: Vec<Waiting>,
+    interrupts: PendingInterrupts,
+    /// The answers that were taken last, to know them when they come again.
+    answered: Vec<Answer>,
+    interrupt_ids: VecDeque<String>,
+}
+
+/// What a thread made of the `resume` list of a request.
+#[cfg(feature = "axum")]
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Taken {
+    /// These count now, and never again.
+    pub(crate) answers: Vec<Answer>,
+    /// An earlier request brought these, and this one says the same.
+    pub(crate) repeated: Vec<Answer>,
+    /// The ids of entries that answer nothing.
+    pub(crate) ignored: Vec<String>,
 }
 
 impl Thread {
@@ -97,6 +122,13 @@ impl Thread {
             .iter()
             .find(|call| call.id == tool_call_id)
             .map(|call| call.tool.as_str())
+    }
+
+    /// What the last run stopped to ask, in the order it was raised. Until it has
+    /// its answers, the agent does not run.
+    #[must_use]
+    pub fn interrupts(&self) -> &[Interrupt] {
+        self.interrupts.interrupts()
     }
 
     /// Whether the thread has had a run with this id.
@@ -297,6 +329,91 @@ impl Thread {
         );
         self.trim(&[]);
     }
+}
+
+/// How a thread asks, and what it takes for an answer.
+#[cfg(feature = "axum")]
+impl Thread {
+    /// Judges the `resume` list of the thread's next request, empty if it has none.
+    ///
+    /// If something is pending after it, the page does not know that, because
+    /// the end of a run did not reach it. It names none of the open interrupts,
+    /// and nothing the thread did not ask before. The thread has to ask again then.
+    pub(crate) fn answer(
+        &mut self,
+        resume: &[ResumeEntry],
+        now: std::time::SystemTime,
+    ) -> Result<Taken, ResumeError> {
+        let mut taken = Taken::default();
+        for answer in &self.answered {
+            let id = &answer.interrupt.id;
+            let mut entries = resume
+                .iter()
+                .filter(|entry| entry.interrupt_id == *id)
+                .peekable();
+            if entries.peek().is_none() {
+                continue;
+            }
+            if !entries.all(|entry| says_the_same(entry, &answer.entry)) {
+                return Err(ResumeError::Answered { id: id.clone() });
+            }
+            taken.repeated.push(answer.clone());
+        }
+        let is_open = |entry: &ResumeEntry| {
+            let mut open = self.interrupts().iter();
+            open.any(|interrupt| interrupt.id == entry.interrupt_id)
+        };
+        let is_foreign = |entry: &ResumeEntry| !self.has_asked(&entry.interrupt_id);
+        if !self.interrupts().is_empty()
+            && resume
+                .iter()
+                .any(|entry| is_open(entry) || is_foreign(entry))
+        {
+            taken.answers = self.interrupts.answer(resume, now)?.answers;
+            self.answered.clone_from(&taken.answers);
+            return Ok(taken);
+        }
+        let is_unknown = |entry: &&ResumeEntry| {
+            !taken
+                .repeated
+                .iter()
+                .any(|answer| answer.interrupt.id == entry.interrupt_id)
+        };
+        taken.ignored = resume
+            .iter()
+            .filter(is_unknown)
+            .map(|entry| entry.interrupt_id.clone())
+            .collect();
+        Ok(taken)
+    }
+
+    /// Whether the thread has raised an interrupt with this id.
+    fn has_asked(&self, interrupt_id: &str) -> bool {
+        self.interrupt_ids.iter().any(|id| id == interrupt_id)
+    }
+
+    /// Whether a run may raise this interrupt: its id is new, or it is open still.
+    pub(crate) fn may_ask(&self, interrupt: &Interrupt) -> bool {
+        !self.has_asked(&interrupt.id) || self.interrupts().contains(interrupt)
+    }
+
+    /// Waits for the answers to these.
+    pub(crate) fn ask(&mut self, interrupts: &[Interrupt]) {
+        for Interrupt { id, .. } in interrupts {
+            if !self.has_asked(id) {
+                self.interrupt_ids.push_back(id.clone());
+            }
+        }
+        let old = self.interrupt_ids.len().saturating_sub(KEPT_INTERRUPT_IDS);
+        self.interrupt_ids.drain(..old);
+        self.interrupts = PendingInterrupts::new(interrupts.to_vec());
+    }
+}
+
+/// Whether two entries give one answer. Metadata is about the answer, and no part of it.
+#[cfg(feature = "axum")]
+fn says_the_same(one: &ResumeEntry, other: &ResumeEntry) -> bool {
+    one.status == other.status && one.payload == other.payload
 }
 
 /// The calls no message answers, in the order they were made.

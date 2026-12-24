@@ -64,6 +64,10 @@ name = "no_fetch"
 required-features = ["axum"]
 
 [[test]]
+name = "thread_interrupts"
+required-features = ["axum"]
+
+[[test]]
 name = "thread_store"
 required-features = ["axum"]
 
