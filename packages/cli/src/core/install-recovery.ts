@@ -73,7 +73,7 @@ try {
 // it for a dependency or a worker that could only be loaded later.
 export function installRecovery(moduleURL: string | URL): { message: string; next: string[] } {
   const fallback = {
-    message: "part of @getforma/cli's install is missing or broken; run npm ci in the folder whose node_modules holds it",
+    message: "part of @getforma/cli's install is missing or broken; run npm ci --include=dev in the folder whose node_modules holds it",
     next: ['npm ci --include=dev'],
   };
   try {
