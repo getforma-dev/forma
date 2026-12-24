@@ -5,6 +5,7 @@
 //   node scripts/agent-ui-size.mjs            compare with the ratchets; fail on growth
 //   node scripts/agent-ui-size.mjs --write    move the ratchets and print each change, unless the
 //                                             ceiling is exceeded
+//   node scripts/agent-ui-size-where.mjs      where the bytes of the whole page are, by row of the byte plan
 //
 // The ratchets are scripts/agent-ui-size.json, one line per entry so that two branches
 // that change different entries merge. The total has no ratchet, only the ceiling.
@@ -35,11 +36,11 @@ export function publicEntries(root = ROOT) {
 }
 
 /** The production bundle of `source`, whose imports resolve as an application's would. For a page, unless it is for Node. */
-export async function bundle(source, root = ROOT, platform = 'browser') {
+export async function bundle(source, root = ROOT, platform = 'browser', plugins = []) {
   const result = await build({
     stdin: { contents: source, resolveDir: root }, absWorkingDir: root, write: false, metafile: true, logLevel: 'silent',
     bundle: true, minify: true, format: 'esm', target: 'es2022', platform, conditions: ['production'], legalComments: 'none',
-    external: ['@getforma/core', '@getforma/core/*', 'alien-signals'],
+    external: ['@getforma/core', '@getforma/core/*', 'alien-signals'], plugins,
   });
   return { code: result.outputFiles[0].contents, exports: Object.values(result.metafile.outputs)[0].exports, inputs: Object.keys(result.metafile.inputs) };
 }
@@ -50,6 +51,7 @@ export const measure = code => ({
   brotli: brotliCompressSync(code, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).length,
 });
 
+/** Each public entry's size, and `page`: the source of the page the ceiling is about, which names all that the page entries export. */
 export async function measureEntries(root = ROOT) {
   const entries = {}, everything = [];
   for (const [index, { specifier, page, node }] of publicEntries(root).entries()) {
@@ -58,7 +60,8 @@ export async function measureEntries(root = ROOT) {
     // Named one by one: `export *` twice would drop a name that both entries export.
     if (page && built.exports.length) everything.push(`export { ${built.exports.map(name => `${name} as e${index}_${name}`).join(', ')} } from ${JSON.stringify(specifier)};`);
   }
-  return { entries, total: measure((await bundle(everything.join('\n'), root)).code) };
+  const page = everything.join('\n');
+  return { entries, page, total: measure((await bundle(page, root)).code) };
 }
 
 const show = size => MEASURES.map(name => `${size[name].toLocaleString('en-US')} B ${name}`).join(', ');
