@@ -52,13 +52,13 @@ Every message is valid by the standard's schema, and every contestant takes it, 
 
 ## The same picture, or no race
 
-A renderer that draws less is not faster. Before any time is taken, every contestant gets the trace, and after **each** of the 201 messages the visible words, the number of controls and what each control holds must be the same. The picture must also be complete in the frame that is measured. During the timed runs the picture is compared again after each measurement. One difference, one warning in the console or one failed request ends the run.
+A renderer that draws less is not faster. Before any time is taken, every contestant gets the trace, and after **each** of the 201 messages the visible words, the number of controls and what each control holds, the images and the lines must be the same. The picture must also be complete in the frame that is measured. During the timed runs the picture is compared again after each measurement. One difference, one warning in the console or one failed request ends the run.
 
 These differences are known and left out of the comparison:
 
 | Difference | Ours | The others |
 |---|---|---|
-| Icons | Drawn from paths, which arrive in a file of their own after the first drawing. It is counted in the bytes | The name of the icon as text, until the page loads an icon font. No README names one, so none is loaded |
+| Icons | Drawn from paths, which arrive in a file of their own after the first drawing. It is counted in the bytes | The name of the icon as text, until the page loads an icon font. The READMEs of the official renderers name none. Solid's asks for one from another server, which the page of the benchmark cannot reach. So none is loaded |
 | The frame around a surface | A label of the application, and a line that only a screen reader hears | None |
 | The order of a label, a control and its value | | Another one, so words and controls are compared apart |
 | Options as chips | Checkboxes | Buttons that are pressed or not. Both count as a control that is on or off |
@@ -76,14 +76,22 @@ Each run is a fresh page with an empty cache. The contestants take turns, and an
 | `stream` | Handing over the first update. Each comes in a task of its own, and none waits for a frame | The frame after the last | Yes |
 | `burst` | Handing over all 200 in one call | The frame after it | No |
 
-- **Frames come as fast as Chrome can make them.** With the clock of a screen every update would take 16 ms, whoever draws it. A frame with nothing to draw takes 0.1 ms (`emptyFrame`).
-- **One pixel outside the surface changes in every frame, for all.** After a frame in which nothing changes Chrome waits 18 ms before the next, and that would count against a renderer that changes less.
+- **Frames come as fast as Chrome can make them.** With the clock of a screen every update would take 16 ms, whoever draws it. A frame in which the surface does not change still takes time, and each of the 200 updates holds one: in the first looks between 0.1 and 0.5 ms with the surface on the page, and not the same for all. The result has it for each contestant (`emptyFrame`). The rule takes the times as they are, with nothing subtracted.
+- **One pixel outside the surface changes in every frame, for all.** On a page without a surface Chrome waits 18 ms after a frame in which nothing changes. The pixel guards against that wait. With the surface of this trace the wait does not come: without the pixel the sum of the 200 updates changed by no more than a few percent, for every contestant.
 - **Bytes** are all the script and style that the page loads, each file compressed by itself: raw, `gzip -9` and brotli. Ours are with `@getforma/core`, since Lit is in theirs. `withoutMarkdown` is the page without the lines for Markdown, for whoever does not need them.
 - **Our two packages alone** are measured against their ceiling, as `scripts/agent-ui-size.mjs` does it.
 - **Mutation records** are counted in a run without a clock, also inside shadow roots.
 - **Memory** is the heap after garbage collection, after the first message and after 10,000 updates. For information.
 
 Three profiles are measured. In `default` everyone has the validation it ships with, and only this one decides. In `strict` both ours and Lit have the standard's strict rules. In `slow` the processor is slowed down four times, as on a cheap phone.
+
+### What changed after the first looks, and why
+
+The rule is as it was before the first run. The clock was corrected three times after early numbers were seen, each time for all contestants:
+
+- **The pixel**, so that no frame holds the wait of 18 ms.
+- **A task before the frame.** React draws in a task of its own, and the clock stopped before its picture was complete.
+- **The first state again before `stream` and `burst`.** The trace ends in the same state each time, so without a new drawing they would have ended where they began.
 
 ## The rule
 

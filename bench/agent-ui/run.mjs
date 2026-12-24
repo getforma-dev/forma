@@ -31,6 +31,7 @@ const PROFILES = {
   slow: { who: ['forma', DECIDER], slowdown: 4 },
 };
 const MEMORY_ROUNDS = 50;
+const EMPTY_PAGES = 5;
 
 const { values: options } = parseArgs({ options: { dry: { type: 'boolean', default: false }, rounds: { type: 'string', default: String(ROUNDS) }, runs: { type: 'string', default: String(RUNS) }, out: { type: 'string', default: join(HERE, 'results.json') }, check: { type: 'boolean', default: false } } });
 const rounds = Number(options.rounds), runs = Number(options.runs);
@@ -130,6 +131,8 @@ async function checkPictures(browser) {
       if (way !== 'again' && end.isReset !== JSON.stringify(pictures[0])) problems.push(`before "${way}" the surface is not as it was at first`);
       if (JSON.stringify(end.picture) !== JSON.stringify(pictures.at(-1))) problems.push(`"${way}" ends in another picture`);
     }
+    // Playwright looks inside shadow roots too.
+    for (const address of await page.locator('main img').evaluateAll(images => images.filter(({ naturalWidth }) => !naturalWidth).map(({ src }) => src))) problems.push(`an image without a picture: ${address}`);
     if (late.length) problems.push(`not drawn in its frame: ${late.slice(0, 10)}, ${late.length} in all`);
     await close();
     seen[id] = { pictures, records, problems, loaded };
@@ -141,10 +144,25 @@ async function checkPictures(browser) {
     if (step < 0) continue;
     const [mine, theirs] = [seen.forma.pictures[step], pictures[step]];
     const at = [...mine.words].findIndex((letter, index) => letter !== theirs.words[index]);
-    differences.push(`${id}: another picture than forma after message ${step}: ${mine.words === theirs.words ? `controls ${mine.controls} / ${theirs.controls}` : `"${mine.words.slice(Math.max(0, at - 30), at + 60)}" / "${theirs.words.slice(Math.max(0, at - 30), at + 60)}"`}`);
+    differences.push(`${id}: another picture than forma after message ${step}: ${mine.words === theirs.words ? ['controls', 'drawings'].map(part => `${part} ${mine[part]} / ${theirs[part]}`).join(', ') : `"${mine.words.slice(Math.max(0, at - 30), at + 60)}" / "${theirs.words.slice(Math.max(0, at - 30), at + 60)}"`}`);
   }
   if (differences.length) throw new Error(`Not the same picture, so no race:\n  ${differences.join('\n  ')}`);
   return seen;
+}
+
+/** What a frame takes on each contestant's page with the surface on it, and no change. From a few fresh pages, in turns. */
+async function measureEmpty(browser) {
+  const taken = Object.fromEntries(NAMES.map(name => [name, []]));
+  for (let turn = 0; turn < EMPTY_PAGES; turn++) for (const name of NAMES) {
+    const { page, close } = await open(browser, idOf(name));
+    taken[name].push(...await page.evaluate(async () => {
+      await measure.first(trace);
+      await new Promise(resolve => setTimeout(resolve, 100));
+      return measure.empty();
+    }));
+    await close();
+  }
+  return Object.fromEntries(NAMES.map(name => [name, describe(taken[name])]));
 }
 
 /** One run: a fresh page, and everything that is timed. `pictures` is what the page has to show after each message. */
@@ -222,12 +240,8 @@ async function main() {
     say('The picture, for every contestant after every message');
     const seen = await checkPictures(browser);
     const stops = [0, 40, 80, 120, 160, 200];
-    say(stops.map(step => `  message ${step}: ${seen.forma.pictures[step].words.length} letters, ${seen.forma.pictures[step].controls.length} controls, the same for all`).join('\n'));
+    say(stops.map(step => `  message ${step}: ${seen.forma.pictures[step].words.length} letters, ${seen.forma.pictures[step].controls.length} controls, ${seen.forma.pictures[step].drawings.length} images and lines, the same for all`).join('\n'));
     if (options.check) return;
-
-    const { page, close } = await open(browser, 'forma');
-    const empty = describe(await page.evaluate(() => measure.empty()));
-    await close();
 
     const samples = {};
     for (const [profile, settings] of Object.entries(PROFILES)) {
@@ -249,6 +263,7 @@ async function main() {
     }
     const memory = {};
     for (const name of NAMES) memory[name] = await measureMemory(browser, name);
+    const emptyFrame = await measureEmpty(browser);
 
     const bytes = Object.fromEntries(NAMES.map(name => [name, { ...sizeOf(PAGES.get(name).files, seen[name].loaded), files: [...seen[name].loaded].length, withoutMarkdown: sizeOf(plain[name].files, new Set([...plain[name].scripts, ...plain[name].styles])).total }]));
     const packages = (await measureEntries()).total;
@@ -266,9 +281,9 @@ async function main() {
       chrome, machine: machine(),
       versions: Object.fromEntries(NAMES.map(name => [name, versionsOf(name)])),
       hasStylesheet: CONTESTANTS.forma.styles.length > 0,
-      picture: stops.map(step => ({ message: step, letters: seen.forma.pictures[step].words.length, controls: seen.forma.pictures[step].controls.length })),
+      picture: stops.map(step => ({ message: step, letters: seen.forma.pictures[step].words.length, controls: seen.forma.pictures[step].controls.length, drawings: seen.forma.pictures[step].drawings.length })),
       bytes, packages: { ...packages, ceilingGzip: CEILING_GZIP },
-      emptyFrame: empty,
+      emptyFrame,
       summary: Object.fromEntries(Object.entries(PROFILES).map(([profile, { who }]) => [profile, Object.fromEntries(who.map(name => [name, Object.fromEntries([...TIMINGS, ...ALSO].map(timing => [timing, describe(samples[profile].flatMap(taken => taken[name].map(one => one[timing])))]))]))])),
       updateByKind: Object.fromEntries(NAMES.map(name => [name, perKind(name, places => exact(median(samples.default.flatMap(taken => taken[name].flatMap(({ each }) => places.map(place => each[place]))))))])),
       mutationRecords: Object.fromEntries(NAMES.map(name => [name, { first: seen[name].records[0], updates: seen[name].records.slice(1).reduce((sum, count) => sum + count, 0), medianByKind: perKind(name, places => median(places.map(place => seen[name].records[place + 1]))) }])),

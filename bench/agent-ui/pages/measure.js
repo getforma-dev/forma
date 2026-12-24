@@ -20,8 +20,8 @@
     await null;
     await null;
     await task();
-    // One pixel outside of `main` changes in every frame. After a frame that changes nothing Chrome waits 18 ms before
-    // the next, and that would count against whoever changes less.
+    // One pixel outside of `main` changes in every frame. On a page without a surface Chrome waits 18 ms after a frame that
+    // changes nothing. With this line no contestant can meet that wait.
     pixel.style.background = pixel.style.background === 'black' ? 'white' : 'black';
     await new Promise(requestAnimationFrame);
     await task(); // The first task after the frame.
@@ -35,10 +35,14 @@
   /** What a contestant shows that is no part of the surface, or in no words. README.md says why. */
   const LEFT_OUT = ['.a2ui-icon', '.a2ui-surface-label', '.a2ui-surface-news'].join();
   const CONTROLS = 'button, input, select, textarea, audio, video';
-  /** What a person sees: the words in their order without white space, and each control with what it holds. */
+  /**
+   * What a person sees: the words in their order without white space, each control with what it holds, and each image and
+   * line. An image is there by its address, since its file may come after the frame. run.mjs asks later whether it did.
+   */
   const picture = () => {
     let words = '';
     const controls = [];
+    const drawings = [];
     const walk = node => {
       if (node.nodeType === Node.TEXT_NODE) words += node.data.replace(/\s+/g, '');
       if (node.nodeType !== Node.ELEMENT_NODE || node.matches(LEFT_OUT)) return;
@@ -51,10 +55,12 @@
           : node.matches('audio, video') ? node.localName : `=${node.value}`);
         if (node.matches('textarea, audio, video')) return; // What is in them is for a browser that has none.
       }
+      if (node.matches('img')) drawings.push(`image ${node.src}`);
+      if (node.matches('hr, [role=separator]')) drawings.push('line');
       for (const child of (node.shadowRoot ?? node).childNodes) walk(child);
     };
     walk(document.querySelector('main'));
-    return { words, controls: controls.sort() };
+    return { words, controls: controls.sort(), drawings: drawings.sort() };
   };
 
   /** Counts what changes under `main`, also inside a shadow root. Never on while time is taken. */
@@ -142,7 +148,7 @@
       }
       return { pictures, late, records };
     },
-    /** How long a frame takes with nothing in it: what every step holds that is no contestant's. */
+    /** How long a frame takes in which the surface does not change: what each step holds besides the update. */
     async empty() {
       const times = [];
       for (let count = 0; count < 50; count++) times.push(await timed(frame));
