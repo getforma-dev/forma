@@ -241,7 +241,7 @@ async fn the_examples_of_the_bridge_contract_are_read_and_written_as_shown() {
     assert_eq!(page.asks, Asks::Question);
     assert_eq!(
         json!(page.errors),
-        json!([{ "code": "INTEGRITY_ERROR", "surfaceId": "orders", "message": "The surface does not exist." }])
+        json!([{ "code": "INTEGRITY_ERROR", "surfaceId": "orders", "message": "Surface not found for message: orders." }])
     );
     assert_eq!(page.shown("orders"), None);
 

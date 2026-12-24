@@ -1,19 +1,24 @@
 import { expect, it } from 'vitest';
+import { createSurfaceBridge } from '../../src/ag-ui.js';
 import { create, data, remove, start } from './support.js';
 
-it("a request carries a data model only for a surface created with sendDataModel, and only that surface's", () => {
+it("a request carries a data model only for a surface created with sendDataModel, and only that surface's", async () => {
   const { processor, reports } = start();
-  expect(processor.getRendererDataModel()).toBeUndefined();
+  const request = async (): Promise<unknown> => {
+    const { forwardedProps } = await createSurfaceBridge(processor).input();
+    return (forwardedProps as { forma: { a2ui: { a2uiRendererDataModel?: unknown } } }).forma.a2ui.a2uiRendererDataModel;
+  };
+  expect(await request()).toBeUndefined();
   processor.processMessages([
     create('form', { sendDataModel: true, dataModel: { note: '' } }), create('empty', { sendDataModel: true }),
     create('report', { dataModel: { secret: 1 } }), create('refused', { sendDataModel: false, dataModel: { secret: 2 } }),
   ]);
   // What a person types is written as this is.
   processor.surface('form')?.dataModel.set('/note', 'typed');
-  expect(processor.getRendererDataModel()).toEqual({ version: '1.0', surfaces: { form: { note: 'typed' }, empty: {} } });
+  expect(await request()).toEqual({ version: '1.0', surfaces: { form: { note: 'typed' }, empty: {} } });
 
   processor.processMessages([remove('form'), remove('empty')]);
-  expect(processor.getRendererDataModel()).toBeUndefined();
+  expect(await request()).toBeUndefined();
   expect(reports).toEqual([]);
 });
 

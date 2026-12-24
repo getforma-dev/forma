@@ -60,10 +60,10 @@ So the page has one place to look (F). Reading tool results too would draw surfa
 
 A2UI forbids creating a surface that is already live (S, `a2ui/json/agent_to_renderer.json:24`). A replacing snapshot does exactly that, so the bridge handles it (F):
 
-- **Keep** the live surface when all of these hold: nothing is in doubt (2.7); `createSurface` is the same apart from `components` and `dataModel`; the new content names every component id the live surface has; and the new content writes the whole data model, or the old one wrote none. The bridge then passes on only the component and data messages. Focus and typing position survive.
+- **Keep** the live surface when all of these hold: nothing is in doubt (2.7); the new content is right, message for message; `createSurface` is the same apart from `components` and `dataModel`; and the new content names every component id the live surface has. Focus and typing position survive.
 - **Rebuild** otherwise: delete the surface, then apply the content from the start.
 
-Both paths must end in the state a fresh renderer would reach. Upstream's comment says its own client skips the repeated creation (`mw/src/index.ts:1074`). A2UI's MCP binding has a similar rule (`a2ui/extensions/mcp/docs/a2ui_extension_specification.md:438`).
+Both paths must end in the state a fresh renderer would reach. So the bridge first applies the content to an empty engine with the same catalogs. To keep the surface it then writes what that one holds: all of the data, and every component in one message. The messages of the content themselves would not do, because each would be judged against what the old surface still has. Upstream's comment says its own client skips the repeated creation (`mw/src/index.ts:1074`). A2UI's MCP binding has a similar rule (`a2ui/extensions/mcp/docs/a2ui_extension_specification.md:438`).
 
 ### 2.4 Delta: only what changed
 
@@ -91,9 +91,10 @@ Our server uses the third form, with one activity per surface (F). A page treats
 - *Same id.* Activities stay on the page between runs (messages accumulate, `agui/docs/spec/1.0/events/state.mdx:56-60`). A later run sends a delta or a snapshot for the same `messageId`. Our server works this way.
 - *New id, same `surfaceId`.* Agents that draw through tool calls get a new call id each run, so the update arrives as a second activity that creates the same surface. The captured fixture `adk-express-1.0-live.json` does this. Upstream draws each activity on its own (`mw/src/activity-snapshots.ts:6`), so both would stay visible.
 
-We have one engine per bridge, and A2UI wants a `surfaceId` to be unique among live surfaces. So **the activity that arrives last owns the surface** (F). The keep-or-rebuild rule of 2.3 applies. The older activity stays in the store and draws nothing.
+We have one engine per bridge, and A2UI wants a `surfaceId` to be unique among live surfaces. So **the activity that arrives last owns the surface** (F). The keep-or-rebuild rule of 2.3 applies. The older activity stays in the store and draws nothing. A message in it for that surface is not applied, and the agent gets an `INTEGRITY_ERROR` for it. The same holds for any activity and a surface that it did not create.
+A delta that creates a surface of another activity takes it over. The page then needs all of it, so the bridge treats the patched content as a new snapshot.
 
-Activities can also arrive or disappear through `MESSAGES_SNAPSHOT`. If it carries any activity message, the activities it does not carry are dropped (S, `agui/docs/spec/1.0/events/state.mdx:46-49`). The bridge follows the store: a new activity is drawn, and a dropped one takes its surface with it (F).
+Activities can also arrive or disappear through `MESSAGES_SNAPSHOT`. If it carries any activity message, the activities it does not carry are dropped (S, `agui/docs/spec/1.0/events/state.mdx:46-49`). The bridge follows the store: a dropped activity takes its surface with it, and then a new one is drawn (F). In this order there is room for as many new surfaces as were dropped. An activity that is restated with the same content keeps what a person typed.
 
 ### 2.6 Status states
 
@@ -119,7 +120,7 @@ Everything a failed run delivered stays delivered (S, `agui/docs/spec/1.0/events
 
 Upstream adds one thing: before it passes on `RUN_ERROR`, it replaces an unfinished paint with `failed` (`mw/src/index.ts:817-819`). A complete, valid paint stays.
 
-**The full-paint rule (F).** The page keeps one flag, *trusted*. It starts false. A surface is *in doubt* when a "No" row below has happened since its last full paint.
+**The full-paint rule (F).** The page keeps one flag, *trusted*. It starts false. A surface is *in doubt* when a "No" row below has happened since its last full paint. With several surfaces, a "No" row puts all of them in doubt, and a full paint settles the one it paints.
 
 | What happened | Trusted afterwards |
 |---|---|
@@ -129,7 +130,9 @@ Upstream adds one thing: before it passes on `RUN_ERROR`, it replaces an unfinis
 | `RUN_ERROR`, also one that comes after `RUN_FINISHED` | No |
 | A cut stream, a timeout, Stop, or a stream the reader refuses | No |
 | An HTTP error before the stream opens, or no connection | No |
-| The engine reports an error, or a patch does not apply | No, until a later full paint in a run that finishes |
+| The engine reports an error, or a patch of the activity does not apply | No, until a later full paint in a run that finishes |
+| A patch of the state does not apply | No, until a full paint in a later run. The page has another state than the one the surface was drawn from |
+| Nobody told the bridge how the last run ended | No |
 
 While the flag is false, or no surface is live, the request carries no `forma.surface`, and the server paints in full. The rule asks nothing about the reason and has no exceptions.
 AG-UI recommends the same to a producer that cannot be sure of the page's copy (S, `agui/docs/spec/1.0/basic/patterns/snapshots.mdx:26-29`).
@@ -144,11 +147,11 @@ A producer that ends a run with an interrupt must first send every change that b
 | What | Where in the request | Starts a run? | While a run is active | Lost when |
 |---|---|---|---|---|
 | User's action | `forwardedProps.a2uiAction.userAction` (U) | Yes, at once | Ignored. The page shows that it is busy | Pressed during a run, or the request fails. The person presses again |
-| Error report | `forwardedProps.forma.a2ui.messages` (F) | No | Waits for the next request | The page reloads, or more than 32 are waiting (the first 32 are kept) |
+| Error report | `forwardedProps.forma.a2ui.messages` (F) | No | Waits for the next request | The page reloads, more than 32 are waiting (the first 32 are kept), or it is longer than 4,096 characters: it would grow every request until one gets through |
 | Function call to the agent | same (F) | Yes, when idle | Waits. The binding stays pending | The page reloads. On a timeout the binding becomes `null` (S, `a2ui/docs/a2ui_protocol.md:1631-1633`) |
 | Function response | same (F) | Yes, when the run ends, because the agent is waiting | Waits | The page reloads |
 | Capabilities and catalogs | `forwardedProps.forma.a2ui.a2uiRendererCapabilities` (F) and a `context` entry (U) | No, sent with every request | Not applicable | Never. Built fresh each time |
-| Returned data model | `forwardedProps.forma.a2ui.a2uiRendererDataModel` (F) | No, sent with every request | Edits stay on the page | Never sent if no request follows |
+| Returned data model | `forwardedProps.forma.a2ui.a2uiRendererDataModel` (F) | No, sent with every request | Edits stay on the page | Never sent if no request follows, or while it is over 1,048,576 bytes: the server would not take it, and a request that is too large never gets through |
 
 A waiting error or function message is removed when `RUN_STARTED` of the run that carried it arrives (F). If the request fails before that, it is sent again. So a server may see a function message twice and must recognise its `functionCallId`.
 
@@ -170,7 +173,7 @@ AG-UI's request has no metadata field and strips members it does not know (`agui
 
 **Capabilities** count for the request that carries them (F; A2UI asks each binding to say, `a2ui/docs/a2ui_protocol.md:1657`).
 
-- `supportedCatalogIds` lists the page's catalogs, preferred first. The server draws with the first one it has. If it has none, it refuses the request before the stream opens, with HTTP 422 and the code `A2UI_CATALOG_MISMATCH`.
+- `supportedCatalogIds` lists the page's catalogs, preferred first. The server draws with the first one it has. If it has none, or cannot read the capabilities, it refuses the request before the stream opens, with HTTP 422 and the code `A2UI_CATALOG_MISMATCH`.
 - A request with neither capabilities nor a context entry is served with the server's default catalog. A standard client that knows no A2UI ignores the activity (S, `agui/docs/spec/1.0/events/activity.mdx:29-30`).
 - `inlineCatalogs` may be sent only to an agent that declared `acceptsInlineCatalogs` (S, `a2ui/json/renderer_capabilities.json:19`). AG-UI 1.0 carries no such declaration on the wire (`agui/docs/spec/1.0/basic/capabilities.mdx:113-118`). The page's author sets it as an option, off by default (F).
 - Our server declares `"acceptsInlineCatalogs": false`. If inline catalogs arrive anyway, it ignores them.
@@ -218,7 +221,7 @@ A standard peer passes `forwardedProps` on untouched and gives it no meaning (S,
 
 ### 4.1 `surface`
 
-- Sent only while the surface is trusted (2.7).
+- Sent only while the surface is trusted (2.7). Of several surfaces it names the one the person used, else the one painted last.
 - `shows` is the run `state` the live surface was drawn from, in the same shape as the request's `state`. It is left out when it equals `state`, which is the usual case, so the state is not sent twice.
 - The server rebuilds the old surface from `shows` and the new one from its result, and sends the difference. It may always send a full paint instead. Surfaces that are not named get a full paint.
 - `shows` is a claim by the page. The server validates it like `state` and uses it only to compute the difference. A false claim can only spoil that page's own picture.
@@ -230,7 +233,7 @@ Undo is done on the page: it sends the earlier state as `state`, the current one
 
 ### 4.3 `a2ui`
 
-`messages` is A2UI's own list format (`a2ui/json/renderer_to_agent_list.json:7`). An `action` in it is ignored with a warning, because actions have their place (3.2). An invalid message is dropped with a warning and does not fail the request.
+`messages` is A2UI's own list format (`a2ui/json/renderer_to_agent_list.json:7`). An `action` in it is ignored with a warning, because actions have their place (3.2). An invalid message is dropped with a warning and does not fail the request. The server reads the first 32.
 
 ### 4.4 To the page
 
@@ -244,7 +247,7 @@ Undo is done on the page: it sends the earlier state as `state`, the current one
 | `createSurface` | To the page | `a2ui_operations`, in a snapshot | Built in FORMA-484 |
 | `updateComponents` | To the page | `a2ui_operations`, in a snapshot or a delta | FORMA-484 |
 | `updateDataModel` | To the page | same | FORMA-484 |
-| `deleteSurface` | To the page | same. In a snapshot it follows the creation it deletes (`mw/src/activity-snapshots.ts:79-81`) | FORMA-484 |
+| `deleteSurface` | To the page | same. In a snapshot it follows the creation it deletes (`mw/src/activity-snapshots.ts:79-81`). Our server takes a surface away with such a snapshot, which is right for every page, whatever it has | FORMA-484 |
 | `callRendererFunction` | To the page | `CUSTOM` `forma.a2ui` | Reserved, FORMA-523 |
 | `agentFunctionResponse` | To the page | `CUSTOM` `forma.a2ui`, in the run whose request carried the call | Reserved, FORMA-523 |
 | `action` | To the agent | `forwardedProps.a2uiAction.userAction`, bare | FORMA-484 |
@@ -330,7 +333,7 @@ Examples 5, 6 and 8 leave out the context entry, and 6 and 8 the capabilities, t
 ```json
 {"threadId": "t1", "runId": "r3", "protocolVersion": "1.0", "messages": [{"id": "m1", "role": "user", "content": "Show this week"}], "state": {"range": "today"},
  "forwardedProps": {"forma": {"a2ui": {"version": 1,
-   "messages": [{"version": "1.0", "error": {"code": "INTEGRITY_ERROR", "surfaceId": "orders", "message": "The surface does not exist."}}],
+   "messages": [{"version": "1.0", "error": {"code": "INTEGRITY_ERROR", "surfaceId": "orders", "message": "Surface not found for message: orders."}}],
    "a2uiRendererCapabilities": {"1.0": {"supportedCatalogIds": ["https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"]}}}}}}
 ```
 
@@ -391,6 +394,7 @@ Each name is followed by its line in the file.
 **FORMA-484, the bridge.** Size: M, at the upper end. Most of the risk is in the first two browser parts.
 
 - Browser: activity content to engine (snapshot, appended delta, any other patch, dropped activity); surface ownership across activities with keep-or-rebuild; status states, closed when a run ends; the trusted flag and the 200-message limit; the queue for `error` messages and the request builder. The application starts the runs ([ARCHITECTURE.md](ARCHITECTURE.md) section 6).
+- The run of a delta is not the run that made its activity, so the guard of `forma-ag-ui` has to be told that the page has it: `Run::continue_activity`.
 - Server: full-paint and delta events from the builder and differ of FORMA-483; reading `a2uiAction` and `forma` by version, and choosing the kind of request. A server that keeps a `Validator` for the thread's page applies the messages of a difference to it before it sends them, and paints in full if one is refused: the differ does not know what earlier surfaces left on the page ([ARCHITECTURE.md](ARCHITECTURE.md), D21).
 - *Unnecessary:* reading A2UI out of tool results, reading double-encoded text, sending status states, and taking message ids apart.
 - *Left to FORMA-523:* both function pairs. The place is fixed here and the queue is shared.

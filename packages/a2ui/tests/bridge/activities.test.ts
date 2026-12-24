@@ -1,0 +1,315 @@
+// Which activity a surface belongs to, what an activity shows without a surface, and what waits for the next request.
+import { describe, expect, it, vi } from 'vitest';
+import { createSurfaceBridge } from '../../src/ag-ui.js';
+import { MessageProcessor } from '../../src/engine.js';
+import { append, BASIC, CANCELLED, components, create, data, label, page, patch, remove, shown, snapshot, status, surface, type Fields } from './support.js';
+
+const activity = (id: string, messages: unknown[]): Fields => ({ id, role: 'activity', activityType: 'a2ui-surface', content: { a2ui_operations: messages } });
+const restated = (...messages: Fields[]): Fields => ({ type: 'MESSAGES_SNAPSHOT', messages });
+const textOf = (processor: MessageProcessor, id = 's'): unknown => processor.surface(id)?.component('root').property('text');
+
+describe('one owner for a surface', () => {
+  it('the activity that came last has it, and an older one draws nothing on it any more', async () => {
+    const { run, processor, reports, contents, bridge, asked } = page();
+    await run([snapshot([surface('First')], 'one')]);
+    const live = processor.surface('s');
+    await run([snapshot([surface('Second')], 'two')]);
+    expect(processor.surface('s')).toBe(live);
+    expect([textOf(processor), contents().length, reports]).toEqual(['Second', 2, []]);
+
+    // The agent hears that its change was not drawn, and paints anew.
+    await run([append([components([label('root', 'Late')])], 'one')]);
+    expect(textOf(processor)).toBe('Second');
+    expect(reports).toMatchObject([{ code: 'INTEGRITY_ERROR', surfaceId: 's' }]);
+    expect(bridge.trusted()).toBe(false);
+    await run([append([components([label('root', 'Mine')])], 'two')]);
+    expect(textOf(processor)).toBe('Mine');
+    expect(asked().forma.a2ui.messages).toMatchObject([{ error: { code: 'INTEGRITY_ERROR' } }]);
+    // A full paint of the older one is the last to come, so it has the surface again.
+    await run([snapshot([surface('Third')], 'one')]);
+    await run([append([components([label('root', 'Fourth')])], 'one')]);
+    expect(textOf(processor)).toBe('Fourth');
+  });
+
+  it('a change that makes a surface of another activity takes it over, whole', async () => {
+    const { run, processor, reports, bridge } = page();
+    await run([snapshot([surface('One')], 'one'), snapshot([surface('Other', 'other')], 'two')]);
+    await run([append([create('s'), components([label('root', 'Two')])], 'two')]);
+    expect([textOf(processor), textOf(processor, 'other'), reports]).toEqual(['Two', 'Other', []]);
+    expect(bridge.trusted()).toBe(true);
+  });
+
+  it('an activity draws on its own surfaces and on no other', async () => {
+    const { run, processor, errors } = page();
+    await run([snapshot([surface('One')], 'one')]);
+    await run([snapshot([surface('Other', 'other'), components([label('root', 'Intruder')]), remove()], 'two')]);
+    expect([textOf(processor), textOf(processor, 'other')]).toEqual(['One', 'Other']);
+    expect(errors()).toEqual([['INTEGRITY_ERROR', 's'], ['INTEGRITY_ERROR', 's']]);
+  });
+
+  it('a member that a newer agent puts on a message does not hide whose surface it is about', async () => {
+    const { run, processor, errors } = page();
+    const newer = (message: Fields, surfaceId: string): Fields => ({ trace: { surfaceId }, ...message });
+    await run([snapshot([surface('One')], 'one'), snapshot([surface('Other', 'other')], 'two')]);
+    const live = processor.surface('s');
+    await run([snapshot([newer(surface('Again'), 'other')], 'one')]);
+    expect([processor.surface('s') === live, textOf(processor), errors()]).toEqual([true, 'Again', []]);
+    await run([append([newer(components([label('root', 'Intruder')]), 'other')], 'two')]);
+    expect([textOf(processor), errors()]).toEqual(['Again', [['INTEGRITY_ERROR', 's']]]);
+  });
+
+  it('what an activity does not draw any more goes, and what the application made itself stays', async () => {
+    const { run, processor } = page();
+    processor.processMessages(surface('Mine', 'mine'));
+    await run([snapshot([surface('One'), surface('Two', 't')])]);
+    await run([snapshot([surface('Two', 't')])]);
+    expect(processor.surfaceIds()).toEqual(['mine', 't']);
+    await run([append([remove('t')])]);
+    expect(processor.surfaceIds()).toEqual(['mine']);
+  });
+
+  it('other activities are not looked at, also when one becomes a surface or stops being one', async () => {
+    const { run, processor, bridge } = page();
+    const search = { ...snapshot([surface('No')], 'x'), activityType: 'search' };
+    await run([search]);
+    expect([processor.surfaceIds(), bridge.trusted()]).toEqual([[], false]);
+    await run([snapshot([surface('Yes')], 'x')]);
+    expect(textOf(processor)).toBe('Yes');
+    await run([search]);
+    expect(processor.surfaceIds()).toEqual([]);
+  });
+
+  it('a snapshot that says not to replace changes nothing', async () => {
+    const { run, processor, bridge } = page();
+    await run([{ ...snapshot([surface('One')]), replace: false }]);
+    const live = processor.surface('s')!;
+    live.dataModel.set('/typed', 'x');
+    await run([{ ...snapshot([surface('Two')]), replace: false }]);
+    expect(processor.surface('s')).toBe(live);
+    expect([textOf(processor), live.dataModel.get('/typed'), bridge.trusted()]).toEqual(['One', 'x', true]);
+    await run([{ type: 'ACTIVITY_SNAPSHOT', messageId: 'a', activityType: 'a2ui-surface', content: { a2ui_operations: [surface('Three')] } }]);
+    expect(textOf(processor)).toBe('Three');
+  });
+});
+
+describe('a conversation that is restated', () => {
+  it('draws a new activity, leaves one it kept alone, and drops what it leaves out', async () => {
+    const { run, processor, bridge, reports } = page();
+    await run([snapshot([surface('One')], 'one'), snapshot([surface('Two', 't')], 'two')]);
+    const one = processor.surface('s')!;
+    one.dataModel.set('/typed', 'x');
+    // Word for word, but not the same object.
+    await run([restated(activity('one', [surface('One')]), activity('three', [surface('Three', 'u')]))]);
+    expect(processor.surface('s')).toBe(one);
+    expect(one.dataModel.get('/typed')).toBe('x');
+    expect([processor.surface('t'), textOf(processor, 'u')]).toEqual([undefined, 'Three']);
+    // It says nothing about activities, so they stay.
+    await run([restated({ id: 'm', role: 'user', content: 'Hi' })]);
+    expect(processor.surfaceIds()).toEqual(['s', 'u']);
+    // Another content is a full paint. Without metadata it was the same.
+    await run([restated({ ...activity('one', [surface('One')]), metadata: { a: 1 } }, activity('three', [surface('More', 'u')]))]);
+    expect([one.dataModel.get('/typed'), textOf(processor, 'u'), reports, bridge.trusted()]).toEqual(['x', 'More', [], true]);
+  });
+
+  it('of two activities with one surface the later one has it', async () => {
+    const { run, processor, reports } = page();
+    await run([restated(activity('one', [surface('One')]), activity('two', [surface('Two')]))]);
+    expect([textOf(processor), reports]).toEqual(['Two', []]);
+    await run([restated(activity('one', [surface('One')]))]);
+    expect(processor.surfaceIds()).toEqual([]);
+  });
+
+  it('makes room before it draws: a page holds 32 surfaces', async () => {
+    const { run, processor, reports } = page();
+    const screens = (from: string): Fields[] => Array.from({ length: 32 }, (_, index) => activity(`${from}${index}`, [surface(from, `${from}-${index}`)]));
+    await run([restated(...screens('old'))]);
+    await run([restated(...screens('new'))]);
+    expect([processor.surfaceIds().length, textOf(processor, 'new-31'), reports]).toEqual([32, 'new', []]);
+  });
+});
+
+it('a flood of activities does not hang the page: each costs one look at the conversation', async () => {
+  const { bridge, client, processor, run } = page();
+  const flood = (count: number): Fields[] => Array.from({ length: count }, (_, index) => status({ status: 'failed' }, `f${index}`));
+  const start = performance.now();
+  await run(flood(4_000));
+  expect(bridge.statuses()).toHaveLength(4_000);
+  expect([client.store.status(), processor.surfaceIds()]).toEqual(['finished', []]);
+  expect(performance.now() - start).toBeLessThan(10_000);
+}, 30_000);
+
+describe('a status', () => {
+  it('replaces a surface, is replaced by one, and is listed in the order of its activities', async () => {
+    const { run, bridge, processor } = page();
+    await run([status({ status: 'building' }, 'one'), status({ status: 'failed', error: 'x' }, 'two'), snapshot([surface('Three')], 'three')]);
+    expect(bridge.statuses()).toEqual([{ messageId: 'one', status: 'failed' }, { messageId: 'two', status: 'failed' }]);
+    await run([snapshot([surface('One', 'o')], 'one'), status({ status: 'failed', error: 'x' }, 'three')]);
+    expect(bridge.statuses()).toEqual([{ messageId: 'two', status: 'failed' }, { messageId: 'three', status: 'failed' }]);
+    expect(processor.surfaceIds()).toEqual(['o']);
+    await run([restated(activity('one', [surface('One', 'o')]))]);
+    expect(bridge.statuses()).toEqual([]);
+  });
+
+  it('says so while the run is open, and is closed however the run ends', async () => {
+    for (const end of [{ type: 'RUN_FINISHED' }, CANCELLED, { type: 'RUN_ERROR', message: 'x' }, null]) {
+      const { run, bridge, client } = page();
+      const seen = new Set<string>();
+      client.store.subscribe(() => bridge.statuses().forEach(({ status }) => seen.add(status)));
+      // The bridge hears of an event after the store's subscribers, so the next event shows it.
+      await run({ events: [status({ status: 'building', progressTokens: 1 }), status({ status: 'retrying', attempt: 2 }), { type: 'STATE_SNAPSHOT', snapshot: {} }], end });
+      expect([...seen]).toEqual(['building', 'retrying']);
+      expect(bridge.statuses()).toEqual([{ messageId: 'a', status: 'failed' }]);
+    }
+  });
+
+  it('is tracked, and keeps an entry that did not change the same object', async () => {
+    const { createEffect, createRoot } = await import('@getforma/core');
+    const { run, bridge } = page();
+    const seen: unknown[] = [];
+    createRoot(() => createEffect(() => { seen.push(bridge.statuses()); }));
+    await run([status({ status: 'failed' }, 'one')]);
+    const [first] = bridge.statuses();
+    await run([status({ status: 'failed', error: 'other words' }, 'one'), status({ status: 'failed' }, 'two')]);
+    expect(seen).toHaveLength(3);
+    expect(bridge.statuses()[0]).toBe(first);
+  });
+
+  it('that nobody knows, or content that is no list, draws nothing and warns the developer', async () => {
+    for (const content of [{ status: 'pondering' }, {}, { a2ui_operations: { 0: surface('x') } }, { messages: [surface('x')] }, { a2ui_operations: JSON.stringify([surface('x')]) }]) {
+      const { run, bridge, processor, reports } = page();
+      await run([snapshot([surface('One')])]);
+      await run([status(content)]);
+      expect([processor.surfaceIds(), bridge.statuses()]).toEqual([[], []]);
+      expect(reports.map(({ level }) => level)).toEqual(['warning']);
+      // Nothing is on the page, so the agent paints in full.
+      await run([]);
+      expect(bridge.trusted()).toBe(false);
+    }
+  });
+});
+
+describe('what the next request says', () => {
+  it('names a surface with up to 200 messages in its activity, and after that asks for a new start', async () => {
+    const { run, bridge, asked } = page();
+    await run([snapshot([create(), ...Array.from({ length: 198 }, (_, index) => data('/n', index))])]);
+    await run([append([components([label('root', 'x')])])]);
+    expect(bridge.trusted()).toBe(true);
+    await run([append([data('/n', 0)])]);
+    expect(asked().forma.surface).toEqual({ version: 1, surfaceId: 's' });
+    expect(bridge.trusted()).toBe(false);
+    await run([snapshot([surface('Anew')])]);
+    expect(asked().forma).not.toHaveProperty('surface');
+    expect(bridge.trusted()).toBe(true);
+  });
+
+  it('of several surfaces it names the one the person used, else the last that was painted', async () => {
+    const { run, asked, processor, bridge } = page();
+    await run([snapshot([surface('One', 'one')], 'a'), snapshot([surface('Two', 'two')], 'b')]);
+    const press = (surfaceId: string) => ({ name: 'go', surfaceId, sourceComponentId: 'root', timestamp: '2026-12-23T10:00:00Z', context: {} });
+    await run([], { action: press('one') });
+    expect(asked()).toMatchObject({ a2uiAction: { userAction: press('one') }, forma: { surface: { surfaceId: 'one' } } });
+    await run([]);
+    expect(asked().forma.surface).toMatchObject({ surfaceId: 'two' });
+    await run([], { action: press('gone') });
+    expect(asked().forma.surface).toMatchObject({ surfaceId: 'two' });
+    processor.processMessages([remove('one'), remove('two')]);
+    expect(bridge.trusted()).toBe(false);
+  });
+
+  it('a report waits until a run that carried it has started, and starts none by itself', async () => {
+    const { run, requests, asked, processor, bridge } = page();
+    await run([snapshot([surface('One')])]);
+    const component = processor.surface('s')!;
+    component.report({ code: 'EXECUTION_ERROR', level: 'error', origin: 'renderer', message: 'A component or a function threw.', componentId: 'root', detail: 'a secret' });
+    component.report({ code: 'VALIDATION_FAILED', level: 'warning', origin: 'message', message: 'only a warning' });
+    component.report({ code: 'EXECUTION_ERROR', level: 'error', origin: 'host', message: 'A callback of the application threw.' });
+    expect([requests.length, bridge.trusted()]).toEqual([1, false]);
+    const report = { version: '1.0', error: { code: 'EXECUTION_ERROR', message: 'A component or a function threw.', surfaceId: 's' } };
+    await run({ response: () => Promise.reject(new TypeError('offline')) });
+    await run({ response: () => new Response('{}', { status: 500 }) });
+    // What comes up while the request is on its way belongs to the one after it.
+    await run([snapshot([surface('Two'), components([label('root', 'x')], 'nowhere')])]);
+    expect(asked().forma.a2ui.messages).toEqual([report]);
+    await run([]);
+    expect(asked().forma.a2ui.messages).toMatchObject([{ error: { code: 'INTEGRITY_ERROR', surfaceId: 'nowhere' } }]);
+    await run([]);
+    expect(asked().forma.a2ui).not.toHaveProperty('messages');
+  });
+
+  it('keeps the first 32 reports, and none that would grow every request', async () => {
+    const { run, asked } = page();
+    const bad = (surfaceId: string): Fields => data('/', 1, surfaceId);
+    await run([snapshot([bad('x'.repeat(5_000)), ...Array.from({ length: 40 }, (_, index) => bad(`s${index}`))])]);
+    await run([]);
+    const sent = asked().forma.a2ui.messages as { error: { surfaceId: string } }[];
+    expect(sent.map(({ error }) => error.surfaceId)).toEqual(Array.from({ length: 32 }, (_, index) => `s${index}`));
+  });
+
+  it('carries the data of the surfaces that return it, and of no other', async () => {
+    const { run, asked, processor } = page();
+    await run([snapshot([create('form', { sendDataModel: true, dataModel: { note: '' } }), create('report', { dataModel: { secret: 1 } })])]);
+    expect(asked().forma.a2ui).not.toHaveProperty('a2uiRendererDataModel');
+    processor.surface('form')!.dataModel.set('/note', 'typed');
+    await run([]);
+    expect(asked().forma.a2ui.a2uiRendererDataModel).toEqual({ version: '1.0', surfaces: { form: { note: 'typed' } } });
+    // More than a server takes. With it no request would get through until the person deletes the text.
+    processor.surface('form')!.dataModel.set('/note', 'é'.repeat(600_000));
+    await run([]);
+    expect(asked().forma.a2ui).not.toHaveProperty('a2uiRendererDataModel');
+    expect(asked().forma).toHaveProperty('surface');
+  });
+
+  it('describes the page in both ways, and its catalogs only when the author says so', async () => {
+    const document = vi.fn(() => Promise.resolve({ catalogId: 'urn:own', protocolVersion: '1.0', components: { Text: { type: 'object' } } }));
+    const catalogs = [{ ...BASIC, id: 'urn:own', components: { Text: BASIC.components.Text! }, document }, BASIC];
+    for (const inlineCatalogs of [undefined, true]) {
+      const bridge = createSurfaceBridge(new MessageProcessor({ catalogs }), inlineCatalogs === undefined ? {} : { inlineCatalogs });
+      expect(document).not.toHaveBeenCalled();
+      const { forwardedProps, context } = await bridge.input();
+      const { a2uiRendererCapabilities: declared } = (forwardedProps as { forma: { a2ui: { a2uiRendererCapabilities: { '1.0': Fields } } } }).forma.a2ui;
+      expect(declared['1.0'].supportedCatalogIds).toEqual(['urn:own', BASIC.id]);
+      expect('inlineCatalogs' in declared['1.0']).toBe(inlineCatalogs === true);
+      // Upstream reads the first entry only, and writes A2UI 0.9 without the version.
+      expect(context).toHaveLength(1);
+      expect(JSON.parse(context![0]!.value)).toEqual({ catalogId: 'urn:own', protocolVersion: '1.0', components: { Text: inlineCatalogs ? { type: 'object' } : {} } });
+    }
+    const none = await createSurfaceBridge(new MessageProcessor({ catalogs: [] })).input();
+    expect(none.context).toEqual([]);
+  });
+
+  it('claims nothing when nobody said how the last run ended', async () => {
+    const { run, bridge, client, asked } = page();
+    await run([snapshot([surface('One')])]);
+    expect(bridge.trusted()).toBe(true);
+    const hooks = bridge.hooks(client.store);
+    hooks.onRequest({ threadId: 't', runId: 'lost', messages: [] });
+    expect(bridge.trusted()).toBe(false);
+    await run([]);
+    expect(asked().forma).not.toHaveProperty('surface');
+    expect(bridge.trusted()).toBe(false);
+  });
+});
+
+it('a surface that is not complete when its run ends is reported, unless the run was cancelled', async () => {
+  const half = [create(), components([{ id: 'root', component: 'Column', children: ['late'] }])];
+  const { run, bridge, errors } = page();
+  await run([snapshot(half)]);
+  expect(errors()).toEqual([['INTEGRITY_ERROR', 's']]);
+  expect(bridge.trusted()).toBe(false);
+  const stopped = page();
+  await stopped.run({ events: [snapshot(half)], end: CANCELLED });
+  expect(stopped.errors()).toEqual([]);
+  expect(stopped.bridge.trusted()).toBe(false);
+});
+
+it('after dispose it follows nothing, and the surfaces are still there', async () => {
+  const { run, bridge, processor, asked } = page();
+  await run([snapshot([surface('One')])]);
+  bridge.dispose();
+  await run([snapshot([surface('Two')]), patch([{ op: 'remove', path: '/a2ui_operations/0' }])]);
+  expect(textOf(processor)).toBe('One');
+  processor.processMessages(data('/', 1, 'nowhere'));
+  await run([]);
+  expect(asked().forma.a2ui).not.toHaveProperty('messages');
+  expect(Object.keys(shown(processor))).toEqual(['s']);
+});

@@ -144,8 +144,9 @@ The engine's caps are fixed. The reader's and the server's are defaults that an 
 | JSON values in a request | 100,000 | `forma-ag-ui` | Chosen | A small value costs many times its text in memory. The same number as for state |
 | A thread, run or message id | 256 bytes | `forma-ag-ui` | Chosen | The store keeps ids. A UUID has 36 |
 | Messages read from a request | The last 200 | `forma-ag-ui` | Chosen | A standard client sends the whole conversation, and history comes from the server's store (AS-4). Older messages are skipped, not refused, so a long thread keeps working. The body cap bounds the parse |
-| Returned data model, all surfaces | 1,048,576 bytes, depth 50 | `forma-a2ui` | Chosen, upstream | It was sent in events no larger than this |
-| Error reports waiting on the page | 32 | Bridge | Bridge contract | The first 32 are kept |
+| Returned data model, all surfaces | 1,048,576 bytes, depth 50 | `forma-a2ui`, and the bridge for the bytes | Chosen, upstream | It was sent in events no larger than this. The page leaves a larger one out, because a request over the body cap would be refused until the person deletes the text |
+| Error reports waiting on the page | 32 | Bridge, `forma-a2ui` | Bridge contract | The first 32 are kept, and the server reads no more |
+| One error report | 4,096 characters | Bridge | Chosen | It repeats ids that the agent chose. 32 long ones in every request would keep each request from getting through |
 | Presses that a thread remembers as taken | 256, and 64 bytes for a timestamp | `forma-a2ui` | Chosen | Only for actions the application lets run once. The oldest is forgotten. Sending it again is then a new press, which a page can always make |
 | Requests for one owner | 60 a minute | `forma-ag-ui` | Chosen | One a second, sustained, is more than a person does |
 | Runs open at once | 4 for one owner, 1 for one thread | `forma-ag-ui` | Chosen | The standard has no channel during a run, so two runs on a thread would race. Four allows a few tabs |

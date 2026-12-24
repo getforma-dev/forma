@@ -90,6 +90,16 @@ export class MessageProcessor<out I = unknown> {
     }
   }
 
+  /** The catalogs of this page, preferred first. */
+  get catalogs(): readonly Catalog<I>[] {
+    return [...this.#catalogs.values()];
+  }
+
+  /** An empty processor with the same catalogs and settings. What a list of messages comes to can be seen there, and nobody hears of it. */
+  fresh(): MessageProcessor<I> {
+    return new MessageProcessor({ catalogs: this.catalogs, validation: this.#validation });
+  }
+
   surface(id: string): SurfaceModel<I> | undefined {
     return this.#surfaces.get(id)?.surface;
   }
@@ -114,6 +124,11 @@ export class MessageProcessor<out I = unknown> {
     return this.#reports.add(listener);
   }
 
+  /** Hands a report to the listeners of `onReport`. For whatever carries the messages here: a surface has its own. */
+  report(report: A2uiReport): void {
+    this.#report(report);
+  }
+
   /** Calls `listener` with each action for the agent. */
   onAction(listener: (action: UserAction) => void): () => void {
     return this.#actions.add(listener);
@@ -124,7 +139,7 @@ export class MessageProcessor<out I = unknown> {
    * Turn that on only for an agent that is known to take them.
    */
   getRendererCapabilities({ includeInlineCatalogs = false }: { includeInlineCatalogs?: boolean } = {}): Promise<RendererCapabilities> {
-    return rendererCapabilities([...this.#catalogs.values()], includeInlineCatalogs, error => this.#hostFailed('', error));
+    return rendererCapabilities(this.catalogs, includeInlineCatalogs, error => this.#hostFailed('', error));
   }
 
   /**

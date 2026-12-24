@@ -338,6 +338,9 @@ export class MessageProcessor<I = unknown> {
   constructor(options: ProcessorOptions<I>);
   processMessages(messages: unknown, context?: ExecutionContext): void;   // never throws
   complete(surfaceId?: string): void;       // a completeness boundary: the end of a run
+  readonly catalogs: readonly Catalog<I>[]; // preferred first
+  fresh(): MessageProcessor<I>;             // empty, with the same catalogs and settings: what messages come to can be tried there
+  report(report: A2uiReport): void;         // for whatever carries the messages; a surface has its own
   surface(id: string): SurfaceModel<I> | undefined;   surfaceIds(): string[];
   onSurfaceCreated(listener: (surface: SurfaceModel<I>) => void): () => void;
   onSurfaceDeleted(listener: (surfaceId: string) => void): () => void;
@@ -758,7 +761,8 @@ All paths are under `packages/a2ui/src/`.
 | `basic/functions.ts` | The 14 standard functions of the catalog, as one record, `functions` | FORMA-478 |
 | `basic/regex.ts`, `basic/date.ts` | The patterns of `regex`: dialect, safety check, match; the patterns of `formatDate` | FORMA-478 |
 | `basic/basic.css` | One stylesheet: the `--a2ui-*` properties, logical properties, no inline style | FORMA-496 |
-| `bridge/index.ts`, `bridge/carriage.ts` | `createSurfaceBridge`; the field names of [BRIDGE.md](BRIDGE.md), read and written in one place | FORMA-484 |
+| `bridge/index.ts` | `createSurfaceBridge`: follows the store, knows whose a surface is and whether it can be trusted, and keeps what waits for the next request | FORMA-484 |
+| `bridge/repaint.ts`, `bridge/carriage.ts` | What takes a live surface to the state of a new full paint; the field names of [BRIDGE.md](BRIDGE.md), read and written in one place | FORMA-484 |
 | `bridge/approval.ts` | An interrupt's response schema drawn as a form | FORMA-517 |
 | `inspector/`, `testing/` | The development panel; the conformance helpers, `describeView` and the catalog loader from JSON Schema (`catalogFromDocument`) | FORMA-525; FORMA-476 and FORMA-486 start `testing/`, FORMA-526 completes it |
 
@@ -769,11 +773,11 @@ All paths are under `packages/a2ui/src/`.
 export function createSurfaceBridge(processor: MessageProcessor, options?: BridgeOptions): SurfaceBridge;
 export interface BridgeOptions { inlineCatalogs?: boolean }   // send the page's catalog documents too; default false (BRIDGE.md 3.3)
 export interface SurfaceBridge {
-  hooks(store: RunStore): RunHooks;      // pass to client.run: applies the messages of each surface activity as it arrives
-  settled(result: RunResult): void;      // call before input(); a finished run also calls processor.complete()
+  hooks(store: RunStore): Pick<RunHooks, 'onRequest' | 'onEvent'>;   // pass to client.run, for each run: applies the messages of each surface activity as it arrives
+  settled(result: RunResult): void;      // call before input(), however the run ended; a finished run also calls processor.complete()
   input(request?: BridgeRequest): Promise<Pick<RunAgentInput, 'forwardedProps' | 'context'>>;   // what the next request carries for A2UI
   statuses(): readonly SurfaceStatus[];  // tracked: the activities that hold a status instead of a surface
-  trusted(): boolean;                    // false: the next request asks for a full paint
+  trusted(): boolean;                    // false: the next request asks for a full paint; and while a run is open
   dispose(): void;
 }
 export interface BridgeRequest {
@@ -1154,7 +1158,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | Choice inputs | 1 of its 4 | 2,200 |
 | Text inputs | new | 1,700 |
 | The 14 functions | new | 1,200 |
-| **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** |
+| **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000**. Built: 2,093. Ownership of surfaces, statuses, the queue and the ways a run can fail are new |
 | **Reserve** | | **500** |
 | **Total** | **38,506 and 13,309** | **48,000** |
 
