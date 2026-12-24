@@ -89,27 +89,34 @@ export function callFunction(call: FunctionCall, evaluation: Evaluation): unknow
     const resolved = coerce(entry.table, { args: resolveDynamic(args, evaluation) }, characters => spend(budget, 'input', characters)).args as Record<string, unknown>;
     const { dataModel, kept } = surface;
     const place = (path: string): string => resolvePath(path, evaluation.scope.path);
-    let hasRead = false;
+    let hasTaken = holdsBinding(args);
+    /** What is made from the data may be what a person typed, and an error is sent to the agent. So its words stay on the page. */
+    const withoutItsWords = <T>(sentence: string, run: () => T): T => {
+      try {
+        return run();
+      } catch (error) {
+        if (hasTaken && error instanceof A2uiError) throw new A2uiError(error.code, sentence, { cause: error });
+        throw error;
+      }
+    };
+    const PATH_FAILED = 'A path that a function made from the data failed.';
     const context: FunctionContext = {
       ...surface.environment,
       data: {
         get(path) {
-          hasRead = true;
-          return evaluation.read(place(path));
+          const value = withoutItsWords(PATH_FAILED, () => evaluation.read(place(path)));
+          hasTaken = true;
+          return value;
         },
         set(path, value) {
           if (!evaluation.inAction) throw failure('may write data only in an action.');
-          dataModel.set(place(path), value);
+          withoutItsWords(PATH_FAILED, () => dataModel.set(place(path), value));
         },
       },
       resolve(part) {
-        try {
-          return resolveDynamic(part, { ...evaluation, templateCatalogId: catalog.id });
-        } catch (error) {
-          // A path or a name in a template that was made from the data may be what a person typed, and an error is sent to the agent.
-          if (error instanceof A2uiError && (hasRead || holdsBinding(args))) throw new A2uiError(error.code, 'A part of a template failed.', { cause: error });
-          throw error;
-        }
+        const value = withoutItsWords('A part of a template failed.', () => resolveDynamic(part, { ...evaluation, templateCatalogId: catalog.id }));
+        hasTaken ||= holdsBinding(part);
+        return value;
       },
       spend: (what, amount) => spend(budget, what, amount),
       once<T>(key: string, make: () => T): T {

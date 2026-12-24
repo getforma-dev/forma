@@ -39,25 +39,39 @@ it('an error report names the path and never a value from the data model', () =>
   expect(reports.at(-1)?.detail).toEqual(new Error(SECRET));
 });
 
-it('a template made from the data fails without a word of it', () => {
+it('a template or a path made from the data fails without a word of it', () => {
   const typed = 'hunter2';
   const from = (template: string): Record<string, unknown> => ({ '@call': 'formatString', args: { value: template } });
   // An application's function that takes a template out of the data itself.
   const own = local((_, { data: held, resolve }) => resolve({ '@path': `x~${String(held.get('/form/password'))}` }));
-  const { surface } = startSurface({ dataModel: { form: { password: typed, whole: `\${x~${typed}}` } } }, { catalogs: [withFunctions({ own })] });
-  const templates: [value: unknown, code: string][] = [
+  // And some that make a path from it: from an argument, from what they read, and from a part they resolved.
+  const get = local(({ code: made }, { data: held }) => held.get(`/prices/${String(made)}`));
+  const set = local(({ code: made }, { data: held }) => held.set(`/prices/${String(made)}`, 1));
+  const getRead = local((_, { data: held }) => held.get(`x~${String(held.get('/form/password'))}`));
+  const getResolved = local((_, { data: held, resolve }) => held.get(`x~${String(resolve({ '@path': '/form/password' }))}`));
+  const resolveResolved = local((_, { resolve }) => resolve({ '@path': `x~${String(resolve({ '@path': '/form/password' }))}` }));
+  const { surface } = startSurface({ dataModel: { form: { password: typed, code: `x~${typed}`, whole: `\${x~${typed}}` } } }, {
+    catalogs: [withFunctions({ own, get, set, getRead, getResolved, resolveResolved })],
+  });
+  const code = { '@path': '/form/code' };
+  const templates: [value: unknown, expected: string][] = [
     [from({ ...from('\\${x~${/form/password}}') } as never), 'DATA_ERROR'],
     [from({ ...from('\\${${/form/password}()}') } as never), 'EXPRESSION_ERROR'],
     [from({ ...from('\\${formatNumber(value: 1, ${/form/password}: 1, decimals: x~${/form/password})}') } as never), 'DATA_ERROR'],
     [from({ '@path': '/form/whole' } as never), 'DATA_ERROR'],
     [from('${formatString(value: /form/whole)}'), 'DATA_ERROR'],
     [{ '@call': 'own', args: {} }, 'DATA_ERROR'],
+    [{ '@call': 'get', args: { code } }, 'DATA_ERROR'],
+    [{ '@call': 'set', args: { code } }, 'DATA_ERROR'],
+    [{ '@call': 'getRead', args: {} }, 'DATA_ERROR'],
+    [{ '@call': 'getResolved', args: {} }, 'DATA_ERROR'],
+    [{ '@call': 'resolveResolved', args: {} }, 'DATA_ERROR'],
   ];
-  for (const [value, code] of templates) {
+  for (const [value, expected] of templates) {
     let failure: unknown;
-    resolveDynamic(value, evaluationOf(surface, { failed: error => { failure = error; } }));
+    resolveDynamic(value, evaluationOf(surface, { inAction: true, failed: error => { failure = error; } }));
     const report = { surfaceId: 's', ...reportOf(failure) };
-    expect(report, JSON.stringify(value)).toMatchObject({ code, level: 'error', origin: 'message' });
+    expect(report, JSON.stringify(value)).toMatchObject({ code: expected, level: 'error', origin: 'message' });
     for (let length = 3; length <= typed.length; length += 1) expect(JSON.stringify(toWireError(report)), JSON.stringify(value)).not.toContain(typed.slice(-length));
     expect(toWireError(report)).not.toHaveProperty('path');
   }
@@ -69,7 +83,10 @@ it('a template made from the data fails without a word of it', () => {
   resolveDynamic(templates[0]![0], evaluationOf(surface, { failed: error => { failure = error; } }));
   expect(reportOf(failure)).toMatchObject({ message: 'A part of a template failed.', detail: { path: 'x~hunter2' } });
   // What the agent wrote itself it hears about in full.
-  expect(() => resolveDynamic(from('${/a~b}'), evaluationOf(surface))).toThrow(expect.objectContaining({ path: '/a~b' }));
+  for (const value of [from('${/a~b}'), from('${/form/code} ${/a~b}')]) expect(() => resolveDynamic(value, evaluationOf(surface))).toThrow(expect.objectContaining({ path: '/a~b' }));
+  for (const name of ['get', 'set']) {
+    expect(() => resolveDynamic({ '@call': name, args: { code: 'a~b' } }, evaluationOf(surface, { inAction: true }))).toThrow(expect.objectContaining({ path: '/prices/a~b' }));
+  }
 });
 
 describe('what the agent is told', () => {

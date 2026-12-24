@@ -50,7 +50,10 @@ export interface FunctionEntry {
 export interface FunctionContext extends Environment {
   /** Reads are tracked like any other read of the binding. A write outside an action fails. */
   readonly data: { get(path: string): Json | undefined; set(path: string, value: Json | undefined): void };
-  /** The value of one part of a template: a literal, a `@path` or a `@call`, in this call's scope and catalog. */
+  /**
+   * The value of a part of a template, or of a list of them: a literal, a `@path` or a `@call`, in this call's scope and
+   * catalog. Once a call has taken anything from the data, what fails here or in `data` is reported without its words.
+   */
   resolve(part: unknown): unknown;
   /**
    * Takes work from what the whole evaluation may spend. Throws RECURSION_LIMIT_EXCEEDED when that is used up.

@@ -102,8 +102,9 @@ const EXECUTE: Readonly<Record<string, Execute>> = {
   formatString: ({ value }, context) => {
     const template = toText(value);
     context.spend('text', template.length);
-    return parseTemplate(template).map(part => {
-      const text = toText(typeof part === 'object' ? context.resolve(part) : part);
+    // In one call: the failure of a part that is resolved after another one is reported without its words.
+    return (context.resolve(parseTemplate(template)) as unknown[]).map(part => {
+      const text = toText(part);
       context.spend('output', text.length);
       return text;
     }).join('');

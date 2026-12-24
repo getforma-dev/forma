@@ -519,7 +519,7 @@ export interface FunctionEntry {
 }
 export interface FunctionContext extends Environment {
   readonly data: { get(path: string): Json | undefined; set(path: string, value: Json | undefined): void };
-  resolve(part: unknown): unknown;           // one part of a template: a literal, `@path` or `@call`, in this call's scope and catalog
+  resolve(part: unknown): unknown;           // a part of a template, or a list of them: a literal, `@path` or `@call`, in this call's scope and catalog
   spend(what: 'steps' | 'text' | 'output' | 'input', amount: number): void;   // from the budget of the whole evaluation; throws when it is used up
   once<T>(key: string, make: () => T): T;    // something slow to make, such as an Intl formatter, kept with the surface for this function
 }
@@ -542,7 +542,7 @@ export function checkAddress(address: unknown, use: 'navigation' | 'media'): add
 
 **D10. A call resolves in the same three steps for the standard functions and an application's own.** A name that starts with `@` is a system function and needs no catalog: `@index` is the only one. Otherwise the call runs in the catalog its `catalogId` names, else in the surface default, else it fails. There is no other fallback, so a mistake in a `catalogId` cannot reach a function of the same name elsewhere.
 
-The standard makes one exception, because a `${...}` template has no way to name a catalog. A call inside it, at any depth, runs in the catalog that the enclosing `formatString` resolved to, even when the surface default is another one (`a2ui_protocol.md`, "Mixable catalogs and component resolution logic"). `formatString` parses the template and hands each part to `context.resolve`, which sets `templateCatalogId`. A call written as `{"@call": ...}` in an argument is resolved before the function runs, so it inherits nothing.
+The standard makes one exception, because a `${...}` template has no way to name a catalog. A call inside it, at any depth, runs in the catalog that the enclosing `formatString` resolved to, even when the surface default is another one (`a2ui_protocol.md`, "Mixable catalogs and component resolution logic"). `formatString` parses the template and hands its parts to `context.resolve`, which sets `templateCatalogId`. A call written as `{"@call": ...}` in an argument is resolved before the function runs, so it inherits nothing.
 The other 14 standard functions are entries of the Basic Catalog (`basic/functions.ts`), so a page with only its own catalog does not load the formatters.
 
 | Rule | Checked in | A failure is |
@@ -565,7 +565,7 @@ The other 14 standard functions are entries of the Basic Catalog (`basic/functio
 
 **`formatDate` shows a date as it is written**, in the zone it is written in, as the standard's cases ask, and never in the browser's zone. When the application sets `timeZone`, a date that names a moment is shown in that zone. A date without a zone never moves.
 
-**A failure never says what a person typed.** Its message names paths and functions, and those are the agent's words, except in a template that was made from the data. So where a call takes anything from the data, `context.resolve` replaces the failure of a part with the same code and a fixed sentence. The original is the report's `detail`, which stays on the page.
+**A failure never says what a person typed.** Its message names paths and functions, and those are the agent's words, except in a template or a path that a function made from the data. So once a call has taken anything from the data, `context.resolve`, `context.data.get` and `context.data.set` replace a failure with the same code and a fixed sentence. `formatString` resolves its parts in one call, so a mistake the agent made in any of them is still named. What an application's function throws itself as an `A2uiError` is sent as it stands. The original is the report's `detail`, which stays on the page.
 
 A failure is always a report at level error. The binding that asked becomes `null` and the other bindings keep resolving. A failed action stops (`a2ui_protocol.md`, "Failure Propagation & Recovery Rules").
 
