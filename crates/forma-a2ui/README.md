@@ -52,5 +52,5 @@ validator.complete("main")?;      // the run ends: everything that was named mus
 | Left behind | A component that a later message took out of the tree is no problem: no message can delete one |
 | Another agent's messages | `ValidationConfig::forma()` also lets through what a newer 1.x peer adds, as a Forma page does |
 | Caps | Those of a page: 50 levels, 10,000 components and 10,000 drawn nodes in a surface, 32 surfaces |
-| Cost | It follows the message, not the surface: a few microseconds for one changed component |
+| Cost | It follows the message, not the surface: a few microseconds for one changed component. Two kinds cost more, up to the caps: taking a branch out costs the size of the branch, and where the longest list could pass the node cap, the nodes are counted one by one |
 | To undo a run | Keep a clone from before it |
