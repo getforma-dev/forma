@@ -7,7 +7,7 @@ const SOURCE = fileURLToPath(new URL('../src/index.ts', import.meta.url));
 const page = async (names: string): Promise<Uint8Array> => (await bundle(`export { createAgUiClient, ${names} } from ${JSON.stringify(SOURCE)};`)).code;
 const DRAWS = 'text, selectMessages, activities, selectActivities';
 /** Strings of `families/tools.ts`, `tools.ts` and `parameters.ts` that a minifier keeps. */
-const OF_TOOLS = ['the arguments were cut off', 'the arguments are not JSON', 'tool-call-not-kept', 'this page has no tool of that name', 'cannot be checked'];
+const OF_TOOLS = ['the arguments were cut off', 'the arguments are not JSON', 'tool-call-not-kept', 'this page has no tool of that name', 'cannot be checked', 'the person did not allow it'];
 
 describe('what a page pays for', () => {
   it('a page that names only text() and activities() has nothing of the tool family, and still expands chunks', async () => {
