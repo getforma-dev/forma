@@ -161,6 +161,18 @@ describe('the lane of each subagent', () => {
     expect(short(OPEN, mine('s'), call({ ...CALL, parentMessageId: 'm' })).slice(4)).toEqual(['END m', 'START c']);
   });
 
+  it('whoever opens an item keeps it, the agent too, whatever tag a later event brings', () => {
+    const more = { type: 'TEXT_MESSAGE_CONTENT', messageId: 'm', delta: 'b' };
+    const theirs = call({ toolCallId: 'c', toolCallName: 'f', subagentRunId: 's' });
+    const goesOn = call({ toolCallId: 'c', delta: '1', subagentRunId: 's' });
+    for (const owner of [undefined, 't']) {
+      const START = { type: 'TEXT_MESSAGE_START', messageId: 'm', subagentRunId: owner };
+      // A call on the message, and an event of the message itself.
+      expect(short(START, call({ ...theirs, parentMessageId: 'm' }), more, goesOn).slice(1), `${owner}`).toEqual(['START c @s', 'CONTENT m b', 'ARGS c 1 @s']);
+      expect(short(START, { ...more, subagentRunId: 's' }, theirs, more, goesOn).slice(2), `${owner}`).toEqual(['START c @s', 'CONTENT m b', 'ARGS c 1 @s']);
+    }
+  });
+
   it('an event of the whole run closes every lane', () => {
     for (const type of ['RUN_STARTED', 'RUN_FINISHED', 'RUN_ERROR', 'MESSAGES_SNAPSHOT']) {
       expect(short(OPEN, mine('s'), { type }).slice(4), type).toEqual(['END m', 'END s @s', type]);

@@ -52,8 +52,8 @@ const write = ({ shorthand, id, lane }: ChunkStream, part: 0 | 1 | 2, more?: obj
  */
 export function createChunkExpander(): (event: AgUiEvent) => AgUiEvent[] {
   let open: readonly ChunkStream[] = [];
-  // Which subagent has an item, because an event that goes on with one, and a call on its message, need not say so.
-  const owners = new Map<string | undefined, string>();
+  // The lane of whoever opened an item, because an event that goes on with one, and a call on its message, need not say so.
+  const owners = new Map<string | undefined, string | undefined>();
 
   const expand = (event: Fields): Fields[] => {
     const { type, messageId, toolCallId, parentMessageId, subagentRunId: tag, delta, metadata, rawEvent } = event;
@@ -64,7 +64,7 @@ export function createChunkExpander(): (event: AgUiEvent) => AgUiEvent[] {
     // A call belongs to whoever has the message that holds it.
     const lane = tag ?? owners.get(item) ?? owners.get(parentMessageId);
     const close = (): Fields[] => {
-      if (lane !== undefined) for (const each of [item, parentMessageId]) if (each !== undefined) owners.set(each, lane);
+      for (const each of [item, parentMessageId]) if (each !== undefined && !owners.has(each)) owners.set(each, lane);
       const closing = open.filter(stream => stream.lane === lane || RUN_LEVEL.test(type));
       open = open.filter(stream => !closing.includes(stream));
       return closing.map(stream => write(stream, 2));
