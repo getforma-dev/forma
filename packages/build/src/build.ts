@@ -35,6 +35,7 @@ import { join, extname, basename, dirname, sep, resolve } from 'node:path';
 import { brotliCompressSync, gzipSync, constants } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { catalogProblems, writeCatalogs, type Catalogs } from './catalogs.js';
 import { APP_NAME, serviceWorkerSource } from './service-worker.js';
 import { mergeGraphs, splitGraph, type SplitGraph } from './split-graph.js';
 import { entryProducts, browserEntries, type EntryProduct, type EntryProducts } from './entry-products.js';
@@ -42,7 +43,7 @@ import { createStagingDirectory, replaceDirectory, writeFileAtomic, publishOutpu
 import { computeIdentity, DEV_IDENTITY, identityBanner, type IdentityFile } from './identity.js';
 import { readPreviousDist, retainFrom, type PreviousRelease } from './retention.js';
 import { FRAME_RUNTIME_ASSET, readFrameRuntime, type FrameRuntime } from './preview-frame.js';
-import { REPORT_CEILINGS, formatSizeReport, frameSize, routeSizeFailure, routeSizes, serializeSizeReport, workerSize, type BuildTimes, type SizeReport } from './route-size.js';
+import { REPORT_CEILINGS, formatSizeReport, frameSize, routeParts, routeSizeFailure, routeSizes, serializeSizeReport, workerSize, type BuildTimes, type SizeReport } from './route-size.js';
 import { assertNoServerFunctions, serverDirectiveGuard } from './server-directives.js';
 import {
   DiagnosticsCollector,
@@ -396,6 +397,9 @@ function validateConfig(config: BuildConfig): void {
     }
   }
 
+  // Verified by: packages/build/tests/surface-catalogs.test.ts > "a configuration that cannot be right is refused before anything is written"
+  problems.push(...catalogProblems(config.catalogs, file => isInsideOutputDir(file, config.outputDir)));
+
   const jsBases = new Set(
     config.entryPoints.map((e) => basename(e.outfile, '.js')),
   );
@@ -707,6 +711,8 @@ export async function build(userConfig: BuildConfig): Promise<BuildResult> {
   ];
   const compatibility = () => { checkProjectCompatibility(project, writers, config.ssr === true); };
   const compatibilityWarnings = checkProjectCompatibility(project, writers, config.ssr === true);
+  // A page imports what is written from a catalog, so this comes before every bundle, the checks in memory included.
+  const catalogs = config.catalogs?.length ? await writeCatalogs(config.catalogs, config.watch === true) : undefined;
   const legacyImports = config.formaAlias ? new Set<string>() : undefined;
   await assertNoServerFunctions(config, sharedOptions(config), legacyImports);
   // What the config itself deprecates, each said once per build() call,
@@ -726,12 +732,12 @@ export async function build(userConfig: BuildConfig): Promise<BuildResult> {
   const frame = config.previewFrame === true
     ? await readFrameRuntime(config, sharedOptions(config), config.strict === true)
     : undefined;
-  if (config.watch) return withDeprecations(await buildInto(config, config.outputDir, frame, compiler, compatibility));
+  if (config.watch) return withDeprecations(await buildInto(config, config.outputDir, frame, compiler, compatibility, undefined, catalogs));
 
   const staging = createStagingDirectory(config.outputDir);
   let result: BuildResult;
   try {
-    result = await buildInto({ ...config, outputDir: staging }, config.outputDir, frame, compiler, compatibility, previous);
+    result = await buildInto({ ...config, outputDir: staging }, config.outputDir, frame, compiler, compatibility, previous, catalogs);
   } catch (err) {
     rmSync(staging, { recursive: true, force: true });
     throw err;
@@ -748,7 +754,7 @@ export async function build(userConfig: BuildConfig): Promise<BuildResult> {
  * the preview frame's runtime, already read and checked, when `previewFrame`
  * is on.
  */
-async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRuntime | undefined, compiler: typeof import('@getforma/compiler') | undefined, compatibility: () => void, previous?: PreviousRelease): Promise<BuildResult> {
+async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRuntime | undefined, compiler: typeof import('@getforma/compiler') | undefined, compatibility: () => void, previous?: PreviousRelease, catalogs?: Catalogs): Promise<BuildResult> {
   const distDir = config.outputDir;
   const createdDir = !existsSync(distDir);
 
@@ -773,6 +779,24 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
 
     // ── Font copying ──────────────────────────────────────────────────
     copyFonts(config);
+
+    // ── Catalog documents (catalogs, FORMA-500) ───────────────────────
+    // Each at the path its id names, so whatever serves the output serves it there. Watch mode puts them there again
+    // on each save, and the manifest records their new bytes.
+    // Verified by: packages/build/tests/surface-catalogs.test.ts > "the document is served at the address its id names, through the manifest"
+    let documents: ReadonlyMap<string, Buffer> = new Map();
+    let refreshDevManifest = (): void => {};
+    if (catalogs) {
+      catalogs.onWritten = () => {
+        documents = catalogs.documents();
+        for (const [path, bytes] of documents) {
+          mkdirSync(dirname(join(distDir, path)), { recursive: true });
+          writeFileAtomic(join(distDir, path), bytes);
+        }
+        refreshDevManifest();
+      };
+      catalogs.onWritten();
+    }
 
     // ── The preview frame's runtime (previewFrame, FORMA-175) ─────────
     // Core's bytes as they are, under the name forma-server reads from the
@@ -947,6 +971,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
           if (name === FRAME_RUNTIME_ASSET || !statSync(join(distDir, name)).isFile()) continue;
           files.push({ name, bytes: readFileSync(join(distDir, name)) });
         }
+        for (const [name, bytes] of documents) files.push({ name, bytes });
         identity = computeIdentity({
           writers: [
             { name: '@getforma/build', version: BUILD_WRITER_VERSION },
@@ -971,7 +996,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       const firstManifest = new Promise<ReturnType<typeof generateManifest>>(resolve => { ready = resolve; });
       const writeDevManifest = (): ReturnType<typeof generateManifest> | undefined => {
         let result: ReturnType<typeof generateManifest>;
-        try { result = generateManifest(config, { ...graph?.assets, ...irAssets, ...frameAssets }, graph?.staticDependencies, graph?.files, products); }
+        try { result = generateManifest(config, { ...graph?.assets, ...irAssets, ...frameAssets }, graph?.staticDependencies, graph?.files, products, undefined, undefined, documents.keys()); }
         catch (error) {
           if (!(error as Error).message.startsWith('BUILD-817')) throw error;
           console.warn(`Dev manifest not published: ${(error as Error).message}; waiting for valid output`);
@@ -985,6 +1010,8 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
         ready(result);
         return result;
       };
+      // Before the first complete manifest, that one will list them.
+      refreshDevManifest = () => { if (lastManifest) writeDevManifest(); };
 
       const acceptedGraphs = new Map<string, SplitGraph>();
       const acceptedProducts = new Map<string, EntryProducts>();
@@ -1016,7 +1043,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
           // bytes under a previous URL, even in the unlikely event of a hash collision.
           for(const file of outputs)if(existsSync(file.path)&&!readFileSync(file.path).equals(file.contents))throw new Error(`generation filename collision: ${file.path}`);
           publishOutputFiles(outputs,()=>{
-            try {accepted=generateManifest(config,{...combined.assets,...nextIr,...frameAssets},combined.staticDependencies,combined.files,combinedProducts);}
+            try {accepted=generateManifest(config,{...combined.assets,...nextIr,...frameAssets},combined.staticDependencies,combined.files,combinedProducts,undefined,undefined,documents.keys());}
             catch(error){
               if(!lastManifest&&(error as Error).message.startsWith('BUILD-817'))return [];
               throw error;
@@ -1217,7 +1244,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
     mark('compress');
 
     // ── Manifest generation ───────────────────────────────────────────
-    const { manifest, warnings, classes } = generateManifest(config, assets, graph?.staticDependencies, graph?.files, products, identity, retained);
+    const { manifest, warnings, classes } = generateManifest(config, assets, graph?.staticDependencies, graph?.files, products, identity, retained, documents.keys());
     if (duplicateCore) warnings.push(`${duplicateCore.code}: ${duplicateCore.message}`);
     mark('manifest');
 
@@ -1251,7 +1278,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       times,
     };
     console.log(`\n${formatSizeReport(sizeReport).join('\n')}`);
-    const overCeiling = routeSizeFailure(sizes);
+    const overCeiling = routeSizeFailure(sizes, size => routeParts(size, metafiles, assets));
     // Retain measurements outside the staged product even if publication is refused.
     mkdirSync(dirname(config.sizeReportJson!), { recursive: true });
     writeFileAtomic(config.sizeReportJson!, serializeSizeReport(sizeReport));
