@@ -10,6 +10,7 @@ With both, a Forma app can show a screen that an agent composed from the app's o
 |---|---|
 | This file | The charter, the four deliverables, one request step by step, the three trust boundaries, and the decisions AU-1 to AU-17 |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | The building contract: modules, exports, dependency directions, the byte plan |
+| [DEFINITION.md](DEFINITION.md) | How a component and a catalog are declared once, three ways compared, and everything that is generated from the declaration (FORMA-487) |
 | [PROFILE.md](PROFILE.md), [`profile.json`](profile.json) | What Forma does with each feature of the two standards, as a document and as data (FORMA-457) |
 | [CONFORMANCE.md](CONFORMANCE.md), [`conformance.json`](conformance.json) | Every upstream test suite, who runs it, and the answer for each case (FORMA-455) |
 | [BRIDGE.md](BRIDGE.md) | How every A2UI message travels inside AG-UI, in both directions (FORMA-461) |
@@ -59,7 +60,7 @@ So the proof is a starting shape, not a result. Gate G3 measures again, like for
 | Deliverable | What it is | Entries or features | Depends on |
 |---|---|---|---|
 | `@getforma/ag-ui` | The stream reader for the browser: pipeline, run store, event families | `.`, `./forma`, `./testing` | Nothing. Only `./forma` needs `@getforma/core` |
-| `@getforma/a2ui` | The engine and the renderer, with all 18 components of the Basic Catalog | `.`, `./engine`, `./basic`, `./ag-ui`, `./inspector`, `./testing`; later `./adopt` | `@getforma/core` as a peer |
+| `@getforma/a2ui` | The engine and the renderer, with all 18 components of the Basic Catalog | `.`, `./engine`, `./basic`, `./ag-ui`, `./define`, `./build`, `./inspector`, `./testing`; later `./adopt` | `@getforma/core` as a peer |
 | `forma-ag-ui` | The Rust producer, the request handling and the thread store | `axum` | serde |
 | `forma-a2ui` | Rust types, the catalog, validation before sending, the builder and differ, and later server rendering and the model kit | `agui`, `eval`, `ssr`, `agent`, `build` | serde; `forma-ir` behind `ssr` |
 

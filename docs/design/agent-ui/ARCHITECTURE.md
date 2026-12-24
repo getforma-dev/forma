@@ -1,16 +1,16 @@
 # Agent UI architecture: the contract the four packages are built from
 
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
-The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
+The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D22, each with its reason.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D23, each with its reason.
 
 ## 1. Rules for builders
 
 1. **One module, one job, one owning ticket.** The owner creates the file with the exports named here. Another ticket adds to a module only where a module table says "adds", or at a seam in section 10.
 2. **A new export, a renamed export or a new import between modules** is a change to this document first, in the same pull request.
 3. **Names are the standards' own words**: `MessageProcessor`, `SurfaceModel`, `DataModel`, `ComponentModel`, `Catalog`, `ValidationConfig`, `RunAgentInput`, event families.
-4. **Files under `generated/` are written by `scripts/agent-ui-codegen/`** (FORMA-465, FORMA-475) and never edited by hand.
+4. **Files under `generated/` are written by `scripts/agent-ui-codegen/`** (FORMA-465, FORMA-475, FORMA-488) and never edited by hand. In an application, by `writeCatalog` (D23).
 5. **The signature blocks are the contract.** Bodies, private helpers and test files are the builder's.
 6. **No module-global mutable state.** Everything hangs off an object the application made.
 
@@ -25,6 +25,8 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
   @getforma/a2ui:   generated ◀── engine ◀── renderer ◀── basic
                                     ▲            ▲
                                   bridge      adopt, inspector, testing
+
+  define ◀── build        in Node only: they write files that a page then imports
 ```
 
 | Rule | Held by |
@@ -35,11 +37,13 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
 | `engine/` and `renderer/` import only reactive primitives from `@getforma/core`. Only `basic/` imports what draws (`h`, compiled output) | The same lint rule |
 | `forma-a2ui` may depend on `forma-ag-ui`. Never the reverse | Cargo features (sections 7 and 8) |
 
+`define.ts` imports nothing. `build/` imports `define.ts` and bundles the reader of `scripts/agent-ui-codegen/` with the vendored schemas it reads, so an application's build needs neither. No other entry imports either of them, and a test on the built files holds that (FORMA-488).
+
 `packages/shared/` is private source that both packages bundle, so it adds no dependency. It holds `check.ts`: `check(schema, at, value)` compares a JSON value with a table and returns a list of issues. It reports and never decides (FORMA-465).
 
 **D1. The bridge imports types only.** A page that reads AG-UI without A2UI, or draws A2UI from another transport, loads one package. The bridge takes the client's store and events as arguments, so nothing but their types crosses.
 
-Entries. `@getforma/ag-ui`: `.` (the reader, the store and every event family, as named exports), `./forma` (the store as signals), `./testing`. `@getforma/a2ui`: `./engine` (`engine/` only, no DOM), `.` (`engine/`, `renderer/`, `define.ts`), `./basic` (18 components and 14 functions), `./ag-ui` (the bridge), and `./inspector` and `./testing`, which are never in a production page. FORMA-511 adds `./adopt` (`hydrateSurface`), for pages that arrive drawn.
+Entries. `@getforma/ag-ui`: `.` (the reader, the store and every event family, as named exports), `./forma` (the store as signals), `./testing`. `@getforma/a2ui`: `./engine` (`engine/` only, no DOM), `.` (`engine/`, `renderer/`), `./basic` (18 components and 14 functions), `./ag-ui` (the bridge), and four that are never in a production page: `./define` (the vocabulary a catalog is declared in), `./build` (the generator, for Node), `./inspector` and `./testing`. FORMA-511 adds `./adopt` (`hydrateSurface`), for pages that arrive drawn.
 
 ## 3. `@getforma/ag-ui`
 
@@ -208,7 +212,7 @@ All paths are under `packages/a2ui/src/`.
 | File | One job | Owner |
 |---|---|---|
 | `generated/types.ts` | A type for every definition: both message directions, the common types, the capabilities, the catalog document; `ErrorCode`, the standard's 14 codes | FORMA-475 |
-| `generated/schema.ts` | `A2UI_SCHEMA`, the check table for messages to the renderer and for the common types, with a place for each definition, such as `AGENT_TO_RENDERER_MESSAGE` | FORMA-475 |
+| `generated/schema.ts` | `A2UI_SCHEMA`, the check table for messages to the renderer and for the common types, with a place for each definition, such as `AGENT_TO_RENDERER_MESSAGE` | FORMA-475; FORMA-488 adds `A2UI_SCHEMA_ID`, a short hash of the rows, which a generated catalog names |
 | `generated/renderer-to-agent-schema.ts`, `generated/capabilities-schema.ts` | `A2UI_RENDERER_TO_AGENT_SCHEMA`; `A2UI_CAPABILITIES_SCHEMA`. Each starts with the rows of `A2UI_SCHEMA` | FORMA-475 |
 | `index.ts`, `engine.ts`, `basic.ts`, `ag-ui.ts`, `inspector.ts`, `testing.ts` | The entries: named exports only. Each ticket adds its own export lines, kept sorted | FORMA-459 made them |
 | `generated/basic-types.ts`, `generated/basic-schema.ts` | The Basic Catalog's component and function types; `A2UI_BASIC_SCHEMA`, their check table. Imported by `basic/` only | FORMA-475 |
@@ -227,7 +231,11 @@ All paths are under `packages/a2ui/src/`.
 | `engine/address.ts` | `checkAddress`: the one address rule of AS-6, for `openUrl` and for media | FORMA-478 |
 | `engine/action.ts` | `resolveAction`: an event to send | FORMA-476; FORMA-478 adds a function to run here |
 | `engine/capabilities.ts`, `engine/metadata.ts` | The capabilities report and the returned data model; metadata and extensions, with the identifier rule and the `dev_getforma_` keys | FORMA-479; FORMA-480 |
-| `define.ts` | `defineComponent`, `defineCatalog` | FORMA-488, in the form FORMA-487 chooses |
+| `define.ts` | The entry `./define`: the vocabulary, `defineComponent`, `defineCatalog`, `fromDocument`, `keyIn`, `when`, `inPage`, `DeclaredCatalog` | FORMA-488 |
+| `build/index.ts` | The entry `./build`: `writeCatalog`, `emitCatalog` (the files as text, for the Basic Catalog), `CatalogError` | FORMA-488; FORMA-503 adds the refusal of a changed published document |
+| `build/read.ts`, `build/derive.ts` | The document and its drawing notes to one model, with every refusal of [DEFINITION.md](DEFINITION.md) section 10; a rule to its type and its expression | FORMA-488 |
+| `build/emit.ts`, `build/instructions.ts` | The files of one catalog; the text for a model | FORMA-488 |
+| `generated/basic-props.ts`, `generated/basic-page.ts`, `generated/basic-server.json`, `generated/basic-instructions.md` | For the Basic Catalog: the types its views draw with; its `parts`; its keys and rules for the server; its text for a model | FORMA-488 |
 
 ### 4.3 Exports
 
@@ -374,13 +382,23 @@ What every module may rely on about a table, and nothing more:
 - It is plain read-only data, with no function in it. A pattern is a `RegExp`; the rest is JSON. Names are looked up as own keys only.
 - For each property it gives the shape of the value and whether the property is required. A mark, `r`, says what the engine does with it: `value` (may be bound), `child`, `children`, `action` or `checks`. A property with no mark is plain data.
 - For each component it gives the allowed parents and children, when the catalog names any.
-- It has one encoding and three producers: the generator for the Basic Catalog (FORMA-475), `defineComponent` for a custom catalog (FORMA-488), and a loader in `./testing` for a catalog that a conformance case holds as JSON Schema (FORMA-476, with the conformance helpers).
+- It has one encoding, and it is always made from a catalog document: by the generator in this repository for the Basic Catalog (FORMA-475), by the same generator in an application's build (`writeCatalog`, FORMA-488), and by a loader in `./testing` for a document that a conformance case holds (FORMA-476).
 - A page never builds a table from a message, and the loader from JSON Schema is never in a page.
+- The keys of lists, defaults and derived values are not in the table. They stand beside it in `Parts` ([DEFINITION.md](DEFINITION.md) section 5), and only the adapter of D23 reads them.
 
 `ComponentTable` and `FunctionTable` are declared in `engine/catalog.ts`. Each is a `Schema` of `packages/shared/check.ts` and a place in it. A component's also has what a `Schema` cannot say: the allowed parents and children. `check.ts` runs the shared `check` and turns its issues into `Problem`s. `references` is the only source of child references, for `topology.ts` and for the renderer alike.
 
 **What is checked before the commit.** Every call written as `{"@call": ...}` is. A call inside a `${...}` template is not: it is checked when it runs, and a failure costs that one binding. The standard draws the same line between static and dynamic references (`a2ui_protocol.md`, on `agentOnly` functions). A catalog that does not resolve is `CATALOG_NOT_FOUND` before the commit and `CATALOG_ERROR` when a call runs. So `check.ts` never needs `expression.ts`, and FORMA-477 can be built beside FORMA-556 and FORMA-478.
 Two upstream `validate` cases expect the step itself to refuse a bad template: `test_expression_parser_syntax_error_unclosed_brace` and `test_expression_parser_max_depth_exceeded_error`. For these two the harness resolves every bound property after the step, and the first error report is the step's error: `EXPRESSION_ERROR` and `RECURSION_LIMIT_EXCEEDED` count as `ValidationError`. In every other case that expects an error, the error must come from `processMessages`.
+
+**D23. The document is the centre of a catalog. An application writes it in TypeScript, and one generator writes the rest from it.** [DEFINITION.md](DEFINITION.md) has the comparison, the API and every output.
+
+| Step | Where | Runs |
+|---|---|---|
+| `defineCatalog` in an application's `catalog.ts`, or `fromDocument` with a document someone else wrote, gives a `DeclaredCatalog`: the document, and the drawing notes (list keys, state, derived values) | `define.ts` | Node |
+| `writeCatalog` writes `generated/` beside it: the document, the types, `page.ts`, `server.json`, the instructions | `build/` | Node: the Forma build, the CLI, or a script |
+| `page.ts` calls `createCatalog`, which makes a `Catalog<ComponentImplementation>`: a table and an adapter per component, and `document` as a lazy import | `renderer/compiled.ts` | The page |
+| `forma-a2ui` reads the document and `server.json`. Neither holds code | `src/catalog.rs`, `src/ssr.rs` | The server |
 
 ### 4.7 Dynamic values and functions
 
@@ -477,6 +495,7 @@ All paths are under `packages/a2ui/src/renderer/`.
 | `context.ts` | The `RenderContext` of one instance: `prop`, `has`, the tracked reads of D12 | FORMA-486; FORMA-489 adds `media` |
 | `children.ts` | `child` and `children`: id lists and templates | FORMA-486; FORMA-490 adds the key hint |
 | `mount.ts` | `mountSurface`, `renderSurfaces`, and the labelled frame around each surface (AS-12) | FORMA-486 |
+| `compiled.ts` | `createCatalog`, `component`, `extendSchema`, `Handlers`, `Gesture`: the adapter between a compiled view and a `RenderContext`. It brings each value to its declared type, keeps rows live, holds state, runs the derived values and calls the handlers | FORMA-488 |
 | `binding.ts` | `bind`: two-way binding | FORMA-491; FORMA-492 adds the editing rule and `checks` |
 | `accessibility.ts`, `focus.ts` | The `@accessibility` settings, mapped in one place; focus that survives a repaint | FORMA-495 |
 | `fallbacks.ts`, `status.ts` | Pending and error fallbacks, and the table of built-in sentences; `renderStatuses`: the placeholder and the failure sentence of [BRIDGE.md](BRIDGE.md) 2.6 | FORMA-497 |
@@ -494,12 +513,14 @@ export interface RenderContext {
   prop<T = unknown>(name: string): () => T | undefined;   // tracked: the resolved value
   has(name: string): () => boolean;
   bind<T = unknown>(name: string): WritableBinding<T>;   checks(): () => ValidationResult;
-  child(name: string): Node;                           // a fragment that keeps one referenced component drawn
+  child(name: string): Node;                           // keeps one referenced component drawn. A setting, or a place in a list: tabs/0/child
   children(name: string): Node;                        // a fragment that keeps a child list drawn
   action(name: string): (event?: Event) => void;       // call it inside the gesture's own handler
   metadata(): () => Metadata | undefined;
   media(address: unknown): string | undefined;         // the address if AS-6 and `mediaOrigins` allow it (FORMA-489)
   domId(part?: string): string;                        // unique across the surfaces of one page
+  adopting(): boolean;                                 // tracked: true until the server's HTML is taken over. Always false without ./adopt
+  report(report: Pick<A2uiReport, 'code' | 'level' | 'message' | 'path'>): void;   // the rest is filled in
   focusTarget(element: HTMLElement): void;             // where focus returns; default: the first focusable
 }
 export interface WritableBinding<T> { value(): T | undefined; set(value: T): void; editing(on: boolean): void }
@@ -529,12 +550,13 @@ export function renderStatuses(
 ): () => void;                                      // returns its own disposer
 ```
 
-**D14. The kernel knows a component only as `render` and `adopt`.** It never calls `h` and never imports a compiled template. A component written with `h()` is `{ render: (context) => h(...) }`. A compiled component is wrapped once by the definition API, which hands it the context's getters as props. So the choice FORMA-463 makes changes `define.ts` and `basic/`, and no line of the kernel.
+**D14. The kernel knows a component only as `render` and `adopt`.** It never calls `h` and never imports a compiled template. A component written with `h()` is `{ render: (context) => h(...) }`. A compiled view is wrapped once by `compiled.ts`, which hands it the context's getters as props and hears events on the instance's own element. So how components are declared and written changes `define.ts`, `build/`, `compiled.ts` and `basic/`, and no line of the kernel.
 
 | Concern | Decision |
 |---|---|
 | **Slot** | One per component reference. It runs again only when the component's type or resolved catalog changes: the old instance is disposed and a new one built. Every other change reaches the instance through its getters |
 | **Instance table** | One per mount: `instanceId` to `{ componentId, type, element, scope }`. Focus, adoption, the inspector and `describeView` read it. Only `kernel.ts` writes it |
+| **Instance mark** | The kernel writes `data-a2ui-id`, the component id, on each instance's element, and the server writes the same. An adapter uses it to tell its own markup from a nested component's |
 | **Child lists** | A list of ids is matched by position and id: a reorder moves nodes. An id listed twice is two instances |
 | **Templates** | One instance per row of the bound list, matched by index, with the scope `<path>/<index>`. A list that grows or shrinks changes only at its end |
 | **Key hint** | Optional: a `dev_getforma_` extension on the component ([PROFILE.md](PROFILE.md), Forma's additions). Rows are then matched by the value at that path, and a reorder moves nodes. A moved row keeps its instance, because its `Scope` reads `path` and `index` from a signal. Without the hint, or with a duplicate key, rows are matched by index |
@@ -557,17 +579,18 @@ All paths are under `packages/a2ui/src/`.
 
 | File | One job | Owner |
 |---|---|---|
-| `basic/index.ts` | `basicCatalog`, `BASIC_CATALOG_ID`. Joins the four set files, the functions and the tables. Written once | FORMA-486 |
-| `basic/display.ts`, `basic/icons.ts` | Text, Image, Icon, Divider, Video, AudioPlayer; the default icon set and the provider an application replaces | FORMA-489 |
-| `basic/layout.ts` | Row, Column, List, Card, Tabs, Modal | FORMA-490 |
-| `basic/choice.ts`, `basic/text-input.ts` | Button, CheckBox, ChoicePicker, Slider; TextField, DateTimeInput | FORMA-491; FORMA-492 |
+| `basic/index.ts` | `basicCatalog`, `BASIC_CATALOG_ID`. `createCatalog` over the generated `parts`, the functions, and `root`, which applies `weight` | FORMA-486; FORMA-488 joins the generated parts |
+| `basic/catalog.ts` | `fromDocument` with upstream's document: the entries of [DEFINITION.md](DEFINITION.md) section 9, and `pending`, the components with no view yet. Runs in Node only | FORMA-488; each component ticket shortens `pending` |
+| `basic/{Text,Image,Icon,Divider,Video,AudioPlayer}.tsx`, `basic/icons.ts` | The display set; the default icon set and the provider an application replaces | FORMA-488 writes Text; FORMA-489 |
+| `basic/{Row,Column,List,Card,Tabs,Modal}.tsx` | The layout set | FORMA-488 writes the first four; FORMA-490 |
+| `basic/{Button,CheckBox,ChoicePicker,Slider}.tsx`; `basic/{TextField,DateTimeInput}.tsx` | The choice set; the text set | FORMA-488 writes Button; FORMA-491; FORMA-492 |
 | `basic/functions.ts` | The 14 standard functions of the catalog | FORMA-478 |
 | `basic/basic.css` | One stylesheet: the `--a2ui-*` properties, logical properties, no inline style | FORMA-496 |
 | `bridge/index.ts`, `bridge/carriage.ts` | `createSurfaceBridge`; the field names of [BRIDGE.md](BRIDGE.md), read and written in one place | FORMA-484 |
 | `bridge/approval.ts` | An interrupt's response schema drawn as a form | FORMA-517 |
 | `inspector/`, `testing/` | The development panel; the conformance helpers, `describeView` and the catalog loader from JSON Schema | FORMA-525; FORMA-476 and FORMA-486 start `testing/`, FORMA-526 completes it |
 
-**D16. Four set files, one index.** Each set file exports one record of its components, for example `export const layout = { Row, Column, List, Card, Tabs, Modal }`. FORMA-486 writes the index and puts the proof's six components into their set files. If FORMA-478 has not landed, FORMA-486 also creates `basic/functions.ts` with an empty `functions` record, and FORMA-478 fills it. After that each component ticket edits only its own set file, so the four can be built at once. A component that grows past about 150 lines moves to `basic/<set>/<Name>.ts`.
+**D16. One view per file, four tickets by set.** Each component is `basic/<Name>.tsx`: a compiled view, with its handlers and `inPage` functions. FORMA-486 draws the proof's six with `h()` in `basic/index.ts`, so that the kernel can be tested. FORMA-488 replaces them with six views and lists the other twelve as `pending`. After that each component ticket adds its own files and takes its lines out of `pending`, so the four can be built at once. If FORMA-478 has not landed, FORMA-486 also creates `basic/functions.ts` with an empty `functions` record, and FORMA-478 fills it. Code that a view's handlers share goes beside it, in `basic/<name>.ts`.
 
 ```ts
 // bridge/index.ts — imports engine/, and types from @getforma/ag-ui
@@ -683,7 +706,7 @@ pub fn decode_action(action: &serde_json::Value, issued: &IssuedActions) -> Resu
 | `agent` | `src/agent/`. No network client | | off |
 | `build` | `src/build.rs`, for a build script and the CLI | | off |
 
-**D22. A type is generated if a vendored schema defines it. Whatever holds state or makes a decision is written by hand.** Generated in TypeScript and in Rust: from the AG-UI `schema.json`, every event, `RunAgentInput`, messages and content parts, tools, context, interrupts, resume entries, outcomes, token usage, the JSON Patch types and the reader's enforcement table; from the A2UI 1.0 schemas, the messages in both directions, the common types, the catalog definition, the capabilities, the returned data model and the 14 error codes; from the Basic Catalog document, its table and settings types, in TypeScript only. Rust types omit an absent optional and never write `null`. Regenerating is a no-op, and a test holds that.
+**D22. A type is generated if a vendored schema defines it. Whatever holds state or makes a decision is written by hand.** Generated in TypeScript and in Rust: from the AG-UI `schema.json`, every event, `RunAgentInput`, messages and content parts, tools, context, interrupts, resume entries, outcomes, token usage, the JSON Patch types and the reader's enforcement table; from the A2UI 1.0 schemas, the messages in both directions, the common types, the catalog definition, the capabilities, the returned data model and the 14 error codes; from the Basic Catalog document, its table and settings types, in TypeScript only, and what D23 lists for any catalog. Rust types omit an absent optional and never write `null`. Regenerating is a no-op, and a test holds that.
 
 ## 9. Byte plan
 
@@ -701,21 +724,22 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | `json-patch.ts` | 3,635 | 1,500 |
 | `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500 |
 | `tools()` and the registry | new | 1,000 |
-| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **13,700** |
+| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800** |
 | JSON, pointer, data model | 4,081 | 1,600 |
 | Surface, component model, processor | 6,702 | 3,000 |
 | `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message tables | new | 3,600 |
 | Dynamic values, expressions, `functions.ts`, actions | 1,988 | 3,400 |
-| Reports, capabilities, metadata, `define.ts` | 304 | 2,100 |
-| **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **6,500** |
+| Reports, capabilities, metadata | 304 | 1,200 |
+| **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** |
 | Kernel, context, child lists, mount | 5,946 | 4,000 |
 | Binding, checks, the editing rule, accessibility, focus, fallbacks | new | 2,500 |
-| **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **13,000** |
-| Tables for 18 components and 14 functions | new | 2,200 |
-| Display set, with the default icons | 1 of its 6 is in the proof | 2,300 |
-| Layout set | 4 of its 6 | 3,200 |
-| Choice inputs | 1 of its 4 | 2,300 |
-| Text inputs | new | 1,800 |
+| `compiled.ts` | new. 3,621 and 1,863 gzip in the prototype of D23, with its own checks and event lookup | 1,600 |
+| **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** |
+| Tables for 18 components and 14 functions | new. 1,861 gzip as generated | 1,900 |
+| Display set, with the default icons | 1 of its 6 is in the proof | 2,200 |
+| Layout set | 4 of its 6 | 3,100 |
+| Choice inputs | 1 of its 4 | 2,200 |
+| Text inputs | new | 1,700 |
 | The 14 functions | new | 1,200 |
 | **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** |
 | **Reserve** | | **500** |
@@ -735,15 +759,15 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | Ticket | Plugs in at | Without touching |
 |---|---|---|
 | FORMA-468, FORMA-474, FORMA-481, FORMA-485, FORMA-493, FORMA-498, FORMA-499, FORMA-515, FORMA-553 | Harnesses and lanes. They read [`profile.json`](profile.json), pass `ExecutionContext.validationConfig`, read the renderer through `describeView` and `MountOptions.observe`, regenerate `generated/`, and build the page of section 9 as one bundle | Hand-written package sources |
-| FORMA-487, FORMA-488 | `define.ts` makes a `Catalog<ComponentImplementation>`: a table and an `impl` per component, and a `document` | The kernel, `check.ts` |
+| FORMA-487, FORMA-488 | `define.ts`, `build/` and `renderer/compiled.ts` (D23) end in a `Catalog<ComponentImplementation>`: a table and an `impl` per component, and a `document` | The kernel, `check.ts`, the compiler |
 | FORMA-494 | `packages/a2ui/gallery/`, outside the packed files | `src/` |
-| FORMA-500, FORMA-503, FORMA-504, FORMA-505 | Each `Catalog` has an `id` that carries its version and a `document`. The build and the CLI write and compare them. The order of `ProcessorOptions.catalogs` is the preference, and no match is `CATALOG_NOT_FOUND`. One `defineCatalog` call gives the document and, through `src/build.rs`, the Rust builders | The engine's rules |
+| FORMA-500, FORMA-503, FORMA-504, FORMA-505 | Each `Catalog` has an `id` that carries its version and a `document`. The build and the CLI call `writeCatalog`, which writes and compares them. The order of `ProcessorOptions.catalogs` is the preference, and no match is `CATALOG_NOT_FOUND`. One `defineCatalog` call gives the document and, through `src/build.rs`, the Rust builders | The engine's rules |
 | FORMA-501, FORMA-512 | The build keeps a surface's entry out of the shared chunks. A `forma-server` helper sits over the `ssr` feature | The packages, the crates' default features |
 | FORMA-506, FORMA-507 | Design notes beside this file. A new catalog is a new `Catalog`, in its own package | `basic/` |
 | FORMA-513 | Compares the page of `src/ssr.rs` with the browser's, node by node, over the gallery's corpus. Reads the renderer through `describeView` | Hand-written package sources |
-| FORMA-508 to FORMA-510 | `src/eval/` and `src/ssr.rs`, with the `instanceId` and marker rules of section 5. FORMA-509 is in `forma-ir` | `validate.rs` |
+| FORMA-508 to FORMA-510 | `src/eval/` and `src/ssr.rs`, with the `instanceId` and marker rules of section 5. `ssr.rs` reads keys, state and the two rules of `server.json`, and draws `inPage` values as their first value. FORMA-509 is in `forma-ir` | `validate.rs` |
 | FORMA-511 | `adopt.ts` and `ComponentImplementation.adopt`. A component without `adopt`, or one that does not match, is rebuilt alone | The slots of `kernel.ts` |
-| FORMA-514, FORMA-516 | `src/agent/`, which calls `Validator::check` for each message and `complete` at the end | `validate.rs` |
+| FORMA-514, FORMA-516 | `src/agent/`, which takes a catalog's `instructions.md` as built-in text and adds the rules every catalog shares. It calls `Validator::check` for each message and `complete` at the end | `validate.rs` |
 | FORMA-517 | `bridge/approval.ts`, over `selectInterrupts` and the Basic Catalog. The approval state stays in `src/interrupt.rs` | `families/interrupts.ts` |
 | FORMA-518 | Consent in `tools.ts`: each tool declares its effect, and one with side effects asks before it runs (AS-7) | `families/tools.ts` |
 | FORMA-519, FORMA-520 | `src/audit.rs`, called from `run.rs` and `trust.rs` at named points, with no message text in the default record. `ThreadStore` gains replay: snapshots at the head of a response, which the page reads as ordinary snapshots | Event contents, the reader |
