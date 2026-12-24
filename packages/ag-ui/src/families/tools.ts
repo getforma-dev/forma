@@ -38,8 +38,8 @@ interface ToolsState {
   readonly views: WeakMap<ToolCall, ToolCallView>;
 }
 
-const change = (calls: readonly RunCall[], id: string, changes: Partial<RunCall>): RunCall[] =>
-  calls.map(call => (call.id === id ? { ...call, ...changes } : call));
+const change = (calls: readonly RunCall[], ids: readonly (string | undefined)[], changes: Partial<RunCall>): RunCall[] =>
+  calls.map(call => (ids.includes(call.id) ? { ...call, ...changes } : call));
 
 /** The message that holds the call, whichever run made it. */
 const holderOf = (conversation: Conversation, id: string): Message | undefined => conversation.all().find(message => callIn(message, id));
@@ -108,7 +108,7 @@ const TOOLS: EventFamily<ToolsState> = {
         return;
       }
       case 'TOOL_CALL_END':
-        draft.state = { ...state, calls: change(state.calls, event.toolCallId, { open: false }) };
+        draft.state = { ...state, calls: change(state.calls, [event.toolCallId], { open: false }) };
         return;
       case 'TOOL_CALL_RESULT': {
         const { messageId: id, toolCallId, content, subagentRunId } = event;
@@ -121,14 +121,14 @@ const TOOLS: EventFamily<ToolsState> = {
         else if (!answer && conversation.get(id)) draft.warn(`not-the-result-of:${toolCallId}: ${id}`);
         else {
           conversation.put(present({ id, role: 'tool', toolCallId, content, subagentRunId }));
-          draft.state = { ...state, calls: change(state.calls, toolCallId, { settled: true }) };
+          draft.state = { ...state, calls: change(state.calls, [toolCallId], { settled: true }) };
         }
         return;
       }
       case 'RUN_FINISHED': {
         // A call that an interrupt asks about is answered by the resume entry.
         const asked = event.outcome?.type === 'interrupt' ? event.outcome.interrupts.map(({ toolCallId }) => toolCallId) : [];
-        draft.state = { ...state, finished: true, calls: state.calls.map(call => (asked.includes(call.id) ? { ...call, settled: true } : call)) };
+        draft.state = { ...state, finished: true, calls: change(state.calls, asked, { settled: true }) };
         return;
       }
       case 'RUN_ERROR':
