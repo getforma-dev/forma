@@ -230,6 +230,7 @@ How the renderer harness (`packages/a2ui/e2e/conformance.spec.ts`, `npm run test
 - One accessibility case has `messages` and `steps`. Both run, each on a page of its own.
 - A whole conversation goes through `@getforma/ag-ui` and the bridge, as in the package's README. The test is the agent: it reads each request as it leaves the page, and answers with a text message and with one activity for each surface. A page that names the surface in its request gets a delta, and any other a snapshot ([`BRIDGE.md`](BRIDGE.md) 2.3 and 2.4).
 - What a turn sends back is read from the next request, whole: the action, the error reports, and the data of each surface that was created with `sendDataModel`. After the last turn the page asks once more, so nothing can wait unseen.
+- The request has nothing else under `forwardedProps`. It names the surface that the person used, else the one painted last, and none while no surface is live ([`BRIDGE.md`](BRIDGE.md) 4.1).
 - Every message to the agent is also held against `renderer_to_agent.json`, as upstream's guide asks. So a value that a case leaves open, such as the time of an action, is a right one.
 - In a conversation `targetNode` can be in a list. It is then the one in the first row.
 - `modelChunks`, `formats` and `source` are about the text that a model wrote, which is the agent's half of the case. They are the only keys that this harness names and does not use.
@@ -387,7 +388,7 @@ Paths are under `spec/1.0/`.
 
 ## The Basic Catalog against upstream's document
 
-Our Basic Catalog and upstream's `catalogs/basic/v1/catalog.json` must take and refuse the same component instances. `packages/a2ui/tests/validation/basic-catalog.test.ts` asks both. For us the message processor answers, with the catalog that a page gets. For the document ajv does, with every rule in it, and it also judges each call of a function of the catalog.
+Our Basic Catalog and upstream's `catalogs/basic/v1/catalog.json` must take and refuse the same component instances. `packages/a2ui/tests/validation/basic-catalog.test.ts` asks both. For us the message processor answers, with the catalog that a page gets. For the document ajv does, with every rule in it, also the formats: `uri` as RFC 3986 writes it, and `date`, `time` and `date-time` as RFC 3339 does. It also judges each call of a function of the catalog.
 
 | Instances | Compared | Taken by the document |
 |---|---|---|
@@ -395,15 +396,18 @@ Our Basic Catalog and upstream's `catalogs/basic/v1/catalog.json` must take and 
 | Every component of upstream's 43 examples | 577 | 577 |
 | Every component of our gallery | 823 | 823 |
 | Each of the 18 components with all of its settings, changed in each way that the test knows | 9,487 | 2,047. The other 7,440 have a fault |
-| Made at random from the document's schemas, with a fixed seed | 1,353 | 1,353 |
-| The same, each with one thing changed, five times | 6,765 | 765. The other 6,000 have a fault |
+| Made at random from the document's schemas, with a fixed seed | 1,364 | 1,364 |
+| The same, each with one thing changed, five times | 6,820 | 818. The other 6,002 have a fault |
+| An `openUrl` and a DateTimeInput for each form of an address and of a limit that the test lists | 59 | 15 |
 
-An answer that differs fails the test, unless one of these reasons explains it. The test looks up each sentence in the vendored standard.
+An answer that differs fails the test, unless one of these reasons explains it. The test looks up each sentence in the vendored standard, or in our own design where the standard leaves the question open.
 
 | What differs | Who takes it | What decides |
 |---|---|---|
 | The older names `catalogId`, `metadata`, `accessibility` and `checks` on a component | The page | "renderers and Core SDKs still accept a legacy bare `catalogId`, `metadata`, `accessibility`, or `checks` on a v1.0 component" (`evolution_guide.md`) |
-| A `min` or `max` of a DateTimeInput that is a fixed text and not a date, a time or both as RFC 3339 writes them, such as `2026-01-31T09:30` | The page | "correctly parse ISO 8601 strings coming from the model into the input field" (the catalog's implementation guide). ISO 8601 has a time without an offset, and the document's `format` has none. A text that is no date at all is taken too, and the control then has no such limit |
+| A `min` or `max` of a DateTimeInput that is a fixed text and a time without its seconds or its offset, alone or after a date, such as `2026-01-31T09:30` | The page | "correctly parse ISO 8601 strings coming from the model into the input field" (the catalog's implementation guide). ISO 8601 lets a time go without them, and the document's `format`, which is RFC 3339, does not |
+| A `min` or `max` of a DateTimeInput that is a fixed text and no such date or time, such as `soon` or `2026-13-45` | The page | "A page takes any address with a scheme and no white space, and reads the other three as notes" ([ARCHITECTURE.md](ARCHITECTURE.md) D20). The three are `date`, `time` and `date-time`. A server refuses the text, and on a page the control has no such limit |
+| An address in `openUrl` that is no RFC 3986 URI, such as `https://example.com/ä` or `https://example.com/%zz` | The page | "A page takes any address with a scheme and no white space, and reads the other three as notes" ([ARCHITECTURE.md](ARCHITECTURE.md) D20). A server refuses each character that RFC 3986 does not have. Whether a page opens an address is judged again when it is pressed |
 | A catalog that the page does not have | The document | "`createSurface` or `updateComponents` references an unregistered `catalogId`" is an error (`a2ui_protocol.md`). A catalog's document cannot know it |
 | `@index` outside a list | The document | "The `@index` function MUST ONLY be available when evaluating template items within a list rendering context" (`a2ui_protocol.md`) |
 | A `@path` that is no JSON Pointer | The document | "Data bindings in A2UI are defined using **JSON Pointers**" (`a2ui_protocol.md`) |

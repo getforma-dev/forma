@@ -45,21 +45,45 @@ function withCurrentKeys(instance: Fields): Fields {
   return Object.fromEntries(Object.entries(instance).map(([key, value]) => [older.includes(key) ? `@${key}` : key, value]));
 }
 
-/** The instance with a right date in place of each limit that is a fixed text. */
-const withRightLimits = (instance: Fields): Fields =>
-  Object.fromEntries(Object.entries(instance).map(([key, value]) => [key, instance.component === 'DateTimeInput' && /^(?:min|max)$/.test(key) && typeof value === 'string' ? '2026-01-31' : value]));
+/** The instance with another text for each limit that is a fixed one. */
+const withLimits = (instance: Fields, right: (text: string) => string): Fields =>
+  Object.fromEntries(Object.entries(instance).map(([key, value]) => [key, instance.component === 'DateTimeInput' && /^(?:min|max)$/.test(key) && typeof value === 'string' ? right(value) : value]));
+
+/** What RFC 3339 has for a time that ISO 8601 lets go without its seconds, its offset or both. Any other text stays, so it is still judged. */
+const inFull = (text: string): string =>
+  text.replace(/^(\d{4}-\d\d-\d\dT)?(\d\d:\d\d)(:\d\d(?:\.\d+)?)?(Z|[+-]\d\d:\d\d)?$/, (_, date = '', minutes: string, seconds = ':00', offset = 'Z') => `${date}${minutes}${seconds}${offset}`);
+
+/** The value with a right address in each `openUrl` whose own has a scheme and no white space, which is all that the page asks. */
+function withRightAddresses(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withRightAddresses);
+  if (!isFields(value)) return value;
+  const { args } = value;
+  if (value['@call'] === 'openUrl' && isFields(args) && typeof args.url === 'string' && /^[a-z][a-z\d+.-]*:\S*$/i.test(args.url)) return { ...value, args: { ...args, url: 'https://example.com/a' } };
+  return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, withRightAddresses(member)]));
+}
+
+/** Our own documents say what the standard leaves open. */
+const OURS = 'docs/design/agent-ui/';
+const readDocument = (file: string): string => (file.startsWith(OURS) ? readFileSync(resolve(__dirname, '../../../..', file), 'utf8') : readUpstream(file));
+const FORMATS = { file: `${OURS}ARCHITECTURE.md`, sentence: 'A page takes any address with a scheme and no white space, and reads the other three as notes' };
+
+const LOOSE_LIMIT = 'A fixed limit of a DateTimeInput whose time goes without its seconds or its offset, which only the page takes';
+const NO_LIMIT = 'A fixed limit of a DateTimeInput that is no such date, which only the page takes';
+const LOOSE_ADDRESS = 'An address that is no RFC 3986 URI, which only the page takes';
 
 const PROTOCOL = 'specification/v1_0/docs/a2ui_protocol.md';
-/** Every reason why the two may differ, with the sentence of the standard that decides it, and the instances it is for. */
+/** Every reason why the two may differ, with the sentence that decides it, and the instances it is for. */
 const REASONS: Record<string, { sentence: string; file: string; explains(instance: Fields, report: A2uiReport | undefined): boolean }> = {
   'The older names of @catalogId, @metadata, @accessibility and @checks, which only the page takes': {
     file: 'specification/v1_0/docs/evolution_guide.md', sentence: 'renderers and Core SDKs still accept a legacy bare `catalogId`, `metadata`, `accessibility`, or `checks` on a v1.0 component',
     explains: (instance, report) => report === undefined && isTakenByDocument(withCurrentKeys(instance)),
   },
-  'A fixed limit of a DateTimeInput in another form than RFC 3339 has, which only the page takes': {
+  [LOOSE_LIMIT]: {
     file: 'catalogs/basic/v1/basic_catalog_implementation_guide.md', sentence: 'correctly parse ISO 8601 strings coming from the model into the input field',
-    explains: (instance, report) => report === undefined && isTakenByDocument(withRightLimits(instance)),
+    explains: (instance, report) => report === undefined && isTakenByDocument(withLimits(instance, inFull)),
   },
+  [NO_LIMIT]: { ...FORMATS, explains: (instance, report) => report === undefined && isTakenByDocument(withLimits(instance, () => '2026-01-31')) },
+  [LOOSE_ADDRESS]: { ...FORMATS, explains: (instance, report) => report === undefined && isTakenByDocument(withRightAddresses(instance)) },
   'A catalog that the page does not have': {
     file: PROTOCOL, sentence: '`createSurface` or `updateComponents` references an unregistered `catalogId`',
     explains: (_, report) => report?.code === 'CATALOG_NOT_FOUND',
@@ -73,11 +97,11 @@ const REASONS: Record<string, { sentence: string; file: string; explains(instanc
     explains: (_, report) => /^Invalid path syntax: |@path must be a string\.$/.test(report?.message ?? ''),
   },
   'A binding or a call where the setting has neither': {
-    file: PROTOCOL, sentence: 'Unrecognized or misplaced `@`-prefixed reserved key in a component or `DynamicValue` object.',
+    file: PROTOCOL, sentence: 'Unrecognized or misplaced `@`-prefixed reserved key in a component or `DynamicValue` object',
     explains: (_, report) => report?.code === 'INVALID_RESERVED_KEY',
   },
   'A binding in a literal list that is not whole, which the document does not look into': {
-    file: 'blueprints/modules/a2ui_core.blueprint.md', sentence: '`resolveDynamicValue` recurses into plain objects and arrays, resolving bindings at any depth.',
+    file: 'blueprints/modules/a2ui_core.blueprint.md', sentence: '`resolveDynamicValue` recurses into plain objects and arrays, resolving bindings at any depth',
     explains: (instance, report) => report !== undefined && holdsWrongValue(instance),
   },
   'Calls nested deeper than any message may be': {
@@ -88,15 +112,16 @@ const REASONS: Record<string, { sentence: string; file: string; explains(instanc
 
 /** How often each reason was needed. */
 const used = new Map<string, number>();
-/** Whether the document takes the instance. A difference that no reason explains is a failure. */
-function compare(instance: Fields): boolean {
+/** Whether the document takes the instance, and why the page's answer is another one. A difference that no reason explains is a failure. */
+function answersTo(instance: Fields): { taken: boolean; reason?: string } {
   const [taken, report] = [isTakenByDocument(instance), reportOf(instance)];
-  if (taken === (report === undefined)) return taken;
+  if (taken === (report === undefined)) return { taken };
   const reason = Object.keys(REASONS).find(name => REASONS[name]!.explains(instance, report));
   if (reason === undefined) expect.fail(`${JSON.stringify(instance)}\n  the document ${taken ? 'takes' : 'refuses'} it, and the page ${report ? `does not: ${report.code} ${report.message}` : 'takes it'}`);
   used.set(reason, (used.get(reason) ?? 0) + 1);
-  return taken;
+  return { taken, reason };
 }
+const compare = (instance: Fields): boolean => answersTo(instance).taken;
 
 const componentsIn = (messages: Fields[]): Fields[] => messages.flatMap(message => {
   const { components } = (message.createSurface ?? message.updateComponents ?? {}) as { components?: Fields[] };
@@ -131,6 +156,9 @@ function randomOf(seed: number): (below: number) => number {
 const DOCUMENT = readUpstreamJson('catalogs/basic/v1/catalog.json');
 const COMMON = readUpstreamJson('specification/v1_0/json/common_types.json');
 const NAMES = ['a', 'b2', '_c', 'größe'];
+/** Texts that the document takes as an address, and as a limit. A URL parser takes neither the port nor the numbers of the first two. */
+const ADDRESSES = ['http://example.com:99999/a', 'https://256.256.256.256/', 'https://example.com/a?b=%20&c#d', 'https://a:b@[2001:db8::1]:80/', 'mailto:name@example.com', 'https://', 'http:'];
+const DATES = ['2026-01-31', '09:30:00Z', '2026-01-31T09:30:00+01:00', '23:59:60.5Z'];
 
 /** Makes instances from the schemas of the document. It follows the words that they use, and knows no component. `depth` is how deep calls may stand in calls, and without calls every setting is there. */
 function maker(random: (below: number) => number, depth: number) {
@@ -148,9 +176,9 @@ function maker(random: (below: number) => number, depth: number) {
     if (Array.isArray(schema.allOf)) {
       const parts = (schema.allOf as Fields[]).filter(part => part.if === undefined).map(part => make(part, left, name));
       const isDated = parts.length < schema.allOf.length && typeof parts[0] === 'string';
-      return isDated ? pick(['2026-01-31', '09:30:00Z', '2026-01-31T09:30:00+01:00']) : parts.every(isFields) ? Object.assign({}, ...parts) as unknown : parts[0];
+      return isDated ? pick(DATES) : parts.every(isFields) ? Object.assign({}, ...parts) as unknown : parts[0];
     }
-    if (type === 'string') return /^@?catalogId$/.test(name) ? basicCatalog.id : 'pattern' in schema ? pick(NAMES) : schema.format === 'uri' ? 'https://example.com/a' : pick(['', 'text', '/a/b', 'USD', '${/a}', '2026-01-31']);
+    if (type === 'string') return /^@?catalogId$/.test(name) ? basicCatalog.id : 'pattern' in schema ? pick(NAMES) : schema.format === 'uri' ? pick(ADDRESSES) : pick(['', 'text', '/a/b', 'USD', '${/a}', '2026-01-31']);
     if (type === 'number' || type === 'integer') return Math.max(pick(type === 'integer' ? [0, 1, 7] : [0, 1, -2.5, 100]), Number(minimum ?? -Infinity));
     if (type === 'boolean') return random(2) === 0;
     if (type === 'array') return Array.from({ length: Number(minItems ?? 0) + random(3) }, () => (items === undefined ? pick(['a', 1, { b: null }]) : make(items as Fields, left, name)));
@@ -202,8 +230,31 @@ it('at least 5,000 random instances with one fault each get one answer, and so d
   expect(total.harmless).toBeGreaterThan(100);
 });
 
-it('every reason is needed, and its sentence stands in the standard', () => {
+it('an address and a limit of a date get the known answers in every form of the text', () => {
+  const press = (url: string): Fields => ({ id: 'b', component: 'Button', child: 'c', action: { functionCall: { '@call': 'openUrl', args: { url } } } });
+  const limit = (name: string) => (text: string): Fields => ({ id: 'd', component: 'DateTimeInput', value: { '@path': '/d' }, [name]: text });
+  const addresses: Record<string, string[]> = {
+    both: ADDRESSES,
+    neither: ['', 'text', '/a', '//example.com/a', '1a:b', 'https://example.com/a b', ' https://example.com/'],
+    [LOOSE_ADDRESS]: ['https://example.com/ä', 'https://ä.example/', 'https://example.com/a|b', 'https://example.com/{x}', 'https://example.com/%zz', 'https://example.com/%2', 'https://[::g]/', 'https://[::1/', 'https://example.com:a/', 'https://example.com/#a#b', 'https:\\\\example.com'],
+  };
+  const limits: Record<string, string[]> = {
+    both: DATES,
+    [LOOSE_LIMIT]: ['2026-01-31T09:30', '2026-01-31T09:30:00', '2026-01-31T09:30Z', '09:30', '09:30:00.5', '09:30+01:00'],
+    [NO_LIMIT]: ['', 'soon', '2026-13-45', '2026-02-30', '2026-02-30T09:30', '24:30', '<script>'],
+  };
+  let [compared, taken] = [0, 0];
+  for (const [make, forms] of [[press, addresses], [limit('min'), limits], [limit('max'), limits]] as const) for (const [expected, texts] of Object.entries(forms)) for (const text of texts) {
+    const answers = answersTo(make(text));
+    expect(answers.reason ?? (answers.taken ? 'both' : 'neither'), text).toBe(expected);
+    compared += 1;
+    if (answers.taken) taken += 1;
+  }
+  print(`Basic Catalog against upstream's document: ${compared} addresses and limits, ${taken} taken`);
+});
+
+it('every reason is needed, and its sentence stands in the standard or in our design, and in CONFORMANCE.md', () => {
   print(`Basic Catalog against upstream's document: the differences\n${[...used].map(([reason, count]) => `  ${count} ${reason}`).join('\n')}`);
   expect([...used.keys()].sort()).toEqual(Object.keys(REASONS).sort());
-  for (const { file, sentence } of Object.values(REASONS)) expect(readUpstream(file)).toContain(sentence);
+  for (const { file, sentence } of Object.values(REASONS)) for (const document of [file, `${OURS}CONFORMANCE.md`]) expect(readDocument(document).includes(sentence), `${document}: ${sentence}`).toBe(true);
 });
