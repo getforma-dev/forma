@@ -53,7 +53,8 @@ export class Context implements RenderContext {
           return false;
         }
         try {
-          surface.dataModel.set(resolvePath(property['@path'], this.scope.path), value as Json);
+          // Data is JSON, which has no NaN. That is what an empty or a half typed number field gives.
+          surface.dataModel.set(resolvePath(property['@path'], this.scope.path), typeof value === 'number' && !Number.isFinite(value) ? null : value as Json);
           return true;
         } catch (error) {
           this.view.report(error, instance);

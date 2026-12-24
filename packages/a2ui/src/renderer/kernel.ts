@@ -73,8 +73,8 @@ export interface Held extends Instance {
   readonly positions: Map<string, Position & (() => readonly Held[])>;
   /** What to run when it ends. */
   readonly releases: (() => void)[];
-  /** Ends everything that was made for it. There once it is in a row. */
-  end?: () => void;
+  /** Ends everything that was made for it. There while it is in a row. */
+  end?: (() => void) | undefined;
 }
 
 /** One drawing of a surface. */
@@ -181,7 +181,11 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
   const endGone = (): void => {
     const ending = gone;
     gone = [];
-    for (const { end } of ending) end?.();
+    for (const instance of ending) {
+      instance.end?.();
+      // It holds on to the element, and a position keeps the last instances it had.
+      instance.end = undefined;
+    }
   };
   // Before the list, so that it also holds for a component that ends all this while it is being drawn.
   createEffect(() => () => {

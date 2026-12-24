@@ -14,7 +14,8 @@ export interface Gesture<P, Written, Raised extends string> {
   readonly key: string | undefined;
   /**
    * Writes a setting that the agent bound to the data, or the component's own state. Where the agent gave a value and no
-   * path there is no place for it, and nothing happens.
+   * path there is no place for it, and nothing happens. NaN empties the path: it is what a number field without a number
+   * gives.
    */
   set<K extends keyof Written>(name: K, value: Written[K]): void;
   /** Runs the action that the agent put in this setting. */

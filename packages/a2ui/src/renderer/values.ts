@@ -110,10 +110,11 @@ export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: Parts<neve
     };
     return {
       fit(value, reading) {
-        if (value === null || value === undefined) return undefined;
+        // The fallback here, so that whoever reads a value does not run again when it is sent in so many words.
+        if (value === null || value === undefined) return fallback;
         const fitted = read(value, reading);
         if (fitted === undefined) misfit(reading, path, () => w !== undefined ? 'an address that this page allows' : v !== undefined ? `one of ${v.join(', ')}` : t === 'string' ? 'another text' : t === 'integer' ? 'a whole number' : 'a number');
-        return fitted;
+        return fitted ?? fallback;
       },
       show: now => () => now() ?? fallback,
     };
@@ -121,7 +122,7 @@ export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: Parts<neve
 
   /** Plain values, each in the type of the items. */
   const listOf = (item: Kind, path: string): Kind => ({
-    fit: (value, reading) => entries(value, reading, path).flatMap(each => item.fit(each, reading) ?? []),
+    fit: (value, reading) => entries(value, reading, path).flatMap(each => (each === null ? [] : item.fit(each, reading) ?? [])),
     show: now => createComputed<readonly unknown[]>((before = NONE) => settled(before, now() as unknown[] | undefined ?? NONE)),
   });
 

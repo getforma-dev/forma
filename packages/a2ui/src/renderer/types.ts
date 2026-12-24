@@ -26,7 +26,7 @@ export interface WritableBinding<T> {
   /**
    * Writes to the data path that the setting is bound to, and says whether it did. A setting that holds a value or a
    * call is not written, and neither is a component that has left. Call it for what a person did, never for a value that
-   * came in: that would send it back.
+   * came in: that would send it back. Null, undefined and NaN empty the path.
    */
   set(value: T): boolean;
   /**

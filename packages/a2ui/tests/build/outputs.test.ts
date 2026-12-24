@@ -105,6 +105,8 @@ it('a page that draws the catalog has none of its sentences, types and event nam
   expect(page).toContain('SummaryTable');
   for (const absent of ['The heading above', 'No two rows', 'select_row', 'dev_getforma', 'DynamicString', 'has no sentence', 'at most one SummaryTable', 'date-time']) expect(page, absent).not.toContain(absent);
   expect(page).toMatch(/import\("\.\/catalog\.json"/);
+  // What the adapter says to a developer is for development.
+  for (const said of ['got something else', 'is not bound to a path']) expect([bundlePage("export * from '@getforma/a2ui';").includes(said), page.includes(said)], said).toEqual([true, false]);
 
   // Outside this package, whose manifest says that none of its files has a side effect: an application's may not.
   const application = mkdtempSync(join(tmpdir(), 'forma-a2ui-page-'));

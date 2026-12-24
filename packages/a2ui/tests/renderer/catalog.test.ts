@@ -72,7 +72,7 @@ describe('a handler', () => {
       on: { click: handle as never },
     });
     const settings = Object.fromEntries(['title', 'tags', 'lines'].map(name => [name, { '@path': `/${name}` }]));
-    return draw(createCatalog({ ...controls, components: { Sheet } }), [{ id: 'root', component: 'Sheet', ...settings }], { title: 'T', tags: ['a'], lines: [{ id: 'a', amount: 1, by: { name: 'Bo' } }, { id: 'b', amount: '2' }] });
+    return draw(createCatalog({ ...controls, components: { ...controls.components, Sheet } }), [{ id: 'root', component: 'Sheet', ...settings }], { title: 'T', tags: ['a'], lines: [{ id: 'a', amount: 1, by: { name: 'Bo' } }, { id: 'b', amount: '2' }] });
   }
 
   it('is told the nearest mark, writes rows as it was given them, and reads what it wrote', () => {
@@ -100,7 +100,8 @@ describe('a handler', () => {
     expect(surface.dataModel.get('/title')).toBe('later');
     find('b').click();
     surface.dataModel.set('/title', 'T');
-    send({ id: 'root', component: 'Entry', label: 'another', value: '' });
+    // What comes in its place has a setting of the same name, bound to the same path.
+    send({ id: 'root', component: 'Popup', title: { '@path': '/title' }, content: 'x' });
     waiting[1]!();
     expect(surface.dataModel.get('/title')).toBe('T');
   });

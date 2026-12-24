@@ -160,14 +160,15 @@ test.describe('a field that a person is typing in', () => {
     await draw(page, [{ id: 'root', component: 'Column', children: ['n', 'out'] }, { id: 'n', component: 'Amount', label: 'N', value: at('/n') }, text('out', at('/n'))], { n: 2 });
     const input = page.getByRole('textbox', { name: 'N' });
     await input.fill('');
-    for (const [key, shows, value] of [['1', '1', 1], ['.', '1.', 1], ['0', '1.0', 1], ['5', '1.05', 1.05], ['0', '1.050', 1.05]] as const) {
+    expect(await model(page)).toEqual({});
+    for (const [key, shows, value] of [['-', '-', undefined], ['0', '-0', -0], ['1', '-01', -1], ['.', '-01.', -1], ['0', '-01.0', -1], ['5', '-01.05', -1.05], ['e', '-01.05e', -1.05], ['2', '-01.05e2', -105]] as const) {
       await page.keyboard.type(key);
       await expect(input).toHaveValue(shows);
-      expect(await model(page)).toEqual({ n: value });
+      expect(await model(page)).toEqual(value === undefined ? {} : { n: value });
     }
-    await expect(page.locator('output')).toHaveText('1.05');
+    await expect(page.locator('.a2ui-text')).toHaveText('-105');
     await data(page, '/n', 3);
-    await expect(input).toHaveValue('1.050');
+    await expect(input).toHaveValue('-01.05e2');
     await input.blur();
     await expect(input).toHaveValue('3');
   });
@@ -203,7 +204,7 @@ test('checks follow what is typed, and an error is shown beside the field', asyn
 test.describe('children in the rows of a list', () => {
   const PARTS = [
     { id: 'root', component: 'Sections', sections: [{ title: 'A', child: 'a' }, { title: at('/b'), child: 'inner' }, { title: 'C', child: 'c' }] }, text('a', 'in A'), text('c', 'in C'),
-    { id: 'inner', component: 'Sections', sections: [{ title: 'B1', child: 'b1' }, { title: 'B2', child: 'b2' }] }, text('b1', at('/one')), text('b2', 'two'),
+    { id: 'inner', component: 'Sections', sections: [{ title: 'B1', child: 'b1' }, { title: 'B2', child: 'a' }, { title: 'B3', child: 'b2' }] }, text('b1', at('/one')), text('b2', 'two'),
   ];
   const shown = (page: Page): Promise<string[]> => page.evaluate(() => { rig.describeView(globalThis.stage.view); return globalThis.stage.findAll('.a2ui-text').map(each => each.textContent!); });
   const live = (page: Page): Promise<number> => page.evaluate(() => globalThis.stage.processor.activeSubscriptions());
@@ -213,9 +214,9 @@ test.describe('children in the rows of a list', () => {
     expect([await shown(page), await live(page)]).toEqual([['in A'], 1]);
     await page.getByRole('button', { name: 'B', exact: true }).click();
     expect([await shown(page), await live(page)]).toEqual([['one'], 2]);
-    await page.getByRole('button', { name: 'B2' }).click();
+    await page.getByRole('button', { name: 'B3' }).click();
     expect([await shown(page), await live(page)]).toEqual([['two'], 1]);
-    await expect(page.getByRole('button', { pressed: true })).toHaveText(['B', 'B2']);
+    await expect(page.getByRole('button', { pressed: true })).toHaveText(['B', 'B3']);
     // A part that was closed starts anew.
     await page.getByRole('button', { name: 'C' }).click();
     await page.getByRole('button', { name: 'B', exact: true }).click();
@@ -289,6 +290,20 @@ test.describe('children in the rows of a list', () => {
   });
 });
 
+test('rows, and rows inside them, outlive the effect that sent them', async ({ page }) => {
+  const seen = await page.evaluate(() => {
+    const { core, messages, controls } = rig;
+    const set = rig.draw({ catalogId: controls.id, dataModel: { lines: [{ id: 'a', amount: 1, steps: [{ text: 'one' }] }] }, components: [{ id: 'root', component: 'Sheet', title: 'T', lines: { '@path': '/lines' } }] });
+    const steps: Record<string, unknown>[] = [messages.data('/lines/0/steps/1', { text: 'two' }), messages.data('/lines/1', { id: 'b', amount: 2, steps: [{ text: 'three' }] }), messages.data('/other', 1)];
+    const [step, setStep] = core.createSignal(-1);
+    core.createRoot(() => core.createEffect(() => { const next = steps[step()]; if (next) set.send(next); }));
+    steps.forEach((_, index) => setStep(index));
+    set.send(messages.data('/lines/0/steps/1/text', 'TWO'), messages.data('/lines/1/steps/0/text', 'THREE'), messages.data('/lines/1/amount', 3), messages.data('/lines/1/steps/1', { text: 'four' }));
+    return [set.findAll('ul > li').map(each => each.textContent), set.findAll('ol > li > span').map(each => each.textContent), rig.errors];
+  });
+  expect(seen).toEqual([['one', 'TWO', 'THREE', 'four'], ['1', '3'], []]);
+});
+
 test('a dialog says that it closed only to the component it is in', async ({ page }) => {
   await draw(page, [{ id: 'root', component: 'Popup', title: 'Outer', content: 'inner' }, { id: 'inner', component: 'Popup', title: 'Inner', content: 'end' }, text('end', 'end')]);
   await page.getByRole('button', { name: 'Outer' }).click();
@@ -299,9 +314,17 @@ test('a dialog says that it closed only to the component it is in', async ({ pag
   await page.getByRole('button', { name: 'Inner' }).click();
   await page.locator('dialog dialog').getByRole('button', { name: 'Close' }).click();
   await expect(page.locator('dialog')).toHaveCount(1);
+  await page.evaluate(() => { globalThis.gone = [new WeakRef(document.querySelector('dialog')!)]; });
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page.locator('dialog')).toHaveCount(0);
   await model(page);
+  // What it held has left the page, and nothing remembers it. A key pressed since then lets the browser forget it too.
+  await page.keyboard.press('Tab');
+  const session = await page.context().newCDPSession(page);
+  await expect.poll(async () => {
+    await session.send('HeapProfiler.collectGarbage');
+    return page.evaluate(() => globalThis.gone.filter(each => each.deref()).length);
+  }).toBe(0);
 });
 
 test('a picture is loaded only from where the page allows, and nothing else is asked for', async ({ page, problems }) => {

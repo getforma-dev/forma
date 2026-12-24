@@ -11,5 +11,5 @@ export function Amount(props: AmountProps) {
   );
 }
 export const on: AmountHandlers = {
-  input({ event, set }) { set('value', Number((event.target as HTMLInputElement).value)); },
+  input({ event, set }) { set('value', parseFloat((event.target as HTMLInputElement).value)); },
 };

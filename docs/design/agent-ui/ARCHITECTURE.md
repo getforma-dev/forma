@@ -1128,7 +1128,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** |
 | Kernel, context, child lists, mount | 5,946 | 4,000 |
 | Binding, checks, the editing rule, accessibility, focus, fallbacks | new | 2,500 |
-| `compiled.ts`, `values.ts`, `gestures.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600. Built: 2,570, of which 400 for handlers and the editing rule. `context.ts` and `media.ts` have grown by 440 for `bind` (125), holding a value (100), `checks` (50), `media` (110) and the rest |
+| `compiled.ts`, `values.ts`, `gestures.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600. Built: 2,570, of which 400 for the handlers and the editing rule. Beside it the members of `RenderContext` add 1,000 to every page that draws, whether it uses them or not: `checks` 305, `media` 270 with the address rule, `bind` 150 |
 | **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** |
 | Tables for 18 components and 14 functions | new. 1,861 gzip as generated | 1,900 |
 | Display set, with the default icons | 1 of its 6 is in the proof | 2,200 |

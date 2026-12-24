@@ -250,7 +250,7 @@ A view is markup and bindings in the compiler's admitted subset ([subset.md](../
 - **`set` writes where the agent bound the setting, at once.** A setting with a fixed value, with a call or left out has no place to write to: nothing happens, what the person did stays in the control, and development says so. The same goes for a component that has left. A path that cannot be written is reported as `DATA_ERROR`. Rows can be written back as they were given: `set('rows', props.rows.filter(...))` writes the declared fields and nothing that was worked out. Nothing else writes: not a drawing, not a value that comes in.
 - **`close` is the exception.** A `<dialog>` fires it, for Escape too, and it does not bubble. The adapter listens for it in the capture phase and gives it only to the component whose own markup fired it, so closing a modal inside a modal leaves the outer one open.
 - **Typing is never overwritten.** When a handler of an `input` event calls `set` on a bound setting and the field has the focus, the adapter calls `editing(true)` on that binding, and `editing(false)` when the focus leaves that field. An update that arrives between the two waits, for this setting of this component only, and the last one is shown when the person leaves. Losing the window, or a row that moves, is not leaving. A view does nothing for it, but a field a person types in must write from `input`, not from `change`.
-- **A number may be typed.** While a person types, a number setting does not follow a text that says more than the number: `"1."` on its way to `"1.5"`. The data has the number at each key. So `set('amount', Number(field.value))` is all that a handler needs.
+- **A number may be typed.** While a person types, a number setting does not follow a text that says more than the number: `"1."` on its way to `"1.5"`. The data has the number at each key, and nothing where there is none, because `set` empties the path for `NaN`. So `set('amount', parseFloat(field.value))` is all that a handler needs, or `field.valueAsNumber` with `type="number"`. `Number('')` is 0, which nobody typed.
 
 ## 8. Derived values, state, actions, parents and keys
 
@@ -355,7 +355,7 @@ A message starts with that place, `catalog.ts:9:18: `, and then with the compone
 
 ## 11. What ships in the page, and without the Forma build
 
-**In the page:** the views and handlers, the rows of the check table, keys, defaults and rules (710 bytes gzip for all of SummaryTable), and once the adapter in `renderer/compiled.ts` and beside it (2,570). A page with one component of its own, with two settings, is 20,250 bytes gzip in all, of which 17,410 are the engine and the renderer. A catalog that is imported and not used adds nothing.
+**In the page:** the views and handlers, the rows of the check table, keys, defaults and rules (710 bytes gzip for all of SummaryTable), and once the adapter in `renderer/compiled.ts` and beside it (2,570). A page with one component of its own, with two settings, is 20,300 bytes gzip in all, of which 17,460 are the engine and the renderer. A catalog that is imported and not used adds nothing.
 **Only in development:** the sentences about a value that does not fit. They stand behind `process.env.NODE_ENV`, which every bundler replaces.
 **Not in the page:** `catalog.ts`, `define.ts`, `build/`, every sentence, type and event name, `server.json` and `instructions.md`. `catalog.json` is a chunk of its own, loaded only when a page sends its catalog in band.
 
