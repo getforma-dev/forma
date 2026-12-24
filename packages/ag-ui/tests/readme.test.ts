@@ -143,3 +143,32 @@ it('the chat of the README asks again when the server refuses an answer that the
   expect(await chat.tryAgain()).toEqual({ status: 'finished' });
   expect(server.statuses()).toEqual([undefined, ['resolved'], ['cancelled']]);
 });
+
+it('the chat of the README sends what waited behind a question that another tab answered, without the answers', async () => {
+  const gone = () => refusal('INTERRUPT_ANSWERED');
+  const reply = [STARTED, ...message('m2', 'Hello.'), FINISHED];
+  const kinds = ({ messages }: agUi.RunAgentInput) => messages.map(({ role }) => role);
+
+  // The question was there before the message, so the message has no reply yet.
+  const words = answering([STARTED, asks()], gone, reply);
+  const chat = openChat(words.fetch, agrees);
+  expect((await chat.say('Book two seats')).failure?.code).toBe('INTERRUPT_ANSWERED');
+  expect(await chat.tryAgain()).toEqual({ status: 'finished' });
+  expect(words.statuses()).toEqual([undefined, ['resolved'], undefined]);
+  expect(words.requests.map(kinds)).toEqual([['user'], ['user'], ['user']]);
+
+  // The same for the result of a page tool.
+  const result = answering([STARTED, ...call('c', 'book', '{"seats":2}'), FINISHED], [STARTED, asks()], gone, reply);
+  const booking = openChat(result.fetch, agrees, { book: async () => ({ seat: '12A' }) });
+  expect((await booking.say('Book two seats')).failure?.code).toBe('INTERRUPT_ANSWERED');
+  expect(await booking.tryAgain()).toEqual({ status: 'finished' });
+  expect(result.statuses()).toEqual([undefined, undefined, ['resolved'], undefined]);
+  expect(kinds(result.requests[3] as agUi.RunAgentInput)).toEqual(['user', 'assistant', 'tool']);
+
+  // The agent had replied, so nothing waits and nothing is sent.
+  const replied = answering([STARTED, ...message('m1', 'That needs your approval.'), asks()], gone);
+  const settled = openChat(replied.fetch, agrees);
+  expect((await settled.say('Delete the report')).failure?.code).toBe('INTERRUPT_ANSWERED');
+  expect(await settled.tryAgain()).toEqual({ status: 'finished' });
+  expect(replied.requests).toHaveLength(2);
+});

@@ -85,7 +85,7 @@ This is the whole of it. The agent can book seats with a tool that the page runs
 ```ts
 import {
   createAgUiClient, createToolRegistry, interrupts, resume, selectInterrupts, selectPendingToolCalls, text, tools,
-  type RunAgentInput, type RunRequest, type RunResult,
+  type RunRequest, type RunResult,
 } from '@getforma/ag-ui';
 
 const registry = createToolRegistry({ consent: askThePerson });
@@ -98,12 +98,18 @@ const threadId = crypto.randomUUID();
 const client = createAgUiClient({ url: '/agent', families: [text(), interrupts(), tools(registry)] });
 const { store } = client;
 
-let sent: RunAgentInput | undefined;
-const run = async (request: Pick<RunRequest, 'messages' | 'resume'>) => {
+type Request = Pick<RunRequest, 'messages' | 'resume'>;
+let sent: Request | undefined;
+const run = async (request: Request) => {
   sent = undefined;
   const result = await client.run({ ...request, threadId, runId: crypto.randomUUID() }, { onRequest: input => { sent = input; } });
-  // The server refused the answers. The same ones would be refused again.
-  if (result.failure?.code?.startsWith('INTERRUPT_')) sent = undefined;
+  // The server refused the answers, and would refuse the same ones again.
+  if (result.failure?.code?.startsWith('INTERRUPT_')) {
+    const messages = store.conversation();
+    // Another tab answered, and what waited behind the question still has no reply.
+    const isWaiting = selectInterrupts(store).length === 0 && ['user', 'tool'].includes(messages.at(-1)?.role ?? '');
+    sent = isWaiting ? { messages } : undefined;
+  }
   return result;
 };
 
@@ -124,7 +130,7 @@ async function goOn(result: RunResult): Promise<RunResult> {
 export const say = async (content: string) =>
   goOn(await run({ messages: [...store.conversation(), { id: crypto.randomUUID(), role: 'user', content }] }));
 
-/** For a "Try again" button: the same request with a new run id, or else what is still open. */
+/** For a "Try again" button: the same request with a new run id, or else what still waits. */
 export const tryAgain = async () => goOn(sent ? await run(sent) : { status: 'finished' });
 ```
 
@@ -232,7 +238,8 @@ The server decides what a payload means. Here a `resolved` entry with `approved:
   [your agent](../../crates/forma-ag-ui/README.md#the-agent) gets both in one request. A second
   tab on the thread learns of the question in the same way.
 - If another tab answered first, `failure.code` is `INTERRUPT_ANSWERED`. The question is then gone from
-  `selectInterrupts(store)`, and the next request goes on with the thread.
+  `selectInterrupts(store)`, and the next request goes on with the thread. A message or tool result that waited behind the
+  question did not count yet. Send the conversation again without the answers, as `tryAgain` above does.
 - Without `interrupts()` the client does not hold the next request back, and the server asks again each time.
 
 These hold for a server with `forma-ag-ui`. Another one may not know an answer that comes again.
