@@ -1,7 +1,7 @@
 # Agent UI: A2UI 1.0 and AG-UI 1.0 as a native part of the Forma Stack
 
 This is the design record for four optional packages: `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
-They are experimental and unpublished, on their own 0.x line ([repository layout](../../REPOSITORY-LAYOUT.md)). Nothing here changes a published Forma package or the release contract.
+They are experimental and unpublished, on their own 0.x line ([repository layout](../../REPOSITORY-LAYOUT.md)). The coordinated release set is unchanged. In published code this work changes one thing: the size allowance in `@getforma/build`, with its BUILD-819 text in `@getforma/compiler`.
 
 AG-UI is the event stream between an agent and a page, over HTTP and server-sent events. A2UI is the description of a screen that travels on it.
 With both, a Forma app can show a screen that an agent composed from the app's own components, and any agent or client that speaks the standards can connect to it.
@@ -128,7 +128,7 @@ Each decision has its reason and what it costs if it is wrong. A change to one i
 ### AU-1. Standards at the edges, Forma in the middle
 
 - **Decision.** We implement the wire formats ourselves and ship no vendor SDK.
-- **Why.** The two specifications are versioned at 1.0 and vendored. The official packages around them are separate software with their own release pace, and the official web renderer brings a rendering library, a validation library and signals libraries of its own into the page (the bundle table in the proof's write-up, FORMA-452).
+- **Why.** The two specifications are versioned at 1.0 and vendored. The official packages around them are separate software with their own release pace, and the official web renderer brings a rendering library, a validation library and signals libraries of its own into the page (the dependencies of [`@a2ui/lit`](https://github.com/a2ui-project/a2ui/blob/1dec625a065ee1054d797fc96984462e84e77a51/typescript/renderers/lit/package.json) and [`@a2ui/web_core`](https://github.com/a2ui-project/a2ui/blob/1dec625a065ee1054d797fc96984462e84e77a51/typescript/core/web_core/package.json) at the pinned commit).
 - **Cost if wrong.** We maintain our own implementations. The fallback is to host upstream's core behind our surface, which is the stop branch of G3 (FORMA-499).
 
 ### AU-2. Additions travel only in the standards' extension points

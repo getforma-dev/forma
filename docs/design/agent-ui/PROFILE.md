@@ -165,7 +165,7 @@ Each one sits in an extension point and carries a version.
 1. **Pinned and untouched.** Specifications, conformance suites and the bridge's sources are [vendored](../../../spec/vendor/README.md) at a named commit with checksums. Vendored files are never edited.
 2. **Owned.** Every upstream suite has an owner ticket or a status in this profile.
 3. **Generated.** Types and validators come from the official schemas.
-4. **Reported weekly.** A scheduled job compares upstream with our pins, regenerates, runs the suites, lists the upstream discussions that touch our additions, and opens one issue with the result.
+4. **Reported weekly.** A scheduled job compares upstream with our pins and keeps one issue up to date. FORMA-481 adds regeneration, the suites and the upstream discussions that touch our additions.
 5. **An edit inside a version** is treated like a new minor: a report and a decision before the pin moves. A2UI's 1.0 schemas are still being edited.
 6. **Minor versions** are absorbed by regeneration and new test cases. **A major version** means a profile review and a decision record before any work.
 7. **Proved once before stable.** One real update is absorbed end to end, with a runbook.
