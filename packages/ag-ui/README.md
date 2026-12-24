@@ -99,9 +99,12 @@ const client = createAgUiClient({ url: '/agent', families: [text(), interrupts()
 const { store } = client;
 
 let sent: RunAgentInput | undefined;
-const run = (request: Pick<RunRequest, 'messages' | 'resume'>) => {
+const run = async (request: Pick<RunRequest, 'messages' | 'resume'>) => {
   sent = undefined;
-  return client.run({ ...request, threadId, runId: crypto.randomUUID() }, { onRequest: input => { sent = input; } });
+  const result = await client.run({ ...request, threadId, runId: crypto.randomUUID() }, { onRequest: input => { sent = input; } });
+  // The server refused the answers. The same ones would be refused again.
+  if (result.failure?.code?.startsWith('INTERRUPT_')) sent = undefined;
+  return result;
 };
 
 /** Goes on until the agent needs nothing more from the page. */
@@ -121,8 +124,8 @@ async function goOn(result: RunResult): Promise<RunResult> {
 export const say = async (content: string) =>
   goOn(await run({ messages: [...store.conversation(), { id: crypto.randomUUID(), role: 'user', content }] }));
 
-/** For a "Try again" button: the same request, with a new run id. */
-export const tryAgain = async () => sent && goOn(await run(sent));
+/** For a "Try again" button: the same request with a new run id, or else what is still open. */
+export const tryAgain = async () => goOn(sent ? await run(sent) : { status: 'finished' });
 ```
 
 - **One client serves one thread**, because its store holds that thread's messages and state. For another
@@ -222,8 +225,11 @@ The server decides what a payload means. Here a `resolved` entry with `approved:
   if you draw it. An expired interrupt can only be cancelled.
 - If the connection is lost, the answers go out again with a new `runId`, before their run has started and after. The same
   answers count once. Other ones are refused, because the first may have been carried out already.
+- If the page never heard that run start and the time is over by now, it can only cancel. So keep a way to ask the person
+  again, as `tryAgain` above does. If the server did take the first answer, it says `INTERRUPT_ANSWERED`.
 - If the page never heard the question, it does not know that the thread waits. Whatever it sends next, the server asks again,
-  and the run finishes with the interrupts. The message it sent is in the conversation and goes out with the answers. A second
+  and the run finishes with the interrupts. The message it sent is in the conversation and goes out with the answers, so
+  [your agent](../../crates/forma-ag-ui/README.md#the-agent) gets both in one request. A second
   tab on the thread learns of the question in the same way.
 - If another tab answered first, `failure.code` is `INTERRUPT_ANSWERED`. The question is then gone from
   `selectInterrupts(store)`, and the next request goes on with the thread.

@@ -56,30 +56,90 @@ it('red: a snippet that names something the package does not have', () => {
   expect(errorsOf(["import { text } from '@getforma/ag-ui';\ntext().nothing;"])).toEqual([expect.stringMatching(/^readme-0\.ts:2 Property 'nothing' does not exist/)]);
 }, 60_000);
 
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-it('the chat of the README runs a page tool, answers a question and tries again', async () => {
+type Decide = (open: readonly agUi.PendingInterrupt[]) => Promise<agUi.ResumeEntry[]>;
+interface Chat { say(content: string): Promise<agUi.RunResult>; tryAgain(): Promise<agUi.RunResult> }
+
+/** The chat of the README, run as it stands there. */
+function openChat(fetch: typeof globalThis.fetch, decide: Decide, api: object = {}): Chat {
   const chat = snippets.find(code => code.includes('tryAgain')) ?? '';
   const { outputText } = ts.transpileModule(chat, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+  vi.stubGlobal('fetch', fetch);
+  const exported = {} as Chat;
+  new Function('exports', 'require', 'askThePerson', 'api', 'decide', outputText)(exported, () => agUi, async () => true, api, decide);
+  return exported;
+}
+
+const asks = (more: object = {}) => ({ ...FINISHED, outcome: { type: 'interrupt', interrupts: [{ id: 'i', reason: 'approval', ...more }] } });
+const refusal = (code: string) => new Response(JSON.stringify({ error: 'No.', code }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+const lost = () => { throw new TypeError('the connection was lost'); };
+
+/** Says yes while there is time, as the `decide` of the README does for a person who always agrees. */
+const agrees: Decide = async open => open.map(({ id, expired }) => (expired
+  ? { interruptId: id, status: 'cancelled' } : { interruptId: id, status: 'resolved', payload: { approved: true } }));
+
+/** A server that gives one answer to each request, a list of events or something else. */
+function answering(...given: readonly (unknown[] | (() => Response))[]) {
+  const replay = replayFetch(...given.map(each => (Array.isArray(each) ? each : [])));
+  const fetch: typeof globalThis.fetch = async (url, init) => {
+    const other = given[replay.requests.length];
+    const response = await replay.fetch(url, init);
+    return typeof other === 'function' ? other() : response;
+  };
+  return { fetch, requests: replay.requests, statuses: () => replay.requests.map(({ resume }) => resume?.map(({ status }) => status)) };
+}
+
+it('the chat of the README runs a page tool, answers a question and tries again', async () => {
   const replay = replayFetch(
     [STARTED, ...call('c', 'book', '{"seats":2}'), FINISHED],
     // The connection is lost after the result arrived.
     [STARTED],
-    [STARTED, ...message('m1', 'Booked.'), { ...FINISHED, outcome: { type: 'interrupt', interrupts: [{ id: 'i', reason: 'approval' }] } }],
+    [STARTED, ...message('m1', 'Booked.'), asks()],
     [STARTED, ...message('m2', 'Deleted.'), FINISHED],
   );
-  vi.stubGlobal('fetch', replay.fetch);
   const book = vi.fn(async () => ({ seat: '12A' }));
-  const decide = async (open: readonly agUi.PendingInterrupt[]) => open.map(({ id }) => ({ interruptId: id, status: 'resolved', payload: { approved: true } }));
-  const exported = {} as { say(content: string): Promise<agUi.RunResult>; tryAgain(): Promise<agUi.RunResult | undefined> };
-  new Function('exports', 'require', 'askThePerson', 'api', 'decide', outputText)(exported, () => agUi, async () => true, { book }, decide);
+  const chat = openChat(replay.fetch, agrees, { book });
 
-  expect(await exported.tryAgain()).toBeUndefined();
-  expect((await exported.say('Two seats, and delete the report')).status).toBe('truncated');
-  expect(await exported.tryAgain()).toEqual({ status: 'finished' });
+  expect(await chat.tryAgain()).toEqual({ status: 'finished' });
+  expect(replay.requests).toEqual([]);
+  expect((await chat.say('Two seats, and delete the report')).status).toBe('truncated');
+  expect(await chat.tryAgain()).toEqual({ status: 'finished' });
   expect(book.mock.calls).toEqual([[{ seats: 2 }]]);
   expect(replay.requests.map(({ messages, resume }) => [messages.length, answers(messages).map(({ content }) => content), resume?.length])).toEqual([
     [1, [], undefined], [3, ['{"seat":"12A"}'], undefined], [3, ['{"seat":"12A"}'], undefined], [4, ['{"seat":"12A"}'], 1],
   ]);
   expect(new Set(replay.requests.map(({ runId }) => runId)).size).toBe(4);
+});
+
+it('the chat of the README gets out when an answer was lost and the time is over', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const expiresAt = new Date(Date.now() + 600_000).toISOString();
+  // Either the server never got the yes, or it took it and the page heard nothing.
+  for (const [answer, statuses] of [
+    [[STARTED, ...message('m1', 'The report stays.'), FINISHED], [undefined, ['resolved'], ['cancelled'], undefined]],
+    [() => refusal('INTERRUPT_ANSWERED'), [undefined, ['resolved'], ['cancelled'], undefined]],
+  ] as const) {
+    vi.setSystemTime(Date.parse(expiresAt) - 600_000);
+    const server = answering([STARTED, asks({ expiresAt })], lost, typeof answer === 'function' ? answer : [...answer], [STARTED, ...message('m2', 'Hello.'), FINISHED]);
+    const chat = openChat(server.fetch, agrees);
+    expect((await chat.say('Delete the report')).status).toBe('rejected');
+    vi.setSystemTime(Date.parse(expiresAt) + 60_000);
+    // The yes cannot go out any more, so nothing is sent, and the next press asks the person again.
+    expect((await chat.tryAgain()).failure?.message).toContain('has expired, so it can only be cancelled');
+    expect(server.requests).toHaveLength(2);
+    expect((await chat.tryAgain()).failure?.code).toBe(typeof answer === 'function' ? 'INTERRUPT_ANSWERED' : undefined);
+    expect(await chat.say('Hello?')).toEqual({ status: 'finished' });
+    expect(server.statuses()).toEqual(statuses);
+  }
+});
+
+it('the chat of the README asks again when the server refuses an answer that the clock of the page allows', async () => {
+  const server = answering([STARTED, asks()], () => refusal('INTERRUPT_EXPIRED'), [STARTED, ...message('m1', 'The report stays.'), FINISHED]);
+  const said = ['resolved', 'cancelled'] as const;
+  let asked = 0;
+  const chat = openChat(server.fetch, async open => open.map(({ id }) => ({ interruptId: id, status: said[asked++] ?? 'cancelled' })));
+  expect((await chat.say('Delete the report')).failure?.code).toBe('INTERRUPT_EXPIRED');
+  expect(await chat.tryAgain()).toEqual({ status: 'finished' });
+  expect(server.statuses()).toEqual([undefined, ['resolved'], ['cancelled']]);
 });
