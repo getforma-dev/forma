@@ -1,0 +1,140 @@
+//! JSON Pointers (RFC 6901): the paths of problems, and the paths into a surface's data.
+
+use std::fmt;
+
+/// Names JavaScript objects inherit. As a path segment, a data key or an id they are refused.
+const PROTOTYPE_KEYS: [&str; 3] = ["__proto__", "constructor", "prototype"];
+
+/// Why a path was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PointerError {
+    /// It is not a JSON Pointer: it does not start with `/`, or a `~` is not followed by `0` or `1`.
+    Syntax,
+    /// One segment is `__proto__`, `constructor` or `prototype`.
+    PrototypeKey,
+}
+
+impl fmt::Display for PointerError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Syntax => "is not a JSON Pointer",
+            Self::PrototypeKey => "names a prototype key",
+        })
+    }
+}
+
+impl std::error::Error for PointerError {}
+
+/// Whether a name is one that JavaScript objects inherit.
+#[must_use]
+pub fn is_prototype_key(name: &str) -> bool {
+    PROTOTYPE_KEYS.contains(&name)
+}
+
+/// The segments of an absolute path into a surface's data, unescaped.
+///
+/// `""` and `/` are the root, and a trailing slash makes no other path, as A2UI reads them.
+///
+/// # Errors
+///
+/// [`PointerError`] when the path is malformed or holds a prototype key.
+pub fn parse(path: &str) -> Result<Vec<String>, PointerError> {
+    let Some(rest) = path.strip_prefix('/') else {
+        return if path.is_empty() {
+            Ok(Vec::new())
+        } else {
+            Err(PointerError::Syntax)
+        };
+    };
+    segments(rest)
+}
+
+/// Checks the path of a binding, which may also be relative to the item of a list.
+pub(crate) fn check_binding(path: &str) -> Result<(), PointerError> {
+    segments(path.strip_prefix('/').unwrap_or(path)).map(drop)
+}
+
+fn segments(text: &str) -> Result<Vec<String>, PointerError> {
+    let text = text.strip_suffix('/').unwrap_or(text);
+    if text.is_empty() {
+        return Ok(Vec::new());
+    }
+    text.split('/')
+        .map(|segment| {
+            let mut after_tilde = segment.split('~').skip(1);
+            if !after_tilde.all(|rest| rest.starts_with(['0', '1'])) {
+                return Err(PointerError::Syntax);
+            }
+            let name = segment.replace("~1", "/").replace("~0", "~");
+            if is_prototype_key(&name) {
+                return Err(PointerError::PrototypeKey);
+            }
+            Ok(name)
+        })
+        .collect()
+}
+
+/// Adds one segment to a path, escaped.
+pub(crate) fn push(path: &mut String, name: &str) {
+    path.push('/');
+    for character in name.chars() {
+        match character {
+            '~' => path.push_str("~0"),
+            '/' => path.push_str("~1"),
+            other => path.push(other),
+        }
+    }
+}
+
+/// The path with one more segment.
+pub(crate) fn join(path: &str, name: &str) -> String {
+    let mut joined = path.to_owned();
+    push(&mut joined, name);
+    joined
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_is_split_and_unescaped() {
+        let names = |path| parse(path).map(|names| names.join("|"));
+        assert_eq!(names("/user/name"), Ok("user|name".to_owned()));
+        assert_eq!(names("/a~1b/c~0d"), Ok("a/b|c~d".to_owned()));
+        // `~01` is `~1`, never `/`: the order of the two replacements matters.
+        assert_eq!(names("/m~01/~10/~00"), Ok("m~1|/0|~0".to_owned()));
+        assert_eq!(names("/foo/"), Ok("foo".to_owned()));
+        assert_eq!(parse(""), Ok(Vec::new()));
+        assert_eq!(parse("/"), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn a_malformed_path_or_a_prototype_key_is_refused() {
+        for path in ["user", "invalid path [0]", "/a/~2", "/a~", "/~"] {
+            assert_eq!(parse(path), Err(PointerError::Syntax), "{path}");
+        }
+        for path in ["/__proto__/x", "/a/constructor", "/a/prototype/b"] {
+            assert_eq!(parse(path), Err(PointerError::PrototypeKey), "{path}");
+        }
+        assert!(parse("/a/__proto/proto").is_ok());
+    }
+
+    #[test]
+    fn a_binding_may_be_relative() {
+        for path in ["name", "/user/name", ".", "", "a~1b"] {
+            assert_eq!(check_binding(path), Ok(()), "{path}");
+        }
+        assert_eq!(check_binding("a/~2"), Err(PointerError::Syntax));
+        assert_eq!(
+            check_binding("a/__proto__"),
+            Err(PointerError::PrototypeKey)
+        );
+    }
+
+    #[test]
+    fn a_name_is_escaped_into_a_path() {
+        assert_eq!(join("/a", "b/c~d"), "/a/b~1c~0d");
+    }
+}
