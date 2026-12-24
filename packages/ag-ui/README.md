@@ -147,6 +147,26 @@ export const tryAgain = async () => goOn(sent ? await run(sent) : { status: 'fin
   a few pictures can be enough.
 - What `say` gives back is a `RunResult`. If its `status` is not `finished`, show `failure.message` and "Try again".
 
+## When the page is loaded again
+
+Keep the thread's id where a reload finds it, such as in the address. The server has the rest, and gives it back as
+snapshots, so `snapshots()` and what you use of `state()`, `activities()` and `interrupts()` have to be among the families.
+
+```ts
+await client.run({ threadId, runId: crypto.randomUUID(), messages: [], forwardedProps: { forma: { replay: { version: 1 } } } });
+```
+
+- No agent runs for it. The store then holds the conversation, the state, and the questions that wait for an answer.
+- `failure.code` is `THREAD_BUSY` for a moment when the page was loaded again during a run. Ask again.
+- `store.outcome()?.type` is `cancelled` if the last run was cut. The person may want to ask again.
+- A call of a page tool that the closed page left open is in the conversation without a result. It is not run again, because
+  the first page may have done so. Your agent hears that nobody answered.
+- After a lost connection, do this before you let the person repeat something that changes data. The run may have been
+  finished, and only its answer got lost.
+- A page that has part of a conversation gets the rest without asking, at the head of its next run.
+
+This needs a server with `forma-ag-ui`. Another one ignores the member, and may answer the last message again.
+
 ## Tools the page runs
 
 The agent may call a tool that lives in the page. The run then finishes with the call unanswered,

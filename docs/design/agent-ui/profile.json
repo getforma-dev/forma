@@ -3324,9 +3324,9 @@
       "ticket": [
         "FORMA-520"
       ],
-      "where": "Snapshots at the head of a response, from the server's store",
-      "versionField": "Not needed: ordinary snapshots",
-      "peer": "Reads them as ordinary snapshots",
+      "where": "The request's `forwardedProps.forma.replay` asks for it. The answer is snapshots, from the server's store. A page whose messages show that it missed something gets them without asking, at the head of its next run",
+      "versionField": "`forwardedProps.forma.replay.version`, and `metadata.forma.version` on the snapshot of a conversation that is not whole",
+      "peer": "A client reads ordinary snapshots. An agent ignores the ask, and may answer the last message again",
       "discussion": "Reconnect and replay (#4620)",
       "covers": []
     },

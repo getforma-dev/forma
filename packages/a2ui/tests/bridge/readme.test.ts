@@ -37,6 +37,15 @@ it('the page of the README compiles against the two packages', () => {
   expect(errorsOf(CODE.replace('bridge.settled(result);', 'bridge.settle(result);')).join()).toMatch(/'settle' does not exist/);
 }, 60_000);
 
+it('the lines for a reload and for the history compile in that page', () => {
+  const next = readFileSync(at('../../README.md'), 'utf8').split('## When the page is loaded again')[1]!.split('\n## ')[0]!;
+  const lines = [...next.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code]) => code!);
+  expect(lines).toHaveLength(2);
+  const page = CODE.replace('await run(); // the first paint\n', lines.join('')).replace('import { activities,', 'import { selectState, activities,');
+  expect(page).toContain('replay: true');
+  expect(errorsOf(page)).toEqual([]);
+}, 60_000);
+
 afterEach(() => vi.unstubAllGlobals());
 
 it('the page of the README paints, takes changes, sends a press once and undoes', async () => {

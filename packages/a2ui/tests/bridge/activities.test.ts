@@ -425,3 +425,50 @@ it('after dispose it follows nothing, and the surfaces are still there', async (
   expect(asked().forma.a2ui).not.toHaveProperty('messages');
   expect(Object.keys(shown(processor))).toEqual(['s']);
 });
+
+describe('a page that asks for its thread again', () => {
+  const restate = (content: Fields) => ({ type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'q', role: 'user', content: 'One?' }, { id: 'a', role: 'activity', activityType: 'a2ui-surface', content }] });
+  const log = { a2ui_operations: [surface('One'), components([label('root', 'Two')])] };
+
+  it('says so with the member of its own, and with no other request', async () => {
+    const { run, asked } = page();
+    await run([], { replay: true });
+    expect((asked().forma as Fields).replay).toEqual({ version: 1 });
+    await run([], {});
+    expect(asked().forma).not.toHaveProperty('replay');
+  });
+
+  it('draws the surface of a snapshot, is sure of it once the run ended, and asks for changes from then on', async () => {
+    const { run, bridge, processor, asked, reports, client } = page();
+    let during: boolean | undefined;
+    client.store.subscribe(() => { if (processor.surface('s')) during ??= bridge.trusted(); });
+    await run([restate(log), { type: 'STATE_SNAPSHOT', snapshot: { n: 1 } }], { replay: true });
+    expect([during, bridge.trusted(), processor.surface('s')?.component('root').definition()]).toEqual([false, true, label('root', 'Two')]);
+    await run([append([components([label('root', 'Three')])])]);
+    expect(asked().forma.surface).toEqual({ version: 1, surfaceId: 's' });
+    expect(processor.surface('s')?.component('root').definition()).toEqual(label('root', 'Three'));
+    expect(reports).toEqual([]);
+  });
+
+  it('is not sure of it when the run before it was cut, which the end of the answer says', async () => {
+    for (const answer of [{ events: [restate(log)], end: CANCELLED }, { events: [restate(log)], end: null }]) {
+      const { run, bridge, processor, asked } = page();
+      await run(answer, { replay: true });
+      expect([processor.surfaceIds(), bridge.trusted()]).toEqual([['s'], false]);
+      await run([snapshot([surface('Anew')])], { paint: true });
+      expect(asked().forma).not.toHaveProperty('surface');
+      expect(bridge.trusted()).toBe(true);
+    }
+  });
+
+  it('leaves out the state its surface was drawn from when a request has no room for it, and is painted in full', async () => {
+    const { run, asked } = page();
+    await run([snapshot([create('s', { sendDataModel: true, components: [label('root', 'x')], dataModel: { rows: Array.from({ length: 30_000 }, () => 0) } })])]);
+    const shows = (length: number) => ({ paint: true, shows: Array.from({ length }, () => 0) });
+    await run([], shows(19_000));
+    expect(asked().forma.surface).toMatchObject({ surfaceId: 's' });
+    await run([], shows(21_000));
+    expect(asked().forma).not.toHaveProperty('surface');
+    expect(asked().forma.a2ui).toHaveProperty('a2uiRendererDataModel');
+  });
+});

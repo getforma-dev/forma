@@ -470,6 +470,24 @@ async fn a_thread_too_large_for_one_event_comes_without_its_oldest_turns() {
     let sizes = sizes(&server, &replay("t")).await;
     assert!(sizes.iter().all(|size| *size <= LARGEST_EVENT), "{sizes:?}");
     assert!(sizes[1] > 900_000, "{sizes:?}");
+
+    // The room ends at an answer whose question would be gone, so the answer goes too.
+    for n in 0..4 {
+        tell(list(text(&format!("b{n}"), &"x".repeat(200_000))));
+        let ask = sends(json!([user(&format!("p{n}"), &"x".repeat(200_000))]));
+        server
+            .run("ada", &with(ask, json!({"threadId": "even"})))
+            .await;
+    }
+    let even = server.run("ada", &replay("even")).await;
+    assert_eq!(restated(&even), ["p2", "b2", "p3", "b3"]);
+
+    // A run that begins with it does not write down what was left out for the page.
+    let behind = sends(json!([user("q4", "x"), user("q5", "x")]));
+    let events = server.run("ada", &behind).await;
+    assert_eq!(restated(&events).last(), Some(&"q5"));
+    let kept = store.load("ada", "t").await.unwrap().unwrap().thread;
+    assert_eq!((kept.entries().len(), kept.activities().count()), (11, 5));
 }
 
 #[tokio::test]
