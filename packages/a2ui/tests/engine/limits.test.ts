@@ -21,6 +21,7 @@ it('every cap of the threat model is here with its number', () => {
     '`regex` pattern and value': [limits.MAX_REGEX_PATTERN, limits.MAX_REGEX_VALUE],
     'List index in a data path': [limits.MAX_LIST_INDEX],
     'Expanded nodes in one surface': [limits.MAX_NODES],
+    'Text drawn by one surface': [limits.MAX_TEXT],
     'Components held in one surface': [limits.MAX_COMPONENTS],
     'Live surfaces in one engine': [limits.MAX_SURFACES],
     'Diagnostics kept by one run store': [limits.MAX_WARNINGS],

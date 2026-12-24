@@ -29,7 +29,7 @@ export interface Budget {
   text: number;
   /** Characters for templates to write. */
   output: number;
-  /** Characters of the texts that functions work on. */
+  /** Characters of the texts that functions work on. The bindings of one value share it, each rule of a check too. */
   input: number;
 }
 
@@ -47,12 +47,30 @@ export interface Evaluation {
   readonly budget: Budget;
   /**
    * Takes the failure of one binding, which then stands for null while the others keep resolving. A call and its
-   * arguments are one binding, with a budget of its own. Without it a failure is thrown, as an action needs it.
+   * arguments are one binding (`oneOfMany`). Without it a failure is thrown, as an action needs it.
    */
   readonly failed?: ((error: unknown) => void) | undefined;
+  /**
+   * With `failed`: hears the length of each text that a call has made, before the next binding is resolved. What it
+   * throws ends the whole value. A list may hold thousands of calls, and each may write up to its own budget.
+   */
+  readonly made?: (characters: number) => void;
 }
 
 export const newBudget = (): Budget => ({ steps: MAX_EXPRESSION_PARTS, depth: MAX_EXPRESSION_NESTING, text: MAX_EXPRESSION_LENGTH, output: MAX_EXPRESSION_OUTPUT, input: MAX_EXPRESSION_INPUT });
+
+/**
+ * Resolves one binding of many, with a budget of its own for all but `input`. That one is shared: a template draws one
+ * binding in thousands of rows, and each of them may read the same large text.
+ */
+export function oneOfMany<T>(evaluation: Evaluation, resolve: (one: Evaluation) => T): T {
+  const budget = { ...newBudget(), input: evaluation.budget.input };
+  try {
+    return resolve({ ...evaluation, failed: undefined, budget });
+  } finally {
+    evaluation.budget.input = budget.input;
+  }
+}
 
 /**
  * - `{"@path": p}` is the data at `p`, which continues the scope unless it starts with "/".
@@ -72,13 +90,17 @@ export function resolveDynamic(value: unknown, evaluation: Evaluation): unknown 
 function resolveBinding(value: Record<string, unknown>, evaluation: Evaluation): unknown {
   const { failed } = evaluation;
   if (failed !== undefined) {
+    let result: unknown;
     try {
       // What is inside this binding throws up to here.
-      return resolveBinding(value, { ...evaluation, failed: undefined, budget: newBudget() });
+      result = oneOfMany(evaluation, one => resolveBinding(value, one));
     } catch (error) {
       failed(error);
       return null;
     }
+    // A text at a path is the data's own, and takes no room again.
+    if (typeof result === 'string' && !Object.hasOwn(value, '@path')) evaluation.made?.(result.length);
+    return result;
   }
   if (Object.hasOwn(value, '@path')) {
     const path = value['@path'];

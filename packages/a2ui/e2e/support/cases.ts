@@ -1,0 +1,182 @@
+// What runs an upstream case on a page, by the case's action. A ticket that builds a feature adds here what its cases need.
+import assert from 'node:assert/strict';
+import type { Page } from '@playwright/test';
+import type { Rules } from '../../../../scripts/agent-ui-profile.mjs';
+import { isFields, LABELS, onlyKeys, type Case, type Fields } from '../../tests/conformance/suites.js';
+import type { ConformancePage, Outcome, Outline, Setup } from '../pages/conformance.js';
+import { open } from './page.js';
+declare const conformance: ConformancePage;
+
+type Driver = (page: Page, testCase: Case, rules?: Rules) => Promise<void>;
+
+/**
+ * Still without a driver: the actions of `accessibility.yaml` (FORMA-495), `markdown_subset.yaml` (FORMA-489) and the
+ * whole conversations of `e2e/` (FORMA-498). Their cases fail, and are pending.
+ */
+export const DRIVERS: Readonly<Record<string, Driver>> = { render_surface: renderSurface, validate: validateDrawn };
+
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const createdIn = (messages: unknown): Fields[] => [messages].flat().flatMap(message => (isFields(message) && isFields(message.createSurface) ? [message.createSurface] : []));
+
+/** Opens a page with the catalogs of the case. An id that nobody declares stands for the Basic Catalog. */
+async function start(page: Page, problems: string[], testCase: Case, messages: unknown[], rules: Rules | undefined): Promise<void> {
+  const documents = list(testCase.catalogs).filter(isFields);
+  const named = messages.flatMap(createdIn).flatMap(({ catalogId }) => (typeof catalogId === 'string' ? [catalogId] : []));
+  const basic = [...new Set(named)].filter(id => !documents.some(({ catalogId }) => catalogId === id));
+  await open(page, 'conformance.ts', problems);
+  await page.evaluate((setup: Setup) => { conformance.current = conformance.start(setup); }, { basic, documents, rules });
+}
+
+/** Does something on the page, and says what came of it. */
+async function step(page: Page, surfaceId: string, addresses: string[], act: () => Promise<void>): Promise<Outcome> {
+  await page.evaluate(([surfaceId, addresses]) => conformance.current!.mark(surfaceId, addresses), [surfaceId, addresses] as const);
+  await act();
+  // What goes wrong while a surface is drawn is reported when the drawing is done, which it is by now.
+  return page.evaluate(surfaceId => conformance.current!.outcome(surfaceId), surfaceId);
+}
+
+// ---- render_surface
+
+const STEP_KEYS = ['op', 'messages', 'targetNode', 'userActivation', 'expectViewTree', 'expectDataModel', 'expectSameViewIdentity', 'expectNewViewIdentity', 'expectDisposedNodes',
+  'expectActiveSubscriptions', 'expectSurfaceRemoved', 'expectErrors', 'expectActions', 'expectOutbound', 'expectThemeAbsent'];
+
+async function renderSurface(page: Page, testCase: Case, rules?: Rules): Promise<void> {
+  onlyKeys(testCase, [...LABELS, 'catalogPaths', 'catalogs', 'strictMode', 'steps'], 'the case');
+  assert.deepEqual(list(testCase.catalogPaths), ['catalogs/basic/v1/catalog.json'], 'a case draws with the Basic Catalog');
+  const steps = testCase.steps as Fields[];
+  const problems: string[] = [];
+  await start(page, problems, testCase, steps.map(({ messages }) => messages), rules);
+  const surfaces = steps.flatMap(({ messages }) => createdIn(messages));
+  assert.equal(surfaces.length, 1, 'a case is about one surface');
+  const surfaceId = String(surfaces[0]?.surfaceId);
+
+  for (const [index, expected] of steps.entries()) {
+    const where = `step ${index} (${String(expected.op)})`;
+    onlyKeys(expected, STEP_KEYS, where);
+    const [same, fresh] = [expected.expectSameViewIdentity, expected.expectNewViewIdentity].map(addresses => list(addresses).map(String)) as [string[], string[]];
+    const outcome = await step(page, surfaceId, [...same, ...fresh], () => perform(page, expected, where));
+
+    if (expected.expectViewTree !== undefined) assertView(expected.expectViewTree, outcome.views[surfaceId], undefined, `${where}: root`);
+    if (expected.expectDataModel !== undefined) assert.deepEqual(outcome.data[surfaceId], expected.expectDataModel, `${where}: the data`);
+    for (const address of same) assert.equal(outcome.identity[address]?.same, true, `${where}: ${address} is not the element from before the step`);
+    for (const address of fresh) assert.deepEqual(outcome.identity[address], { present: true, same: false }, `${where}: ${address} must be a new element`);
+    if (expected.expectDisposedNodes !== undefined) assert.deepEqual(outcome.released, expected.expectDisposedNodes, `${where}: the instances that left`);
+    if (expected.expectSurfaceRemoved !== undefined) assert.deepEqual([outcome.data[surfaceId], outcome.hostNodes], [undefined, 0], `${where}: the surface and its frame are gone`);
+    if (expected.expectActiveSubscriptions !== undefined) {
+      assert.equal(outcome.subscriptions, expected.expectActiveSubscriptions, `${where}: live subscriptions`);
+      // The data of a deleted surface counts none, whatever its view did. So it is also counted when the view was told.
+      if (!(surfaceId in outcome.data)) assert.equal(outcome.heldAtDeletion[surfaceId], expected.expectActiveSubscriptions, `${where}: subscriptions the view still held`);
+    }
+    if (expected.expectThemeAbsent !== undefined) assert.deepEqual(outcome.themed, [], `${where}: no surface has a theme`);
+    if (expected.expectActions !== undefined) assertMembers(expected.expectActions, outcome.actions, `${where}: actions`);
+    // A warning is for the page alone, and no case speaks of one.
+    const errors = outcome.reports.filter(({ level }) => level === 'error');
+    if (expected.expectErrors !== undefined) assertMembers(expected.expectErrors, errors, `${where}: errors`);
+    if (expected.expectOutbound !== undefined) assertSent(expected.expectOutbound, outcome.outbound, `${where}: outbound`);
+    // What a step does not expect must not happen.
+    else assert.deepEqual([expected.expectErrors === undefined ? errors : [], expected.expectActions === undefined ? outcome.actions : []], [[], []], `${where}: no error and no action was expected`);
+    assert.deepEqual([...problems, ...outcome.errors], [], `${where}: the page reported a problem`);
+  }
+}
+
+async function perform(page: Page, { op, messages, targetNode, userActivation }: Fields, where: string): Promise<void> {
+  if (op === 'process_messages') return page.evaluate(messages => conformance.current!.send(messages), messages);
+  if (op === 'unmount_surface') return page.evaluate(() => conformance.current!.unmount());
+  if (op === 'user_gesture' || op === 'programmatic_invoke') {
+    assert.equal(userActivation, op === 'user_gesture', `${where}: only a person's gesture is one`);
+    const target = page.locator(`button[data-a2ui-id=${JSON.stringify(targetNode)}]`);
+    return op === 'user_gesture' ? target.click({ timeout: 2_000 }) : target.evaluate(button => (button as HTMLElement).click(), undefined, { timeout: 2_000 });
+  }
+  throw new Error(`${where}: the harness cannot do this yet`);
+}
+
+function assertView(expected: unknown, actual: Outline | null | undefined, parent: Outline | undefined, at: string): void {
+  assert(isFields(expected), `${at}: an expected node is an object`);
+  assert(actual, `${at}: ${String(expected.id)} is missing`);
+  assert.deepEqual([actual.id, actual.state], [expected.id, expected.state ?? 'resolved'], `${at}: id and state`);
+  if (expected.type !== undefined) assert.equal(actual.type, expected.type, `${at}: type`);
+  if (expected.text !== undefined) assert.equal(actual.text, expected.text, `${at}: text`);
+  if (expected.occupiesLayout !== undefined) {
+    assert.equal(expected.occupiesLayout, false, `${at}: a case says it only of what is not drawn`);
+    // Around it are only the elements of the children that are drawn.
+    assert.equal(parent?.elements, parent?.children?.filter(({ state }) => state === 'resolved').length, `${at}: something stands on the page for it`);
+  }
+  const [children, drawn] = [list(expected.children), actual.children ?? []];
+  assert.equal(drawn.length, children.length, `${at}: children, found ${JSON.stringify(drawn.map(({ id }) => id))}`);
+  children.forEach((child, index) => assertView(child, drawn[index], actual, `${at}/children/${index}`));
+  // Last, so that a node which is wrong fails for that and not for what the harness cannot read.
+  onlyKeys(expected, ['id', 'type', 'state', 'text', 'occupiesLayout', 'children'], at);
+}
+
+/** As many as expected, in order, each with the members that the case names. A message is matched by a part of it. */
+function assertMembers(expected: unknown, actual: readonly object[], where: string): void {
+  assert.equal(actual.length, list(expected).length, `${where}: got ${JSON.stringify(actual)}`);
+  for (const [index, members] of (expected as Fields[]).entries()) {
+    onlyKeys(members, ['name', 'surfaceId', 'sourceComponentId', 'context', 'code', 'message'], where);
+    const { message, ...rest } = members;
+    const found = actual[index] as Fields;
+    for (const [name, value] of Object.entries(rest)) assert.deepEqual(found[name], value, `${where}: ${name}`);
+    if (message !== undefined) assert(String(found.message).includes(String(message)), `${where}: "${String(found.message)}" does not say "${String(message)}"`);
+  }
+}
+
+/** The whole of what the agent is sent. `{"$match": "any"}` stands for any value that is there. */
+function assertSent(expected: unknown, actual: unknown, at: string): void {
+  if (isFields(expected) && '$match' in expected) return assert(expected.$match === 'any' && actual !== undefined, `${at}: a value is missing`);
+  if (isFields(expected) || Array.isArray(expected)) {
+    assert(actual !== null && typeof actual === 'object', `${at}: ${JSON.stringify(actual)}`);
+    assert.deepEqual(Object.keys(actual).sort(), Object.keys(expected).sort(), `${at}: got ${JSON.stringify(actual)}`);
+    for (const [key, value] of Object.entries(expected)) assertSent(value, (actual as Fields)[key], `${at}/${key}`);
+    return;
+  }
+  assert.deepEqual(actual, expected, at);
+}
+
+// ---- validate, judged by what is drawn
+
+/** The text of every drawn instance, under its id and the number of its row: `item_text_0`. */
+function textsOf(node: Outline | null | undefined, texts: Record<string, string[]> = {}): Record<string, string[]> {
+  if (!node) return texts;
+  if (node.text !== undefined) (texts[`${node.id}${node.index === undefined ? '' : `_${node.index}`}`] ??= []).push(node.text);
+  node.children?.forEach(child => textsOf(child, texts));
+  return texts;
+}
+
+async function validateDrawn(page: Page, testCase: Case, rules?: Rules): Promise<void> {
+  onlyKeys(testCase, [...LABELS, 'catalog', 'steps', 'expect'], 'the case');
+  const steps = [...(testCase.steps as Fields[])];
+  // What the case itself expects is there after its last step.
+  if (testCase.expect !== undefined) steps.push({ expect: testCase.expect, ...steps.pop() });
+  const problems: string[] = [];
+  await start(page, problems, testCase, steps.map(({ payload }) => payload), rules);
+
+  for (const [index, { payload, expect, expectError, ...rest }] of steps.entries()) {
+    const where = `step ${index}`;
+    onlyKeys(rest, [], where);
+    assert(expect !== undefined || expectError !== undefined, `${where} expects nothing`);
+    const outcome = await step(page, '', [], () => page.evaluate(payload => conformance.current!.send(payload), payload));
+    const errors = outcome.reports.filter(({ level }) => level === 'error');
+    if (expectError === undefined) assert.deepEqual(errors, [], `${where}: no error was expected`);
+    else {
+      assert(isFields(expectError));
+      onlyKeys(expectError, ['category', 'message'], `${where} expectError`);
+      // The message is refused, or the one binding that fails is reported when it is drawn, as an error of its
+      // expression. Either way the wording says that it is the failure the case means.
+      assert.equal(expectError.category, 'ValidationError');
+      assertMembers([{ message: expectError.message }], errors, where);
+      assert(['VALIDATION_FAILED', 'EXPRESSION_ERROR'].includes(errors[0]!.code), `${where}: ${errors[0]!.code}`);
+    }
+    if (isFields(expect)) {
+      onlyKeys(expect, ['surfaces'], `${where} expect`);
+      for (const [id, surface] of Object.entries(expect.surfaces as Record<string, Fields>)) {
+        onlyKeys(surface, ['components'], `${where} surface ${id}`);
+        const texts = textsOf(outcome.views[id]);
+        for (const [instance, properties] of Object.entries(surface.components as Record<string, Fields>)) {
+          onlyKeys(properties, ['text'], `${where} ${instance}`);
+          assert.deepEqual(texts[instance], [properties.text], `${where}: the text of ${instance}`);
+        }
+      }
+    }
+    assert.deepEqual([...problems, ...outcome.errors], [], `${where}: the page reported a problem`);
+  }
+}

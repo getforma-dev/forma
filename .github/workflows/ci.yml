@@ -374,7 +374,7 @@ jobs:
       - run: cargo test --locked -p forma-server --all-features
       # Its response channel and the example server are behind a feature.
       - run: cargo test --locked -p forma-ag-ui --all-features
-      # The bridge to it, with its example server.
+      # The bridge to it with its example server, and the model kit.
       - run: cargo test --locked -p forma-a2ui --all-features
       - run: cargo doc --locked --workspace --no-deps
 

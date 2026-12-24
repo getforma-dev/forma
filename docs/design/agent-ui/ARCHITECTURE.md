@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D23, each with its reason.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D26, each with its reason.
 
 ## 1. Rules for builders
 
@@ -33,8 +33,8 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
 |---|---|
 | `@getforma/ag-ui` never imports `@getforma/a2ui`. Its base entry imports nothing. Only `@getforma/ag-ui/forma` imports `@getforma/core` | An import-graph test (FORMA-459; FORMA-473 extends it to `./forma`) |
 | `@getforma/a2ui/ag-ui` imports **types** from `@getforma/ag-ui` and nothing else. No other entry of `@getforma/a2ui` names `@getforma/ag-ui` | The same test, on the built files (FORMA-484) |
-| In `@getforma/a2ui` an arrow in the diagram is the only allowed import direction. `engine/` never touches the DOM. `renderer/` never imports `basic/` | A test per folder: `packages/a2ui/tests/engine/boundaries.test.ts` (FORMA-476), which also compiles `engine/` without the DOM's types; FORMA-486 for `renderer/` |
-| `engine/` and `renderer/` import only reactive primitives from `@getforma/core`. Only `basic/` imports what draws (`h`, compiled output) | The same tests |
+| In `@getforma/a2ui` an arrow in the diagram is the only allowed import direction. `engine/` never touches the DOM. `renderer/` never imports `basic/` | A test per folder: `packages/a2ui/tests/engine/boundaries.test.ts` (FORMA-476), which also compiles `engine/` without the DOM's types; `packages/a2ui/tests/renderer/boundaries.test.ts` (FORMA-486) |
+| `engine/` imports only signals and their owners from `@getforma/core`, and `renderer/` also `createList`. Only `basic/` imports what makes an element (`h`, compiled output) | The same tests |
 | `forma-a2ui` may depend on `forma-ag-ui`. Never the reverse | Cargo features (sections 7 and 8) |
 
 `define.ts` imports nothing. `build/` imports `define.ts` and holds the generator: the reader of a schema, the check table and the TypeScript writer. `scripts/agent-ui-codegen/` imports those three from it, so there is one generator. The vendored schemas it reads are bundled into the entry, so an application's build needs neither them nor the script. No page entry imports either of the two, and a test on the built files holds that (FORMA-488).
@@ -283,7 +283,7 @@ export function mirror<T>(store: RunStore, select: (store: RunStore) => T): () =
 | `DataModel` | A plain JSON tree with subscriptions by path | The processor, and two-way bindings | Bindings, functions, actions |
 | `Catalog` | Component tables, functions, metadata. Frozen | Nobody after it is made | The processor and the renderer |
 
-**D5. State lives in the engine and in the DOM. There is no node tree between them.** The proof drew every case it ran with one slot per component reference, and a resolved node tree would be a second copy of the surface to keep in step. Upstream's `node_resolution` suite tests that tree as an SDK interface, which the profile declines.
+**D5. State lives in the engine and in the DOM. There is no tree of resolved nodes between them.** It would be a second copy of the surface to keep in step. The renderer keeps only which component stands where (section 5, "Instance tree"), and no value of it. Upstream's `node_resolution` suite tests that tree as an SDK interface, which the profile declines.
 
 **D6. Catalogs are fixed when the processor is made.** There is no `addCatalog`. A page draws only from the catalogs it was built with (AU-5, AS-2), so the list is a constructor argument.
 
@@ -455,7 +455,7 @@ export const STRICT_VALIDATION: ValidationConfig;      // upstream's STRICT_VALI
 - The table follows [PROFILE.md](PROFILE.md), "Validation, rule by rule". If the two differ, the profile wins and this table is corrected.
 - A conformance case takes its rules from [`conformance.json`](conformance.json) ([CONFORMANCE.md](CONFORMANCE.md), "Rules for a case with no mark"): its `strictMode`, else its suite's column. An unmarked `validate` case is strict. `strict` runs `STRICT_VALIDATION`, `permissive` runs `PERMISSIVE_VALIDATION`, and `streaming` runs `STRICT_VALIDATION` with a missing child, an unreachable component and a missing root allowed. A `validationConfig` on a case or a step is laid over `STRICT_VALIDATION`, through `ExecutionContext`.
 - The cap on components counts ids: those that were sent, those that a component names and those that a reader asked for, because a child that never arrives is held too. `SurfaceModel.component` gives an object past the cap that is not kept, with one warning, and a message that brings an id past it is refused.
-- The engine's caps are constants, not options ([SECURITY.md](SECURITY.md) section 6): components and expanded nodes in a surface, list index, live surfaces, expression nesting, text and parts, the `regex` bounds. Each is checked before memory grows. The drawn nodes count each row of each list, so a message that writes data can pass that cap too. A child that has not arrived counts as one node each time it is named, and a list without rows counts as one, because the renderer keeps a place for each. Apart from that count, no component may pass the cap when every list has one row, whatever the data holds. So a surface can be refused although its lists are empty now: three empty lists, each over a component that names 4,000 children, are too many. This bound is checked before any data is read, and it keeps the counts small. A row that the page itself adds is counted at the next message, and by the renderer when it draws.
+- The engine's caps are constants, not options ([SECURITY.md](SECURITY.md) section 6): components, expanded nodes and drawn text in a surface, list index, live surfaces, expression nesting, text and parts, the `regex` bounds. Each is checked before memory grows. Drawn text is counted by the renderer, as it draws it. The drawn nodes count each row of each list, so a message that writes data can pass that cap too. A child that has not arrived counts as one node each time it is named, and a list without rows counts as one, because the renderer keeps a place for each. Apart from that count, no component may pass the cap when every list has one row, whatever the data holds. So a surface can be refused although its lists are empty now: three empty lists, each over a component that names 4,000 children, are too many. This bound is checked before any data is read, and it keeps the counts small. A row that the page itself adds is counted at the next message, and by the renderer when it draws.
 - **Known limit: depth counts the components that the root does not reach.** A chain that a later message left behind still has its depth. A message that puts more below it, and so passes the cap, is refused even if what the root reaches is shallow. That takes a chain of nearly 50 levels that was left behind. Counting from the root alone would let a chain of any length wait for its root, and refuse the message that brings it. Both validators count this way.
 
 ### 4.6 The catalog object and the one checker
@@ -479,7 +479,7 @@ export interface ComponentTable {
 }
 export interface FunctionTable { readonly schema: Schema; readonly at: number }   // the place of the whole call, such as REQUIRED_CALL
 
-// engine/check.ts — the only module that looks inside a table
+// engine/check.ts — the only module of the engine that looks inside a table. renderer/compiled.ts reads the types of the properties
 export function checkMessage(message: unknown, scope: CheckScope): Problem[];             // everything wrong with it, whatever the settings
 export function refusalOf(problems: readonly Problem[], config: ValidationConfig): A2uiError | undefined;
 export function references(table: ComponentTable, component: Component): Reference[];    // in order, each place once
@@ -510,7 +510,7 @@ What every module may rely on about a table, and nothing more:
 - A page never builds a table from a message, and the loader from JSON Schema is never in a page.
 - The keys of lists, defaults and derived values are not in the table. They stand beside it in `Parts` ([DEFINITION.md](DEFINITION.md) section 5), and only the adapter of D23 reads them.
 
-`ComponentTable` and `FunctionTable` are declared in `engine/catalog.ts`. Each is a `Schema` of `packages/shared/check.ts` and a place in it. A component's also has what a `Schema` cannot say: the allowed parents and children. `checkMessage` runs the shared `check` and turns its issues into `Problem`s. It takes a message that nests no deeper than the cap: the processor looks at that first, before it copies one. `references` is the only source of child references, for `topology.ts` and for the renderer alike.
+`ComponentTable` and `FunctionTable` are declared in `engine/catalog.ts`. Each is a `Schema` of `packages/shared/check.ts` and a place in it. A component's also has what a `Schema` cannot say: the allowed parents and children. `checkMessage` runs the shared `check` and turns its issues into `Problem`s. It takes a message that nests no deeper than the cap: the processor looks at that first, before it copies one. `references` is the only source of child references for `topology.ts`. The renderer needs none: a component places the children it has.
 
 **What is checked before the commit.** Every call written as `{"@call": ...}` is. A call inside a `${...}` template is not: it is checked when it runs, and a failure costs that one binding. The standard draws the same line between static and dynamic references (`a2ui_protocol.md`, on `agentOnly` functions). A catalog that does not resolve is `CATALOG_NOT_FOUND` before the commit and `CATALOG_ERROR` when a call runs. So `check.ts` never needs `expression.ts`, and FORMA-477 can be built beside FORMA-556 and FORMA-478.
 
@@ -597,9 +597,9 @@ The other 14 standard functions are entries of the Basic Catalog (`basic/functio
 | An argument that the function's table does not allow, as it is written. Also a `@path` or a `@call` where the table asks for an object and has no binding, open objects and `args` itself included: what was checked would give way to what was not. It may stand where the table says nothing, `{}`. Any other name the table does not have is passed over, if it is an identifier | `checkCall`, asked by `callFunction` | `EXPRESSION_ERROR` |
 | A pattern outside the standard's dialect, or that its safety check refuses | `basic/regex.ts` | `EXPRESSION_ERROR`, with upstream's word for the reason |
 
-**The budget covers one evaluation, from the outside in.** It is 1,000 calls inside the outermost one, 100 levels of them, 10,000 characters of template text, 100,000 characters written by templates, and 10,000,000 characters in the texts that functions are given or make from an object. The last one is there because a call costs what its argument is long: 1,000 calls of `length` on one large text would hold the page for seconds. `callFunction` counts the texts among the arguments, so an application's function is covered too. A template that comes out of the data counts like one in the message, so a template that reads itself ends. The work of `regex` is taken from the calls. So is an `openUrl`, which costs more than half of them: one press opens one window and asks `onOpenUrl` once. A binding that is drawn has a budget of its own, so a list of 1,500 labels does not use up one.
+**The budget covers one evaluation, from the outside in.** It is 1,000 calls inside the outermost one, 100 levels of them, 10,000 characters of template text, 100,000 characters written by templates, and 10,000,000 characters in the texts that functions are given or make from an object. The last one is there because a call costs what its argument is long: 1,000 calls of `length` on one large text would hold the page for seconds. `callFunction` counts the texts among the arguments, so an application's function is covered too. A template that comes out of the data counts like one in the message, so a template that reads itself ends. The work of `regex` is taken from the calls. So is an `openUrl`, which costs more than half of them: one press opens one window and asks `onOpenUrl` once. A binding that is drawn has a budget of its own, so a list of 1,500 labels does not use up one. Only the texts that functions are given count for all of them together: what one drawing of a surface resolves before the page has its next turn shares the 10,000,000 characters (`oneOfMany`, `View.budget`). A template draws one binding in thousands of rows, and each of them may read the same large text. What such a list may make in all is up to `Evaluation.made`, which hears the length of each text that a call has made and may end the whole value. The renderer counts it against what the surface may draw.
 
-**Who gives a value its type.** A literal is checked when it arrives. What a binding or a call gives is not, so whoever hands it on calls `coerce` with the table: `callFunction` for arguments, and the renderer for a property. Text and booleans are converted as the standard says. A number is not: the standard functions read a decimal text as a number themselves.
+**Who gives a value its type.** A literal is checked when it arrives. What a binding or a call gives is not, so whoever hands it on converts it with `engine/coerce.ts`: `callFunction` calls `coerce` with the table for the arguments, and `renderer/compiled.ts` uses its `toText` and `toBoolean`. The renderer needs more than `coerce` gives: a cell of a bound list was never checked, so it is converted even where the catalog says plain text, and what does not fit is absent. The texts it hands on count against the 10,000,000 characters that one surface may draw. That is for the surface as a whole, because each row of a list or of a template may make a text of one and the same large object, and each row of a template reads it by itself. Text and booleans are converted as the standard says. A number is not: the standard functions read a decimal text as a number themselves.
 
 **`regex` does not match with the browser's `RegExp`.** The standard's safety check lets patterns through that make a backtracking engine run for years, such as `a?` sixty times and then `a` sixty times, or `.*a.*a.*a.*ab`. So `basic/regex.ts` parses the dialect, applies the check, and works out the match for all starting places at once, in time that grows with the pattern and the value. It asks `RegExp` only whether one character is in a class.
 
@@ -663,13 +663,15 @@ All paths are under `packages/a2ui/src/renderer/`.
 
 | File | One job | Owner |
 |---|---|---|
-| `types.ts` | `ComponentImplementation`, `RenderContext`, `MountOptions`, `Fallbacks` | FORMA-486 |
-| `kernel.ts` | Slots, the instance table, rebuild on a change of type, late children, cycle and depth guards | FORMA-486 |
-| `context.ts` | The `RenderContext` of one instance: `prop`, `has`, the tracked reads of D12 | FORMA-486; FORMA-489 adds `media` |
-| `children.ts` | `child` and `children`: id lists and templates | FORMA-486; FORMA-490 adds the key hint |
+| `types.ts` | `ComponentImplementation`, `RenderContext`, `MountOptions`, `Fallbacks` | FORMA-486; each member named below with another ticket comes with it |
+| `kernel.ts` | One tree of keyed lists: a list for each child position, an instance for each component in it, rebuild on a change of type, late children, components that throw, the guards against cycles, depth and size | FORMA-486 |
+| `context.ts` | The `RenderContext` of one instance | FORMA-486; FORMA-489 adds `media` |
+| `tracked.ts` | `tracked`: the reads of D12. The one way an instance reads its component and the data | FORMA-486 |
+| `children.ts` | Which components stand in a child position: the one a property names, a list of ids, a template | FORMA-486; FORMA-490 adds the key hint |
+| `element.ts` | `dress`: adds attributes and listeners to the element a component returned | FORMA-486 |
 | `mount.ts` | `mountSurface`, `renderSurfaces`, and the labelled frame around each surface (AS-12) | FORMA-486 |
 | `parts.ts` | `CatalogParts`, `Parts`, `Placed`, `Handlers`, `Gesture`: what a generated page is made of, as types only | FORMA-488 |
-| `compiled.ts` | `createCatalog`, `component`: the adapter between a compiled view and a `RenderContext`. It brings each value to its declared type, keeps rows live, holds state, runs the derived values and calls the handlers | FORMA-488; FORMA-492 adds the editing rule: when to call `editing` ([DEFINITION.md](DEFINITION.md) section 7) |
+| `compiled.ts` | `createCatalog`, `component`: the adapter between a compiled view and a `RenderContext`. It brings each value to its declared type, keeps rows live, holds state, runs the derived values and calls the handlers | FORMA-486 starts it with `compiled`: types, live rows, the action of a press. FORMA-488 makes `createCatalog` of it; FORMA-492 adds the editing rule: when to call `editing` ([DEFINITION.md](DEFINITION.md) section 7) |
 | `binding.ts` | `bind`: two-way binding | FORMA-491; FORMA-492 adds `editing`, which holds an incoming value, and `checks` |
 | `accessibility.ts`, `focus.ts` | The `@accessibility` settings, mapped in one place; focus that survives a repaint | FORMA-495 |
 | `fallbacks.ts`, `status.ts` | Pending and error fallbacks, and the table of built-in sentences; `renderStatuses`: the placeholder and the failure sentence of [BRIDGE.md](BRIDGE.md) 2.6 | FORMA-497 |
@@ -678,24 +680,23 @@ All paths are under `packages/a2ui/src/renderer/`.
 ```ts
 // renderer/types.ts
 export interface ComponentImplementation {
-  render(context: RenderContext): Element;            // once per instance, untracked, under the instance's own owner
-  adopt?(context: RenderContext, element: Element): void;   // take over server HTML instead of building (FORMA-511)
+  render(context: RenderContext): unknown;             // what h() returns for its one element. Once per instance, untracked, under the instance's own owner
 }
 export interface RenderContext {
   readonly surfaceId: string; readonly componentId: string; readonly scope: Scope;
-  readonly instanceId: string;                         // the component id, then _<index> for each template scope
-  prop<T = unknown>(name: string): () => T | undefined;   // tracked: the resolved value
+  prop<T = unknown>(name: string, as?: (value: unknown, count: (characters: number) => void) => T): () => T | undefined;   // tracked: the resolved value, in the type `as` makes of it. An `as` that makes text gives its length to `count`. Called once for each property, and the getter is kept: never in a function that runs again
   has(name: string): () => boolean;
-  bind<T = unknown>(name: string): WritableBinding<T>;   checks(): () => readonly ValidationResult[];   // every failed result, in rule order
-  child(name: string): Node;                           // keeps one referenced component drawn. A setting, or a place in a list: tabs/0/child
-  children(name: string): Node;                        // a fragment that keeps a child list drawn
+  bind<T = unknown>(name: string): WritableBinding<T>;   checks(): () => readonly ValidationResult[];   // every failed result, in rule order (FORMA-491, FORMA-492)
+  child(name: string): Node;                           // keeps one referenced component drawn. A setting. FORMA-490 adds a place in a list: tabs/0/child
+  children(name: string): Node;                        // keeps a child list drawn
+  rows<T>(source: () => readonly T[]): () => readonly T[];   // the same rows, for a `createList` of the component's own (D14, Owners)
   action(name: string): (event?: Event) => void;       // call it inside the gesture's own handler
-  metadata(): () => Metadata | undefined;
+  metadata(): () => Metadata | undefined;              // (FORMA-480)
   media(address: unknown): string | undefined;         // the address if AS-6 and `mediaOrigins` allow it (FORMA-489)
-  domId(part?: string): string;                        // unique across the surfaces of one page
-  adopting(): boolean;                                 // tracked: true until the server's HTML is taken over. Always false without ./adopt
-  report(report: Pick<A2uiReport, 'code' | 'level' | 'message' | 'path'>): void;   // the rest is filled in
-  focusTarget(element: HTMLElement): void;             // where focus returns; default: the first focusable
+  domId(part?: string): string;                        // unique on the page: `idPrefix`, then the way from the root
+  adopting(): boolean;                                 // tracked: true until the server's HTML is taken over. Always false without ./adopt (FORMA-488, FORMA-511)
+  report(report: Pick<A2uiReport, 'code' | 'level' | 'message' | 'path'>): void;   // the rest is filled in (FORMA-488)
+  focusTarget(element: HTMLElement): void;             // where focus returns; default: the first focusable (FORMA-495)
 }
 export interface WritableBinding<T> { value(): T | undefined; set(value: T): void; editing(on: boolean): void }
 
@@ -706,14 +707,13 @@ export function renderSurfaces(
   host: Element | ((surfaceId: string) => Element | undefined),
   options?: MountOptions,
 ): { view(surfaceId: string): SurfaceView | undefined; dispose(): void };
-export interface SurfaceView { instance(instanceId: string): Instance | undefined; dispose(): void }
+export interface SurfaceView { readonly element: HTMLElement; readonly instances: () => readonly Instance[]; dispose(): void }   // the frame; the tree, from the root, to read only
 export interface MountOptions {
-  label?: string;                                   // the application's name for the frame; no message can change it (AS-12)
+  label?: string;                                   // the application's name for the frame; no message can change it (AS-12). Default: Assistant
   mediaOrigins?: readonly string[];                 // origins, each with an optional path prefix; default: the page's own (AS-11)
   fallbacks?: Fallbacks;                            // upstream's shape: pending(info), error(info)
   messages?: Partial<Record<MessageKey, string>>;   // the built-in sentences, to replace or translate
   idPrefix?: string;                                // default: a2ui-<surfaceId>
-  observe?(event: InstanceEvent): void;             // for tests and the inspector
 }
 
 // renderer/status.ts — takes the bridge's statuses as a plain getter, so it imports nothing from the bridge
@@ -724,28 +724,37 @@ export function renderStatuses(
 ): () => void;                                      // returns its own disposer
 ```
 
-**D14. The kernel knows a component only as `render` and `adopt`.** It never calls `h` and never imports a compiled template. A component written with `h()` is `{ render: (context) => h(...) }`. A compiled view is wrapped once by `compiled.ts`, which hands it the context's getters as props and hears events on the instance's own element. So how components are declared and written changes `define.ts`, `build/`, `compiled.ts` and `basic/`, and no line of the kernel.
+**D14. The kernel knows a component only as `render`, and builds one tree of keyed lists.** Every place where a component may stand is a `createList` with a row for each component there. The key of a row says what is drawn in it. So a component that arrives, leaves, moves or changes its type is a row that does, and core touches that row alone.
+
+The tree is made only of what core can describe while it takes over a server's HTML: elements, keyed lists, and functions that give a text or an attribute's value. So the tree that is mounted is also the one that FORMA-511 adopts, whole, and a component needs no second way to draw. The kernel never calls `h` and never imports a compiled template. A component written with `h()` is `{ render: (context) => h(...) }`. A compiled view is wrapped once by `compiled.ts`, which hands it the context's getters as props and hears events on the instance's own element. So how components are declared and written changes `define.ts`, `build/`, `compiled.ts` and `basic/`, and no line of the kernel.
 
 | Concern | Decision |
 |---|---|
-| **Slot** | One per component reference. It runs again only when the component's type or resolved catalog changes: the old instance is disposed and a new one built. Every other change reaches the instance through its getters |
-| **Instance table** | One per mount: `instanceId` to `{ componentId, type, element, scope }`. Focus, adoption, the inspector and `describeView` read it. Only `kernel.ts` writes it |
+| **Key** | `<type>:<id>`, and in a template also `:<path>/<index>`. A type from another catalog than the surface's default is `<type>@<catalog id>`. The second reference to one id in one list ends in `#1`. A server writes the key as `data-forma-key` |
+| **Instance** | One per component reference, and in a template one per row. It is built again only when its key changes. Every other change reaches it through its getters. When its type changes, its bindings may run once more before it leaves, so a getter reads the component only while the component still has the instance's type and catalog |
+| **Instance tree** | Each instance knows the instances in its child positions, drawn or not, and `SurfaceView.instances` gives the first. `describeView`, focus and the inspector read it. Only `kernel.ts` writes it: the published `Instance` is read-only, and the kernel's own record, `Held`, stays inside `renderer/` |
 | **Instance mark** | The kernel writes `data-a2ui-id`, the component id, on each instance's element, and the server writes the same. An adapter uses it to tell its own markup from a nested component's |
-| **Child lists** | A list of ids is matched by position and id: a reorder moves nodes. An id listed twice is two instances |
-| **Templates** | One instance per row of the bound list, matched by index, with the scope `<path>/<index>`. A list that grows or shrinks changes only at its end. The path of the list is read once with `dataPath` and not again for each row, because it may be as long as a message (AS-5) |
+| **Values** | A component gets every value in its declared type, whatever the agent bound it to. In a list of objects each field of a row is a getter of its own, because core draws a row once for a key |
+| **Child lists** | A list of ids is matched by id: a reorder moves nodes. An id listed twice is two instances |
+| **Templates** | One instance per row of the bound list, matched by index, with the scope `<path>/<index>`. A list that grows or shrinks changes only at its end. A null row keeps its place. A template that points at another list makes other rows |
 | **Key hint** | Optional: a `dev_getforma_` extension on the component ([PROFILE.md](PROFILE.md), Forma's additions). Rows are then matched by the value at that path, and a reorder moves nodes. A moved row keeps its instance, because its `Scope` reads `path` and `index` from a signal. Without the hint, or with a duplicate key, rows are matched by index |
-| **Late children** | A reference to an id that has not arrived leaves a comment marker `a2ui:pending:<id>` and no element, so it takes no space. The slot reads `SurfaceModel.component(id)`, which exists before the component does, and draws in place when it arrives. Nothing already drawn is rebuilt |
-| **Fallbacks** | `pending(info)` and `error(info)`, each returning a node or nothing. The default draws nothing. A fallback never reports: the engine or the slot already has |
-| **A component that throws** | Caught in the slot. The place stays empty and marked `a2ui:failed:<id>`, and `EXECUTION_ERROR` is reported |
-| **Teardown** | The element leaves first, then the instance's owner, then its data subscriptions, then the observer hears `disposed`. `deleteSurface` and `SurfaceView.dispose()` end the same way, with `activeSubscriptions()` at 0 |
-| **Two surfaces on one page** | Every table hangs off a `MessageProcessor` or a `SurfaceView`. DOM ids come from `domId`, built from `idPrefix` and the `instanceId` |
-| **Focus** | Before a commit removes the instance that holds focus, `focus.ts` records its `instanceId` and selection. After the batch, the instance with that id gets focus on its `focusTarget`. `renderSurfaces` keeps the record across a delete and create of one surface id, which is what a full paint is |
+| **What is not drawn** | A component that has not arrived, is of an unknown type, is inside itself for the same data, or is too deep has an instance and no row, so nothing stands on the page for it. It appears in place when it can, and nothing already drawn is rebuilt |
+| **Fallbacks** | `pending(info)` and `error(info)`, each returning a node or nothing. An instance with a fallback gets a row. The default draws nothing. A fallback never reports: the engine or the kernel already has |
+| **A component that throws** | In its body or in the first run of a binding: caught, and core disposes what was made. A comment `a2ui:failed:<id>` is its row, and `EXECUTION_ERROR` is reported. When the agent sends the component again it is drawn anew. In a later run of a binding: core tells the page's `onError`, and only that binding stops. No framework hook reaches the kernel then |
+| **Reports** | What goes wrong while drawing is reported in a microtask, when the drawing is done. Whoever listens may send a message at once, and core does not tell a list that is being drawn of a change |
+| **Order of writes** | A view has one queue, `View.commit`. An effect of the renderer never writes a list's signal itself: it adds the write, and the first one runs them all, one after the other. In core a write inside an effect runs the waiting effects inside that effect, so thousands of positions that each wrote for themselves would overflow the stack |
+| **Owners** | A view belongs to the root or effect it was mounted in, and one that `renderSurfaces` makes to nobody else. What is made for an instance belongs to the instance, in a root that no other effect owns: core would give it to the effect that its list happened to run in, and take it down when that effect runs again (FORMA-336). The position ends its instances when they leave and when it ends itself. A `createList` of a component's own reads its rows through `rows` |
+| **The cap on drawn components** | An instance stops counting when it is about to leave, before its replacement is made. So a surface that never holds more than the cap is drawn whole |
+| **Teardown** | The frame leaves first, in one piece. Then every instance ends and lets go of its data. `deleteSurface`, `SurfaceView.dispose()` and the end of the owner do the same, with `activeSubscriptions()` at 0 |
+| **Two surfaces on one page** | Everything hangs off a `MessageProcessor` or a `SurfaceView`. DOM ids come from `domId`. A page that draws one surface twice gives each its own `idPrefix` |
+| **A full paint** | `deleteSurface` and `createSurface` with one id in one call. `renderSurfaces` leaves a comment where the old frame stood until the turn is over, and puts the new one there |
+| **Focus** | A field that keeps its instance keeps focus, selection and text, also when its row moves. A box that is scrolled goes back to its start when its own row moves: core takes the row out and puts it back. When its instance is itself removed, `focus.ts` records which it was, and its selection (FORMA-495). After the batch, the same one gets focus on its `focusTarget`. `renderSurfaces` keeps the record across a full paint |
 | **A field being edited** | While `editing(true)`, an incoming value for the bound path is held. It is applied at `editing(false)` |
 | **Accessibility** | After `render`, `accessibility.ts` maps `@accessibility` onto the instance's element, or onto the element the component names. A component infers its default label from visible text |
 | **Actions** | The handler that `action(name)` returns resolves and dispatches synchronously. `isUserActivated` is `event.isTrusted === true`: a call with no event, or with a made-up one, is not a gesture |
 | **Workarounds** | Each carries a comment naming its ticket from FORMA-453, so that FORMA-541 can find it |
 
-**D15. `describeView` and `MountOptions.observe` are the renderer's test surface.** Upstream's adapter cases ask for the view tree, identity across updates and the count of live subscriptions, and reading them from markers the renderer already writes keeps the harness out of the kernel.
+**D15. `describeView` is the renderer's test surface.** Upstream's adapter cases ask for the view tree, identity across updates and the count of live subscriptions. It reads the instance tree and holds it against the elements on the page, and it throws when the two differ. So a test cannot pass on what the kernel only believes.
 
 ## 6. `basic/`, the bridge, the inspector and testing
 
@@ -766,7 +775,7 @@ All paths are under `packages/a2ui/src/`.
 | `bridge/approval.ts` | An interrupt's response schema drawn as a form | FORMA-517 |
 | `inspector/`, `testing/` | The development panel; the conformance helpers, `describeView` and the catalog loader from JSON Schema (`catalogFromDocument`) | FORMA-525; FORMA-476 and FORMA-486 start `testing/`, FORMA-526 completes it |
 
-**D16. One view per file, four tickets by set.** Each component is `basic/<Name>.tsx`: a compiled view, with its handlers and `inPage` functions. FORMA-486 draws the proof's six with `h()` in `basic/index.ts`, so that the kernel can be tested. FORMA-488 replaces them with six views and lists the other twelve as `pending`. After that each component ticket adds its own files and takes its lines out of `pending`, so the four can be built at once. If FORMA-478 has not landed, FORMA-486 also creates `basic/functions.ts` with an empty `functions` record, and FORMA-478 fills it. Code that a view's handlers share goes beside it, in `basic/<name>.ts`.
+**D16. One view per file, four tickets by set.** Each component is `basic/<Name>.tsx`: a compiled view, with its handlers and `inPage` functions. FORMA-486 writes six of them, with only the settings that its cases need, and joins them in `basic/index.ts`. They stand in `basic/simple/`, because all 18 are still `pending` for the generator, and it refuses a pending component that has a view. FORMA-488 puts declared ones in their place, one folder up, and leaves the other twelve `pending`. After that each component ticket adds its own files and takes its lines out of `pending`, so the four can be built at once. FORMA-478 creates `basic/functions.ts`, and `basic/index.ts` joins its `functions`. Code that a view's handlers share goes beside it, in `basic/<name>.ts`.
 
 ```ts
 // bridge/index.ts — imports engine/, and types from @getforma/ag-ui
@@ -955,7 +964,7 @@ The crate is not a second engine. It checks and builds what our own server sends
 | `src/action.rs`, `src/returned_data.rs` | `read_message`; `IssuedActions`, `decode_action`, `DecodedAction`, `ActionError` (AS-10); `read_data_model` (AS-15) | FORMA-483 |
 | `src/agui.rs` | The carriage of [BRIDGE.md](BRIDGE.md): `PageRequest`, what a request says about the page's surfaces; `PageSurfaces` and `SurfaceUpdate`, what takes the page to the next one | FORMA-484 |
 | `src/eval/`, `src/ssr.rs` | Bindings and the standard functions, with the browser's answers; a checked surface as HTML | FORMA-508; FORMA-510 |
-| `src/agent/` | The tool definition, the instructions, the repair loop, `Provider` | FORMA-514; FORMA-516 adds `agent/stream.rs` |
+| `src/agent/` | The model kit. `rules.md` is the text that holds for every catalog; `tool.rs` the tool's schema; `model.rs` `Provider` and the messages; `draw.rs` `ModelKit`, `Drawing` and the loop; `answer.rs` what a model may send; `repair.rs` the report to it; `shape.rs` data without its values; `usage.rs` tokens; `recorded.rs` a provider for tests | FORMA-514; FORMA-516 adds `agent/stream.rs` |
 | `src/build.rs` | A catalog document to Rust builders | FORMA-502 |
 
 ```rust
@@ -1022,7 +1031,7 @@ pub fn diff(old: &Surface, new: &Surface) -> Result<Difference, Vec<Problem>>;  
 pub struct IssuedActions(/* private */);
 impl IssuedActions {
     pub fn issue(&mut self, surface: &Surface);                                             // with every surface that is sent
-    pub fn issue_state(&mut self, surface_id: &str, state: &SurfaceState);                  // one that a `Validator` holds, such as a model's
+    pub fn issue_state(&mut self, surface_id: &str, state: &SurfaceState, send_data_model: bool);   // one that a `Validator` holds, such as a model's
     pub fn withdraw(&mut self, surface_id: &str);
     pub fn take_once(&mut self, action: &DecodedAction) -> Result<(), ActionError>;         // for an action that must not run twice
 }
@@ -1035,8 +1044,9 @@ pub fn read_message(message: &Value) -> Result<RendererToAgentMessage, Vec<Probl
 pub fn read_data_model(returned: &Value, issued: &IssuedActions) -> Result<RendererDataModel, Vec<Problem>>;
 ```
 
+With the feature `agui`, in `forma_a2ui::agui`:
+
 ```rust
-// agui.rs, behind the feature `agui`
 pub fn allow_surfaces(policy: DefaultTrustPolicy) -> DefaultTrustPolicy;                     // the keys and the context entry of BRIDGE.md
 pub struct PageRequest { pub catalogs: Vec<Arc<Catalog>>, pub asks: Asks, pub data: Option<RendererDataModel>,
                          pub errors: Vec<RendererError>, pub ignored: Vec<String> }
@@ -1061,6 +1071,43 @@ impl SurfaceUpdate {
 **To decide what goes out and to send it are two steps.** `show` records what the new surface offers, and only `send` needs the run. The application saves its `PageSurfaces` in between. If the connection is lost while the update is sent, the page still shows the old surface, and a press that the new one does not offer is refused there. Had it been recorded after the event, the same button would have worked twice.
 
 `PageSurfaces` in memory also holds the page in a `Validator`, from the first full paint on. As JSON it holds only what the surfaces offer. A server that reads it back sends changes it cannot check, until its next full paint.
+
+With the feature `agent`, in `forma_a2ui::agent`:
+
+```rust
+pub trait Provider {                                                        // the application's
+    type Error;
+    fn answer(&self, request: &ModelRequest<'_>) -> impl Future<Output = Result<Reply, Self::Error>> + Send;
+    fn takes(&self, part_type: &str) -> bool;                               // parts of a tool result; only "text" by default
+}
+pub struct ModelRequest<'a> { pub system: &'a str, pub tool: &'a ToolDefinition, pub messages: &'a [Message] }
+pub enum Message { User(String), Assistant(String), ToolCall { id, name, arguments }, ToolResult { call_id, content: Content } }   // no system message
+pub struct Reply { pub calls: Vec<ToolCall>, pub cut_off: bool, pub usage: Usage }    // ToolCall { name, arguments }, both text
+pub struct ToolDefinition { pub name: &'static str, pub description: &'static str, pub parameters: Value }
+
+impl ModelKit {
+    pub fn new(document: &Value, instructions: &'static str) -> Result<Self, CatalogError>;
+    pub fn with(self, words: &'static str) -> Self;                         // the application's own system text
+    pub fn catalog(&self) -> &Arc<Catalog>;
+    pub fn tool(&self) -> &ToolDefinition;
+    pub async fn draw<P: Provider>(&self, provider: &P, page: &mut Validator, drawing: &Drawing, attempts: &mut Vec<Attempt>)
+        -> Result<Vec<Value>, DrawError<P::Error>>;                         // the messages to send
+}
+impl Drawing {
+    pub fn new(surface_id: impl Into<String>, conversation: Vec<Message>) -> Self;
+    pub fn with_data(self, data: Value) -> Self;                            // under /app, sent with each drawing; the model gets its shape
+    pub fn with_send_data_model(self) -> Self;
+}
+pub struct Attempt { pub usage: Usage, pub outcome: Outcome }               // Valid, Unreadable, Refused(codes), NoAnswer
+pub enum DrawError<E> { Application(Vec<Problem>), Provider(E), Refused(Vec<Problem>) }   // Debug: the kind and the codes
+pub const MAX_REPAIRS: usize = 2;
+```
+
+**D24. A model's answer stands or falls as a whole.** The kit checks every message of an answer on a copy of the page's `Validator` and then closes the run. One wrong message undoes those before it, and the model writes the whole answer again. The other rule, to keep the good ones, would show a person half a screen for the time of a call, and the model would have to know what was kept. It costs the output tokens of the good messages once more. FORMA-516 sends messages while the answer still arrives, so it cannot undo them this way: after a failure it has to end the run and paint anew.
+
+**D25. The application's data has one place, `/app`, and the model gets its shape.** In the study of FORMA-464, retyped data made most of the answers that were no JSON, and answers that only bound to it were all valid and 37% shorter. There the model also read the values. Here it does not. One fixed name needs no record of who wrote what, also when a surface is changed later.
+
+**D26. System text is `&'static str`.** So what a person typed cannot get into it by mistake (AS-22): the compiler refuses. An application that reads its prompt from a file at start keeps it in a `static`.
 
 **D20. `ValidationConfig` has the names of the browser's in Rust, in snake case, and one more preset.** `ValidationConfig::outgoing()` is strict on every rule, and allows a tree that is not complete while a run is open. `complete` then judges it. It is the third column of the profile's rule table. `forma()` and `strict()` are the browser's. Four of the browser's fields have no use on a server and are left out: `allowUnknownElements` and `allowCycles` let through what only a page can draw a fallback for, `requireComplete` is the choice to call `complete`, and `maxDepth` is the cap. So `PERMISSIVE_VALIDATION` has no counterpart. The two validators are held to one verdict by a shared corpus in `spec/agent-ui/corpus/validation/` (FORMA-555), apart from the formats named below, and the two evaluators by `spec/agent-ui/corpus/expressions/` (FORMA-508).
 
@@ -1105,7 +1152,7 @@ What `Validator` gives for a refused message:
 | `agui` | `src/agui.rs` | `forma-ag-ui` | off |
 | `eval` | `src/eval/` | | off |
 | `ssr` | `src/ssr.rs`, and turns on `eval` | `forma-ir` | off |
-| `agent` | `src/agent/`. No network client | | off |
+| `agent` | `src/agent/`. No network client, no async runtime, no name of a provider | | off |
 | `build` | `src/build.rs`, for a build script and the CLI | | off |
 
 **D22. A type is generated if a vendored schema defines it. Whatever holds state or makes a decision is written by hand.** Generated in TypeScript and in Rust: from the AG-UI `schema.json`, every event, `RunAgentInput`, messages and content parts, tools, context, interrupts, resume entries, outcomes, token usage, the JSON Patch types and the reader's enforcement table; from the A2UI 1.0 schemas, the messages in both directions, the common types, the catalog definition, the capabilities, the returned data model and the 14 error codes; from the Basic Catalog document, its table and settings types, in TypeScript only, and what D23 lists for any catalog. Rust types omit an absent optional and never write `null`. Regenerating is a no-op, and a test holds that.
@@ -1175,19 +1222,19 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 
 | Ticket | Plugs in at | Without touching |
 |---|---|---|
-| FORMA-468, FORMA-474, FORMA-481, FORMA-485, FORMA-493, FORMA-498, FORMA-499, FORMA-515, FORMA-553 | Harnesses and lanes. They read [`profile.json`](profile.json), pass `ExecutionContext.validationConfig`, read the renderer through `describeView` and `MountOptions.observe`, regenerate `generated/`, and build the page of section 9 as one bundle | Hand-written package sources |
+| FORMA-468, FORMA-474, FORMA-481, FORMA-485, FORMA-493, FORMA-498, FORMA-499, FORMA-515, FORMA-553 | Harnesses and lanes. They read [`profile.json`](profile.json), pass `ExecutionContext.validationConfig`, read the renderer through `describeView`, regenerate `generated/`, and build the page of section 9 as one bundle | Hand-written package sources |
 | FORMA-487, FORMA-488 | `define.ts`, `build/` and `renderer/compiled.ts` (D23) end in a `Catalog<ComponentImplementation>`: a table and an `impl` per component, and a `document` | The kernel, `check.ts`, the compiler |
 | FORMA-494 | `packages/a2ui/gallery/`, outside the packed files | `src/` |
 | FORMA-500, FORMA-503, FORMA-504, FORMA-505 | Each `Catalog` has an `id` that carries its version and a `document`. The build (`packages/build/src/catalogs.ts`) and the CLI call `writeCatalog`, which writes and compares them. The order of `ProcessorOptions.catalogs` is the preference, and no match is `CATALOG_NOT_FOUND`. One `defineCatalog` call gives the document and, through `src/build.rs`, the Rust builders | The engine's rules |
 | FORMA-501, FORMA-512 | The build keeps a surface's entry out of the shared chunks. A `forma-server` helper sits over the `ssr` feature | The packages, the crates' default features |
 | FORMA-506, FORMA-507 | Design notes beside this file. A new catalog is a new `Catalog`, in its own package | `basic/` |
 | FORMA-513 | Compares the page of `src/ssr.rs` with the browser's, node by node, over the gallery's corpus. Reads the renderer through `describeView` | Hand-written package sources |
-| FORMA-508 to FORMA-510 | `src/eval/` and `src/ssr.rs`, with the `instanceId` and marker rules of section 5. `ssr.rs` reads keys, state and the two rules of `server.json`, and draws `inPage` values as their first value. FORMA-509 is in `forma-ir` | `validate.rs` |
-| FORMA-511 | `adopt.ts` and `ComponentImplementation.adopt`. A component without `adopt`, or one that does not match, is rebuilt alone | The slots of `kernel.ts` |
+| FORMA-508 to FORMA-510 | `src/eval/` and `src/ssr.rs`, with the key and mark of section 5. `ssr.rs` reads keys, state and the two rules of `server.json`, and draws `inPage` values as their first value. FORMA-509 is in `forma-ir` | `validate.rs` |
+| FORMA-511 | `adopt.ts`, which hands the tree of `drawRoot` to core's strict adoption. Core adopts a tree whole or not at all: on a mismatch the surface is mounted over the server's HTML | The lists of `kernel.ts` |
 | FORMA-514, FORMA-516 | `src/agent/`, which takes a catalog's `instructions.md` as built-in text and adds the rules every catalog shares. It calls `Validator::check` for each message and `complete` at the end | `validate.rs` |
 | FORMA-517 | `bridge/approval.ts`, over `selectInterrupts` and the Basic Catalog. The approval state stays in `src/interrupt.rs`. Only `TrustedInput::answers()` approves, and each entry in it once | `families/interrupts.ts` |
 | FORMA-518 | Consent in `tools.ts`: each tool declares its effect, and one with side effects asks before it runs (AS-7) | How `families/tools.ts` reduces an event. It only closes the open questions when a request is built or a run starts, and shows the records |
 | FORMA-519, FORMA-520 | `src/audit.rs`, called from `run.rs` and `trust.rs` at named points, with no message text in the default record. `ThreadStore` gains replay: snapshots at the head of a response, which the page reads as ordinary snapshots | Event contents, the reader |
 | FORMA-522 | New files `families/reasoning.ts` and `families/subagents.ts`, and reasoning chunks in `chunks.ts` | The other families, `sequence.ts` |
-| FORMA-523, FORMA-525 | `callFunction` when `execute` is absent. The inspector reads `onReport`, `observe` and the bridge | The engine |
+| FORMA-523, FORMA-525 | `callFunction` when `execute` is absent. The inspector reads `onReport`, `SurfaceView.instances` and the bridge | The engine |
 | FORMA-532 | Fuzz targets over the public parsers: `SseDecoder`, `applyPatch`, `processMessages`, `parse_input` and the expression parser | Hand-written package sources |

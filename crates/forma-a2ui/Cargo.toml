@@ -30,6 +30,8 @@ forma-ag-ui = { version = "=0.1.0", path = "../forma-ag-ui", optional = true }
 default = []
 # Surfaces in the runs of forma-ag-ui.
 agui = ["dep:forma-ag-ui"]
+# The model kit: what a model is told, and the loop that checks its answer. It makes no network call.
+agent = []
 
 [dev-dependencies]
 # Reads upstream's suites as YAML 1.2: `on` and `yes` are strings. Pure Rust, builds on 1.85, and is maintained.
@@ -47,6 +49,14 @@ required-features = ["agui"]
 [[example]]
 name = "surface_server"
 required-features = ["agui"]
+
+[[test]]
+name = "agent_kit"
+required-features = ["agent"]
+
+[[test]]
+name = "agent_replay"
+required-features = ["agent"]
 
 [lints]
 workspace = true

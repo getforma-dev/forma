@@ -1,6 +1,7 @@
 // A full paint over a surface that is on the page: it stays where it can, and it always ends as a fresh page would have it.
 import { describe, expect, it } from 'vitest';
-import { MessageProcessor } from '../../src/engine.js';
+import { basicCatalog } from '../../src/basic.js';
+import { MessageProcessor, renderSurfaces } from '../../src/index.js';
 import { append, BASIC, components, create, data, label, message, page, patch, remove, shown, snapshot, surface, type Fields } from './support.js';
 
 /** The page that never had anything else. */
@@ -60,6 +61,25 @@ describe('a full paint of a live surface', () => {
     await run([snapshot(FORM)]);
     expect(processor.surface('s')).not.toBe(live);
     expect(shown(processor)).toEqual(fresh(...FORM));
+  });
+
+  it('leaves the focus where it is, and takes it only with a surface that is made anew', async () => {
+    const host = document.body.appendChild(document.createElement('main'));
+    const { run, processor } = page({ options: { catalogs: [basicCatalog] } });
+    const views = renderSurfaces(processor as MessageProcessor<never>, host, { label: 'Agent' });
+    const screen = (words: string): Fields => create('s', { components: [column('go', 'words'), { id: 'go', component: 'Button', child: 'go_label', action: { event: { name: 'go' } } }, label('go_label', 'Go'), label('words', words)] });
+    const button = (): HTMLButtonElement => host.querySelector('button')!;
+    await run([snapshot([screen('One')])]);
+    const first = button();
+    first.focus();
+    await run([snapshot([screen('Two')])]);
+    expect([host.textContent!.includes('Two'), button() === first, document.activeElement === first]).toEqual([true, true, true]);
+    // After a run that did not finish nobody knows what is there.
+    await run({ end: null });
+    await run([snapshot([screen('Three')])]);
+    expect([host.textContent!.includes('Three'), button() === first, document.activeElement === first]).toEqual([true, false, false]);
+    views.dispose();
+    host.remove();
   });
 
   it('makes it anew for another catalog, with the same components', async () => {

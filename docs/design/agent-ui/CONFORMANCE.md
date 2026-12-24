@@ -158,6 +158,15 @@ How the engine harness (`packages/a2ui/tests/conformance/`) reads what the rules
 - `validationResult` is the first entry of `validationResults`, compared by the members the case names.
 - `A2UI_CONFORMANCE_DETAILS=1` also prints why each pending case fails and which passes check little.
 
+How the renderer harness (`packages/a2ui/e2e/conformance.spec.ts`, `npm run test:browser -w packages/a2ui`) reads what the rules leave open:
+
+- It draws with the published files, on a page with a strict Content Security Policy and Trusted Types. Each case is a test of its own on a page of its own.
+- The view tree is what `describeView` gives, which fails when the elements on the page are not the ones the renderer holds.
+- `occupiesLayout: false` holds when the parent has an element for each child that is drawn and no other.
+- The data of a deleted surface counts no subscriptions, whatever its view did. So `expectActiveSubscriptions` is also checked at the moment the surface tells its listeners that it ends.
+- A `validate` case that expects an error is about a binding, which the renderer reports when it draws it. Its code is `EXPRESSION_ERROR`, and the message says that it is the failure the case means.
+- A step that names no error and no action must cause none, and nothing may reach the page's `onError` or its console.
+
 How the validator harness (`crates/forma-a2ui/tests/conformance/`) reads them:
 
 - A `strict` step is one run: its messages go through `ValidationConfig::outgoing()`, and `complete` closes every surface after the last. A case with a `validationConfig` is judged after every message instead, by those rules laid over `ValidationConfig::strict()`.

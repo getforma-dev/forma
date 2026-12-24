@@ -243,7 +243,8 @@ fn a_surface_that_a_validator_holds_offers_what_it_draws() {
         assert_eq!(page.check(&message), Ok(()));
     }
     let mut issued = IssuedActions::default();
-    issued.issue_state("s", page.surface("s").expect("it is there"));
+    let state = page.surface("s").expect("it is there");
+    issued.issue_state("s", state, false);
     let press = |name: &str, component: &str| {
         let mut action = action(name, component, &json!({}));
         action["surfaceId"] = json!("s");
@@ -253,9 +254,11 @@ fn a_surface_that_a_validator_holds_offers_what_it_draws() {
     // It is still on the page, where nothing names it any more.
     assert_eq!(press("delete_all", "old"), Err(ActionError::NotIssued));
 
-    // What a model wrote cannot ask for what a person typed (AS-15).
+    // What a model wrote cannot ask for what a person typed (AS-15). The application can.
     let returned = json!({ "version": "1.0", "surfaces": { "s": { "note": "typed" } } });
     assert!(read_data_model(&returned, &issued).is_err());
+    issued.issue_state("s", state, true);
+    assert!(read_data_model(&returned, &issued).is_ok());
 }
 
 #[test]

@@ -17,6 +17,21 @@ own 0.x line. It is not part of the coordinated Forma release.
 | `@getforma/a2ui/inspector` | A development panel. Not for production pages |
 | `@getforma/a2ui/testing` | Helpers for an application's tests |
 
+```ts
+import { MessageProcessor, renderSurfaces } from '@getforma/a2ui';
+import { basicCatalog } from '@getforma/a2ui/basic';
+
+const processor = new MessageProcessor({ catalogs: [basicCatalog] });
+renderSurfaces(processor, document.querySelector('main')!, { label: 'Reports assistant' });
+processor.onAction(action => { /* send it to the agent */ });
+processor.onReport(report => { /* what went wrong, for you and for the agent */ });
+processor.processMessages(messages);   // as they arrive
+```
+
+Each surface stands in a frame with your label, which no message can change or cover.
+What a component throws in a binding after its first run reaches only `onError` of
+`@getforma/core`, and a production build prints nothing about it. Register that handler.
+
 ## Carry it on AG-UI
 
 `createSurfaceBridge` joins the engine to a client of [`@getforma/ag-ui`](../ag-ui/README.md). It draws the surfaces that a
@@ -25,11 +40,13 @@ run brings, and it writes what the next request says for A2UI. The server's half
 
 ```ts
 import { activities, createAgUiClient, snapshots, state, text, type RunRequest } from '@getforma/ag-ui';
-import { MessageProcessor } from '@getforma/a2ui/engine';
+import { MessageProcessor, renderSurfaces } from '@getforma/a2ui';
 import { createSurfaceBridge, type BridgeRequest } from '@getforma/a2ui/ag-ui';
+import { basicCatalog } from '@getforma/a2ui/basic';
 
 const threadId = crypto.randomUUID();
-const processor = new MessageProcessor({ catalogs: [catalog] });
+const processor = new MessageProcessor({ catalogs: [basicCatalog] });
+renderSurfaces(processor, document.querySelector('main')!, { label: 'Reports assistant' });
 const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state()] });
 const bridge = createSurfaceBridge(processor);
 

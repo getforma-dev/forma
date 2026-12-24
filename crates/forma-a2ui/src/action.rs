@@ -74,10 +74,10 @@ impl IssuedActions {
 
     /// The same for a surface that a [`Validator`](crate::Validator) holds, such as one that a model wrote.
     ///
-    /// Nothing is read from it about returning its data, so [`read_data_model`](crate::read_data_model) refuses
-    /// that: only the application's own code may ask a page for what a person typed.
-    pub fn issue_state(&mut self, surface_id: &str, state: &SurfaceState) {
-        self.offer(surface_id, state, false);
+    /// `send_data_model` says whether [`read_data_model`](crate::read_data_model) takes its data back. Only the
+    /// application's own code decides that. A message that says so may be a model's, so none is asked.
+    pub fn issue_state(&mut self, surface_id: &str, state: &SurfaceState, send_data_model: bool) {
+        self.offer(surface_id, state, send_data_model);
     }
 
     fn offer(&mut self, surface_id: &str, state: &SurfaceState, send_data_model: bool) {

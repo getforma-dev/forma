@@ -4,6 +4,7 @@
 //! of a surface with such catalogs, every reason a page would refuse it. A [`Validator`] holds the
 //! surfaces of a page, and also sees what takes more than one message to see.
 //! [`ServedCatalogs::agree`] chooses the catalogs from what a page says it can draw.
+//! With the `agent` feature, the `agent` module has a model draw, and checks what it wrote.
 //!
 //! A [`Surface`] is built from components and data and becomes a message. [`diff`] says what to send when it
 //! changes, and [`decode_action`] reads what a person did on it.
@@ -43,6 +44,8 @@
 #![forbid(unsafe_code)]
 
 mod action;
+#[cfg(feature = "agent")]
+pub mod agent;
 #[cfg(feature = "agui")]
 pub mod agui;
 mod capabilities;

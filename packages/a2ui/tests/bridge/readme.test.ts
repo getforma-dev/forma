@@ -5,22 +5,20 @@ import ts from 'typescript';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as agUi from '../../../ag-ui/src/index.js';
 import * as bridging from '../../src/ag-ui.js';
-import * as engine from '../../src/engine.js';
-import { append, BASIC, components, create, data, label, snapshot, type Fields } from './support.js';
+import * as basic from '../../src/basic.js';
+import * as a2ui from '../../src/index.js';
+import { append, components, create, data, label, snapshot, type Fields } from './support.js';
 
 const at = (file: string): string => resolve(__dirname, file);
 const section = readFileSync(at('../../README.md'), 'utf8').split('## Carry it on AG-UI')[1]!.split('\n## ')[0]!;
 const CODE = /```ts\n([\s\S]*?)```/.exec(section)![1]!;
 
 function errorsOf(code: string): string[] {
-  const files = new Map([
-    [at('around.ts'), "import type { Catalog } from '@getforma/a2ui/engine';\ndeclare global { const catalog: Catalog; }"],
-    [at('snippet.ts'), `${code}\nexport {};`],
-  ]);
+  const files = new Map([[at('snippet.ts'), `${code}\nexport {};`]]);
   const options: ts.CompilerOptions = {
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts', 'lib.dom.asynciterable.d.ts'],
     strict: true, noUncheckedIndexedAccess: true, exactOptionalPropertyTypes: true, skipLibCheck: true, noEmit: true, types: [],
-    paths: { '@getforma/ag-ui': [at('../../../ag-ui/src/index.ts')], '@getforma/a2ui/engine': [at('../../src/engine.ts')], '@getforma/a2ui/ag-ui': [at('../../src/ag-ui.ts')] },
+    paths: { '@getforma/ag-ui': [at('../../../ag-ui/src/index.ts')], '@getforma/a2ui': [at('../../src/index.ts')], '@getforma/a2ui/basic': [at('../../src/basic.ts')], '@getforma/a2ui/ag-ui': [at('../../src/ag-ui.ts')] },
   };
   const host = ts.createCompilerHost(options);
   const { fileExists, readFile, getSourceFile } = host;
@@ -54,14 +52,17 @@ it('the page of the README paints, takes changes, sends a press once and undoes'
     return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } });
   });
   const { outputText } = ts.transpileModule(CODE.replace(/^import .*$/gm, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } });
-  const names = { ...agUi, ...engine, ...bridging, catalog: BASIC } as Fields;
+  document.body.innerHTML = '<main></main>';
+  const names = { ...agUi, ...a2ui, ...basic, ...bridging } as Fields;
   const used = Object.keys(names).filter(name => new RegExp(`\\b${name}\\b`).test(outputText) && !new RegExp(`const ${name}\\b`).test(outputText));
   const start = new Function(...used, `return (async () => { ${outputText}; return { run, processor, bridge }; })();`) as (...values: unknown[]) => Promise<{
-    run(asks?: bridging.BridgeRequest, more?: Partial<agUi.RunRequest>): Promise<agUi.RunResult | undefined>; processor: engine.MessageProcessor; bridge: bridging.SurfaceBridge;
+    run(asks?: bridging.BridgeRequest, more?: Partial<agUi.RunRequest>): Promise<agUi.RunResult | undefined>; processor: a2ui.MessageProcessor; bridge: bridging.SurfaceBridge;
   }>;
   const { run, processor, bridge } = await start(...used.map(name => names[name]));
   const model = processor.surface('s')!.dataModel;
+  const words = (): string | null => document.querySelector('main')!.textContent;
   expect([model.get('/'), bridge.trusted()]).toEqual([{ n: 1 }, true]);
+  expect(words()).toContain('1');
 
   const press = { name: 'go', surfaceId: 's', sourceComponentId: 'root', timestamp: '2026-12-23T10:00:00Z', context: {} };
   processor.surface('s')!.dispatch(press);
@@ -69,6 +70,7 @@ it('the page of the README paints, takes changes, sends a press once and undoes'
   processor.surface('s')!.dispatch(press);
   await vi.waitFor(() => expect(model.get('/')).toEqual({ n: 2 }));
   await vi.waitFor(() => expect(bridge.trusted()).toBe(true));
+  expect(words()).toContain('2');
   expect(requests.map(({ forwardedProps }) => Object.keys(forwardedProps as Fields))).toEqual([['forma'], ['a2uiAction', 'forma']]);
 
   await run({ paint: true, shows: { n: 2 } }, { state: { n: 1 } });
