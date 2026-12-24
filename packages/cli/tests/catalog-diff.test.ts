@@ -39,6 +39,25 @@ describe('what changed', () => {
     ]);
   });
 
+  it('a default that goes where the setting is now required changes nothing for an older page', () => {
+    const LOST = 'X.v [default] no longer has the default "a" -> draws';
+    const REQUIRED = 'X.v [required] is now required -> draws';
+    const to = (was: Props[string], is: Props[string]) => between(document({ v: was }), document({ v: is }));
+    expect(to([optional(string, 'a'), S], [string, S])).toEqual([LOST, REQUIRED]);
+    // The default may also stand on the fixed form of a value that may be bound.
+    const written = (literal: object, more: object): Json => ({ components: { X: { properties: { v: { oneOf: [literal, { $ref: 'common_types.json#/$defs/DataBinding' }] } }, ...more } } });
+    expect(between(written({ type: 'string', default: 'a' }, {}), written({ type: 'string' }, { required: ['v'] }))).toEqual([LOST, REQUIRED]);
+    // Also where the type is written in another way, and in a row or an object that is compared as a whole.
+    expect(olderPage(catalogChanges(document({ v: [optional(string, 'a'), S] }), document({ v: named('Tx', string, S) })))).toBe('draws');
+    const inside = (field: Props[string]) => object({ id: [string, S], a: field });
+    expect(olderPage(catalogChanges(document({ v: [bound(inside([optional(string, 'a'), S])), S] }), document({ v: [inside([string, S]), S] })))).toBe('draws');
+    // While the setting may be left out, the page fills in its own default.
+    expect(to([optional(string, 'a'), S], [optional(string), S])).toEqual(['X.v [default] no longer has the default "a" -> differently']);
+    expect(olderPage(catalogChanges(document({ v: [bound(inside([optional(string, 'a'), S])), S] }), document({ v: [inside([optional(string), S]), S] })))).toBe('differently');
+    // A lost address mark still counts beside it.
+    expect(olderPage(catalogChanges(document({ v: [optional(media, 'a'), S] }), document({ v: [string, S] })))).toBe('differently');
+  });
+
   it('puts what an older page may refuse first, and a sentence last', () => {
     const changes = catalogChanges(document({ a: [string, S], b: [optional(integer, 1), S], c: [optional(string), S] }), document({ a: [string, 'New.'], b: [optional(integer, 2), S], d: [string, S] }));
     expect(changes.map(({ where }) => where)).toEqual(['X.d', 'X.b', 'X.c', 'X.a']);
@@ -154,6 +173,29 @@ describe('what changed', () => {
     expect(catalogChanges(loop({ $ref: '#/$defs/Menu' }), loop({ type: 'string' })).length).toBeGreaterThan(0);
     expect(performance.now() - started).toBeLessThan(5000);
   });
+
+  it('a large shared type is read once, however many settings use it', () => {
+    const SETTINGS = 10_000;
+    const zeros = Array.from({ length: 100_000 }, () => 0);
+    const large: Record<string, Json> = {
+      choices: { enum: zeros },
+      members: { oneOf: zeros },
+      words: Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`w${i}`, 0])),
+      'a default list': { type: 'array', default: zeros },
+      'a default text': { type: 'string', default: 'a'.repeat(2_000_000) },
+      'a fixed form': { oneOf: [{ enum: zeros }, { $ref: 'common_types.json#/$defs/DataBinding' }] },
+    };
+    const uses = (T: Json, title: string): Json => ({ $defs: { T }, components: { X: { properties: Object.fromEntries(Array.from({ length: SETTINGS }, (_, i) => [`a${i}`, { $ref: '#/$defs/T', title }])) } } });
+    const slow: string[] = [];
+    for (const [name, T] of Object.entries(large)) {
+      const [before, after] = [uses(T, 'a'), uses(structuredClone(T), 'b')];
+      const started = performance.now();
+      expect(catalogChanges(before, after)).toHaveLength(SETTINGS);
+      const took = performance.now() - started;
+      if (took > 2000) slow.push(`${name}: ${Math.round(took)} ms`);
+    }
+    expect(slow).toEqual([]);
+  }, 60_000);
 });
 
 describe('another type for a value', () => {
@@ -174,6 +216,7 @@ describe('another type for a value', () => {
     number: [number, S], integer: [integer, S], boundNumber: [bound(number), S], boolean: [boolean, S], boundBoolean: [bound(boolean), S],
     list: [listOf(string), S], numbers: [listOf(number), S], boundList: [bound(listOf(string)), S], json: [json, S], boundJson: [bound(json), S],
     rows: [rows('id', { id: [string, S] }), S], boundRows: [row({}), S], rowsWithNumber: [rows('id', { id: [string, S], n: [number, S] }), S], rowsWithInteger: [rows('id', { id: [string, S], n: [integer, S] }), S], boundRowsWithNumber: [row({ n: [optional(number), S] }), S],
+    boundTone: [bound(Tone), S], boundNamedString: [bound(named('Tx', string, S)), S], boundNamedNumber: [bound(named('N', number, S)), S], boundNamedList: [bound(named('L', listOf(string), S)), S],
     object: [object({ a: [string, S] }), S], objectWithMore: [object({ a: [string, S], b: [optional(number), S] }), S], boundObject: [bound(object({ a: [string, S] })), S],
   };
 
@@ -220,7 +263,16 @@ describe('another type for a value', () => {
       ['a list of addresses to a list of texts, through a shared type', named('Pics', listOf(media), S), [listOf(string), S], 'differently'],
       ['a default in bound rows to another in fixed ones', [bound(list([optional(string, 'a'), S])), S], [list([optional(string, 'b'), S]), S], 'differently'],
       ['a default of a shared type to another', [optional(Text, 'a'), S], [optional(string, 'b'), S], 'differently'],
+      // The standard's own types for a bound value, which say in one word what the others write out.
+      ['a bound date to a bound text', [bound(date), S], [bound(string), S], 'differently'],
+      ['a bound address to a bound text', [bound(media), S], [bound(string), S], 'differently'],
+      ['a bound shared date to a bound text', [bound(Day), S], [bound(string), S], 'differently'],
+      ['a bound list of addresses to a bound list of texts', [bound(listOf(media)), S], [bound(listOf(string)), S], 'differently'],
+      ['a bound choice to a bound text', [bound(choice('a')), S], [bound(string), S], 'refuses'],
+      ['a bound whole number to a bound number', [bound(integer), S], [bound(number), S], 'refuses'],
+      ['a bound text to a bound date', [bound(string), S], [bound(date), S], 'draws'],
       // The controls: the same meaning, written in another way.
+      ['a bound shared text to a bound text', [bound(Text), S], [bound(string), S], 'draws'],
       ['a shared address to an address', Pic, [media, S], 'draws'],
       ['an address to a shared address', [media, S], Pic, 'draws'],
       ['a shared address to another shared address', Pic, named('Img', media, S), 'draws'],
@@ -246,6 +298,14 @@ describe('another type for a value', () => {
     for (const $ref of ['#/$defs/T', 'common_types.json#/$defs/DynamicString']) {
       expect(olderPage(catalogChanges(of({ $ref, maxLength: 5 }), of({ $ref })))).toBe('refuses');
       expect(olderPage(catalogChanges(of({ $ref, title: 'T' }), of({ $ref })))).toBe('draws');
+      expect(olderPage(catalogChanges(of({ $ref, maxLength: 5 }), of({ type: 'string' })))).toBe('refuses');
+      expect(olderPage(catalogChanges(of({ $ref }), of({ type: 'string' })))).toBe('draws');
     }
+    // Two of the three forms of a bound value are not all of them.
+    const [binding, call] = ['DataBinding', 'FunctionCall'].map((name) => ({ $ref: `common_types.json#/$defs/${name}` }));
+    const dynamic = of({ $ref: 'common_types.json#/$defs/DynamicString' });
+    expect(olderPage(catalogChanges(of({ oneOf: [{ type: 'string' }, binding] }), dynamic))).toBe('refuses');
+    expect(olderPage(catalogChanges(of({ oneOf: [binding, call] }), dynamic))).toBe('refuses');
+    expect(olderPage(catalogChanges(of({ oneOf: [call, { type: 'string' }, binding] }), dynamic))).toBe('draws');
   });
 });

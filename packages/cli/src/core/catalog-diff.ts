@@ -124,24 +124,27 @@ function writtenOut(schema: Json): { literal: Json; others: unknown[] } | null {
   return literals.length === 1 ? { literal: literals[0] as Json, others: members.filter((member) => member !== literals[0]) } : null;
 }
 
-const refName = (schema: Json): string => (typeof schema.$ref === 'string' ? (schema.$ref.split('/').at(-1) ?? '') : '');
+/** Where the name stands in the address of a type. */
+const nameAt = (ref: string): number => ref.lastIndexOf('/') + 1;
+const refName = (schema: Json): string => (typeof schema.$ref === 'string' ? schema.$ref.slice(nameAt(schema.$ref)) : '');
 /** A path or a call: where a value comes from, and nothing about the value. */
 const isBinding = (schema: unknown): boolean => isObject(schema) && ['DataBinding', 'FunctionCall'].includes(refName(schema));
 const unionOf = (schema: Json): readonly unknown[] | undefined => [schema.oneOf, schema.anyOf].find((list) => Array.isArray(list)) as readonly unknown[] | undefined;
 
 /** What a page draws a value by, beside its type: these words, and `key` where rows are told apart by it. */
 const MARKS = ['default', 'format', 'x-a2ui-url-context'] as const;
-function marksOf(schema: Json): Json {
-  const marks: Record<string, unknown> = {};
-  for (const word of MARKS) if (schema[word] !== undefined) marks[word] = schema[word];
-  if (typeof schema.description === 'string' && schema.description.endsWith(KEY_SENTENCE)) marks.key = true;
-  return marks;
+/** A mark, with what is asked of it wherever a setting has it: its content's number, and how it is shown. */
+interface Mark {
+  value: unknown;
+  content: number;
+  shown: string;
 }
+type Marks = Readonly<Partial<Record<(typeof MARKS)[number] | 'key', Mark>>>;
 
-/** What an older page does where one mark changed. */
-function markPage(mark: string, was: unknown, is: unknown): OlderPage {
+/** What an older page does where one mark changed. `always` says that a newer server never leaves the setting out. */
+function markPage(mark: string, was: unknown, is: unknown, always: boolean): OlderPage {
   // The page fills in its own default where the message leaves the setting out.
-  if (mark === 'default') return 'differently';
+  if (mark === 'default') return always ? 'draws' : 'differently';
   // Only an address is checked in the page. A view may still expect the text of a date.
   return was === undefined ? 'draws' : was === 'uri' ? 'refuses' : 'differently';
 }
@@ -152,22 +155,53 @@ function sizeOf(schema: Json): number {
   return Object.values(schema).reduce<number>((sum, value) => sum + (Array.isArray(value) ? value.reduce<number>((all, item) => all + one(item), 1) : isObject(value) ? Object.keys(value).length : one(value)), 1);
 }
 
-/** A schema through the shared types of its document: the words a value is checked by, its marks, and how much was read. */
-function meaning(schema: Json, types: Json, inUnion = false): { checked: Json; marks: Json; size: number } {
-  const wordsOf = (value: Json): Json => Object.fromEntries(Object.entries(value).filter(([key]) => !SILENT.has(key)));
-  let [found, marks, checked, size] = [schema, marksOf(schema), wordsOf(schema), sizeOf(schema)];
-  // A type with another word beside it is not that type alone, so it is left as it is.
-  for (let hops = 0; hops < 32 && typeof found.$ref === 'string' && found.$ref.startsWith('#/$defs/') && Object.keys(checked).length === 1; hops++) {
-    found = objectAt(types, refName(found));
-    [marks, checked, size] = [{ ...marksOf(found), ...marks }, wordsOf(found), size + sizeOf(found)];
+/** What one schema says itself. */
+interface Reading {
+  /** The words that a value is checked by. */
+  checked: Json;
+  marks: Marks;
+  size: number;
+  /** The shared type of its document that it is, where it says nothing else. */
+  type: string | undefined;
+  /** The one form of a union that is no path and no call. */
+  fixed: Json | undefined;
+}
+type Read = (schema: Json) => Reading;
+
+/** Reads each schema once, so a large type costs its size and not its size for each setting that uses it. */
+function readings(content: ContentNumber): Read {
+  const known = new WeakMap<Json, Reading>();
+  return (schema) => {
+    const before = known.get(schema);
+    if (before) return before;
+    const checked: Json = Object.fromEntries(Object.entries(schema).filter(([key]) => !SILENT.has(key)));
+    const mark = (value: unknown): Mark => ({ value, content: content(value), shown: text(value) });
+    const marks: { -readonly [name in keyof Marks]: Mark } = {};
+    for (const word of MARKS) if (schema[word] !== undefined) marks[word] = mark(schema[word]);
+    if (typeof schema.description === 'string' && schema.description.endsWith(KEY_SENTENCE)) marks.key = mark(true);
+    // A type with another word beside it is not that type alone.
+    const alone = typeof schema.$ref === 'string' && schema.$ref.startsWith('#/$defs/') && Object.keys(checked).length === 1;
+    const forms = (unionOf(schema) ?? []).filter((member) => !isBinding(member));
+    const reading: Reading = { checked, marks, size: sizeOf(schema), type: alone ? refName(schema) : undefined, fixed: forms.length === 1 && isObject(forms[0]) ? forms[0] : undefined };
+    known.set(schema, reading);
+    return reading;
+  };
+}
+
+/** A schema through the shared types of its document: the words a value is checked by, its marks, and how much there was to read. */
+function meaning(schema: Json, types: Json, read: Read, inUnion = false): { checked: Json; marks: Marks; size: number } {
+  let found = read(schema);
+  let { marks, size } = found;
+  for (let hops = 0; hops < 32 && found.type !== undefined; hops++) {
+    found = read(objectAt(types, found.type));
+    [marks, size] = [{ ...found.marks, ...marks }, size + found.size];
   }
   // The marks of a value that may be bound stand on its fixed form, or beside the union.
-  const fixed = inUnion ? [] : (unionOf(checked) ?? []).filter((member) => !isBinding(member));
-  if (fixed.length === 1 && isObject(fixed[0])) {
-    const inner = meaning(fixed[0], types, true);
+  if (!inUnion && found.fixed) {
+    const inner = meaning(found.fixed, types, read, true);
     [marks, size] = [{ ...inner.marks, ...marks }, size + inner.size];
   }
-  return { checked, marks, size };
+  return { checked: found.checked, marks, size };
 }
 
 /** The changes from `before` to `after`, those that an older page may not draw first. */
@@ -177,7 +211,7 @@ export function catalogChanges(before: Json, after: Json): CatalogChange[] {
   const add = (where: string, kind: CatalogChange['kind'], change: string, older_page: OlderPage = 'draws'): void => void changes.push({ where, kind, change, older_page });
   const content = contentNumbers();
   const same: SameContent = (a, b, key) => content(a, key) === content(b, key);
-  const sides: Sides = { newTypes, oldTypes, content, left: EFFORT };
+  const sides: Sides = { newTypes, oldTypes, content, read: readings(content), left: EFFORT };
 
   const sentence = (was: Json, is: Json, key: string, where: string): void => {
     if (same(was[key], is[key])) return;
@@ -186,13 +220,13 @@ export function catalogChanges(before: Json, after: Json): CatalogChange[] {
   };
 
   /** Names of one kind that came or went; `both` gets those that stayed. */
-  const names = (was: Map<string, unknown>, is: Map<string, unknown>, at: string, kind: CatalogChange['kind'], page: (name: string, isNew: boolean) => OlderPage, both: (was: Json, is: Json, where: string) => void, news: (name: string) => string = () => 'is new'): void => {
+  const names = (was: Map<string, unknown>, is: Map<string, unknown>, at: string, kind: CatalogChange['kind'], page: (name: string, isNew: boolean) => OlderPage, both: (was: Json, is: Json, where: string, name: string) => void, news: (name: string) => string = () => 'is new'): void => {
     for (const name of new Set([...was.keys(), ...is.keys()])) {
       const where = at === '' ? name : `${at}.${name}`;
       const [a, b] = [was.get(name), is.get(name)];
       if (!is.has(name)) add(where, kind, 'is gone', page(name, false));
       else if (!was.has(name)) add(where, kind, news(name), page(name, true));
-      else if (isObject(a) && isObject(b)) both(a, b, where);
+      else if (isObject(a) && isObject(b)) both(a, b, where, name);
       else if (!same(a, b)) add(where, 'value', `was ${text(a)} and is ${text(b)}`, 'refuses');
     }
   };
@@ -218,20 +252,21 @@ export function catalogChanges(before: Json, after: Json): CatalogChange[] {
     if (!same(old.others, now.others) || changes.length === told) add(where, 'other', `the metadata was ${text(was.metadata)} and is ${text(is.metadata)}`);
   };
 
-  const schema = (was: Json, is: Json, where: string): void => {
+  /** `always`: a newer server never leaves this setting out. */
+  const schema = (was: Json, is: Json, where: string, always = false): void => {
     if (same(was, is)) return;
     const seen = new Set<string>(['description', ...MARKS, 'allowedParents', 'allowedChildren', 'metadata']);
     sentence(was, is, 'description', where);
     const [wasUnion, isUnion] = [writtenOut(was), writtenOut(is)];
     const alike = wasUnion !== null && isUnion !== null && same(wasUnion.others, isUnion.others, 'oneOf');
     // The marks of two fixed forms are told where those are compared.
-    const [oldMarks, newMarks] = [meaning(was, oldTypes, alike).marks, meaning(is, newTypes, alike).marks];
+    const [oldMarks, newMarks] = [meaning(was, oldTypes, sides.read, alike).marks, meaning(is, newTypes, sides.read, alike).marks];
     for (const [mark, name] of [['default', 'default'], ['format', 'format'], ['x-a2ui-url-context', 'address mark']] as const) {
       const [a, b] = [oldMarks[mark], newMarks[mark]];
-      if (same(a, b)) continue;
-      add(where, mark === 'default' ? 'default' : 'format', a === undefined ? `now has the ${name} ${text(b)}` : b === undefined ? `no longer has the ${name} ${text(a)}` : `the ${name} was ${text(a)} and is ${text(b)}`, markPage(mark, a, b));
+      if (a?.content === b?.content) continue;
+      add(where, mark === 'default' ? 'default' : 'format', a === undefined ? `now has the ${name} ${b?.shown}` : b === undefined ? `no longer has the ${name} ${a.shown}` : `the ${name} was ${a.shown} and is ${b.shown}`, markPage(mark, a?.value, b?.value, always));
     }
-    if (oldMarks.key !== undefined && newMarks.key === undefined) add(where, 'key', 'rows are no longer told apart by it, and an older page leaves out a row that repeats it', markPage('key', true, undefined));
+    if (oldMarks.key !== undefined && newMarks.key === undefined) add(where, 'key', 'rows are no longer told apart by it, and an older page leaves out a row that repeats it', markPage('key', true, undefined, always));
     for (const [key, words_] of [['allowedParents', 'stand in'], ['allowedChildren', 'hold']] as const) {
       const [allowed, now] = [was[key], is[key]];
       if (same(allowed, now, key)) continue;
@@ -259,13 +294,13 @@ export function catalogChanges(before: Json, after: Json): CatalogChange[] {
     }
     if (alike) {
       seen.add('oneOf');
-      schema(wasUnion.literal, isUnion.literal, where);
+      schema(wasUnion.literal, isUnion.literal, where, always);
     }
     let [a, b] = [was, is];
     const [old, now] = [fieldsOf(was), fieldsOf(is)];
     if (old.properties.size > 0 && now.properties.size > 0) {
       [a, b] = [old.rest, now.rest];
-      names(old.properties, now.properties, where, 'setting', (name, isNew) => (isNew || old.required.has(name) ? 'refuses' : 'draws'), schema, (name) => (now.required.has(name) ? 'is new and required' : 'is new and may be left out'));
+      names(old.properties, now.properties, where, 'setting', (name, isNew) => (isNew || old.required.has(name) ? 'refuses' : 'draws'), (a, b, at, name) => schema(a, b, at, now.required.has(name)), (name) => (now.required.has(name) ? 'is new and required' : 'is new and may be left out'));
       for (const name of old.properties.keys()) {
         if (!now.properties.has(name) || old.required.has(name) === now.required.has(name)) continue;
         add(`${where}.${name}`, 'required', now.required.has(name) ? 'is now required' : 'may now be left out', now.required.has(name) ? 'draws' : 'refuses');
@@ -273,16 +308,17 @@ export function catalogChanges(before: Json, after: Json): CatalogChange[] {
     }
     const rest = (value: Json): Json => Object.fromEntries(Object.entries(value).filter(([key]) => !seen.has(key)));
     const [left, right] = [rest(a), rest(b)];
-    if (!same(left, right)) add(where, 'value', `the value was ${text(left)} and is ${text(right)}`, fits(right, left, sides, { is: marksOf(is), was: marksOf(was) }));
+    if (!same(left, right)) add(where, 'value', `the value was ${text(left)} and is ${text(right)}`, fits(right, left, sides, { is: sides.read(is).marks, was: sides.read(was).marks, always }));
   };
 
+  const whole = (was: Json, is: Json, where: string): void => schema(was, is, where);
   const mapAt = (value: Json, key: string): Map<string, unknown> => new Map(Object.entries(objectAt(value, key)));
   const known = (value: Json): Map<string, unknown> => new Map([...mapAt(value, '$defs')].filter(([name]) => !LISTS.has(name)));
   const newOnly = (_name: string, isNew: boolean): OlderPage => (isNew ? 'refuses' : 'draws');
-  names(mapAt(before, 'components'), mapAt(after, 'components'), '', 'component', newOnly, schema);
-  names(mapAt(before, 'functions'), mapAt(after, 'functions'), '', 'function', newOnly, schema);
+  names(mapAt(before, 'components'), mapAt(after, 'components'), '', 'component', newOnly, whole);
+  names(mapAt(before, 'functions'), mapAt(after, 'functions'), '', 'function', newOnly, whole);
   // A setting that goes by another type says so itself.
-  names(known(before), known(after), '', 'type', () => 'draws', schema);
+  names(known(before), known(after), '', 'type', () => 'draws', whole);
   for (const key of ['title', 'description', 'instructions']) sentence(before, after, key, 'the catalog');
   const done = new Set(['components', 'functions', '$defs', 'title', 'description', 'instructions', ...IDS]);
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
@@ -315,6 +351,7 @@ interface Sides {
   newTypes: Json;
   oldTypes: Json;
   content: ContentNumber;
+  read: Read;
   /** What is left of EFFORT. */
   left: number;
 }
@@ -331,47 +368,60 @@ const BOUND: Readonly<Record<string, Json>> = {
   DynamicValue: { oneOf: ['string', 'number', 'boolean', 'array', 'object'].map((type) => ({ type })) },
 };
 const literalOf = (schema: Json): Json | undefined => (Object.hasOwn(BOUND, refName(schema)) ? BOUND[refName(schema)] : undefined);
+/** Such a type written out: its fixed value, a path and a call, which stand beside it in the standard's document. */
+function formsOf(schema: Json): Json[] {
+  const literal = literalOf(schema);
+  if (literal === undefined || typeof schema.$ref !== 'string') return [];
+  const beside = schema.$ref.slice(0, nameAt(schema.$ref));
+  return [literal, { $ref: `${beside}DataBinding` }, { $ref: `${beside}FunctionCall` }];
+}
 
 /**
  * What a page with `was` does with the values that `is` allows. It refuses where
  * it cannot be shown that `was` allowed each of them. `above` has the marks of the
- * unions that the two stand in.
+ * unions that the two stand in, and whether a newer server always sends the value.
  */
-function fits(is: Json, was: Json, sides: Sides, above: { is: Json; was: Json } = { is: {}, was: {} }): OlderPage {
+function fits(is: Json, was: Json, sides: Sides, above: { is: Marks; was: Marks; always: boolean } = { is: {}, was: {}, always: false }): OlderPage {
   if (sides.left <= 0) return 'refuses';
-  const [isMeant, wasMeant] = [meaning(is, sides.newTypes), meaning(was, sides.oldTypes)];
+  const [isMeant, wasMeant] = [meaning(is, sides.newTypes, sides.read), meaning(was, sides.oldTypes, sides.read)];
   const [now, old] = [isMeant.checked, wasMeant.checked];
-  const marks = { is: { ...above.is, ...isMeant.marks }, was: { ...above.was, ...wasMeant.marks } };
+  const marks = { is: { ...above.is, ...isMeant.marks }, was: { ...above.was, ...wasMeant.marks }, always: above.always };
   const same = (a: unknown, b: unknown, key?: string): boolean => sides.content(a, key) === sides.content(b, key);
   sides.left -= isMeant.size + wasMeant.size;
 
-  const union = unionOf(now);
-  if (union) {
+  const each = (forms: readonly unknown[]): OlderPage => {
     let worst: OlderPage = 'draws';
-    for (const member of union) {
-      worst = worse(worst, isObject(member) ? fits(member, was, sides, { is: marks.is, was: above.was }) : 'refuses');
+    for (const form of forms) {
+      worst = worse(worst, isObject(form) ? fits(form, was, sides, { ...marks, was: above.was }) : 'refuses');
       if (worst === 'refuses') break;
     }
     return worst;
-  }
+  };
+  const union = unionOf(now);
+  if (union) return each(union);
 
   let page: OlderPage = 'draws';
-  for (const mark of [...MARKS, 'key']) if (!same(marks.was[mark], marks.is[mark])) page = worse(page, markPage(mark, marks.was[mark], marks.is[mark]));
+  for (const mark of [...MARKS, 'key'] as const) {
+    const [a, b] = [marks.was[mark], marks.is[mark]];
+    if (a?.content !== b?.content) page = worse(page, markPage(mark, a?.value, b?.value, marks.always));
+  }
   if (page === 'refuses' || Object.keys(old).length === 0) return page;
   if (typeof now.$ref === 'string' && now.$ref === old.$ref) return Object.keys(old).every((key) => same(old[key], now[key], key)) ? page : 'refuses';
   const either = unionOf(old);
   if (either) {
     let best: OlderPage = 'refuses';
     for (const member of either) {
-      const one = isObject(member) ? fits(is, member, sides, { is: above.is, was: marks.was }) : 'refuses';
+      const one = isObject(member) ? fits(is, member, sides, { ...marks, is: above.is }) : 'refuses';
       if (RANK[one] < RANK[best]) best = one;
       if (best === 'draws') break;
     }
-    return best;
+    // No one form takes all of a type that is a union itself. Its own forms may each be taken by another.
+    const forms = best === 'refuses' ? formsOf(now) : [];
+    return forms.length > 0 ? each(forms) : best;
   }
   if (old.$ref !== undefined) {
     const [literal, given] = [literalOf(old), now.$ref === undefined ? now : literalOf(now)];
-    if (literal === undefined) return 'refuses';
+    if (literal === undefined || Object.keys(old).length > 1) return 'refuses';
     return given === undefined ? (isBinding(now) ? page : 'refuses') : fits(given, literal, sides, marks);
   }
   if (now.$ref !== undefined || now.allOf !== undefined || old.allOf !== undefined) return 'refuses';
@@ -398,7 +448,7 @@ function fits(is: Json, was: Json, sides: Sides, above: { is: Json; was: Json } 
     if (page === 'refuses') break;
     const before = b.properties.get(name);
     if (before === undefined) page = closed(old) ? 'refuses' : page;
-    else page = worse(page, isObject(field) && isObject(before) ? fits(field, before, sides) : 'refuses');
+    else page = worse(page, isObject(field) && isObject(before) ? fits(field, before, sides, { is: {}, was: {}, always: a.required.has(name) }) : 'refuses');
   }
   return page;
 }
