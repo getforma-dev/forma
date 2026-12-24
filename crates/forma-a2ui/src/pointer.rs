@@ -34,33 +34,26 @@ pub fn is_prototype_key(name: &str) -> bool {
 
 /// The segments of an absolute path into a surface's data, unescaped.
 ///
-/// `""` and `/` are the root, and a trailing slash makes no other path, as A2UI reads them.
+/// `""` and `/` are the root. Empty segments are dropped, as A2UI reads them: `/a//b/` is `/a/b`.
 ///
 /// # Errors
 ///
 /// [`PointerError`] when the path is malformed or holds a prototype key.
 pub fn parse(path: &str) -> Result<Vec<String>, PointerError> {
-    let Some(rest) = path.strip_prefix('/') else {
-        return if path.is_empty() {
-            Ok(Vec::new())
-        } else {
-            Err(PointerError::Syntax)
-        };
-    };
-    segments(rest)
+    if !path.is_empty() && !path.starts_with('/') {
+        return Err(PointerError::Syntax);
+    }
+    segments(path)
 }
 
 /// Checks the path of a binding, which may also be relative to the item of a list.
 pub(crate) fn check_binding(path: &str) -> Result<(), PointerError> {
-    segments(path.strip_prefix('/').unwrap_or(path)).map(drop)
+    segments(path).map(drop)
 }
 
 fn segments(text: &str) -> Result<Vec<String>, PointerError> {
-    let text = text.strip_suffix('/').unwrap_or(text);
-    if text.is_empty() {
-        return Ok(Vec::new());
-    }
     text.split('/')
+        .filter(|segment| !segment.is_empty())
         .map(|segment| {
             let mut after_tilde = segment.split('~').skip(1);
             if !after_tilde.all(|rest| rest.starts_with(['0', '1'])) {
@@ -105,7 +98,7 @@ mod tests {
         assert_eq!(names("/a~1b/c~0d"), Ok("a/b|c~d".to_owned()));
         // `~01` is `~1`, never `/`: the order of the two replacements matters.
         assert_eq!(names("/m~01/~10/~00"), Ok("m~1|/0|~0".to_owned()));
-        assert_eq!(names("/foo/"), Ok("foo".to_owned()));
+        assert_eq!(names("//a///b//"), Ok("a|b".to_owned()));
         assert_eq!(parse(""), Ok(Vec::new()));
         assert_eq!(parse("/"), Ok(Vec::new()));
     }

@@ -1,7 +1,7 @@
 //! What the generated types keep, refuse and write.
 
-use forma_a2ui::table::{check, Kind};
 use forma_a2ui::schema::{CATALOG_DEFINITION, COMPONENT_ID, SCHEMA};
+use forma_a2ui::table::{check, Kind};
 use forma_a2ui::types::*;
 use serde_json::{from_value, json, to_value, Value};
 
