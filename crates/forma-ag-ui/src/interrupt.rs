@@ -30,6 +30,16 @@ pub struct Answer {
     pub entry: ResumeEntry,
 }
 
+/// What [`PendingInterrupts::answer`] took from a request.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Resumed {
+    /// One for each interrupt that was pending, in the order they were raised.
+    pub answers: Vec<Answer>,
+    /// The ids of entries that came while nothing was pending. They approve
+    /// nothing. The run goes on without them, and the log should have a warning.
+    pub ignored: Vec<String>,
+}
+
 /// Why a request does not continue its thread. Nothing of it may run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -39,8 +49,8 @@ pub enum ResumeError {
         /// The id of the interrupt.
         id: String,
     },
-    /// The thread does not wait on this interrupt: it never did, or it has its
-    /// answer already.
+    /// The thread waits on others and not on this one: it never did, or it has
+    /// its answer already.
     NotPending {
         /// The id the entry names.
         id: String,
@@ -111,18 +121,29 @@ impl PendingInterrupts {
     }
 
     /// Takes the `resume` list of the thread's next request, empty if it has
-    /// none. The answers come in the order the interrupts were raised, and then
-    /// nothing is pending any more.
+    /// none. Then nothing is pending any more.
+    ///
+    /// A thread that waits for nothing takes every list and ignores its entries.
+    /// A page that did not see its answer arrive still holds the questions and
+    /// can send nothing without them, so a refusal would lock it out for good.
     ///
     /// # Errors
     ///
-    /// When the list does not answer every pending interrupt once, answers
-    /// another one, or resolves one whose time is over. Everything stays pending.
+    /// When something is pending and the list does not answer all of it once,
+    /// answers another interrupt, or resolves one whose time is over. Everything
+    /// stays pending.
     pub fn answer(
         &mut self,
         resume: &[ResumeEntry],
         now: SystemTime,
-    ) -> Result<Vec<Answer>, ResumeError> {
+    ) -> Result<Resumed, ResumeError> {
+        if self.0.is_empty() {
+            let ignored = resume.iter().map(|entry| entry.interrupt_id.clone());
+            return Ok(Resumed {
+                answers: Vec::new(),
+                ignored: ignored.collect(),
+            });
+        }
         let mut named = BTreeSet::new();
         for entry in resume {
             let id = &entry.interrupt_id;
@@ -154,7 +175,10 @@ impl PendingInterrupts {
             });
         }
         self.0.clear();
-        Ok(answers)
+        Ok(Resumed {
+            answers,
+            ignored: Vec::new(),
+        })
     }
 }
 

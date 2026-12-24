@@ -189,6 +189,8 @@ async fn a_thread_that_was_asked_takes_nothing_but_the_whole_answer() {
         .filter_map(|event| event["delta"].as_str())
         .collect();
     assert_eq!(text, "Deleted \"spring\". Kept \"autumn\". ");
-    let again = post(&app, "/run/interrupt", answers("r3", whole)).await;
-    assert_eq!(again.status(), StatusCode::CONFLICT);
+    // Sent again, it approves nothing, and the thread goes on.
+    let again = events(post(&app, "/run/tool", answers("r3", whole)).await).await;
+    assert!(!json!(again).to_string().contains("Deleted"));
+    assert_eq!(again.last().unwrap()["outcome"]["type"], "success");
 }

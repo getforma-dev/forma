@@ -5,7 +5,7 @@ mod support;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use forma_ag_ui::types::{Interrupt, ResumeEntry};
-use forma_ag_ui::{rfc3339, PendingInterrupts, ResumeError, RunError, SequenceError};
+use forma_ag_ui::{rfc3339, PendingInterrupts, ResumeError, Resumed, RunError, SequenceError};
 use serde_json::{json, Value};
 use support::{abandon, run};
 
@@ -146,8 +146,8 @@ async fn answers_come_with_the_interrupts_the_server_kept() {
     // Kept as JSON, as a store on disk does.
     pending = serde_json::from_value(serde_json::to_value(&pending).unwrap()).unwrap();
     let given = entries(json!([cancelled("j"), resolved("i")]));
-    let answers = pending.answer(&given, at(NOW)).unwrap();
-    assert_eq!(answers.len(), 2);
+    let Resumed { answers, ignored } = pending.answer(&given, at(NOW)).unwrap();
+    assert_eq!((answers.len(), ignored.len()), (2, 0));
     assert_eq!(answers[0].interrupt, kept);
     assert_eq!(answers[0].entry, given[1]);
     assert_eq!(answers[1].interrupt, ask("j"));
@@ -166,7 +166,7 @@ async fn refused(resume: Value, wanted: ResumeError, code: &str) {
     assert_eq!(error.code(), code);
     assert_eq!(pending, before);
     let whole = entries(json!([resolved("i"), resolved("j")]));
-    assert_eq!(pending.answer(&whole, at(NOW)).unwrap().len(), 2);
+    assert_eq!(pending.answer(&whole, at(NOW)).unwrap().answers.len(), 2);
 }
 
 #[tokio::test]
@@ -187,14 +187,6 @@ async fn an_answer_to_an_interrupt_that_is_not_pending_is_refused() {
     let wanted = ResumeError::NotPending { id: "k".into() };
     let resume = json!([resolved("i"), resolved("j"), resolved("k")]);
     refused(resume, wanted, "INTERRUPT_NOT_PENDING").await;
-
-    // A thread that waits for nothing takes a request, and no answer.
-    let mut nothing = PendingInterrupts::default();
-    assert_eq!(nothing.answer(&[], at(NOW)), Ok(Vec::new()));
-    assert_eq!(
-        nothing.answer(&entries(json!([resolved("i")])), at(NOW)),
-        Err(ResumeError::NotPending { id: "i".into() })
-    );
 }
 
 #[tokio::test]
@@ -205,11 +197,46 @@ async fn two_answers_to_one_interrupt_are_refused_in_one_request_and_in_two() {
 
     let mut pending = asked(vec![ask("i")]).await;
     let resume = entries(json!([resolved("i")]));
-    assert_eq!(pending.answer(&resume, at(NOW)).unwrap().len(), 1);
-    assert_eq!(
-        pending.answer(&resume, at(NOW)),
-        Err(ResumeError::NotPending { id: "i".into() })
-    );
+    assert_eq!(pending.answer(&resume, at(NOW)).unwrap().answers.len(), 1);
+    let again = pending.answer(&resume, at(NOW)).unwrap();
+    assert_eq!(again.answers, []);
+    assert_eq!(again.ignored, ["i"]);
+}
+
+/// A page that missed the response to its answer can send nothing but that
+/// answer, so the thread has to go on.
+#[tokio::test]
+async fn an_answer_on_a_thread_that_waits_for_nothing_is_ignored_and_approves_nothing() {
+    let nothing = PendingInterrupts::default();
+    let unknown = json!({"interruptId": "k", "status": "approved"});
+    let lists = [
+        (json!([]), vec![]),
+        (json!([resolved("i"), cancelled("j")]), vec!["i", "j"]),
+        (
+            json!([resolved("i"), resolved("i"), unknown]),
+            vec!["i", "i", "k"],
+        ),
+    ];
+    for (resume, ids) in lists {
+        let mut pending = nothing.clone();
+        let resumed = pending.answer(&entries(resume), at(NOW)).expect("goes on");
+        assert_eq!(resumed.answers, []);
+        assert_eq!(resumed.ignored, ids);
+        assert_eq!(pending, nothing);
+    }
+}
+
+/// The way out for a page that missed the question itself.
+#[tokio::test]
+async fn what_is_pending_can_be_asked_again() {
+    let mut pending = asked(vec![ask("i"), expiring("j", &rfc3339(at(NOW)))]).await;
+    let missed = entries(json!([resolved("before")]));
+    assert!(pending.answer(&missed, at(NOW)).is_err());
+    let (run, page) = run().await;
+    let (_, again) = run.interrupt(pending.interrupts().to_vec()).await.unwrap();
+    assert_eq!(again, pending);
+    let interrupts = &page.events()[1]["outcome"]["interrupts"];
+    assert_eq!([&interrupts[0]["id"], &interrupts[1]["id"]], ["i", "j"]);
 }
 
 #[tokio::test]
@@ -230,9 +257,9 @@ async fn an_expired_interrupt_can_be_cancelled_and_not_resolved() {
             assert_eq!(taken.unwrap_err().code(), "INTERRUPT_EXPIRED");
             assert_eq!(pending.interrupts().len(), 2);
             let moves_on = entries(json!([resolved("i"), cancelled("j")]));
-            assert_eq!(pending.answer(&moves_on, at(now)).unwrap().len(), 2);
+            assert_eq!(pending.answer(&moves_on, at(now)).unwrap().answers.len(), 2);
         } else {
-            assert_eq!(taken.unwrap().len(), 2);
+            assert_eq!(taken.unwrap().answers.len(), 2);
         }
     }
 }

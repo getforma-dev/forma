@@ -688,8 +688,9 @@ pub fn frame(event: &Event) -> Result<Vec<u8>, serde_json::Error>;
 pub struct PendingInterrupts(/* private */);
 impl PendingInterrupts {
     pub fn interrupts(&self) -> &[Interrupt];
-    pub fn answer(&mut self, resume: &[ResumeEntry], now: SystemTime) -> Result<Vec<Answer>, ResumeError>;
+    pub fn answer(&mut self, resume: &[ResumeEntry], now: SystemTime) -> Result<Resumed, ResumeError>;
 }
+pub struct Resumed { pub answers: Vec<Answer>, pub ignored: Vec<String> }   // `ignored`: ids that came while nothing was pending
 pub struct Answer { pub interrupt: Interrupt, pub entry: ResumeEntry }   // the interrupt as the server kept it
 pub enum ResumeError { Uncovered { id }, NotPending { id }, Repeated { id }, Expired { id }, Status { id } }   // and `code()`
 pub fn rfc3339(time: SystemTime) -> String;                              // for `expiresAt`
@@ -722,8 +723,10 @@ Writing is `async`, because a page that stops reading has to slow the producer, 
 
 **A run that asks hands back what its thread now waits on.** `interrupt` closes what is open, ends the run and returns `PendingInterrupts`. The server keeps it for the thread before it lets go of the sink, so no answer can come before its question is kept.
 
-- Every request of a thread goes through `answer`, also one without a `resume` list. It takes the whole list or refuses it with the reason, and a refusal changes nothing. Taking it empties the value, so a second answer finds nothing pending. For that the store holds the thread's lock, or its row, across the call: FORMA-467's `ThreadStore` keeps the value in the thread's record.
-- The standard lets a producer go on past an entry it does not know, with a warning. We refuse the request (AS-7).
+- Every request of a thread goes through `answer`, also one without a `resume` list. It takes the whole list or refuses it with the reason, and a refusal changes nothing. Taking it empties the value, so a second answer finds nothing pending and approves nothing. For that the store holds the thread's lock, or its row, across the call: FORMA-467's `ThreadStore` keeps the value in the thread's record.
+- **A page that missed the response to its answer is not locked out.** It still holds the questions, and both our client and the official one send nothing without an answer to them. The official one also holds them when the resuming run fails. So when nothing is pending, `answer` takes the request, gives no `Answer`, and names the entries in `ignored`. They never count as an approval (AS-7). The server writes a warning and runs the request as one without a `resume` list, which is what the standard asks for an entry the producer does not know.
+- While something is pending, an entry for anything else refuses the whole request. The standard would let the run go on without it. We do not, because the person answered another question than the one that is open.
+- **A page that missed the question itself** cannot answer it, and every request it sends is refused. The way out is to ask again: a run that ends with `interrupt(pending.interrupts().to_vec())`. The ids stay the same, so an answer still counts once. The standard allows this for an interrupt without an entry. The server that owns the thread decides when (FORMA-467).
 - A resume entry names an interrupt by its id alone, and the standard makes ids unique within one run only. So the server gives each an id the thread has never used, or an old answer would fit a new question.
 - The guard refuses two interrupts with one id, and an `expiresAt` that is not RFC 3339, which the page and the server could read differently.
 
@@ -839,7 +842,7 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-508 to FORMA-510 | `src/eval/` and `src/ssr.rs`, with the `instanceId` and marker rules of section 5. FORMA-509 is in `forma-ir` | `validate.rs` |
 | FORMA-511 | `adopt.ts` and `ComponentImplementation.adopt`. A component without `adopt`, or one that does not match, is rebuilt alone | The slots of `kernel.ts` |
 | FORMA-514, FORMA-516 | `src/agent/`, which calls `Validator::check` for each message and `complete` at the end | `validate.rs` |
-| FORMA-517 | `bridge/approval.ts`, over `selectInterrupts` and the Basic Catalog. The approval state stays in `src/interrupt.rs` | `families/interrupts.ts` |
+| FORMA-517 | `bridge/approval.ts`, over `selectInterrupts` and the Basic Catalog. The approval state stays in `src/interrupt.rs`. An entry in `Resumed::ignored` is never an approval | `families/interrupts.ts` |
 | FORMA-518 | Consent in `tools.ts`: each tool declares its effect, and one with side effects asks before it runs (AS-7) | `families/tools.ts` |
 | FORMA-519, FORMA-520 | `src/audit.rs`, called from `run.rs` and `trust.rs` at named points, with no message text in the default record. `ThreadStore` gains replay: snapshots at the head of a response, which the page reads as ordinary snapshots | Event contents, the reader |
 | FORMA-522 | New files `families/reasoning.ts` and `families/subagents.ts`, and reasoning chunks in `chunks.ts` | The other families, `sequence.ts` |

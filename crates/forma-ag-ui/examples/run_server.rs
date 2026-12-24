@@ -8,6 +8,7 @@
 //! `POST /run/{scenario}` with an AG-UI `RunAgentInput` as the body, and
 //! `POST /stop/{run id}` is the stop button. After `interrupt` and `expired`, the
 //! next request of the thread has to answer the two interrupts in its `resume`.
+//! Sent again, the answers are ignored and the scenario runs.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -23,8 +24,8 @@ use forma_ag_ui::types::{
     AddOperation, Interrupt, JsonPatchOperation, ReplaceOperation, ResumeEntryStatus, RunAgentInput,
 };
 use forma_ag_ui::{
-    rfc3339, Answer, Canceller, ChannelError, ChannelSink, PendingInterrupts, Run, RunError,
-    RunIds, RunStream,
+    rfc3339, Answer, Canceller, ChannelError, ChannelSink, PendingInterrupts, Resumed, Run,
+    RunError, RunIds, RunStream,
 };
 use serde_json::{json, Value};
 
@@ -86,21 +87,27 @@ async fn run(
         return StatusCode::BAD_REQUEST.into_response();
     };
     // Nothing runs, and no stream starts, before the thread has its answers.
-    let answers = lock(&pending)
+    let resumed = lock(&pending)
         .entry(input.thread_id.clone())
         .or_default()
         .answer(
             input.resume.as_deref().unwrap_or_default(),
             SystemTime::now(),
         );
-    let answers = match answers {
-        Ok(answers) => answers,
+    let Resumed { answers, ignored } = match resumed {
+        Ok(resumed) => resumed,
         Err(error) => {
             let body = json!({"error": error.to_string(), "code": error.code()}).to_string();
             let json = [(header::CONTENT_TYPE, "application/json")];
             return (StatusCode::CONFLICT, json, body).into_response();
         }
     };
+    if !ignored.is_empty() {
+        #[allow(clippy::print_stderr)] // a real server warns in its log
+        {
+            eprintln!("{scenario}: nothing was pending, so these answers are ignored: {ignored:?}");
+        }
+    }
     let run_id = input.run_id.clone();
     let done = Done(running.clone(), run_id.clone());
     // Held until the run is listed: a short one could end before that.

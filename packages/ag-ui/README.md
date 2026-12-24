@@ -61,6 +61,8 @@ await client.run({ threadId, runId: crypto.randomUUID(), ...resume(client.store,
   `rejected`. `failure.message` names the interrupt, and all of them still wait.
 - `expired` goes by the page's clock when it is read. No event says when, so set a timer for `expiresAt`
   if you draw it. An expired interrupt can only be cancelled.
+- If the connection is lost before the next run starts, the interrupts still wait here. Send the answers
+  again with a new `runId`: the server counts an answer once and goes on.
 - Without `interrupts()` the client does not hold the next request back, and the server has to.
 
 The Rust side is [`forma-ag-ui`](../../crates/forma-ag-ui/README.md).

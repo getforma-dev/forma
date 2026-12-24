@@ -1,7 +1,9 @@
 // What our producer sends, held to the official AG-UI schema and read by the official client and by our own
 // reader. Upstream has no suite for a producer, so this is the strongest check there is.
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import { HttpAgent } from '@ag-ui/client';
 import Ajv2020 from 'ajv/dist/2020.js';
@@ -36,13 +38,20 @@ const eventsIn = chunks => Buffer.concat(chunks).toString('utf8').split('\n\n').
   return [JSON.parse(block.slice('data: '.length))];
 });
 
+/** Far more than any scenario takes. The official client waits for ever, so a silent server would hang the lane. */
+const LIMIT_MS = 10_000;
+
+/** Every request of this file goes through here, so each one ends, its response included. */
+const send = (url, { signal, ...init }, limit = LIMIT_MS) =>
+  fetch(new URL(url, server.origin), { ...init, mode: 'cors', signal: AbortSignal.any([AbortSignal.timeout(limit), ...(signal ? [signal] : [])]) });
+
 /** A `fetch` that keeps every request and the bytes of every response. `onChunk` hears each chunk as it comes. */
-function recorder(onChunk = () => undefined) {
+function recorder(onChunk = () => undefined, limit = LIMIT_MS) {
   const requests = [];
   const chunks = [];
   const fetch = async (url, init) => {
     requests.push(JSON.parse(init.body));
-    const response = await globalThis.fetch(new URL(url, server.origin), { ...init, mode: 'cors' });
+    const response = await send(url, init, limit);
     if (!response.ok) return response;
     return new Response(response.body.pipeThrough(new TransformStream({
       transform(chunk, controller) {
@@ -144,7 +153,7 @@ function readBoth(scenario) {
     let stopped;
     // The stop button, pressed once the message has begun. Without it the scenario stops itself after a second.
     const press = chunk => {
-      if (scenario === 'cancel' && Buffer.from(chunk).includes('TEXT_MESSAGE_CONTENT')) stopped ??= fetch(`${server.origin}/stop/${runId}`, { method: 'POST' });
+      if (scenario === 'cancel' && Buffer.from(chunk).includes('TEXT_MESSAGE_CONTENT')) stopped ??= send(`/stop/${runId}`, { method: 'POST' });
     };
     const wire = recorder(press);
     const begun = performance.now();
@@ -265,7 +274,7 @@ test('an answer that is incomplete, unknown, repeated or too late is refused by 
     assert.equal(selectInterrupts(client.store).every(({ expired }) => expired === (name === 'expired')), true);
 
     // A page that skips its own check meets the server's.
-    const { status, headers, body } = await globalThis.fetch(`${server.origin}/run/${scenario}`, { method: 'POST', body: JSON.stringify(ourRequest(threadId, `${threadId}-3`, { messages: [], resume: list })) })
+    const { status, headers, body } = await send(`/run/${scenario}`, { method: 'POST', body: JSON.stringify(ourRequest(threadId, `${threadId}-3`, { messages: [], resume: list })) })
       .then(async response => ({ status: response.status, headers: response.headers, body: await response.json() }));
     assert.deepEqual([status, headers.get('Content-Type'), body.code], [409, 'application/json', code]);
 
@@ -275,14 +284,79 @@ test('an answer that is incomplete, unknown, repeated or too late is refused by 
   });
 });
 
-test('an answer that went out is not taken a second time, and our reader says why', async () => {
+test('an answer that went out counts once, also when another page sends it again', async () => {
   const { client, spring, autumn } = await askedOurselves('interrupt', 'twice');
   const list = [yes(spring), yes(autumn)];
   await readOurselves(client, ourRequest('twice', 'twice-2', resume(client.store, list)));
-  // Another page of the same thread has read no run, so it leaves the judging to the server.
-  const other = ourClient(recorder().fetch, '/run/interrupt');
-  assert.deepEqual(await other.run(ourRequest('twice', 'twice-3', resume(other.store, list))), {
-    status: 'rejected',
-    failure: { kind: 'http', status: 409, code: 'INTERRUPT_NOT_PENDING', message: `the interrupt \`${spring}\` is not waiting for an answer` },
-  });
+  const other = ourClient(recorder().fetch, '/run/state');
+  assert.deepEqual(await readOurselves(other, ourRequest('twice', 'twice-3', resume(other.store, list))), expected('state'));
+});
+
+test('a thread goes on when the page never saw its answer arrive, and nothing runs twice', async t => {
+  /** The server takes the answer and acts on it. The page hears of that what `heard` makes of the response. */
+  const missing = heard => {
+    const wire = recorder();
+    const fetch = async (url, init) => {
+      // The request after the missed one is an ordinary run, in which the server says nothing.
+      const response = await wire.fetch(wire.requests.length < 2 ? url : '/run/state', init);
+      return wire.requests.length === 2 ? heard(await response.text()) : response;
+    };
+    return { wire, fetch };
+  };
+  const faults = {
+    'the response is lost': () => { throw new TypeError('the connection was lost'); },
+    'the run fails': body => new Response(`${body.slice(0, body.indexOf('\n\n'))}\n\ndata: {"type":"RUN_ERROR","message":"the model is gone"}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } }),
+  };
+  const deleted = ({ chunks }) => Buffer.concat(chunks).toString('utf8').split('Deleted').length - 1;
+
+  for (const [index, [name, heard]] of Object.entries(faults).entries()) {
+    await t.test(`${name}, our reader`, async () => {
+      const thread = `missed-ours-${index}`;
+      const { wire, fetch } = missing(heard);
+      const client = ourClient(fetch, '/run/interrupt');
+      await readOurselves(client, ourRequest(thread, `${thread}-1`));
+      const answers = () => selectInterrupts(client.store).map(({ id }) => yes(id));
+      const missed = await client.run(ourRequest(thread, `${thread}-2`, resume(client.store, answers())));
+      assert.notEqual(missed.status, 'finished');
+      const { end, state: held, interrupts: open } = await readOurselves(client, ourRequest(thread, `${thread}-3`, resume(client.store, answers())));
+      assert.deepEqual({ end, state: held, interrupts: open, deleted: deleted(wire) }, { end: { type: 'success' }, state: expected('state').state, interrupts: [], deleted: 2 });
+    });
+    await t.test(`${name}, the official client`, async t => {
+      t.mock.method(console, 'error', () => undefined); // it prints the lost connection
+      const thread = `missed-official-${index}`;
+      const { wire, fetch } = missing(heard);
+      const agent = new HttpAgent({ url: `${server.origin}/run/interrupt`, threadId: thread, fetch });
+      await readOfficially(agent, { runId: `${thread}-1` });
+      const answers = () => agent.pendingInterrupts.map(({ id }) => yes(id));
+      await agent.runAgent({ runId: `${thread}-2`, resume: answers() }).catch(() => undefined);
+      assert.equal(agent.pendingInterrupts.length, 2, 'it holds the questions until a run finishes');
+      const { end, state: held, interrupts: open } = await readOfficially(agent, { runId: `${thread}-3`, resume: answers() });
+      assert.deepEqual({ end, state: held, interrupts: open, deleted: deleted(wire) }, { end: { type: 'success' }, state: expected('state').state, interrupts: [], deleted: 2 });
+    });
+  }
+});
+
+test('a server that goes silent fails its scenario and does not hang the lane', async t => {
+  t.mock.method(console, 'error', () => undefined); // the official client prints the end of the wait
+  const silent = createServer((request, response) => {
+    if (request.url !== '/begun') return;
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    response.write('data: {"type":"RUN_STARTED","threadId":"silent","runId":"silent-1"}\n\n');
+  }).listen(0, '127.0.0.1');
+  await once(silent, 'listening');
+  try {
+    for (const path of ['/nothing', '/begun']) await t.test(path, async () => {
+      const wire = recorder(undefined, 300);
+      const agent = new HttpAgent({ url: `http://127.0.0.1:${silent.address().port}${path}`, threadId: 'silent', fetch: wire.fetch });
+      const reading = readOfficially(agent, { runId: 'silent-1' }).then(() => 'accepted', () => 'failed');
+      let timer;
+      const hung = new Promise(resolve => { timer = setTimeout(resolve, 5_000, 'hung'); });
+      assert.equal(await Promise.race([reading, hung]), 'failed');
+      clearTimeout(timer);
+      assert.equal(wire.chunks.length, path === '/begun' ? 1 : 0);
+    });
+  } finally {
+    silent.closeAllConnections();
+    silent.close();
+  }
 });
