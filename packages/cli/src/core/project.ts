@@ -101,7 +101,7 @@ export function includeDev(npmDir: string, env: NodeJS.ProcessEnv = process.env)
 }
 
 /** Why a line ends so, as CLI-003 says it at the end of its message. */
-export const DEV_LEFT_OUT = ' (npm leaves out dev dependencies here)';
+export const DEV_LEFT_OUT = " (Forma's build packages are dev dependencies)";
 
 /** Whether a package.json declares a package `wanted` takes; null when the file is not a JSON object that can be read. */
 export function declaresPackage(packageJson: string, wanted: (name: string) => boolean): boolean | null {
