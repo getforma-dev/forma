@@ -267,12 +267,15 @@ describe('what an agent cannot do with it', () => {
     }
     plainly.mockRestore();
     // Each mark is looked at once, so many short runs cost about what one long run does, and not thirty times that.
-    const time = (label: string): number => Math.min(...Array.from({ length: 5 }, () => {
+    const time = (label: string): number => {
       const start = performance.now();
       for (let row = 0; row < 20; row += 1) settingsOf({ label }, 'Assistant');
       return performance.now() - start;
-    }));
-    expect(time(`${'\u0301\u0323'.repeat(15)}.`.repeat(320)) / time('\u0301\u0323'.repeat(5_000))).toBeLessThan(9);
+    };
+    // In turns, so that whatever else the machine does meanwhile meets both.
+    const [short, long] = [`${'\u0301\u0323'.repeat(15)}.`.repeat(320), '\u0301\u0323'.repeat(5_000)];
+    const times = Array.from({ length: 10 }, () => [time(short), time(long)] as const);
+    expect(Math.min(...times.map(([each]) => each)) / Math.min(...times.map(([, each]) => each))).toBeLessThan(9);
     // As many as a language has are all read.
     expect([settingsOf({ label: 'カ\uff9eイト\uff9e' }, 'ガイド').label, settingsOf({ label: 'カイト' }, 'ガイド').label]).toEqual([undefined, 'カイト']);
   });

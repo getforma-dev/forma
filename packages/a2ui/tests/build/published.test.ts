@@ -4,14 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { CatalogError, writeCatalog } from '../../src/build/index.ts';
-import { choice, defineCatalog, defineComponent, optional, string, type Component } from '../../src/define.ts';
+import { choice, defineCatalog, defineComponent, optional, string, type DeclaredComponent } from '../../src/define.ts';
 
 const scratch: string[] = [];
 afterEach(() => { for (const folder of scratch.splice(0)) rmSync(folder, { recursive: true, force: true }); });
 
 const id = (version: string): string => `https://example.com/catalogs/notes/${version}/catalog.json`;
-const note = (sentence = 'The words.'): Component => defineComponent({ description: 'A note.', props: { text: [string, sentence], tone: [optional(choice('good', 'bad')), 'What it means.'] } });
-const catalog = (version = 'v1', components: Record<string, Component> = { Note: note() }) => defineCatalog({ catalogId: id(version), title: 'Notes', description: 'Notes.', components });
+const note = (sentence = 'The words.'): DeclaredComponent => defineComponent({ description: 'A note.', props: { text: [string, sentence], tone: [optional(choice('good', 'bad')), 'What it means.'] } });
+const catalog = (version = 'v1', components: Record<string, DeclaredComponent> = { Note: note() }) => defineCatalog({ catalogId: id(version), title: 'Notes', description: 'Notes.', components });
 
 /** A folder whose catalog was released as v1, as an author does it: written, and copied to `published/`. */
 function released(): { folder: string; read: (file: string) => string; write: (file: string, text: string) => void; publish: (version: string) => void } {
@@ -59,8 +59,8 @@ it('a document with other content under a published id is refused, a changed sen
 
 it('says what changed in the words of the declaration', () => {
   const { folder } = released();
-  const says = (components: Record<string, Component>): string => /published\/v1\.json, (.*)\. Give the changed/.exec(refusal(() => writeCatalog(catalog('v1', components), folder)).message)?.[1] ?? '';
-  const other = (props: Parameters<typeof defineComponent>[0]['props']): Component => defineComponent({ description: 'A note.', props });
+  const says = (components: Record<string, DeclaredComponent>): string => /published\/v1\.json, (.*)\. Give the changed/.exec(refusal(() => writeCatalog(catalog('v1', components), folder)).message)?.[1] ?? '';
+  const other = (props: Parameters<typeof defineComponent>[0]['props']): DeclaredComponent => defineComponent({ description: 'A note.', props });
   const text = [string, 'The words.'] as const;
   expect(says({ Memo: note() })).toBe('Note is gone, Memo is new');
   expect(says({ Note: note(), Memo: note() })).toBe('Memo is new');
@@ -92,7 +92,7 @@ it('the order of components, of settings and of choices is no change', () => {
   const { folder, read, publish } = released();
   const [by, text] = [[string, 'Who wrote it.'], [string, 'The words.']] as const;
   const tone = (...values: [string, string]) => [optional(choice(...values)), 'What it means.'] as const;
-  const of = (props: Parameters<typeof defineComponent>[0]['props']): Component => defineComponent({ description: 'A note.', props });
+  const of = (props: Parameters<typeof defineComponent>[0]['props']): DeclaredComponent => defineComponent({ description: 'A note.', props });
   writeCatalog(catalog('v2', { Note: of({ text, by, tone: tone('good', 'bad') }), Memo: note() }), folder);
   publish('v2');
   expect(writeCatalog(catalog('v2', { Memo: note(), Note: of({ tone: tone('bad', 'good'), by, text }) }), folder)).toContain('generated/catalog.json');

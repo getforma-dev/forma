@@ -16,17 +16,17 @@ const button = (id: string): Body[] => [{ id, component: 'Button', child: `${id}
 /** A page that draws every surface, with a field of its own before and after. */
 async function paint(page: Page, components: Body[], dataModel: Body = {}): Promise<void> {
   await page.evaluate(body => {
-    if (globalThis.set === undefined) {
+    if (globalThis.painted === undefined) {
       const set = rig.stage();
       set.host.before(Object.assign(document.createElement('input'), { id: 'above' }));
       set.host.after(Object.assign(document.createElement('input'), { id: 'below' }));
-      globalThis.set = { ...set, drawn: rig.renderSurfaces(set.processor, set.host) };
+      globalThis.painted = { ...set, drawn: rig.renderSurfaces(set.processor, set.host) };
     }
     const create = rig.messages.create({ catalogId: rig.basicCatalog.id, ...body });
-    globalThis.set.send(...(globalThis.set.processor.surface('s') ? [rig.messages.remove(), create] : [create]));
+    globalThis.painted.send(...(globalThis.painted.processor.surface('s') ? [rig.messages.remove(), create] : [create]));
   }, { components, dataModel });
 }
-const update = (page: Page, ...components: Body[]): Promise<void> => page.evaluate(components => globalThis.set.send(rig.messages.components(components)), components);
+const update = (page: Page, ...components: Body[]): Promise<void> => page.evaluate(components => globalThis.painted.send(rig.messages.components(components)), components);
 /** The component that has the focus, its tag, and where the cursor is. */
 const here = (page: Page): Promise<unknown[]> => page.evaluate(() => {
   const now = document.activeElement as HTMLInputElement;
@@ -76,7 +76,7 @@ test('a person goes on typing across a full paint, in the row that they were in'
   await paint(page, LIST, { rows: [{ id: 'b', note: 'one twthree' }, { id: 'new', note: '' }, { id: 'a', note: '' }] });
   await page.keyboard.type('o ');
   await expect(page.getByLabel('b')).toHaveValue('one two three');
-  expect(await page.evaluate(() => globalThis.set.processor.surface('s')!.dataModel.get('/rows/0/note'))).toBe('one two three');
+  expect(await page.evaluate(() => globalThis.painted.processor.surface('s')!.dataModel.get('/rows/0/note'))).toBe('one two three');
 });
 
 test('a box, a text and the page stay scrolled across a full paint, and when a row moves', async ({ page }) => {
@@ -153,7 +153,7 @@ test('what does not come again leaves the focus on what was around it, and never
   await page.keyboard.press('Tab');
   expect((await here(page)).slice(0, 2)).toEqual(['more', 'button']);
   expect(await page.locator('[tabindex="-1"]').count()).toBe(0);
-  expect(await page.evaluate(() => [globalThis.set.actions.length, globalThis.set.processor.surface('s')!.dataModel.get('/')])).toEqual([0, {}]);
+  expect(await page.evaluate(() => [globalThis.painted.actions.length, globalThis.painted.processor.surface('s')!.dataModel.get('/')])).toEqual([0, {}]);
 
   await paint(page, FORM);
   await page.getByLabel('name').click();
@@ -210,7 +210,7 @@ test('a person on one of several options is on the same one when they come in an
   await paint(page, picker('c', 'a'), { v: [] });
   expect([await option(), ...await here(page)]).toEqual([null, 'pick', 'fieldset', null, null]);
   await page.keyboard.press('Space');
-  expect(await page.evaluate(() => globalThis.set.processor.surface('s')!.dataModel.get('/v'))).toEqual([]);
+  expect(await page.evaluate(() => globalThis.painted.processor.surface('s')!.dataModel.get('/v'))).toEqual([]);
 });
 
 test('a field of another type with the same id is not the one that a person was in', async ({ page }) => {
@@ -238,7 +238,7 @@ test('the focus is not taken from the page, and a person who left the surface st
   expect((await here(page)).slice(0, 2)).toEqual(['above', 'input']);
   // A surface that goes for good takes nobody anywhere.
   await page.getByLabel('name').click();
-  await page.evaluate(() => globalThis.set.send(rig.messages.remove()));
+  await page.evaluate(() => globalThis.painted.send(rig.messages.remove()));
   expect((await here(page)).slice(0, 2)).toEqual(['body', 'body']);
 });
 

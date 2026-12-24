@@ -63,9 +63,9 @@ So the proof is a starting shape, not a result. Gate G3 measures again, like for
 | Deliverable | What it is | Entries or features | Depends on |
 |---|---|---|---|
 | `@getforma/ag-ui` | The stream reader for the browser: pipeline, run store, event families | `.`, `./forma`, `./testing` | Nothing. Only `./forma` needs `@getforma/core` |
-| `@getforma/a2ui` | The engine and the renderer, with all 18 components of the Basic Catalog | `.`, `./engine`, `./basic`, `./ag-ui`, `./define`, `./build`, `./inspector`, `./testing`; later `./adopt` | `@getforma/core` as a peer |
+| `@getforma/a2ui` | The engine and the renderer, with all 18 components of the Basic Catalog | `.`, `./engine`, `./basic`, `./basic.css`, `./ag-ui`, `./approvals`, `./define`, `./build`, `./inspector`, `./testing`; later `./adopt` | `@getforma/core` as a peer |
 | `forma-ag-ui` | The Rust producer, the request handling and the thread store | `axum` | serde |
-| `forma-a2ui` | Rust types, the catalog, validation before sending, the builder and differ, the bridge to `forma-ag-ui`, the model kit, and later server rendering | `agui`, `eval`, `ssr`, `agent`, `build` | serde; `forma-ir` behind `ssr` |
+| `forma-a2ui` | Rust types, the catalog, validation before sending, the builder and differ, the bridge to `forma-ag-ui`, the model kit, and later server rendering | `agui`, `agent`, `build`; later `eval`, `ssr` | serde; `forma-ir` behind `ssr` |
 
 The Rust side is not a second engine. It validates and builds what our own server sends, and later renders it as HTML. It does not process incoming surfaces.
 

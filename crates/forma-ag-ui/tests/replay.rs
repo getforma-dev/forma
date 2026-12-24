@@ -821,6 +821,68 @@ async fn a_page_that_is_loaded_again_during_a_run_gets_what_the_run_left() {
     assert_eq!(events.last().unwrap()["outcome"]["type"], "cancelled");
 }
 
+/// The store is on a disk, and the process of the run is gone, or still at work in another place.
+#[tokio::test]
+async fn a_run_that_never_came_to_its_end_is_a_cut_one_for_another_server_on_the_same_store() {
+    let store = Arc::new(MemoryThreadStore::new());
+    let (first, tell) = scripted(endpoint(&store));
+    let asks = json!([{"id": "delete", "reason": "approval", "message": "Delete it?"}]);
+    tell(list(text("a1", "Hello.")));
+    first.run("ada", &ask("t", "hi")).await;
+    let hangs = |_, _| std::future::pending();
+    let other = Server::new(endpoint(&store), |_, run: Run<ThreadSink>| async move {
+        run.complete().await.unwrap();
+    });
+    let end = |events: &[Value]| events.last().unwrap()["outcome"].clone();
+    // Whole as long as nothing runs, also for a server that never saw the thread.
+    let events = other.run("ada", &replay("t")).await;
+    assert_eq!(end(&events)["type"], "success");
+
+    let dies = Server::new(endpoint(&store), hangs);
+    let open = dies.post("ada", &ask("t", "and now?")).await;
+    assert_eq!(open.status(), 200);
+    let events = other.run("ada", &replay("t")).await;
+    assert_eq!(end(&events)["type"], "cancelled");
+    let messages = events[2]["messages"].as_array().unwrap();
+    assert_eq!(messages.last().unwrap()["content"], "and now?");
+
+    // With an answer that the run had taken: nobody is asked again, and nobody is told that it was done.
+    tell(json!([{"end": "asks", "asks": asks}]));
+    first.run("ada", &ask("u", "delete it")).await;
+    let yes = json!([{"interruptId": "delete", "status": "resolved"}]);
+    let answer = with(ask("u", ""), json!({"messages": [], "resume": yes}));
+    let open_too = dies.post("ada", &answer).await;
+    assert_eq!(open_too.status(), 200);
+    let events = other.run("ada", &replay("u")).await;
+    assert_eq!(end(&events)["type"], "cancelled");
+    // The page sends its answer again, and the agent gets it as one that was given before.
+    let again = with(ask("u", ""), json!({"messages": [], "resume": yes}));
+    other.run("ada", &again).await;
+    assert_eq!(other.last_input().repeated_answers().len(), 1);
+    // That run came to its end.
+    let events = other.run("ada", &replay("u")).await;
+    assert_eq!(end(&events)["type"], "success");
+    drop((open, open_too));
+}
+
+/// To ask the open question again is no run of the agent, so there is nothing to cut.
+#[tokio::test]
+async fn a_question_that_was_asked_again_leaves_the_thread_as_whole_as_it_was() {
+    let store = Arc::new(MemoryThreadStore::new());
+    let (server, tell) = scripted(endpoint(&store));
+    let asks = json!([{"id": "delete", "reason": "approval"}]);
+    tell(json!([painted("s", json!({"a": 1})), {"end": "asks", "asks": asks}]));
+    server.run("ada", &ask("t", "hi")).await;
+    // The page is gone before it hears the question.
+    drop(server.post("ada", &ask("t", "hello?")).await);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let no = json!([{"interruptId": "delete", "status": "cancelled"}]);
+    let answer = with(ask("t", ""), json!({"messages": [], "resume": no}));
+    server.run("ada", &answer).await;
+    let events = server.run("ada", &replay("t")).await;
+    assert_eq!(events.last().unwrap()["outcome"]["type"], "success");
+}
+
 /// A thread with a list, and the messages a page has that saw all of it.
 async fn two_tabs(store: &Arc<MemoryThreadStore>) -> (Server, impl Fn(Value), Vec<Value>) {
     let (server, tell) = scripted(endpoint(store));

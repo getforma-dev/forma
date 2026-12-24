@@ -4,7 +4,7 @@ import { createComputed } from '@getforma/core';
 import type { Schema, SchemaNode } from '../../../shared/check.js';
 import { toBoolean, toNumber, toText } from '../engine/coerce.js';
 import { isObject, own } from '../engine/json.js';
-import type { Parts } from './parts.js';
+import type { ComponentParts } from './parts.js';
 import type { Count, RenderContext } from './types.js';
 
 export type Get = () => unknown;
@@ -54,7 +54,7 @@ const NONE: readonly never[] = /* @__PURE__ */ Object.freeze([]);
 const settled = <T>(before: readonly T[], now: readonly T[]): readonly T[] => (now.length === before.length && now.every((each, index) => each === before[index]) ? before : now);
 
 /** Says in development, once for a component and a setting, that a value is there and was left out. */
-function misfit(reading: Reading, path: string, needs: () => string): void {
+export function misfit(reading: Pick<Reading, 'context'>, path: string, needs: () => string): void {
   if (process.env.NODE_ENV !== 'production') {
     const { context } = reading;
     context.report({ code: 'DATA_ERROR', level: 'warning', path: `/${path.replaceAll('.', '/')}`, message: `Component "${context.componentId}": "${path}" needs ${needs()}, and got something else. The component is drawn without it.` });
@@ -74,7 +74,7 @@ export function formsOf(schema: Schema, at: number): number[] {
  * Reads the types of one component out of its table. `at` is the place of a type there, or the one word that a value can
  * be. `path` is the name of a setting, with a dot before each field inside it.
  */
-export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: Parts<never>, rules: readonly Rule[]): (at: number | string, path: string) => Kind {
+export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: ComponentParts<never>, rules: readonly Rule[]): (at: number | string, path: string) => Kind {
   const kindOf = (at: number | string, path: string): Kind => {
     if (typeof at === 'string') return single({ v: [at] }, path);
     const node = schema[formsOf(schema, at)[0] ?? at] ?? {};

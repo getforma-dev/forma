@@ -354,6 +354,37 @@ async fn an_old_answer_while_the_next_question_is_open_gets_that_question() {
     }
 }
 
+/// A second tab still shows a question that was answered elsewhere, and another one since.
+#[tokio::test]
+async fn an_answer_to_an_older_question_is_refused_when_nothing_is_open() {
+    let app = app();
+    let first = app.asked("t").await;
+    app.server
+        .run("ada", &resume("t", &[no(&first[0]), no(&first[1])]))
+        .await;
+    let second = app.asked("t").await;
+    app.server
+        .run("ada", &resume("t", &[no(&second[0]), no(&second[1])]))
+        .await;
+    let before = (app.thread("t").await, app.budget_asked(), app.server.runs());
+    for entries in [
+        vec![yes(&first[0]), yes(&first[1])],
+        vec![yes(&first[0])],
+        // Beside one that is remembered, and one that this thread never asked.
+        vec![no(&second[0]), no(&second[1]), yes(&first[0])],
+        vec![yes("other"), yes(&first[0])],
+    ] {
+        let response = app.server.post("ada", &resume("t", &entries)).await;
+        refused(response, 409, "INTERRUPT_ANSWERED").await;
+    }
+    let after = (app.thread("t").await, app.budget_asked(), app.server.runs());
+    assert_eq!(after, before);
+    assert_eq!(app.deleted.lock().unwrap().len(), 0);
+    // One that it never asked is left out, and the run says so, as after a restart.
+    let events = app.server.run("ada", &resume("t", &[yes("other")])).await;
+    assert_eq!(dropped(&events), ["resumeEntry:other"]);
+}
+
 #[tokio::test]
 async fn an_answer_counts_on_its_own_thread_only() {
     let app = app();

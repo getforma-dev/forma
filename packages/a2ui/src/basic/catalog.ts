@@ -51,8 +51,4 @@ export default fromDocument(document, {
       wrong: inPage(false), problem: inPage(''), advice: inPage(''), quiet: inPage(''),
     },
   },
-}, {
-  // The views that are still to be written, each with its ticket.
-  pending: {
-  },
 });

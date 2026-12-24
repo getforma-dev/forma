@@ -258,7 +258,9 @@ With [`@getforma/a2ui`](../a2ui/README.md#when-the-agent-asks) on the page, `ren
 and gives you the entries. It reads `selectAnswerable(store)`: what is pending, and after a run that had the answers broke
 off the same questions again, because the same answers may go out again. `expired` is then `false`: the answers were in time.
 
-The server decides what a payload means. Here a `resolved` entry with `approved: true` is a yes, and all else is a no.
+The server decides what a payload means. Here `approved: true` says yes, and `cancelled` says no. To a question without a
+`responseSchema` a `resolved` entry is a yes without any payload, and that is what `renderInterrupts` sends. The
+[README of `forma-ag-ui`](../../crates/forma-ag-ui/README.md#ask-before-you-act) reads both.
 
 - A request that leaves one out, answers one twice, names another or resolves an expired one settles
   `rejected`. `failure.message` names the interrupt, and all of them still wait.
@@ -272,9 +274,13 @@ The server decides what a payload means. Here a `resolved` entry with `approved:
   and the run finishes with the interrupts. The message it sent is in the conversation and goes out with the answers, so
   [your agent](../../crates/forma-ag-ui/README.md#the-agent) gets both in one request. A second
   tab on the thread learns of the question in the same way.
-- If another tab answered first, `failure.code` is `INTERRUPT_ANSWERED`. The question is then gone from
+- If another tab answered first, `failure.code` is `INTERRUPT_ANSWERED`, also when more was asked and answered since. The question is then gone from
   `selectInterrupts(store)`, and the next request goes on with the thread. A message or tool result that waited behind the
   question did not count yet. Send the conversation again without the answers, as `tryAgain` above does.
+- If the server does not know the question any more, as after a restart of one that keeps threads in memory, the answer is
+  left out and the run goes on. The questions are then in `selectAnswerable(store)` once more, with `lost: true`, until the next
+  run. Tell the person that their answer did not count. `renderInterrupts` does.
+- A request for the thread as the server has it (`replay`) may go out while a question is open.
 - Without `interrupts()` the client does not hold the next request back, and the server asks again each time.
 
 These hold for a server with `forma-ag-ui`. Another one may not know an answer that comes again.

@@ -3,6 +3,7 @@
 // one or two announcements.
 import { sameStart } from '../engine/coerce.js';
 import { nameOf, wordsIn } from './accessibility.js';
+import { CONTENT } from './dialog.js';
 import { ID, isIn } from './element.js';
 import type { View } from './kernel.js';
 import { wordsFor, type Messages, type Words } from './messages.js';
@@ -17,6 +18,8 @@ const LONGEST = 30_000;
 const SOON = 150;
 /** How much is said at once, for all of it together. */
 const LENGTH = 1_000;
+/** How much of what came is read for that, where a node is one and a character is one. Text can stand in fifty boxes, and `wordsIn` reads it once more for each. */
+const READ = 10 * LENGTH;
 /** Of a text that begins as before for longer than this, only the rest is said when it changes. A shorter one is said as a whole: "step 1" may have become "step 10". */
 const SHORT = 100;
 
@@ -49,10 +52,12 @@ export interface Voice {
   news(frame: Element): void;
   /** `isFirst` puts the words before others that wait: those are the ones that are left out when it is too much. */
   say(frame: Element, words: string, how: Live, isFirst?: boolean): void;
+  /** This frame has left the page. Nothing here holds on to it. */
+  leave(frame: Element): void;
 }
 export type Live = 'polite' | 'assertive';
 
-export function createVoice(label: string, messages?: Messages): Voice {
+export function createVoice(messages?: Messages): Voice {
   let line: HTMLElement | undefined;
   let changed: Element | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -81,12 +86,17 @@ export function createVoice(label: string, messages?: Messages): Voice {
       if (line.lang === '') line.removeAttribute('lang');
     }, SOON);
   };
-  const news = paced(() => { if (changed?.isConnected) put(changed, wordsFor('news', messages, { label }), 'polite', true); });
+  // By the name of its frame, which another surface may not share.
+  const news = paced(() => { if (changed?.isConnected) put(changed, wordsFor('news', messages, { label: changed.getAttribute('aria-label') ?? '' }), 'polite', true); });
   return {
     say: (frame, text, ...how) => put(frame, { text }, ...how),
     news(frame) {
       changed = frame;
       news();
+    },
+    leave(frame) {
+      if (changed === frame) changed = undefined;
+      if (line?.parentNode === frame) line.remove();
     },
   };
 }
@@ -99,6 +109,8 @@ const LIVE = '[aria-live=polite], [aria-live=assertive]';
 const isLive = (view: View, region: Element): boolean => view.silent?.has(region) || region.matches(LIVE);
 /** What nobody is told of, and what a person enters. */
 const UNHEARD = '[aria-hidden=true], [inert], [hidden], input, select, textarea';
+/** The same, but for what is only behind an open dialog. */
+const HIDDEN = UNHEARD.replace('[inert]', `[inert]:not(.${CONTENT} > *)`);
 
 /** The nodes that came. One that only moved had left before it came. */
 function newIn(changes: readonly MutationRecord[]): ReadonlySet<Node> {
@@ -117,7 +129,7 @@ export function hasNew(view: View, changes: readonly MutationRecord[]): boolean 
   const isTold = (element: Element): boolean => {
     const region = element.parentElement?.closest('[aria-live]');
     if (region == null || !isLive(view, region)) return false;
-    const says = (name?: typeof nameOf): boolean => wordsIn({ childNodes: [element] }, undefined, name) !== '';
+    const says = (name?: typeof nameOf): boolean => wordsIn({ childNodes: [element] }, undefined, name, { more: LENGTH }) !== '';
     if (says() && !element.closest(UNHEARD)) return true;
     // It cannot tell of a picture, of a button without words or of a field that only the agent names, and of nothing while
     // a dialog is open. What has no name either, such as a line or a box that is still empty, is nothing to miss.
@@ -139,8 +151,8 @@ function newOf(text: string, before: string): string {
   const word = new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text.slice(same - SHORT, same + SHORT)).containing(SHORT);
   return text.slice(same - SHORT + (word?.index ?? SHORT));
 }
-/** The words of what came, in this order. Between two that do not stand side by side is a space. */
-function wordsOf(came: Iterable<readonly [Node, string | null]>, isWhole = false): string {
+/** The words of what came, in this order, and no more of them than there is `room` for. Between two that do not stand side by side is a space. */
+function wordsOf(came: Iterable<readonly [Node, string | null]>, room: { more: number }, isWhole = false): string {
   const space = new Text(' ');
   let last: Node | undefined;
   return wordsIn({ childNodes: Array.from(came).flatMap(([node, before]) => {
@@ -148,7 +160,7 @@ function wordsOf(came: Iterable<readonly [Node, string | null]>, isWhole = false
     last = node;
     const words = node instanceof Text && !isWhole ? new Text(newOf(node.data, before ?? '')) : node;
     return isBeside ? [words] : [space, words];
-  }) });
+  }) }, undefined, undefined, room);
 }
 
 /**
@@ -163,6 +175,8 @@ function wordsOf(came: Iterable<readonly [Node, string | null]>, isWhole = false
 export function calm(view: View, content: Element, say: (words: string, how: Live, isFirst?: boolean) => void): { seen(changes: readonly MutationRecord[], used: Element | null): void; stop(): void } {
   /** What came while they were silent, or so shortly before that a reader may not have come to it. */
   const unheard = new Map<Element, Came>();
+  /** What of it came while a reader could reach it. A dialog that opens since then is no reason to say nothing of it. */
+  let reached = new WeakSet<Node>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** One that came since is silent too. */
   const hush = (): void => {
@@ -177,14 +191,15 @@ export function calm(view: View, content: Element, say: (words: string, how: Liv
     const told = [...regions].filter(([region]) => region.isConnected && region.matches(LIVE)).map(([region, came]) => [region, [...came].filter(([, before]) => before !== null)] as const);
     const all = new Set<Node>(told.flatMap(([, came]) => came.map(([node]) => node)));
     // One that came with something around it is in the words of that.
-    const isTold = (region: Element, node: Node): boolean => region.contains(node) && !(node instanceof Element ? node : node.parentElement)?.closest(UNHEARD) && !isIn(all, node.parentElement);
+    const isTold = (region: Element, node: Node): boolean => region.contains(node) && !(node instanceof Element ? node : node.parentElement)?.closest(reached.has(node) ? HIDDEN : UNHEARD) && !isIn(all, node.parentElement);
     // In the order of the page: core makes the rows of a list from the last to the first. One walk, because to compare two
     // rows of a long list a browser goes through the list.
     const places = new Map<Node, number>();
     const walk = document.createTreeWalker(content);
     while (walk.nextNode()) places.set(walk.currentNode, places.size);
     const inOrder = ([a]: readonly [Node, unknown], [b]: readonly [Node, unknown]): number => (places.get(a) ?? 0) - (places.get(b) ?? 0);
-    const said = told.sort(inOrder).map(([region, came]) => ({ region, words: wordsOf(came.filter(([node]) => isTold(region, node)).sort(inOrder)) })).filter(({ words }) => words !== '');
+    const room = { more: READ };
+    const said = told.sort(inOrder).map(([region, came]) => ({ region, words: wordsOf(came.filter(([node]) => isTold(region, node)).sort(inOrder), room) })).filter(({ words }) => words !== '');
     // One that says nothing, because it is hidden for example, does not make the others interrupt a person.
     if (said.length > 0) say(said.map(({ words }) => words).join('. ').slice(0, LENGTH), said.some(({ region }) => region.matches('[aria-live=assertive]')) ? 'assertive' : 'polite');
   };
@@ -195,6 +210,7 @@ export function calm(view: View, content: Element, say: (words: string, how: Liv
     view.silent = undefined;
     tell(unheard);
     unheard.clear();
+    reached = new WeakSet();
   });
   return {
     seen(changes, used) {
@@ -217,11 +233,14 @@ export function calm(view: View, content: Element, say: (words: string, how: Liv
       for (const { target, type, addedNodes, oldValue } of changes) {
         const came = type === 'characterData' ? [target] : [...addedNodes];
         const region = came.length === 0 ? null : (target instanceof Element ? target : target.parentElement)?.closest('[aria-live]');
-        if (region && content.contains(region) && isLive(view, region)) add(changed, region, came.map(node => [node, type === 'characterData' ? oldValue : isNew.has(node) ? '' : null]));
+        if (!region || !content.contains(region) || !isLive(view, region)) continue;
+        if (region.closest('[inert]') === null) for (const node of came) reached.add(node);
+        add(changed, region, came.map(node => [node, type === 'characterData' ? oldValue : isNew.has(node) ? '' : null]));
       }
       const isFirst = timer === undefined && !view.silent;
       const theirs = [...changed.keys()].filter(region => used && region !== used && region.closest(`[${ID}]`) === used);
-      const isLong = !view.silent && [...changed.values()].some(came => wordsOf(came, true).length > LENGTH);
+      const room = { more: READ };
+      const isLong = !view.silent && [...changed.values()].some(came => wordsOf(came, room, true).length > LENGTH);
       for (const region of theirs) {
         changed.delete(region);
         unheard.delete(region);
@@ -236,7 +255,7 @@ export function calm(view: View, content: Element, say: (words: string, how: Liv
       }
       if (view.silent) {
         for (const region of theirs) {
-          const words = wordsIn(region).slice(0, LENGTH);
+          const words = wordsIn(region, undefined, undefined, { more: READ }).slice(0, LENGTH);
           if (words !== '') say(words, 'polite', true);
         }
         hush();

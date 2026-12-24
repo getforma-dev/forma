@@ -4,8 +4,8 @@
  * - Everything is in the cascade layer `a2ui`, so a rule of the application that is in no layer wins, whatever its
  *   selector. A page with layers of its own names this one after its reset and before its own components:
  *   `@layer reset, a2ui, app;`.
- * - No rule matches an element outside of what the package draws: a surface, and the status that `renderStatuses` puts
- *   beside surfaces.
+ * - No rule matches an element outside of what the package draws: a surface, and what `renderStatuses` and
+ *   `renderInterrupts` put beside surfaces.
  * - Colours, space, type and lines come from the `--a2ui-*` custom properties of the standard's web renderers, read from
  *   the page by name. Where the page sets none, from `--bg`, `--fg`, `--muted`, `--accent` and `--border` of a Forma
  *   page, and else from the values below.
@@ -15,8 +15,8 @@
  * - No `url()`, no `@import`, no `!important`.
  */
 @layer a2ui {
-  /* The names of the sheet. The status stands in no surface, so it has them too. */
-  :where(.a2ui-surface, .a2ui-status) {
+  /* The names of the sheet. The status and the questions stand in no surface, so they have them too. */
+  :where(.a2ui-surface, .a2ui-status, .a2ui-questions) {
     /* A pair: a text colour is only readable on the background it was chosen for. */
     --_a2ui-bg: var(--a2ui-color-background, var(--bg, Canvas));
     --_a2ui-fg: var(--a2ui-color-on-background, var(--fg, CanvasText));
@@ -93,8 +93,9 @@
     /*
      * A sentence of the page about what is not there: in a player, under a surface, and where a surface would be. Each
      * stays on the page for a screen reader, and only its words come and go. It weighs nothing, so each place can set it.
+     * It is the application's, or English: it reads in its own direction, whatever that of the page is.
      */
-    :where(.a2ui-notice > span:not([hidden]), .a2ui-surface-notice:not(:empty), .a2ui-status-text:only-child:not(:empty)) {
+    :where(.a2ui-media-notice > span:not([hidden]), .a2ui-surface-notice:not(:empty), .a2ui-status-text:only-child:not(:empty)) {
       display: flex;
       align-items: center;
       gap: var(--_a2ui-m);
@@ -102,6 +103,7 @@
       color: var(--_a2ui-muted);
       font-size: var(--_a2ui-small);
       overflow-wrap: break-word;
+      unicode-bidi: plaintext;
 
       /* A circle with a line through it. */
       &::before {
@@ -163,15 +165,11 @@
     /* The root never came: the sentence stands right under the label, and not under a band with nothing in it. */
     > .a2ui-surface-content:empty:has(+ .a2ui-surface-notice:not(:empty)) { padding: 0; }
 
-    /*
-     * That a part is missing, under what the agent drew and on the application's side of a line, as the label is. The
-     * sentence is the application's, or English: it reads in its own direction, whatever that of the page is.
-     */
+    /* That a part is missing, under what the agent drew and on the application's side of a line, as the label is. */
     > .a2ui-surface-notice:not(:empty) {
       padding: var(--_a2ui-s) var(--_a2ui-l);
       border-block-start: var(--_a2ui-stroke) solid var(--_a2ui-line);
       background: var(--_a2ui-surface);
-      unicode-bidi: plaintext;
     }
 
     /* Over the rest of the surface while a dialog is open. What is behind it is dimmed and cannot be used. */
@@ -285,7 +283,7 @@
         background-size: min(1.06rem, 42%) min(1.06rem, 42%), min(1.5rem, 60%) min(1.5rem, 60%);
       }
       /* No room for the words of a description. A screen reader still has them. */
-      &:is([data-variant="icon"], [data-variant="avatar"]) {
+      &:is([data-variant="icon"], [data-variant="avatar"], [data-variant="smallFeature"]) {
         overflow: hidden;
         padding: 0;
         color: transparent;
@@ -324,7 +322,7 @@
         outline-offset: calc(-1 * var(--_a2ui-stroke));
         > video { visibility: hidden; }
       }
-      > .a2ui-notice { place-self: center; }
+      > .a2ui-media-notice { place-self: center; }
     }
     .a2ui-audio-player {
       display: flex;
@@ -339,7 +337,7 @@
         block-size: 3.375rem;
       }
       &:is([data-state="absent"], [data-state="failed"]) > audio { display: none; }
-      &:is([data-state="absent"], [data-state="failed"]) > .a2ui-notice > span {
+      &:is([data-state="absent"], [data-state="failed"]) > .a2ui-media-notice > span {
         box-sizing: border-box;
         min-block-size: 3.375rem;
         border: var(--_a2ui-stroke) dashed var(--_a2ui-edge);
@@ -347,7 +345,7 @@
       }
     }
     /* The line of a player. Its sentence is drawn as every sentence about what is not there. */
-    .a2ui-notice {
+    .a2ui-media-notice {
       margin: 0;
       min-inline-size: 0;
     }
@@ -503,6 +501,7 @@
     /* A text or a picture that opens a dialog. */
     .a2ui-modal-trigger[role="button"] {
       align-self: flex-start;
+      max-inline-size: 100%;
       min-block-size: var(--_a2ui-target);
       border-radius: calc(var(--_a2ui-radius) / 2);
       text-decoration: underline;
@@ -596,6 +595,8 @@
        */
       > :not(:is(a, audio, button, input, label, select, textarea, video, [role="button"]), :has(a, audio, button, input, label, select, textarea, video, [role="button"])) { pointer-events: none; }
       > .a2ui-text { white-space: normal; }
+      /* A word that is longer than the button is broken, and does not stand out on both sides. */
+      > * { max-inline-size: 100%; }
       /* Why it does nothing. */
       > .a2ui-notes {
         font-weight: 400;
@@ -606,7 +607,10 @@
 
     .a2ui-text-field > label, .a2ui-date-time-input > label, .a2ui-slider > label {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: var(--_a2ui-s);
+
+      .a2ui-row & { grid-template-columns: minmax(auto, 1fr); }
     }
     /* The name of a field. */
     :is(.a2ui-text-field, .a2ui-date-time-input) .a2ui-label, .a2ui-slider > label > span, .a2ui-choice > legend {
@@ -652,6 +656,7 @@
        * handle, drawn, so nothing is loaded.
        */
       &[type="search"] {
+        margin-block-end: var(--_a2ui-m);
         padding-inline-start: 2.25em;
         background-image:
           linear-gradient(45deg, transparent calc(50% - 0.75px), currentColor calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px)),
@@ -704,6 +709,9 @@
       padding-block: 0.125em;
       overflow-wrap: break-word;
       cursor: pointer;
+
+      /* Nothing in a line is narrower than its longest word, unless it may be. */
+      > span { min-inline-size: 0; }
     }
     :is(.a2ui-checkbox, .a2ui-options) input:is([type="checkbox"], [type="radio"]) {
       flex: none;
@@ -733,13 +741,16 @@
       border: 0;
 
       > legend {
+        max-inline-size: 100%;
         margin-block-end: var(--_a2ui-s);
         padding: 0;
       }
-      > input { margin-block-end: var(--_a2ui-m); }
       > .a2ui-options {
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
         gap: var(--_a2ui-xs);
+
+        .a2ui-row & { grid-template-columns: minmax(auto, 1fr); }
       }
       /*
        * How many options the filter leaves, under them, so nothing above it moves when it comes and goes. It is on the
@@ -770,7 +781,9 @@
         > label:not([hidden]) {
           align-items: center;
           gap: 0;
-          min-block-size: max(2em, var(--_a2ui-target));
+          box-sizing: border-box;
+          max-inline-size: 100%;
+          min-block-size: calc(max(2em, var(--_a2ui-target)) + 2 * var(--_a2ui-stroke));
           padding: 0 calc(var(--_a2ui-m) * 1.5);
           border: var(--_a2ui-stroke) solid var(--_a2ui-edge);
           border-radius: min(1em, calc(var(--_a2ui-radius) * 2));
@@ -868,7 +881,8 @@
     }
 
     @media (prefers-reduced-motion: no-preference) {
-      .a2ui-button, .a2ui-tab, .a2ui-modal-close, .a2ui-options > label { transition: background-color 0.12s, color 0.12s, border-color 0.12s; }
+      /* Only under the pointer. Where an element could move, a browser works out its look twice, at each update of the surface. */
+      :is(.a2ui-button, .a2ui-tab, .a2ui-modal-close, .a2ui-options > label):hover { transition: background-color 0.12s, color 0.12s, border-color 0.12s; }
       .a2ui-image[data-state="loading"], .a2ui-video[data-state="loading"] { animation: a2ui-wait 1.6s ease-in-out infinite alternate; }
     }
 
@@ -927,10 +941,50 @@
     &:has(> .a2ui-status-text:only-child:not(:empty)) { border: var(--_a2ui-stroke) dashed var(--_a2ui-edge); }
   }
 
+  /*
+   * What an agent asks: a sentence of the page, and under it a frame for each question. Without a question and a sentence
+   * it is out of the flow, as the status is.
+   */
+  :where(.a2ui-questions) {
+    position: absolute;
+
+    &:has(> .a2ui-questions-text:not(:empty)) { position: static; }
+    > .a2ui-questions-text {
+      display: flex;
+      margin: 0;
+      margin-block-end: var(--_a2ui-m);
+      font-weight: 500;
+      overflow-wrap: break-word;
+      unicode-bidi: plaintext;
+
+      &:last-child { margin-block-end: 0; }
+      &:focus-visible {
+        outline: 2px solid var(--_a2ui-focus);
+        outline-offset: 2px;
+      }
+    }
+    /* Most sentences in a form are the page's too, and stand where a line of the page starts. */
+    .a2ui-text, .a2ui-text > * {
+      unicode-bidi: plaintext;
+      text-align: match-parent;
+    }
+    /*
+     * The words of the agent, each cut off at its own edge. A letter with a hundred marks is as high as the window, and
+     * would cross out what the page says of the question.
+     */
+    :is(.a2ui-text, .a2ui-label, legend, .a2ui-options > label > span) {
+      overflow: clip;
+      overflow-clip-margin: 0.4em;
+    }
+  }
+
+  /* Two frames edge on edge look like one that is broken. */
+  :where(.a2ui-surface, .a2ui-status:has(> .a2ui-status-text:not(:empty), > .a2ui-placeholder), .a2ui-questions:has(> .a2ui-questions-text:not(:empty))) ~ :where(.a2ui-surface, .a2ui-status, .a2ui-questions) { margin-block-start: var(--_a2ui-l); }
+
   /* Of two classes, one inside the other, the one nearer to the surface wins. */
-  :where(.a2ui-light :is(.a2ui-surface, .a2ui-status), :is(.a2ui-surface, .a2ui-status).a2ui-light) { color-scheme: light; }
-  :where(.a2ui-dark :is(.a2ui-surface, .a2ui-status), :is(.a2ui-surface, .a2ui-status).a2ui-dark) { color-scheme: dark; }
-  :where(.a2ui-dark .a2ui-light :is(.a2ui-surface, .a2ui-status), .a2ui-dark :is(.a2ui-surface, .a2ui-status).a2ui-light) { color-scheme: light; }
+  :where(.a2ui-light :is(.a2ui-surface, .a2ui-status, .a2ui-questions), :is(.a2ui-surface, .a2ui-status, .a2ui-questions).a2ui-light) { color-scheme: light; }
+  :where(.a2ui-dark :is(.a2ui-surface, .a2ui-status, .a2ui-questions), :is(.a2ui-surface, .a2ui-status, .a2ui-questions).a2ui-dark) { color-scheme: dark; }
+  :where(.a2ui-dark .a2ui-light :is(.a2ui-surface, .a2ui-status, .a2ui-questions), .a2ui-dark :is(.a2ui-surface, .a2ui-status, .a2ui-questions).a2ui-light) { color-scheme: light; }
 
   @keyframes a2ui-wait {
     to { opacity: 0.55; }

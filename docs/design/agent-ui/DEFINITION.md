@@ -172,16 +172,16 @@ export const on: ChoicePickerHandlers = {
 
 ```ts
 // @getforma/a2ui/define: no DOM, no import, never in a page
-type Field = readonly [holds: Node, sentence: string] | Named;         // a setting without a sentence does not compile
-const string, number, integer, boolean, date, time, dateTime, media, json, child, children: Node;
-function choice<V extends string>(...values: V[]): Node<V>;  function listOf<T>(items: Node<T>): Node<T[]>;
-function object(fields: Record<string, Field>): Node;                  // closed: no other field is allowed
-function rows<F>(key: TextFieldOf<F> | '@index', fields: F): Node;     // a list of objects. Adds "No two rows share it." to the key's sentence.
+type Field = readonly [holds: SettingType, sentence: string] | Named;         // a setting without a sentence does not compile
+const string, number, integer, boolean, date, time, dateTime, media, json, child, children: SettingType;
+function choice<V extends string>(...values: V[]): SettingType<V>;  function listOf<T>(items: SettingType<T>): SettingType<T[]>;
+function object(fields: Record<string, Field>): SettingType;                  // closed: no other field is allowed
+function rows<F>(key: TextFieldOf<F> | '@index', fields: F): SettingType;     // a list of objects. Adds "No two rows share it." to the key's sentence.
                                                                        // '@index': rows with no key, each given its position as `key`
-function named<T>(name: string, holds: Node<T>, sentence: string): Named<T>;   // `$defs/<name>`, for a type used twice. A capital first
-function bound<T>(holds: Node<T>): Node<T>;                            // the value, `{"@path"}` or `{"@call"}`. An object needs one required field
-function optional<T>(holds: Node<T>, fallback?: T): Node<T>;           // a setting is required unless this is said. No default with `bound`
-function action(event: string, context?: Record<string, SettingName | Field>): Node;
+function named<T>(name: string, holds: SettingType<T>, sentence: string): Named<T>;   // `$defs/<name>`, for a type used twice. A capital first
+function bound<T>(holds: SettingType<T>): SettingType<T>;                            // the value, `{"@path"}` or `{"@call"}`. An object needs one required field
+function optional<T>(holds: SettingType<T>, fallback?: T): SettingType<T>;           // a setting is required unless this is said. No default with `bound`
+function action(event: string, context?: Record<string, SettingName | Field>): SettingType;
 function keyIn(name): Rule;  function when(name, cases): Rule;  function inPage(first: string | number | boolean): Rule;
 interface Drawing {                                                    // private to the page and its server
   keys?: Record<ListName, FieldName | '@index'>;                       // `rows` gives these; `fromDocument` needs them written
@@ -190,25 +190,25 @@ interface Drawing {                                                    // privat
   browserOnly?: true;                                                  // the file exports a ComponentImplementation, not a view. No state, no derive
 }
 function defineComponent(declared: { description: string; props: Record<string, Field>; checks?: true;
-  allowedParents?: string[]; allowedChildren?: string[] } & Omit<Drawing, 'keys'>): Component;
+  allowedParents?: string[]; allowedChildren?: string[] } & Omit<Drawing, 'keys'>): DeclaredComponent;
 function defineCatalog(declared: { catalogId: string; title: string; description: string; instructions?: string;
-  components: Record<string, Component> }): DeclaredCatalog;           // a component's name is its key here
+  components: Record<string, DeclaredComponent> }): DeclaredCatalog;           // a component's name is its key here
 function fromDocument(document: object, drawing: Record<string, Drawing>, options?: { pending?: Record<string, Ticket> }): DeclaredCatalog;
 // @getforma/a2ui/build: Node only. Returns the paths that changed, or with `check` would, from `folder`. Throws CatalogError { file?, line?, column? }
 function writeCatalog(declared: DeclaredCatalog, folder: string, options?: { check?: boolean }): string[];
 function emitCatalog(declared: DeclaredCatalog, folder: string): Map<string, string>;   // the same files as text
 // @getforma/a2ui: what a generated page.ts calls. `root` runs once for each instance
 function createCatalog(parts: CatalogParts): Catalog<ComponentImplementation>;
-interface CatalogParts { id: string; schema: Schema; components: Record<string, Parts | Placed>;
+interface CatalogParts { id: string; schema: Schema; components: Record<string, ComponentParts | ComponentPlace>;
   document: () => Promise<unknown>; functions?: Record<string, FunctionEntry>; root?: (element: Element, context: RenderContext) => void }
-interface Placed { at: number; allowedParents?: string[]; allowedChildren?: string[]; impl?: ComponentImplementation }   // no `impl`: checked, and drawn as the fallback
-interface Parts<P> extends Omit<Placed, 'impl'> { draw: (props: P) => unknown; on?: Handlers<P, never, never>;
+interface ComponentPlace { at: number; allowedParents?: string[]; allowedChildren?: string[]; impl?: ComponentImplementation }   // no `impl`: checked, and drawn as the fallback
+interface ComponentParts<P> extends Omit<ComponentPlace, 'impl'> { draw: (props: P) => unknown; on?: Handlers<P, never, never>;
   keys?: Record<string, string>; defaults?: Record<string, Value>; state?: Record<string, Value>;   // names as in `Drawing`: 'rows.tone' is a field of each row
   inside?: Record<string, string>;                                     // a setting that is one field of another's object form: { svgPath: 'name' }
   derive?: Record<string, (props: P, row: never, has: Has) => string | number | boolean | undefined>;    // `keyIn` and `when`, as expressions
   first?: Record<string, string | number | boolean>; later?: object }                          // `inPage`: the first values, and the view file's `derive`
 type Has = <T>(list: readonly T[], value: unknown, field?: keyof T) => boolean;   // is it in the list, which is read once for all rows that ask
-function component<P>(parts: Parts<P>): Parts<P>;                      // checks a view against its generated type; no code of its own
+function componentParts<P>(parts: ComponentParts<P>): ComponentParts<P>;                      // checks a view against its generated type; no code of its own
 function extendSchema(base: string, rows: Schema): Schema;             // the rows after A2UI_SCHEMA; throws if `base` is another version's
 type Handlers<P, Written, Raised extends string> = { [E in 'click' | 'change' | 'input' | 'focusout' | 'keydown' | 'close']?: (gesture: Gesture<P, Written, Raised>) => void };
 interface Gesture<P, Written, Raised extends string> { readonly event: Event; readonly props: Readonly<P>; readonly key: string | undefined;
@@ -342,9 +342,11 @@ Upstream's vendored file is their only declaration. When it changes, the generat
   - Anything else is shown as it is written: a value without a zone, a time without a date, and the day of a value where only a day can be picked, so midnight UTC is the same day in New York. What the control does not show stays in the value as it was.
   - Seconds stay, also when they are zero and the browser leaves them out: `two_way_binding_inputs_checkbox_choice_slider_datetime` expects that. Only a value with neither seconds nor a zone stays without them.
   - An hour that the clocks skip becomes the one after it. Of an hour that comes twice, the one with the zone that the value had is written, or else the first. A zone with seconds, from before 1900, cannot be written, so that moment is written in UTC.
+  - A `min` or `max` that is no date, such as `soon`, is no limit, and in development it is a warning in `onReport`, as any setting that does not fit.
   - What is no date leaves the field empty. Where a browser has no such control, the field is a line of text, and what is typed there and is no date is written as `""`.
   - A date outside `min` and `max` is written and marked invalid, with the browser's own sentence, whether a person entered it, the agent sent it or a limit moved. The sentence comes from a control that is not on the page (`rangeSentence`), so it is always about the value and the limits of now. It disables nothing: only a check does.
 - **A field that a person types in is judged when they leave it** (`basic/typed-values.ts`). Until then the sentence of a rule that failed is seen under the field and is its description, but the field is not marked invalid and nothing is read out. The same goes for a field that is still empty. A value that came wrong is marked at once. What is marked stays so until it is right. While a person corrects it, the sentence of the rule that fails now is only seen, and it is read out if one still fails when they leave. So a sentence is read out once each time they leave, and never at a key.
+- **What a person picks is judged as it is**: a CheckBox, a ChoicePicker and a Slider are marked, and their sentence is read out, as soon as a rule fails, also when the surface arrives. None of them is ever half entered. And a box that nobody ticked looks the same as one that somebody unticked, so only the mark tells a person that something is wanted. An agent that does not want a form to begin so gives the rule the severity `warning`, or puts it on the button alone.
 - **Every input marks its notes in one way**: a box of the class `a2ui-notes` with the id of the component, which describes the control. In it `.a2ui-error` and `.a2ui-hint` have `aria-live="polite"`. Not `role="alert"`: that one interrupts, and a person who goes on to the next field would not hear its name. It is also read out when a surface arrives with it. Button has its notes inside itself, where they are read with it and never by themselves.
 - **A view marks its control with `data-control`**, where that is not its own element: the `<input>` in its label, the `<video>` in its box, the list of tabs. What an agent says with `@accessibility` goes there (D33 in [ARCHITECTURE.md](ARCHITECTURE.md)). Name the control with a label, a legend or a text that is seen, and give it no `aria-label` that changes: the agent's would be overwritten.
 - **The filter of a ChoicePicker** has the name of the whole picker, also the one an agent gives, or else "Filter". The line `.a2ui-count` under the options says how many are left, such as "3 of 12", when the person stops typing.
@@ -359,7 +361,7 @@ Upstream's vendored file is their only declaration. When it changes, the generat
 - **Text is plain unless the page names `richText`.** Plain, `# Title` is shown as it is written. Rich, it is headings, lists up to 8 deep, emphasis, strong and code, made of elements and text nodes (`basic/markdown.ts`). HTML is shown as text, a link as its words and a picture as its description. Tables, quotes and rules are not read. A text of more than 100,000 characters is drawn as written, and each element counts for 1,000 characters of what a surface may draw. While a text grows, the blocks before the change stay as they are.
 - **An application replaces a part of a component with `createBasicCatalog`**, and passes the result in place of `basicCatalog`. Its own icons: `{ Icon: { later: { path } } }`, where `path` is typed by `IconDerive['path']`, which `./basic` exports. A name for which it gives `''` comes from the default set, and a page that has a path for every name never asks for that set. Such a `path` also has to give `svgPath`, if agents may send one. Rich text: `{ Text: { impl: richText } }`, where `richText` is an export of `./basic` that a page pays for only if it names it. The server draws the generated entry: no path for an icon, and plain text.
 - `basic/index.ts` calls `createCatalog({ ...parts, functions, root })`, with the replacements laid over `parts.components`. `weight` is on all 18 and is drawn by none: `root` sets it as `flex-grow` on the instance's element, as a style property, which a strict policy allows. The server leaves it out.
-- While the views are being written, `pending` names each component with no view, and its ticket. They are checked and drawn as the fallback. A listed component that has a view stops the run. The list is empty when FORMA-489 to FORMA-492 have landed.
+- `pending`, the last argument of `fromDocument`, names components that have no view yet, each with its ticket. They are checked and drawn as the fallback. A listed component that has a view stops the run. The Basic Catalog has none: FORMA-489 to FORMA-492 wrote the last twelve.
 
 ### How to add a component of the Basic Catalog
 

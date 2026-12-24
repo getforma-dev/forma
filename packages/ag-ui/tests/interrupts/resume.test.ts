@@ -214,6 +214,36 @@ describe('the request that answers', () => {
     expect(sent).toHaveLength(2);
   });
 
+  it('an answer that the server left out is lost, and stands beside nothing that could be answered until the next run', async () => {
+    const dropped = (kind: string, name = 'forma.input.dropped') => ({ type: 'CUSTOM', name, value: { version: 1, dropped: [{ kind, name: 'spring' }], more: 0 } });
+    const answer = [yes('spring'), yes('autumn')];
+    const shown = (client: AgUiClient) => selectAnswerable(client.store).map(({ id, lost, expired }) => [id, lost, expired]);
+    const { client } = await asked([DONE[0], dropped('resumeEntry'), ...DONE.slice(1)], DONE.map(event => ({ ...(event as object), ...('runId' in (event as object) && { runId: 'r3' }) })));
+    expect((await client.run({ threadId: 't', runId: 'r2', ...resume(client.store, answer) })).status).toBe('finished');
+    expect([ids(client), shown(client)]).toEqual([[], [['spring', true, false], ['autumn', true, false]]]);
+    // Nothing waits, so the page may say what it likes.
+    expect((await client.run({ threadId: 't', runId: 'r3', messages: [] })).status).toBe('finished');
+    expect(shown(client)).toEqual([]);
+    // Something else that was left out, the same words of an agent, and what is no list at all, say nothing of an answer.
+    for (const event of [dropped('message'), dropped('resumeEntry', 'other'), { type: 'CUSTOM', name: 'forma.input.dropped', value: null }, { type: 'CUSTOM', name: 'forma.input.dropped', value: { dropped: 'resumeEntry' } }, { type: 'CUSTOM', name: 'forma.input.dropped', value: { dropped: [null, 1] } }]) {
+      const { client } = await asked([DONE[0], event, ...DONE.slice(1)]);
+      expect((await client.run({ threadId: 't', runId: 'r2', ...resume(client.store, answer) })).status).toBe('finished');
+      expect(shown(client), JSON.stringify(event)).toEqual([]);
+    }
+  });
+
+  it('the thread may be asked for while a question is open, also when the answer to it was cut, and nothing else may be sent', async () => {
+    const replay = { messages: [], forwardedProps: { forma: { replay: { version: 1 } } } };
+    const { client, sent } = await asked([{ ...STARTED, runId: 'again' }, { ...asks(SPRING, AUTUMN), runId: 'again' }], [{ ...STARTED, runId: 'cut' }], [{ ...STARTED, runId: 'third' }, { ...asks(SPRING, AUTUMN), runId: 'third' }]);
+    expect((await client.run({ threadId: 't', runId: 'again', ...replay })).status).toBe('finished');
+    expect(ids(client)).toEqual(['spring', 'autumn']);
+    expect((await client.run({ threadId: 't', runId: 'cut', ...resume(client.store, [yes('spring'), no('autumn')]) })).status).toBe('truncated');
+    expect((await client.run({ threadId: 't', runId: 'third', ...replay })).status).toBe('finished');
+    expect(ids(client)).toEqual(['spring', 'autumn']);
+    expect((await client.run({ threadId: 't', runId: 'no', messages: [], forwardedProps: { forma: { a2ui: {} } } })).status).toBe('rejected');
+    expect(sent).toHaveLength(4);
+  });
+
   it('a page that has read no run leaves the judging to the server', async () => {
     const { client, sent } = talk(DONE);
     expect((await client.run({ threadId: 't', runId: 'r2', ...resume(client.store, [yes('kept elsewhere')]) })).status).toBe('finished');

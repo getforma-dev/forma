@@ -74,7 +74,7 @@ for (const slices of [20, 200]) test(`a surface in ${slices} slices never throws
       const { element } = drawn(set);
       let [rebuilt, moved, removed, early] = [0, 0, 0, 0];
       const addresses = new Set<string>();
-      const said = (): string[] => [...element.querySelectorAll('.a2ui-notice > span:not([hidden])')].map(each => `/${each.closest('[data-a2ui-id]')!.getAttribute('data-a2ui-id')!.replace('_', '/')}`);
+      const said = (): string[] => [...element.querySelectorAll('.a2ui-media-notice > span:not([hidden])')].map(each => `/${each.closest('[data-a2ui-id]')!.getAttribute('data-a2ui-id')!.replace('_', '/')}`);
       set.count();
       let before: Element[] = [];
       for (const slice of slices) {
@@ -163,7 +163,7 @@ test('a player says nothing of an address that may still come, and says that the
     const at = (path: string): Body => ({ '@path': path });
     return ['Video', 'AudioPlayer'].map(component => ['complete', 'settle'].map(end => {
       const set = draw({ catalogId: basicCatalog.id, components: [{ id: 'root', component: 'Column', children: ['p', 'refused'] }, { id: 'p', component, url: at('/a') }, { id: 'refused', component, url: 'javascript:alert(1)' }] });
-      const says = (id = 'p'): boolean => set.find(`[data-a2ui-id=${id}] .a2ui-notice > span`).checkVisibility();
+      const says = (id = 'p'): boolean => set.find(`[data-a2ui-id=${id}] .a2ui-media-notice > span`).checkVisibility();
       const steps = [says(), says('refused')];
       set.send(messages.data('/a', null)); steps.push(says());
       set.processor[end as 'complete' | 'settle'](); steps.push(says());
@@ -175,7 +175,7 @@ test('a player says nothing of an address that may still come, and says that the
       set.processor.settle(); steps.push(says());
       // Whoever draws the surface after the run hears of it too.
       const late = rig.mountSurface(set.surface, set.host, { idPrefix: 'late' });
-      steps.push(late.element.querySelector('[data-a2ui-id=p] .a2ui-notice > span')!.checkVisibility());
+      steps.push(late.element.querySelector('[data-a2ui-id=p] .a2ui-media-notice > span')!.checkVisibility());
       return steps;
     }));
   });

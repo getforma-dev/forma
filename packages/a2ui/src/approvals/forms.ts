@@ -4,13 +4,15 @@ import type { PendingInterrupt, ResumeEntry, RunResult } from '@getforma/ag-ui';
 import { createEffect, createRoot, createUnownedRoot, untrack } from '@getforma/core';
 import type { Catalog } from '../engine/catalog.js';
 import { jsonEquals, type Json } from '../engine/json.js';
-import { MAX_SURFACES } from '../engine/limits.js';
+import { MAX_ROWS, MAX_SURFACES } from '../engine/limits.js';
 import { MessageProcessor } from '../engine/processor.js';
 import type { UserAction } from '../generated/types.js';
+import { byChance } from '../renderer/context.js';
 import { ID } from '../renderer/element.js';
 import { rest } from '../renderer/focus.js';
 import { questionWords, sayWords, type MessageKey } from '../renderer/messages.js';
 import { mountSurface, type SurfaceView } from '../renderer/mount.js';
+import { QUESTIONS } from '../renderer/status.js';
 import type { ComponentImplementation, MountOptions } from '../renderer/types.js';
 import { formOf, seen, type Form } from './response-schema.js';
 
@@ -44,6 +46,8 @@ interface Question {
 
 /** When a form has come or changed, none takes a press for this long, in milliseconds: the second click of a double click was meant for what stood there before. */
 const SETTLES = 500;
+/** So long after the start of a run it has the answer, in milliseconds, unless its server said otherwise. */
+const HEARD = 200;
 /** The longest time that a timer can wait. */
 const LONGEST = 2 ** 31 - 1;
 /** The server's words for: another page was faster. */
@@ -62,11 +66,13 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
   const name = label ?? questionWords('label', messages).text;
   const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog] });
   const element = document.createElement('div');
-  element.className = 'a2ui-questions';
+  element.className = QUESTIONS;
   const sentence = document.createElement('p');
   sentence.className = 'a2ui-questions-text';
   sentence.setAttribute('role', 'status');
 
+  /** What the DOM ids of the forms start with: by chance, because a page may hold the questions of two agents. */
+  const idPrefix = `forma-${byChance()}`;
   let asked: readonly PendingInterrupt[] = [];
   let shown: Question[] = [];
   let count = 0;
@@ -92,7 +98,9 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     const texts = [...(said === undefined ? [] : [said]), ...(isAsked ? [] : [words('failed')]), ...(form?.notes ?? [])];
     const inputs: { readonly id: string }[] = [];
     let presses: Press[] = ['decline'];
-    if (given) {
+    // What was asked stands there, and nothing that would say yes or no to it.
+    if (interrupts[0]?.lost) presses = [];
+    else if (given) {
       texts.push(words('kept', { answer: words(given.press) }));
       presses = ['change'];
     } else if (isOver) {
@@ -108,10 +116,10 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     }
     const lines = texts.map((text, index) => ({ id: `text${index}`, component: 'Text', text }));
     return [
-      { id: 'root', component: 'Column', children: [...lines, ...inputs, { id: 'buttons' }].map(({ id }) => id) }, ...lines, ...inputs,
+      { id: 'root', component: 'Column', children: [...lines, ...inputs, ...presses.slice(0, 1).map(() => ({ id: 'buttons' }))].map(({ id }) => id) }, ...lines, ...inputs,
       { id: 'buttons', component: 'Row', children: presses },
       ...presses.flatMap(press => [
-        { id: press, component: 'Button', child: `${press}_text`, action: { event: { name: press } }, '@checks': [{ condition: at('/isReady') }] },
+        { id: press, component: 'Button', child: `${press}_text`, action: { event: { name: press } }, '@checks': [{ condition: at('/isOpen') }] },
         { id: `${press}_text`, component: 'Text', text: words(press) },
       ]),
     ];
@@ -126,15 +134,15 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     arm();
   };
 
-  /** Takes no press until the forms have stood for a moment, and none while an answer is on its way. */
+  /**
+   * Takes no press until the forms have stood for a moment, and none while an answer is on its way. Only the second looks
+   * like it: buttons that go grey for a moment at each press are a flicker, and say to a reader that they do nothing.
+   */
   const arm = (): void => {
     clearTimeout(settles);
-    const ready = (now: boolean): void => {
-      isReady = now;
-      shown.forEach(question => write(question, '/isReady', now));
-    };
-    ready(false);
-    if (!isSending) settles = setTimeout(ready, SETTLES, true);
+    isReady = false;
+    shown.forEach(question => write(question, '/isOpen', !isSending));
+    if (!isSending) settles = setTimeout(() => { isReady = true; }, SETTLES);
   };
 
   /** Ends the questions whose time is over, and says whether there was one. An answer on its way may be in time: that is known once its run began, or failed to. */
@@ -171,10 +179,16 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     const { form, interrupts, view } = question;
     question.isTried = true;
     const { payload, wrong } = check(question);
+    // A field that nobody has touched is not marked as wrong before it hears that its value counts. A browser says that with `change`.
+    const inputOf = (index: number): HTMLElement | null | undefined => view?.element.querySelector<HTMLElement>(`[${ID}=field${index}] :is(input, textarea)`);
+    form?.fields.forEach(({ control }, index) => {
+      // A choice is marked by itself, and would take this for a choice.
+      if (!control.options) inputOf(index)?.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     // Half a date is no value, so only the browser knows of it. It says so, in the language of the person.
     const half = view?.element.querySelector<HTMLInputElement>('input:invalid');
     if (half) half.reportValidity();
-    else if (wrong >= 0) view?.element.querySelector<HTMLElement>(`[${ID}=field${wrong}] :is(input, textarea)`)?.focus();
+    else if (wrong >= 0) inputOf(wrong)?.focus();
     if (half || wrong >= 0) return undefined;
     // Without a form there is no payload: the person agreed to the message, and nothing claims to fit the schema.
     return interrupts.map(({ id }) => ({ interruptId: id, status: 'resolved', ...(form && { payload }) }));
@@ -198,7 +212,8 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     // The run may have asked something else since, and that is not to be written over.
     for (const question of shown) if (isDone || question === last) keep(question);
     const isLate = expire() || code === 'INTERRUPT_EXPIRED';
-    if (untrack(questions).length > 0) tell(isDone ? 'asked' : isLate ? 'expired' : 'unsent');
+    const open = untrack(questions);
+    if (open.length > 0) tell(isDone || open[0]?.lost ? waits(open) : isLate ? 'expired' : 'unsent');
     else tell(isDone ? 'sent' : ELSEWHERE.test(code) ? 'answered' : undefined);
     arm();
   };
@@ -207,8 +222,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
   processor.onReport(({ level, message }) => { if (level === 'error') globalThis.reportError?.(new Error(message)); });
   processor.onAction(({ surfaceId, name: pressed }: UserAction) => {
     const question = shown.find(({ id }) => id === surfaceId);
-    // The buttons know the first of these too, unless the application has a Button of its own that does not look. The time
-    // may have gone by without the timer, as on a computer that slept.
+    // The time may have gone by without the timer, as on a computer that slept.
     if (!question || !isReady || expire()) return;
     const press = pressed as Press;
     if (press === 'change') return keep(question);
@@ -223,10 +237,15 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
   const ask = (now: readonly PendingInterrupt[]): void => {
     for (const { id } of shown) processor.processMessages({ version: '1.0', deleteSurface: { surfaceId: id } });
     asked = timeless(now);
+    let inputs = 0;
     shown = (now.length > MAX_SURFACES ? [now] : now.map(each => [each])).map((interrupts): Question => {
       const [first, second] = interrupts;
       const one = second ? undefined : first;
-      const form = formOf(one?.responseSchema, messages);
+      let form = formOf(one?.responseSchema, messages);
+      // Each form is small, and 32 of them need not be. One that finds no room is what any schema is that has no form.
+      const all = inputs + (form?.fields.flatMap(({ control }) => control.options ?? 0).length ?? 0);
+      if (all > MAX_ROWS) form = undefined;
+      else inputs = all;
       return { id: `question-${(count += 1)}`, interrupts, said: [one?.message, one?.reason].find(isNamed), form, isAsked: isNamed(one?.message) || form?.isNamed === true };
     });
     for (const question of shown) {
@@ -234,7 +253,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
       const fields = form?.fields ?? [];
       processor.processMessages({ version: '1.0', createSurface: {
         surfaceId: id, catalogId: catalog.id, components: componentsOf(question),
-        dataModel: { isReady: false, entered: fields.map(({ start }) => start), checked: fields.map(() => true) },
+        dataModel: { isOpen: true, entered: fields.map(({ start }) => start), checked: fields.map(() => true) },
       } });
       processor.surface(id)?.dataModel.subscribe('/entered', () => { if (question.isTried) check(question); });
     }
@@ -248,7 +267,10 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
         question.view?.dispose();
         question.view = undefined;
       }
-      tell(isSending ? 'sent' : undefined);
+      clearTimeout(settles);
+      // The run has begun, and a server that left the answer out says so with its next words.
+      if (isSending) settles = setTimeout(tell, HEARD, 'sent');
+      else tell(undefined);
     } else if (!jsonEquals(timeless(now), asked)) ask(now);
     // Where the form stood that the person was in, and never on a button of the next one.
     if (isThere && !element.contains((element.getRootNode() as Document | ShadowRoot).activeElement)) rest(sentence);
@@ -256,11 +278,11 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     shown.forEach((question, index) => {
       const surface = processor.surface(question.id);
       if (surface) question.view ??= createUnownedRoot(() => mountSurface(surface, element, {
-        ...(messages && { messages }), label: questionWords('question', messages, { label: name, number: index + 1, all: shown.length }).text, idPrefix: `forma-${question.id}`,
+        ...(messages && { messages }), label: questionWords('question', messages, { label: name, number: index + 1, all: shown.length }).text, idPrefix: `${idPrefix}-${question.id}`,
       }));
     });
     expire();
-    tell('asked');
+    tell(waits(now));
     arm();
   };
 
@@ -284,4 +306,6 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
 
 /** To tell whether two are the same question. Whether its time counts changes with the clock, and when a run has its answer. */
 const timeless = (interrupts: readonly PendingInterrupt[]): PendingInterrupt[] => interrupts.map(each => ({ ...each, expired: false }));
+/** How it stands with what is open. The server takes all answers of a request or none, so they are lost together. */
+const waits = ([first]: readonly PendingInterrupt[]): MessageKey => (first?.lost ? 'lost' : 'asked');
 const cancelled = ({ id }: PendingInterrupt): ResumeEntry => ({ interruptId: id, status: 'cancelled' });

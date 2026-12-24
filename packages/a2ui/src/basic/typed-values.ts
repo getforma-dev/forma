@@ -28,13 +28,14 @@ export const judged = {
 interface Step { readonly event: Event; readonly props: Typed; set(name: 'stage', stage: string): void }
 
 /**
- * For the `input` and the `focusout` of a field: whether the person is still typing. What was wrong stays so until it is
+ * For the `input`, the `change` and the `focusout` of a field: whether the person is still typing. What was wrong stays so until it is
  * right. Call it before the value is written, or half a word is judged for a moment. When only the window loses the focus,
- * the field keeps it, and a field that a browser fills in by itself never had it.
+ * the field keeps it, and a field that a browser fills in by itself never had it. Neither has one that is judged with a
+ * whole form, which gets a `change`.
  */
 export function follow({ event, props, set }: Step): void {
   const field = event.target as Element;
   if ((field.getRootNode() as Document | ShadowRoot).activeElement !== field) {
-    if (event.type === 'input' || props.stage !== '') set('stage', 'left');
+    if (event.type !== 'focusout' || props.stage !== '') set('stage', 'left');
   } else if (event.type === 'input') set('stage', props.wrong ? 'mending' : 'typing');
 }

@@ -547,6 +547,11 @@ impl Thread {
         self.cut
     }
 
+    /// Says whether the last run was cut, and gives what was said before.
+    pub(crate) fn set_cut(&mut self, cut: bool) -> bool {
+        std::mem::replace(&mut self.cut, cut)
+    }
+
     pub(crate) fn all_kept(&self) -> &BTreeMap<String, Value> {
         &self.kept
     }
@@ -728,6 +733,13 @@ impl Thread {
             .filter(is_unknown)
             .map(|entry| entry.interrupt_id.clone())
             .collect();
+        // It has an answer that is not remembered any more, from another page. This one must
+        // not believe that its own counted. With another question open the page gets that.
+        if self.interrupts().is_empty() {
+            if let Some(id) = taken.ignored.iter().find(|id| self.has_asked(id)) {
+                return Err(ResumeError::Answered { id: id.clone() });
+            }
+        }
         Ok(taken)
     }
 

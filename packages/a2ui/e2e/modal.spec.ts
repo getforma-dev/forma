@@ -72,7 +72,7 @@ test('a person with only a keyboard opens it, goes round in it, closes it, and i
   expect(await focused(page)).toBe('Open details');
   expect(await tab(page, 2)).toEqual(['after', 'Below']);
   expect(await page.evaluate(() => [globalThis.stage.actions.map(({ name }) => name), globalThis.stage.codes(), document.querySelectorAll('[inert]').length, globalThis.stage.find('.a2ui-surface-content').getAttribute('style'), globalThis.stage.find('.a2ui-surface-label').getAttribute('style')]))
-    .toEqual([['open', 'open'], [], 0, 'contain: layout;', '']);
+    .toEqual([['open', 'open'], [], 0, 'contain: layout; overflow: clip; overflow-clip-margin: 4px;', '']);
 });
 
 test('a press that is held down opens it once and does not close it', async ({ page }) => {
@@ -580,6 +580,16 @@ test('a trigger that is no button is one for the keyboard, for as long as it is 
   await expect(page.locator('.a2ui-modal-trigger')).not.toHaveAttribute('tabindex');
   await send(page, text('later', 'Read on'));
   await expect(page.getByRole('button', { name: 'Read on' })).toHaveAttribute('tabindex', '0');
+});
+
+test('a dialog never has the name of the frame, whatever the words are that open it', async ({ page }) => {
+  await draw(page, [modal('root', 'open', 'body'), text('open', 'ASSISTANT\u200b!'), text('body', 'All of it')]);
+  await page.locator('.a2ui-modal-trigger').click();
+  await expect(page.locator('dialog')).toHaveAttribute('aria-label', 'Dialog');
+  await page.keyboard.press('Escape');
+  await send(page, text('open', 'Assistants'));
+  await page.locator('.a2ui-modal-trigger').click();
+  await expect(page.locator('dialog')).toHaveAttribute('aria-label', 'Assistants');
 });
 
 test('a page that took over what a server drew opens it, closes it and opens it again', async ({ page }) => {

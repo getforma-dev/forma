@@ -1,5 +1,7 @@
 // The gallery: every component of the Basic Catalog in each of its states, and whole surfaces, each with the messages
 // that made it and the data it holds. What it shows is gallery.json. Nothing here is in the published package.
+import type { Interrupt } from '@getforma/ag-ui';
+import { renderInterrupts } from '../src/approvals.js';
 import { basicCatalog, createBasicCatalog, richText } from '../src/basic.js';
 import { MessageProcessor, renderStatuses, renderSurfaces, type A2uiReport, type UserAction } from '../src/index.js';
 
@@ -14,6 +16,7 @@ interface Entry {
   filter?: string;
   ended?: boolean;
   statuses?: ReturnType<Parameters<typeof renderStatuses>[0]>;
+  questions?: Interrupt[];
   messages: Record<string, unknown>[];
 }
 
@@ -107,8 +110,8 @@ const json = (value: unknown): string => JSON.stringify(value, null, 2) ?? '';
 /** One entry: its messages, the surface they draw, and what the surface holds and sends. */
 function show(entry: Entry, shown: Map<string, Shown>): HTMLElement {
   const host = el('div', { class: 'g-host' });
-  // Surfaces that are not there yet have a place of their own, under those that are.
-  const beside = entry.statuses && el('div', { class: 'g-host' });
+  // Surfaces that are not there yet, and what the agent asks, have a place of their own under those that are.
+  const beside = (entry.statuses ?? entry.questions) && el('div', { class: 'g-host' });
   for (const place of [host, beside]) if (place && entry.direction) Object.assign(place, { dir: entry.direction, lang: 'ar' });
   const sent = el('ol', { class: 'g-sent' }, ...entry.messages.map(message => el('li', {}, el('pre', { class: 'g-code', tabindex: '0' }, json(message)))));
   const data = el('pre', { class: 'g-code', tabindex: '0' });
@@ -142,8 +145,11 @@ function show(entry: Entry, shown: Map<string, Shown>): HTMLElement {
       data.textContent = json(watch.value);
     });
     const views = renderSurfaces(processor, host, { label: 'Assistant' });
-    const statuses = beside && renderStatuses(() => entry.statuses ?? [], beside);
-    stop = () => { statuses?.(); views.dispose(); };
+    const statuses = beside && entry.statuses && renderStatuses(() => entry.statuses ?? [], beside);
+    // Nobody hears the answer, as on a page that has lost its connection.
+    const questions = (entry.questions ?? []).map(question => ({ ...question, expired: false }));
+    const forms = beside && entry.questions && renderInterrupts(() => questions, beside, { catalog, label: 'Assistant', answer: async entries => { note('answer', entries); return undefined; } });
+    stop = () => { statuses?.(); forms?.(); views.dispose(); };
     feed = message => processor.processMessages([message]);
     end = () => processor.complete();
     shown.set(entry.id, { reports, actions, host, send: feed });

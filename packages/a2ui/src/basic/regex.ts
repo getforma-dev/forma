@@ -1,9 +1,7 @@
 // The patterns of the `regex` function: the standard's dialect, its safety check, and the match.
 //
-// The browser's own RegExp is asked only about single characters. It goes back and tries again, and the standard's check
-// estimates how often. Here a match is worked out for every starting place at once, as sets of places in the value. That
-// says only whether the value matches, which is all `regex` asks, and nothing is ever tried twice: a bound, and no
-// estimate.
+// The browser's own RegExp is asked only about single characters. A match is worked out for every starting place at once,
+// as sets of places in the value, in one pass over it. That says only whether the value matches, which is all `regex` asks.
 import { A2uiError } from '../engine/errors.js';
 import { MAX_REGEX_PATTERN, MAX_REGEX_VALUE } from '../engine/limits.js';
 
@@ -74,12 +72,11 @@ const EDGES = [0, 1, 8, 9, 10, 11, 12, 13, 14, 32, 33, 48, 58, 65, 91, 95, 96, 9
 
 const LAST = 0x10ffff;
 
-// The numbers of the safety check. The text gives the first three, and leaves the budget to each implementation: the rest are upstream's.
 const MAX_CHOICES = 4096;
 const MAX_EMPTY_ROUNDS = 16;
 const MAX_SPAN = 64;
 const ENDLESS_CHOICES = 16;
-/** So many plain steps after a part that goes back count as one. */
+/** Plain steps are counted in runs of this length. */
 const PLAIN_RUN = 16;
 const MAX_WORK = 4 * MAX_REGEX_VALUE ** 2;
 

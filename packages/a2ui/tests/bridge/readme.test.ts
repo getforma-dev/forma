@@ -1,6 +1,9 @@
 // The page of the README: it compiles as an application would have it, and it does what the text says.
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as agUi from '../../../ag-ui/src/index.js';
@@ -44,6 +47,33 @@ it('the lines for a question of the agent compile in that page', () => {
   expect(page).toContain('interrupts()] });');
   expect(errorsOf(page)).toEqual([]);
   expect(errorsOf(page.replace('answer: entries => run', 'answers: entries => run')).join()).toMatch(/'answers' does not exist/);
+}, 60_000);
+
+it('the lines for a press while a question is open take the place of the first ones, and compile', () => {
+  const [, first, presses] = [...readFileSync(at('../../README.md'), 'utf8').split('## When the agent asks')[1]!.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code]) => code!).flatMap((code, index) => (index === 0 ? ['', code] : [code]));
+  const before = 'processor.onAction(action => void run({ action }));\n';
+  expect(CODE).toContain(before);
+  const page = CODE.replace('state()] });', 'state(), interrupts()] });').replace(before, presses!.replace(/^import .*$/gm, ''))
+    .replace(/^(?=const threadId)/m, `${[...first!.match(/^import .*$/gm)!, ...presses!.match(/^import .*$/gm)!].join('\n')}\n`);
+  expect(page).toContain('selectInterrupts(client.store).length');
+  expect(errorsOf(page)).toEqual([]);
+}, 60_000);
+
+it('a component of your own is declared by the lines of the README, and written by them', () => {
+  const own = readFileSync(at('../../README.md'), 'utf8').split('## Components of your own')[1]!.split('\n## ')[0]!;
+  const files = Object.fromEntries([...own.matchAll(/```tsx?\n\/\/ ([\w.]+)[^\n]*\n([\s\S]*?)```/g)].map(([, name, code]) => [name!, code!]));
+  expect(Object.keys(files)).toEqual(['catalog.ts', 'Total.tsx', 'write.ts']);
+  // Outside of the repository: Node takes the types out of no file in `node_modules`. The two entries come from their source.
+  const folder = mkdtempSync(join(tmpdir(), 'forma-readme-'));
+  try {
+    for (const [name, code] of Object.entries(files)) writeFileSync(`${folder}/${name}`, code.replace(/'@getforma\/a2ui\/(define|build)'/, (_, entry: string) => JSON.stringify(pathToFileURL(at(entry === 'define' ? '../../src/define.ts' : '../../src/build/index.ts')).href)));
+    execFileSync(process.execPath, [`${folder}/write.ts`], { cwd: at('../..') });
+    expect(readdirSync(`${folder}/generated`)).toContain('page.ts');
+    expect(readFileSync(`${folder}/generated/types.ts`, 'utf8')).toMatch(/interface TotalProps \{[\s\S]*label: string;[\s\S]*amount\?: string;/);
+    expect(readFileSync(`${folder}/generated/page.ts`, 'utf8')).toContain("import { Total } from '../Total");
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }, 60_000);
 
 const next = readFileSync(at('../../README.md'), 'utf8').split('## When the page is loaded again')[1]!.split('\n## ')[0]!;

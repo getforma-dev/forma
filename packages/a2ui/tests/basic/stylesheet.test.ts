@@ -1,6 +1,6 @@
 // @vitest-environment node
 // What the stylesheet of the Basic Catalog is made of, read as text. How it behaves is in e2e/style.spec.ts.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 // @ts-expect-error The gallery's files are plain modules for Node, without types.
@@ -44,15 +44,16 @@ it('the gallery is served under the style policy of forma-server', () => {
   expect(policy('N')).toBe(`${directives.join('; ')}; media-src 'self'`);
 });
 
-it('the sheet is one cascade layer, and every rule in it starts at what the package draws: a surface, or the status beside surfaces', () => {
+it('the sheet is one cascade layer, and every rule in it starts at what the package draws: a surface, or what the package puts beside surfaces', () => {
   expect(preludes(0)).toEqual(['@layer a2ui']);
   const top = preludes(1);
-  // The names for both, then each of the two, the three rules for a scheme, and the one movement.
-  expect(top.slice(0, 2)).toEqual([':where(.a2ui-surface, .a2ui-status)', ':where(.a2ui-surface)']);
-  expect(top).toHaveLength(7);
-  const drawn = String.raw`:is\(\.a2ui-surface, \.a2ui-status\)`;
-  const starts = new RegExp(String.raw`^(:where\(\.a2ui-surface(, \.a2ui-status)?\)|:where\(\.a2ui-status\)|:where\((\.a2ui-(dark|light) )+${drawn}, (\.a2ui-(dark|light) )*${drawn}\.a2ui-(dark|light)\)|@keyframes a2ui-[a-z]+)$`);
-  for (const prelude of top) expect(prelude).toMatch(starts);
+  // The names for all, then each of the three, the room between them, the three rules for a scheme, and the one movement.
+  const all = ['.a2ui-surface', '.a2ui-status', '.a2ui-questions'];
+  expect(top.slice(0, 5)).toEqual([`:where(${all.join(', ')})`, ...all.map(each => `:where(${each})`), expect.stringMatching(/^:where\(\.a2ui-surface, \.a2ui-status:has\(.*\), \.a2ui-questions:has\(.*\)\) ~ :where\(\.a2ui-surface, \.a2ui-status, \.a2ui-questions\)$/)]);
+  expect(top).toHaveLength(9);
+  const drawn = String.raw`:is\(\.a2ui-surface, \.a2ui-status, \.a2ui-questions\)`;
+  const starts = new RegExp(String.raw`^(:where\((\.a2ui-(dark|light) )+${drawn}, (\.a2ui-(dark|light) )*${drawn}\.a2ui-(dark|light)\)|@keyframes a2ui-[a-z]+)$`);
+  for (const prelude of top.slice(5)) expect(prelude).toMatch(starts);
   // Inside them no rule climbs out again: nothing is written from the root or the body.
   expect(RULES).not.toMatch(/(^|[\s,{}>+~])(:root|html|body|:host)\b|@property|@font-face/m);
 });
@@ -70,4 +71,21 @@ it('space and direction are logical, so a text that runs from right to left need
   expect(RULES).not.toMatch(/text-align:\s*(left|right)|:\s*(?:to\s+)?(left|right)\s*;/);
   // The words it uses in their place.
   for (const word of ['inline-size', 'block-size', 'padding-inline-start', 'margin-inline', 'border-block-end', 'inset-block-start', 'text-align: start', ':dir(rtl)']) expect(RULES).toContain(word);
+});
+
+it('what a field says has one shape: a box of notes with an error and hints, in every view and in the sheet', () => {
+  const views = readdirSync(resolve(ROOT, 'packages/a2ui/src/basic')).filter(name => name.endsWith('.tsx')).map(name => [name, readFileSync(resolve(ROOT, 'packages/a2ui/src/basic', name), 'utf8')] as const);
+  const says = views.filter(([, view]) => /props\.(?:error|hint|problem|advice|quiet)\b/.test(view));
+  expect(says.map(([name]) => name)).toEqual(['Button.tsx', 'CheckBox.tsx', 'ChoicePicker.tsx', 'DateTimeInput.tsx', 'Slider.tsx', 'TextField.tsx']);
+  // Each sentence in an element of one of the two classes, and those in the one box that the control names.
+  for (const [name, view] of says) {
+    const [, notes = ''] = /class="a2ui-notes" id=\{props\.domId\}[^>]*>\n([\s\S]*?)\n\s*<\/(?:div|span)>\n/.exec(view) ?? [];
+    expect([...notes.matchAll(/<(?:p|span) class="a2ui-(error|hint)"[^>]*>\{\(\) => props\.\w+\}/g)].map(([, kind]) => kind).slice(0, 2), name).toEqual(['error', 'hint']);
+    expect(view.match(/a2ui-(?:error|hint)/g), name).toHaveLength(notes.match(/a2ui-(?:error|hint)/g)!.length);
+  }
+  // And the sheet names no class that nothing draws.
+  const drawn = [...views.map(([, view]) => view), ...['renderer', 'approvals'].flatMap(folder => readdirSync(resolve(ROOT, 'packages/a2ui/src', folder)).map(name => readFileSync(resolve(ROOT, 'packages/a2ui/src', folder, name), 'utf8')))].join('\n').replaceAll('${QUESTIONS}', 'a2ui-questions');
+  const named = [...new Set([...RULES.matchAll(/\.(a2ui-[a-z-]+)/g)].map(([, name]) => name as string))].filter(name => name !== 'a2ui-dark' && name !== 'a2ui-light');
+  expect(named.length).toBeGreaterThan(40);
+  expect(named.filter(name => !new RegExp(`(?<!-)${name}(?![a-z-])`).test(drawn))).toEqual([]);
 });

@@ -152,7 +152,7 @@ test('an open dialog ends inside its frame, also on a page that counts the paddi
   // Closed again, the box says nothing of a height.
   await page.locator('#modal-open .a2ui-modal-close').click();
   await expect(page.locator('#modal-open dialog')).toHaveCount(0);
-  expect(await page.locator('#modal-open .a2ui-surface-content').getAttribute('style')).toBe('contain: layout;');
+  expect(await page.locator('#modal-open .a2ui-surface-content').getAttribute('style')).toBe('contain: layout; overflow: clip; overflow-clip-margin: 4px;');
 });
 
 test('a press is not lost when the label of a Button is replaced while the mouse is down', async ({ page }) => {
@@ -453,6 +453,9 @@ test('nothing moves for a person who asked for less motion, and a forced palette
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   expect(await style(page, '#image-loading .a2ui-image', 'animation-name')).toEqual(['a2ui-wait']);
   await openGallery(page, 'button');
+  // Where a transition is set, a browser works out the look of the element twice at each update around it. So nothing at rest has one.
+  expect(await style(page, '.a2ui-button', 'transition-duration')).toEqual(['0s']);
+  await page.locator('.a2ui-button').first().hover();
   expect(await style(page, '.a2ui-button', 'transition-duration')).toEqual(['0.12s, 0.12s, 0.12s']);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   expect(await style(page, '.a2ui-button', 'transition-duration')).toEqual(['0s']);
@@ -473,8 +476,8 @@ test('nothing moves for a person who asked for less motion, and a forced palette
   expect(await style(page, '#choice-picker-invalid .a2ui-options', 'border-left-color')).toEqual(await style(page, '#choice-picker-invalid .a2ui-options', 'color'));
   // The drawn sign loses its stroke here and would look like something to choose, so it goes. The sentence stays.
   await openGallery(page, 'video');
-  await expect(page.locator('#video-failed .a2ui-notice > span')).toBeVisible();
-  expect(await page.locator('#video-failed .a2ui-notice > span').evaluate(notice => getComputedStyle(notice, '::before').display)).toBe('none');
+  await expect(page.locator('#video-failed .a2ui-media-notice > span')).toBeVisible();
+  expect(await page.locator('#video-failed .a2ui-media-notice > span').evaluate(notice => getComputedStyle(notice, '::before').display)).toBe('none');
 });
 
 /** Where an element is on the page, to a tenth of a pixel. */
@@ -484,7 +487,7 @@ const box = (page: Page, selector: string): Promise<{ x: number; y: number; righ
 });
 /** Where the first and the last sign of an element's words are drawn, from left to right. */
 const ends = (page: Page, selector: string): Promise<{ first: number; last: number; text: string }> => page.locator(selector).first().evaluate(element => {
-  const words = [...element.childNodes].find((node): node is Text => node.nodeType === Node.TEXT_NODE)!, range = document.createRange();
+  const words = [...element.childNodes].find((node): node is Text => node.nodeType === Node.TEXT_NODE && (node as Text).data !== '')!, range = document.createRange();
   const at = (index: number): number => { range.setStart(words, index); range.setEnd(words, index + 1); return Math.round(range.getBoundingClientRect().x); };
   return { first: at(0), last: at(words.data.length - 1), text: words.data };
 });
@@ -533,7 +536,7 @@ test('the room that is kept looks like a picture that is loading, as wide as its
 
 test('a part that is missing is said in the frame, under a line below what the agent drew, and an empty sentence takes no room', async ({ page }) => {
   await openGallery(page, 'video', 'theme=light');
-  const player = await style(page, '#video-failed .a2ui-notice > span', 'color', 'font-size', 'display');
+  const player = await style(page, '#video-failed .a2ui-media-notice > span', 'color', 'font-size', 'display');
   await openGallery(page, 'arriving', 'theme=light');
   for (const id of ['arriving-ended', 'arriving-failed']) {
     const notice = `#${id} .a2ui-surface-notice`;
@@ -589,7 +592,7 @@ test('the status beside the surfaces looks like the frame that will be there, is
   // Its words start where those of the surface over it do.
   expect(await style(page, `${failed} > .a2ui-status-text`, 'padding-left')).toEqual(await style(page, '#status-failed .a2ui-surface-content', 'padding-left'));
   await openGallery(page, 'audio-player', 'theme=light');
-  const missing = await style(page, '#audio-player-failed .a2ui-notice > span', 'border-top-style', 'border-top-color', 'color', 'font-size');
+  const missing = await style(page, '#audio-player-failed .a2ui-media-notice > span', 'border-top-style', 'border-top-color', 'color', 'font-size');
   await openGallery(page, 'status', 'theme=light');
   expect(await style(page, failed, 'border-top-style', 'border-top-color')).toEqual(missing.slice(0, 2));
   expect(await style(page, `${failed} > .a2ui-status-text`, 'color', 'font-size')).toEqual(missing.slice(2));
@@ -785,4 +788,105 @@ test('in a forced palette the new parts keep their edges and their words, and lo
   await arrived(page);
   await expect(page.locator('#choice-picker-filtered .a2ui-count')).toHaveText('3 of 7');
   expect(await painted(page, (await style(page, '#choice-picker-filtered .a2ui-count', 'color'))[0]!)).toBe(await system('CanvasText'));
+});
+
+const WORD = 'Datenschutzgrundverordnungskonformitätserklärungsbestätigung';
+
+test('on a phone a word that is longer than the line is broken in every component, and nothing leaves the frame', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 900 });
+  await openGallery(page, 'text', 'view=sheet');
+  const press = { event: { name: 'press' } }, value = { '@path': '/v' }, options = [{ label: WORD, value: 'a' }, { label: 'Kurz', value: 'b' }];
+  const parts: Record<string, unknown>[] = [
+    { id: 'box', component: 'CheckBox', label: `Ich akzeptiere die ${WORD}`, value: false }, { id: 'pick', component: 'ChoicePicker', label: WORD, options, value: ['a'], filterable: true },
+    { id: 'chips', component: 'ChoicePicker', label: WORD, options, value: ['a'], displayStyle: 'chips' }, { id: 'press', component: 'Button', child: 'word', action: press }, { id: 'blue', component: 'Button', variant: 'primary', child: 'word', action: press },
+    { id: 'modal', component: 'Modal', trigger: 'word', content: 'word' }, { id: 'field', component: 'TextField', label: WORD, value }, { id: 'slide', component: 'Slider', label: WORD, value: 1, max: 5 }, { id: 'day', component: 'DateTimeInput', label: WORD, value: '', enableDate: true },
+    { id: 'card', component: 'Card', child: 'word' }, { id: 'tabs', component: 'Tabs', tabs: [{ title: 'Kurz', child: 'word' }] }, { id: 'sound', component: 'AudioPlayer', url: '/media/tone.wav', description: WORD },
+  ];
+  await send(page, 'text-default', [{ id: 'root', component: 'Column', children: parts.map(({ id }) => id) }, ...parts, { id: 'word', component: 'Text', text: WORD }]);
+  // Where the letters themselves are, and not the boxes that they may stand out of.
+  const out = await page.locator('#text-default .a2ui-surface').evaluate(surface => {
+    const frame = surface.getBoundingClientRect(), found: string[] = [];
+    const walk = document.createTreeWalker(surface.querySelector('.a2ui-surface-content')!, NodeFilter.SHOW_TEXT);
+    let words = 0;
+    while (walk.nextNode()) {
+      const range = document.createRange();
+      range.selectNodeContents(walk.currentNode);
+      const { left, right, width } = range.getBoundingClientRect(), around = walk.currentNode.parentElement!.closest('button, .a2ui-card, [data-style=chips] label')?.getBoundingClientRect() ?? frame;
+      if (width === 0) continue;
+      if (width > 200) words += 1;
+      if (left < around.left || right > around.right) found.push(`${walk.currentNode.parentElement!.closest('[data-a2ui-id]')!.getAttribute('data-a2ui-id')}: ${Math.round(left)} to ${Math.round(right)}`);
+    }
+    return { found, words, wide: document.documentElement.scrollWidth };
+  });
+  expect(out).toEqual({ found: [], words: expect.any(Number), wide: 360 });
+  expect(out.words).toBeGreaterThanOrEqual(12);
+});
+
+test('the field that filters the options stands clear of the first of them', async ({ page }) => {
+  await openGallery(page, 'choice-picker');
+  const field = await box(page, '#choice-picker-filterable .a2ui-choice > input'), options = await box(page, '#choice-picker-filterable .a2ui-options');
+  expect(options.y - field.bottom).toBeGreaterThanOrEqual(8);
+});
+
+test('two frames beside each other do not touch, and what says nothing takes no room between them', async ({ page }) => {
+  await openGallery(page, 'status', 'view=sheet');
+  const gaps = await page.evaluate(() => {
+    const host = document.querySelector('#status-building .g-host')!;
+    const [surface] = host.children, frame = (): Node => surface!.cloneNode(true);
+    const beside = (className: string, words: string): HTMLElement => {
+      const element = Object.assign(document.createElement('div'), { className: `a2ui-${className}` });
+      element.append(Object.assign(document.createElement('p'), { className: `a2ui-${className}-text`, textContent: words }));
+      return element;
+    };
+    const between = (...parts: Node[]): number[] => {
+      host.replaceChildren(...parts);
+      const boxes = [...host.children].filter(each => getComputedStyle(each).position !== 'absolute').map(each => each.getBoundingClientRect());
+      return boxes.slice(1).map(({ top }, index) => Math.round(top - boxes[index]!.bottom));
+    };
+    const all = [between(frame(), frame()), between(frame(), beside('status', 'Wait.'), beside('questions', 'Yes?')), between(frame(), beside('status', ''), beside('questions', 'Yes?')), between(beside('status', ''), beside('questions', ''), frame())];
+    return [...all, Math.round(host.children[2]!.getBoundingClientRect().top - host.getBoundingClientRect().top)];
+  });
+  expect(gaps).toEqual([[16], [16, 16], [16], [], 0]);
+});
+
+test('every sentence of the package is read in its own direction, on a page that runs from right to left too', async ({ page }) => {
+  for (const [name, selector] of [['video', '#video-absent .a2ui-media-notice > span'], ['arriving', '#arriving-ended .a2ui-surface-notice'], ['status', '#status-failed .a2ui-status-text'], ['question', '#question-default .a2ui-questions-text'], ['question', '#question-several .a2ui-questions [data-a2ui-id=text1] p']] as const) {
+    await openGallery(page, name, 'dir=rtl');
+    const { text, first, last } = await ends(page, selector);
+    // The full stop is on the right.
+    expect([text.endsWith('.'), first < last], selector).toEqual([true, true]);
+  }
+});
+
+/** Ink far above and below the line, as letters with a hundred marks have in some fonts. A shadow does the same in every font. */
+const INK = Array.from({ length: 41 }, (_, step) => `0 ${(step - 20) * 8}px red`).join();
+
+test('letters with a hundred marks cross out no word of the page, with the stylesheet and without it', async ({ page }) => {
+  for (const isLinked of [true, false]) {
+    await openGallery(page, 'arriving', 'view=sheet');
+    if (!isLinked) await page.evaluate(() => { (document.querySelector('link[href="/basic.css"]') as HTMLLinkElement).disabled = true; });
+    const frame = page.locator('#arriving-ended .a2ui-surface');
+    // Without the edge, where the ring of a focus has four pixels.
+    const look = async (part: string): Promise<string> => {
+      await frame.locator(part).first().scrollIntoViewIfNeeded();
+      const { x, y, width, height } = (await frame.locator(part).first().boundingBox())!;
+      return (await page.screenshot({ clip: { x, y: y + 6, width, height: height - 12 } })).toString('base64');
+    };
+    const [label, notice, text] = [await look('.a2ui-surface-label'), await look('.a2ui-surface-notice'), await look('.a2ui-text')];
+    await frame.locator('.a2ui-text').evaluateAll((texts, ink) => { for (const each of texts) (each as HTMLElement).style.textShadow = ink; }, INK);
+    expect([await look('.a2ui-surface-label') === label, await look('.a2ui-surface-notice') === notice, await look('.a2ui-text') === text], String(isLinked)).toEqual([true, true, false]);
+  }
+});
+
+test('and none of what the page says of a question', async ({ page }) => {
+  await openGallery(page, 'question', 'view=sheet');
+  const frame = page.locator('#question-several .a2ui-questions > .a2ui-surface').first();
+  const ours = frame.locator('.a2ui-text', { hasText: 'More was asked for' });
+  const look = async (): Promise<string> => (await ours.screenshot()).toString('base64');
+  const before = await look();
+  await frame.locator('.a2ui-text').first().evaluate((text, ink) => { text.style.textShadow = ink; }, INK);
+  expect(await look() === before).toBe(true);
+  // The ink is there.
+  await frame.locator('.a2ui-text').first().evaluate(text => { text.style.overflow = 'visible'; });
+  expect(await look() === before).toBe(false);
 });

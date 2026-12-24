@@ -304,6 +304,8 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     }),
 
     settled({ status }) {
+      // No request went out, as when a question is open and the person pressed something else. So nothing is in doubt.
+      if (sent === undefined) return;
       sent = undefined;
       // What is still missing now is reported, which is a doubt.
       if (status === 'finished' && !isCancelled) processor.complete();

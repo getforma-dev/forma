@@ -60,12 +60,20 @@ export function openPage(options: Partial<InterruptOptions> = {}) {
     /** The answers in the last request. */
     sent: () => requests.at(-1)?.resume,
     async asks(...list: Asked[]): Promise<void> {
-      replies.push([ask(...list)]);
-      expect((await run()).status).toBe('finished');
+      await page.arrives(...list);
       await page.settle();
     },
+    /** The question is there, and no form takes a press yet. */
+    async arrives(...list: Asked[]): Promise<void> {
+      replies.push([ask(...list)]);
+      expect((await run()).status).toBe('finished');
+    },
     /** Until a form takes a press. */
-    settle: (): Promise<void> => vi.waitFor(() => { for (const button of host.querySelectorAll('.a2ui-button')) expect(button.getAttribute('aria-disabled')).not.toBe('true'); }, 3_000),
+    async settle(): Promise<void> {
+      await vi.waitFor(() => { for (const button of host.querySelectorAll('.a2ui-button')) expect(button.getAttribute('aria-disabled')).not.toBe('true'); }, 3_000);
+      if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(600);
+      else await new Promise(resolve => setTimeout(resolve, 600));
+    },
     press(words: string, index = 0): void {
       const button = buttons(index).find(each => wordsOn(each) === words);
       if (!button) throw new Error(`no button "${words}" in ${page.presses(index).join()}`);

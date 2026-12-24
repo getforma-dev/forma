@@ -1,6 +1,6 @@
 // Generated from catalog.ts by @getforma/a2ui/build. Do not edit.
 
-import { component, createCatalog, extendSchema, type CatalogParts } from '@getforma/a2ui';
+import { componentParts, createCatalog, extendSchema, type CatalogParts } from '@getforma/a2ui';
 import type { SummaryTableProps, PeriodPickerProps } from './types.js';
 import { SummaryTable, on as summaryTableOn } from '../SummaryTable.js';
 import { PeriodPicker, on as periodPickerOn, derive as periodPickerDerive } from '../PeriodPicker.js';
@@ -25,7 +25,7 @@ export const parts: CatalogParts = {
     /* 72 TrendComponent */ { p: { id: 1, component: 'Trend', points: 16, tone: 60, '@catalogId': 0, '@accessibility': 10, '@metadata': 8 }, q: 4, c: 1 },
   ]),
   components: {
-    SummaryTable: /* @__PURE__ */ component<SummaryTableProps>({
+    SummaryTable: /* @__PURE__ */ componentParts<SummaryTableProps>({
       at: 61,
       allowedParents: ['Surface', 'Column', 'Card'],
       draw: SummaryTable,
@@ -36,7 +36,7 @@ export const parts: CatalogParts = {
         'rows.current': (props, row: SummaryTableProps['rows'][number]) => row.id === props.selected,
       },
     }),
-    PeriodPicker: /* @__PURE__ */ component<PeriodPickerProps>({
+    PeriodPicker: /* @__PURE__ */ componentParts<PeriodPickerProps>({
       at: 67,
       draw: PeriodPicker,
       on: periodPickerOn,

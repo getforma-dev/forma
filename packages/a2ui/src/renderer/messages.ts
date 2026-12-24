@@ -40,6 +40,8 @@ const QUESTIONS = {
   sent: 'Your answer was sent.',
   unsent: 'This did not work. You can send your answer again.',
   answered: 'This was answered already.',
+  /** Stands above a question whose answer the server left out, because it does not know the question any more. */
+  lost: 'This question is not open any more, so your answer did not count.',
   /** Stands in place of the fields when the time is over. */
   expired: 'The time to answer this is over.',
   /** Stands with the message when the agent wants an answer that the form has no fields for. */

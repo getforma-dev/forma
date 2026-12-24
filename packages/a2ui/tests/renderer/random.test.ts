@@ -1,7 +1,7 @@
 // Values over time: random data and components against a plain reading of DEFINITION.md section 7.
 import { createEffect, createRoot, h } from '@getforma/core';
 import { afterEach, expect, it } from 'vitest';
-import { createCatalog, MessageProcessor, mountSurface, type ComponentImplementation, type Parts } from '../../src/index.js';
+import { createCatalog, MessageProcessor, mountSurface, type ComponentImplementation, type ComponentParts } from '../../src/index.js';
 import { parts } from '../fixtures/controls/generated/page.js';
 import type { SheetProps } from '../fixtures/controls/generated/types.js';
 import { optionsFor } from './options.js';
@@ -79,7 +79,7 @@ it('whatever the data becomes, a view has what section 7 says, and only the read
   for (let seed = 1; seed <= 60; seed += 1) createRoot(dispose => {
     const random = randomOf(seed);
     let props!: SheetProps;
-    const Sheet = { ...parts.components.Sheet as Parts<never>, draw: (given: SheetProps) => { props = given; return h('div', null); } } as Parts<never>;
+    const Sheet = { ...parts.components.Sheet as ComponentParts<never>, draw: (given: SheetProps) => { props = given; return h('div', null); } } as ComponentParts<never>;
     const catalog = createCatalog({ ...parts, components: { Sheet } });
     const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog], ...optionsFor('permissive') });
     const settings = Object.fromEntries(Object.keys(DATA).map(name => [name, { '@path': `/${name}` }]));

@@ -153,8 +153,8 @@ test('every word that the package says can be the application\'s, and none of th
     ];
     const visit = async (options: object): Promise<string[]> => {
       const set = draw({ catalogId: basicCatalog.id, components }, options);
-      const end = renderStatuses(() => [{ messageId: 'a', status: 'building' }], set.host, (options as { messages?: object }).messages);
-      const end2 = renderStatuses(() => [{ messageId: 'a', status: 'failed' }], set.host, (options as { messages?: object }).messages);
+      const end = renderStatuses(() => [{ messageId: 'a', status: 'building' }], set.host, options);
+      const end2 = renderStatuses(() => [{ messageId: 'a', status: 'failed' }], set.host, options);
       await new Promise(resolve => setTimeout(resolve, 50));
       const said = (): string[] => [...set.host.querySelectorAll('*')].flatMap(each => {
         const own = [...each.childNodes].filter(node => node instanceof Text).map(node => node.data);

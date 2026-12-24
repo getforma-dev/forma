@@ -4,6 +4,9 @@
 // it is written back with the zone of that clock. Everything else is what a calendar or a clock on the wall says: it is
 // shown as it is written, and what the control does not show of it stays as it was.
 
+import { contextOf } from '../renderer/compiled.js';
+import { misfit } from '../renderer/values.js';
+
 export type ControlType = 'date' | 'time' | 'datetime-local';
 
 /** The parts of a text, each as written, or "" where it has none. `at` is the moment, for one that names a moment. */
@@ -46,6 +49,13 @@ export function toControl(text: string, type: ControlType, missing = '00:00'): s
   const { date = '', time = '' } = local(text, type) ?? {};
   if (type === 'datetime-local') return date && `${date}T${time || missing}`;
   return type === 'date' ? date : time;
+}
+
+/** The same for a limit. One that is no date is none, and the developer hears of it, as of any setting that does not fit. */
+export function limitOf(props: { readonly min?: string; readonly max?: string }, name: 'min' | 'max', type: ControlType, missing?: string): string {
+  const text = props[name] ?? '';
+  if (text !== '' && read(text) === undefined) misfit({ context: contextOf(props) }, name, () => 'a date, a time or both, by ISO 8601');
+  return toControl(text, type, missing);
 }
 
 /** What is written for what a control holds. `before` is what was there, and `limits` say for an empty field whether a zone is wanted. */

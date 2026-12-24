@@ -29,7 +29,7 @@ Numbers have two sources. *Spike*: the scratch code of FORMA-463, one surface of
 ```html
 <section class="a2ui-surface" data-a2ui-surface="orders" aria-label="Assistant">
   <p class="a2ui-surface-label">Assistant</p>
-  <div class="a2ui-surface-content" style="contain: layout;"><!--f:l0--><div data-forma-key="Card:root" data-a2ui-id="root">…</div><!--/f:l0--></div>
+  <div class="a2ui-surface-content" style="contain: layout; overflow: clip; overflow-clip-margin: 4px;"><!--f:l0--><div data-forma-key="Card:root" data-a2ui-id="root">…</div><!--/f:l0--></div>
   <script type="application/json">{"v":1,"messages":[…],…}</script>
 </section>
 ```

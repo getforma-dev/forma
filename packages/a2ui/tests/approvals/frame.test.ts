@@ -1,5 +1,8 @@
 // AS-12 for the forms of an agent's questions: whose frame it is, and whose words are on the buttons.
 import { afterEach, expect, it, vi } from 'vitest';
+import { renderInterrupts } from '../../src/approvals.js';
+import { basicCatalog } from '../../src/basic.js';
+import { MessageProcessor, renderStatuses, renderSurfaces, type ComponentImplementation } from '../../src/index.js';
 import { APPROVED, object, openPage, told } from './support.js';
 
 afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
@@ -67,6 +70,8 @@ it('every word but the question can be replaced, in each state of a form', async
 });
 
 it('no id on the page is there twice beside a surface of the agent, whatever that one is called', async () => {
+  // Beside the questions of another agent too.
+  await openPage().asks({ id: 'i', message: 'Send it?', responseSchema: APPROVED });
   const { MessageProcessor, mountSurface } = await import('../../src/index.js');
   const { basicCatalog } = await import('../../src/basic.js');
   const page = openPage();
@@ -88,4 +93,25 @@ it('a catalog that cannot draw a form is told to the developer, and nothing is s
   await page.run();
   expect(told.splice(0).join()).toContain('Button');
   expect(page.requests).toHaveLength(1);
+});
+
+it('in one element the surfaces stand first, whenever they come, then the status, and then the questions', () => {
+  const draw = {
+    surfaces: (host: Element, processor: MessageProcessor<ComponentImplementation>) => { renderSurfaces(processor, host); },
+    status: (host: Element) => { renderStatuses(() => [{ messageId: 'm', status: 'building' }], host); },
+    questions: (host: Element) => { renderInterrupts(() => [{ id: 'i', reason: 'approval', message: 'Send it?', expired: false }], host, { catalog: basicCatalog, answer: async () => undefined }); },
+  };
+  for (const order of [['surfaces', 'status', 'questions'], ['surfaces', 'questions', 'status'], ['status', 'questions', 'surfaces'], ['questions', 'surfaces', 'status'], ['questions', 'status', 'surfaces'], ['status', 'surfaces', 'questions']] as (keyof typeof draw)[][]) {
+    const host = document.body.appendChild(document.createElement('main'));
+    host.append(document.createElement('h1'));
+    const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [basicCatalog] });
+    const create = (surfaceId: string): void => processor.processMessages({ version: '1.0', createSurface: { surfaceId, catalogId: basicCatalog.id, components: [{ id: 'root', component: 'Text', text: surfaceId }] } });
+    for (const each of order.slice(0, 2)) draw[each](host, processor);
+    create('a');
+    draw[order[2]!](host, processor);
+    create('b');
+    const names = [...host.children].map(each => each.getAttribute('data-a2ui-surface') ?? (each.className || each.localName));
+    expect(names, order.join()).toEqual(['h1', 'a', 'b', 'a2ui-status', 'a2ui-questions']);
+    processor.dispose();
+  }
 });

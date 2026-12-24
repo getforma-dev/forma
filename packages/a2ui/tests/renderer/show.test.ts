@@ -66,10 +66,17 @@ it('a list whose rows move lets go of what it follows when it closes, also when 
   }
   expect([made.length, processor.activeSubscriptions()]).toEqual([100, 0]);
   // A WeakRef holds on to what it refers to until the end of the task that made it.
-  await new Promise(resolve => setTimeout(resolve));
-  collect();
+  // And one collection need not find all: what a finished task still refers to goes with the next one.
+  const held = (): number => made.filter(each => each.deref()).length;
+  for (let time = 0; time < 10; time += 1) {
+    await new Promise(resolve => setTimeout(resolve));
+    collect();
+    // To look at one keeps it until the end of the task too.
+    await new Promise(resolve => setTimeout(resolve));
+    if (held() < 2) break;
+  }
   // The last one may still be in use.
-  expect(made.filter(each => each.deref()).length).toBeLessThan(2);
+  expect(held()).toBeLessThan(2);
   view.dispose();
 });
 

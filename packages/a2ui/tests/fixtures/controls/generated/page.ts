@@ -1,6 +1,6 @@
 // Generated from catalog.ts by @getforma/a2ui/build. Do not edit.
 
-import { component, createCatalog, extendSchema, type CatalogParts } from '@getforma/a2ui';
+import { componentParts, createCatalog, extendSchema, type CatalogParts } from '@getforma/a2ui';
 import type { EntryProps, AmountProps, LevelProps, ReferenceProps, PlayerProps, SectionsProps, PanelsProps, PopupProps, PhotoProps, SheetProps } from './types.js';
 import { Entry, on as entryOn, derive as entryDerive } from '../Entry.js';
 import { Amount, on as amountOn, derive as amountDerive } from '../Amount.js';
@@ -54,7 +54,7 @@ export const parts: CatalogParts = {
     /* 94 */ { p: { text: 0 }, q: 1, c: 1 },
   ]),
   components: {
-    Entry: /* @__PURE__ */ component<EntryProps>({
+    Entry: /* @__PURE__ */ componentParts<EntryProps>({
       at: 63,
       draw: Entry,
       on: entryOn,
@@ -64,14 +64,14 @@ export const parts: CatalogParts = {
       first: { length: 0 },
       later: entryDerive,
     }),
-    Amount: /* @__PURE__ */ component<AmountProps>({
+    Amount: /* @__PURE__ */ componentParts<AmountProps>({
       at: 64,
       draw: Amount,
       on: amountOn,
       first: { given: false },
       later: amountDerive,
     }),
-    Level: /* @__PURE__ */ component<LevelProps>({
+    Level: /* @__PURE__ */ componentParts<LevelProps>({
       at: 65,
       draw: Level,
       on: levelOn,
@@ -79,19 +79,19 @@ export const parts: CatalogParts = {
       first: { step: 'any' },
       later: levelDerive,
     }),
-    Reference: /* @__PURE__ */ component<ReferenceProps>({
+    Reference: /* @__PURE__ */ componentParts<ReferenceProps>({
       at: 66,
       draw: Reference,
       on: referenceOn,
     }),
-    Player: /* @__PURE__ */ component<PlayerProps>({
+    Player: /* @__PURE__ */ componentParts<PlayerProps>({
       at: 67,
       draw: Player,
       derive: {
         stop: props => props.skipped ? -1 : 0,
       },
     }),
-    Sections: /* @__PURE__ */ component<SectionsProps>({
+    Sections: /* @__PURE__ */ componentParts<SectionsProps>({
       at: 68,
       draw: Sections,
       on: sectionsOn,
@@ -101,23 +101,23 @@ export const parts: CatalogParts = {
         'sections.selected': (props, row: SectionsProps['sections'][number], has) => row.key === (has(props.sections, props.open, 'key') ? props.open : '0'),
       },
     }),
-    Panels: /* @__PURE__ */ component<PanelsProps>({
+    Panels: /* @__PURE__ */ componentParts<PanelsProps>({
       at: 71,
       draw: Panels,
       keys: { panels: 'id' },
     }),
-    Popup: /* @__PURE__ */ component<PopupProps>({
+    Popup: /* @__PURE__ */ componentParts<PopupProps>({
       at: 75,
       draw: Popup,
       on: popupOn,
       state: { open: false },
     }),
-    Photo: /* @__PURE__ */ component<PhotoProps>({
+    Photo: /* @__PURE__ */ componentParts<PhotoProps>({
       at: 76,
       draw: Photo,
       keys: { others: 'id' },
     }),
-    Sheet: /* @__PURE__ */ component<SheetProps>({
+    Sheet: /* @__PURE__ */ componentParts<SheetProps>({
       at: 81,
       draw: Sheet,
       keys: { lines: 'id', 'lines.steps': '@index' },

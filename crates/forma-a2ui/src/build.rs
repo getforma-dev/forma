@@ -53,7 +53,8 @@
 //! position, so that a setting that is renamed in the catalog is found too.
 //!
 //! What a type cannot say is found by [`Surface::add`](crate::Surface::add), before anything is sent: a range, a
-//! format, a list that may not be empty, or a choice that is not between texts.
+//! format, a list that may not be empty, a choice that is not between texts, or a pattern of `regex` that a page
+//! refuses to run.
 //!
 //! Two forms have no builder and take any JSON: an object whose members depend on a `oneOf`, an `anyOf` or an `if`,
 //! beside those that it always has or beside another such choice, and a type that holds itself and is not one object.

@@ -6,5 +6,5 @@ export type { MessageKey, Messages } from './renderer/messages.js';
 export { mountSurface, renderSurfaces, type SurfaceView } from './renderer/mount.js';
 export { renderStatuses } from './renderer/status.js';
 export { createCatalog } from './renderer/compiled.js';
-export { component, type CatalogParts, type Gesture, type Handlers, type Parts, type Placed } from './renderer/parts.js';
-export type { ComponentImplementation, MountOptions, RenderContext, WritableBinding } from './renderer/types.js';
+export { componentParts, type CatalogParts, type ComponentParts, type ComponentPlace, type Gesture, type Handlers } from './renderer/parts.js';
+export type { ComponentImplementation, MountOptions, RenderContext, SurfacesOptions, WritableBinding } from './renderer/types.js';

@@ -161,3 +161,9 @@ export interface MountOptions {
   /** What every DOM id of the surface starts with. A page that draws one surface twice gives each its own. */
   idPrefix?: string;
 }
+
+/** What `renderSurfaces` takes. */
+export interface SurfacesOptions extends Omit<MountOptions, 'label'> {
+  /** As in `MountOptions`, for all surfaces or for each by its id. Two that stand beside each other are told apart by it. */
+  label?: string | ((surfaceId: string) => string);
+}

@@ -44,6 +44,17 @@ match diff(&shown, &surface)? {                            // the page has `show
 | A row more | With rows as components, the list of ids and the new row. With rows in the data, one write at the end of a list, and in the middle the rows after it too |
 | A full paint | When the changes would be more bytes, more than 200 messages, or refused by the page that shows the old surface |
 
+**Rows that move.** Say which field is the key of a row, on the component that holds the template. Then the page keeps what a
+person is doing in a row when the list changes its order. Without it rows are matched by their place. The builders below have
+no method for it, so write that one component as JSON:
+
+```rust
+surface.component("orders", "List", json!({
+    "children": { "path": "/orders", "componentId": "order" },
+    "@metadata": { "extensions": { "dev_getforma_key": { "version": 1, "path": "id" } } }
+}))?;
+```
+
 ### With builders from the catalog
 
 The feature `build` writes a builder for each component and function of a catalog. A misspelled component, setting, choice

@@ -77,11 +77,52 @@ it('a second press sends nothing, on the same button or on the other one', async
   expect(page.buttons().map(button => button.getAttribute('aria-disabled'))).toEqual(['true', 'true']);
 });
 
+it('no button looks as if it did nothing when a form comes or changes, only while an answer is on its way', async () => {
+  const page = openPage();
+  const states = (): (string | null)[] => page.frames().flatMap((_, index) => page.buttons(index)).map(button => button.getAttribute('aria-disabled'));
+  await page.arrives({ id: 'i', message: 'Delete the spring report?' }, { id: 'j', message: 'And the copy?' });
+  expect(states()).toEqual([null, null, null, null]);
+  // And yet it takes no press.
+  page.press('Approve');
+  expect(page.presses()).toEqual(['Approve', 'Decline']);
+  await page.settle();
+  page.press('Approve');
+  expect([page.presses(), states()]).toEqual([['Change'], [null, null, null]]);
+  await page.settle();
+  page.replies.push({ hold: Promise.resolve([DONE]), before: new Promise(resolve => setTimeout(resolve, 50)) });
+  page.press('Approve', 1);
+  expect(states()).toEqual(['true', 'true', 'true']);
+  await vi.waitFor(() => expect(page.sentence()).toBe('Your answer was sent.'));
+});
+
+it('a field that nobody touched is marked after a press, as a choice is, and right again when it is answered', async () => {
+  const page = openPage();
+  await page.asks({ id: 'i', message: 'Book it?', responseSchema: object({ name: { type: 'string' }, day: { type: 'string', format: 'date' }, about: { type: 'string', maxLength: 500 }, meal: { enum: ['meat', 'fish'] }, note: { type: 'string' } }, ['name', 'day', 'about', 'meal']) });
+  const marks = (): (string | null)[] => [0, 1, 2, 3, 4].map(index => page.field(index).querySelector('input:not([type=radio]), textarea')?.getAttribute('aria-invalid') ?? page.field(index).getAttribute('aria-invalid'));
+  expect(marks()).toEqual([null, null, null, null, null]);
+  page.press('Send');
+  expect(marks()).toEqual(['true', 'true', 'true', 'true', null]);
+  // Nothing was picked for them.
+  expect(page.host.querySelectorAll(':checked')).toHaveLength(0);
+  page.type(0, 'Ada');
+  page.pick(3, 'fish');
+  expect(marks()).toEqual([null, 'true', 'true', null, null]);
+});
+
+it('a long message is compared by its start, because to put its marks in order takes the square of their number', async () => {
+  const message = `Delete it? a${'\u0301\u0323'.repeat(20_000)}`;
+  const normalize = vi.spyOn(String.prototype, 'normalize');
+  const page = openPage();
+  await page.asks({ id: 'i', message, reason: message });
+  const longest = Math.max(...normalize.mock.contexts.map(text => String(text).length));
+  expect([longest, page.presses(), page.host.textContent!.includes(message)]).toEqual([1_000, ['Approve', 'Decline'], true]);
+});
+
 it('a button of the application that looks at no check cannot send twice either, or before the form has stood for a moment', async () => {
   const Button: ComponentImplementation = { render: context => h('button', { class: 'a2ui-button', onClick: context.action('action') }, context.child('child')) };
   const answered: unknown[] = [];
   const page = openPage({ catalog: createBasicCatalog({ components: { Button: { impl: Button } } }), answer: entries => { answered.push(entries); return new Promise(() => undefined); } });
-  await page.asks({ id: 'i', message: 'Delete it?' });
+  await page.arrives({ id: 'i', message: 'Delete it?' });
   const [approve, decline] = page.buttons();
   approve?.click();
   expect(answered).toEqual([]);
@@ -197,6 +238,15 @@ it('more questions than can be shown can only be declined, all of them', async (
   await vi.waitFor(() => expect(page.sent()?.map(({ status }) => status)).toEqual(Array(33).fill('cancelled')));
 });
 
+it('questions with more to pick from than a page draws become plain ones, and a small one after them has its form', async () => {
+  const page = openPage();
+  const large = { ...object(Object.fromEntries(Array.from({ length: 50 }, (_, index) => [`p${index}`, { enum: Array.from({ length: 50 }, (_, option) => option) }]))) };
+  // Each 50 lists with 50 options and "No answer": three of them fit.
+  await page.arrives(...Array.from({ length: 5 }, (_, index) => ({ id: `q${index}`, message: 'Pick.', responseSchema: large })), { id: 'last', message: 'And?', responseSchema: APPROVED });
+  expect(page.frames().map(frame => frame.querySelectorAll('fieldset').length)).toEqual([50, 50, 50, 0, 0, 1]);
+  expect([page.presses(3), page.frames()[3]!.textContent!.includes('More was asked for than can be shown here.')]).toEqual([['Approve', 'Decline'], true]);
+});
+
 it('a question that says nothing can only be declined', async () => {
   const page = openPage();
   await page.asks({ id: 'i', reason: '\u200b', message: ' \u202e' });
@@ -259,6 +309,59 @@ it('a question that another page answered leaves, and says so', async () => {
     expect(page.frames()).toEqual([]);
     // The person is where the form stood, and not at the top of the page.
     expect(document.activeElement).toBe(page.host.querySelector('.a2ui-questions-text'));
+    document.body.replaceChildren();
+  }
+});
+
+it('an answer that the server left out is never called sent, and the question stands without a button until the next run', async () => {
+  const page = openPage();
+  await page.asks({ id: 'i', message: 'Delete the spring report?' }, { id: 'j', message: 'And the copy?', responseSchema: APPROVED });
+  page.press('Approve', 0);
+  await page.settle();
+  const said: string[] = [];
+  const sentence = page.host.querySelector('.a2ui-questions-text')!;
+  new MutationObserver(() => said.push(sentence.textContent!)).observe(sentence, { childList: true, characterData: true, subtree: true });
+  const dropped = { type: 'CUSTOM', name: 'forma.input.dropped', value: { version: 1, dropped: [{ kind: 'resumeEntry', name: 'i' }, { kind: 'resumeEntry', name: 'j' }], more: 0 } };
+  let finish!: (events: object[]) => void;
+  page.replies.push({ hold: new Promise(resolve => { finish = resolve; }) });
+  page.pick(0, 'Yes', 1);
+  page.press('Send', 1);
+  finish([dropped, DONE]);
+  await vi.waitFor(() => expect(page.sentence()).toBe('This question is not open any more, so your answer did not count.'));
+  await vi.waitFor(() => expect(page.client.store.status()).toBe('finished'));
+  await page.settle();
+  expect([page.frames().map(frame => frame.querySelector('.a2ui-surface-content')!.textContent), page.host.querySelectorAll('button, input')]).toEqual([['Delete the spring report?', 'And the copy?'], expect.objectContaining({ length: 0 })]);
+  expect(page.sentence()).toBe('This question is not open any more, so your answer did not count.');
+  expect(said).not.toContain('Your answer was sent.');
+  // The person goes on, and nothing asks for an answer first.
+  page.replies.push([DONE]);
+  expect((await page.run()).status).toBe('finished');
+  expect([page.frames(), page.sentence(), page.sent()]).toEqual([[], '', undefined]);
+  // A question that is asked anew takes its place.
+  page.replies.push([ask({ id: 'k', message: 'Delete it?' })]);
+  await page.run();
+  await page.settle();
+  page.press('Approve');
+  page.replies.push([dropped, ask({ id: 'l', message: 'Delete it?' })]);
+  await vi.waitFor(() => expect(page.requests).toHaveLength(5));
+  await vi.waitFor(() => expect(page.sentence()).toBe('Reports assistant is waiting for your answer.'));
+  expect(page.presses()).toEqual(['Approve', 'Decline']);
+});
+
+it('an answer that the server left out did not count, also when its run fails or breaks off after that', async () => {
+  const dropped = { type: 'CUSTOM', name: 'forma.input.dropped', value: { version: 1, dropped: [{ kind: 'resumeEntry', name: 'i' }], more: 0 } };
+  for (const [reply, status] of [[[dropped, BROKEN], 'failed'], [[dropped], 'truncated']] as const) {
+    const page = openPage();
+    await page.asks({ id: 'i', message: 'Delete the spring report?' });
+    page.replies.push(reply);
+    page.press('Approve');
+    await vi.waitFor(() => expect(page.client.store.status()).toBe(status));
+    await page.settle();
+    expect([page.sentence(), page.frames().length, page.host.querySelectorAll('button').length]).toEqual(['This question is not open any more, so your answer did not count.', 1, 0]);
+    // The person goes on, and nothing asks for an answer first.
+    page.replies.push([DONE]);
+    expect((await page.run()).status).toBe('finished');
+    expect([page.frames(), page.sentence()]).toEqual([[], '']);
     document.body.replaceChildren();
   }
 });

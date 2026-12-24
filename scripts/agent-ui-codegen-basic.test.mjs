@@ -35,7 +35,7 @@ test('every component has its place, its types and its signature, and one withou
   const names = Object.keys(declared.document.components);
   assert.equal(names.length, 18);
   for (const name of names) {
-    assert.match(text('basic-page.ts'), new RegExp(`^    ${name}: (/\\* @__PURE__ \\*/ component<${name}Props>\\(\\{|\\{ at: [A-Z_]+_COMPONENT)`, 'm'), name);
+    assert.match(text('basic-page.ts'), new RegExp(`^    ${name}: (/\\* @__PURE__ \\*/ componentParts<${name}Props>\\(\\{|\\{ at: [A-Z_]+_COMPONENT)`, 'm'), name);
     assert.match(text('basic-props.ts'), new RegExp(`^export interface ${name}Props \\{\\n[^]*?  domId: string;\\n\\}$`, 'm'), name);
     assert.match(text('basic-instructions.md'), new RegExp(`^${name} \\{\\n`, 'm'), name);
   }

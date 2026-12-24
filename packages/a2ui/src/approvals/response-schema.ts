@@ -1,6 +1,6 @@
 // The part of JSON Schema that a form can ask for. docs/design/agent-ui/ARCHITECTURE.md, D38, has the table. A schema is
 // the agent's data: it is read to a fixed depth, and one with anything else in it gives no form.
-import { isObject, isPrototypeKey, type Json } from '../engine/json.js';
+import { isObject, isPrototypeKey, jsonEquals, type Json } from '../engine/json.js';
 import { questionWords, type MessageKey, type Messages, type Values } from '../renderer/messages.js';
 
 /** Properties of a schema, and options of one property. */
@@ -53,9 +53,10 @@ function need(isInside: unknown): asserts isInside {
 /**
  * What a person can tell two texts apart by: without what shows nothing, and without the ways to write one letter. The
  * empty pattern of Braille is a sign to Unicode. Letters of two scripts that look alike, as the Latin and the Cyrillic a,
- * are still two.
+ * are still two. Of a longer text only the start counts: to normalize a run of marks takes the square of its length, and a
+ * message may have a million of them.
  */
-export const seen = (text: string): string => text.normalize('NFKC').toLowerCase().replace(/[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu, '');
+export const seen = (text: string): string => text.slice(0, MAX_LENGTH).normalize('NFKC').toLowerCase().replace(/[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu, '');
 
 /** Whether two texts have the same letters and digits, as `delete_it` and "Delete It" have. */
 const isAgain = (text: string, name: string): boolean => {
@@ -105,10 +106,22 @@ const isDay = (day: string): boolean => {
   return !Number.isNaN(at) && new Date(at).toISOString().startsWith(day);
 };
 
+type Say = (key: MessageKey, values?: Values) => string;
+
+/** One type or null, as many generators write what may be left out. Where the property has to be there, what is left empty goes out as null. */
+function nullable(name: string, { anyOf, ...notes }: Schema, isRequired: boolean, say: Say): Field {
+  need(Array.isArray(anyOf) && !Object.hasOwn(notes, 'type'));
+  const [one, ...others] = anyOf.filter(each => !jsonEquals(each, { type: 'null' })) as unknown[];
+  need(isObject(one) && others.length === 0 && anyOf.length === 2 && !Object.hasOwn(one, 'anyOf'));
+  const field = fieldOf(name, { ...one, ...notes }, false, say);
+  return { ...field, read: entered => ({ ...(isRequired && { value: null }), ...field.read(entered) }) };
+}
+
 const areDistinct = (items: readonly unknown[]): boolean => new Set(items).size === items.length;
 
-function fieldOf(name: string, schema: unknown, isRequired: boolean, say: (key: MessageKey, values?: Values) => string): Field {
+function fieldOf(name: string, schema: unknown, isRequired: boolean, say: Say): Field {
   need(isObject(schema) && !isPrototypeKey(textOf(name)));
+  if (Object.hasOwn(schema, 'anyOf')) return nullable(name, schema, isRequired, say);
   const { type, title = name, default: given } = schema;
   const words = textOf(title);
   const about = { name, title: words, description: noteOf(schema.description) };

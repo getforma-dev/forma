@@ -27,14 +27,14 @@ const BUTTON = 'button, [role=button]', WATCHED = Symbol(), SAID = Symbol();
  * button goes: to look means to read the whole button, and an agent can put thousands of icons in one.
  */
 export const named = (props: object) => (icon: Element): void => queueMicrotask(() => {
-  // Now it has its place on the page.
-  const button = icon.closest<Element & { [WATCHED]?: true }>(BUTTON);
+  // Now it has its place on the page. What the agent put something into to press may become a button in a moment.
+  const button = icon.closest<Element & { [WATCHED]?: true }>(`${BUTTON}, [data-press]`);
   if (button === null || button[WATCHED]) return;
   button[WATCHED] = true;
   const messages = messagesOf(props);
   const look = (): void => {
     const hidden = [...button.querySelectorAll('[aria-hidden=true]')].map(({ textContent }) => textContent).join('');
-    const alone = button.textContent.trim().length === hidden.trim().length;
+    const alone = button.matches(BUTTON) && button.textContent.trim().length === hidden.trim().length;
     for (const each of button.querySelectorAll<Element & { [SAID]?: string }>('.a2ui-icon')) {
       // One of a button inside this one is not its own.
       if (each.closest(BUTTON) !== button) continue;
@@ -45,11 +45,12 @@ export const named = (props: object) => (icon: Element): void => queueMicrotask(
       const { text = undefined, lang = undefined } = name === null ? {} : iconWords(name, messages);
       if (text !== undefined) each[SAID] = text;
       for (const [attribute, value] of [['aria-hidden', text === undefined ? 'true' : undefined], ['role', text && 'img'], ['aria-label', text], ['lang', lang]] as const) {
+        // Only what is another one, because the watch below hears of it.
         if (value === undefined) each.removeAttribute(attribute);
-        else each.setAttribute(attribute, value);
+        else if (each.getAttribute(attribute) !== value) each.setAttribute(attribute, value);
       }
     }
   };
   look();
-  new MutationObserver(look).observe(button, { subtree: true, childList: true, characterData: true, attributeFilter: ['data-name'] });
+  new MutationObserver(look).observe(button, { subtree: true, childList: true, characterData: true, attributeFilter: ['data-name', 'role'] });
 });
