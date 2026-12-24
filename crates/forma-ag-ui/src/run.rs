@@ -356,6 +356,7 @@ impl<S: Sink> Run<S> {
     /// the run ends, however it ends, and it goes when the thread goes. So nothing of
     /// a deleted conversation is left somewhere else.
     ///
+    /// Keep little: it is read and saved with every run, and nothing here bounds it.
     /// Behind `RunRequest` the sink has a thread. Any other sink keeps nothing.
     pub fn keep(&mut self, name: &str, value: Value) {
         if let Some(sink) = &mut self.sink {
