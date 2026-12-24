@@ -47,9 +47,13 @@ const truth = (value: unknown): boolean =>
   typeof value === 'string' ? value.toLowerCase() === 'true' : typeof value === 'number' ? value !== 0 : value === true || (isObject(value) && value.valid === true);
 
 /** A value in the declared type. One that has no meaning there is absent, and an absent text that must be there is empty. */
-function fit({ literal: { t, v } = {}, required }: Setting, value: unknown): unknown {
+function fit({ literal: { t, v, x } = {}, required }: Setting, value: unknown): unknown {
   if (v !== undefined) return v.includes(value as string) ? value : undefined;
-  if (t === 'string') return text(value) ?? (required ? '' : undefined);
+  if (t === 'string') {
+    const written = text(value) ?? (required ? '' : undefined);
+    // A table may hold a choice of words as a pattern.
+    return written === undefined || x === undefined || x.test(written) ? written : undefined;
+  }
   if (t === 'boolean') return truth(value);
   if (t === 'number' || t === 'integer') return typeof value === 'number' ? value : undefined;
   if (t === 'array') return Array.isArray(value) ? value : [];
