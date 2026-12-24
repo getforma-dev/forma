@@ -96,7 +96,7 @@ test('red: a case that upstream adds and the profile has not counted', () => {
 // ---------------------------------------------------------------- the lookup
 
 test('a harness hears run, later or declined, with the reason', () => {
-  assert.deepEqual(answerFor('engine', 'conformance/core/validator_v1_0.yaml', 'test_v10_unknown_component_type'), { answer: 'run', rules: 'strict', feature: 'a2ui-validation', ticket: 'FORMA-477' });
+  assert.deepEqual(answerFor('engine', 'conformance/core/validator_v1_0.yaml', 'test_v10_unknown_component_type'), { answer: 'run', rules: 'strict', feature: 'a2ui-validation', ticket: 'FORMA-554' });
   const later = answerFor('reader', STREAMS, 'reasoning-span-and-message');
   assert.deepEqual([later.answer, later.ticket], ['later', 'FORMA-522']);
   assert.match(later.reason, /remote agent/);
