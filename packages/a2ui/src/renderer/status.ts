@@ -14,8 +14,19 @@ export interface Status {
 /** How high the room is that is kept for a surface. Nobody has said how high it will be. */
 const SURFACE_LINES = 6;
 
-/** The class of the element that `renderStatuses` makes. A surface that comes later goes before it. */
+/** The class of the element that `renderStatuses` makes, and of the one around the questions of an agent. */
 export const STATUS = 'a2ui-status';
+export const QUESTIONS = 'a2ui-questions';
+
+/**
+ * Where something new comes in `host`: at the end, but before what stands there of these classes. So in one element the
+ * surfaces are first, then what is being made, and then what the agent asks, in whichever order they were asked for.
+ */
+export function endOf(host: Element, behind: readonly string[] = [STATUS, QUESTIONS]): Element | null {
+  let before: Element | null = null;
+  for (let last = host.lastElementChild; last && behind.some(name => last?.classList.contains(name)); last = last.previousElementSibling) before = last;
+  return before;
+}
 
 /** An empty sentence. It is on the page before it says something, or a screen reader may miss that. */
 function sentence(className: string): HTMLElement {
@@ -26,7 +37,7 @@ function sentence(className: string): HTMLElement {
 }
 
 /**
- * Says at the end of `host`, under its surfaces, how those stand that are not there yet. However many there are, it is one sentence
+ * Says at the end of `host`, under its surfaces and over the questions of an agent, how those stand that are not there yet. However many there are, it is one sentence
  * with one box, which stay while any of them is being made. After that it is one sentence if one of them failed, and
  * otherwise nothing. Gives the function that takes it away, which also happens when the root or effect it was called in ends.
  */
@@ -38,7 +49,7 @@ export function renderStatuses(statuses: () => readonly Status[], host: Element,
     const room = placeholder(SURFACE_LINES);
     room.setAttribute('aria-busy', 'true');
     element.append(words);
-    host.append(element);
+    host.insertBefore(element, endOf(host, [QUESTIONS]));
     let before: Key | undefined;
     createEffect(() => {
       const all = statuses();

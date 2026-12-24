@@ -137,7 +137,22 @@ test.describe('for a screen reader', () => {
       return { times, labels, shown: findAll('.a2ui-icon').length, codes: codes() };
     });
     expect({ labels, shown, codes }).toEqual({ labels: [0, 4_000], shown: 4_000, codes: [] });
-    for (const time of times) expect(time, times.join(', ')).toBeLessThan(1_000);
+    // Under 0.3 seconds on a laptop. If every icon looked for itself it would be a minute, so there is room for a slow machine.
+    for (const time of times) expect(time, times.join(', ')).toBeLessThan(5_000);
+  });
+
+  for (const isLate of [false, true]) test(`it is the name of what opens a dialog, and of the dialog: ${isLate ? 'also when it comes later' : 'when all comes together'}`, async ({ page }) => {
+    const modal = [{ id: 'root', component: 'Modal', trigger: 'gear', content: 'inside' }, { id: 'inside', component: 'Text', text: 'Of the report' }];
+    const gear = { id: 'gear', component: 'Icon', name: 'settings' };
+    await draw(page, isLate ? modal : [...modal, gear]);
+    if (isLate) await send(page, gear);
+    await expect.poll(() => heard(page)).toEqual(['button: settings', 'image: settings']);
+    await page.getByRole('button', { name: 'settings' }).click();
+    await expect(page.getByRole('dialog', { name: 'settings' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    // A button of its own has the name then, and what is around it is none.
+    await send(page, { id: 'gear', component: 'Button', child: 'own', action: press }, { id: 'own', component: 'Icon', name: 'edit' });
+    await expect.poll(() => heard(page)).toEqual(['button: edit', 'image: edit']);
   });
 
   test('outside a button it is decoration', async ({ page }) => {

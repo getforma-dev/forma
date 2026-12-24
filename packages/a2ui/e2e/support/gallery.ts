@@ -14,10 +14,10 @@ export const COMPONENTS = {
   CheckBox: 'a2ui-checkbox', ChoicePicker: 'a2ui-choice', Slider: 'a2ui-slider', DateTimeInput: 'a2ui-date-time-input',
 } as const;
 export const SURFACES = ['Form', 'Results', 'Dashboard', 'Booking', 'Approval'] as const;
-/** What the renderer adds around the components: what an agent says of them, a surface that arrives, and one that is not there. */
-export const RENDERER = ['Accessibility', 'Arriving', 'Status'] as const;
+/** What the renderer adds around the components: what an agent says of them, a surface that arrives, one that is not there, and what an agent asks. */
+export const RENDERER = ['Accessibility', 'Arriving', 'Status', 'Question'] as const;
 
-export interface Entry { id: string; group: string; page: string; state: string; name: string; direction?: string; opened?: boolean; filter?: string; ended?: boolean; statuses?: object[] }
+export interface Entry { id: string; group: string; page: string; state: string; name: string; direction?: string; opened?: boolean; filter?: string; ended?: boolean; statuses?: object[]; questions?: object[] }
 /** Every entry of the gallery's own file, in its order. */
 export const ENTRIES = (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../gallery/gallery.json'), 'utf8')) as { entries: Entry[] }).entries;
 

@@ -2726,6 +2726,80 @@
           {"id":"root","component":"Text","text":"The plan for Thursday is ready. A chart of the costs comes next."}
         ]}}
       ]
+    },
+    {
+      "id": "question-default",
+      "group": "renderer",
+      "page": "Question",
+      "state": "default",
+      "name": "A yes or a no",
+      "questions": [
+        {"id":"send","reason":"approval","message":"Shall I send the report to the whole team?"}
+      ],
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"question-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"question-default","components":[
+          {"id":"root","component":"Text","text":"The report of March is ready. Three people have read it."}
+        ]}}
+      ]
+    },
+    {
+      "id": "question-form",
+      "group": "renderer",
+      "page": "Question",
+      "state": "form",
+      "name": "A detail of each kind",
+      "questions": [
+        {"id":"book","reason":"details","message":"Shall I book the train to Porto?","responseSchema":{
+          "type":"object","title":"Your booking","required":["name","window","day"],
+          "properties":{
+            "name":{"type":"string","title":"Name","description":"As in your passport"},
+            "day":{"type":"string","format":"date","title":"Day"},
+            "window":{"type":"boolean","title":"A seat at the window"},
+            "meals":{"type":"array","title":"Meals","items":{"enum":["Breakfast","Lunch","Dinner"]},"default":["Breakfast"]},
+            "note":{"title":"Note","anyOf":[{"type":"string","maxLength":500},{"type":"null"}],"default":null}
+          }}}
+      ],
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"question-form","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"question-form","components":[
+          {"id":"root","component":"Text","text":"The night train to Porto has two seats left."}
+        ]}}
+      ]
+    },
+    {
+      "id": "question-several",
+      "group": "renderer",
+      "page": "Question",
+      "state": "several",
+      "name": "Two questions, and one of them says nothing",
+      "questions": [
+        {"id":"spring","reason":"approval","message":"Delete the spring report?","responseSchema":{"type":"object","properties":{"copies":{"type":"object","properties":{}}}}},
+        {"id":"tool","reason":"tool_call"}
+      ],
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"question-several","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"question-several","components":[
+          {"id":"root","component":"Text","text":"Both reports are from last year."}
+        ]}}
+      ]
+    },
+    {
+      "id": "question-rtl",
+      "group": "renderer",
+      "page": "Question",
+      "state": "rtl",
+      "name": "A question from right to left",
+      "direction": "rtl",
+      "questions": [
+        {"id":"send","reason":"approval","message":"هل أرسل التقرير إلى الفريق كله؟"}
+      ],
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"question-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"question-rtl","components":[
+          {"id":"root","component":"Text","text":"تقرير مارس جاهز."}
+        ]}}
+      ]
     }
   ]
 }

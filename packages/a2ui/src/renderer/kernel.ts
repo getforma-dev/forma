@@ -9,7 +9,7 @@
 // Verified by: packages/a2ui/e2e/adoption.spec.ts > "the same tree adopts server HTML without making or writing a node, and then keeps it in step"
 import { createComputed, createEffect, createList, createSignal, createUnownedRoot, on, runWithOwner, untrack } from '@getforma/core';
 import type { Catalog } from '../engine/catalog.js';
-import type { Budget, Scope } from '../engine/dynamic.js';
+import { newBudget, type Budget, type Scope } from '../engine/dynamic.js';
 import { toText } from '../engine/coerce.js';
 import { A2uiError, reportOf, type ReportCode } from '../engine/errors.js';
 import { own } from '../engine/json.js';
@@ -115,10 +115,10 @@ export interface View {
   numbered: number;
   /** The comment before the root component. */
   start?: Node | null | undefined;
-  /** How much the instances hold that are in their places and stay there, together with those of the views beside it, and what waits for room. */
+  /** How much the instances hold that are in their places and stay there, here and in the views beside it, and what waits for room. */
   readonly bounds: Bounds;
   /**
-   * What the bindings of all these views may still read and look at, together, until the page has its next turn. One message draws all
+   * What the bindings may still read and look at, together, until the page has its next turn. One message draws all
    * that it changes in one turn, so a short one cannot make thousands of rows each read a large text or a long list.
    */
   readonly budget: Budget;
@@ -155,6 +155,7 @@ export interface View {
 export function createView(surface: SurfaceModel<ComponentImplementation>, idPrefix: string, { mediaOrigins, fallbacks, messages, label = '' }: Pick<MountOptions, 'mediaOrigins' | 'fallbacks' | 'messages' | 'label'> = {}, adopting = (): boolean => false, room = new Room()): View {
   const waiting = new Set<() => void>();
   let busy = false;
+  let budget: Budget | undefined;
   let texts = new WeakMap<object, string>();
   let version = -1;
   const [turn, setTurn] = createSignal(0);
@@ -172,7 +173,11 @@ export function createView(surface: SurfaceModel<ComponentImplementation>, idPre
       return text;
     },
     get budget() {
-      return room.budget;
+      if (budget === undefined) {
+        budget = newBudget();
+        queueMicrotask(() => { budget = undefined; });
+      }
+      return budget;
     },
     commit(write) {
       waiting.add(write);

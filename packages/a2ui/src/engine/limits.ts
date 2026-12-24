@@ -17,6 +17,11 @@ export const MAX_ROWS = 10_000;
 /** Places in the data that one drawing of a surface listens to: ten for each node. One by a path of many parts, or a long one, counts as several. */
 export const MAX_SUBSCRIPTIONS = 100_000;
 /**
+ * All surfaces of one `renderSurfaces` draw, listen and look at so many times what one may. One message may bring 32 of
+ * them, and a conversation may honestly have several large ones.
+ */
+export const MAX_TOGETHER = 3;
+/**
  * Characters in a data path that is read while a surface is drawn, in the place of a row of a list, in the id of a
  * component that is drawn, and in the start of a DOM id. A row repeats all of them. A character is one unit of a JavaScript string, so this is never
  * less than the 1,024 bytes that `forma-a2ui` lets through.

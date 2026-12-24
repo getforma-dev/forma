@@ -38,13 +38,21 @@ describe('what several drawings hold together', () => {
     return [new Bounds('a', write => write(), () => {}, room), new Bounds('b', write => write(), () => {}, room)];
   };
 
-  it.each(CAPS)('of %s is at most %i, and the one that is refused says so', (what, most) => {
-    const [a, b] = both();
-    a.take(what, most, noHolds());
-    expect(b.room(what)).toBe(0);
-    expect(() => b.take(what, 1, noHolds())).toThrow(`Surface "b" and those beside it have more than ${most} `);
-    b.end();
+  it.each(CAPS)('of %s is three times the %i of one, and the one that is refused says so', (what, most) => {
+    const room = new Room();
+    const [a, b, c, d] = Array.from('abcd', name => new Bounds(name, write => write(), () => {}, room)) as [Bounds, Bounds, Bounds, Bounds];
+    const held = noHolds();
+    a.take(what, most, held);
     expect(() => a.take(what, 1, noHolds())).toThrow(`Surface "a" has more than ${most} `);
+    b.take(what, most, noHolds());
+    c.take(what, most - 1, noHolds());
+    expect([a, b, c, d].map(each => each.room(what))).toEqual([0, 0, 1, 1]);
+    expect(() => d.take(what, 2, noHolds())).toThrow(`Surface "d" and those beside it have more than ${3 * most} `);
+    expect([d.holds[what], room.holds[what]]).toEqual([0, 3 * most - 1]);
+    // What one gives back is there for another.
+    a.take(what, -5, held);
+    d.take(what, 6, noHolds());
+    expect([a, b, c, d].map(each => each.room(what))).toEqual([0, 0, 0, 0]);
   });
 
   it('is tried when something leaves another one, in one go for all, and not for what a try gives back', async () => {

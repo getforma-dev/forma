@@ -1,6 +1,6 @@
 import { createShow, h } from '@getforma/core';
 import type { ModalHandlers, ModalProps } from '../generated/basic-props';
-import { says, wordOf } from './words';
+import { says, titleOf } from './words';
 
 export function Modal(props: ModalProps) {
   return (
@@ -23,7 +23,7 @@ export const on: ModalHandlers = {
     if (key !== 'open') return;
     // Its name is the label that the agent gave it, or else what the person pressed. Not by `aria-labelledby`: Chrome reads nothing out of what cannot be reached.
     const trigger = own.querySelector(':scope > .a2ui-modal-trigger') as Element;
-    set('title', own.getAttribute('aria-label') || trigger.querySelector('[aria-label]')?.getAttribute('aria-label') || trigger.textContent?.trim().slice(0, 200) || trigger.querySelector('img')?.alt || wordOf(props, 'dialog'));
+    set('title', titleOf(props, own, own.getAttribute('aria-label') || trigger.querySelector('[aria-label]')?.getAttribute('aria-label') || trigger.textContent?.trim().slice(0, 200) || trigger.querySelector('img')?.alt));
     set('open', true);
     openDialog(own.querySelector(':scope > dialog'));
   },

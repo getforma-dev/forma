@@ -11,6 +11,7 @@ import { ID } from '../renderer/element.js';
 import { rest } from '../renderer/focus.js';
 import { questionWords, sayWords, type MessageKey } from '../renderer/messages.js';
 import { mountSurface, type SurfaceView } from '../renderer/mount.js';
+import { QUESTIONS } from '../renderer/status.js';
 import type { ComponentImplementation, MountOptions } from '../renderer/types.js';
 import { formOf, seen, type Form } from './response-schema.js';
 
@@ -62,11 +63,13 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
   const name = label ?? questionWords('label', messages).text;
   const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog] });
   const element = document.createElement('div');
-  element.className = 'a2ui-questions';
+  element.className = QUESTIONS;
   const sentence = document.createElement('p');
   sentence.className = 'a2ui-questions-text';
   sentence.setAttribute('role', 'status');
 
+  /** What the DOM ids of the forms start with: by chance, because a page may hold the questions of two agents. */
+  const idPrefix = `forma-${crypto.getRandomValues(new Uint32Array(2)).join('-')}`;
   let asked: readonly PendingInterrupt[] = [];
   let shown: Question[] = [];
   let count = 0;
@@ -265,7 +268,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     shown.forEach((question, index) => {
       const surface = processor.surface(question.id);
       if (surface) question.view ??= createUnownedRoot(() => mountSurface(surface, element, {
-        ...(messages && { messages }), label: questionWords('question', messages, { label: name, number: index + 1, all: shown.length }).text, idPrefix: `forma-${question.id}`,
+        ...(messages && { messages }), label: questionWords('question', messages, { label: name, number: index + 1, all: shown.length }).text, idPrefix: `${idPrefix}-${question.id}`,
       }));
     });
     expire();

@@ -925,10 +925,10 @@ test.describe('what the name, the stand-in and the voice of a row ask for again 
   });
 });
 
-test.describe('one message may bring as many surfaces as an engine takes, and together they hold what one may', () => {
+test.describe('one message may bring as many surfaces as an engine takes, and together they hold three times what one may', () => {
   const FIELD = { id: 'row', component: 'TextField', label: 'x', value: { '@path': 'v' }, '@checks': [{ condition: { '@path': 'w' }, message: 'm' }] };
 
-  test('of 32 surfaces with 9,998 fields each one is drawn whole, and the next when that has left', async ({ page }) => {
+  test('of 32 surfaces with 9,998 fields each three are drawn whole, and the next when one has left', async ({ page }) => {
     const seen = await page.evaluate(async field => {
       const { messages } = rig;
       const set = rig.stage();
@@ -942,15 +942,16 @@ test.describe('one message may bring as many surfaces as an engine takes, and to
       for (const id of [undefined, 's0', 's1']) {
         if (id !== undefined) set.send(messages.remove(id));
         await new Promise(resolve => setTimeout(resolve));
-        const [count, ...others] = rows();
-        steps.push([count, others.reduce((sum, each) => sum + each, 0) < 40, told(), set.processor.activeSubscriptions() <= 100_000]);
+        // Beside those that are whole, the others have a root, or not even that.
+        steps.push([rows(), told(), set.processor.activeSubscriptions() <= 300_000]);
       }
       return [steps, [...new Set(set.reports.map(({ code, message }) => `${code} ${message.replace(/^Surface "s\d+" /, '')}`))]];
     }, FIELD);
-    // Each of the others has a root, or not even that.
+    // And two fields of a fourth, for which there is room.
+    const whole = [9998, 9998, 9998, 2];
     expect(seen).toEqual([
-      [true, 32, [9998, true, 31, true], [9998, true, 30, true], [9998, true, 29, true]],
-      ['RECURSION_LIMIT_EXCEEDED and those beside it have more than 10000 components. What does not fit is left out.'],
+      [true, 32, [whole, 29, true], [whole, 28, true], [whole, 27, true]],
+      ['RECURSION_LIMIT_EXCEEDED and those beside it have more than 30000 components. What does not fit is left out.'],
     ]);
   });
 
@@ -979,20 +980,20 @@ test.describe('one message may bring as many surfaces as an engine takes, and to
     expect(seen).toEqual([[[0, 0, 0], [1, 1, 2], [5, 1, 9998]], []]);
   });
 
-  test('the work of one drawing is that of all its surfaces', async ({ page }) => {
+  test('the work of one drawing is that of all its surfaces, three times what one may do', async ({ page }) => {
     const seen = await page.evaluate(async () => {
       const { messages } = rig;
       const set = rig.stage();
       set.count.stop();
       rig.renderSurfaces(set.processor, set.host);
       const value = { '@call': 'and', args: { values: Array.from({ length: 10_000 }, () => true) } };
-      set.send(...Array.from({ length: 10 }, (_, index) => messages.create({ catalogId: rig.basicCatalog.id, dataModel: { rows: Array.from({ length: 20 }, () => 0) }, components: [
+      set.send(...Array.from({ length: 10 }, (_, index) => messages.create({ catalogId: rig.basicCatalog.id, dataModel: { rows: Array.from({ length: 100 }, () => 0) }, components: [
         { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'CheckBox', label: 'l', value }] }, `s${index}`)));
       await new Promise(resolve => setTimeout(resolve));
       const boxes = [...set.host.querySelectorAll('input')];
       return [boxes.length, boxes.filter(box => box.checked).length, [...new Set(set.codes())]];
     });
-    // The list, its 10,000 entries, the call and its arguments: 99 times and a part of the hundredth.
-    expect(seen).toEqual([200, 99, ['RECURSION_LIMIT_EXCEEDED row']]);
+    // The list, its 10,000 entries, the call and its arguments: 99 times in each of the first three.
+    expect(seen).toEqual([1000, 297, ['RECURSION_LIMIT_EXCEEDED row']]);
   });
 });

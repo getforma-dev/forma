@@ -55,7 +55,7 @@ export function tracked<T>(view: View, instance: Held, compute: (read: Read, bud
   let reader: (() => void) | undefined;
   /** The limit that the last run met. */
   let short: unknown;
-  let spent: { readonly of: Budget; readonly input: number; readonly values: number } | undefined;
+  let spent: { readonly of: Budget; readonly all: Budget; readonly input: number; readonly values: number } | undefined;
   const readIt = (): (() => void) => runWithOwner(null, () => createEffect(() => { cell(); }));
   const cell = createComputed<{ readonly value: T | undefined }>(before => {
     version?.[0]();
@@ -78,12 +78,12 @@ export function tracked<T>(view: View, instance: Held, compute: (read: Read, bud
       }
       return subscription.value;
     };
-    const { budget } = view;
-    if (spent?.of === budget) {
-      budget.input += spent.input;
-      budget.values += spent.values;
+    const { budget, bounds: { shared: { budget: all } } } = view;
+    for (const each of [budget, all]) if (spent && (spent.of === each || spent.all === each)) {
+      each.input += spent.input;
+      each.values += spent.values;
     }
-    const { input, values } = budget;
+    const [input, values] = [Math.min(budget.input, all.input), Math.min(budget.values, all.values)];
     // Its own, because another getter may compute while this one does.
     const own = newBudget(input, values);
     let value: T | undefined;
@@ -103,10 +103,10 @@ export function tracked<T>(view: View, instance: Held, compute: (read: Read, bud
       } else view.report(error, instance);
     }
     if (again !== undefined && short === undefined) bounds.fits(again);
-    spent = own.input === input && own.values === values ? undefined : { of: budget, input: input - own.input, values: values - own.values };
-    if (spent !== undefined) {
-      budget.input -= spent.input;
-      budget.values -= spent.values;
+    spent = own.input === input && own.values === values ? undefined : { of: budget, all, input: input - own.input, values: values - own.values };
+    if (spent !== undefined) for (const each of [budget, all]) {
+      each.input -= spent.input;
+      each.values -= spent.values;
     }
     const had = instance.holds.subscriptions;
     held?.forEach((subscription, path) => {

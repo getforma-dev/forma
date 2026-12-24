@@ -1105,3 +1105,76 @@ status-failed:
   StaticText "The plan for Thursday is ready. A chart of the costs comes next."
 status [live=polite]
   StaticText "This could not be shown."
+question-default:
+  StaticText "The report of March is ready. Three people have read it."
+status [live=polite]
+  StaticText "Assistant is waiting for your answer."
+region "Assistant: question 1 of 1"
+  StaticText "Assistant: question 1 of 1"
+  StaticText "Shall I send the report to the whole team?"
+  button "Approve"
+    StaticText "Approve"
+  button "Decline"
+    StaticText "Decline"
+question-form:
+  StaticText "The night train to Porto has two seats left."
+status [live=polite]
+  StaticText "Assistant is waiting for your answer."
+region "Assistant: question 1 of 1"
+  StaticText "Assistant: question 1 of 1"
+  StaticText "Shall I book the train to Porto?"
+  StaticText "Your booking"
+  StaticText "Name"
+  textbox "Name" (As in your passport)
+  StaticText "As in your passport"
+  StaticText "Day"
+  Date "Day"
+  radiogroup "A seat at the window"
+    StaticText "A seat at the window"
+    radio "Yes" [checked=false]
+    StaticText "Yes"
+    radio "No" [checked=false]
+    StaticText "No"
+  group "Meals (optional)"
+    StaticText "Meals (optional)"
+    checkbox "Breakfast" [checked=true]
+    StaticText "Breakfast"
+    checkbox "Lunch" [checked=false]
+    StaticText "Lunch"
+    checkbox "Dinner" [checked=false]
+    StaticText "Dinner"
+  StaticText "Note (optional)"
+  textbox "Note (optional)"
+  button "Send"
+    StaticText "Send"
+  button "Decline"
+    StaticText "Decline"
+question-several:
+  StaticText "Both reports are from last year."
+status [live=polite]
+  StaticText "Assistant is waiting for your answer."
+region "Assistant: question 1 of 2"
+  StaticText "Assistant: question 1 of 2"
+  StaticText "Delete the spring report?"
+  StaticText "More was asked for than can be shown here. Your answer goes without it."
+  button "Approve"
+    StaticText "Approve"
+  button "Decline"
+    StaticText "Decline"
+region "Assistant: question 2 of 2"
+  StaticText "Assistant: question 2 of 2"
+  StaticText "tool_call"
+  StaticText "This could not be shown."
+  button "Decline"
+    StaticText "Decline"
+question-rtl:
+  StaticText "تقرير مارس جاهز."
+status [live=polite]
+  StaticText "Assistant is waiting for your answer."
+region "Assistant: question 1 of 1"
+  StaticText "Assistant: question 1 of 1"
+  StaticText "هل أرسل التقرير إلى الفريق كله؟"
+  button "Approve"
+    StaticText "Approve"
+  button "Decline"
+    StaticText "Decline"

@@ -59,7 +59,7 @@ it('no string from a message reaches a style attribute or a class name', () => {
           const style = element.getAttribute('style') ?? '';
           expect(style, `${entry.id}: style of <${element.localName}>`).not.toMatch(/evil|url\(|fixed|zz-/i);
           // The few styles the package sets itself are its own, with numbers and its own words in them.
-          expect(style, `${entry.id}: style of <${element.localName}>`).toMatch(/^(?:(?:contain|flex-grow|min-block-size|position|top|inset|z-index|box-sizing|max-width|max-height|min-height|overflow|color|background-color): ?[\w .,%()+*/-]*;? ?)*$/);
+          expect(style, `${entry.id}: style of <${element.localName}>`).toMatch(/^(?:(?:contain|flex-grow|min-block-size|position|top|inset|z-index|box-sizing|max-width|max-height|min-height|overflow|overflow-clip-margin|color|background-color): ?[\w .,%()+*/-]*;? ?)*$/);
           for (const { name, value } of element.attributes) if (name !== 'class' && name !== 'style' && value.includes(MARK)) asAttribute += 1;
         }
         if (host.querySelector('[data-a2ui-id]')) drawn += 1;

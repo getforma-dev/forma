@@ -146,22 +146,30 @@ test('the gallery has every component of the catalog, five surfaces of an agent 
   for (const state of ['disabled', 'invalid', 'loading', 'failed', 'empty', 'long', 'rtl', 'hint', 'filtered', 'hidden', 'arriving', 'incomplete', 'building']) expect(entries.some(entry => entry.state === state), state).toBe(true);
 });
 
-test('what the renderer adds draws in every state: what an agent says of a component, a surface that arrives, and one that is not there', async ({ page }) => {
+/** Under the surface, one sentence for the surface that is not there, and room only while it is made. */
+async function statuses(page: Page): Promise<void> {
+  await expect(page.locator('#status-building .a2ui-status-text')).toHaveText('This is being prepared.');
+  await expect(page.locator('#status-building .a2ui-status > .a2ui-placeholder')).toHaveCount(1);
+  await expect(page.locator('#status-failed .a2ui-status-text')).toHaveText('This could not be shown.');
+  await expect(page.locator('#status-failed .a2ui-placeholder')).toHaveCount(0);
+  expect(await page.locator('#status-building').evaluate(entry => entry.querySelector('.a2ui-status')!.getBoundingClientRect().top >= entry.querySelector('.a2ui-surface')!.getBoundingClientRect().bottom)).toBe(true);
+}
+
+test('what the renderer adds draws in every state: what an agent says of a component, a surface that arrives, one that is not there, and what an agent asks', async ({ page }) => {
   for (const name of RENDERER) {
     const { problems } = await openGallery(page, pageOf(name));
-    for (const { id } of of(name)) await expect(page.locator(`#${id} .a2ui-surface > .a2ui-surface-label`), id).toHaveText('Assistant');
+    for (const { id } of of(name)) await expect(page.locator(`#${id} .a2ui-surface > .a2ui-surface-label`).first(), id).toHaveText('Assistant');
+    if (name === 'Status') await statuses(page);
     expect(await spills(page)).toEqual([]);
     expect(await refused(page)).toEqual([]);
     expect(problems).toEqual([]);
     // Only a run that is over is held against the agent, and only for what never came.
     expect(await reports(page)).toEqual(name === 'Arriving' ? ['arriving-ended: INTEGRITY_ERROR root', 'arriving-failed: INTEGRITY_ERROR root'] : []);
   }
-  // Still on the last page: under the surface, one sentence for the surface that is not there, and room only while it is made.
-  await expect(page.locator('#status-building .a2ui-status-text')).toHaveText('This is being prepared.');
-  await expect(page.locator('#status-building .a2ui-status > .a2ui-placeholder')).toHaveCount(1);
-  await expect(page.locator('#status-failed .a2ui-status-text')).toHaveText('This could not be shown.');
-  await expect(page.locator('#status-failed .a2ui-placeholder')).toHaveCount(0);
-  expect(await page.locator('#status-building').evaluate(entry => entry.querySelector('.a2ui-status')!.getBoundingClientRect().top >= entry.querySelector('.a2ui-surface')!.getBoundingClientRect().bottom)).toBe(true);
+  // Still on the last page: a form for each question, in a frame of its own under one sentence of the page.
+  await expect(page.locator('#question-several .a2ui-questions-text')).toHaveText('Assistant is waiting for your answer.');
+  await expect(page.locator('#question-several .a2ui-questions > .a2ui-surface > .a2ui-surface-label')).toHaveText(['Assistant: question 1 of 2', 'Assistant: question 2 of 2']);
+  await expect(page.locator('#question-form .a2ui-questions :is(input, textarea)')).toHaveCount(8);
 });
 
 test('an entry whose run is over shows what is left when nothing more comes, and the same messages with an open run keep the room', async ({ page }) => {

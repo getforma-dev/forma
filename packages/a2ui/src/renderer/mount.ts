@@ -9,7 +9,7 @@ import { Room } from './bounds.js';
 import { keepFocus, type Kept } from './focus.js';
 import { createView, drawRoot, type Position } from './kernel.js';
 import { wordsFor } from './messages.js';
-import { STATUS, watchAbsent } from './status.js';
+import { endOf, watchAbsent } from './status.js';
 import type { ComponentImplementation, MountOptions } from './types.js';
 
 export interface SurfaceView {
@@ -22,8 +22,8 @@ export interface SurfaceView {
 }
 
 /**
- * Draws a surface at the end of `host`, before the status of `renderStatuses` if that is last there, and keeps it in step until it is disposed, the surface is deleted, or the root or
- * effect it was called in ends. Do not call it in a function child: what a later run of one makes has no owner (FORMA-558).
+ * Draws a surface at the end of `host`, before what `renderStatuses` and `renderInterrupts` have put there, and keeps it
+ * in step until it is disposed, the surface is deleted, or the root or effect it was called in ends. Do not call it in a function child: what a later run of one makes has no owner (FORMA-558).
  */
 export function mountSurface(surface: SurfaceModel<ComponentImplementation>, host: Element, options: MountOptions = {}): SurfaceView {
   const { leave: _, ...view } = mount(surface, host, options, voiceFor(options), new Room());
@@ -93,8 +93,7 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
     content.append(node);
     if (!gone) {
       // The status is not moved to the end instead: it is a live region, which a screen reader may read again or lose.
-      const last = host.lastElementChild;
-      host.insertBefore(element, last?.classList.contains(STATUS) ? last : null);
+      host.insertBefore(element, endOf(host));
       changed.observe(content, { subtree: true, childList: true, characterData: true, characterDataOldValue: true, attributeFilter: ['inert'] });
     }
     return { element, instances, dispose, leave: focus.leave };
@@ -104,8 +103,8 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
 /**
  * Draws every surface of a processor, now and later: into `host`, or into the element that `host` gives for a surface's
  * id, and not at all when it gives none. A surface that a call of `processMessages` brings is drawn at the end of that
- * call, if it is still there. All of them together hold what one may: 10,000 components, and the other numbers of
- * docs/design/agent-ui/SECURITY.md section 6.
+ * call, if it is still there. Together they hold three times what one may, which is 30,000 components and the other
+ * numbers of docs/design/agent-ui/SECURITY.md section 6.
  */
 export function renderSurfaces(
   processor: MessageProcessor<ComponentImplementation>,
@@ -190,8 +189,10 @@ function frame(surfaceId: string, label: string): { element: HTMLElement; conten
   const content = document.createElement('div');
   content.className = CONTENT;
   // Also for a component with a fixed or an absolute position this box is then the whole page, so it cannot cover the
-  // label. Set here and not in a stylesheet, which a page can leave out.
-  content.style.contain = 'layout';
+  // label. And nothing in it is painted outside of it but the ring of a focus: a letter with a hundred marks is as high as
+  // the window, and would cross out the label and what the page says below. Set here and not in a stylesheet, which a page
+  // can leave out.
+  Object.assign(content.style, { contain: 'layout', overflow: 'clip', overflowClipMargin: '4px' });
   element.append(name, content);
   return { element, content };
 }

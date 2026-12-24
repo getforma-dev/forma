@@ -27,6 +27,7 @@ it('every cap of the threat model is here with its number', () => {
     'Text drawn by one surface': [limits.MAX_TEXT],
     'Rows of the lists in the settings of one surface': [limits.MAX_ROWS],
     'Data subscriptions of one drawing of a surface': [limits.MAX_SUBSCRIPTIONS],
+    'All surfaces of one `renderSurfaces` together': [limits.MAX_NODES, limits.MAX_ROWS, limits.MAX_SUBSCRIPTIONS, limits.MAX_TEXT, limits.MAX_VALUES, limits.MAX_EXPRESSION_INPUT].map(each => limits.MAX_TOGETHER * each),
     'Values that one evaluation looks at': [limits.MAX_VALUES],
     'A data path that is read while a surface is drawn, the place of a row of a list, and the id of a component that is drawn': [limits.MAX_PATH],
     'Components held in one surface': [limits.MAX_COMPONENTS],
