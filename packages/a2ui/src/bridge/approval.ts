@@ -72,6 +72,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
   let count = 0;
   let isSending = false;
   let isReady = false;
+  let isGone = false;
   let settles: ReturnType<typeof setTimeout> | undefined;
   let ends: ReturnType<typeof setTimeout> | undefined;
 
@@ -190,6 +191,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     } catch (error) {
       globalThis.reportError?.(error);
     }
+    if (isGone) return;
     isSending = false;
     const isDone = result?.status === 'finished';
     const { code = '' } = result?.failure ?? {};
@@ -270,6 +272,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
       untrack(() => follow(now));
     });
     createEffect(() => () => {
+      isGone = true;
       clearTimeout(settles);
       clearTimeout(ends);
       processor.dispose();

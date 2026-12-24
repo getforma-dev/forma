@@ -208,7 +208,9 @@ it('a question of which only the reason can be seen can only be declined, becaus
   const [minimal, attributed] = ['minimal', 'attributed'].map(name => JSON.parse(readFileSync(resolve(upstream, `${name}.json`), 'utf8')) as Asked);
   const approved = (more: object): Asked => ({ id: 'i', reason: 'tool_approval', responseSchema: object({ approved: { type: 'boolean', ...more } }, ['approved']) });
   // The fixture's own time is over on some clocks, and that is not what is asked here.
-  for (const asked of [minimal!, { ...attributed!, expiresAt: 'whenever' }, { id: 'i', reason: 'tool_approval', message: '\u2800\ufe0f', toolCallId: 'c1' }, approved({}), { ...approved({}), message: '\u3164' }]) {
+  for (const asked of [minimal!, { ...attributed!, expiresAt: 'whenever' }, { id: 'i', reason: 'tool_approval', message: '\u2800\ufe0f', toolCallId: 'c1' }, approved({}), { ...approved({}), message: '\u3164' },
+    // A generator of schemas writes the name once more, as a title.
+    approved({ title: 'Approved' }), approved({ title: 'approved', description: 'Approved.' }), { ...approved({}), responseSchema: object({ delete_it: { type: 'boolean', title: 'Delete It' }, 'send-mail': { type: 'boolean', title: 'sendMail' } }) }]) {
     const page = openPage();
     await page.asks(asked);
     expect([page.presses(), page.host.querySelectorAll('input').length], JSON.stringify(asked)).toEqual([['Decline'], 0]);
@@ -221,7 +223,7 @@ it('a question of which only the reason can be seen can only be declined, becaus
   }
   // Words that the schema has are words too.
   for (const [asked, press] of [
-    [approved({ title: 'Delete the spring report' }), 'Send'], [approved({ description: 'Deletes the spring report' }), 'Send'],
+    [approved({ title: 'Delete the spring report' }), 'Send'], [approved({ title: 'Approved', description: 'Deletes the spring report' }), 'Send'], [approved({ title: 'Approved by you' }), 'Send'],
     [{ id: 'i', responseSchema: object({}, [], { title: 'Delete the spring report?' }) }, 'Approve'], [{ id: 'i', responseSchema: object({ a: { type: 'string' } }, [], { description: 'Which report?' }) }, 'Send'],
   ] as const) {
     const page = openPage();
@@ -375,6 +377,25 @@ it('when the time ends while the request is on its way, and no run begins, the q
   refuse();
   await vi.waitFor(() => expect(page.sentence()).toBe('The time to answer this is over.'));
   expect(page.presses()).toEqual(['Continue without an answer']);
+});
+
+it('forms that are taken away while an answer is on its way leave no timer, however the request ends', async () => {
+  for (const isFine of [false, true]) {
+    let end!: () => void;
+    const page = openPage({ answer: () => new Promise((give, refuse) => { end = isFine ? () => give(undefined) : () => refuse(new Error('the page is gone')); }) });
+    await page.asks({ id: 'i', message: 'Delete it?', expiresAt: inMinutes(100) });
+    page.press('Approve');
+    expect(page.sentence()).toBe('Your answer is being sent.');
+    page.dispose();
+    // The renderer has a short one of its own, which ends by itself.
+    await vi.advanceTimersByTimeAsync(2_000);
+    const before = vi.getTimerCount();
+    end();
+    await new Promise(setImmediate);
+    expect([before, vi.getTimerCount(), page.host.childNodes.length]).toEqual([0, 0, 0]);
+    // What went wrong is still told.
+    expect(told.splice(0).map(String)).toEqual(isFine ? [] : ['Error: the page is gone']);
+  }
 });
 
 it('when the clock of the server is ahead, the page says that the time is over, and the person can decline', async () => {

@@ -26,7 +26,7 @@ export interface Field {
 export interface Form {
   readonly notes: readonly string[];
   readonly fields: readonly Field[];
-  /** Whether the agent wrote a title or a description, of the whole or of a property. The name of a property is a code. */
+  /** Whether the agent wrote a title or a description, of the whole or of a property. The name of a property is a code, also when a title repeats it. */
   readonly isNamed: boolean;
 }
 
@@ -56,6 +56,12 @@ function need(isInside: unknown): asserts isInside {
  * are still two.
  */
 export const seen = (text: string): string => text.normalize('NFKC').toLowerCase().replace(/[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu, '');
+
+/** Whether two texts have the same letters and digits, as `delete_it` and "Delete It" have. */
+const isAgain = (text: string, name: string): boolean => {
+  const [one, other] = [text, name].map(each => seen(each).replace(/[^\p{L}\p{M}\p{N}]/gu, ''));
+  return one === other;
+};
 
 function textOf(value: unknown): string {
   need(typeof value === 'string' && value.length <= MAX_LENGTH && seen(value) !== '');
@@ -186,7 +192,7 @@ export function formOf(schema: unknown, messages: Messages | undefined): Form | 
     const fields = names.map(name => fieldOf(name, properties[name], needed.has(name), (key, values) => wordsFor(key, messages, values).text));
     need(areDistinct(fields.map(field => seen(field.title))));
     const notes = [noteOf(title), noteOf(description)].filter(note => note !== undefined);
-    return { fields, notes, isNamed: notes.length > 0 || Object.values(properties).some(each => isObject(each) && (each.title ?? each.description) !== undefined) };
+    return { fields, notes, isNamed: notes.length > 0 || fields.some(({ name, title, description = name }) => !isAgain(title, name) || !isAgain(description, name)) };
   } catch (error) {
     if (error instanceof Outside) return undefined;
     throw error;

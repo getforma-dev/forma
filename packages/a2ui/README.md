@@ -174,7 +174,7 @@ cannot name the button that a person presses. No message of the agent reaches a 
 | No `responseSchema` | The message, "Approve" and "Decline" | `resolved` without a payload, or `cancelled` |
 | A schema in the table below | The message, an input for each property, "Send" and "Decline" | `resolved` with an object that fits the schema, or `cancelled` |
 | Any other schema | The message, a sentence that more was asked for than can be shown, "Approve" and "Decline" | `resolved` **without a payload**, or `cancelled` |
-| No `message`, and no `title` or `description` in a schema of the table below | The `reason`, a sentence that the question could not be shown, and "Decline". A `reason` such as `tool_call` tells nobody what they agree to | `cancelled` |
+| No `message`, and no `title` or `description` in a schema of the table below, or only one that repeats the name of its property, such as `Approved` for `approved` | The `reason`, a sentence that the question could not be shown, and "Decline". A `reason` such as `tool_call` tells nobody what they agree to | `cancelled` |
 | Its time is over | The message, and "Continue without an answer" | `cancelled`. Nothing else may go out before it. The time does not count for an answer that a run already had |
 
 A server that asks with a schema takes `resolved` without a payload for what it is: a yes to the message alone. If that is
