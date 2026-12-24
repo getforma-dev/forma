@@ -26,6 +26,7 @@ const LANDED = [
   'FORMA-474',
   'FORMA-475',
   'FORMA-476',
+  'FORMA-477',
   'FORMA-478',
   'FORMA-482',
   'FORMA-483',
@@ -33,6 +34,7 @@ const LANDED = [
   'FORMA-501',
   'FORMA-503',
   'FORMA-518',
+  'FORMA-554',
   'FORMA-555',
   'FORMA-556',
 ];
