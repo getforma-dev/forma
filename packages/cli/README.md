@@ -6,7 +6,7 @@ signal that would leave the UI stuck on its first value. You can do this in
 the terminal or ask your editor for the same project map, diagnostics and
 diff. Only the CLI can apply the diff or run the app.
 
-**CLI 3.2.3** works with **Forma 3.2.x**, including the **3.2.0** starters.
+**CLI 3.2.4** works with **Forma 3.2.x**, including the **3.2.0** starters.
 It adds `forma add` and `scaffold`, the fifth read-only tool in the project's
 Model Context Protocol (MCP) server. The CLI and framework share a minor
 version and ship on separate schedules. A minor mismatch gives `CLI-001`.
@@ -25,7 +25,7 @@ In the app's `admin/` folder, next to `package.json`, pin the CLI and inspect
 the project.
 
 ```sh
-npm i -D -E @getforma/cli@3.2.3
+npm i -D -E @getforma/cli@3.2.4
 npx --offline --no-install @getforma/cli info
 ```
 
@@ -40,10 +40,10 @@ Omit `--agents claude` to use the CLI on its own, or
 [choose another editor](#connect-an-editor).
 
 ```sh
-npx -y @getforma/cli@3.2.3 new my-app --template minimal --agents claude
+npx -y @getforma/cli@3.2.4 new my-app --template minimal --agents claude
 cd my-app/admin
 npm ci
-npm i -D -E @getforma/cli@3.2.3
+npm i -D -E @getforma/cli@3.2.4
 npx --offline --no-install @getforma/cli info
 ```
 
@@ -748,7 +748,7 @@ npm run bundle-knowledge -- --tag v3.2.0 --vendor-site <site checkout> --commit 
 `recipes/index.json` and rehashes the manifest (`--check` fails until you do).
 Each recipe stays within 1,200 tokens, estimated as ceil(characters / 4).
 
-`skills/forma-stack/SKILL.md` is the portable skill for 3.2.3: the install
+`skills/forma-stack/SKILL.md` is the portable skill for 3.2.4: the install
 lines, the CLI loop and the done rule.
 
 `templates/agents-block.md` and `templates/agents-block.v0.md` are the managed
