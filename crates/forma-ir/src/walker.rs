@@ -1316,22 +1316,31 @@ fn walk_range_impl<S: Seat>(
                 // Through the implementation and not `walk_range`: a branch
                 // of a placed component still asks its caller for the child
                 // positions inside it.
-                let (branch_start, branch_end) = if condition {
-                    (then_start, then_end)
+                if condition {
+                    walk_range_impl(
+                        module,
+                        slots,
+                        ops,
+                        then_start,
+                        WalkMode::Range { end: then_end },
+                        out,
+                        state,
+                        depth + 1,
+                        seat,
+                    )?;
                 } else {
-                    (else_start, else_end)
-                };
-                walk_range_impl(
-                    module,
-                    slots,
-                    ops,
-                    branch_start,
-                    WalkMode::Range { end: branch_end },
-                    out,
-                    state,
-                    depth + 1,
-                    seat,
-                )?;
+                    walk_range_impl(
+                        module,
+                        slots,
+                        ops,
+                        else_start,
+                        WalkMode::Range { end: else_end },
+                        out,
+                        state,
+                        depth + 1,
+                        seat,
+                    )?;
+                }
 
                 if markers {
                     push_checked(out, "<!--/f:s", limit)?;
