@@ -6,7 +6,7 @@ signal that would leave the UI stuck on its first value. You can do this in
 the terminal or ask your editor for the same project map, diagnostics and
 diff. Only the CLI can apply the diff or run the app.
 
-**CLI 3.2.4** works with **Forma 3.2.x**, including the **3.2.0** starters.
+**CLI 3.2.5** works with **Forma 3.2.x**, including the **3.2.0** starters.
 It adds `forma add` and `scaffold`, the fifth read-only tool in the project's
 Model Context Protocol (MCP) server. The CLI and framework share a minor
 version and ship on separate schedules. A minor mismatch gives `CLI-001`.
@@ -25,7 +25,7 @@ In the app's `admin/` folder, next to `package.json`, pin the CLI and inspect
 the project.
 
 ```sh
-npm i -D -E @getforma/cli@3.2.4
+npm i -D -E @getforma/cli@3.2.5
 npx --offline --no-install @getforma/cli info
 ```
 
@@ -40,10 +40,10 @@ Omit `--agents claude` to use the CLI on its own, or
 [choose another editor](#connect-an-editor).
 
 ```sh
-npx -y @getforma/cli@3.2.4 new my-app --template minimal --agents claude
+npx -y @getforma/cli@3.2.5 new my-app --template minimal --agents claude
 cd my-app/admin
 npm ci
-npm i -D -E @getforma/cli@3.2.4
+npm i -D -E @getforma/cli@3.2.5
 npx --offline --no-install @getforma/cli info
 ```
 
@@ -210,7 +210,9 @@ approval, trust and autostart settings to you. Start a new session after
 changing the config. If the client disabled the entry, re-enable it first.
 `agents --client claude --check` reports missing or stale files without
 writing them. Add `--skill` during setup to copy the optional `forma-stack`
-skill for any client in the table except Claude Desktop.
+skill for any client in the table except Claude Desktop. A copy that another
+CLI release wrote counts as stale. Forma overwrites no skill copy, and the
+printed next step says how to refresh it.
 
 ### Five things to ask your agent
 
@@ -357,11 +359,14 @@ When Forma dependencies are missing, run `npm ci` if the install directory
 contains `package-lock.json` or `npm-shrinkwrap.json`. Otherwise run `npm install`.
 The printed command changes to the install directory when needed so npm can
 resolve workspace packages. For example, a stack app with an admin lockfile
-prints `cd admin && npm ci` at the app root.
+prints `cd admin && npm ci` at the app root. Forma's build packages and the
+CLI are dev dependencies. Where npm leaves those out, for example with
+`NODE_ENV=production` or with `omit=dev` in `.npmrc`, each npm install command
+that the CLI suggests ends with `--include=dev`.
 
 | Code | Exit | Meaning | Next |
 | --- | --- | --- | --- |
-| `CLI-001` | 3 | Version mismatch | `npm i -D -E @getforma/cli@<version>` |
+| `CLI-001` | 3 | Version mismatch | `npm i -D -E @getforma/cli@<version> --include=dev` |
 | `CLI-002` | 2 | Path outside the root or not resolvable | Check the path and use a file in the app |
 | `CLI-003` | 3 | No app or missing dependencies | Check the working directory and restore the app dependencies |
 | `CLI-004` | 2 | Ambiguous edit target | Check the named file and place the snippet by hand if supplied |
@@ -514,7 +519,10 @@ and writes none. No approval, trust or autostart setting is ever written.
 `--skill` copies the bundled `forma-stack` skill to where the client reads
 project skills: `.claude/skills/forma-stack/` for claude,
 `.agents/skills/forma-stack/` for codex and cursor, `.github/skills/forma-stack/` for vscode; claude-desktop has none. `--check` writes
-nothing and exits 2 when a file is missing or stale. It runs nothing.
+nothing and exits 2 when a file is missing or stale. With or without `--skill`,
+a named client's skill copy whose install lines name another CLI version is
+stale too. One that differs from the shipped skill in another way is an `info` line, and
+`CLI-009` with `--skill`. It runs nothing.
 
 `forma new <name> --template minimal|native-router|dashboard [--agents <client>]`
 (step 3.3) runs the exact `@getforma/create-app@3.2.0` this package depends on,
@@ -556,7 +564,9 @@ missing or repeated one is `CLI-004`, whose snippet is the whole page, part by
 part. A name that the code of the page uses and `src/main.rs` does not import
 is `CLI-004` too, with the same snippet. So is an `Arc::new(AppState {` literal
 that is not below `pages.finalize()` in its block, since the bind put in before
-that line declares what the literal reads. The page takes minimal's shape,
+that line declares what the literal reads. Where `Cargo.toml` has no
+`forma-ir`, which the code of the page uses, the snippet has a part for it: the
+`cargo add` line that adds it. The page takes minimal's shape,
 which reads its route's mode from the manifest, where the code of `src/main.rs`
 (without its comments and strings) has all of minimal's marks of it
 (`Option<PageHandle<`, `manifest.route(`, `RouteMode::`, `PageConfig {`,
@@ -608,8 +618,11 @@ snippet, except in the shell's text form, which prints all of it.
 - `lint` (`src/core/lint.ts`): `CHECK-101`, a signal or memo that can change
   read once as a JSX child or non-event attribute (the rule of the 3.3
   compiler's `BUILD-304`, skipped when the installed compiler has it), on every
-  entry and the modules it imports (one outside the app root is named in an info
-  line, not read); `CHECK-102` (a note), a mounted SSR page
+  entry and the modules it imports, by a relative path, an alias of
+  `tsconfig.json` or the name of a package that npm links from inside the app
+  (`src/core/app-imports.ts`; a module or a linked package outside the app root
+  is named in an info line, not read, and so is an import that leads to no
+  file); `CHECK-102` (a note), a mounted SSR page
   missing from `ssrEntryPoints`; `CHECK-103` at the parser location when `build.ts` has a syntax error (exit 2), or a note for a valid `build.ts` whose
   entries are not a plain literal, or that has no `entryPoints`, so the check
   could not find the pages without running it and points to `forma verify build`;
@@ -748,7 +761,7 @@ npm run bundle-knowledge -- --tag v3.2.0 --vendor-site <site checkout> --commit 
 `recipes/index.json` and rehashes the manifest (`--check` fails until you do).
 Each recipe stays within 1,200 tokens, estimated as ceil(characters / 4).
 
-`skills/forma-stack/SKILL.md` is the portable skill for 3.2.4: the install
+`skills/forma-stack/SKILL.md` is the portable skill for 3.2.5: the install
 lines, the CLI loop and the done rule.
 
 `templates/agents-block.md` and `templates/agents-block.v0.md` are the managed

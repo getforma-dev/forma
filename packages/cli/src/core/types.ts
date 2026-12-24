@@ -32,8 +32,9 @@
 // whose real path is outside the app root is never type-checked and never
 // reported. A source file there (not a declaration file) gets one info line
 // naming it as `<outside-root>/<basename>`, as the compiler layer names a
-// skipped entry, unless it sits under a node_modules path segment (a hoisted
-// or linked package): that one is skipped without a line. An error in the
+// skipped entry; the files of a package that npm links in get one for the
+// package (BB-242). One whose real path has a node_modules segment (an
+// installed or hoisted package) is skipped without a line. An error in the
 // configuration is always reported, in a base above the root too (BB-154).
 //
 // Bounded reads (BB-022): TypeScript reads with a blocking read, so a FIFO at
@@ -49,6 +50,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type * as TS from 'typescript';
 import { CliRefusal } from './codes.js';
+import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
 import { notReadInfo, notReadReason, outsideModulesRefusal, readJsonFile, readRegular, type Project } from './project.js';
 import { eventHandler, standardAttribute, svgSpelling } from './html-attributes.js';
 import { ODD_REASON, oddFile, type OddWhy } from './source-guard.js';
@@ -423,15 +425,6 @@ export function typesLayer(project: Project, load: (npmDir: string) => LoadedTyp
   }
 }
 
-/** The real path of a file, or null when it cannot be resolved (missing, a dangling link). */
-function realOrNull(file: string): string | null {
-  try {
-    return realpathSync.native(file);
-  } catch {
-    return null;
-  }
-}
-
 /** Whether a file's real path is outside the real app root (memoized for one call). */
 export function outsideRoot(root: string): (file: string) => string | null {
   const realRoot = realOrNull(root) ?? root;
@@ -445,10 +438,8 @@ export function outsideRoot(root: string): (file: string) => string | null {
   };
 }
 
-/** Whether a path has a node_modules segment. */
-function inNodeModules(file: string): boolean {
-  return file.split(/[\\/]/).includes('node_modules');
-}
+/** A script by its name: not JSON, which TypeScript has as a source file too. */
+const SCRIPT = /\.[cm]?[jt]sx?$/i;
 
 function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript | null, onSession: (key: string) => void): TypesLayer {
   const layer: TypesLayer = { state: 'n/a', info: [], diagnostics: [] };
@@ -533,13 +524,16 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   const configErrors = [...(read.error ? [read.error] : []), ...parsed.errors];
   const outside = outsideRoot(project.root);
   const skipped = new Set<string>();
-  // A package under node_modules (hoisted or linked out of the root) is skipped
-  // without a line, so such packages cannot flood the answer. TypeScript names
-  // a linked package's file by its real path, so a file it loaded as an
-  // external library counts too.
-  const skip = (file: string, real: string) => {
-    if (inNodeModules(file) || inNodeModules(real)) return;
-    skipped.add(`types layer skipped ${projectPath(real, { root: project.root })}: its real path is outside the app root`);
+  const packages = linkedPackages(project);
+  // An installed package (its real path is under a node_modules) is skipped
+  // without a line, and a linked one has one line for all its files, so
+  // packages cannot flood the answer (BB-242). TypeScript names a linked
+  // package's file by its real path, and knows that a package's name led there.
+  const skip = (file: string, real: string, byName: boolean) => {
+    if (inNodeModules(real)) return;
+    const unread = packages.unread(real, byName || inNodeModules(file));
+    if (unread === null) skipped.add(`types layer skipped ${projectPath(real, { root: project.root })}: its real path is outside the app root`);
+    else if (SCRIPT.test(real)) skipped.add(unread);
   };
   // A root name outside the app stays: what it declares is the app's too (BB-110).
   const rootNames = parsed.fileNames.filter((f) => readable(f, s.unread));
@@ -569,7 +563,7 @@ function runTypes(project: Project, load: (npmDir: string) => LoadedTypeScript |
   for (const sf of b.getProgram().getSourceFiles()) {
     const real = outside(sf.fileName);
     if (real === null) inside.push(sf);
-    else if (!sf.isDeclarationFile && !b.getProgram().isSourceFileFromExternalLibrary(sf)) skip(sf.fileName, real);
+    else if (!sf.isDeclarationFile) skip(sf.fileName, real, b.getProgram().isSourceFileFromExternalLibrary(sf));
   }
   const config = [...b.getConfigFileParsingDiagnostics(), ...b.getOptionsDiagnostics()];
   const all = [

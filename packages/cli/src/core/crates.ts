@@ -78,6 +78,15 @@ export function appCrates(root: string): AppCrates {
   return { crates, unread };
 }
 
+/** Whether the package of the app at `root` depends on `crate`, under any name; null when its Cargo.toml was not read. */
+export function dependsOn(root: string, crate: string): boolean | null {
+  const read = readInside(root, path.join(root, 'Cargo.toml'));
+  const doc = typeof read === 'string' ? null : readToml(read.text);
+  if (doc === null) return null;
+  const dependencies = [doc, ...Object.values(tableOf(doc.target))].flatMap((table) => Object.entries(tableOf(tableOf(table).dependencies)));
+  return dependencies.some(([name, dependency]) => (textIn(dependency, 'package') ?? name) === crate);
+}
+
 const tableOf = (v: TomlValue | undefined): TomlTable => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {});
 
 /** The text at `key` of a value that is a table; null when there is none. */

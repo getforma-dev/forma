@@ -23,6 +23,7 @@
 // '//example.com/x' or 'http://example.com' gets a VERIFY-004 finding and no
 // request.
 
+import { isUtf8 } from 'node:buffer';
 import { connect } from 'node:net';
 import { logLevel } from './bind-parse.js';
 import type { Manifest } from './build-report.js';
@@ -390,6 +391,13 @@ interface Answer {
   refused?: string;
 }
 
+/** The address of a redirect as a browser reads it (BB-247): fetch gives each byte of a header as one character, and the bytes are UTF-8 where they are valid UTF-8, else Latin-1. */
+function locationOf(headers: Headers): string | null {
+  const given = headers.get('location');
+  const bytes = Buffer.from(given ?? '', 'latin1');
+  return given !== null && isUtf8(bytes) ? bytes.toString('utf8') : given;
+}
+
 async function get(url: URL, route: string, accept: string | null, session: Pick<ProcessSession, 'remainingMs'>): Promise<Answer> {
   const ms = Math.min(GET_TIMEOUT_MS, session.remainingMs());
   if (ms <= 0) throw new ExecTimeout(`GET ${projectText(route)}`);
@@ -402,7 +410,7 @@ async function get(url: URL, route: string, accept: string | null, session: Pick
       signal: bound,
     });
     await res.arrayBuffer();
-    return { status: res.status, to: res.status >= 300 && res.status < 400 ? res.headers.get('location') : null };
+    return { status: res.status, to: res.status >= 300 && res.status < 400 ? locationOf(res.headers) : null };
   } catch (err) {
     // A bound under the GET's own is what was left of the run's.
     if (session.remainingMs() <= 0 || (bound.aborted && ms < GET_TIMEOUT_MS)) throw new ExecTimeout(`GET ${projectText(route)}`);

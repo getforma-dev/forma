@@ -40,9 +40,9 @@ export interface CodeInfo {
 }
 
 export const CODES: Readonly<Record<CliCode, CodeInfo>> = Object.freeze({
-  'CLI-001': { meaning: 'Version mismatch', exit: 3, next: 'npm i -D -E @getforma/cli@<version>' },
+  'CLI-001': { meaning: 'Version mismatch', exit: 3, next: 'npm i -D -E @getforma/cli@<version> --include=dev' },
   'CLI-002': { meaning: 'Path outside the root or not resolvable', exit: 2, next: null },
-  'CLI-003': { meaning: 'No app, or no install', exit: 3, next: 'npm ci' },
+  'CLI-003': { meaning: 'No app, or no install', exit: 3, next: 'npm ci --include=dev' },
   'CLI-004': { meaning: 'Cannot place the edit for certain', exit: 2, next: 'Place the printed snippet by hand' },
   'CLI-005': { meaning: 'Execution disabled (FORMA_CLI_NO_EXEC=1, --docs-only)', exit: 2, next: null },
   'CLI-006': { meaning: 'Timeout (default 540 s)', exit: 3, next: 'Re-run the command in the background' },
