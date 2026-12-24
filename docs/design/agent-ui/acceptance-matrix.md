@@ -12,7 +12,7 @@ Which features we take on is decided in [PROFILE.md](PROFILE.md). Security rules
 
 | Section | Source | Rows |
 |---|---|---|
-| [1](#1-the-rules-of-ag-ui-10) | Every MUST and MUST NOT of AG-UI 1.0 | P-01 to P-44 for the producer, C-01 to C-42 for the consumer, H-01 to H-06 for the application |
+| [1](#1-the-rules-of-ag-ui-10) | Every MUST and MUST NOT of AG-UI 1.0 | P-01 to P-44 for the producer, C-01 to C-43 for the consumer, H-01 to H-06 for the application |
 | [2](#2-what-a2ui-asks-of-a-framework-adapter) | A2UI's adapter specification | A-01 to A-20 |
 | [3](#3-the-conformance-suites) | The suites of [CONFORMANCE.md](CONFORMANCE.md) | S-01 to S-46 |
 | [4](#4-the-rest-of-the-plan) | Our own design record | M-01 to M-26 |
@@ -92,7 +92,7 @@ A consumer in the standard's words is the page. When the page sends a request, s
 | C-04 | `basic/processing.mdx:19` | A known field with a wrong value fails the run. It is never repaired or ignored. | FORMA-465, FORMA-469 | streams `malformed-known-field-fatal`, `unknown-outcome-array-fatal`, `reasoning-message-wrong-role-fatal`<br>**Exists:** `packages/ag-ui/tests/schema-fixtures.test.ts` > "refuses every invalid schema fixture for the reason upstream records" |
 | C-05 | `basic/index.mdx:77`<br>`basic/patterns/snapshots.mdx:47`<br>`basic/processing.mdx:81` | Keep what an open object holds, `null` values and extra members of a patch operation included. | FORMA-465, FORMA-471, FORMA-473 | streams `open-metadata-preserved`, `open-object-patch-op-extras`<br>**Exists:** `packages/ag-ui/tests/check.test.ts` > "keep what the schema leaves open: metadata keys, and members of a JSON Patch operation" |
 | C-06 | `events/index.mdx:25` | Accept every event the schema describes, also from a family the page does not use. | FORMA-469 | **Exists:** `packages/ag-ui/tests/reader/pipeline.test.ts` > "every valid event of every type passes a client that lists no family" |
-| C-07 | `basic/processing.mdx:117, 126, 155, 161, 165` | The order is middleware, enforcement, chunk expansion, sequence check, then application code. Middleware sees everything first, chunks included. | FORMA-469, FORMA-470 | **Exists:** `packages/ag-ui/tests/reader/pipeline.test.ts` > "middleware sees an unknown event and an unexpanded chunk before anything is checked"<br>`packages/ag-ui/tests/chunks/order.test.ts` > "middleware sees an unexpanded chunk and the application does not" |
+| C-07 | `basic/processing.mdx:117, 126, 155, 161, 165` | The order is middleware, enforcement, chunk expansion, sequence check, then application code. Middleware sees everything first, chunks included. | FORMA-469, FORMA-470 | **Exists:** `packages/ag-ui/tests/reader/pipeline.test.ts` > "middleware sees an unknown event and an unexpanded chunk before anything is checked"<br>**To write:** `packages/ag-ui/tests/chunks/order.test.ts` > "middleware sees an unexpanded chunk and the application does not" |
 | C-08 | `basic/processing.mdx:169` | The same order holds for every event that reaches the application, replay included. | FORMA-469, FORMA-520 | `packages/ag-ui/tests/reader/pipeline.test.ts` > "a replayed stream passes the same stages" |
 | C-09 | `basic/processing.mdx:146` | A malformed chunk is refused, never repaired. | FORMA-470 | `packages/ag-ui/tests/chunks/malformed.test.ts` > "a chunk with a malformed known field fails the run before expansion" |
 | C-10 | `basic/patterns/streaming.mdx:58`<br>`events/text-messages.mdx:75`<br>`events/tool-calls.mdx:72` | Expand chunks into start, content and end before the sequence check. | FORMA-470 | streams `chunk-expansion-assembles`, `chunk-repeat-identical-accepted`, `raw-does-not-close-chunk-stream`, `custom-closes-chunk-stream-fatal` |
@@ -128,6 +128,7 @@ A consumer in the standard's words is the page. When the page sends a request, s
 | C-40 | `basic/run-input.mdx:69`<br>`schema.mdx:843` | Never fetch or parse a provider file handle. | FORMA-470 | stream `tool-result-file-source-passes-through` |
 | C-41 | `basic/patterns/interrupt-resume.mdx:49, 54, 59` | A resuming request covers every interrupt of the last interrupted run, or nothing is sent. | FORMA-472 | `packages/ag-ui/tests/interrupts/resume.test.ts` > "resume() without an entry for every interrupt sends nothing"; "an entry for an interrupt of another run is refused" |
 | C-42 | `events/lifecycle.mdx:154` | An absent token count is unknown, not zero. | FORMA-471 | `packages/ag-ui/tests/families/usage.test.ts` > "a count the producer left out stays absent in the totals" |
+| C-43 | `basic/patterns/snapshots.mdx:39`<br>`events/state.mdx:25`<br>`basic/run-input.mdx:114` | The changes of a run build on the state its request carried, or on the empty object. The text says so without a MUST for the consumer, but a producer must count on it. | FORMA-469, FORMA-473 | **Exists:** `packages/ag-ui/tests/state/state.test.ts` > "the changes of a run build on the state its request carried" |
 
 ### 1.3 The application
 
@@ -167,7 +168,8 @@ These bind whoever acts on what arrives. The packages make the safe way the defa
 | Rule | What Forma does | Why |
 |---|---|---|
 | `messages` is the complete history (P-32) | The server takes history from its own store. From the request it takes the person's new message and the results of page tools. The page still sends the whole history, so another server can use it | A history the browser sent is the main route for injection (AU-11, AS-4) |
-| The order rules of reasoning and subagents (1.4) | The reader checks the shape of these events, then passes them on without checking their order or owner | No Forma producer sends them. Until FORMA-522, a remote agent's broken sequence in these two families is not refused. The Later streams of [CONFORMANCE.md](CONFORMANCE.md) show which |
+| Every order rule is fatal for a consumer (C-15) | The rules for a run are always checked. The order of messages, steps and tool calls is checked only for the families the page names. For another family the events reach `onEvent` with one `unreduced-event` warning | A page does not load the code of a family it does not read, and nothing reduces those events |
+| The order rules of reasoning and subagents (1.4) | The reader checks the shape of these events, then passes them on without checking their order or owner | No Forma producer sends them. Until FORMA-522, a remote agent's broken sequence in these two families is not refused. A step does know its owner, so the agent and its subagents may each have a step of one name open. The Later streams of [CONFORMANCE.md](CONFORMANCE.md) show which |
 
 So we do not claim full conformance to AG-UI 1.0: the standard asks for every MUST of a role (`index.mdx:59`).
 

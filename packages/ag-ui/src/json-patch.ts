@@ -9,6 +9,9 @@ export type PatchResult = { applied: true; value: unknown } | { applied: false; 
 
 class NotApplicable extends Error {}
 
+/** One patch may walk through this many times `maxPatchedValues`. */
+const WORK = 10;
+
 const FORBIDDEN = ['__proto__', 'constructor', 'prototype'];
 
 const isContainer = (value: unknown): value is Container => typeof value === 'object' && value !== null;
@@ -26,20 +29,33 @@ function equal(a: unknown, b: unknown): boolean {
 /**
  * Applies an RFC 6902 patch to a copy, whole or not at all. The operations have passed enforcement, so their
  * shape is known to be right. A pointer through a prototype key does not apply. Throws `LimitError` before the
- * copy grows past a cap, because a few `copy` operations can double a document many times.
+ * copy grows past a cap, because a few `copy` operations can double a document many times, and before the work
+ * does, because a `copy` over the last one takes no more room but as much time.
  */
 export function applyPatch(document: unknown, patch: readonly JsonPatchOperation[], limits: PatchLimits): PatchResult {
   const { maxPatchOperations, maxPatchedValues, maxJsonDepth } = limits;
   if (patch.length > maxPatchOperations) throw new LimitError('maxPatchOperations', maxPatchOperations);
-  let left = maxPatchedValues;
+  let room = maxPatchedValues;
+  let work = maxPatchedValues * WORK;
+
+  /** What a removed value took is given back to the room, never to the work. */
+  const useRoom = (size: number): void => {
+    if ((room -= size) < 0) throw new LimitError('maxPatchedValues', maxPatchedValues);
+  };
+  /** The size of a value that an operation is about to walk through. */
+  const measure = (value: unknown): number => {
+    const size = count(value);
+    if ((work -= size) < 0) throw new LimitError('maxPatchedValues', maxPatchedValues);
+    return size;
+  };
 
   const clone = (value: unknown): unknown => {
-    if (--left < 0) throw new LimitError('maxPatchedValues', maxPatchedValues);
     if (Array.isArray(value)) return value.map(clone);
     // Entries, so that a key such as `__proto__` stays a key and never sets a prototype.
     return isContainer(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, clone(item)])) : value;
   };
 
+  useRoom(measure(document));
   // The document sits under the empty key, so the empty pointer is a place like any other.
   const root: Container = { '': clone(document) };
 
@@ -61,12 +77,14 @@ export function applyPatch(document: unknown, patch: readonly JsonPatchOperation
     throw new NotApplicable(`${pointer} does not resolve`);
   };
 
-  /** Puts in a value that is counted already, or a copy of one that is not. */
+  /** Puts in a value that has its room already, or a copy of one that has not. */
   const insert = (pointer: string, value: unknown, copy: boolean, replacing = false): void => {
     const [holder, key] = locate(pointer, !replacing);
+    const size = measure(value);
     if (nestsDeeper(value, maxJsonDepth - pointer.split('/').length + 1)) throw new LimitError('maxJsonDepth', maxJsonDepth);
     const inserts = Array.isArray(holder) && !replacing;
-    if (!inserts && Object.hasOwn(holder, key)) left += count(holder[key]);
+    if (!inserts && Object.hasOwn(holder, key)) room += count(holder[key]);
+    if (copy) useRoom(size);
     const item = copy ? clone(value) : value;
     if (inserts) holder.splice(Number(key), 0, item);
     else holder[key] = item;
@@ -91,9 +109,11 @@ export function applyPatch(document: unknown, patch: readonly JsonPatchOperation
       const { op, path } = operation;
       if (op === 'add' || op === 'replace') insert(path, operation.value, true, op === 'replace');
       else if (op === 'copy') insert(path, read(operation.from), true);
-      else if (op === 'remove') left += count(take(path));
+      else if (op === 'remove') room += count(take(path));
       else if (op === 'test') {
-        if (!equal(read(path), operation.value)) throw new NotApplicable(`the test at ${path} failed`);
+        const value = read(path);
+        measure(value);
+        if (!equal(value, operation.value)) throw new NotApplicable(`the test at ${path} failed`);
       } else if (operation.from === path) read(path);
       else if (path.startsWith(`${operation.from}/`)) throw new NotApplicable(`${operation.from} cannot move into itself`);
       else insert(path, take(operation.from), false);

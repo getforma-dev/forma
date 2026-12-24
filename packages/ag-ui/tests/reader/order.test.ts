@@ -78,7 +78,7 @@ describe('the order of a response', () => {
 
   it('a new run starts with nothing open after one that failed half way', async () => {
     const { result } = await run(STARTED, START, STEP, ERROR, STARTED, START, END, STEP, STEP_END, FINISHED);
-    expect(result).toEqual({ status: 'failed', failure: { kind: 'run-error', message: 'it failed', code: 'E1' } });
+    expect(result).toEqual({ status: 'finished' });
   });
 
   it('a refused event changes nothing in the store', async () => {
@@ -95,8 +95,15 @@ describe('how a run settles', () => {
     expect(client.store.outcome()).toBeUndefined();
   });
 
-  it('an error in any run of the response is not hidden by a later run that finishes', async () => {
-    expect((await run(STARTED, ERROR, STARTED, FINISHED)).result.status).toBe('failed');
+  it('the last run decides, and the error of a run replayed before it reaches the application as an event', async () => {
+    const outcome = { type: 'interrupt', interrupts: [{ id: 'i', reason: 'approval' }] };
+    const { result, client, events } = await run({ ...STARTED, runId: 'h1' }, ERROR, STARTED, { ...FINISHED, result: 5, outcome });
+    expect(result).toEqual({ status: 'finished', result: 5 });
+    expect([client.store.outcome(), client.store.failure()]).toEqual([outcome, undefined]);
+    expect(events[1]).toEqual(ERROR);
+    expect((await run({ ...STARTED, runId: 'h1' }, { ...FINISHED, runId: 'h1', result: 5 }, STARTED, ERROR)).result).toEqual({ status: 'failed', failure: { kind: 'run-error', message: 'it failed', code: 'E1' } });
+    // Nor does a run without a result pass on the result of the run before it.
+    expect((await run({ ...STARTED, runId: 'h1' }, { ...FINISHED, runId: 'h1', result: 5 }, STARTED, FINISHED)).result).toEqual({ status: 'finished' });
   });
 
   it('a reported failure settles as failed and a broken stream as rejected', async () => {

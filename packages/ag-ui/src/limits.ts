@@ -7,7 +7,7 @@ export interface Limits {
   maxLineBytes: number;
   /** Bytes in one event: its `data` lines, joined. */
   maxEventBytes: number;
-  /** Bytes received and not yet handed on: the event being put together and the chunk that just came. */
+  /** Bytes held for an event that is not complete: its `data` so far and the line being read. */
   maxBufferedBytes: number;
   /** Bytes in one response, comments included, across every run it carries. */
   maxResponseBytes: number;
@@ -19,7 +19,7 @@ export interface Limits {
   responseTimeoutMs: number;
   /** Operations in one JSON Patch. */
   maxPatchOperations: number;
-  /** JSON values in a document while a patch is applied to it. */
+  /** JSON values in a document while a patch is applied to it. The operations of one patch may copy, move and compare ten times as many. */
   maxPatchedValues: number;
   /** How deep objects and arrays may nest: in an event, in a patched document and in a request. */
   maxJsonDepth: number;

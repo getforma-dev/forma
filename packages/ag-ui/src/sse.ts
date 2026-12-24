@@ -27,8 +27,6 @@ export class SseDecoder {
 
   /** The data of each event this chunk completes, one by one. Throws `LimitError` at the byte that passes a cap. */
   *push(chunk: Uint8Array): Generator<string> {
-    const { maxBufferedBytes } = this.limits;
-    if (this.lineBytes + this.dataBytes + chunk.length > maxBufferedBytes) throw new LimitError('maxBufferedBytes', maxBufferedBytes);
     let start = 0;
     for (let index = 0; index < chunk.length; index++) {
       const byte = chunk[index];
@@ -50,9 +48,11 @@ export class SseDecoder {
   }
 
   private append(bytes: Uint8Array, more: boolean): void {
-    const { maxLineBytes } = this.limits;
+    const { maxLineBytes, maxBufferedBytes } = this.limits;
     this.lineBytes += bytes.length;
     if (this.lineBytes > maxLineBytes) throw new LimitError('maxLineBytes', maxLineBytes);
+    // Only what is held: how much comes in one chunk is the browser's choice, not the sender's.
+    if (this.lineBytes + this.dataBytes > maxBufferedBytes) throw new LimitError('maxBufferedBytes', maxBufferedBytes);
     this.line += this.text.decode(bytes, { stream: more });
   }
 

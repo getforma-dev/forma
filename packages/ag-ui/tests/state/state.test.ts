@@ -19,6 +19,29 @@ describe('the run state', () => {
     expect(selectState(client.store)).toEqual({ a: 1 });
   });
 
+  it('the changes of a run build on the state its request carried', async () => {
+    const replace = delta({ op: 'replace', path: '/n', value: 2 });
+    const replay = replayFetch([STARTED, replace, FINISHED], [STARTED, FINISHED, STARTED, delta({ op: 'add', path: '/m', value: 3 }), FINISHED], []);
+    const client = createAgUiClient({ url: '/run', families: [state()], fetch: replay.fetch });
+    const given = { n: 1 };
+    await client.run({ ...REQUEST, state: given });
+    expect([selectState(client.store), client.store.warnings(), given]).toEqual([{ n: 2 }, [], { n: 1 }]);
+    // The next request carries it back, and it outlives the first run of a response.
+    await client.run({ ...REQUEST, runId: 'r2' });
+    expect([replay.requests[1]?.state, selectState(client.store)]).toEqual([{ n: 2 }, { n: 2, m: 3 }]);
+    // A request that starts no run changes nothing.
+    await client.run({ ...REQUEST, runId: 'r3', state: { n: 9 } });
+    expect(selectState(client.store)).toEqual({ n: 2, m: 3 });
+  });
+
+  it('after a null state the request carries none, so its run starts from the empty object', async () => {
+    const replay = replayFetch([STARTED, snapshot(null), FINISHED], [STARTED, delta({ op: 'add', path: '/a', value: 1 }), FINISHED]);
+    const client = createAgUiClient({ url: '/run', families: [state()], fetch: replay.fetch });
+    await client.run(REQUEST);
+    await client.run({ ...REQUEST, runId: 'r2' });
+    expect([selectState(client.store), client.store.warnings()]).toEqual([{ a: 1 }, []]);
+  });
+
   it('a patch that passes a cap ends the run, and the state is what it was', async () => {
     const read = (limits: object, ...operations: unknown[]) => respond([frame(STARTED, snapshot({ a: [1, 2] }), delta(...operations), FINISHED)], { families: [state()], limits });
     const copy = { op: 'copy', from: '/a', path: '/b' };

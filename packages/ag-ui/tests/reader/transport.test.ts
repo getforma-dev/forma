@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activities, createAgUiClient, type EventFamily, type Message, type RunAgentInput, type RunRequest } from '../../src/index.js';
+import { activities, createAgUiClient, state, type EventFamily, type Message, type RunAgentInput, type RunRequest } from '../../src/index.js';
 import { replayFetch } from '../../src/testing.js';
 import { FINISHED, REQUEST, STARTED, frame, server } from '../support.js';
 
@@ -42,8 +42,24 @@ describe('the request', () => {
     await client.run(REQUEST);
     expect(await client.run(REQUEST)).toEqual({ status: 'rejected', failure: { kind: 'malformed', message: 'request/runId: it was used before on this thread' } });
     expect((await client.run({ ...REQUEST, runId: 'r2' })).status).toBe('finished');
-    expect((await client.run({ ...REQUEST, threadId: 't2' })).status).toBe('finished');
-    expect(replay.requests.map(({ threadId, runId }) => [threadId, runId])).toEqual([['t', 'r'], ['t', 'r2'], ['t2', 'r']]);
+    expect(replay.requests.map(({ threadId, runId }) => [threadId, runId])).toEqual([['t', 'r'], ['t', 'r2']]);
+  });
+
+  it('one client serves one thread: the state and the messages of one never go out with another', async () => {
+    const replay = replayFetch([STARTED, { type: 'STATE_SNAPSHOT', snapshot: { secret: 't' } }, FINISHED], [STARTED, FINISHED]);
+    const client = createAgUiClient({ url: '/run', families: [state()], fetch: replay.fetch });
+    await client.run({ ...REQUEST, messages: [USER] });
+    expect(await client.run({ ...REQUEST, threadId: 't2', runId: 'r2' })).toEqual({ status: 'rejected', failure: { kind: 'malformed', message: 'request/threadId: this client serves another thread' } });
+    expect((await client.run({ ...REQUEST, runId: 'r2' })).status).toBe('finished');
+    expect(replay.requests.map(({ threadId }) => threadId)).toEqual(['t', 't']);
+    expect(client.store.conversation()).toEqual([USER]);
+  });
+
+  it('a request that was refused before it was sent settles no thread and uses no run id', async () => {
+    const replay = replayFetch([STARTED, FINISHED]);
+    const client = createAgUiClient({ url: '/run', families: [], fetch: replay.fetch });
+    await client.run({ ...REQUEST, threadId: 'wrong', state: null });
+    expect((await client.run(REQUEST)).status).toBe('finished');
   });
 
   it('an unknown member is removed from the request with a warning', async () => {
@@ -64,8 +80,12 @@ describe('the request', () => {
     ['a wrong type', { messages: [{ ...USER, content: 7 }] }, 'request/messages/0/content: type'],
     ['a missing field', { threadId: undefined }, 'request/threadId: missing'],
     ['null state', { state: null }, 'request/state: type, expected not null'],
+    ['no messages', { messages: undefined }, 'request/messages: missing'],
+    ['messages that are no list', { messages: 'hello' }, 'request/messages: type, expected array'],
+    ['a message that is null', { messages: [null] }, 'request/messages/0: type, expected object'],
+    ['tool calls that are no list', { messages: [{ ...CALLS, toolCalls: {} }] }, 'request/messages/0/toolCalls: type, expected array'],
   ])('a malformed known field sends nothing: %s', async (_name, change, problem) => {
-    const { settled, sent, seen, client } = await send(change);
+    const { settled, sent, seen, client } = await send(change, [offering('tools', { messages: [result('r1', 'c1')] })]);
     expect([sent, seen.length]).toEqual([0, 0]);
     expect(settled).toEqual({ status: 'rejected', failure: { kind: 'malformed', message: problem } });
     expect(client.store.conversation()).toEqual([]);

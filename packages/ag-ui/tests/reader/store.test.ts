@@ -54,6 +54,26 @@ describe('the run store', () => {
     expect(heard).toBe(4);
   });
 
+  it('every subscriber hears how a run settled, also when one of them starts the next', async () => {
+    const client = createAgUiClient({ url: '/run', families: [], fetch: replayFetch([STARTED, FINISHED], [STARTED, { type: 'RUN_ERROR', message: 'no' }]).fetch });
+    let next: Promise<unknown> | undefined;
+    client.store.subscribe(() => { if (client.store.status() === 'finished') next ??= client.run({ ...REQUEST, runId: 'r2' }); });
+    const heard: string[] = [];
+    client.store.subscribe(() => heard.push(client.store.status()));
+    await client.run(REQUEST);
+    await next;
+    expect(heard).toEqual(['running', 'running', 'running', 'finished', 'running', 'running', 'running', 'failed']);
+  });
+
+  it('a listener that is dropped while the others are told is told no more', async () => {
+    const client = createAgUiClient({ url: '/run', families: [], fetch: replayFetch([STARTED, FINISHED]).fetch });
+    const heard: string[] = [];
+    client.store.subscribe(() => { heard.push('first'); client.dispose(); });
+    client.store.subscribe(() => heard.push('second'));
+    expect(await client.run(REQUEST)).toEqual({ status: 'aborted' });
+    expect(heard).toEqual(['first']);
+  });
+
   it('a family that throws ends the run as an internal failure and keeps its state as it was', async () => {
     const broken: EventFamily<number> = { ...counter(), reduce(event, draft) { draft.state++; if (event.type === 'CUSTOM' && event.name === 'bad') throw new Error('a bug in a family'); } };
     const { result, client } = await respond([frame(STARTED, CUSTOM, { ...CUSTOM, name: 'bad' }, CUSTOM)], { families: [broken] });
@@ -79,6 +99,13 @@ describe('the run store', () => {
     expect(client.store.state(counter())).toBe(3);
   });
 
+  it('a family is given the request as it was sent, after its reset, at the first run of the response only', async () => {
+    const at: unknown[] = [];
+    const watching: EventFamily<number> = { ...counter(), input: () => ({ state: 7 }), reset: (_draft, moment) => void at.push(moment), start: input => void at.push([input.runId, input.state]), reduce: () => void at.push('event') };
+    await respond([frame(STARTED, CUSTOM, FINISHED, STARTED, FINISHED)], { families: [watching] });
+    expect(at).toEqual(['request', 'run', ['r', 7], 'event', 'run']);
+  });
+
   it('keeps one warning of a kind, a hundred of them, and none longer than 200 characters', async () => {
     const unknown = Array.from({ length: 300 }, (_, index) => ({ type: `X${index}` }));
     const { client } = await respond([frame(STARTED, { type: 'X0' }, { type: 'X0' }, { type: 'L'.repeat(100_000) }, ...unknown, FINISHED)]);
@@ -94,6 +121,7 @@ describe('the run store', () => {
     await client.run(REQUEST);
     expect([client.store.failure()?.message, client.store.warnings()]).toEqual(['no', ['dropped-event:FUTURE']]);
     const running = client.run({ ...REQUEST, runId: 'r2' });
+    await Promise.resolve();
     expect([client.store.status(), client.store.failure(), client.store.warnings(), client.store.conversation().length]).toEqual(['running', undefined, [], 1]);
     await running;
     expect([client.store.status(), client.store.outcome()]).toEqual(['finished', { type: 'success' }]);

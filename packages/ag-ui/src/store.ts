@@ -48,6 +48,8 @@ export interface EventFamily<S = unknown> {
   reduce(event: AgUiEvent, draft: Draft<S>): void;
   /** Clears what does not outlive a request, or a run inside one response. */
   reset?(draft: Draft<S>, at: 'request' | 'run'): void;
+  /** The request, as it was sent, when its first run has started: what the run's changes build on. Comes after `reset`. */
+  start?(input: RunAgentInput, draft: Draft<S>): void;
   /** What this family offers for the next request. */
   input?(state: S): Partial<RunAgentInput>;
 }
@@ -76,6 +78,8 @@ export interface Settlement {
 /** The client's side of a store: the only way to change one. */
 export interface StoreWriter {
   begin(): void;
+  /** Resets every family for a run. The first run of a response brings the request that it answers. */
+  startRun(input?: RunAgentInput): void;
   /** Lets every family that lists the event reduce it. */
   reduce(event: AgUiEvent): void;
   replaceConversation(messages: readonly Message[]): void;
@@ -162,7 +166,8 @@ export function createRunStore(): RunStore {
         for (const family of families) update(family, draft => family.reset?.(draft, at));
       };
       const notify = () => {
-        for (const listener of [...listeners]) safely(listener);
+        // One that left while the others were told, `dispose()` included, is told no more.
+        for (const listener of [...listeners]) if (listeners.has(listener)) safely(listener);
       };
       return {
         begin() {
@@ -171,9 +176,12 @@ export function createRunStore(): RunStore {
           reset('request');
           notify();
         },
+        startRun(input) {
+          reset('run');
+          if (input) for (const family of families) update(family, draft => family.start?.(input, draft));
+        },
         reduce(event) {
           const { type } = event;
-          if (type === 'RUN_STARTED') reset('run');
           if (!FAMILYLESS.includes(type) && !families.some(family => family.types !== 'all' && lists(family, type))) warn(`unreduced-event:${type}`);
           for (const family of families) if (lists(family, type)) update(family, draft => family.reduce(event, draft));
         },

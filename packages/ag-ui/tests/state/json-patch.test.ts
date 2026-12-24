@@ -4,6 +4,7 @@ import { applyPatch } from '../../src/json-patch.js';
 import { resolveLimits } from '../../src/limits.js';
 
 const patch = (document: unknown, ...operations: object[]) => applyPatch(document, operations as JsonPatchOperation[], resolveLimits());
+const NUMBERS = Array.from({ length: 45_000 }, (_, index) => index);
 const applied = (value: unknown) => ({ applied: true, value });
 
 // The examples of RFC 6902, appendix A, by their numbers. A.11 and A.13 are about the shape, which enforcement holds.
@@ -86,6 +87,18 @@ describe('a patch', () => {
     const began = performance.now();
     expect(() => patch({ a: [1] }, ...doubling)).toThrow('over maxPatchedValues (100000)');
     expect(performance.now() - began).toBeLessThan(2_000);
+  });
+
+  // Each takes no more room than the document, so only the work is over.
+  it.each<[string, object[]]>([
+    ['copies over the last copy', [{ op: 'copy', from: '/a', path: '/b' }]],
+    ['copies and removals', [{ op: 'copy', from: '/a', path: '/list/-' }, { op: 'remove', path: '/list/0' }]],
+    ['moves there and back', [{ op: 'move', from: '/a', path: '/b' }, { op: 'move', from: '/b', path: '/a' }]],
+    ['tests of a large value', [{ op: 'test', path: '/a', value: NUMBERS }]],
+  ])('hundreds of %s stop at the cap on the work, and a few do not', (_name, operations) => {
+    const times = (count: number) => patch({ a: NUMBERS, list: [] }, ...Array.from({ length: count }, () => operations).flat());
+    expect(times(5).applied).toBe(true);
+    expect(() => times(500)).toThrow('over maxPatchedValues (100000)');
   });
 
   it('what a patch removes gives its room back', () => {

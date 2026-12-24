@@ -31,11 +31,14 @@ family reads still reaches `onEvent`, checked.
 
 | `status` | What happened |
 |---|---|
-| `finished` | The agent said so. `store.outcome()` tells a cancelled or interrupted run from a complete one |
+| `finished` | The agent said so, in the last run of the response. `store.outcome()` tells a cancelled or interrupted run from a complete one |
 | `failed` | The agent reported an error |
 | `rejected` | The request failed, or the stream broke the standard or passed a cap. `failure.kind` says which |
 | `truncated` | The stream was cut or went silent. What came before the cut is still there |
 | `aborted` | `stop()`, `dispose()`, or the page went away |
+
+One client serves one thread, because its store holds that thread's messages and state. For another
+conversation, make another client.
 
 `run()` rejects only when a run is already open. The endpoint must be on the page's own origin, and
 every try needs a new `runId`. `limits` changes a cap and cannot remove one.

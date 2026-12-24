@@ -58,4 +58,15 @@ describe('text messages', () => {
     expect(first.at(-1)).toMatchObject({ content: '1' });
     expect(new Set(first).size).toBe(2);
   });
+
+  it('selectMessages gives the same object again for a message that did not change, and a new one when it closes', async () => {
+    const client = createAgUiClient({ url: '/run', families: [text()], fetch: replayFetch([STARTED, ...message('a', '1'), ...message('b', '1', '2'), FINISHED]).fetch });
+    const seen = new Set<unknown>();
+    client.store.subscribe(() => { for (const each of selectMessages(client.store)) seen.add(each); });
+    await client.run(REQUEST);
+    expect([...seen]).toEqual([
+      { id: 'a', role: 'assistant', content: '', open: true }, { id: 'a', role: 'assistant', content: '1', open: true }, { id: 'a', role: 'assistant', content: '1', open: false },
+      { id: 'b', role: 'assistant', content: '', open: true }, { id: 'b', role: 'assistant', content: '1', open: true }, { id: 'b', role: 'assistant', content: '12', open: true }, { id: 'b', role: 'assistant', content: '12', open: false },
+    ]);
+  });
 });

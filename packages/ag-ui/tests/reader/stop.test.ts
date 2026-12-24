@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunActiveError, createAgUiClient, text, type AgUiClient, type RunStatus } from '../../src/index.js';
+import { RunActiveError, createAgUiClient, text, type AgUiClient, type Limits, type RunStatus } from '../../src/index.js';
 import { FINISHED, REQUEST, STARTED, frame, message, server } from '../support.js';
 
 const LIMITS = { idleTimeoutMs: 1000, responseTimeoutMs: 5000 };
@@ -72,8 +72,33 @@ describe('ending a run', () => {
       source.send('{"error":');
       await vi.advanceTimersByTimeAsync(0);
       await end(client, page);
-      expect(await result).toEqual(expected);
+      // Silence does not hide that the server refused. Whoever stops the run is not told of it.
+      expect(await result).toEqual(name === 'silence' ? { status: 'rejected', failure: { kind: 'http', status: 500, message: 'HTTP 500' } } : expected);
       expect(source.wasCancelled()).toBe(true);
+    });
+
+    it.each<[string, object, object]>([
+      ['RUN_FINISHED', { ...FINISHED, result: 5 }, { status: 'finished', result: 5 }],
+      ['RUN_ERROR', { type: 'RUN_ERROR', message: 'quota' }, { status: 'failed', failure: { kind: 'run-error', message: 'quota' } }],
+    ])('after %s, on a connection that stays open, does not change how the run ended', async (_event, last, ended) => {
+      const { source, client, result } = open();
+      source.send(frame(STARTED, last));
+      await vi.advanceTimersByTimeAsync(0);
+      await end(client, page);
+      expect(await result).toEqual(ended);
+      expect(client.store.status()).toBe((ended as { status: string }).status);
+      expect([source.wasCancelled(), vi.getTimerCount(), listening]).toEqual([true, 0, 0]);
+    });
+
+    it.each<[string, string]>([
+      ['a run that was only replayed', frame({ ...STARTED, runId: 'h1' }, { ...FINISHED, runId: 'h1', result: 5 })],
+      ['half an event', `${frame(STARTED, FINISHED)}data: {"type":"RUN_ERROR"`],
+    ])('after a run that finished and %s, does not pass for its end', async (_name, sent) => {
+      const { source, client, result } = open();
+      source.send(sent);
+      await vi.advanceTimersByTimeAsync(0);
+      await end(client, page);
+      expect(await result).toEqual(expected);
     });
   });
 
@@ -87,6 +112,56 @@ describe('ending a run', () => {
     expect(await result).toEqual({ status: 'truncated', failure: { kind: 'timeout', limit: 'responseTimeoutMs', message: 'over responseTimeoutMs (5000)' } });
     expect(statuses.filter(status => status !== 'running')).toEqual(['truncated']);
     expect([source.wasCancelled(), vi.getTimerCount(), listening]).toEqual([true, 0, 0]);
+  });
+
+  it('an error body that keeps coming is not silent', async () => {
+    const { source, result } = open({ status: 422 });
+    for (const part of ['{"error":', '"no such', ' action"}']) {
+      await vi.advanceTimersByTimeAsync(900);
+      source.send(part);
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    source.end();
+    expect(await result).toEqual({ status: 'rejected', failure: { kind: 'http', status: 422, message: 'no such action' } });
+  });
+
+  it('stop() inside onEvent of the last event keeps how the run ended, and with an event left unread it does not', async () => {
+    const stopAtEnd = async (...events: unknown[]) => {
+      const source = server();
+      source.send(frame(STARTED, { ...FINISHED, result: 5 }, ...events));
+      const client = createAgUiClient({ url: '/run', families: [], fetch: source.fetch });
+      return client.run(REQUEST, { onEvent: event => { if (event.type === 'RUN_FINISHED') client.stop(); } });
+    };
+    expect(await stopAtEnd()).toEqual({ status: 'finished', result: 5 });
+    expect(await stopAtEnd({ type: 'RUN_ERROR', message: 'late' })).toEqual({ status: 'aborted' });
+  });
+
+  it('stop() right after run() sends nothing', async () => {
+    const { source, client, result } = open();
+    client.stop();
+    expect(await result).toEqual({ status: 'aborted' });
+    expect(source.requests).toHaveLength(0);
+  });
+
+  it('a run takes every listener for the abort off its signal again', async () => {
+    let added = 0;
+    let removed = 0;
+    const source = server();
+    const client = createAgUiClient({
+      url: '/run', families: [],
+      fetch(url, init) {
+        const signal = init?.signal as AbortSignal;
+        const { addEventListener, removeEventListener } = signal;
+        signal.addEventListener = (...args: Parameters<typeof addEventListener>) => { added++; addEventListener.apply(signal, args); };
+        signal.removeEventListener = (...args: Parameters<typeof removeEventListener>) => { removed++; removeEventListener.apply(signal, args); };
+        return source.fetch(url, init);
+      },
+    });
+    source.send(frame(STARTED), ': one\n', ': two\n', frame(FINISHED));
+    source.end();
+    expect(await client.run(REQUEST)).toEqual({ status: 'finished' });
+    expect(added).toBeGreaterThan(4);
+    expect(removed).toBe(added);
   });
 
   it('a run that a violation ends cancels the rest of its stream', async () => {
@@ -138,5 +213,54 @@ describe('ending a run', () => {
     source.send(frame(STARTED, FINISHED));
     source.end();
     expect(await client.run(REQUEST)).toEqual({ status: 'finished' });
+  });
+});
+
+describe('a stream that is queued while the page is slow', () => {
+  /** Keeps the page busy, as drawing does. */
+  const draw = (ms: number) => { for (const end = performance.now() + ms; performance.now() < end;); };
+  const EVENTS = 1000;
+  const queued = [STARTED, ...Array.from({ length: EVENTS }, () => ({ type: 'RAW', event: 1 })), FINISHED];
+
+  // All events in one chunk, and each in a chunk of its own: neither gives the page a turn by itself.
+  describe.each([['one chunk', [frame(...queued)]], ['many chunks', queued.map(event => frame(event))]])('in %s', (_name, chunks) => {
+    async function read(limits: Partial<Limits>, stopAfter?: number) {
+      const source = server();
+      source.send(...chunks);
+      source.end();
+      const client = createAgUiClient({ url: '/run', families: [], fetch: source.fetch, limits });
+      let events = 0;
+      const timer = stopAfter === undefined ? undefined : setTimeout(client.stop, stopAfter);
+      const result = await client.run(REQUEST, { onEvent: () => { events++; draw(1); } });
+      clearTimeout(timer);
+      return { result, events };
+    }
+
+    it('a timer that calls stop() ends it', async () => {
+      const { result, events } = await read({}, 100);
+      expect(result).toEqual({ status: 'aborted' });
+      expect(events).toBeGreaterThan(0);
+      expect(events).toBeLessThan(EVENTS / 2);
+    });
+
+    it('the time for the whole response ends it', async () => {
+      const { result, events } = await read({ responseTimeoutMs: 100 });
+      expect(result.failure?.limit).toBe('responseTimeoutMs');
+      expect(events).toBeLessThan(EVENTS / 2);
+    });
+
+    it('a slow page is not a silent server', async () => {
+      expect(await read({ idleTimeoutMs: 200 })).toEqual({ result: { status: 'finished' }, events: EVENTS + 2 });
+    });
+  });
+
+  it('a slow onBytes gives the page its turns too', async () => {
+    const source = server();
+    source.send(...Array.from({ length: EVENTS }, () => ': ping\n'));
+    const client = createAgUiClient({ url: '/run', families: [], fetch: source.fetch });
+    setTimeout(client.stop, 100);
+    let chunks = 0;
+    expect(await client.run(REQUEST, { onBytes: () => { chunks++; draw(1); } })).toEqual({ status: 'aborted' });
+    expect(chunks).toBeLessThan(EVENTS / 2);
   });
 });

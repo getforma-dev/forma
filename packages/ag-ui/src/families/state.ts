@@ -9,11 +9,14 @@ const STATE: EventFamily<State> = {
   reduce(event, draft) {
     if (event.type === 'STATE_SNAPSHOT') draft.state = event.snapshot;
     else if (event.type === 'STATE_DELTA') {
-      // A run that was given no state starts from the empty object.
       const result = applyPatch(draft.state === undefined ? {} : draft.state, event.delta, draft.limits);
       if (result.applied) draft.state = result.value;
       else draft.warn(`patch-not-applied:STATE_DELTA: ${result.reason}`);
     }
+  },
+  // The agent computes its changes against the state the request carried. Without one it starts from the empty object.
+  start(input, draft) {
+    draft.state = input.state;
   },
   // The request's `state` may be any value but null.
   input: state => (state === undefined || state === null ? {} : { state }),
@@ -22,5 +25,5 @@ const STATE: EventFamily<State> = {
 /** The run state, from its snapshots and the changes to it. It goes back with the next request. */
 export const state = (): EventFamily<State> => STATE;
 
-/** The run state, or `undefined` while no event has given one. */
+/** The run state, or `undefined` while neither a request nor an event has given one. */
 export const selectState = (store: RunStore): State => store.state(STATE);

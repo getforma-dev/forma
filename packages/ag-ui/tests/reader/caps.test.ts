@@ -27,8 +27,6 @@ async function finishAfter(ms: number, limits: Partial<Limits>, silent: boolean)
 // Characters of two to four bytes, so that a count of characters would let too much through.
 const LINE = `data: ${JSON.stringify({ type: 'CUSTOM', name: 'wide', value: 'é€😀'.repeat(20) })}`;
 const TWO_LINES = ['{"type":"CUSTOM","name":"two lines",', `"value":"${'é€😀'.repeat(20)}"}`];
-const HALF = 'data: {"type":"RAW",';
-const REST = `"event":"${'é€😀'.repeat(20)}"}\n\n${frame(FINISHED)}`;
 const WHOLE = `: hi\n${frame(STARTED, ...message('m', 'é€😀'), FINISHED)}`;
 
 describe('caps', () => {
@@ -40,7 +38,7 @@ describe('caps', () => {
   it.each<[string, 'limit' | 'timeout', keyof Limits, number, (limits: Partial<Limits>) => Promise<RunResult>]>([
     ['line', 'limit', 'maxLineBytes', byteLength(LINE), read(frame(STARTED), LINE.slice(0, 50), `${LINE.slice(50)}\n\n${frame(FINISHED)}`)],
     ['event', 'limit', 'maxEventBytes', byteLength(TWO_LINES.join('\n')), read(`${frame(STARTED)}data: ${TWO_LINES[0]}\ndata: ${TWO_LINES[1]}\n\n${frame(FINISHED)}`)],
-    ['buffered', 'limit', 'maxBufferedBytes', byteLength(HALF + REST), read(frame(STARTED), HALF, REST)],
+    ['buffered', 'limit', 'maxBufferedBytes', byteLength(`${TWO_LINES[0]}data: ${TWO_LINES[1]}`), read(`${frame(STARTED)}data: ${TWO_LINES[0]}\n`, `data: ${TWO_LINES[1]}`, `\n\n${frame(FINISHED)}`)],
     ['response bytes', 'limit', 'maxResponseBytes', byteLength(WHOLE), read(WHOLE.slice(0, 30), WHOLE.slice(30))],
     ['events', 'limit', 'maxResponseEvents', 5, read(WHOLE)],
     ['JSON depth inside a state snapshot', 'limit', 'maxJsonDepth', 10, read(frame(STARTED, { type: 'STATE_SNAPSHOT', snapshot: nested(9) }, FINISHED))],
@@ -51,6 +49,13 @@ describe('caps', () => {
     expect(await attempt({ [limit]: size - 1 })).toEqual({
       status: kind === 'limit' ? 'rejected' : 'truncated', failure: { kind, limit, message: `over ${limit} (${size - 1})` },
     });
+  });
+
+  it('small events that arrive in one large chunk are not held, so they pass every cap on what is', async () => {
+    const chunk = frame(STARTED, ...Array.from({ length: 3000 }, () => ({ type: 'RAW', event: 'x'.repeat(1000) })), FINISHED);
+    expect(byteLength(chunk)).toBeGreaterThan(resolveLimits().maxBufferedBytes);
+    const { result, events } = await respond([chunk]);
+    expect([result, events.length]).toEqual([{ status: 'finished' }, 3002]);
   });
 
   it('many small runs in one response do not reset the caps', async () => {
@@ -136,7 +141,7 @@ describe('the numbers', () => {
   it.each<[string, Partial<Limits>]>([
     ['Line of a stream | 1,048,576 bytes | Reader', { maxLineBytes: 1_048_576 }],
     ['One event (joined `data:` lines) | 1,048,576 bytes | Reader', { maxEventBytes: 1_048_576 }],
-    ['Bytes received and not yet handed on | 2,097,152 bytes | Reader', { maxBufferedBytes: 2_097_152 }],
+    ['Bytes held for an event that is not complete | 2,097,152 bytes | Reader', { maxBufferedBytes: 2_097_152 }],
     ['Bytes in one response, comments included | 16,777,216 bytes | Reader', { maxResponseBytes: 16_777_216 }],
     ['Events in one response | 10,000 | Reader', { maxResponseEvents: 10_000 }],
     ['Silence, and whole response | 30 s, 300 s | Reader', { idleTimeoutMs: 30_000, responseTimeoutMs: 300_000 }],

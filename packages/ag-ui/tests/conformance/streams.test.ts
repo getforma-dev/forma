@@ -105,11 +105,12 @@ async function runCase(name: string): Promise<void> {
     expect(status).toBe('rejected');
     expect(REFUSED_FOR, 'a refusal needs its own rule here').toHaveProperty([name]);
     expect(refusalOf(failure)).toEqual(REFUSED_FOR[name]);
-  } else if (wanted.runError === undefined) {
-    expect({ status, failure }).toEqual({ status: 'finished', failure: undefined });
   } else {
-    expect({ status, kind: failure?.kind }).toEqual({ status: 'failed', kind: 'run-error' });
-    if (typeof wanted.runError === 'string') expect(failure?.message).toContain(wanted.runError);
+    // The reference client raises every error a run reports. Ours hands each one on, and the last run decides how it settles.
+    const errors = events.flatMap(event => (event.type === 'RUN_ERROR' ? [event.message] : []));
+    expect(errors).toEqual(wanted.runError === undefined ? [] : [typeof wanted.runError === 'string' ? expect.stringContaining(wanted.runError) : expect.any(String)]);
+    const last = stream.map(event => (event as { type: string }).type).filter(type => type === 'RUN_STARTED' || type === 'RUN_ERROR').at(-1);
+    expect({ status, kind: failure?.kind }).toEqual(last === 'RUN_ERROR' ? { status: 'failed', kind: 'run-error' } : { status: 'finished', kind: undefined });
   }
 
   const types = events.map(event => event.type);

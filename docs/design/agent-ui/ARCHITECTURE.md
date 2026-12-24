@@ -105,15 +105,15 @@ export interface ClientOptions {
   families: readonly EventFamily[];
   limits?: Partial<Limits>; middleware?: readonly Middleware[]; fetch?: typeof fetch; store?: RunStore;
 }
-export interface AgUiClient {
+export interface AgUiClient {               // one client, with its store, serves one thread
   readonly store: RunStore;
   run(request: RunRequest, hooks?: RunHooks): Promise<RunResult>;   // rejects only with RunActiveError
-  stop(): void;                             // the run settles `aborted`
+  stop(): void;                             // the run settles `aborted`, unless it had ended
   dispose(): void;                          // stop, then drop every listener
 }
 export class RunActiveError extends Error {}                         // run() was called while a run is open
 export type RunRequest = Omit<RunAgentInput, 'protocolVersion'>;
-export type Middleware = (payload: unknown) => unknown;             // null drops the event
+export type Middleware = (payload: unknown) => unknown;             // null drops the event; an absent member is left out, not undefined
 export interface RunHooks { onRequest?(input: RunAgentInput): void; onEvent?(event: AgUiEvent): void; onBytes?(total: number): void }
 export type RunStatus = 'idle' | 'running' | 'finished' | 'failed' | 'rejected' | 'truncated' | 'aborted';
 export interface RunResult { status: Exclude<RunStatus, 'idle' | 'running'>; failure?: RunFailure; result?: unknown }
@@ -143,6 +143,7 @@ export interface EventFamily<S = unknown> {
   check?(event: AgUiEvent, state: S): void;         // throws ProtocolViolation and changes nothing
   reduce(event: AgUiEvent, draft: Draft<S>): void;
   reset?(draft: Draft<S>, at: 'request' | 'run'): void;
+  start?(input: RunAgentInput, draft: Draft<S>): void;   // the request as sent, at the first RUN_STARTED of its response, after reset
   input?(state: S): Partial<RunAgentInput>;         // what this family offers for the next request
 }
 export interface Draft<S> { state: S; readonly conversation: Conversation; readonly limits: Readonly<Limits>; warn(code: string): void }
@@ -173,24 +174,29 @@ export interface ToolRegistry {
 export function mirror<T>(store: RunStore, select: (store: RunStore) => T): () => T;
 ```
 
-- **How a run settles.** A cut stream or a timeout never carries an earlier error as its own.
+- **How a run settles.** A response may replay earlier runs before the one that was asked for, which comes last (`events/lifecycle.mdx`). So the last run decides. An error of an earlier one reaches the application through `onEvent`, and a cut stream or a timeout never carries it as its own.
 
 | Status | Means | `failure.kind` |
 |---|---|---|
-| `finished` | The stream ended in `RUN_FINISHED`, and no run in it reported an error | none |
-| `failed` | A `RUN_ERROR` arrived, also one after `RUN_FINISHED` | `run-error` |
+| `finished` | The last run ended in `RUN_FINISHED` | none |
+| `failed` | The last run ended in `RUN_ERROR`, also one after `RUN_FINISHED` | `run-error` |
 | `rejected` | The request or the reader refused it | `http`, `network`, `limit`, `malformed`, `protocol`, `internal` |
-| `truncated` | The stream was cut, or a timeout ended it | none, or `timeout` |
-| `aborted` | `stop()`, `dispose()`, or the page went away | none |
+| `truncated` | The stream was cut, or a timeout ended it, before the last run ended | none, or `timeout` |
+| `aborted` | `stop()`, `dispose()`, or the page went away, before the last run ended | none |
 
-- **One place builds the request body: `transport.ts`.** It takes the caller's `RunRequest`, adds `protocolVersion`, then merges what each family's `input()` offers. A member the caller set wins, so a family fills only what is absent. `messages` is the one that adds up: a family's messages are added unless that id is already there. A tool result goes directly after the message that holds its call and any results already there. Any other message goes at the end. Last, it removes activity messages, which the standard forbids sending (`basic/run-input.mdx`, "`messages`"). So an application may pass `store.conversation()` as it is, with the person's new message after it.
+- **What ends the request late changes nothing.** Once the last event is there and nothing after it is unread, a timeout or `stop()` leaves the run as it ended. If it was a replayed run that ended, by its `runId`, the request has no answer yet, and the run settles `truncated` or `aborted`. A timeout while the body of an HTTP error is still coming settles as that error.
+- **The page keeps its turns.** Queued chunks arrive without a turn of the event loop, so no press, timer or paint would run between them. After 50 ms of work the reader waits for one. That is what lets `stop()` and the timeouts work on a flood, and the time the page spent does not count as silence.
+- **One client serves one thread.** The state and the conversation in its store belong to a thread, and both go out with the next request. So the first request that is sent settles the thread, and one for another thread is refused as `malformed` (`request/threadId`). A page that opens another conversation makes another client, with a store of its own.
+- **The first request sets the baseline.** `start` gives each family the request when its first run starts. `state()` takes the request's `state` from it, because the agent computes its changes against that value (`basic/run-input.mdx`, "`state`").
+- `run()` begins one microtask after the call. So when a subscriber that hears the end starts the next run, the other subscribers hear of the end first.
+- **One place builds the request body: `transport.ts`.** It takes the caller's `RunRequest`, adds `protocolVersion`, enforces it, then merges what each family's `input()` offers. A member the caller set wins, so a family fills only what is absent. `messages` is the one that adds up: a family's messages are added unless that id is already there. A tool result goes directly after the message that holds its call and any results already there. Any other message goes at the end. Activity messages are left out, because the standard forbids sending them (`basic/run-input.mdx`, "`messages`"). Then the whole is enforced. So an application may pass `store.conversation()` as it is, with the person's new message after it.
 - **What the page sent joins the conversation when the run starts.** No event is sure to carry the person's message or a page tool's result. So at the first `RUN_STARTED` of a response, `client.ts` puts each message of the request that the store's conversation does not hold into it, in request order, with a tool result placed as above. Only then does `results()` drop what it offered. So `conversation()` is the whole history, which the standard requires of `messages` (`basic/run-input.mdx`). A request that fails before that changes nothing, and the application sends the message again. FORMA-469 builds this. FORMA-470 proves it with tools: `packages/ag-ui/tests/tools/history.test.ts` > "the third request still carries the first user message and the page tool's result".
 - Several families may list one type. They run in the order the page gave.
 - The conversation belongs to the store, because the client, text, tools, activities and snapshots all write messages into it.
 - An enforced event that no family lists is handed to `onEvent` unreduced, with one warning per type. That is how the Later families (reasoning, subagents) pass through. A family whose `types` is `'all'` looks at every event and does not count as listing one. The run events, `RAW` and `CUSTOM` belong to no family and never warn.
 - A family lists `RUN_FINISHED` to check that nothing of its own is open, and `RUN_ERROR` to close what is. `reset` clears it at the next request or run.
 - A warning is a code and a place, for example `stripped:TEXT_MESSAGE_CONTENT/futureProp`, `dropped-event:FUTURE_EVENT` or `patch-not-applied:STATE_DELTA: /a does not resolve`. In a request the place begins with `request`.
-- The request is enforced like an event before it is sent. A run id that this client already sent on the same thread is refused as `malformed`, because the standard allows each one once (`basic/index.mdx`, "Identifiers"). So a second try needs a new `runId`.
+- The request is enforced like an event before it is sent. A run id that this client already sent is refused as `malformed`, because the standard allows each one once (`basic/index.mdx`, "Identifiers"). So a second try needs a new `runId`.
 
 **D4. The run store is plain data with `subscribe`. Signals are one small file on top.** The base entry stays free of any import, so it works without Forma, and `mirror(store, select)` reads any family's selector without importing the family.
 

@@ -1,5 +1,5 @@
 import { MalformedEventError, enforce, enforceInput } from './enforce.js';
-import type { Event as AgUiEvent, RunAgentInput, RunFinishedEvent } from './generated/types.js';
+import type { Event as AgUiEvent, RunAgentInput } from './generated/types.js';
 import { LimitError, resolveLimits, type Limits } from './limits.js';
 import { ProtocolViolation, createRunSequence } from './sequence.js';
 import { SseDecoder } from './sse.js';
@@ -8,7 +8,10 @@ import { createRunStore, safely, writeTo, type EventFamily, type RunFailure, typ
 import { startTimeouts, type Timeouts } from './timeout.js';
 import { RequestError, buildInput, openStream, placeMissing, readChunks, type RunRequest } from './transport.js';
 
-/** Sees each parsed payload first, before anything is checked, so it can translate a shape. `null` drops it. */
+/**
+ * Sees each parsed payload first, before anything is checked, so it can translate a shape. `null` drops it.
+ * What it gives is checked as JSON is, so leave an absent member out: one set to `undefined` is malformed.
+ */
 export type Middleware = (payload: unknown) => unknown;
 
 export interface ClientOptions {
@@ -37,11 +40,12 @@ export interface RunResult {
   result?: unknown;
 }
 
+/** One client, with its store, serves one thread. Another conversation needs another client. */
 export interface AgUiClient {
   readonly store: RunStore;
   /** Sends one request and reads its response. Rejects only with `RunActiveError`. */
   run(request: RunRequest, hooks?: RunHooks): Promise<RunResult>;
-  /** Ends the open run, which settles as `aborted`. */
+  /** Ends the open run, which settles as `aborted` unless its last event was already there. */
   stop(): void;
   /** Stops, and drops every listener of the store. */
   dispose(): void;
@@ -53,6 +57,9 @@ export class RunActiveError extends Error {
     super('a run is already open on this client');
   }
 }
+
+/** How long queued events may keep the page from a timer, a press or a paint. */
+const LONGEST_STRETCH_MS = 50;
 
 type Settled = Settlement & RunResult;
 
@@ -71,43 +78,54 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
   const { url, families, middleware = [], store = createRunStore(), fetch: send = (input, init) => globalThis.fetch(input, init) } = options;
   const limits = resolveLimits(options.limits);
   const writer = writeTo(store, families, limits);
-  // Every run id sent, with its thread: the standard allows each one once.
+  // The state and the conversation belong to a thread, so the first request settles which.
+  let thread: string | undefined;
+  // The standard allows each run id once on a thread.
   const sentIds = new Set<string>();
   let active: RunSignal | undefined;
 
   const read = async (request: RunRequest, hooks: RunHooks, signal: AbortSignal, timeouts: Timeouts): Promise<Settled> => {
     const offers = families.map(family => family.input?.(store.state(family)) ?? {});
     writer.begin();
+    if (signal.aborted) return { status: 'truncated' };
     // As JSON has it: a member set to undefined is absent, and the store's own messages stay out of reach.
-    const input = enforceInput(JSON.parse(JSON.stringify(buildInput(request, offers))), limits.maxJsonDepth, writer.warn);
-    const id = JSON.stringify([input.threadId, input.runId]);
-    if (sentIds.has(id)) throw new MalformedEventError('request/runId: it was used before on this thread');
-    sentIds.add(id);
+    const input = buildInput(request, offers, value => enforceInput(JSON.parse(JSON.stringify(value)), limits.maxJsonDepth, writer.warn));
+    const { threadId, runId } = input;
+    if (thread !== undefined && threadId !== thread) throw new MalformedEventError('request/threadId: this client serves another thread');
+    if (sentIds.has(runId)) throw new MalformedEventError('request/runId: it was used before on this thread');
+    thread = threadId;
+    sentIds.add(runId);
     const body = JSON.stringify(input);
     safely(() => hooks.onRequest?.(input));
-    const stream = await openStream(url, body, send, limits, signal);
+    const stream = await openStream(url, body, send, limits, signal, timeouts.heard);
     if (!stream) return { status: 'truncated' };
 
-    const sequence = createRunSequence(families, store);
+    const checkOrder = createRunSequence(families, store);
     const decoder = new SseDecoder(limits);
-    let finished: RunFinishedEvent | undefined;
-    let runError: RunFailure | undefined;
+    // How the last run ended. A response may replay earlier runs before the one that was asked for.
+    let ended: Settled | undefined;
+    let isReplay = false;
     let sent: string | undefined = body;
     let bytes = 0;
     let events = 0;
+    let lastTurn = performance.now();
 
     const accept = (event: AgUiEvent) => {
-      sequence.check(event);
+      checkOrder(event);
       if (event.type === 'RUN_STARTED') {
         // FORMA-471: the warning for a newer `event.protocolVersion` goes here.
         // The request has begun to count, so what the page sent is now part of the conversation.
-        if (sent) writer.replaceConversation(placeMissing(store.conversation(), (JSON.parse(sent) as RunAgentInput).messages));
-        sent = undefined;
-      }
-      if (event.type === 'RUN_FINISHED') finished = event;
-      if (event.type === 'RUN_ERROR') {
-        runError = { kind: 'run-error', message: event.message };
-        if (event.code !== undefined) runError.code = event.code;
+        const first = sent === undefined ? undefined : JSON.parse(sent) as RunAgentInput;
+        if (first) writer.replaceConversation(placeMissing(store.conversation(), first.messages));
+        writer.startRun(first);
+        sent = ended = undefined;
+        isReplay = event.runId !== runId;
+      } else if (event.type === 'RUN_FINISHED') {
+        const { outcome = { type: 'success' }, result } = event;
+        ended = { status: 'finished', outcome, ...(result !== undefined && { result }) };
+      } else if (event.type === 'RUN_ERROR') {
+        const { message, code } = event;
+        ended = { status: 'failed', failure: { kind: 'run-error', message, ...(code !== undefined && { code }) } };
       }
       writer.reduce(event);
       writer.notify();
@@ -131,22 +149,30 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
       else writer.notify();
     };
 
-    for await (const chunk of readChunks(stream, signal)) {
+    // Chunks that are queued arrive without a turn of the event loop, and then stop() and the timeouts could not work.
+    const giveTurn = async () => {
+      // The page was slow, not the server.
       timeouts.heard();
+      await new Promise(resolve => setTimeout(resolve));
+      lastTurn = performance.now();
+    };
+    const isTurnDue = () => performance.now() - lastTurn > LONGEST_STRETCH_MS;
+
+    for await (const chunk of readChunks(stream, signal, timeouts.heard)) {
       bytes += chunk.length;
       if (bytes > limits.maxResponseBytes) throw new LimitError('maxResponseBytes', limits.maxResponseBytes);
       safely(() => hooks.onBytes?.(bytes));
       for (const data of decoder.push(chunk)) {
-        if (signal.aborted) break;
+        // Ended with an event left unread, which may have changed how the run ended.
+        if (signal.aborted) return { status: 'truncated' };
         if (++events > limits.maxResponseEvents) throw new LimitError('maxResponseEvents', limits.maxResponseEvents);
         receive(data);
+        if (isTurnDue()) await giveTurn();
       }
+      if (isTurnDue()) await giveTurn();
     }
-    if (!sequence.closed() || decoder.pending) return { status: 'truncated' };
-    if (runError) return { status: 'failed', failure: runError };
-    const settled: Settled = { status: 'finished', outcome: finished?.outcome ?? { type: 'success' } };
-    if (finished?.result !== undefined) settled.result = finished.result;
-    return settled;
+    // A request that was ended after a replayed run never got its own.
+    return ended && !decoder.pending && !(isReplay && signal.aborted) ? ended : { status: 'truncated' };
   };
 
   return {
@@ -155,13 +181,15 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
       if (active) throw new RunActiveError();
       const current = active = openRunSignal();
       const timeouts = startTimeouts(limits, current.end);
+      // A subscriber that hears the end may call this. The others hear of the end first.
+      await undefined;
       let settled = await read(request, hooks, current.signal, timeouts).catch(rejected);
-      // Whoever ended the request decides how the run settles, not the error the ending caused.
-      if (current.signal.aborted) {
+      // Whoever ended the request decides how the run settles, not the error the ending caused. A run that had ended stays as it was.
+      if (current.signal.aborted && settled.status !== 'finished' && settled.status !== 'failed') {
         const { reason } = current.signal as { reason: unknown };
-        settled = reason instanceof LimitError
-          ? { status: 'truncated', failure: { kind: 'timeout', message: reason.message, limit: reason.limit } }
-          : { status: 'aborted' };
+        if (!(reason instanceof LimitError)) settled = { status: 'aborted' };
+        // The server had refused the request, and only its reason was still coming.
+        else if (settled.failure?.kind !== 'http') settled = { status: 'truncated', failure: { kind: 'timeout', message: reason.message, limit: reason.limit } };
       }
       timeouts.clear();
       current.release();
