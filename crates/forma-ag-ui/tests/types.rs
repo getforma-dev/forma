@@ -141,7 +141,7 @@ fn an_unknown_union_member_is_kept_where_it_is() {
     );
 
     let finished: RunFinishedEvent = serde_json::from_value(
-        json!({"threadId": "t", "runId": "r", "outcome": {"type": "paused", "until": 5}}),
+        json!({"type": "RUN_FINISHED", "threadId": "t", "runId": "r", "outcome": {"type": "paused", "until": 5}}),
     )
     .unwrap();
     assert!(matches!(
@@ -263,4 +263,66 @@ fn a_whole_number_is_read_as_json_schema_reads_it() {
     assert!(usage(json!(3.0)).is_ok());
     assert!(usage(json!(-1)).is_err());
     assert!(usage(json!(-1.0)).is_err());
+}
+
+#[test]
+fn an_object_is_not_read_from_an_array() {
+    let call =
+        json!({"id": "c", "type": "function", "function": {"name": "rm", "arguments": "{}"}});
+    assert!(serde_json::from_value::<ToolCall>(call).is_ok());
+    for text in [
+        r#"{"id": "c", "type": "function", "function": ["rm", "{}"]}"#,
+        r#"["c", "function", {"name": "rm", "arguments": "{}"}]"#,
+    ] {
+        let error = serde_json::from_str::<ToolCall>(text).unwrap_err();
+        assert!(
+            error.to_string().contains("invalid type: sequence"),
+            "{error}"
+        );
+    }
+    let usage = json!({"type": "RUN_ERROR", "message": "m", "usage": [["a", "b"]]});
+    assert!(event(usage).is_err());
+}
+
+#[test]
+fn a_member_read_on_its_own_must_have_its_constant() {
+    let read = |value: Value| serde_json::from_value::<TextMessageStartEvent>(value);
+    assert!(read(json!({"type": "TEXT_MESSAGE_START", "messageId": "m"})).is_ok());
+    let other = read(json!({"type": "RUN_ERROR", "messageId": "m"})).unwrap_err();
+    assert_eq!(other.to_string(), "`type` must be `TEXT_MESSAGE_START`");
+    let absent = read(json!({"messageId": "m"})).unwrap_err();
+    assert_eq!(absent.to_string(), "missing field `type`");
+    for wrong in [
+        Value::Null,
+        json!(1),
+        json!({"TEXT_MESSAGE_START": null}),
+        json!(["TEXT_MESSAGE_START"]),
+    ] {
+        assert!(
+            read(json!({"type": wrong, "messageId": "m"})).is_err(),
+            "{wrong}"
+        );
+    }
+}
+
+#[test]
+fn an_enumeration_is_not_read_from_an_object() {
+    assert!(serde_json::from_value::<TextMessageRole>(json!({"assistant": null})).is_err());
+    assert!(serde_json::from_str::<TextMessageRole>(r#"{"assistant": null}"#).is_err());
+    let call =
+        json!({"id": "c", "type": {"function": null}, "function": {"name": "n", "arguments": ""}});
+    assert!(serde_json::from_value::<ToolCall>(call).is_err());
+}
+
+#[test]
+fn a_name_given_twice_is_refused_by_a_struct_and_the_last_one_counts_in_a_union() {
+    let twice = r#"{"threadId": "a", "threadId": "b", "runId": "r", "messages": []}"#;
+    let error = serde_json::from_str::<RunAgentInput>(twice).unwrap_err();
+    assert!(error.to_string().contains("duplicate field"), "{error}");
+    let twice =
+        r#"{"type": "RUN_ERROR", "type": "TEXT_MESSAGE_END", "messageId": "a", "messageId": "b"}"#;
+    let Event::TextMessageEnd(end) = serde_json::from_str(twice).unwrap() else {
+        panic!("the last type chooses")
+    };
+    assert_eq!(end.message_id, "b");
 }

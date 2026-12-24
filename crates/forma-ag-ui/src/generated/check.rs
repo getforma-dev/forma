@@ -5,12 +5,22 @@
 //!
 //! It reports and never decides: whether an unknown property is removed, warned
 //! about or refused is the caller's rule. It is safe on a hostile value: it
-//! never panics and it stops at [`MAX_DEPTH`].
+//! never panics, it stops at [`MAX_DEPTH`], and what it reports is bounded, by
+//! [`MAX_ISSUES`] and [`MAX_TEXT`].
 
 use serde_json::Value;
 
+pub use super::pattern::Pattern;
+
 /// How deep into a value the checker reads.
 pub const MAX_DEPTH: usize = 64;
+
+/// How many issues [`check`] reports. More than a message of ordinary size from a newer peer gives.
+pub const MAX_ISSUES: usize = 10_000;
+
+/// How many bytes the text of all issues holds together. A path holds names the sender chose, so a
+/// count of issues is no bound.
+pub const MAX_TEXT: usize = 1_000_000;
 
 /// The JSON Schema type names a node can ask for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,38 +68,6 @@ impl JsonType {
     }
 }
 
-/// A string pattern from the schema, matched by code written for it so that
-/// the crate needs no regular expression engine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Pattern {
-    /// `^(/([^/~]|~[01])*)*$`: an RFC 6901 JSON Pointer.
-    JsonPointer,
-}
-
-impl Pattern {
-    fn name(self) -> &'static str {
-        match self {
-            Self::JsonPointer => "a JSON Pointer",
-        }
-    }
-
-    fn matches(self, text: &str) -> bool {
-        match self {
-            Self::JsonPointer => {
-                let mut characters = text.chars();
-                let mut well_escaped = true;
-                while let Some(character) = characters.next() {
-                    if character == '~' {
-                        well_escaped &= matches!(characters.next(), Some('0' | '1'));
-                    }
-                }
-                well_escaped && (text.is_empty() || text.starts_with('/'))
-            }
-        }
-    }
-}
-
 /// What a described property must be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Property {
@@ -112,7 +90,7 @@ pub struct Node {
     pub minimum: Option<f64>,
     /// The highest number.
     pub maximum: Option<f64>,
-    /// The pattern a string matches.
+    /// The pattern a string matches, or the name of every property that `properties` does not describe.
     pub pattern: Option<Pattern>,
     /// The node of every array item.
     pub items: Option<usize>,
@@ -124,10 +102,15 @@ pub struct Node {
     pub required: usize,
     /// A property that `properties` does not describe is unknown.
     pub closed: bool,
-    /// The string property that chooses a member of `members`.
+    /// The node of every property that `properties` does not describe.
+    pub rest: Option<usize>,
+    /// The string property that chooses a member of `members`. Without it, the one property of
+    /// `members` that is there chooses.
     pub tag: Option<&'static str>,
-    /// The node for each value of `tag`.
+    /// The node for each value of `tag`, or for each property.
     pub members: &'static [(&'static str, usize)],
+    /// The node when nothing in `members` is chosen.
+    pub otherwise: Option<usize>,
     /// A union chosen by JSON type: the nodes, each with a different `kind`.
     pub by_type: &'static [usize],
 }
@@ -146,8 +129,10 @@ impl Node {
         properties: &[],
         required: 0,
         closed: false,
+        rest: None,
         tag: None,
         members: &[],
+        otherwise: None,
         by_type: &[],
     };
 }
@@ -164,18 +149,25 @@ pub enum Kind {
     Type,
     /// A value that is not one of the allowed.
     Value,
-    /// The property that chooses a union member, holding a value no member has.
+    /// The property that chooses a union member, holding a value no member has. Or the object,
+    /// when a property that chooses is not there.
     Variant,
+    /// An object with more than one of the properties that choose.
+    Conflict,
     /// A number below the lowest allowed.
     Minimum,
     /// A number above the highest allowed.
     Maximum,
     /// An array that is too short.
     MinItems,
-    /// A string that does not match its pattern.
+    /// A string that does not match its pattern, or a property whose name does not.
     Pattern,
     /// A value nested deeper than [`MAX_DEPTH`], which is not read.
     Depth,
+    /// The whole value. There is more to report, and reading stopped. Always the last issue.
+    Limit,
+    /// A value the table has no node for, which is not read. A fault of the table, not of the value.
+    NoNode,
 }
 
 /// One finding: where, what, and what was expected there.
@@ -190,12 +182,25 @@ pub struct Issue {
 }
 
 /// Every way `value` differs from the node at `at`. An empty list means it conforms.
+///
+/// With more than [`MAX_ISSUES`], or more text than [`MAX_TEXT`], one last issue of the kind
+/// [`Kind::Limit`] ends the list, so a caller that passes over some kinds never takes a list that
+/// was cut for a whole one.
 #[must_use]
 pub fn check(schema: &[Node], at: usize, value: &Value) -> Vec<Issue> {
+    check_at_most(schema, at, value, MAX_ISSUES)
+}
+
+/// As [`check`], and stops after `most` issues.
+#[must_use]
+pub fn check_at_most(schema: &[Node], at: usize, value: &Value, most: usize) -> Vec<Issue> {
     let mut run = Run {
         schema,
         path: Vec::new(),
         issues: Vec::new(),
+        most,
+        room: MAX_TEXT,
+        full: false,
     };
     run.visit(at, value);
     run.issues
@@ -210,10 +215,16 @@ struct Run<'a> {
     schema: &'a [Node],
     path: Vec<Segment<'a>>,
     issues: Vec<Issue>,
+    most: usize,
+    room: usize,
+    full: bool,
 }
 
 impl<'a> Run<'a> {
     fn report(&mut self, kind: Kind, expected: impl Into<String>, name: Option<&str>) {
+        if self.full {
+            return;
+        }
         let mut path = String::new();
         let names = self.path.iter().map(|segment| match segment {
             Segment::Name(name) => (*name).to_owned(),
@@ -223,10 +234,22 @@ impl<'a> Run<'a> {
             path.push('/');
             path.push_str(&segment.replace('~', "~0").replace('/', "~1"));
         }
-        self.issues.push(Issue {
-            path,
-            kind,
-            expected: expected.into(),
+        let expected = expected.into();
+        let room = self.room.checked_sub(path.len() + expected.len());
+        self.full = self.issues.len() >= self.most || room.is_none();
+        self.room = room.unwrap_or(0);
+        self.issues.push(if self.full {
+            Issue {
+                path: String::new(),
+                kind: Kind::Limit,
+                expected: self.most.to_string(),
+            }
+        } else {
+            Issue {
+                path,
+                kind,
+                expected,
+            }
         });
     }
 
@@ -242,7 +265,9 @@ impl<'a> Run<'a> {
 
     fn visit(&mut self, at: usize, value: &'a Value) {
         let schema = self.schema;
-        let Some(node) = schema.get(at) else { return };
+        let Some(node) = schema.get(at) else {
+            return self.report(Kind::NoNode, "", None);
+        };
 
         if !node.by_type.is_empty() {
             let kinds = || {
@@ -266,24 +291,49 @@ impl<'a> Run<'a> {
             };
         }
 
-        if node.tag.is_some() || !node.properties.is_empty() || node.closed {
+        if !node.members.is_empty()
+            || !node.properties.is_empty()
+            || node.closed
+            || node.rest.is_some()
+            || node.kind == Some(JsonType::Object)
+        {
             let Value::Object(object) = value else {
                 return self.report(Kind::Type, "object", None);
             };
-            if let Some(tag) = node.tag {
-                return match object.get(tag) {
-                    None => self.report(Kind::Missing, "", Some(tag)),
-                    Some(Value::String(chosen)) => {
-                        match node.members.iter().find(|(name, _)| name == chosen) {
-                            Some((_, member)) => self.visit(*member, value),
-                            None => self.report(
-                                Kind::Variant,
-                                list(node.members.iter().map(|(name, _)| *name)),
-                                Some(tag),
-                            ),
+            if !node.members.is_empty() {
+                let chosen = match node.tag {
+                    Some(tag) => match object.get(tag) {
+                        None => return self.report(Kind::Missing, "", Some(tag)),
+                        Some(Value::String(chosen)) => Some(chosen.as_str()),
+                        Some(_) => return self.report(Kind::Type, "string", Some(tag)),
+                    },
+                    None => {
+                        let mut present = node
+                            .members
+                            .iter()
+                            .map(|(name, _)| *name)
+                            .filter(|name| object.contains_key(*name));
+                        let first = present.next();
+                        if let (Some(first), Some(second)) = (first, present.next()) {
+                            let names = [first, second].into_iter().chain(present);
+                            return self.report(Kind::Conflict, list(names), None);
                         }
+                        first
                     }
-                    Some(_) => self.report(Kind::Type, "string", Some(tag)),
+                };
+                let member = node
+                    .members
+                    .iter()
+                    .find(|(name, _)| Some(*name) == chosen)
+                    .map(|(_, member)| *member)
+                    .or(node.otherwise);
+                return match member {
+                    Some(member) => self.visit(member, value),
+                    None => self.report(
+                        Kind::Variant,
+                        list(node.members.iter().map(|(name, _)| *name)),
+                        node.tag,
+                    ),
                 };
             }
             for (name, _) in node.properties.iter().take(node.required) {
@@ -292,21 +342,27 @@ impl<'a> Run<'a> {
                 }
             }
             for (name, child) in object {
-                match node
-                    .properties
-                    .iter()
-                    .find(|(described, _)| described == name)
-                {
-                    Some((_, Property::At(child_at))) => {
-                        self.inside(Segment::Name(name), *child_at, child)
-                    }
-                    Some((_, Property::Is(constant))) => {
+                if self.full {
+                    return;
+                }
+                let described = node.properties.iter().find(|(known, _)| known == name);
+                match (described, node.rest) {
+                    (Some((_, Property::Is(constant))), _) => {
                         if child.as_str() != Some(constant) {
                             self.report(Kind::Value, list([*constant]), Some(name));
                         }
                     }
-                    None if node.closed => self.report(Kind::Unknown, "", Some(name)),
-                    None => {}
+                    (Some((_, Property::At(at))), _) => {
+                        self.inside(Segment::Name(name), *at, child)
+                    }
+                    (None, _) if node.closed => self.report(Kind::Unknown, "", Some(name)),
+                    (None, rest) => match (node.pattern, rest) {
+                        (Some(pattern), _) if !pattern.matches(name) => {
+                            self.report(Kind::Pattern, pattern.name(), Some(name));
+                        }
+                        (_, Some(at)) => self.inside(Segment::Name(name), at, child),
+                        _ => {}
+                    },
                 }
             }
             return;
@@ -348,6 +404,9 @@ impl<'a> Run<'a> {
                 }
                 if let Some(item_at) = node.items {
                     for (index, item) in items.iter().enumerate() {
+                        if self.full {
+                            return;
+                        }
                         self.inside(Segment::Index(index), item_at, item);
                     }
                 }

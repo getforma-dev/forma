@@ -3,9 +3,30 @@
 
 use std::collections::BTreeMap;
 
-use serde::de::{DeserializeOwned, Error};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::de::{DeserializeOwned, Error, Visitor};
+use serde::{forward_to_deserialize_any, Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Number, Value};
+
+/// Reads a struct from an object and from nothing else. What serde derives also takes an array, by position.
+struct Object<D>(D);
+
+impl<'de, D: Deserializer<'de>> Deserializer<'de> for Object<D> {
+    type Error = D::Error;
+
+    fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, D::Error> {
+        self.0.deserialize_map(visitor)
+    }
+
+    forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf option unit
+        unit_struct newtype_struct seq tuple tuple_struct map struct enum identifier ignored_any
+    }
+}
+
+/// Writes the members a definition does not describe. A described name among them is left out, or the object would hold it twice.
+fn write_additional<S: Serializer, T: Serialize>(additional: &BTreeMap<String, T>, described: &[&str], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_map(additional.iter().filter(|(name, _)| !described.contains(&name.as_str())))
+}
 
 /// Reads an optional property that is present. Null is not a way to write "absent", so it is an error.
 fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
@@ -177,33 +198,62 @@ impl<'de> Deserialize<'de> for Event {
 }
 
 /// Opens a streamed text message.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "TEXT_MESSAGE_START")]
 pub struct TextMessageStartEvent {
     /// Identifies the message this stream builds, and ties the later content and end events to it.
     pub message_id: String,
     /// Who the message is from.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub role: Option<TextMessageRole>,
     /// An optional display name for the author, for providers that distinguish several participants in one role.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for TextMessageStartEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, TextMessageStartEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            message_id: String,
+            #[serde(default, deserialize_with = "present")]
+            role: Option<TextMessageRole>,
+            #[serde(default, deserialize_with = "present")]
+            name: Option<String>,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { message_id, role, name, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "TEXT_MESSAGE_START" {
+            return Err(D::Error::custom("`type` must be `TEXT_MESSAGE_START`"));
+        }
+        Ok(Self { message_id, role, name, timestamp, raw_event, metadata, subagent_run_id })
+    }
+}
+
 /// The roles a streamed text message may take.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[non_exhaustive]
 pub enum TextMessageRole {
     /// `developer`.
@@ -223,6 +273,19 @@ pub enum TextMessageRole {
     Unknown(String),
 }
 
+impl<'de> Deserialize<'de> for TextMessageRole {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Ok(match text.as_str() {
+            "developer" => Self::Developer,
+            "system" => Self::System,
+            "assistant" => Self::Assistant,
+            "user" => Self::User,
+            _ => Self::Unknown(text),
+        })
+    }
+}
+
 /// Extra information attached to an event, a message, a tool call, a tool, an interrupt or a resume entry.
 pub type Metadata = BTreeMap<String, Value>;
 
@@ -230,7 +293,7 @@ pub type Metadata = BTreeMap<String, Value>;
 pub type SubagentRunId = String;
 
 /// Appends a fragment to a streamed text message.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "TEXT_MESSAGE_CONTENT")]
 pub struct TextMessageContentEvent {
     /// The message this fragment belongs to.
@@ -238,71 +301,154 @@ pub struct TextMessageContentEvent {
     /// The fragment to append.
     pub delta: String,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for TextMessageContentEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, TextMessageContentEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            message_id: String,
+            delta: String,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { message_id, delta, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "TEXT_MESSAGE_CONTENT" {
+            return Err(D::Error::custom("`type` must be `TEXT_MESSAGE_CONTENT`"));
+        }
+        Ok(Self { message_id, delta, timestamp, raw_event, metadata, subagent_run_id })
+    }
+}
+
 /// Closes a streamed text message.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "TEXT_MESSAGE_END")]
 pub struct TextMessageEndEvent {
     /// The message being closed.
     pub message_id: String,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
+}
+
+impl<'de> Deserialize<'de> for TextMessageEndEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, TextMessageEndEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            message_id: String,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { message_id, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "TEXT_MESSAGE_END" {
+            return Err(D::Error::custom("`type` must be `TEXT_MESSAGE_END`"));
+        }
+        Ok(Self { message_id, timestamp, raw_event, metadata, subagent_run_id })
+    }
 }
 
 /// A shorthand that stands in for a start, content and end sequence, for producers that cannot know in advance where a message begins.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "TEXT_MESSAGE_CHUNK")]
 pub struct TextMessageChunkEvent {
     /// The message this chunk belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub message_id: Option<String>,
     /// Who the message is from, on the chunk that opens it.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub role: Option<TextMessageRole>,
     /// The fragment to append.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub delta: Option<String>,
     /// An optional display name for the author.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for TextMessageChunkEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, TextMessageChunkEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            #[serde(default, deserialize_with = "present")]
+            message_id: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            role: Option<TextMessageRole>,
+            #[serde(default, deserialize_with = "present")]
+            delta: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            name: Option<String>,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { message_id, role, delta, name, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "TEXT_MESSAGE_CHUNK" {
+            return Err(D::Error::custom("`type` must be `TEXT_MESSAGE_CHUNK`"));
+        }
+        Ok(Self { message_id, role, delta, name, timestamp, raw_event, metadata, subagent_run_id })
+    }
+}
+
 /// Opens a tool call.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "TOOL_CALL_START")]
 pub struct ToolCallStartEvent {
     /// Identifies the call, and ties the later args, end and result events to it.
@@ -310,24 +456,52 @@ pub struct ToolCallStartEvent {
     /// Which tool is being called.
     pub tool_call_name: String,
     /// The assistant message that holds this call.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_message_id: Option<String>,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for ToolCallStartEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ToolCallStartEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            tool_call_id: String,
+            tool_call_name: String,
+            #[serde(default, deserialize_with = "present")]
+            parent_message_id: Option<String>,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { tool_call_id, tool_call_name, parent_message_id, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "TOOL_CALL_START" {
+            return Err(D::Error::custom("`type` must be `TOOL_CALL_START`"));
+        }
+        Ok(Self { tool_call_id, tool_call_name, parent_message_id, timestamp, raw_event, metadata, subagent_run_id })
+    }
+}
+
 /// Appends a fragment of a tool call's arguments.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "TOOL_CALL_ARGS")]
 pub struct ToolCallArgsEvent {
     /// The call these arguments belong to.
@@ -335,71 +509,154 @@ pub struct ToolCallArgsEvent {
     /// A fragment of the arguments, which concatenate into the call's argument text — conventionally a JSON document, though the protocol does not validate it (see FunctionCall.arguments).
     pub delta: String,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for ToolCallArgsEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ToolCallArgsEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            tool_call_id: String,
+            delta: String,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { tool_call_id, delta, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "TOOL_CALL_ARGS" {
+            return Err(D::Error::custom("`type` must be `TOOL_CALL_ARGS`"));
+        }
+        Ok(Self { tool_call_id, delta, timestamp, raw_event, metadata, subagent_run_id })
+    }
+}
+
 /// Closes a tool call, meaning its arguments are complete.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "TOOL_CALL_END")]
 pub struct ToolCallEndEvent {
     /// The call being closed.
     pub tool_call_id: String,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
+}
+
+impl<'de> Deserialize<'de> for ToolCallEndEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ToolCallEndEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            tool_call_id: String,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { tool_call_id, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "TOOL_CALL_END" {
+            return Err(D::Error::custom("`type` must be `TOOL_CALL_END`"));
+        }
+        Ok(Self { tool_call_id, timestamp, raw_event, metadata, subagent_run_id })
+    }
 }
 
 /// A shorthand that stands in for a tool call's start, args and end sequence.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "TOOL_CALL_CHUNK")]
 pub struct ToolCallChunkEvent {
     /// The call this chunk belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
     /// Which tool is being called, on the chunk that opens it.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_call_name: Option<String>,
     /// The assistant message that holds this call.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_message_id: Option<String>,
     /// A fragment of the arguments.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub delta: Option<String>,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for ToolCallChunkEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ToolCallChunkEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            #[serde(default, deserialize_with = "present")]
+            tool_call_id: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            tool_call_name: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            parent_message_id: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            delta: Option<String>,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { tool_call_id, tool_call_name, parent_message_id, delta, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "TOOL_CALL_CHUNK" {
+            return Err(D::Error::custom("`type` must be `TOOL_CALL_CHUNK`"));
+        }
+        Ok(Self { tool_call_id, tool_call_name, parent_message_id, delta, timestamp, raw_event, metadata, subagent_run_id })
+    }
+}
+
 /// Carries what a tool returned.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "TOOL_CALL_RESULT")]
 pub struct ToolCallResultEvent {
     /// The tool message this result becomes.
@@ -409,20 +666,49 @@ pub struct ToolCallResultEvent {
     /// What the tool returned: either plain text, or an ordered list of parts, exactly as on the tool message this event mints.
     pub content: ToolCallResultEventContent,
     /// Present only for symmetry with the message it mints; the value is fixed, so a producer may leave it out.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub role: Option<ToolCallResultEventRole>,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
+}
+
+impl<'de> Deserialize<'de> for ToolCallResultEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ToolCallResultEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            message_id: String,
+            tool_call_id: String,
+            content: ToolCallResultEventContent,
+            #[serde(default, deserialize_with = "present")]
+            role: Option<ToolCallResultEventRole>,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { message_id, tool_call_id, content, role, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "TOOL_CALL_RESULT" {
+            return Err(D::Error::custom("`type` must be `TOOL_CALL_RESULT`"));
+        }
+        Ok(Self { message_id, tool_call_id, content, role, timestamp, raw_event, metadata, subagent_run_id })
+    }
 }
 
 /// The forms of `ToolCallResultEventContent`.
@@ -480,31 +766,73 @@ impl<'de> Deserialize<'de> for ContentPart {
 }
 
 /// A text part.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "text")]
 pub struct TextPart {
     /// Identifies this part within its message.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     /// The text.
     pub text: String,
     /// Extra information about this part.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub metadata: Option<Value>,
 }
 
+impl<'de> Deserialize<'de> for TextPart {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, TextPart")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            #[serde(default, deserialize_with = "present")]
+            id: Option<String>,
+            text: String,
+            #[serde(default, deserialize_with = "present_non_null")]
+            metadata: Option<Value>,
+        }
+        let Read { id, text, metadata, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "text" {
+            return Err(D::Error::custom("`type` must be `text`"));
+        }
+        Ok(Self { id, text, metadata })
+    }
+}
+
 /// An image part.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "image")]
 pub struct ImagePart {
     /// Identifies this part within its message.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     /// Where the image comes from.
     pub source: PartSource,
     /// Extra information about this part.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub metadata: Option<Value>,
+}
+
+impl<'de> Deserialize<'de> for ImagePart {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ImagePart")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            #[serde(default, deserialize_with = "present")]
+            id: Option<String>,
+            source: PartSource,
+            #[serde(default, deserialize_with = "present_non_null")]
+            metadata: Option<Value>,
+        }
+        let Read { id, source, metadata, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "image" {
+            return Err(D::Error::custom("`type` must be `image`"));
+        }
+        Ok(Self { id, source, metadata })
+    }
 }
 
 /// Where a media part's bytes come from: carried inline, referenced by URL, or already at the provider under a handle it issued.
@@ -536,7 +864,7 @@ impl<'de> Deserialize<'de> for PartSource {
 }
 
 /// Bytes carried inline.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "data")]
 pub struct DataSource {
     /// The bytes, base64-encoded. contentEncoding is an annotation rather than a constraint in 2020-12, so a malformed string still validates here; rejecting one is the decoder's job.
@@ -545,75 +873,196 @@ pub struct DataSource {
     pub mime_type: String,
 }
 
+impl<'de> Deserialize<'de> for DataSource {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, DataSource")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            value: String,
+            mime_type: String,
+        }
+        let Read { value, mime_type, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "data" {
+            return Err(D::Error::custom("`type` must be `data`"));
+        }
+        Ok(Self { value, mime_type })
+    }
+}
+
 /// Bytes referenced by URL, fetched by whoever needs them.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "url")]
 pub struct UrlSource {
     /// The URL.
     pub value: String,
     /// What the resource is, when the producer knows.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub mime_type: Option<String>,
 }
 
+impl<'de> Deserialize<'de> for UrlSource {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, UrlSource")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            value: String,
+            #[serde(default, deserialize_with = "present")]
+            mime_type: Option<String>,
+        }
+        let Read { value, mime_type, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "url" {
+            return Err(D::Error::custom("`type` must be `url`"));
+        }
+        Ok(Self { value, mime_type })
+    }
+}
+
 /// Bytes already at the provider, named by a handle the provider issued: an OpenAI or Anthropic file id, a Gemini file URI, a storage URL only that provider can read.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "file")]
 pub struct FileSource {
     /// The handle, exactly as the provider issued it.
     pub value: String,
     /// Who issued the handle, when the producer knows.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
     /// What the file is, when the producer knows.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub mime_type: Option<String>,
 }
 
+impl<'de> Deserialize<'de> for FileSource {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, FileSource")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            value: String,
+            #[serde(default, deserialize_with = "present")]
+            provider: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            mime_type: Option<String>,
+        }
+        let Read { value, provider, mime_type, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "file" {
+            return Err(D::Error::custom("`type` must be `file`"));
+        }
+        Ok(Self { value, provider, mime_type })
+    }
+}
+
 /// An audio part.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "audio")]
 pub struct AudioPart {
     /// Identifies this part within its message.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     /// Where the audio comes from.
     pub source: PartSource,
     /// Extra information about this part.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub metadata: Option<Value>,
 }
 
+impl<'de> Deserialize<'de> for AudioPart {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, AudioPart")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            #[serde(default, deserialize_with = "present")]
+            id: Option<String>,
+            source: PartSource,
+            #[serde(default, deserialize_with = "present_non_null")]
+            metadata: Option<Value>,
+        }
+        let Read { id, source, metadata, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "audio" {
+            return Err(D::Error::custom("`type` must be `audio`"));
+        }
+        Ok(Self { id, source, metadata })
+    }
+}
+
 /// A video part.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "video")]
 pub struct VideoPart {
     /// Identifies this part within its message.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     /// Where the video comes from.
     pub source: PartSource,
     /// Extra information about this part.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub metadata: Option<Value>,
 }
 
+impl<'de> Deserialize<'de> for VideoPart {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, VideoPart")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            #[serde(default, deserialize_with = "present")]
+            id: Option<String>,
+            source: PartSource,
+            #[serde(default, deserialize_with = "present_non_null")]
+            metadata: Option<Value>,
+        }
+        let Read { id, source, metadata, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "video" {
+            return Err(D::Error::custom("`type` must be `video`"));
+        }
+        Ok(Self { id, source, metadata })
+    }
+}
+
 /// A document part.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "document")]
 pub struct DocumentPart {
     /// Identifies this part within its message.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     /// Where the document comes from.
     pub source: PartSource,
     /// Extra information about this part.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub metadata: Option<Value>,
 }
 
+impl<'de> Deserialize<'de> for DocumentPart {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, DocumentPart")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            #[serde(default, deserialize_with = "present")]
+            id: Option<String>,
+            source: PartSource,
+            #[serde(default, deserialize_with = "present_non_null")]
+            metadata: Option<Value>,
+        }
+        let Read { id, source, metadata, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "document" {
+            return Err(D::Error::custom("`type` must be `document`"));
+        }
+        Ok(Self { id, source, metadata })
+    }
+}
+
 /// The one value `tool`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
 pub enum ToolCallResultEventRole {
     /// `tool`.
     #[default]
@@ -621,47 +1070,107 @@ pub enum ToolCallResultEventRole {
     Tool,
 }
 
+impl<'de> Deserialize<'de> for ToolCallResultEventRole {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        match text.as_str() {
+            "tool" => Ok(Self::Tool),
+            _ => Err(D::Error::custom("expected `tool`")),
+        }
+    }
+}
+
 /// Replaces the agent state wholesale.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "STATE_SNAPSHOT")]
 pub struct StateSnapshotEvent {
     /// The complete new state.
     pub snapshot: State,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
+}
+
+impl<'de> Deserialize<'de> for StateSnapshotEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, StateSnapshotEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            snapshot: State,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { snapshot, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "STATE_SNAPSHOT" {
+            return Err(D::Error::custom("`type` must be `STATE_SNAPSHOT`"));
+        }
+        Ok(Self { snapshot, timestamp, raw_event, metadata, subagent_run_id })
+    }
 }
 
 /// Agent state.
 pub type State = Value;
 
 /// Changes the agent state incrementally.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "STATE_DELTA")]
 pub struct StateDeltaEvent {
     /// The change, as an RFC 6902 patch against the current state.
     pub delta: JsonPatch,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
+}
+
+impl<'de> Deserialize<'de> for StateDeltaEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, StateDeltaEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            delta: JsonPatch,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { delta, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "STATE_DELTA" {
+            return Err(D::Error::custom("`type` must be `STATE_DELTA`"));
+        }
+        Ok(Self { delta, timestamp, raw_event, metadata, subagent_run_id })
+    }
 }
 
 /// A single RFC 6902 operation.
@@ -702,7 +1211,7 @@ impl<'de> Deserialize<'de> for JsonPatchOperation {
 }
 
 /// Inserts value at path.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddOperation {
     /// Discriminator for the add operation.
@@ -711,13 +1220,35 @@ pub struct AddOperation {
     pub path: JsonPointer,
     /// The value to insert.
     pub value: Value,
-    /// Members this definition does not describe, kept as they arrived.
-    #[serde(flatten)]
+    /// Members this definition does not describe, kept as they arrived. One under a described name is not written.
+    #[serde(flatten, serialize_with = "AddOperation::write_additional")]
     pub additional: BTreeMap<String, Value>,
 }
 
+impl AddOperation {
+    fn write_additional<S: Serializer>(additional: &BTreeMap<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
+        write_additional(additional, &["op", "path", "value"], serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for AddOperation {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, AddOperation")]
+        struct Read {
+            op: AddOperationOp,
+            path: JsonPointer,
+            value: Value,
+            #[serde(flatten)]
+            additional: BTreeMap<String, Value>,
+        }
+        let Read { op, path, value, additional } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { op, path, value, additional })
+    }
+}
+
 /// The one value `add`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
 pub enum AddOperationOp {
     /// `add`.
     #[default]
@@ -725,24 +1256,55 @@ pub enum AddOperationOp {
     Add,
 }
 
+impl<'de> Deserialize<'de> for AddOperationOp {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        match text.as_str() {
+            "add" => Ok(Self::Add),
+            _ => Err(D::Error::custom("expected `add`")),
+        }
+    }
+}
+
 /// A JSON Pointer as defined by RFC 6901.
 pub type JsonPointer = String;
 
 /// Removes the value at path.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoveOperation {
     /// Discriminator for the remove operation.
     pub op: RemoveOperationOp,
     /// What to remove.
     pub path: JsonPointer,
-    /// Members this definition does not describe, kept as they arrived.
-    #[serde(flatten)]
+    /// Members this definition does not describe, kept as they arrived. One under a described name is not written.
+    #[serde(flatten, serialize_with = "RemoveOperation::write_additional")]
     pub additional: BTreeMap<String, Value>,
 }
 
+impl RemoveOperation {
+    fn write_additional<S: Serializer>(additional: &BTreeMap<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
+        write_additional(additional, &["op", "path"], serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for RemoveOperation {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, RemoveOperation")]
+        struct Read {
+            op: RemoveOperationOp,
+            path: JsonPointer,
+            #[serde(flatten)]
+            additional: BTreeMap<String, Value>,
+        }
+        let Read { op, path, additional } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { op, path, additional })
+    }
+}
+
 /// The one value `remove`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
 pub enum RemoveOperationOp {
     /// `remove`.
     #[default]
@@ -750,8 +1312,18 @@ pub enum RemoveOperationOp {
     Remove,
 }
 
+impl<'de> Deserialize<'de> for RemoveOperationOp {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        match text.as_str() {
+            "remove" => Ok(Self::Remove),
+            _ => Err(D::Error::custom("expected `remove`")),
+        }
+    }
+}
+
 /// Replaces the value at path.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReplaceOperation {
     /// Discriminator for the replace operation.
@@ -760,13 +1332,35 @@ pub struct ReplaceOperation {
     pub path: JsonPointer,
     /// The replacement.
     pub value: Value,
-    /// Members this definition does not describe, kept as they arrived.
-    #[serde(flatten)]
+    /// Members this definition does not describe, kept as they arrived. One under a described name is not written.
+    #[serde(flatten, serialize_with = "ReplaceOperation::write_additional")]
     pub additional: BTreeMap<String, Value>,
 }
 
+impl ReplaceOperation {
+    fn write_additional<S: Serializer>(additional: &BTreeMap<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
+        write_additional(additional, &["op", "path", "value"], serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for ReplaceOperation {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ReplaceOperation")]
+        struct Read {
+            op: ReplaceOperationOp,
+            path: JsonPointer,
+            value: Value,
+            #[serde(flatten)]
+            additional: BTreeMap<String, Value>,
+        }
+        let Read { op, path, value, additional } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { op, path, value, additional })
+    }
+}
+
 /// The one value `replace`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
 pub enum ReplaceOperationOp {
     /// `replace`.
     #[default]
@@ -774,8 +1368,18 @@ pub enum ReplaceOperationOp {
     Replace,
 }
 
+impl<'de> Deserialize<'de> for ReplaceOperationOp {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        match text.as_str() {
+            "replace" => Ok(Self::Replace),
+            _ => Err(D::Error::custom("expected `replace`")),
+        }
+    }
+}
+
 /// Moves the value at from to path.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MoveOperation {
     /// Discriminator for the move operation.
@@ -784,13 +1388,35 @@ pub struct MoveOperation {
     pub from: JsonPointer,
     /// Where the value is moved to.
     pub path: JsonPointer,
-    /// Members this definition does not describe, kept as they arrived.
-    #[serde(flatten)]
+    /// Members this definition does not describe, kept as they arrived. One under a described name is not written.
+    #[serde(flatten, serialize_with = "MoveOperation::write_additional")]
     pub additional: BTreeMap<String, Value>,
 }
 
+impl MoveOperation {
+    fn write_additional<S: Serializer>(additional: &BTreeMap<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
+        write_additional(additional, &["op", "from", "path"], serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for MoveOperation {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, MoveOperation")]
+        struct Read {
+            op: MoveOperationOp,
+            from: JsonPointer,
+            path: JsonPointer,
+            #[serde(flatten)]
+            additional: BTreeMap<String, Value>,
+        }
+        let Read { op, from, path, additional } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { op, from, path, additional })
+    }
+}
+
 /// The one value `move`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
 pub enum MoveOperationOp {
     /// `move`.
     #[default]
@@ -798,8 +1424,18 @@ pub enum MoveOperationOp {
     Move,
 }
 
+impl<'de> Deserialize<'de> for MoveOperationOp {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        match text.as_str() {
+            "move" => Ok(Self::Move),
+            _ => Err(D::Error::custom("expected `move`")),
+        }
+    }
+}
+
 /// Copies the value at from to path.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CopyOperation {
     /// Discriminator for the copy operation.
@@ -808,13 +1444,35 @@ pub struct CopyOperation {
     pub from: JsonPointer,
     /// Where the value is copied to.
     pub path: JsonPointer,
-    /// Members this definition does not describe, kept as they arrived.
-    #[serde(flatten)]
+    /// Members this definition does not describe, kept as they arrived. One under a described name is not written.
+    #[serde(flatten, serialize_with = "CopyOperation::write_additional")]
     pub additional: BTreeMap<String, Value>,
 }
 
+impl CopyOperation {
+    fn write_additional<S: Serializer>(additional: &BTreeMap<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
+        write_additional(additional, &["op", "from", "path"], serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for CopyOperation {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, CopyOperation")]
+        struct Read {
+            op: CopyOperationOp,
+            from: JsonPointer,
+            path: JsonPointer,
+            #[serde(flatten)]
+            additional: BTreeMap<String, Value>,
+        }
+        let Read { op, from, path, additional } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { op, from, path, additional })
+    }
+}
+
 /// The one value `copy`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
 pub enum CopyOperationOp {
     /// `copy`.
     #[default]
@@ -822,8 +1480,18 @@ pub enum CopyOperationOp {
     Copy,
 }
 
+impl<'de> Deserialize<'de> for CopyOperationOp {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        match text.as_str() {
+            "copy" => Ok(Self::Copy),
+            _ => Err(D::Error::custom("expected `copy`")),
+        }
+    }
+}
+
 /// Asserts that the value at path equals value.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TestOperation {
     /// Discriminator for the test operation.
@@ -832,13 +1500,35 @@ pub struct TestOperation {
     pub path: JsonPointer,
     /// The value the target must equal.
     pub value: Value,
-    /// Members this definition does not describe, kept as they arrived.
-    #[serde(flatten)]
+    /// Members this definition does not describe, kept as they arrived. One under a described name is not written.
+    #[serde(flatten, serialize_with = "TestOperation::write_additional")]
     pub additional: BTreeMap<String, Value>,
 }
 
+impl TestOperation {
+    fn write_additional<S: Serializer>(additional: &BTreeMap<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
+        write_additional(additional, &["op", "path", "value"], serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for TestOperation {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, TestOperation")]
+        struct Read {
+            op: TestOperationOp,
+            path: JsonPointer,
+            value: Value,
+            #[serde(flatten)]
+            additional: BTreeMap<String, Value>,
+        }
+        let Read { op, path, value, additional } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { op, path, value, additional })
+    }
+}
+
 /// The one value `test`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
 pub enum TestOperationOp {
     /// `test`.
     #[default]
@@ -846,24 +1536,57 @@ pub enum TestOperationOp {
     Test,
 }
 
+impl<'de> Deserialize<'de> for TestOperationOp {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        match text.as_str() {
+            "test" => Ok(Self::Test),
+            _ => Err(D::Error::custom("expected `test`")),
+        }
+    }
+}
+
 /// A JSON Patch document as defined by RFC 6902, referenced by STATE_DELTA.delta and ACTIVITY_DELTA.patch: an ordered sequence of operations applied to a target document.
 pub type JsonPatch = Vec<JsonPatchOperation>;
 
 /// The complete set of messages the producer owns, in order.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "MESSAGES_SNAPSHOT")]
 pub struct MessagesSnapshotEvent {
     /// The messages the producer is declaring, in order.
     pub messages: Vec<Message>,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
+}
+
+impl<'de> Deserialize<'de> for MessagesSnapshotEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, MessagesSnapshotEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            messages: Vec<Message>,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+        }
+        let Read { messages, timestamp, raw_event, metadata, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "MESSAGES_SNAPSHOT" {
+            return Err(D::Error::custom("`type` must be `MESSAGES_SNAPSHOT`"));
+        }
+        Ok(Self { messages, timestamp, raw_event, metadata })
+    }
 }
 
 /// Any message in a conversation.
@@ -907,77 +1630,158 @@ impl<'de> Deserialize<'de> for Message {
 }
 
 /// Instructions from the application developer.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "role", rename = "developer")]
 pub struct DeveloperMessage {
     /// The instructions.
     pub content: String,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
     /// Identifies the message within the conversation.
     pub id: String,
     /// An optional display name for the author.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// A provider's opaque artefact belonging to this message, stored by a consumer and returned on a later turn.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub encrypted_value: Option<String>,
     /// Extra information attached to this message.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
 }
 
+impl<'de> Deserialize<'de> for DeveloperMessage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, DeveloperMessage")]
+        struct Read {
+            #[serde(rename = "role")]
+            tag: String,
+            content: String,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+            id: String,
+            #[serde(default, deserialize_with = "present")]
+            name: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            encrypted_value: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+        }
+        let Read { content, subagent_run_id, id, name, encrypted_value, metadata, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "developer" {
+            return Err(D::Error::custom("`role` must be `developer`"));
+        }
+        Ok(Self { content, subagent_run_id, id, name, encrypted_value, metadata })
+    }
+}
+
 /// Instructions from the system.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "role", rename = "system")]
 pub struct SystemMessage {
     /// The instructions.
     pub content: String,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
     /// Identifies the message within the conversation.
     pub id: String,
     /// An optional display name for the author.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// A provider's opaque artefact belonging to this message, stored by a consumer and returned on a later turn.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub encrypted_value: Option<String>,
     /// Extra information attached to this message.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
+}
+
+impl<'de> Deserialize<'de> for SystemMessage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, SystemMessage")]
+        struct Read {
+            #[serde(rename = "role")]
+            tag: String,
+            content: String,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+            id: String,
+            #[serde(default, deserialize_with = "present")]
+            name: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            encrypted_value: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+        }
+        let Read { content, subagent_run_id, id, name, encrypted_value, metadata, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "system" {
+            return Err(D::Error::custom("`role` must be `system`"));
+        }
+        Ok(Self { content, subagent_run_id, id, name, encrypted_value, metadata })
+    }
 }
 
 /// A message from the agent.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "role", rename = "assistant")]
 pub struct AssistantMessage {
     /// What the agent said, if it said anything.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
     /// The tool calls this turn made.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_calls: Option<Vec<ToolCall>>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
     /// Identifies the message within the conversation.
     pub id: String,
     /// An optional display name for the author.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// A provider's opaque artefact belonging to this message, stored by a consumer and returned on a later turn.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub encrypted_value: Option<String>,
     /// Extra information attached to this message.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
 }
 
+impl<'de> Deserialize<'de> for AssistantMessage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, AssistantMessage")]
+        struct Read {
+            #[serde(rename = "role")]
+            tag: String,
+            #[serde(default, deserialize_with = "present")]
+            content: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            tool_calls: Option<Vec<ToolCall>>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+            id: String,
+            #[serde(default, deserialize_with = "present")]
+            name: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            encrypted_value: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+        }
+        let Read { content, tool_calls, subagent_run_id, id, name, encrypted_value, metadata, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "assistant" {
+            return Err(D::Error::custom("`role` must be `assistant`"));
+        }
+        Ok(Self { content, tool_calls, subagent_run_id, id, name, encrypted_value, metadata })
+    }
+}
+
 /// A call an assistant message made.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolCall {
     /// Identifies the call.
@@ -987,15 +1791,33 @@ pub struct ToolCall {
     /// What is being called, and with what.
     pub function: FunctionCall,
     /// A provider's opaque artefact belonging to this call.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub encrypted_value: Option<String>,
     /// Extra information attached to this call.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
 }
 
+impl<'de> Deserialize<'de> for ToolCall {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ToolCall")]
+        struct Read {
+            id: String,
+            r#type: ToolCallType,
+            function: FunctionCall,
+            #[serde(default, deserialize_with = "present")]
+            encrypted_value: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+        }
+        let Read { id, r#type, function, encrypted_value, metadata } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { id, r#type, function, encrypted_value, metadata })
+    }
+}
+
 /// The one value `function`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
 pub enum ToolCallType {
     /// `function`.
     #[default]
@@ -1003,8 +1825,18 @@ pub enum ToolCallType {
     Function,
 }
 
+impl<'de> Deserialize<'de> for ToolCallType {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        match text.as_str() {
+            "function" => Ok(Self::Function),
+            _ => Err(D::Error::custom("expected `function`")),
+        }
+    }
+}
+
 /// The name and arguments of a tool call.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FunctionCall {
     /// Which tool is being called.
@@ -1013,26 +1845,65 @@ pub struct FunctionCall {
     pub arguments: String,
 }
 
+impl<'de> Deserialize<'de> for FunctionCall {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, FunctionCall")]
+        struct Read {
+            name: String,
+            arguments: String,
+        }
+        let Read { name, arguments } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { name, arguments })
+    }
+}
+
 /// A message from the person using the application.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "role", rename = "user")]
 pub struct UserMessage {
     /// What the person sent: either plain text, or an ordered list of parts for a multimodal message.
     pub content: UserMessageContent,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
     /// Identifies the message within the conversation.
     pub id: String,
     /// An optional display name for the author.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// A provider's opaque artefact belonging to this message, stored by a consumer and returned on a later turn.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub encrypted_value: Option<String>,
     /// Extra information attached to this message.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
+}
+
+impl<'de> Deserialize<'de> for UserMessage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, UserMessage")]
+        struct Read {
+            #[serde(rename = "role")]
+            tag: String,
+            content: UserMessageContent,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+            id: String,
+            #[serde(default, deserialize_with = "present")]
+            name: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            encrypted_value: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+        }
+        let Read { content, subagent_run_id, id, name, encrypted_value, metadata, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "user" {
+            return Err(D::Error::custom("`role` must be `user`"));
+        }
+        Ok(Self { content, subagent_run_id, id, name, encrypted_value, metadata })
+    }
 }
 
 /// The forms of `UserMessageContent`.
@@ -1056,7 +1927,7 @@ impl<'de> Deserialize<'de> for UserMessageContent {
 }
 
 /// What a tool returned, as a message in the conversation.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "role", rename = "tool")]
 pub struct ToolMessage {
     /// Identifies the message.
@@ -1066,17 +1937,44 @@ pub struct ToolMessage {
     /// The call this answers.
     pub tool_call_id: String,
     /// Why the tool failed, when it did.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// A provider's opaque artefact belonging to this message.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub encrypted_value: Option<String>,
     /// Extra information attached to this message.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
+}
+
+impl<'de> Deserialize<'de> for ToolMessage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ToolMessage")]
+        struct Read {
+            #[serde(rename = "role")]
+            tag: String,
+            id: String,
+            content: ToolMessageContent,
+            tool_call_id: String,
+            #[serde(default, deserialize_with = "present")]
+            error: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            encrypted_value: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { id, content, tool_call_id, error, encrypted_value, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "tool" {
+            return Err(D::Error::custom("`role` must be `tool`"));
+        }
+        Ok(Self { id, content, tool_call_id, error, encrypted_value, metadata, subagent_run_id })
+    }
 }
 
 /// The forms of `ToolMessageContent`.
@@ -1100,7 +1998,7 @@ impl<'de> Deserialize<'de> for ToolMessageContent {
 }
 
 /// Structured progress that is not conversation content, materialised as a message so it keeps its place in the sequence.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "role", rename = "activity")]
 pub struct ActivityMessage {
     /// Identifies the message.
@@ -1110,15 +2008,38 @@ pub struct ActivityMessage {
     /// The activity's payload, open by key.
     pub content: BTreeMap<String, Value>,
     /// Extra information attached to this message.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for ActivityMessage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ActivityMessage")]
+        struct Read {
+            #[serde(rename = "role")]
+            tag: String,
+            id: String,
+            activity_type: String,
+            content: BTreeMap<String, Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { id, activity_type, content, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "activity" {
+            return Err(D::Error::custom("`role` must be `activity`"));
+        }
+        Ok(Self { id, activity_type, content, metadata, subagent_run_id })
+    }
+}
+
 /// A span of the agent's reasoning, materialised as a message.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "role", rename = "reasoning")]
 pub struct ReasoningMessage {
     /// Identifies the message.
@@ -1126,18 +2047,42 @@ pub struct ReasoningMessage {
     /// The reasoning text.
     pub content: String,
     /// A provider's opaque reasoning artefact belonging to this message.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub encrypted_value: Option<String>,
     /// Extra information attached to this message.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for ReasoningMessage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ReasoningMessage")]
+        struct Read {
+            #[serde(rename = "role")]
+            tag: String,
+            id: String,
+            content: String,
+            #[serde(default, deserialize_with = "present")]
+            encrypted_value: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { id, content, encrypted_value, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "reasoning" {
+            return Err(D::Error::custom("`role` must be `reasoning`"));
+        }
+        Ok(Self { id, content, encrypted_value, metadata, subagent_run_id })
+    }
+}
+
 /// Reports structured progress that is not conversation content, such as a step a UI renders as its own widget.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "ACTIVITY_SNAPSHOT")]
 pub struct ActivitySnapshotEvent {
     /// The activity message this describes.
@@ -1147,24 +2092,53 @@ pub struct ActivitySnapshotEvent {
     /// The activity's payload, open by key.
     pub content: BTreeMap<String, Value>,
     /// Whether this snapshot overwrites the activity's existing content.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub replace: Option<bool>,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for ActivitySnapshotEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ActivitySnapshotEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            message_id: String,
+            activity_type: String,
+            content: BTreeMap<String, Value>,
+            #[serde(default, deserialize_with = "present")]
+            replace: Option<bool>,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { message_id, activity_type, content, replace, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "ACTIVITY_SNAPSHOT" {
+            return Err(D::Error::custom("`type` must be `ACTIVITY_SNAPSHOT`"));
+        }
+        Ok(Self { message_id, activity_type, content, replace, timestamp, raw_event, metadata, subagent_run_id })
+    }
+}
+
 /// Changes an activity message's content incrementally.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "ACTIVITY_DELTA")]
 pub struct ActivityDeltaEvent {
     /// The activity message being changed.
@@ -1174,44 +2148,98 @@ pub struct ActivityDeltaEvent {
     /// The change, as an RFC 6902 patch against the activity's content.
     pub patch: JsonPatch,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for ActivityDeltaEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ActivityDeltaEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            message_id: String,
+            activity_type: String,
+            patch: JsonPatch,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { message_id, activity_type, patch, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "ACTIVITY_DELTA" {
+            return Err(D::Error::custom("`type` must be `ACTIVITY_DELTA`"));
+        }
+        Ok(Self { message_id, activity_type, patch, timestamp, raw_event, metadata, subagent_run_id })
+    }
+}
+
 /// Passes a provider-native event through untranslated, for consumers that need detail the protocol does not model.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "RAW")]
 pub struct RawEvent {
     /// The provider's own event.
     pub event: Value,
     /// Which provider or framework the event came from.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for RawEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, RawEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            event: Value,
+            #[serde(default, deserialize_with = "present")]
+            source: Option<String>,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { event, source, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "RAW" {
+            return Err(D::Error::custom("`type` must be `RAW`"));
+        }
+        Ok(Self { event, source, timestamp, raw_event, metadata, subagent_run_id })
+    }
+}
+
 /// The protocol's extension point for an application's own events.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "CUSTOM")]
 pub struct CustomEvent {
     /// What this custom event is.
@@ -1219,21 +2247,47 @@ pub struct CustomEvent {
     /// The payload.
     pub value: Value,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for CustomEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, CustomEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            name: String,
+            value: Value,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { name, value, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "CUSTOM" {
+            return Err(D::Error::custom("`type` must be `CUSTOM`"));
+        }
+        Ok(Self { name, value, timestamp, raw_event, metadata, subagent_run_id })
+    }
+}
+
 /// Opens a run.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "RUN_STARTED")]
 pub struct RunStartedEvent {
     /// The conversation this run belongs to.
@@ -1241,27 +2295,57 @@ pub struct RunStartedEvent {
     /// Identifies this run.
     pub run_id: String,
     /// The protocol version this producer speaks, such as "1.0" — the producer's own version, not an echo of the input's, which is what makes the pair a negotiation: each side declares itself and the consumer sees a downgrade the moment it happens.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub protocol_version: Option<String>,
     /// The run that spawned this one, when an agent invokes another agent as a separate run rather than as a subagent within one.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_run_id: Option<String>,
     /// The request this run was started from, echoed back so a consumer that did not make the request can still see what the agent was asked.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub input: Option<RunAgentInput>,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
 }
 
+impl<'de> Deserialize<'de> for RunStartedEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, RunStartedEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            thread_id: String,
+            run_id: String,
+            #[serde(default, deserialize_with = "present")]
+            protocol_version: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            parent_run_id: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            input: Option<RunAgentInput>,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+        }
+        let Read { thread_id, run_id, protocol_version, parent_run_id, input, timestamp, raw_event, metadata, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "RUN_STARTED" {
+            return Err(D::Error::custom("`type` must be `RUN_STARTED`"));
+        }
+        Ok(Self { thread_id, run_id, protocol_version, parent_run_id, input, timestamp, raw_event, metadata })
+    }
+}
+
 /// A request to run an agent.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunAgentInput {
     /// The conversation this run belongs to.
@@ -1269,32 +2353,60 @@ pub struct RunAgentInput {
     /// Identifies this run.
     pub run_id: String,
     /// The protocol version this consumer speaks, such as "1.0".
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub protocol_version: Option<String>,
     /// The run that spawned this one.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_run_id: Option<String>,
     /// The state the run starts from.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub state: Option<Value>,
     /// The conversation so far, in order.
     pub messages: Vec<Message>,
     /// The tools the agent may call.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tools: Option<Vec<Tool>>,
     /// Ambient information for the run.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<Vec<Context>>,
     /// Application-specific values passed through to the agent untouched.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub forwarded_props: Option<Value>,
     /// Answers to the interrupts that ended a previous run, when this run continues from one.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub resume: Option<Vec<ResumeEntry>>,
 }
 
+impl<'de> Deserialize<'de> for RunAgentInput {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, RunAgentInput")]
+        struct Read {
+            thread_id: String,
+            run_id: String,
+            #[serde(default, deserialize_with = "present")]
+            protocol_version: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            parent_run_id: Option<String>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            state: Option<Value>,
+            messages: Vec<Message>,
+            #[serde(default, deserialize_with = "present")]
+            tools: Option<Vec<Tool>>,
+            #[serde(default, deserialize_with = "present")]
+            context: Option<Vec<Context>>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            forwarded_props: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            resume: Option<Vec<ResumeEntry>>,
+        }
+        let Read { thread_id, run_id, protocol_version, parent_run_id, state, messages, tools, context, forwarded_props, resume } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { thread_id, run_id, protocol_version, parent_run_id, state, messages, tools, context, forwarded_props, resume })
+    }
+}
+
 /// A tool the agent may call.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Tool {
     /// The tool's name, as the agent will call it.
@@ -1302,15 +2414,32 @@ pub struct Tool {
     /// What the tool does, for the agent to decide when to use it.
     pub description: String,
     /// A JSON Schema describing the tool's arguments.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub parameters: Option<Value>,
     /// Extra information about the tool, for consumers that attach their own rendering or routing information to it.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
 }
 
+impl<'de> Deserialize<'de> for Tool {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, Tool")]
+        struct Read {
+            name: String,
+            description: String,
+            #[serde(default, deserialize_with = "present_non_null")]
+            parameters: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+        }
+        let Read { name, description, parameters, metadata } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { name, description, parameters, metadata })
+    }
+}
+
 /// A named piece of ambient information given to the agent for the run, distinct from the conversation.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Context {
     /// What this context is, for the agent to interpret.
@@ -1319,8 +2448,21 @@ pub struct Context {
     pub value: String,
 }
 
+impl<'de> Deserialize<'de> for Context {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, Context")]
+        struct Read {
+            description: String,
+            value: String,
+        }
+        let Read { description, value } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { description, value })
+    }
+}
+
 /// An answer to one interrupt, sent on the run that continues from it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResumeEntry {
     /// The interrupt being answered.
@@ -1328,15 +2470,32 @@ pub struct ResumeEntry {
     /// Whether the interrupt was answered or abandoned.
     pub status: ResumeEntryStatus,
     /// The answer the agent asked for and will act on.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub payload: Option<Value>,
     /// Envelope information about the response, such as signatures or routing keys, as opposed to payload, which is the answer itself.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
 }
 
+impl<'de> Deserialize<'de> for ResumeEntry {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ResumeEntry")]
+        struct Read {
+            interrupt_id: String,
+            status: ResumeEntryStatus,
+            #[serde(default, deserialize_with = "present_non_null")]
+            payload: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+        }
+        let Read { interrupt_id, status, payload, metadata } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { interrupt_id, status, payload, metadata })
+    }
+}
+
 /// The values of `ResumeEntryStatus`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[non_exhaustive]
 pub enum ResumeEntryStatus {
     /// `resolved`.
@@ -1350,8 +2509,19 @@ pub enum ResumeEntryStatus {
     Unknown(String),
 }
 
+impl<'de> Deserialize<'de> for ResumeEntryStatus {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Ok(match text.as_str() {
+            "resolved" => Self::Resolved,
+            "cancelled" => Self::Cancelled,
+            _ => Self::Unknown(text),
+        })
+    }
+}
+
 /// Closes a run that did not fail.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "RUN_FINISHED")]
 pub struct RunFinishedEvent {
     /// The conversation this run belongs to.
@@ -1359,23 +2529,53 @@ pub struct RunFinishedEvent {
     /// The run being closed.
     pub run_id: String,
     /// The run's return value, if it has one.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub result: Option<Value>,
     /// Why the run ended.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<RunFinishedOutcome>,
     /// Token usage for the run, one entry per provider and model, so a run that invoked several models keeps them separate.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub usage: Option<Vec<TokenUsage>>,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
+}
+
+impl<'de> Deserialize<'de> for RunFinishedEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, RunFinishedEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            thread_id: String,
+            run_id: String,
+            #[serde(default, deserialize_with = "present_non_null")]
+            result: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            outcome: Option<RunFinishedOutcome>,
+            #[serde(default, deserialize_with = "present")]
+            usage: Option<Vec<TokenUsage>>,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+        }
+        let Read { thread_id, run_id, result, outcome, usage, timestamp, raw_event, metadata, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "RUN_FINISHED" {
+            return Err(D::Error::custom("`type` must be `RUN_FINISHED`"));
+        }
+        Ok(Self { thread_id, run_id, result, outcome, usage, timestamp, raw_event, metadata })
+    }
 }
 
 /// Why a run ended.
@@ -1407,24 +2607,59 @@ impl<'de> Deserialize<'de> for RunFinishedOutcome {
 }
 
 /// The run completed.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "success")]
 pub struct RunFinishedSuccessOutcome {
     /// The tool calls this run started and left unanswered — no TOOL_CALL_RESULT in the run — for the application to answer in the next input's messages, in the order they were made.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub pending_tool_call_ids: Option<Vec<String>>,
 }
 
+impl<'de> Deserialize<'de> for RunFinishedSuccessOutcome {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, RunFinishedSuccessOutcome")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            #[serde(default, deserialize_with = "present")]
+            pending_tool_call_ids: Option<Vec<String>>,
+        }
+        let Read { pending_tool_call_ids, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "success" {
+            return Err(D::Error::custom("`type` must be `success`"));
+        }
+        Ok(Self { pending_tool_call_ids })
+    }
+}
+
 /// The run is paused, waiting for something outside it.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "interrupt")]
 pub struct RunFinishedInterruptOutcome {
     /// What the run is waiting for.
     pub interrupts: Vec<Interrupt>,
 }
 
+impl<'de> Deserialize<'de> for RunFinishedInterruptOutcome {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, RunFinishedInterruptOutcome")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            interrupts: Vec<Interrupt>,
+        }
+        let Read { interrupts, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "interrupt" {
+            return Err(D::Error::custom("`type` must be `interrupt`"));
+        }
+        Ok(Self { interrupts })
+    }
+}
+
 /// Something a run needs from outside before it can continue, such as an approval or a missing value.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Interrupt {
     /// Identifies the interrupt.
@@ -1432,146 +2667,316 @@ pub struct Interrupt {
     /// Why the run stopped.
     pub reason: String,
     /// A human-readable prompt for whoever answers.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     /// The tool call this interrupt concerns, when it is a tool approval.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
     /// A JSON Schema describing the answer this interrupt expects, so a consumer can build a form for it.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub response_schema: Option<BTreeMap<String, Value>>,
     /// When the interrupt stops being answerable.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<String>,
     /// Extra information attached to this interrupt.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for Interrupt {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, Interrupt")]
+        struct Read {
+            id: String,
+            reason: String,
+            #[serde(default, deserialize_with = "present")]
+            message: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            tool_call_id: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            response_schema: Option<BTreeMap<String, Value>>,
+            #[serde(default, deserialize_with = "present")]
+            expires_at: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { id, reason, message, tool_call_id, response_schema, expires_at, metadata, subagent_run_id } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { id, reason, message, tool_call_id, response_schema, expires_at, metadata, subagent_run_id })
+    }
+}
+
 /// The run was stopped before it completed, by whoever was running it, and did not fail.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "cancelled")]
 pub struct RunFinishedCancelledOutcome {
 }
 
+impl<'de> Deserialize<'de> for RunFinishedCancelledOutcome {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, RunFinishedCancelledOutcome")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+        }
+        let Read { tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "cancelled" {
+            return Err(D::Error::custom("`type` must be `cancelled`"));
+        }
+        Ok(Self {  })
+    }
+}
+
 /// Token counts for one provider and model, in the protocol's own accounting: every count is either a total or a named part of one, so entries from different providers add up without double-counting. inputTokens and outputTokens are the totals; reasoningTokens, cachedInputTokens and cacheWriteInputTokens are parts of them, never additions to them; totalTokens is the two totals summed.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TokenUsage {
     /// Which provider served the request.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
     /// Which model served the request.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     /// Every prompt token the call was charged for: tokens read from a provider cache, tokens written to one, and audio or other non-text input all count here. cachedInputTokens and cacheWriteInputTokens break this number down and are never added to it — a provider that reports its cache counts beside a smaller input count has them added in by the producer before the entry leaves.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub input_tokens: Option<u64>,
     /// Every generated token, reasoning included where the provider distinguishes it. reasoningTokens breaks this number down and is never added to it — a provider that reports reasoning tokens beside a smaller completion count has them added in by the producer.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub output_tokens: Option<u64>,
     /// inputTokens plus outputTokens, under the accounting above.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub total_tokens: Option<u64>,
     /// Output tokens spent on reasoning, where the provider distinguishes them.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub reasoning_tokens: Option<u64>,
     /// Input tokens read from a provider cache.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub cached_input_tokens: Option<u64>,
     /// Input tokens written to a provider cache on this call, where the provider distinguishes them.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub cache_write_input_tokens: Option<u64>,
 }
 
+impl<'de> Deserialize<'de> for TokenUsage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, TokenUsage")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            provider: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            model: Option<String>,
+            #[serde(default, deserialize_with = "present_whole")]
+            input_tokens: Option<u64>,
+            #[serde(default, deserialize_with = "present_whole")]
+            output_tokens: Option<u64>,
+            #[serde(default, deserialize_with = "present_whole")]
+            total_tokens: Option<u64>,
+            #[serde(default, deserialize_with = "present_whole")]
+            reasoning_tokens: Option<u64>,
+            #[serde(default, deserialize_with = "present_whole")]
+            cached_input_tokens: Option<u64>,
+            #[serde(default, deserialize_with = "present_whole")]
+            cache_write_input_tokens: Option<u64>,
+        }
+        let Read { provider, model, input_tokens, output_tokens, total_tokens, reasoning_tokens, cached_input_tokens, cache_write_input_tokens } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { provider, model, input_tokens, output_tokens, total_tokens, reasoning_tokens, cached_input_tokens, cache_write_input_tokens })
+    }
+}
+
 /// Ends a run that failed.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "RUN_ERROR")]
 pub struct RunErrorEvent {
     /// What went wrong, for a person to read.
     pub message: String,
     /// A machine-readable error code.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
     /// Token usage accrued before the failure, for a run that completed one or more model calls before dying.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub usage: Option<Vec<TokenUsage>>,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
 }
 
+impl<'de> Deserialize<'de> for RunErrorEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, RunErrorEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            message: String,
+            #[serde(default, deserialize_with = "present")]
+            code: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            usage: Option<Vec<TokenUsage>>,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+        }
+        let Read { message, code, usage, timestamp, raw_event, metadata, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "RUN_ERROR" {
+            return Err(D::Error::custom("`type` must be `RUN_ERROR`"));
+        }
+        Ok(Self { message, code, usage, timestamp, raw_event, metadata })
+    }
+}
+
 /// Opens a named step within a run, for producers whose frameworks have a step concept worth surfacing.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "STEP_STARTED")]
 pub struct StepStartedEvent {
     /// The step's name.
     pub step_name: String,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for StepStartedEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, StepStartedEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            step_name: String,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { step_name, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "STEP_STARTED" {
+            return Err(D::Error::custom("`type` must be `STEP_STARTED`"));
+        }
+        Ok(Self { step_name, timestamp, raw_event, metadata, subagent_run_id })
+    }
+}
+
 /// Closes a named step.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "STEP_FINISHED")]
 pub struct StepFinishedEvent {
     /// The step being closed.
     pub step_name: String,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for StepFinishedEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, StepFinishedEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            step_name: String,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { step_name, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "STEP_FINISHED" {
+            return Err(D::Error::custom("`type` must be `STEP_FINISHED`"));
+        }
+        Ok(Self { step_name, timestamp, raw_event, metadata, subagent_run_id })
+    }
+}
+
 /// Opens a span of reasoning.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "REASONING_START")]
 pub struct ReasoningStartEvent {
     /// The span being opened.
     pub message_id: String,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for ReasoningStartEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ReasoningStartEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            message_id: String,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { message_id, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "REASONING_START" {
+            return Err(D::Error::custom("`type` must be `REASONING_START`"));
+        }
+        Ok(Self { message_id, timestamp, raw_event, metadata, subagent_run_id })
+    }
+}
+
 /// Opens a streamed reasoning message.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "REASONING_MESSAGE_START")]
 pub struct ReasoningMessageStartEvent {
     /// The reasoning message this stream builds.
@@ -1579,21 +2984,47 @@ pub struct ReasoningMessageStartEvent {
     /// Fixed, and required rather than defaulted.
     pub role: ReasoningMessageStartEventRole,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for ReasoningMessageStartEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ReasoningMessageStartEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            message_id: String,
+            role: ReasoningMessageStartEventRole,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { message_id, role, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "REASONING_MESSAGE_START" {
+            return Err(D::Error::custom("`type` must be `REASONING_MESSAGE_START`"));
+        }
+        Ok(Self { message_id, role, timestamp, raw_event, metadata, subagent_run_id })
+    }
+}
+
 /// The one value `reasoning`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
 pub enum ReasoningMessageStartEventRole {
     /// `reasoning`.
     #[default]
@@ -1601,8 +3032,18 @@ pub enum ReasoningMessageStartEventRole {
     Reasoning,
 }
 
+impl<'de> Deserialize<'de> for ReasoningMessageStartEventRole {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        match text.as_str() {
+            "reasoning" => Ok(Self::Reasoning),
+            _ => Err(D::Error::custom("expected `reasoning`")),
+        }
+    }
+}
+
 /// Appends a fragment to a streamed reasoning message.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "REASONING_MESSAGE_CONTENT")]
 pub struct ReasoningMessageContentEvent {
     /// The reasoning message this fragment belongs to.
@@ -1610,85 +3051,189 @@ pub struct ReasoningMessageContentEvent {
     /// The fragment to append.
     pub delta: String,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for ReasoningMessageContentEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ReasoningMessageContentEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            message_id: String,
+            delta: String,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { message_id, delta, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "REASONING_MESSAGE_CONTENT" {
+            return Err(D::Error::custom("`type` must be `REASONING_MESSAGE_CONTENT`"));
+        }
+        Ok(Self { message_id, delta, timestamp, raw_event, metadata, subagent_run_id })
+    }
+}
+
 /// Closes a streamed reasoning message.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "REASONING_MESSAGE_END")]
 pub struct ReasoningMessageEndEvent {
     /// The reasoning message being closed.
     pub message_id: String,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
+}
+
+impl<'de> Deserialize<'de> for ReasoningMessageEndEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ReasoningMessageEndEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            message_id: String,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { message_id, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "REASONING_MESSAGE_END" {
+            return Err(D::Error::custom("`type` must be `REASONING_MESSAGE_END`"));
+        }
+        Ok(Self { message_id, timestamp, raw_event, metadata, subagent_run_id })
+    }
 }
 
 /// A shorthand that stands in for a reasoning message's start, content and end sequence.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "REASONING_MESSAGE_CHUNK")]
 pub struct ReasoningMessageChunkEvent {
     /// The reasoning message this chunk belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub message_id: Option<String>,
     /// The fragment to append.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub delta: Option<String>,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for ReasoningMessageChunkEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ReasoningMessageChunkEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            #[serde(default, deserialize_with = "present")]
+            message_id: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            delta: Option<String>,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { message_id, delta, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "REASONING_MESSAGE_CHUNK" {
+            return Err(D::Error::custom("`type` must be `REASONING_MESSAGE_CHUNK`"));
+        }
+        Ok(Self { message_id, delta, timestamp, raw_event, metadata, subagent_run_id })
+    }
+}
+
 /// Closes a span of reasoning.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "REASONING_END")]
 pub struct ReasoningEndEvent {
     /// The span being closed.
     pub message_id: String,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for ReasoningEndEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ReasoningEndEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            message_id: String,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { message_id, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "REASONING_END" {
+            return Err(D::Error::custom("`type` must be `REASONING_END`"));
+        }
+        Ok(Self { message_id, timestamp, raw_event, metadata, subagent_run_id })
+    }
+}
+
 /// Carries a provider's opaque, encrypted reasoning artefact, which a consumer stores and returns on a later turn without being able to read it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "REASONING_ENCRYPTED_VALUE")]
 pub struct ReasoningEncryptedValueEvent {
     /// What kind of thing entityId names, which decides where the value is stored.
@@ -1698,21 +3243,48 @@ pub struct ReasoningEncryptedValueEvent {
     /// The provider's opaque artefact.
     pub encrypted_value: String,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
     /// The subagent invocation this belongs to.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagent_run_id: Option<SubagentRunId>,
 }
 
+impl<'de> Deserialize<'de> for ReasoningEncryptedValueEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ReasoningEncryptedValueEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            subtype: ReasoningEncryptedValueSubtype,
+            entity_id: String,
+            encrypted_value: String,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+            #[serde(default, deserialize_with = "present")]
+            subagent_run_id: Option<SubagentRunId>,
+        }
+        let Read { subtype, entity_id, encrypted_value, timestamp, raw_event, metadata, subagent_run_id, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "REASONING_ENCRYPTED_VALUE" {
+            return Err(D::Error::custom("`type` must be `REASONING_ENCRYPTED_VALUE`"));
+        }
+        Ok(Self { subtype, entity_id, encrypted_value, timestamp, raw_event, metadata, subagent_run_id })
+    }
+}
+
 /// Whether a REASONING_ENCRYPTED_VALUE belongs to a message or to a tool call.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[non_exhaustive]
 pub enum ReasoningEncryptedValueSubtype {
     /// `tool-call`.
@@ -1726,8 +3298,19 @@ pub enum ReasoningEncryptedValueSubtype {
     Unknown(String),
 }
 
+impl<'de> Deserialize<'de> for ReasoningEncryptedValueSubtype {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Ok(match text.as_str() {
+            "tool-call" => Self::ToolCall,
+            "message" => Self::Message,
+            _ => Self::Unknown(text),
+        })
+    }
+}
+
 /// Announces that a subagent invocation has begun.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "SUBAGENT_STARTED")]
 pub struct SubagentStartedEvent {
     /// The invocation being announced.
@@ -1735,49 +3318,108 @@ pub struct SubagentStartedEvent {
     /// The subagent's name, which is reusable across invocations, unlike subagentRunId.
     pub name: String,
     /// What this subagent is for, for a consumer to display.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// The subagent invocation that spawned this one, for nested delegation.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_subagent_run_id: Option<SubagentRunId>,
     /// The tool call that spawned this subagent, for the pattern where agents are exposed to a model as tools.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_tool_call_id: Option<String>,
     /// The message that held the spawning tool call.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_message_id: Option<String>,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
 }
 
+impl<'de> Deserialize<'de> for SubagentStartedEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, SubagentStartedEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            subagent_run_id: SubagentRunId,
+            name: String,
+            #[serde(default, deserialize_with = "present")]
+            description: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            parent_subagent_run_id: Option<SubagentRunId>,
+            #[serde(default, deserialize_with = "present")]
+            parent_tool_call_id: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            parent_message_id: Option<String>,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+        }
+        let Read { subagent_run_id, name, description, parent_subagent_run_id, parent_tool_call_id, parent_message_id, timestamp, raw_event, metadata, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "SUBAGENT_STARTED" {
+            return Err(D::Error::custom("`type` must be `SUBAGENT_STARTED`"));
+        }
+        Ok(Self { subagent_run_id, name, description, parent_subagent_run_id, parent_tool_call_id, parent_message_id, timestamp, raw_event, metadata })
+    }
+}
+
 /// Ends a subagent invocation's segment of this run, either because the work completed or because it is suspended awaiting outside input.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "SUBAGENT_FINISHED")]
 pub struct SubagentFinishedEvent {
     /// The invocation being closed.
     pub subagent_run_id: SubagentRunId,
     /// The subagent's return value, if it has one.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub result: Option<Value>,
     /// Why the segment ended.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<SubagentFinishedOutcome>,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
+}
+
+impl<'de> Deserialize<'de> for SubagentFinishedEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, SubagentFinishedEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            subagent_run_id: SubagentRunId,
+            #[serde(default, deserialize_with = "present_non_null")]
+            result: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            outcome: Option<SubagentFinishedOutcome>,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+        }
+        let Read { subagent_run_id, result, outcome, timestamp, raw_event, metadata, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "SUBAGENT_FINISHED" {
+            return Err(D::Error::custom("`type` must be `SUBAGENT_FINISHED`"));
+        }
+        Ok(Self { subagent_run_id, result, outcome, timestamp, raw_event, metadata })
+    }
 }
 
 /// Why a subagent's segment of a run ended.
@@ -1806,22 +3448,56 @@ impl<'de> Deserialize<'de> for SubagentFinishedOutcome {
 }
 
 /// The subagent completed its work.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "success")]
 pub struct SubagentFinishedSuccessOutcome {
 }
 
+impl<'de> Deserialize<'de> for SubagentFinishedSuccessOutcome {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, SubagentFinishedSuccessOutcome")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+        }
+        let Read { tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "success" {
+            return Err(D::Error::custom("`type` must be `success`"));
+        }
+        Ok(Self {  })
+    }
+}
+
 /// The subagent is paused awaiting outside input.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "suspended")]
 pub struct SubagentFinishedSuspendedOutcome {
     /// The run-level interrupts this subagent raised itself.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub interrupt_ids: Option<Vec<String>>,
 }
 
+impl<'de> Deserialize<'de> for SubagentFinishedSuspendedOutcome {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, SubagentFinishedSuspendedOutcome")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            #[serde(default, deserialize_with = "present")]
+            interrupt_ids: Option<Vec<String>>,
+        }
+        let Read { interrupt_ids, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "suspended" {
+            return Err(D::Error::custom("`type` must be `suspended`"));
+        }
+        Ok(Self { interrupt_ids })
+    }
+}
+
 /// Reports that a subagent invocation failed.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type", rename = "SUBAGENT_ERROR")]
 pub struct SubagentErrorEvent {
     /// The invocation that failed.
@@ -1829,281 +3505,582 @@ pub struct SubagentErrorEvent {
     /// What went wrong, for a person to read.
     pub message: String,
     /// A machine-readable error code.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
     /// When the event was created.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     /// The provider-native event this one was translated from, carried verbatim for debugging and for consumers that need detail the protocol does not model.
-    #[serde(default, deserialize_with = "present_non_null", skip_serializing_if = "absent")]
+    #[serde(skip_serializing_if = "absent")]
     pub raw_event: Option<Value>,
     /// Extra information attached to this event.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
+}
+
+impl<'de> Deserialize<'de> for SubagentErrorEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, SubagentErrorEvent")]
+        struct Read {
+            #[serde(rename = "type")]
+            tag: String,
+            subagent_run_id: SubagentRunId,
+            message: String,
+            #[serde(default, deserialize_with = "present")]
+            code: Option<String>,
+            #[serde(default, deserialize_with = "present_whole")]
+            timestamp: Option<i64>,
+            #[serde(default, deserialize_with = "present_non_null")]
+            raw_event: Option<Value>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+        }
+        let Read { subagent_run_id, message, code, timestamp, raw_event, metadata, tag } = Read::deserialize(Object(deserializer))?;
+        if tag != "SUBAGENT_ERROR" {
+            return Err(D::Error::custom("`type` must be `SUBAGENT_ERROR`"));
+        }
+        Ok(Self { subagent_run_id, message, code, timestamp, raw_event, metadata })
+    }
 }
 
 /// A typed, categorized snapshot of an agent's current capabilities.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentCapabilities {
     /// Agent identity and metadata.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub identity: Option<IdentityCapabilities>,
     /// Supported transport mechanisms (SSE, WebSocket, binary, etc.).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub transport: Option<TransportCapabilities>,
     /// Tools the agent provides and tool calling configuration.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tools: Option<ToolsCapabilities>,
     /// Output format support (structured output, MIME types).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<OutputCapabilities>,
     /// State and memory management (snapshots, deltas, persistence).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<StateCapabilities>,
     /// Multi-agent coordination (delegation, handoffs, subagents).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub multi_agent: Option<MultiAgentCapabilities>,
     /// Reasoning and thinking support (chain-of-thought, encrypted thinking).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub reasoning: Option<ReasoningCapabilities>,
     /// Multimodal input/output support (images, audio, video, files).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub multimodal: Option<MultimodalCapabilities>,
     /// Execution control and limits (code execution, timeouts, iteration caps).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub execution: Option<ExecutionCapabilities>,
     /// Human-in-the-loop support (approvals, interventions, feedback).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub human_in_the_loop: Option<HumanInTheLoopCapabilities>,
     /// Integration-specific capabilities not covered by the standard categories.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub custom: Option<BTreeMap<String, Value>>,
 }
 
+impl<'de> Deserialize<'de> for AgentCapabilities {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, AgentCapabilities")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            identity: Option<IdentityCapabilities>,
+            #[serde(default, deserialize_with = "present")]
+            transport: Option<TransportCapabilities>,
+            #[serde(default, deserialize_with = "present")]
+            tools: Option<ToolsCapabilities>,
+            #[serde(default, deserialize_with = "present")]
+            output: Option<OutputCapabilities>,
+            #[serde(default, deserialize_with = "present")]
+            state: Option<StateCapabilities>,
+            #[serde(default, deserialize_with = "present")]
+            multi_agent: Option<MultiAgentCapabilities>,
+            #[serde(default, deserialize_with = "present")]
+            reasoning: Option<ReasoningCapabilities>,
+            #[serde(default, deserialize_with = "present")]
+            multimodal: Option<MultimodalCapabilities>,
+            #[serde(default, deserialize_with = "present")]
+            execution: Option<ExecutionCapabilities>,
+            #[serde(default, deserialize_with = "present")]
+            human_in_the_loop: Option<HumanInTheLoopCapabilities>,
+            #[serde(default, deserialize_with = "present")]
+            custom: Option<BTreeMap<String, Value>>,
+        }
+        let Read { identity, transport, tools, output, state, multi_agent, reasoning, multimodal, execution, human_in_the_loop, custom } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { identity, transport, tools, output, state, multi_agent, reasoning, multimodal, execution, human_in_the_loop, custom })
+    }
+}
+
 /// Basic metadata about the agent.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IdentityCapabilities {
     /// Human-readable name shown in UIs and agent selectors.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// The framework or platform powering this agent (e.g., "langgraph", "mastra", "crewai").
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub r#type: Option<String>,
     /// What this agent does — helps users and routing logic decide when to use it.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// Semantic version of the agent (e.g., "1.2.0").
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     /// Organization or team that maintains this agent.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
     /// URL to the agent's documentation or homepage.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub documentation_url: Option<String>,
     /// Arbitrary key-value pairs for integration-specific identity info.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
 }
 
+impl<'de> Deserialize<'de> for IdentityCapabilities {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, IdentityCapabilities")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            name: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            r#type: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            description: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            version: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            provider: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            documentation_url: Option<String>,
+            #[serde(default, deserialize_with = "present")]
+            metadata: Option<Metadata>,
+        }
+        let Read { name, r#type, description, version, provider, documentation_url, metadata } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { name, r#type, description, version, provider, documentation_url, metadata })
+    }
+}
+
 /// Declares which transport mechanisms the agent supports.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransportCapabilities {
     /// Set true if the agent streams responses via SSE.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub streaming: Option<bool>,
     /// Set true if the agent accepts persistent WebSocket connections.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub websocket: Option<bool>,
     /// Set true if the agent supports the AG-UI binary protocol (protobuf over HTTP).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub http_binary: Option<bool>,
     /// Set true if the agent can send async updates via webhooks after a run finishes.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub push_notifications: Option<bool>,
     /// Set true if the agent supports resuming interrupted streams via sequence numbers.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub resumable: Option<bool>,
 }
 
+impl<'de> Deserialize<'de> for TransportCapabilities {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, TransportCapabilities")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            streaming: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            websocket: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            http_binary: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            push_notifications: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            resumable: Option<bool>,
+        }
+        let Read { streaming, websocket, http_binary, push_notifications, resumable } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { streaming, websocket, http_binary, push_notifications, resumable })
+    }
+}
+
 /// Tool calling capabilities.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolsCapabilities {
     /// Set true if the agent can make tool calls at all.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub supported: Option<bool>,
     /// The tools this agent provides on its own (full JSON Schema definitions).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub items: Option<Vec<Tool>>,
     /// Set true if the agent can invoke multiple tools concurrently within a single step.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub parallel_calls: Option<bool>,
     /// Set true if the agent accepts and uses tools provided by the client at runtime.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub client_provided: Option<bool>,
 }
 
+impl<'de> Deserialize<'de> for ToolsCapabilities {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ToolsCapabilities")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            supported: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            items: Option<Vec<Tool>>,
+            #[serde(default, deserialize_with = "present")]
+            parallel_calls: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            client_provided: Option<bool>,
+        }
+        let Read { supported, items, parallel_calls, client_provided } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { supported, items, parallel_calls, client_provided })
+    }
+}
+
 /// Output format support.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OutputCapabilities {
     /// Set true if the agent can produce structured JSON output matching a provided schema.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub structured_output: Option<bool>,
     /// MIME types the agent can produce (e.g., \["text/plain", "application/json"\]).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub supported_mime_types: Option<Vec<String>>,
 }
 
+impl<'de> Deserialize<'de> for OutputCapabilities {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, OutputCapabilities")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            structured_output: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            supported_mime_types: Option<Vec<String>>,
+        }
+        let Read { structured_output, supported_mime_types } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { structured_output, supported_mime_types })
+    }
+}
+
 /// State and memory management capabilities.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StateCapabilities {
     /// Set true if the agent emits STATE_SNAPSHOT events (full state replacement).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub snapshots: Option<bool>,
     /// Set true if the agent emits STATE_DELTA events (JSON Patch incremental updates).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub deltas: Option<bool>,
     /// Set true if the agent has long-term memory beyond the current thread (e.g., vector store, knowledge base, or cross-session recall).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub memory: Option<bool>,
     /// Set true if state is preserved across multiple runs within the same thread.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub persistent_state: Option<bool>,
 }
 
+impl<'de> Deserialize<'de> for StateCapabilities {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, StateCapabilities")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            snapshots: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            deltas: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            memory: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            persistent_state: Option<bool>,
+        }
+        let Read { snapshots, deltas, memory, persistent_state } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { snapshots, deltas, memory, persistent_state })
+    }
+}
+
 /// Multi-agent coordination capabilities.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MultiAgentCapabilities {
     /// Set true if the agent participates in any form of multi-agent coordination.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub supported: Option<bool>,
     /// Set true if the agent can delegate subtasks to other agents while retaining control.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub delegation: Option<bool>,
     /// Set true if the agent can transfer the conversation entirely to another agent.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub handoffs: Option<bool>,
     /// List of subagents this agent can invoke.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subagents: Option<Vec<SubagentInfo>>,
 }
 
+impl<'de> Deserialize<'de> for MultiAgentCapabilities {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, MultiAgentCapabilities")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            supported: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            delegation: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            handoffs: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            subagents: Option<Vec<SubagentInfo>>,
+        }
+        let Read { supported, delegation, handoffs, subagents } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { supported, delegation, handoffs, subagents })
+    }
+}
+
 /// Describes a subagent that can be invoked by a parent agent.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SubagentInfo {
     /// Unique name or identifier of the subagent.
     pub name: String,
     /// What this subagent specializes in.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
 }
 
+impl<'de> Deserialize<'de> for SubagentInfo {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, SubagentInfo")]
+        struct Read {
+            name: String,
+            #[serde(default, deserialize_with = "present")]
+            description: Option<String>,
+        }
+        let Read { name, description } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { name, description })
+    }
+}
+
 /// Reasoning and thinking capabilities.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReasoningCapabilities {
     /// Set true if the agent produces reasoning/thinking tokens visible to the client.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub supported: Option<bool>,
     /// Set true if reasoning tokens are streamed incrementally (vs. returned all at once).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub streaming: Option<bool>,
     /// Set true if reasoning content is encrypted (zero-data-retention mode).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub encrypted: Option<bool>,
 }
 
+impl<'de> Deserialize<'de> for ReasoningCapabilities {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ReasoningCapabilities")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            supported: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            streaming: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            encrypted: Option<bool>,
+        }
+        let Read { supported, streaming, encrypted } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { supported, streaming, encrypted })
+    }
+}
+
 /// Multimodal input and output support.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MultimodalCapabilities {
     /// Modalities the agent can accept as input (images, audio, video, PDFs, files).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub input: Option<MultimodalInputCapabilities>,
     /// Modalities the agent can produce as output (images, audio).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<MultimodalOutputCapabilities>,
 }
 
+impl<'de> Deserialize<'de> for MultimodalCapabilities {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, MultimodalCapabilities")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            input: Option<MultimodalInputCapabilities>,
+            #[serde(default, deserialize_with = "present")]
+            output: Option<MultimodalOutputCapabilities>,
+        }
+        let Read { input, output } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { input, output })
+    }
+}
+
 /// Modalities the agent can accept as input.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MultimodalInputCapabilities {
     /// Set true if the agent can process image inputs (e.g., screenshots, photos).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<bool>,
     /// Set true if the agent can process audio inputs (speech, recordings).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub audio: Option<bool>,
     /// Set true if the agent can process video inputs.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub video: Option<bool>,
     /// Set true if the agent can process PDF documents.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub pdf: Option<bool>,
     /// Set true if the agent can process arbitrary file uploads: files of a kind the image, audio, video and document parts do not cover.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<bool>,
 }
 
+impl<'de> Deserialize<'de> for MultimodalInputCapabilities {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, MultimodalInputCapabilities")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            image: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            audio: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            video: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            pdf: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            file: Option<bool>,
+        }
+        let Read { image, audio, video, pdf, file } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { image, audio, video, pdf, file })
+    }
+}
+
 /// Modalities the agent can produce as output.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MultimodalOutputCapabilities {
     /// Set true if the agent can generate images as part of its response.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<bool>,
     /// Set true if the agent can produce audio output (text-to-speech, audio files).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub audio: Option<bool>,
 }
 
+impl<'de> Deserialize<'de> for MultimodalOutputCapabilities {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, MultimodalOutputCapabilities")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            image: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            audio: Option<bool>,
+        }
+        let Read { image, audio } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { image, audio })
+    }
+}
+
 /// Execution control and limits.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExecutionCapabilities {
     /// Set true if the agent can execute code (e.g., Python, JavaScript) during a run.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub code_execution: Option<bool>,
     /// Set true if code execution happens in a sandboxed or isolated environment.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub sandboxed: Option<bool>,
     /// Maximum number of tool-call/reasoning iterations the agent will perform per run.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub max_iterations: Option<u64>,
     /// Maximum wall-clock time (in milliseconds) the agent will run before timing out.
-    #[serde(default, deserialize_with = "present_whole", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub max_execution_time: Option<u64>,
 }
 
+impl<'de> Deserialize<'de> for ExecutionCapabilities {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, ExecutionCapabilities")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            code_execution: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            sandboxed: Option<bool>,
+            #[serde(default, deserialize_with = "present_whole")]
+            max_iterations: Option<u64>,
+            #[serde(default, deserialize_with = "present_whole")]
+            max_execution_time: Option<u64>,
+        }
+        let Read { code_execution, sandboxed, max_iterations, max_execution_time } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { code_execution, sandboxed, max_iterations, max_execution_time })
+    }
+}
+
 /// Human-in-the-loop interaction support.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HumanInTheLoopCapabilities {
     /// Set true if the agent supports any form of human-in-the-loop interaction.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub supported: Option<bool>,
     /// Set true if the agent can pause and request explicit approval before performing sensitive actions (e.g., sending emails, deleting data).
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub approvals: Option<bool>,
     /// Set true if the agent allows humans to intervene and modify its plan mid-execution.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub interventions: Option<bool>,
     /// Set true if the agent can incorporate user feedback (thumbs up/down, corrections) to improve its behavior within the current session.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub feedback: Option<bool>,
     /// Set true if the agent participates in the AG-UI interrupt protocol: it ends a run with RUN_FINISHED carrying an interrupt outcome, and accepts the answers back in RunAgentInput.resume.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub interrupts: Option<bool>,
     /// Set true if tool-call interrupts accept editedArgs in the resume payload.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub approve_with_edits: Option<bool>,
+}
+
+impl<'de> Deserialize<'de> for HumanInTheLoopCapabilities {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = "an object, HumanInTheLoopCapabilities")]
+        struct Read {
+            #[serde(default, deserialize_with = "present")]
+            supported: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            approvals: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            interventions: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            feedback: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            interrupts: Option<bool>,
+            #[serde(default, deserialize_with = "present")]
+            approve_with_edits: Option<bool>,
+        }
+        let Read { supported, approvals, interventions, feedback, interrupts, approve_with_edits } = Read::deserialize(Object(deserializer))?;
+        Ok(Self { supported, approvals, interventions, feedback, interrupts, approve_with_edits })
+    }
 }

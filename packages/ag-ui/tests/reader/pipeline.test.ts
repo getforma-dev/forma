@@ -126,16 +126,27 @@ describe('enforcement', () => {
     ]));
   });
 
-  it('strips a hundred thousand unknown things in one pass each', async () => {
-    const messages = Array.from({ length: 50_000 }, () => ({ role: 'ghost' }));
-    const more = Object.fromEntries(Array.from({ length: 50_000 }, (_, index) => [`x${index}`, 1]));
+  // The checker's answer is bounded (packages/shared/check.ts, MAX_ISSUES), so an event has room for ten thousand unknown things.
+  const unknowns = (inList: number, asKeys: number) => ({
+    type: 'MESSAGES_SNAPSHOT', messages: Array.from({ length: inList }, () => ({ role: 'ghost' })),
+    ...Object.fromEntries(Array.from({ length: asKeys }, (_, index) => [`x${index}`, 1])),
+  });
+
+  it('strips ten thousand unknown things in one pass each', async () => {
     const began = performance.now();
-    const { events, client } = await respond([frame(STARTED, { type: 'MESSAGES_SNAPSHOT', messages, ...more }, FINISHED)], { limits: { maxEventBytes: 1e7, maxLineBytes: 1e7, maxBufferedBytes: 1e7 } });
+    const { events, client, result } = await respond([frame(STARTED, unknowns(5_000, 5_000), FINISHED)]);
+    expect(result.status).toBe('finished');
     expect(events[1]).toEqual({ type: 'MESSAGES_SNAPSHOT', messages: [] });
     expect(client.store.warnings()).toHaveLength(100);
     // Well under a second. One pass for each of them would take minutes.
     expect(performance.now() - began).toBeLessThan(20_000);
   }, 30_000);
+
+  it('an event with more unknown things than that is refused, and nothing of it is seen', async () => {
+    const { events, result } = await respond([frame(STARTED, unknowns(5_000, 5_001), FINISHED)]);
+    expect([result.status, result.failure?.kind]).toEqual(['rejected', 'malformed']);
+    expect(events.map(({ type }) => type)).toEqual(['RUN_STARTED']);
+  });
 
   it('a key or a type named after a built-in member is unknown, and touches no prototype', async () => {
     const names = ['__proto__', 'constructor', 'prototype', 'toString', 'hasOwnProperty'];

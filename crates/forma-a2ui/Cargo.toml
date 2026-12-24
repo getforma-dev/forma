@@ -19,6 +19,8 @@ publish = false
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
+# A component id is a Unicode identifier (UAX #31), and std has no table for those. serde's derive already builds it.
+unicode-ident = "1"
 
 [lints]
 workspace = true
