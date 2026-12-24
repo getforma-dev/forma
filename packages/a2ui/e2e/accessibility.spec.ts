@@ -3,9 +3,9 @@
 import { test as onGallery, type Page } from '@playwright/test';
 import type { Rig } from './pages/rig.js';
 import { audit, reading, readings, toldOf } from './support/accessibility.js';
-import { at, CDN, data, draw, send, serve, type Body } from './support/display.js';
+import { serve } from './support/basic.js';
 import { ENTRIES, arrived, openGallery, pageOf } from './support/gallery.js';
-import { expect, test } from './support/page.js';
+import { at, CDN, data, draw, expect, send, test, type Body } from './support/page.js';
 declare const rig: Rig;
 declare global { var heard: string[]; var gone: WeakRef<Element>[] }
 

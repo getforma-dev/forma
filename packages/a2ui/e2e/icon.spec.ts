@@ -3,8 +3,8 @@ import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { build } from 'esbuild';
 import type { Rig } from './pages/rig.js';
-import { at, data, draw, heard, HERE, send, type Body } from './support/display.js';
-import { assertBuilt, expect, test } from './support/page.js';
+import { heard } from './support/basic.js';
+import { assertBuilt, at, data, draw, expect, HERE, send, test, type Body } from './support/page.js';
 declare const rig: Rig;
 
 /** What is drawn in an icon: the path of the agent or of the application, and that of the default set. */

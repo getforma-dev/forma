@@ -1,8 +1,8 @@
 // Image, Video and AudioPlayer of the Basic Catalog: what is asked for, and what a person sees, hears and keeps.
 import type { Page } from '@playwright/test';
 import type { Rig } from './pages/rig.js';
-import { at, CDN, data, draw, heard, HERE, send, serve, type Body } from './support/display.js';
-import { expect, test } from './support/page.js';
+import { heard, serve } from './support/basic.js';
+import { at, CDN, data, draw, expect, HERE, send, test, type Body } from './support/page.js';
 declare const rig: Rig;
 
 test.use({ media: `${HERE} ${CDN}` });
