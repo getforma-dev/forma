@@ -71,6 +71,13 @@ describe('what is written', () => {
   it('an empty field takes a zone when its limits have one', () => {
     const write = (...limits: string[]): string => inZone('Europe/Berlin', () => fromControl('2026-07-01T09:30', 'datetime-local', '', limits));
     expect([write('', ''), write('2026-01-01T00:00:00', ''), write('2026-01-01T00:00:00Z', ''), write('', '2026-12-31T00:00:00-08:00')]).toEqual(['2026-07-01T09:30:00', '2026-07-01T09:30:00', '2026-07-01T09:30:00+02:00', '2026-07-01T09:30:00+02:00']);
+    // One without a zone does not hide the other, on either side.
+    expect([write('2026-01-01', '2026-12-31T00:00:00Z'), write('2026-01-01T00:00:00Z', '2026-12-31'), write('soon', '2026-12-31T00:00:00Z')]).toEqual(Array(3).fill('2026-07-01T09:30:00+02:00'));
+  });
+
+  it('a time alone, into an empty field, has no zone: the limits say no day, and a zone without a day is no clock', () => {
+    const write = (old: string): string => inZone('Europe/Berlin', () => fromControl('09:30', 'time', old, ['2026-07-01T00:00:00Z', '18:00:00Z']));
+    expect([write(''), write('08:00:00Z'), write('2026-07-01T06:00:00Z')]).toEqual(['09:30:00', '09:30:00Z', '2026-07-01T09:30:00+02:00']);
   });
 });
 
@@ -123,6 +130,20 @@ it('every zone, the years 1 to 9999 and each side of its clock changes: what is 
   expect(changes).toBeGreaterThan(200);
   expect(inUtc).toBeGreaterThan(0);
 }, 60_000);
+
+describe('a moment that no control can show', () => {
+  it.each<[string, string]>([['Europe/Berlin', '9999-12-31T23:59:59Z'], ['Europe/Berlin', '9999-12-31T23:59:59.9999999Z'], ['Pacific/Kiritimati', '9999-12-31T12:00:00Z'], ['America/New_York', '0001-01-01T00:00:00Z'], ['America/New_York', '0000-01-01T00:00:00Z']])('in %s: %s, whose year there has no four digits or is 0', (zone, text) => {
+    inZone(zone, () => {
+      expect([toControl(text, 'datetime-local'), toControl(text, 'time'), toControl(text, 'date')]).toEqual(['', '', text.slice(0, 10)]);
+      // What is picked in its place is a moment again.
+      expect(Date.parse(fromControl('2026-07-01T09:30', 'datetime-local', text))).toBe(+new Date(2026, 6, 1, 9, 30));
+      expect(fromControl('2026-07-01T09:30', 'datetime-local', text)).toMatch(/[+-]\d\d:\d\d$/);
+    });
+    // The good thing beside it: where the clock has a year that a control knows, it is shown.
+    const other = text.startsWith('9999') ? 'America/New_York' : 'Asia/Tokyo';
+    if (!text.startsWith('0000')) expect(inZone(other, () => toControl(text, 'datetime-local'))).toMatch(/^(9999|0001)-/);
+  });
+});
 
 describe('limits', () => {
   it('stand on the same clock as the value, and a day without a time is the whole day', () => {

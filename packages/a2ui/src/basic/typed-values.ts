@@ -6,7 +6,7 @@ interface Typed {
   readonly invalid: boolean;
   readonly error: string;
   readonly hint: string;
-  /** Nothing before the first key. Then "typing", and "left" once they went on to something else. */
+  /** Nothing before the first key. Then "typing", or "mending" in a field that is marked wrong, and "left" once they went on to something else. */
   readonly stage: string;
   readonly wrong: boolean;
 }
@@ -14,12 +14,15 @@ interface Typed {
 /** An empty field is not wrong before a person was in it, and neither is a word that is half typed. The rule is shown all the same. */
 const early = ({ stage, value }: Typed): boolean => stage === 'typing' || (stage === '' && !value);
 
+/** Whether nothing is to be read out now. What is marked wrong stays marked while a person corrects it, and is only seen. */
+const hushed = (props: Typed): boolean => props.stage === 'mending' || early(props);
+
 /** `problem` and `advice` are read out as they come. `quiet` is only seen, and read with the field, so typing is never talked over. */
 export const judged = {
   wrong: (props: Typed): boolean => props.invalid && !early(props),
-  problem: (props: Typed): string => (early(props) ? '' : props.error),
-  advice: (props: Typed): string => (early(props) ? '' : props.hint),
-  quiet: (props: Typed): string => (early(props) ? props.error || props.hint : ''),
+  problem: (props: Typed): string => (hushed(props) ? '' : props.error),
+  advice: (props: Typed): string => (hushed(props) ? '' : props.hint),
+  quiet: (props: Typed): string => (hushed(props) ? props.error || props.hint : ''),
 };
 
 interface Step { readonly event: Event; readonly props: Typed; set(name: 'stage', stage: string): void }
@@ -31,5 +34,7 @@ interface Step { readonly event: Event; readonly props: Typed; set(name: 'stage'
  */
 export function follow({ event, props, set }: Step): void {
   const field = event.target as Element;
-  if (event.type === 'input' ? !props.wrong : props.stage === 'typing') set('stage', (field.getRootNode() as Document | ShadowRoot).activeElement === field ? 'typing' : 'left');
+  if ((field.getRootNode() as Document | ShadowRoot).activeElement !== field) {
+    if (event.type === 'input' || props.stage !== '') set('stage', 'left');
+  } else if (event.type === 'input') set('stage', props.wrong ? 'mending' : 'typing');
 }

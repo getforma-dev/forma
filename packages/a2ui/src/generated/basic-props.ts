@@ -278,8 +278,6 @@ export interface DateTimeInputProps {
   stage: string;
   /** State of the page. */
   form: string;
-  /** State of the page. */
-  range: string;
   /** Worked out from the others. */
   type: 'datetime-local' | 'date' | 'time';
   /** Worked out from the others. */
@@ -301,7 +299,7 @@ export interface DateTimeInputProps {
   hint: string;
   domId: string;
 }
-export type DateTimeInputHandlers = Handlers<DateTimeInputProps, { value: string; min: string; max: string; label: string; stage: string; form: string; range: string }, never>;
+export type DateTimeInputHandlers = Handlers<DateTimeInputProps, { value: string; min: string; max: string; label: string; stage: string; form: string }, never>;
 export interface DateTimeInputDerive {
   shown: (props: DateTimeInputProps) => string;
   earliest: (props: DateTimeInputProps) => string;

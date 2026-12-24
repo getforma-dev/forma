@@ -814,7 +814,7 @@ All paths are under `packages/a2ui/src/`.
 | `basic/{Text,Image,Icon,Divider,Video,AudioPlayer}.tsx`, `basic/icons.ts`, `basic/rich-text.ts` | The display set; the default icon set; `richText`, the optional Text that builds DOM nodes | FORMA-488 writes Text; FORMA-489 |
 | `basic/{Row,Column,List,Card,Tabs,Modal}.tsx` | The layout set | FORMA-488 writes the first four; FORMA-490 |
 | `basic/{Button,CheckBox,ChoicePicker,Slider}.tsx`; `basic/{TextField,DateTimeInput}.tsx` | The choice set; the text set | FORMA-488 writes Button; FORMA-491; FORMA-492 |
-| `basic/typed-values.ts`, `basic/text-values.ts`, `basic/date-time-values.ts` | When a check is held against a person who types; the decimal comma, and a secret that stays out of the markup; ISO 8601 and what a native control holds, both ways | FORMA-492 |
+| `basic/typed-values.ts`, `basic/text-values.ts`, `basic/date-time-values.ts` | When a check is held against a person who types; the decimal comma, and a secret that stays out of the markup; ISO 8601 and what a native control holds, both ways, and the browser's sentence for a date outside its limits | FORMA-492 |
 | `basic/functions.ts` | The 14 standard functions of the catalog, as one record, `functions` | FORMA-478 |
 | `basic/regex.ts`, `basic/date.ts` | The patterns of `regex`: dialect, safety check, match; the patterns of `formatDate` | FORMA-478 |
 | `basic/basic.css` | One stylesheet: the `--a2ui-*` properties, logical properties, no inline style | FORMA-496 |

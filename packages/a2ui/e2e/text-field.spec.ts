@@ -142,6 +142,21 @@ test('a secret is in the data and nowhere in the markup, while it is typed, chan
   expect([await markup(), JSON.stringify(await page.evaluate(() => globalThis.stage.reports))].join()).not.toContain('hunter2');
 });
 
+for (const variant of ['shortText', 'longText', 'obscured']) test(`a text that the application changes as it is written is in the field when they leave: ${variant}`, async ({ page }) => {
+  await draw(page, { one: '', two: '' }, field({ variant }), OTHER);
+  await page.evaluate(() => {
+    const { dataModel } = globalThis.stage.surface;
+    dataModel.subscribe('/one', value => { if (typeof value === 'string' && value !== value.toUpperCase()) dataModel.set('/one', value.toUpperCase()); });
+  });
+  await page.getByLabel('One').click();
+  await page.keyboard.type('abc');
+  await expect(page.getByLabel('One')).toHaveValue('abc');
+  await page.getByLabel('Two').click();
+  await expect(page.getByLabel('One')).toHaveValue('ABC');
+  expect(await model(page)).toEqual({ one: 'ABC', two: '' });
+  if (variant === 'obscured') expect((await page.evaluate(() => globalThis.stage.host.innerHTML)).toLowerCase()).not.toContain('abc');
+});
+
 test.describe('a rule that failed', () => {
   const EMAIL = { condition: { '@call': 'email', args: { value: at('/one') } }, message: 'That is no address.' };
   const NEEDED = { condition: { '@call': 'required', args: { value: at('/one') } }, message: 'We need this.' };
@@ -180,6 +195,48 @@ test.describe('a rule that failed', () => {
     expect([await invalid(page), await heard(page)]).toEqual([null, ['That is no address.']]);
     await page.getByLabel('Two').click();
     expect([await invalid(page), await heard(page)]).toEqual(['true', ['That is no address.', 'That is no address.']]);
+  });
+
+  test('is not read out while they correct it, also when another rule is the next to fail', async ({ page }) => {
+    const rule = (pattern: string, message: string): Body => ({ condition: { '@call': 'regex', args: { value: at('/one'), pattern } }, message });
+    await draw(page, {}, field({ '@checks': [rule('.{8}', 'Too short.'), rule('[0-9]', 'Needs a digit.')] }), OTHER);
+    await listen(page);
+    await page.getByLabel('One').click();
+    await page.keyboard.type('abc');
+    await page.getByLabel('Two').click();
+    expect(await heard(page)).toEqual(['Too short.']);
+    await page.getByLabel('One').click();
+    await page.keyboard.press('End');
+    await page.keyboard.type('defg');
+    expect([await invalid(page), await lines(page)]).toEqual(['true', ['', '', 'Too short.']]);
+    await page.keyboard.type('h');
+    expect([await invalid(page), await lines(page)]).toEqual(['true', ['', '', 'Needs a digit.']]);
+    await expect(page.getByLabel('One')).toHaveAccessibleDescription('Needs a digit.');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('h');
+    expect(await heard(page)).toEqual(['Too short.']);
+    await page.getByLabel('Two').click();
+    expect([await invalid(page), await lines(page), await heard(page)]).toEqual(['true', ['Needs a digit.', '', ''], ['Too short.', 'Needs a digit.']]);
+    await page.getByLabel('One').fill('abcdefg1');
+    expect([await invalid(page), await lines(page)]).toEqual([null, ['', '', '']]);
+  });
+
+  test('marks a field of several lines too', async ({ page }) => {
+    await draw(page, { one: 'nobody' }, field({ variant: 'longText', '@checks': [EMAIL] }), OTHER);
+    expect([await invalid(page), await lines(page)]).toEqual(['true', ['That is no address.', '', '']]);
+    await expect(page.getByLabel('One')).toHaveAccessibleDescription('That is no address.');
+    await page.getByLabel('One').fill('ada@b.co');
+    expect([await invalid(page), await lines(page)]).toEqual([null, ['', '', '']]);
+  });
+
+  test('waits until they leave in a shadow root too', async ({ page }) => {
+    await draw(page, {}, field({ '@checks': [EMAIL] }), OTHER);
+    await page.evaluate(() => { document.body.appendChild(document.createElement('div')).attachShadow({ mode: 'open' }).append(globalThis.stage.host); });
+    await page.getByLabel('One').click();
+    await page.keyboard.type('ada');
+    expect([await invalid(page), await lines(page), await model(page)]).toEqual([null, ['', '', 'That is no address.'], { one: 'ada' }]);
+    await page.getByLabel('Two').click();
+    expect([await invalid(page), await lines(page)]).toEqual(['true', ['That is no address.', '', '']]);
   });
 
   test('is not judged when only the window loses the focus', async ({ page }) => {

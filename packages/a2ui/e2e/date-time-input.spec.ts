@@ -76,9 +76,56 @@ test('a year is typed digit by digit, and only the whole one is judged, when the
   expect(await lines(page)).toEqual([null, '', '', '']);
 });
 
+test('a limit that means "none" is none, also where its moment falls in the year 10000', async ({ page }) => {
+  for (const max of ['9999-12-31T23:59:59Z', '9999-12-31T23:59:59.9999999Z']) {
+    await page.evaluate(() => document.body.replaceChildren());
+    await draw(page, { when: '2025-06-15T08:00:00Z' }, when({ ...BOTH, max }));
+    expect(await lines(page)).toEqual([null, '', '', '']);
+    // A browser takes a year of six digits where no limit has four.
+    await expect(page.getByLabel('When')).toHaveAttribute('max', '9999-12-31T23:59');
+    await page.getByLabel('When').fill('2025-07-01T10:00');
+    await leave(page);
+    expect([await written(page), await lines(page)]).toEqual(['2025-07-01T10:00:00+02:00', [null, '', '', '']]);
+  }
+});
+
+test('a date outside the limits has the browser\'s sentence whoever set it, and the sentence names the limit of now', async ({ page }) => {
+  await draw(page, { when: '2027-01-01T00:00:00Z' }, when({ ...BOTH, max: '2026-01-01T00:00:00Z' }));
+  expect(await lines(page)).toEqual(['true', expect.stringContaining('01/01/2026'), '', '']);
+  await expect(page.getByLabel('When')).toHaveAccessibleDescription(/01\/01\/2026/);
+  await page.getByLabel('When').fill('2026-07-01T10:00');
+  // While they correct it, it is seen and not read out.
+  expect(await lines(page)).toEqual(['true', '', '', expect.stringContaining('01/01/2026')]);
+  await leave(page);
+  expect(await lines(page)).toEqual(['true', expect.stringContaining('01/01/2026'), '', '']);
+  await send(page, when({ ...BOTH, max: '2025-01-01T00:00:00Z' }));
+  expect(await lines(page)).toEqual(['true', expect.stringContaining('01/01/2025'), '', '']);
+  await send(page, when({ ...BOTH, min: '2028-01-01T00:00:00Z' }));
+  expect(await lines(page)).toEqual(['true', expect.stringContaining('01/01/2028'), '', '']);
+  await send(page, when(BOTH));
+  expect(await lines(page)).toEqual([null, '', '', '']);
+});
+
+test('a value with seconds, and a time in a range over midnight, are told the limit and nothing about steps', async ({ page }) => {
+  await draw(page, { when: '2025-06-15T08:00:15' }, when({ ...BOTH, max: '2025-06-01T00:00:00' }));
+  expect(await lines(page)).toEqual(['true', expect.stringContaining('06/01/2025'), '', '']);
+  await data(page, '12:00:15');
+  await send(page, when({ enableDate: false, enableTime: true, min: '22:00', max: '06:00' }));
+  expect(await lines(page)).toEqual(['true', expect.stringMatching(/10:00 PM.*6:00 AM|6:00 AM.*10:00 PM/), '', '']);
+  await data(page, '23:00:15');
+  expect(await lines(page)).toEqual([null, '', '', '']);
+});
+
+test('an empty field is written with a zone when one of its limits has one', async ({ page }) => {
+  await draw(page, { when: '' }, when({ ...BOTH, min: '2026-01-01', max: '2026-12-31T00:00:00Z' }));
+  await page.getByLabel('When').fill('2026-07-01T10:00');
+  expect(await written(page)).toBe('2026-07-01T10:00:00+02:00');
+});
+
 test('a missing date is asked for, and held against them once they left it empty', async ({ page }) => {
   await draw(page, { when: '' }, when({ '@checks': [{ condition: { '@call': 'required', args: { value: at('/when') } }, message: 'Pick a day.' }] }));
   expect(await lines(page)).toEqual([null, '', '', 'Pick a day.']);
+  await expect(page.getByLabel('When')).toHaveAccessibleDescription('Pick a day.');
   await page.getByLabel('When').fill('2025-06-15');
   expect(await lines(page)).toEqual([null, '', '', '']);
   await page.getByLabel('When').fill('');

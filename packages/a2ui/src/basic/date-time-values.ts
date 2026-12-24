@@ -30,15 +30,15 @@ function clock(at: number): string {
   return wall.toISOString().slice(0, -1);
 }
 
-/** How far that clock is ahead of UTC, in milliseconds. Not `getTimeoffsetfset`, which leaves out the seconds that zones had before 1900. */
+/** How far that clock is ahead of UTC, in milliseconds. Not `getTimezoneOffset`, which leaves out the seconds that zones had before 1900. */
 const ahead = (at: number): number => Date.parse(`${clock(at)}Z`) - at;
 
-/** The parts as a control shows them. */
+/** The parts as a control shows them. None for a moment that the person's clock puts outside the years 1 to 9999: a control has no such date. */
 function local(text: string, type: ControlType): Parts | undefined {
   const parts = read(text);
   if (parts?.at === undefined || type === 'date') return parts;
   const [date = '', time = ''] = clock(parts.at).split('T');
-  return { ...parts, date, time: time.slice(0, parts.time.length) };
+  return /^(?!0000)\d{4}-/.test(date) ? { ...parts, date, time: time.slice(0, parts.time.length) } : undefined;
 }
 
 /** What a control of this type is given for a text, or "" for one that is no such date. `missing` is the time of a date without one. */
@@ -54,7 +54,8 @@ export function fromControl(entered: string, type: ControlType, before: string, 
   if (now === undefined || (type !== 'time' && !now.date) || (type !== 'date' && !now.time)) return '';
   const date = type === 'time' ? old?.date ?? '' : now.date;
   let time = type === 'date' ? old?.time ?? '' : now.time;
-  const zone = (old ?? limits.map(read).find(limit => limit !== undefined))?.zone;
+  // Only a whole date takes over a zone. A time alone would then be read on another clock than the one it was picked on.
+  const zone = old?.zone ?? (type === 'datetime-local' ? [before, ...limits].map(text => read(text)?.zone).find(Boolean) : '');
   // A browser leaves out seconds that are zero. The standard wants them, so only a value without a zone that had none stays without.
   if (time.length === 5 && (zone || old?.time.length !== 5)) time += ':00';
   const text = date && time ? `${date}T${time}` : date + time;
@@ -81,4 +82,15 @@ export function isOutside(shown: string, earliest: string, latest: string, type:
   const early = shown < earliest && !earliest.startsWith(shown);
   const late = latest !== '' && shown > latest && !shown.startsWith(latest);
   return type === 'time' && latest !== '' && earliest > latest ? early && late : early || late;
+}
+
+/**
+ * What the browser says of a value outside its limits, in the person's language. A control of its own is asked, because
+ * the one on the page may hold half a date, or still the limits from before.
+ */
+export function rangeSentence(shown: string, earliest: string, latest: string, type: ControlType): string {
+  const control = document.createElement('input');
+  // Without `step`, a value with seconds is wrong for another reason too.
+  Object.assign(control, { type, step: 'any', min: earliest, max: latest, value: shown });
+  return control.validationMessage;
 }

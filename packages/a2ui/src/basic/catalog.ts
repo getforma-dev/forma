@@ -14,7 +14,7 @@ export default fromDocument(document, {
     },
   },
   DateTimeInput: {
-    state: { stage: '', form: '', range: '' },
+    state: { stage: '', form: '' },
     derive: {
       type: when('enableDate', {
         true: when('enableTime', { true: 'datetime-local', false: 'date' }),

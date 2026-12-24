@@ -11,10 +11,15 @@ export function numberFrom(text: string): string {
   return whole + part === '' || twoWays ? text : `${whole}.${part}`;
 }
 
-/** Fills a field without the attribute `value`, which is part of the page's markup and stays readable there. */
+/**
+ * Fills a field without the attribute `value`, which is part of the page's markup and stays readable there. The adapter
+ * asks a field without one for its `defaultValue` when a person leaves it, so that has the answer.
+ */
 export const unseen = (value: () => string | undefined) => (field: Element): void => {
+  let text = '';
+  Object.defineProperty(field, 'defaultValue', { get: () => text });
   createEffect(() => {
-    const text = value() ?? '';
+    text = value() ?? '';
     if ((field as HTMLInputElement).value !== text) (field as HTMLInputElement).value = text;
   });
 };

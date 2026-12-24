@@ -123,8 +123,7 @@
   "DateTimeInput": {
     "state": {
       "stage": "",
-      "form": "",
-      "range": ""
+      "form": ""
     },
     "derive": {
       "type": {

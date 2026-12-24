@@ -75,7 +75,7 @@ export const parts: CatalogParts = {
       at: DATE_TIME_INPUT_COMPONENT,
       draw: DateTimeInput,
       on: dateTimeInputOn,
-      state: { stage: '', form: '', range: '' },
+      state: { stage: '', form: '' },
       derive: {
         type: props => props.enableDate ? (props.enableTime ? 'datetime-local' : 'date') : (props.enableTime ? 'time' : 'date'),
       },

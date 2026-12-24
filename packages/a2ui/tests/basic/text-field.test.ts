@@ -95,6 +95,9 @@ describe('a DateTimeInput', () => {
     document.body.replaceChildren();
     const bare = draw({ component: 'DateTimeInput', value: '2025-06-15' }).field();
     expect(['type', 'value', 'min', 'max'].map(name => bare.getAttribute(name))).toEqual(['date', '2025-06-15', '', '9999-12-31']);
+    // So has it with a limit that is no date.
+    document.body.replaceChildren();
+    expect(draw(date({ max: 'never' })).field().getAttribute('max')).toBe('9999-12-31');
   });
   it('is empty for what is no date, and shows the next one that is', () => {
     const { field, data } = draw(date(), { v: 'next week' });
