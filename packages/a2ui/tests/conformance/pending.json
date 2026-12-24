@@ -44,8 +44,6 @@
       "test_v10_call_in_index_args_on_surface_without_default_errors",
       "test_v10_call_in_list_without_catalog_id_uses_surface_default",
       "test_v10_call_in_list_with_invalid_args_errors",
-      "test_v10_undefined_system_function_errors",
-      "test_v10_function_call_with_empty_name_errors",
       "test_v10_call_without_catalog_id_on_surface_without_default_errors_without_strict_mode"
     ],
     "conformance/core/multi_catalog.yaml": [

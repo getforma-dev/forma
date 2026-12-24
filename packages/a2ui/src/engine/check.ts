@@ -78,14 +78,16 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
     spent.set(rule, (spent.get(rule) ?? 0) + MAX_PATHS / ENOUGH + path.length + message.length);
     const index = /^\/components\/(\d+)/.exec(path)?.[1];
     const id = index === undefined ? undefined : (components as Component[])[Number(index)]?.id;
-    // A component is read by the protocol's table and by its own, and both may say the same.
+    // What a table found may be said again, in better words.
     const key = `${path} ${rule}`;
-    if (!found.has(key)) found.set(key, { code, message, path, ...(typeof id === 'string' && { componentId: id }), ...(rule && { rule }) });
+    found.set(key, { code: found.get(key)?.code ?? code, message, path, ...(typeof id === 'string' && { componentId: id }), ...(rule && { rule }) });
   };
   const run: Judge['run'] = (schema, at, value, path, look) => {
     for (const issue of check(schema, at, value, ENOUGH, look)) {
       if (full()) return;
-      add(path + issue.path, describeIssue(issue, path + issue.path), codeOf(issue));
+      const place = path + issue.path;
+      // A component is read by the protocol's table and by its own, and both may find the same.
+      if (!found.has(`${place} undefined`)) add(place, describeIssue(issue, place), codeOf(issue));
     }
   };
 
@@ -262,8 +264,8 @@ function catalogOf(named: unknown, what: string, path: string, { surfaceId, cata
 export function checkCall(call: { readonly '@call'?: unknown; readonly args?: unknown; readonly catalogId?: unknown }, path: string, judge: Judge): { readonly catalog: Catalog; readonly entry: FunctionEntry } | undefined {
   const { say, run } = judge;
   const { '@call': name, args = {}, catalogId } = call;
-  if (typeof name === 'string' && name !== '@index' && !isName(name)) say(`${path}/@call`, `Function name "${name}" is not a valid UAX #31 identifier.`);
   run(A2UI_SCHEMA, FUNCTION_CALL, call, path);
+  if (typeof name === 'string' && name !== '@index' && !isName(name)) say(`${path}/@call`, `Function name "${name}" is not a valid UAX #31 identifier.`);
   if (typeof name !== 'string' || name.startsWith('@')) return undefined;
   const what = `Function "${name}"`;
   if (isObject(args)) for (const key of ['@path', '@call']) if (Object.hasOwn(args, key)) say(`${path}/args/${key}`, `${what} must have an object of named arguments, not a binding.`, key === '@path' ? 'INVALID_RESERVED_KEY' : undefined);

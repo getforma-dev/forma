@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { FORMA_VALIDATION, PERMISSIVE_VALIDATION, STRICT_VALIDATION, type ValidationConfig } from '../../src/engine.js';
 import { MAX_COMPONENTS, MAX_NESTING, MAX_NODES, MAX_SURFACES } from '../../src/engine/limits.js';
 import { checkMessage } from '../../src/engine/check.js';
+import { catalogFromDocument } from '../../src/testing.js';
 import { box, CATALOG, create, data, page, rowsOf, text, update, type Sent } from './support.js';
 
 const list = (length: number, item: unknown = 0): unknown[] => Array.from({ length }, () => item);
@@ -218,7 +219,7 @@ describe('a message costs its size, not its size times its names', () => {
   /** A long name that no other case has: JavaScript is quick with a text that was a key once, so one case must not help the next. */
   const longName = (() => {
     let next = 0;
-    return (length = 400_000): string => String.fromCharCode(0x3b1 + next++).repeat(length);
+    return (length = 400_000): string => String.fromCharCode(0xe0 + next++).repeat(length);
   })();
   /** As it comes over the wire: no text in it was ever a key. */
   const wire = <T>(message: T): T => JSON.parse(JSON.stringify(message)) as T;
@@ -296,19 +297,34 @@ describe('a message costs its size, not its size times its names', () => {
   it('with components of long ids that are drawn in every row', () => {
     const { processor, errors, send } = page();
     const id = longName();
-    send(wire(create([rowsOf('root', id, '/rows'), rowsOf(id, `${id}x`, '/none'), text(`${id}x`)], { dataModel: { rows: list(4_900) } })));
+    // The child first, so that the parent names one that is known.
+    send(...[create([rowsOf(id, `${id}x`, '/none'), text(`${id}x`)], { dataModel: { rows: list(4_900) } }), update(rowsOf('root', id, '/rows'))].map(message => wire<unknown>(message)));
     quickly(() => { for (let write = 0; write < 100; write += 1) send(data('/k', [write])); });
     expect([errors(), processor.surface('s')!.component(id).type()]).toEqual([[], 'Box']);
   });
 
-  it('with a component of a long id that has many children', () => {
+  it('with a component of a long id that is sent again and again, with other children', () => {
     const { errors, send } = page();
-    const id = longName(1_000_000);
+    const id = longName(1_500_000);
     const children = Array.from({ length: 9_000 }, (_, index) => `c${index}`);
     send(wire(create([box(id, ...children)])));
-    const messages = wire(Array.from({ length: 16 }, (_, index) => update(index % 2 === 0 ? box(id) : box(id, ...children))));
+    const messages = wire(Array.from({ length: 20 }, (_, index) => update(index % 2 === 0 ? box(id) : box(id, ...children))));
     quickly(() => send(...messages));
     expect(errors()).toEqual([]);
+  });
+
+  it('with thousands of templates, or of hidden bindings, under a long name', () => {
+    const listOf = (items: unknown) => ({ type: 'object', additionalProperties: { type: 'array', items } });
+    const catalog = catalogFromDocument({ catalogId: CATALOG.id, protocolVersion: '1.0', components: { Map: { type: 'object', properties: { component: { const: 'Map' }, lists: listOf({ $ref: 'common_types.json#/$defs/ChildList' }), settings: listOf({ type: 'object' }) } } }, functions: {} });
+    const { processor, errors, send } = page(undefined, [catalog]);
+    const map = (more: Record<string, unknown>): Sent => ({ id: 'root', component: 'Map', ...more });
+    const under = (item: unknown) => ({ [longName()]: list(4_000, item) });
+    // Put together as one text, each path to a template would take as much memory as the message.
+    quickly(() => send(wire(create([map({ lists: under({ componentId: 'x', path: '/a' }) })]))));
+    expect([errors(), processor.surfaceIds()]).toEqual([[], ['s']]);
+    quickly(() => send(wire(update(map({ lists: under({ componentId: 'x', path: 'a~b' }) })))));
+    quickly(() => send(wire(update(map({ settings: under({ '@path': '/a' }) })))));
+    expect(errors().map(([code]) => code)).toEqual(['VALIDATION_FAILED', 'INVALID_RESERVED_KEY']);
   });
 
   it('with a child that never comes, named many times inside a list', () => {
