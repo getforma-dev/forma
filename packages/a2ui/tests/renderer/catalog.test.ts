@@ -8,6 +8,7 @@ import { component, createCatalog, MessageProcessor, mountSurface, type A2uiRepo
 import { parts as controls } from '../fixtures/controls/generated/page.js';
 import type { SheetProps } from '../fixtures/controls/generated/types.js';
 import { catalog as reports, parts } from '../fixtures/reports/generated/page.js';
+import type { SummaryTableProps } from '../fixtures/reports/generated/types.js';
 import { optionsFor } from './options.js';
 
 afterEach(() => document.body.replaceChildren());
@@ -44,6 +45,16 @@ describe('createCatalog', () => {
     expect(seen).toEqual(['root table']);
     send({ id: 'root', component: 'Trend', points: [], tone: 'good' });
     expect(seen).toEqual(['root table', 'root canvas']);
+  });
+
+  it('an action is true for a view when the agent sent one', () => {
+    let props: SummaryTableProps | undefined;
+    const SummaryTable = component<SummaryTableProps>({ ...parts.components.SummaryTable as Parts<never> as Parts<SummaryTableProps>, draw: given => { props = given; return h('p', null); } });
+    const table = { id: 'root', component: 'SummaryTable', title: 'T', rows: [] };
+    const { send } = draw(createCatalog({ ...parts, components: { SummaryTable } }), [table]);
+    expect(props!.select).toBe(false);
+    send({ ...table, select: { event: { name: 'select_row' } } });
+    expect(props!.select).toBe(true);
   });
 
   it('a setting with an object form gives a view its fields by name, and is then absent itself', () => {
@@ -147,13 +158,15 @@ describe('what a component is given to draw with', () => {
     expect(find('.a2ui-text').textContent).toBe('A');
   });
 
-  it('`bind` gives one getter and a way to write, and says when there is no path', () => {
+  it('`bind` gives one getter and a way to write, and says when there is no path', async () => {
     const written: unknown[] = [];
     let weight: ReturnType<RenderContext['bind']> | undefined;
     const catalog = own(context => { weight = context.bind('weight'); return h('div', null, () => String(weight!.value())); });
-    const { find } = draw(catalog, [{ id: 'root', component: 'Card', child: 'x', weight: 1 }]);
+    const { find, reports } = draw(catalog, [{ id: 'root', component: 'Card', child: 'x', weight: 1 }]);
     written.push(weight!.set(2), find('div[data-a2ui-id]').textContent);
     expect(written).toEqual([false, '1']);
+    await null;
+    expect(reports.map(({ level, path, message }) => [level, path, message])).toEqual([['warning', '/weight', 'Component "root": "weight" is not bound to a path, so what a person enters there is lost.']]);
   });
 
   it('`report` tells the application, for this component and when the drawing is done', async () => {
