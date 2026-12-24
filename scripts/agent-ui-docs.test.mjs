@@ -38,6 +38,7 @@ const LANDED = [
   'FORMA-488',
   'FORMA-500',
   'FORMA-501',
+  'FORMA-502',
   'FORMA-503',
   'FORMA-504',
   'FORMA-514',

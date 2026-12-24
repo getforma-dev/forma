@@ -17,6 +17,7 @@ use axum::http::{header::COOKIE, request::Parts, StatusCode};
 use axum::routing::post;
 use axum::Router;
 use forma_a2ui::agui::{allow_surfaces, Asks, PageRequest, PageSurfaces};
+use forma_a2ui::typed::{path, Event};
 use forma_a2ui::{Catalog, Problem, ServedCatalogs, Surface};
 use forma_ag_ui::types::UserMessageContent;
 use forma_ag_ui::{
@@ -37,28 +38,36 @@ struct Shopping {
     items: Vec<String>,
 }
 
+/// The builders of the catalog. Yours come from your build script: see `forma_a2ui::build`.
+mod basic {
+    include!("builders/basic.rs");
+}
+
 /// The surface for a state. `draft` is what stands in the field.
 fn screen(
     catalogs: &[Arc<Catalog>],
     shopping: &Shopping,
     draft: &str,
 ) -> Result<Surface, Vec<Problem>> {
+    use basic::{Button, Column, List, Text, TextField};
+
     let rows: Vec<Value> = shopping
         .items
         .iter()
         .map(|name| json!({ "name": name }))
         .collect();
+    let add = Event::new("add").context("name", path("/draft"));
     let mut surface = Surface::new("shopping", catalogs)?;
     surface
-        .component("root", "Column", json!({ "children": ["items", "draft", "add"] }))?
-        .component("items", "List", json!({ "children": { "componentId": "item", "path": "/items" } }))?
-        .component("item", "Text", json!({ "text": { "@path": "name" } }))?
-        .component("draft", "TextField", json!({ "label": "To buy", "value": { "@path": "/draft" } }))?
-        .component("add", "Button", json!({
-            "child": "add_label",
-            "action": { "event": { "name": "add", "context": { "name": { "@path": "/draft" } } } }
-        }))?
-        .component("add_label", "Text", json!({ "text": "Add" }))?
+        .add("root", Column::new().children(["items", "draft", "add"]))?
+        .add("items", List::new().children(path("/items").each("item")))?
+        .add("item", Text::new().text(path("name")))?
+        .add(
+            "draft",
+            TextField::new().label("To buy").value(path("/draft")),
+        )?
+        .add("add", Button::new().child("add_label").action(add))?
+        .add("add_label", Text::new().text("Add"))?
         .data("/items", json!(rows))?
         .data("/draft", json!(draft))?
         .send_data_model(); // so that a request says what was typed

@@ -44,6 +44,51 @@ match diff(&shown, &surface)? {                            // the page has `show
 | A row more | With rows as components, the list of ids and the new row. With rows in the data, one write at the end of a list, and in the middle the rows after it too |
 | A full paint | When the changes would be more bytes, more than 200 messages, or refused by the page that shows the old surface |
 
+### With builders from the catalog
+
+The feature `build` writes a builder for each component and function of a catalog. A misspelled component, setting, choice
+or declared event does not compile then, and neither does a required setting that was forgotten.
+
+```toml
+[build-dependencies]
+forma-a2ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>", features = ["build"] }
+```
+
+```rust
+// build.rs
+fn main() -> std::io::Result<()> {
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_default());
+    forma_a2ui::build::write_builders("catalogs/reports/generated/catalog.json", out.join("reports.rs"))
+}
+```
+
+```rust
+mod reports {
+    include!(concat!(env!("OUT_DIR"), "/reports.rs"));
+}
+use forma_a2ui::typed::path;
+use reports::{SummaryTable, SummaryTableRows, SummaryTableSelect};
+
+let rows = totals.iter().map(|it| SummaryTableRows::new().id(&it.id).label(&it.name).total(it.total));
+surface.add("root", SummaryTable::new()
+    .title("Sales by region")
+    .rows(rows.collect::<Vec<_>>())
+    .selected(path("/region"))
+    .select(SummaryTableSelect::new()))?;                  // the event `select_row`, with what is at /region
+```
+
+| | |
+|---|---|
+| A setting | Takes a value. Where the catalog allows it, also a `path` in the data or a call, such as `call::FormatDate::new().value(path("/at")).format("d MMM")` |
+| A list of components | `.children(["total", "send"])`, or `.children(path("/items").each("item"))` for one component for each item |
+| An action | `Event::new("send").context("note", path("/note"))`, or a call. When the catalog declares the event, only that one fits. It binds its context to what the settings are bound to |
+| `add` | Ends in `component`, so the same check holds what a type cannot say: a range, a format, an id that is there twice |
+| Two catalogs, or two versions of one | A module for each. `add` names the catalog of a component that is not of the surface's own |
+| A name that Rust has taken | `r#type`, `self_`. A name that cannot stand in Rust, or two that become the same, fail the build with their place in the document |
+| Without a build script | Call `write_builders("catalog.json", "src/reports.rs")` from a small binary of your own, and commit the file. In a checkout of this repository there is one: `cargo run -p forma-a2ui --features build --example write_builders -- catalog.json reports.rs` |
+
+[`examples/builders/basic.rs`](examples/builders/basic.rs) is the file for the Basic Catalog.
+
 ## Take what a person did
 
 ```rust
