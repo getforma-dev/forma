@@ -567,16 +567,16 @@ async fn a_replayed_thread_arrives_as_snapshots() {
         types,
         [
             "RUN_STARTED",
-            "MESSAGES_SNAPSHOT",
             "STATE_SNAPSHOT",
+            "MESSAGES_SNAPSHOT",
             "RUN_FINISHED"
         ]
     );
-    let messages = events[1]["messages"].as_array().unwrap();
+    let messages = events[2]["messages"].as_array().unwrap();
     let said: Vec<_> = messages.iter().map(|it| it["content"].clone()).collect();
     let answer = "Two changes went out today.";
     assert_eq!(said, ["one", answer, "two", answer]);
-    assert!(events[1].get("metadata").is_none(), "nothing is missing");
+    assert!(events[2].get("metadata").is_none(), "nothing is missing");
     assert_eq!(server.runs(), 2, "the agent does not run for it");
 }
 

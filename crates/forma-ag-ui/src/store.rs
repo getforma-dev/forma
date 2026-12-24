@@ -32,7 +32,7 @@ use crate::types::{
 use crate::types::{ActivityMessage, Interrupt, Message, ToolCall};
 use crate::Rejection;
 #[cfg(feature = "axum")]
-use crate::{patch, replay};
+use crate::{patch, patch::MAX_STATE, replay};
 
 /// How many messages a thread keeps. The oldest go first.
 const KEPT_MESSAGES: usize = 200;
@@ -415,17 +415,24 @@ impl Thread {
         self.put(message, Origin::Server);
     }
 
-    /// Whether a page that sent these messages lacks something that was said last,
-    /// because a response got lost or another tab had it. It is judged by the last
-    /// run and what led to it: a page may leave out what is older.
+    /// Whether a page that sent these messages lacks something that was said, because a
+    /// response got lost or another tab had it. A page may leave out what is oldest, so it
+    /// is judged from the first message on that it names. What it said itself proves
+    /// nothing about what came before: it may have missed that too.
     ///
     /// A page without tools keeps no calls and no results, so none is missed there.
     /// And one that shows nothing of the thread may leave its history out on purpose.
     pub(crate) fn says_more_than(&self, sent: &[Message], has_tools: bool) -> bool {
-        let is_known = |message| id_of(message).is_some_and(|id| self.message(id).is_some());
-        if !sent.iter().any(is_known) {
+        let copy_of = |message: &Message| {
+            let id = id_of(message)?;
+            sent.iter().rev().find(|copy| id_of(copy) == Some(id))
+        };
+        let mut entries = self.entries.iter();
+        let Some(first) = entries.position(|entry| copy_of(&entry.message).is_some()) else {
             return false;
-        }
+        };
+        // A snapshot could not bring what comes before this, so the page would never have it.
+        let first = first.max(self.tail(replay::ROOM, false, true).first);
         // The page has it, and not only the beginning. The policy may have taken what
         // the page wrote in other words, so another text is no sign.
         let has_all = |copy: &str, text: &str| copy.len() >= text.len() || !text.starts_with(copy);
@@ -435,23 +442,14 @@ impl Thread {
                 copies.any(|copy| has_all(&copy.function.arguments, &call.function.arguments))
             })
         };
-        for Entry { message, origin } in self.entries.iter().rev() {
+        self.entries[first..].iter().any(|Entry { message, .. }| {
             let is_about_tools = matches!(message, Message::Tool(_)) || text_of(message).is_empty();
-            if has_tools || !is_about_tools {
-                let copy = sent.iter().rev().find(|it| id_of(it) == id_of(message));
-                let is_there = copy.is_some_and(|copy| {
-                    has_all(&text_of(copy), &text_of(message))
-                        && (!has_tools || has_calls(copy, message))
-                });
-                if !is_there {
-                    return true;
-                }
-            }
-            if *origin == Origin::Page {
-                break;
-            }
-        }
-        false
+            let is_there = |copy| {
+                has_all(&text_of(copy), &text_of(message))
+                    && (!has_tools || has_calls(copy, message))
+            };
+            (has_tools || !is_about_tools) && !copy_of(message).is_some_and(is_there)
+        })
     }
 
     /// The state a run starts from, or has set.
@@ -639,9 +637,13 @@ impl Thread {
         self.trim(&[], true);
     }
 
-    /// A state or an activity that is too large for one event cannot be shown again.
+    /// A state or an activity that a page refuses cannot be shown again. The page then has
+    /// to hear that this is not all, as after a run that was cut.
     fn drop_what_no_page_reads(&mut self) {
         let is_too_large = |state: &mut Value| {
+            if patch::size(state) > MAX_STATE {
+                return true;
+            }
             let event = replay::state_event(state.take());
             let size = replay::size_of(&event);
             if let Event::StateSnapshot(event) = event {
@@ -656,8 +658,10 @@ impl Thread {
         let mut last_first: Vec<&Shown> = self.activities.iter().collect();
         last_first.sort_by_key(|it| std::cmp::Reverse(it.changed));
         let mut left = KEPT_BYTES;
+        let cut = &mut self.cut;
         let fits = |it: &&&Shown| {
             let size = replay::size_of(&replay::activity_event(&it.message));
+            *cut |= size.is_none();
             let rest = size.and_then(|size| left.checked_sub(size));
             left = rest.unwrap_or(left);
             rest.is_some()

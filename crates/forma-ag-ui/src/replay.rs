@@ -3,6 +3,8 @@
 //! The standard has no other form for it. A message that is streamed again would be
 //! added to the one the page holds (`events/lifecycle.mdx`, "Several runs on one stream").
 
+use std::collections::BTreeSet;
+
 use serde_json::{json, Value};
 
 use crate::sse::write_json;
@@ -15,7 +17,7 @@ use crate::types::{
 
 /// The bytes of JSON one event may have. A page reads 1 MiB, and what stands around
 /// the value has room beside it.
-const ROOM: usize = 1_048_576 - 1_024;
+pub(crate) const ROOM: usize = 1_048_576 - 1_024;
 
 /// The member of `forwardedProps` with Forma's additions, and the one that asks for this.
 const FORMA: &str = "forma";
@@ -56,19 +58,34 @@ pub(crate) fn only_on_the_page(sent: &[Message], thread: &Thread) -> Vec<Message
     .collect()
 }
 
-/// The thread as snapshots: its messages with the activities at their places, the
-/// state, and each activity that does not fit in with the messages.
+/// The thread as snapshots: the state, its messages with the activities at their
+/// places, and each activity that does not fit in with the messages.
+///
+/// The state comes first. The messages of a page say whether it is behind, so one
+/// that lost the rest of the response must not have them without the state.
 ///
 /// The messages go in one event, because each such event is the whole conversation.
 /// When there is no room for all, the oldest stay out, and `metadata.forma.leftOut`
 /// says how many are missing. `own` are messages that only the page has.
 ///
 /// The ones in `brought` came with this request. If there is no room for them, no
-/// messages are sent: the page would lose what it has just shown. What a person just
-/// said stands on the page already, and a snapshot moves nothing. So one without
-/// their words comes first, and what the page missed gets its place before them.
-pub(crate) fn snapshots(thread: &Thread, own: Vec<Message>, brought: &[String]) -> Vec<Event> {
-    let mut events = Vec::new();
+/// messages are sent: the page would lose what it has just shown.
+///
+/// The request `named` what the page holds. A snapshot moves nothing there and puts
+/// what is new at the end. So if the page has something that stands behind a message
+/// it missed, a snapshot of what comes before that is sent first.
+pub(crate) fn snapshots(
+    thread: &Thread,
+    own: Vec<Message>,
+    brought: &[String],
+    named: &BTreeSet<String>,
+) -> Vec<Event> {
+    let mut events: Vec<Event> = thread
+        .state()
+        .cloned()
+        .map(state_event)
+        .into_iter()
+        .collect();
     let mut apart: Vec<&ActivityMessage> = Vec::new();
     let entries = thread.entries();
 
@@ -128,23 +145,41 @@ pub(crate) fn snapshots(thread: &Thread, own: Vec<Message>, brought: &[String]) 
                 ..Default::default()
             }));
         };
-        let is_just_said = |message: &Message| {
-            let is_brought = |id: &str| brought.iter().any(|it| it == id);
-            matches!(message, Message::User(_)) && id_of(message).is_some_and(is_brought)
-        };
-        // Words that only the page has never go off it, not for a moment.
-        if own.is_empty() && kept.iter().any(|message| is_just_said(message)) {
-            let before = messages.iter().filter(|message| !is_just_said(message));
-            send(before.cloned().collect());
+        if let Some(at) = out_of_place(&messages, named) {
+            let (before, behind) = messages.split_at(at);
+            // An activity that went off the page would lose what was typed into it. A page
+            // that names none may have them all the same.
+            let is_activity = |message: &&Message| matches!(message, Message::Activity(_));
+            let names_any = messages
+                .iter()
+                .filter(is_activity)
+                .any(|it| is_in(named, it));
+            let stays = behind.iter().filter(is_activity);
+            let stays = stays.filter(|message| !names_any || is_in(named, message));
+            // Words that only the page has never go off it, not for a moment.
+            send(before.iter().chain(stays).chain(&own).cloned().collect());
         }
         messages.extend(own);
         send(messages);
     } else {
         apart.extend(thread.activities());
     }
-    events.extend(thread.state().cloned().map(state_event));
     events.extend(apart.into_iter().map(activity_event));
     events
+}
+
+fn is_in(named: &BTreeSet<String>, message: &Message) -> bool {
+    id_of(message).is_some_and(|id| named.contains(id))
+}
+
+/// The first message that the page has and that stands behind one it does not have.
+fn out_of_place(messages: &[Message], named: &BTreeSet<String>) -> Option<usize> {
+    let mut is_missing = false;
+    messages.iter().position(|message| {
+        let is_said = !matches!(message, Message::Activity(_));
+        is_missing |= is_said && !is_in(named, message);
+        is_missing && is_said && is_in(named, message)
+    })
 }
 
 pub(crate) fn state_event(snapshot: Value) -> Event {

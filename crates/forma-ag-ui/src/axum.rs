@@ -1,5 +1,6 @@
 //! The run request as an Axum extractor.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::future::poll_fn;
 use std::pin::pin;
@@ -18,7 +19,7 @@ use tokio::time::timeout;
 
 use crate::channel::{ChannelError, ChannelSink, RunStream};
 use crate::input::parse_input;
-use crate::limits::{Gate, Lease, Limits, RunBudget};
+use crate::limits::{Gate, Lease, Limits, RunBudget, Slot};
 use crate::record::{Open, Place, Record, ThreadSink};
 use crate::replay;
 use crate::run::{Run, RunError, RunIds, Sink};
@@ -360,10 +361,10 @@ impl WebOrigin {
 ///
 /// # A page that does not have the conversation
 ///
-/// The messages of a request say what the page holds. If the last thing that was
-/// said is not among them, or says something else there, the page was loaded again,
-/// lost a response, or is another tab. Its run then begins with the thread as
-/// snapshots: the messages, the state and the activities. The run starts from that
+/// The messages of a request say what the page holds. If something is missing among
+/// them that was said after the oldest one, or is cut short there, the page lost a
+/// response or is another tab. Its run then begins with the thread as
+/// snapshots: the state, the messages and the activities. The run starts from that
 /// state, and not from the one in the request, which is older.
 ///
 /// A page that was just opened asks for the snapshots alone, with
@@ -385,6 +386,8 @@ pub struct RunRequest<O> {
     store: Arc<dyn ThreadStore>,
     /// `None` for a page that asks for the thread alone: no run is open, and nothing is saved.
     lease: Option<Lease>,
+    /// For a response that asked no budget: it counts as a run until the page has read it.
+    slot: Option<Arc<Slot>>,
     key: String,
 }
 
@@ -461,6 +464,8 @@ impl<O: Owner> RunRequest<O> {
                 Message::Assistant(message) => message.tool_calls.is_some(),
                 _ => false,
             });
+        let ids_on_the_page = request.messages.iter().filter_map(id_of);
+        let named: BTreeSet<String> = ids_on_the_page.map(str::to_owned).collect();
         let is_behind = is_replay || thread.says_more_than(&request.messages, has_tools);
         let own = if is_behind {
             replay::only_on_the_page(&request.messages, &thread)
@@ -508,11 +513,12 @@ impl<O: Owner> RunRequest<O> {
                 input: input(&thread, admitted),
                 ids,
                 dropped: None,
-                head: replay::snapshots(&thread, own, &[]),
+                head: replay::snapshots(&thread, own, &[], &named),
                 thread,
                 revision,
                 store: endpoint.store,
                 lease: None,
+                slot: Some(lease.slot()),
                 key,
             });
         }
@@ -538,7 +544,7 @@ impl<O: Owner> RunRequest<O> {
         thread.begin(&ids.run_id, messages)?;
         let own = if asks_again { own } else { Vec::new() };
         let head = if is_behind {
-            replay::snapshots(&thread, own, &brought)
+            replay::snapshots(&thread, own, &brought, &named)
         } else {
             Vec::new()
         };
@@ -564,6 +570,7 @@ impl<O: Owner> RunRequest<O> {
             thread,
             revision,
             store: endpoint.store,
+            slot: asks_again.then(|| lease.slot()),
             lease: Some(lease),
             key,
         })
@@ -603,6 +610,7 @@ impl<O> RunRequest<O> {
             revision,
             store,
             lease,
+            slot,
             key: owner,
             ..
         } = self;
@@ -610,7 +618,8 @@ impl<O> RunRequest<O> {
             return Ok(RunStream::spawn(move |page| async move {
                 // On an error the page is gone.
                 let _ = restate(page, ids, head, &thread).await;
-            }));
+            })
+            .holding(slot));
         };
         let revision = store
             .save(&owner, &ids.thread_id, revision, &thread)
@@ -659,7 +668,8 @@ impl<O> RunRequest<O> {
                 return;
             }
             work(input, run).await;
-        }))
+        })
+        .holding(slot))
     }
 }
 

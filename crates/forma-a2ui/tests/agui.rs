@@ -1026,7 +1026,7 @@ mod kept {
             2,
             "no agent ran"
         );
-        let messages = replayed[1]["messages"].as_array().expect("messages");
+        let messages = replayed[2]["messages"].as_array().expect("messages");
         let activity = messages.iter().find(|it| it["role"] == "activity");
         let content = activity.expect("the surface")["content"]["a2ui_operations"].clone();
         let content = content.as_array().expect("a list");
@@ -1044,7 +1044,7 @@ mod kept {
         );
 
         // The page names the surface, with the state that it was given.
-        let state = replayed[2]["snapshot"].clone();
+        let state = replayed[1]["snapshot"].clone();
         let next = server
             .run("r4", asking_with(state, says("q4", "5 orders")))
             .await;
