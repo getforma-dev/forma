@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::thread;
 
-use forma_a2ui::types::AgentToRendererMessage;
+use forma_a2ui::types::{AgentToRendererMessage, ErrorCode};
 use forma_a2ui::{
     diff, references, Catalog, Difference, Scope, Surface, ValidationConfig, Validator,
 };
@@ -210,6 +210,29 @@ fn data_is_written_where_it_changed_and_nowhere_else() {
             json!({ "form": { "a": { "n": 2, "note": "" }, "b": 2 } }),
             vec![write("/form/a/n", &json!(2)), write("/form/b", &json!(2))],
         ),
+        // So it is in the rows of a list, and in a row that did not change at all.
+        (
+            json!({ "rows": [{ "qty": "", "price": 1 }, { "qty": "", "price": 2 }] }),
+            json!({ "rows": [{ "qty": "", "price": 3 }, { "qty": "", "price": 4 }] }),
+            vec![
+                write("/rows/0/price", &json!(3)),
+                write("/rows/1/price", &json!(4)),
+            ],
+        ),
+        (
+            json!({ "k": 0, "rows": [[{ "qty": "" }], { "n": 1 }, { "n": 2 }] }),
+            json!({ "k": 0, "rows": [[{ "qty": "" }], { "n": 3 }, { "n": 4 }] }),
+            vec![write("/rows/1/n", &json!(3)), write("/rows/2/n", &json!(4))],
+        ),
+        // In a list that got longer the rows may have moved, and what was typed has no row to stay in.
+        (
+            json!({ "k": 0, "rows": [{ "qty": "", "n": 1 }, { "qty": "", "n": 2 }] }),
+            json!({ "k": 0, "rows": [{ "qty": "", "n": 3 }, { "qty": "", "n": 1 }, { "qty": "", "n": 2 }] }),
+            vec![write(
+                "/rows",
+                &json!([{ "qty": "", "n": 3 }, { "qty": "", "n": 1 }, { "qty": "", "n": 2 }]),
+            )],
+        ),
         // An object of which nothing stays is written whole.
         (
             json!({ "k": 0, "sum": { "a": 1, "b": 1 } }),
@@ -406,6 +429,49 @@ fn a_change_that_the_page_would_refuse_is_a_full_paint() {
     );
 }
 
+/// The differ knows the old surface and none before it, so a component that was left behind earlier can make
+/// the page refuse a change. A server that keeps a `Validator` for the page finds out before it sends.
+#[test]
+fn a_component_left_behind_earlier_can_make_the_page_refuse_a_change() {
+    // Long enough for a full paint to be no choice.
+    let screen = |children: Value, more: &[(&str, &str, Value)]| {
+        let long = ("p", "Text", json!({ "text": "x".repeat(900) }));
+        let root = ("root", "Box", json!({ "children": children }));
+        surface(&[&[root, long], more].concat(), &json!({}))
+    };
+    let first = screen(
+        json!(["g", "p"]),
+        &[
+            ("g", "Grid", json!({ "children": ["c"] })),
+            ("c", "Cell", json!({})),
+        ],
+    );
+    let second = screen(json!(["p"]), &[]);
+    let third = screen(json!(["c", "p"]), &[("c", "Text", json!({ "text": "x" }))]);
+
+    let mut page = Validator::new(vec![own()], ValidationConfig::outgoing());
+    let paint = json!(first.paint().expect("it can be painted"));
+    assert_eq!(page.check(&paint), Ok(()));
+    for message in changes(&first, &second).expect("a change") {
+        assert_eq!(page.check(&message), Ok(()));
+    }
+    let last = changes(&second, &third).expect("a change");
+    assert_eq!(last.len(), 1);
+    let refused = page.check(&last[0]).expect_err("the grid still names `c`");
+    assert!(
+        refused
+            .iter()
+            .any(|it| it.code == ErrorCode::UnallowedChild),
+        "{refused:?}"
+    );
+
+    // The full paint that follows puts it right.
+    let delete = json!({ "version": "1.0", "deleteSurface": { "surfaceId": "s" } });
+    let paint = json!(third.paint().expect("it can be painted"));
+    assert_eq!(page.check(&delete), Ok(()));
+    assert_eq!(page.check(&paint), Ok(()));
+}
+
 /// The page draws at most 10,000 nodes, also between two messages.
 #[test]
 fn no_surface_on_the_way_draws_too_much() {
@@ -460,6 +526,61 @@ fn no_surface_on_the_way_draws_too_much() {
     assert_eq!(changes(&thick, &thin), Some(expected));
 }
 
+/// A full paint would carry all of the data, so an object that keeps a member is written whole before that.
+#[test]
+fn an_object_is_written_whole_before_the_surface_is_painted() {
+    // One by one, the twenty numbers are more bytes than the paint.
+    let kpi = |value: usize| {
+        let numbers = (0..20).map(|index| (format!("m{index}"), json!(value)));
+        let unit = ("unit".to_owned(), json!("EUR"));
+        Value::Object(numbers.chain([unit]).collect())
+    };
+    let small = |value: usize| {
+        let ids: Vec<String> = (0..10).map(|index| format!("t{index}")).collect();
+        let mut components = vec![("root", "Box", json!({ "children": ids }))];
+        for (index, id) in ids.iter().enumerate() {
+            let text = json!({ "text": { "@path": format!("/kpi/m{index}") } });
+            components.push((id, "Text", text));
+        }
+        let data = json!({ "kpi": kpi(value), "form": { "note": "" } });
+        surface(&components, &data)
+    };
+    let expected = vec![write("/kpi", &kpi(2))];
+    assert_eq!(changes(&small(1), &small(2)), Some(expected));
+
+    // Each member is a message of its own, and a page keeps 200. The long one that stays makes the
+    // members fewer bytes than the object.
+    let members = |count: usize, value: usize| {
+        let members = (0..count).map(|index| (format!("m{index}"), json!(value)));
+        let long = ("k".to_owned(), json!("x".repeat(40_000)));
+        Value::Object(members.chain([long]).collect())
+    };
+    let inside = |count: usize, value: usize| {
+        with_data(&json!({ "form": { "note": "" }, "it": members(count, value) }))
+    };
+    let messages = changes(&inside(200, 1), &inside(200, 2));
+    assert_eq!(messages.map(|it| it.len()), Some(200));
+    let messages = changes(&inside(201, 1), &inside(201, 2));
+    assert_eq!(messages, Some(vec![write("/it", &members(201, 2))]));
+
+    // The components are a message too.
+    let with_text = |text: &str, value: usize| {
+        let components = [
+            ("root", "Box", json!({ "children": ["short", "long"] })),
+            ("short", "Text", json!({ "text": text })),
+            ("long", "Text", json!({ "text": "x".repeat(900) })),
+        ];
+        let data = json!({ "k": 0, "it": members(200, value) });
+        surface(&components, &data)
+    };
+    let expected = vec![
+        write("/it", &members(200, 2)),
+        update(&json!([{ "id": "short", "component": "Text", "text": "b" }])),
+    ];
+    let messages = changes(&with_text("a", 1), &with_text("b", 2));
+    assert_eq!(messages, Some(expected));
+}
+
 #[test]
 fn a_change_that_costs_more_than_the_surface_is_a_full_paint() {
     let small = |text: &str| {
@@ -469,20 +590,6 @@ fn a_change_that_costs_more_than_the_surface_is_a_full_paint() {
         )
     };
     assert_eq!(changes(&small("one"), &small("two")), None);
-
-    // Each member is a message of its own, and a page keeps 200.
-    let members = |count: usize, value: usize| {
-        let members = (0..count).map(|index| (format!("m{index}"), json!(value)));
-        let data: Map<String, Value> = members
-            .chain([("k".to_owned(), json!("x".repeat(40_000)))])
-            .collect();
-        with_data(&Value::Object(data))
-    };
-    assert_eq!(
-        changes(&members(200, 1), &members(200, 2)).map(|it| it.len()),
-        Some(200)
-    );
-    assert_eq!(changes(&members(201, 1), &members(201, 2)), None);
 
     // An index past 10,000 cannot be written, so the list is.
     let list = |last: &str| {

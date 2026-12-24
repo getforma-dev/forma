@@ -391,7 +391,7 @@ Each name is followed by its line in the file.
 **FORMA-484, the bridge.** Size: M, at the upper end. Most of the risk is in the first two browser parts.
 
 - Browser: activity content to engine (snapshot, appended delta, any other patch, dropped activity); surface ownership across activities with keep-or-rebuild; status states, closed when a run ends; the trusted flag and the 200-message limit; the queue for `error` messages and the request builder. The application starts the runs ([ARCHITECTURE.md](ARCHITECTURE.md) section 6).
-- Server: full-paint and delta events from the builder and differ of FORMA-483; reading `a2uiAction` and `forma` by version, and choosing the kind of request.
+- Server: full-paint and delta events from the builder and differ of FORMA-483; reading `a2uiAction` and `forma` by version, and choosing the kind of request. A server that keeps a `Validator` for the thread's page applies the messages of a difference to it before it sends them, and paints in full if one is refused: the differ does not know what earlier surfaces left on the page ([ARCHITECTURE.md](ARCHITECTURE.md), D21).
 - *Unnecessary:* reading A2UI out of tool results, reading double-encoded text, sending status states, and taking message ids apart.
 - *Left to FORMA-523:* both function pairs. The place is fixed here and the queue is shared.
 - Of the two fixtures the ticket names, only `adk-express-1.0-live.json` is a stream. `a2ui-1.0-basic-catalog.json` is the catalog that goes in the context entry. The other captured streams are A2UI 0.9 or carry no A2UI, and are out of scope.

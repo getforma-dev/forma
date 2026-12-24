@@ -29,9 +29,12 @@ pub enum Difference {
 /// Data and components travel in messages of their own. A component that changed is sent whole, because the
 /// standard has nothing smaller. Data is written where it changed:
 ///
-/// - **A member of an object that did not change is not sent again.** A person may have typed into it since.
-/// - A list is written whole when that is shorter than its changed items one by one. It has to be when it
-///   gets shorter, because the standard cannot remove an item.
+/// - **A member of an object that did not change is not sent again**, also in the rows of a list. A person may
+///   have typed into it since. Only when the change would otherwise be a full paint, which carries all of the
+///   data, is an object written whole where that is shorter.
+/// - A list is written whole when that is shorter than its changed items one by one and sends no such member
+///   again. When it gets longer its rows may have moved, so only the length counts. When it gets shorter it has
+///   to be written whole, because the standard cannot remove an item.
 /// - An object that gets a `null` is written whole, because a write of `null` deletes.
 ///
 /// The messages were applied to `old` before they are given back, and gave `new`. The answer is a full
@@ -71,40 +74,41 @@ fn changes(old: &Surface, new: &Surface, most: usize) -> Option<Vec<Value>> {
         body["surfaceId"] = json!(new.id());
         message(kind, body)
     };
-    let components = (!components.is_empty())
-        .then(|| message("updateComponents", json!({ "components": components })));
+    let components: Vec<Value> = (!components.is_empty())
+        .then(|| message("updateComponents", json!({ "components": components })))
+        .into_iter()
+        .collect();
+    let bytes = |messages: &[Value]| messages.iter().map(json_bytes).sum::<usize>();
 
     let (before, after) = (old.model(), new.model());
     let empty = message("updateDataModel", json!({ "path": "", "value": 0 }));
-    // Two quotes and one digit stand where the path and the value go.
-    let envelope = json_bytes(&empty) - 3;
-    let mut writes = Planner { envelope }.change("", &before, &after)?.writes;
-    if writes.len() + components.iter().len() > MAX_MESSAGES {
-        return None;
-    }
-    // A list that loses rows does so before another gains them, or the surface could draw too much on the way.
-    writes.sort_by_key(|write| !write.shrinks);
-    let writes = writes.into_iter().map(|write| {
-        let value = write.value.unwrap_or(&Value::Null);
-        message(
-            "updateDataModel",
-            if write.path.is_empty() {
+    let write = |keep: bool| {
+        let planner = Planner {
+            // Two quotes and one digit stand where the path and the value go.
+            envelope: json_bytes(&empty) - 3,
+            room: MAX_MESSAGES - components.len(),
+            keep,
+        };
+        let mut writes = planner.change("", &before, &after)?.writes;
+        if writes.len() > planner.room {
+            return None;
+        }
+        // A list that loses rows does so before another gains them, or the surface could draw too much on the way.
+        writes.sort_by_key(|write| !write.shrinks);
+        let writes = writes.into_iter().map(|write| {
+            let value = write.value.unwrap_or(&Value::Null);
+            let body = if write.path.is_empty() {
                 json!({ "value": value })
             } else {
                 json!({ "path": write.path, "value": value })
-            },
-        )
-    });
-    let writes: Vec<Value> = writes.collect();
-    if writes
-        .iter()
-        .chain(&components)
-        .map(json_bytes)
-        .sum::<usize>()
-        > most
-    {
-        return None;
-    }
+            };
+            message("updateDataModel", body)
+        });
+        let writes: Vec<Value> = writes.collect();
+        (bytes(&writes) + bytes(&components) <= most).then_some(writes)
+    };
+    // A full paint would send every member again, so before that some objects are written whole.
+    let writes = write(true).or_else(|| write(false))?;
 
     // One order may pass through a surface that draws too much where the other does not.
     let data_first: Vec<Value> = writes.iter().chain(&components).cloned().collect();
@@ -141,7 +145,7 @@ struct Write<'a> {
 struct Plan<'a> {
     writes: Vec<Write<'a>>,
     bytes: usize,
-    /// A member of an object here stays as it is, so the object is not written whole.
+    /// A member of an object here stays as it is, and a write of the whole place would send it again.
     keeps: bool,
 }
 
@@ -156,6 +160,10 @@ impl<'a> Plan<'a> {
 struct Planner {
     /// The bytes of a message without its path and its value.
     envelope: usize,
+    /// The most writes there may be.
+    room: usize,
+    /// Whether a place with a member that stays is never written whole.
+    keep: bool,
 }
 
 impl Planner {
@@ -184,12 +192,12 @@ impl Planner {
             _ => None,
         };
         if let Some(inside) = inside {
-            let whole = (!inside.keeps).then(|| self.write(path, Some(old), Some(new)));
-            return Some(
-                whole
-                    .filter(|it| it.bytes <= inside.bytes)
-                    .unwrap_or(inside),
-            );
+            if self.keep && inside.keeps {
+                return Some(inside);
+            }
+            let whole = self.write(path, Some(old), Some(new));
+            let better = whole.bytes <= inside.bytes || inside.writes.len() > self.room;
+            return Some(if better { whole } else { inside });
         }
         (!new.is_null()).then(|| self.write(path, Some(old), Some(new)))
     }
@@ -228,6 +236,7 @@ impl Planner {
         for (index, value) in new.iter().enumerate() {
             let before = old.get(index);
             if before == Some(value) {
+                plan.keeps |= has_members(value);
                 continue;
             }
             if index > MAX_LIST_INDEX {
@@ -242,8 +251,18 @@ impl Planner {
                 None => self.write(&path, None, Some(value)),
             });
         }
-        plan.keeps = false;
+        // The rows of a list that got longer may have moved, and then what was typed belongs to no place.
+        plan.keeps &= new.len() == old.len();
         Some(plan)
+    }
+}
+
+/// Whether there is an object with a member in here.
+fn has_members(value: &Value) -> bool {
+    match value {
+        Value::Object(members) => !members.is_empty(),
+        Value::Array(items) => items.iter().any(has_members),
+        _ => false,
     }
 }
 

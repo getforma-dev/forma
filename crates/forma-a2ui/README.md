@@ -40,9 +40,9 @@ match diff(&shown, &surface)? {                            // the page has `show
 | | |
 |---|---|
 | A mistake | Found at the line that makes it. `paint` reports what only the whole can show, such as a child that never came |
-| Data | Written where it changed. A member of an object that did not change is not sent again, because a person may have typed into it |
+| Data | Written where it changed. A member of an object that did not change is not sent again, also in the rows of a list, because a person may have typed into it. It is when a list gets longer or shorter, or when the choice is a full paint, which sends all of the data |
 | A row more | With rows as components, the list of ids and the new row. With rows in the data, one write at the end of a list, and in the middle the rows after it too |
-| A full paint | When the changes would be more bytes, more than 200 messages, or refused by the page |
+| A full paint | When the changes would be more bytes, more than 200 messages, or refused by the page that shows the old surface |
 
 ## Take what a person did
 
