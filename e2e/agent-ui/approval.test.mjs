@@ -55,7 +55,13 @@ async function visitor() {
       return {
         page,
         async say(words) { await page.fill('input[name=words]', words); await page.press('input[name=words]', 'Enter'); },
-        press: name => page.getByRole('button', { name, exact: true }).click(),
+        // A form takes no press for half a second after it came, and nothing on it says so. The page's own clock, so that this comes after its timer.
+        async press(name) {
+          const button = page.getByRole('button', { name, exact: true });
+          await button.waitFor();
+          await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 600)));
+          await button.click();
+        },
         pick: name => page.getByRole('radio', { name, exact: true }).check(),
         hears: words => page.waitForFunction(words => document.querySelector('output').textContent.endsWith(words), words),
         stands: words => page.waitForFunction(words => document.querySelector('.a2ui-questions-text').textContent === words, words),
@@ -87,6 +93,53 @@ test('the agent asks, the form appears, the person answers, and the run resumes 
   await tab.press('Decline');
   await tab.hears('The autumn report stays.');
   assert.equal(ada.requests.at(-1).resume[0].status, 'cancelled');
+  assert.deepEqual(ada.problems, []);
+});
+
+test('a question without a schema: a press on Approve is a yes for the server, and one on Decline a no', async () => {
+  const ada = await visitor();
+  for (const [name, hears, entry] of [['Decline', 'The draft report stays.', { status: 'cancelled' }], ['Approve', 'The draft report is deleted.', { status: 'resolved' }]]) {
+    const tab = await ada.tab(`plain-${name}`);
+    await tab.say('delete the draft report');
+    await tab.page.getByText('Delete the draft report?').waitFor();
+    await tab.press(name);
+    await tab.hears(hears);
+    const [{ interruptId, ...sent }] = ada.requests.at(-1).resume;
+    assert.match(interruptId, /\/draft$/);
+    assert.deepEqual(sent, entry);
+    await tab.stands('Your answer was sent.');
+  }
+  assert.deepEqual(ada.problems, []);
+});
+
+test('an answer that no question waits for is never called sent: another page was faster, or the server forgot the thread', async () => {
+  const ada = await visitor();
+  const [first, second] = [await ada.tab('older'), await ada.tab('older')];
+  await first.say('delete the spring report');
+  await first.page.getByText('Delete the spring report?').waitFor();
+  await second.page.reload();
+  await second.page.getByText('Delete the spring report?').waitFor();
+  await first.press('Decline');
+  await first.hears('The spring report stays.');
+  await first.say('delete the autumn report');
+  await first.page.getByText('Delete the autumn report?').waitFor();
+  await first.press('Decline');
+  await first.hears('The autumn report stays.');
+  // The second page still shows the first question, and two have been answered since.
+  await second.pick('Yes');
+  await second.press('Send');
+  await second.stands('This was answered already.');
+  assert.equal(await second.forms(), 0);
+
+  // The thread is gone from the server. For the page that is as if its question had been asked on another thread.
+  const tab = await ada.tab('forgotten');
+  await tab.say('delete the draft report');
+  await tab.page.getByText('Delete the draft report?').waitFor();
+  await ada.context.route('**/agent', route => route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON(), threadId: 'new-one', messages: [] }) }));
+  await tab.press('Approve');
+  await tab.stands('This question is not open any more, so your answer did not count.');
+  await tab.page.getByText('Delete the draft report?').waitFor();
+  assert.equal(await tab.page.locator('.a2ui-surface button').count(), 0);
   assert.deepEqual(ada.problems, []);
 });
 

@@ -623,11 +623,15 @@ impl<O> RunRequest<O> {
             })
             .holding(slot));
         };
+        let asks_again = thread.interrupts().to_vec();
+        // Until the run has ended, what the store has is a run that was cut. If this process
+        // dies now, nobody else would say so, and the page would take the thread for whole.
+        let was_cut = thread.set_cut(asks_again.is_empty() || thread.is_cut());
         let revision = store
             .save(&owner, &ids.thread_id, revision, &thread)
             .await
             .map_err(refusal)?;
-        let asks_again = thread.interrupts().to_vec();
+        thread.set_cut(was_cut);
         if asks_again.is_empty() {
             thread.set_state(input.state.clone());
         }

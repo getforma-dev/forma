@@ -45,6 +45,8 @@ interface Question {
 
 /** When a form has come or changed, none takes a press for this long, in milliseconds: the second click of a double click was meant for what stood there before. */
 const SETTLES = 500;
+/** So long after the start of a run it has the answer, in milliseconds, unless its server said otherwise. */
+const HEARD = 200;
 /** The longest time that a timer can wait. */
 const LONGEST = 2 ** 31 - 1;
 /** The server's words for: another page was faster. */
@@ -95,7 +97,9 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     const texts = [...(said === undefined ? [] : [said]), ...(isAsked ? [] : [words('failed')]), ...(form?.notes ?? [])];
     const inputs: { readonly id: string }[] = [];
     let presses: Press[] = ['decline'];
-    if (given) {
+    // What was asked stands there, and nothing that would say yes or no to it.
+    if (isLost(interrupts)) presses = [];
+    else if (given) {
       texts.push(words('kept', { answer: words(given.press) }));
       presses = ['change'];
     } else if (isOver) {
@@ -111,7 +115,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     }
     const lines = texts.map((text, index) => ({ id: `text${index}`, component: 'Text', text }));
     return [
-      { id: 'root', component: 'Column', children: [...lines, ...inputs, { id: 'buttons' }].map(({ id }) => id) }, ...lines, ...inputs,
+      { id: 'root', component: 'Column', children: [...lines, ...inputs, ...(presses.length > 0 ? [{ id: 'buttons' }] : [])].map(({ id }) => id) }, ...lines, ...inputs,
       { id: 'buttons', component: 'Row', children: presses },
       ...presses.flatMap(press => [
         { id: press, component: 'Button', child: `${press}_text`, action: { event: { name: press } }, '@checks': [{ condition: at('/isOpen') }] },
@@ -206,7 +210,8 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     // The run may have asked something else since, and that is not to be written over.
     for (const question of shown) if (isDone || question === last) keep(question);
     const isLate = expire() || code === 'INTERRUPT_EXPIRED';
-    if (untrack(questions).length > 0) tell(isDone ? 'asked' : isLate ? 'expired' : 'unsent');
+    const open = untrack(questions);
+    if (open.length > 0) tell(!isDone ? (isLate ? 'expired' : 'unsent') : waits(open));
     else tell(isDone ? 'sent' : ELSEWHERE.test(code) ? 'answered' : undefined);
     arm();
   };
@@ -260,7 +265,10 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
         question.view?.dispose();
         question.view = undefined;
       }
-      tell(isSending ? 'sent' : undefined);
+      clearTimeout(settles);
+      // The run has begun, and a server that left the answer out says so with its next words.
+      if (isSending) settles = setTimeout(tell, HEARD, 'sent');
+      else tell(undefined);
     } else if (!jsonEquals(timeless(now), asked)) ask(now);
     // Where the form stood that the person was in, and never on a button of the next one.
     if (isThere && !element.contains((element.getRootNode() as Document | ShadowRoot).activeElement)) rest(sentence);
@@ -272,7 +280,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
       }));
     });
     expire();
-    tell('asked');
+    tell(waits(now));
     arm();
   };
 
@@ -296,4 +304,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
 
 /** To tell whether two are the same question. Whether its time counts changes with the clock, and when a run has its answer. */
 const timeless = (interrupts: readonly PendingInterrupt[]): PendingInterrupt[] => interrupts.map(each => ({ ...each, expired: false }));
+/** The server takes all answers of a request or none, so they are lost together. */
+const isLost = (interrupts: readonly PendingInterrupt[]): boolean => interrupts[0]?.lost === true;
+const waits = (interrupts: readonly PendingInterrupt[]): MessageKey => (isLost(interrupts) ? 'lost' : 'asked');
 const cancelled = ({ id }: PendingInterrupt): ResumeEntry => ({ interruptId: id, status: 'cancelled' });

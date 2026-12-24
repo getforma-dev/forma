@@ -313,6 +313,41 @@ it('a question that another page answered leaves, and says so', async () => {
   }
 });
 
+it('an answer that the server left out is never called sent, and the question stands without a button until the next run', async () => {
+  const page = openPage();
+  await page.asks({ id: 'i', message: 'Delete the spring report?' }, { id: 'j', message: 'And the copy?', responseSchema: APPROVED });
+  page.press('Approve', 0);
+  await page.settle();
+  const said: string[] = [];
+  const sentence = page.host.querySelector('.a2ui-questions-text')!;
+  new MutationObserver(() => said.push(sentence.textContent!)).observe(sentence, { childList: true, characterData: true, subtree: true });
+  const dropped = { type: 'CUSTOM', name: 'forma.input.dropped', value: { version: 1, dropped: [{ kind: 'resumeEntry', name: 'i' }, { kind: 'resumeEntry', name: 'j' }], more: 0 } };
+  let finish!: (events: object[]) => void;
+  page.replies.push({ hold: new Promise(resolve => { finish = resolve; }) });
+  page.pick(0, 'Yes', 1);
+  page.press('Send', 1);
+  finish([dropped, DONE]);
+  await vi.waitFor(() => expect(page.sentence()).toBe('This question is not open any more, so your answer did not count.'));
+  await vi.waitFor(() => expect(page.client.store.status()).toBe('finished'));
+  await page.settle();
+  expect([page.frames().map(frame => frame.querySelector('.a2ui-surface-content')!.textContent), page.host.querySelectorAll('button, input')]).toEqual([['Delete the spring report?', 'And the copy?'], expect.objectContaining({ length: 0 })]);
+  expect(page.sentence()).toBe('This question is not open any more, so your answer did not count.');
+  expect(said).not.toContain('Your answer was sent.');
+  // The person goes on, and nothing asks for an answer first.
+  page.replies.push([DONE]);
+  expect((await page.run()).status).toBe('finished');
+  expect([page.frames(), page.sentence(), page.sent()]).toEqual([[], '', undefined]);
+  // A question that is asked anew takes its place.
+  page.replies.push([ask({ id: 'k', message: 'Delete it?' })]);
+  await page.run();
+  await page.settle();
+  page.press('Approve');
+  page.replies.push([dropped, ask({ id: 'l', message: 'Delete it?' })]);
+  await vi.waitFor(() => expect(page.requests).toHaveLength(5));
+  await vi.waitFor(() => expect(page.sentence()).toBe('Reports assistant is waiting for your answer.'));
+  expect(page.presses()).toEqual(['Approve', 'Decline']);
+});
+
 it('an answer callback that throws, or starts no run, leaves the form as it was', async () => {
   let answer = (): Promise<undefined> => Promise.reject(new Error('a defect of the page'));
   const page = openPage({ answer: () => answer() });

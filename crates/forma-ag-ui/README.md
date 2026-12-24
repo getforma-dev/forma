@@ -176,9 +176,13 @@ fn question(id: String, report: &str) -> Interrupt {
 
 /// The report to delete, from the question this server kept. Only the yes comes from the page.
 fn approved(answer: &Answer) -> Option<&str> {
-    let said = answer.entry.payload.as_ref();
     let is_yes = answer.entry.status == ResumeEntryStatus::Resolved
-        && said.is_some_and(|payload| payload["approved"] == json!(true));
+        && match &answer.entry.payload {
+            // To a question without a schema that is a yes. To one with a schema it is not
+            // enough: the page could not show the whole question.
+            None => answer.interrupt.response_schema.is_none(),
+            Some(payload) => payload["approved"] == json!(true),
+        };
     let report = answer.interrupt.metadata.as_ref()?.get("report")?;
     report.as_str().filter(|_| is_yes)
 }
@@ -189,6 +193,9 @@ Then `input.answers()` has each interrupt as you kept it, with the entry that an
 
 - Take what to do from the interrupt, and only the decision from the entry. The
   payload is not checked against a `response_schema`.
+- A question without a `response_schema` asks for a yes or a no, and a yes is `Resolved` without a
+  payload. That is what the forms of `@getforma/a2ui` send. Give a schema when you need more than that. An
+  entry without a payload is then a yes to the message alone, from a page that could not show the rest.
 - An id is used once on a thread. A run that repeats one ends with an error, because
   an old answer would fit the new question. A random id is the easy way.
 - `answers()` has an answer once. If the page sends the same answers again,
@@ -206,7 +213,7 @@ The page sends the same request again with a new run id, and nothing counts twic
 |---|---|---|
 | The answer to a question | The question | One more run, and `question()` has it |
 | That a tool result arrived | The result | One more run. `results()` is empty, and the result is in the history |
-| That its answers arrived | The answers | One more run, with `repeated_answers()`. Other answers than before are refused |
+| That its answers arrived | The answers | One more run, with `repeated_answers()`. Other answers than before are refused, and so are answers to an older question |
 | The question of the agent | Whatever it has | The run asks again, and your code does not run. Nothing of the request is kept: the page sends it with the answers, and your code gets both |
 
 The last row holds for a second tab on the same thread too.
@@ -234,9 +241,10 @@ the thread, and its empty state replaces what the first one made. If your page c
 once more before its first words.
 
 - The run ends as the thread's last one did. If that one was cut, this one ends as cancelled, and the page should have your
-  code draw the state again.
+  code draw the state again. A run counts as cut until it has ended. So it is the same after your server died in the middle of
+  one, and while one is open in another process that shares the store.
 - A conversation over 1 MiB comes without its oldest turns, and `metadata.forma.leftOut` says how many messages are missing.
-- While a run is open, the answer is `THREAD_BUSY`: for a moment after a reload, and as long as your model takes when another
+- While a run is open in the same process, the answer is `THREAD_BUSY`: for a moment after a reload, and as long as your model takes when another
   tab has it. Each try counts as one of the 60 requests a minute, so the page waits longer each time. The
   [README of `@getforma/a2ui`](../../packages/a2ui/README.md#when-the-page-is-loaded-again-and-back-and-forward) has the loop.
 - It costs no budget, so it counts as one of the owner's 4 open runs until its last event is handed to the connection.
@@ -279,7 +287,7 @@ a new thread id.
 | State, which a page with `state()` sends | Refused until you `allow_state` with a check |
 | Tools, context, `forwardedProps` | Dropped until you allow each one by name |
 | The result of a tool the page ran | Taken once, for a call this server made and waits for, if it passes the check you gave with the tool. One that does not refuses the request, or is dropped if a question follows it |
-| Answers in `resume` | Taken once, for the questions of the thread's last run. An answer to an older question is dropped |
+| Answers in `resume` | Taken once, for the questions of the thread's last run. An answer to an older question is refused with `INTERRUPT_ANSWERED`, or gets the question that is open now. One to a question that the thread does not know, as after a restart of a server that keeps threads in memory, is dropped, and the page says so to the person |
 | A state | Has room of its own: whatever a page of ours accepted fits, beside a full request |
 | More than 2 MiB, 60 requests a minute, 4 open runs, or 1 on a thread | Refused |
 
