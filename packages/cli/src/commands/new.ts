@@ -18,7 +18,7 @@ import { brokenInstall, CliRefusal, EXIT, isPermissionError, PERMISSION_ERRNOS, 
 import type { CommandSpec } from '../core/commands.js';
 import { CLIENT_NAMES, CLIENTS, syncAgents, type Client, type ClientEntry } from '../core/agents.js';
 import { dieOnceAnswered, execDisabled, NO_EXEC_ENV, signalStatus } from '../core/exec.js';
-import { readJsonFile, realWorkingDir } from '../core/project.js';
+import { includeDev, readJsonFile, realWorkingDir } from '../core/project.js';
 import { mcpDoor } from '../core/release.js';
 import { cap, stripUnsafe } from '../core/render.js';
 import { RELEASE_CRATES } from '../core/versions.js';
@@ -225,14 +225,14 @@ function mcpNextLine(name: string, client: Client): string {
   }
 }
 
-/** The ordered next lines of loop (a) (plan §8); no MCP line while the MCP door is off (D56). */
-export function newNextLines(name: string, client: Client | null, cliVersion: string): string[] {
+/** The ordered next lines of loop (a) (plan §8); no MCP line while the MCP door is off (D56). `dev` is what includeDev gives for the new app. */
+export function newNextLines(name: string, client: Client | null, cliVersion: string, dev = ''): string[] {
   const next = [`cd ${name}`];
   if (client !== null) {
     next.push('Read AGENTS.md now: the Forma rules for this app');
     if (mcpDoor()) next.push(mcpNextLine(name, client));
   }
-  next.push(`cd admin && npm ci && npm i -D -E @getforma/cli@${cliVersion}`);
+  next.push(`cd admin && npm ci${dev} && npm i -D -E @getforma/cli@${cliVersion}${dev}`);
   next.push(VERIFY_FULL_LINE);
   return next;
 }
@@ -357,7 +357,7 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
       files,
       steps: [...steps, 'The first verification compiles Rust. Allow 10 minutes or run it in the background.'],
       entry,
-      next: newNextLines(name, client, ctx.cliVersion),
+      next: newNextLines(name, client, ctx.cliVersion, includeDev(path.join(root, 'admin'), ctx.env)),
     };
     return { exit: EXIT.ok, data };
   },

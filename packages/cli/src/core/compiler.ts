@@ -30,7 +30,7 @@ import { CliRefusal } from './codes.js';
 import type { CatalogueEntry, CatalogueLookup, RawDiagnostic } from './render.js';
 import type { SsrEntry } from './entries.js';
 import { LOAD_GUARD, loadGuardPlugin, SOURCE_FILE_CAP, type OddFile, type OddWhy } from './source-guard.js';
-import { outsideModulesRefusal, readJsonFile, readRegular } from './project.js';
+import { DEV_LEFT_OUT, includeDev, outsideModulesRefusal, readJsonFile, readRegular } from './project.js';
 import { projectText } from './render.js';
 import { shownVersion, versionInText } from './versions.js';
 
@@ -135,6 +135,13 @@ export function importTarget(pkg: Record<string, unknown>, allowMain: boolean): 
   return null;
 }
 
+/** CLI-003 for a package that cannot be used as it is installed: `what`, the install that restores it, then `after` in the message. */
+function reinstall(npmDir: string, what: string, detail?: Record<string, unknown>, after = ''): CliRefusal {
+  const dev = includeDev(npmDir);
+  const line = `npm ci${dev}`;
+  return new CliRefusal('CLI-003', `${what}; run ${line}${after}${dev && DEV_LEFT_OUT}`, [line], detail);
+}
+
 /**
  * Resolves `node_modules/<name>`'s entry file and checks that its real path lies
  * under the real path of `npmDir/node_modules`; refuses with CLI-002 otherwise.
@@ -145,11 +152,9 @@ export function resolveInstalled(npmDir: string, name: string, allowMain: boolea
   const pkgDir = path.join(nodeModules, ...name.split('/'));
   if (!existsSync(path.join(pkgDir, 'package.json'))) return null;
   const pkg = readPackageJson(pkgDir);
-  if (!pkg) throw new CliRefusal('CLI-003', `${name} in node_modules has an unreadable package.json; run npm ci`, ['npm ci']);
+  if (!pkg) throw reinstall(npmDir, `${name} in node_modules has an unreadable package.json`);
   const target = importTarget(pkg, allowMain);
-  if (!target) {
-    throw new CliRefusal('CLI-003', `${name} in node_modules declares no ESM entry (exports['.'].import); run npm ci`, ['npm ci']);
-  }
+  if (!target) throw reinstall(npmDir, `${name} in node_modules declares no ESM entry (exports['.'].import)`);
   let file: string;
   let realModules: string;
   try {
@@ -161,9 +166,7 @@ export function resolveInstalled(npmDir: string, name: string, allowMain: boolea
     const gone = code === 'ENOENT' || code === 'ENOTDIR';
     const why = gone ? 'is missing from node_modules' : `could not be resolved in node_modules (${typeof code === 'string' && /^E[A-Z0-9_]{1,30}$/.test(code) ? code : 'error'})`;
     // The target is text from the installed package.json (BB-043, BB-120).
-    throw new CliRefusal('CLI-003', `${name}'s entry ${projectText(target, 80)} ${why}; run npm ci`, ['npm ci'], {
-      untrusted_fields: ['message'],
-    });
+    throw reinstall(npmDir, `${name}'s entry ${projectText(target, 80)} ${why}`, { untrusted_fields: ['message'] });
   }
   const rel = path.relative(realModules, file);
   if (rel === '' || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
@@ -242,11 +245,11 @@ function errorClass(err: unknown): string {
  * internal error. Only the error's class is named: its message carries the
  * absolute path of the file.
  */
-export async function importInstalled(found: { file: string }, name: string): Promise<Record<string, unknown>> {
+export async function importInstalled(found: { file: string }, name: string, npmDir: string): Promise<Record<string, unknown>> {
   try {
     return (await import(pathToFileURL(found.file).href)) as Record<string, unknown>;
   } catch (err) {
-    throw new CliRefusal('CLI-003', `the installed ${name} failed to load (${errorClass(err)}); run npm ci`, ['npm ci']);
+    throw reinstall(npmDir, `the installed ${name} failed to load (${errorClass(err)})`);
   }
 }
 
@@ -263,7 +266,7 @@ export function compilerInstalled(npmDir: string): boolean {
 export async function loadCompiler(npmDir: string): Promise<{ compiler: LoadedCompiler | null; reason?: string }> {
   const found = resolveInstalled(npmDir, '@getforma/compiler', false);
   if (!found) return { compiler: null, reason: NOT_INSTALLED };
-  const mod = await importInstalled(found, '@getforma/compiler');
+  const mod = await importInstalled(found, '@getforma/compiler', npmDir);
   if (typeof mod.formaSsrPlugin !== 'function') {
     return { compiler: null, reason: `the installed @getforma/compiler ${versionInText(found.version)} has no formaSsrPlugin` };
   }
@@ -292,7 +295,7 @@ export async function compilerReportsReactiveReads(npmDir: string): Promise<stri
   try {
     const found = resolveInstalled(npmDir, '@getforma/compiler', false);
     if (!found) return null;
-    const mod = await importInstalled(found, '@getforma/compiler');
+    const mod = await importInstalled(found, '@getforma/compiler', npmDir);
     return typeof mod.analyzeReactiveReadsFrom === 'function' ? found.version || 'installed' : null;
   } catch {
     // A compiler that cannot be loaded covers nothing; the compiler layer
@@ -304,13 +307,11 @@ export async function compilerReportsReactiveReads(npmDir: string): Promise<stri
 /** The app's own esbuild, from its node_modules (a direct devDependency of every template). */
 export async function loadEsbuild(npmDir: string): Promise<LoadedEsbuild> {
   const found = resolveInstalled(npmDir, 'esbuild', true);
-  if (!found) {
-    throw new CliRefusal('CLI-003', 'esbuild is not installed beside @getforma/compiler; run npm ci', ['npm ci'], { dir: npmDir, untrusted_fields: ['dir'] });
-  }
-  const mod = (await importInstalled(found, 'esbuild')) as Record<string, unknown> & { default?: Record<string, unknown> };
+  if (!found) throw reinstall(npmDir, 'esbuild is not installed beside @getforma/compiler', { dir: npmDir, untrusted_fields: ['dir'] });
+  const mod = (await importInstalled(found, 'esbuild', npmDir)) as Record<string, unknown> & { default?: Record<string, unknown> };
   const build = (mod.build ?? mod.default?.build) as EsbuildBuild | undefined;
   const stop = (mod.stop ?? mod.default?.stop) as (() => unknown) | undefined;
-  if (typeof build !== 'function') throw new CliRefusal('CLI-003', 'the installed esbuild has no build(); run npm ci', ['npm ci']);
+  if (typeof build !== 'function') throw reinstall(npmDir, 'the installed esbuild has no build()');
   const transform = (mod.transform ?? mod.default?.transform) as EsbuildTransform | undefined;
   return { version: found.version, file: found.file, build, ...(typeof transform === 'function' ? { transform } : {}), ...(typeof stop === 'function' ? { stop } : {}) };
 }
@@ -535,12 +536,7 @@ function serviceErrno(thrown: unknown, late: unknown): string | undefined {
 
 /** The refusal for a build service that failed; names an errno when there is one, never a path. */
 export function serviceRefusal(errno: string | undefined, npmDir: string): CliRefusal {
-  return new CliRefusal(
-    'CLI-003',
-    `esbuild's build service did not run${errno ? ` (${errno})` : ''}, so no page was checked; run npm ci, then forma check again`,
-    ['npm ci'],
-    { dir: npmDir },
-  );
+  return reinstall(npmDir, `esbuild's build service did not run${errno ? ` (${errno})` : ''}, so no page was checked`, { dir: npmDir }, ', then forma check again');
 }
 
 /** Errors carried by a rejected esbuild.build (or by any thrown error). */

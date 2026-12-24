@@ -34,7 +34,7 @@ import { projectText, quoteArg, stripUnsafe } from './render.js';
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
 import { hoistedNext, installedAbove, lockedVersions, majorMinor, nextLinesFor, olderVersion, ownPackageDir, projectMinor, staleInstall, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
-import { declaresPackage, npmInstallVerb, npmLine, npxLine, readJsonFile } from './project.js';
+import { declaresPackage, DEV_LEFT_OUT, includeDev, npmInstallVerb, npmLine, npxLine, readJsonFile } from './project.js';
 import { rangeAdmitsMinor } from './semver-range.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop', 'cursor', 'vscode'] as const;
@@ -588,7 +588,7 @@ function refuseDeclared(root: string, cliMinor: string | null): void {
       ? `admin/package.json pins @getforma/core ${verdict.only}.x`
       : // The range as declared (BB-043's class): quoteArg keeps its spaces and names what cannot be seen.
         `admin/package.json declares @getforma/core ${quoteArg(spec)}, which cannot resolve to ${cliMinor}.x`;
-  throw new CliRefusal('CLI-001', `${where}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`, nextLinesFor(verdict.nearest));
+  throw new CliRefusal('CLI-001', `${where}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`, nextLinesFor(verdict.nearest, includeDev(path.join(root, 'admin'))));
 }
 
 /** The cli= version of the one block in AGENTS.md, or null when there is no such block or stamp. */
@@ -611,8 +611,9 @@ function refuseOlderCli(root: string, cliVersion: string): void {
   const npmDir = path.join(root, 'admin');
   const locked = lockedVersions({ root, mode: 'stack', npmDir })?.('@getforma/cli') ?? null;
   if (locked === null || !olderVersion(cliVersion, locked)) return;
+  const dev = includeDev(npmDir);
   // The lock's version is read from the project, so the message is marked as CLI-001's is.
-  throw new CliRefusal('CLI-003', `This CLI is @getforma/cli ${cliVersion}, older than the ${locked} that admin/package-lock.json gives: the install is stale; run the next line in admin/`, ['npm ci'], {
+  throw new CliRefusal('CLI-003', `This CLI is @getforma/cli ${cliVersion}, older than the ${locked} that admin/package-lock.json gives: the install is stale; run the next line in admin/${dev && DEV_LEFT_OUT}`, [`npm ci${dev}`], {
     untrusted_fields: ['message'],
   });
 }
@@ -656,7 +657,7 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
       throw new CliRefusal(
         'CLI-001',
         `admin/node_modules has @getforma/core ${versionInText(installed)}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`,
-        stale ? [stale.next] : nextLinesFor(minor),
+        stale ? [stale.next] : nextLinesFor(minor, includeDev(path.join(root, 'admin'))),
         { untrusted_fields: ['message'] },
       );
     }
@@ -745,10 +746,12 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   // The block's commands need the CLI (BB-172). Install a declared package with the app's other dependencies.
   // Of a package.json that does not parse that is not known: npm's own words on it are what helps.
   const declared = declaresPackage(path.join(root, 'admin', 'package.json'), (name) => name === '@getforma/cli');
-  const install = `i -D -E @getforma/cli@${opts.cliVersion}`;
+  const dev = includeDev(npmDir);
+  const install = `i -D -E @getforma/cli@${opts.cliVersion}${dev}`;
+  const restore = `${npmInstallVerb(npmDir)}${dev}`;
   let line: string | null;
-  if (opts.check) line = client === undefined || cli ? null : declared === null ? npmInstallVerb(npmDir) : install;
-  else line = declared === false ? install : cli ? null : npmInstallVerb(npmDir);
+  if (opts.check) line = client === undefined || cli ? null : declared === null ? restore : install;
+  else line = declared === false ? install : cli ? null : restore;
   // In a workspace that hoists Forma, npm ci changes nothing: the version gate's own line stands in (BB-196).
   const hoisted = hoistedNext(npmDir);
   const lines = hoisted === null ? (line === null ? [] : [line]) : opts.check && client === undefined ? [] : hoisted;

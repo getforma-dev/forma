@@ -8,7 +8,7 @@
 
 import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { crateFolders, readToml, type TomlTable, type TomlValue } from './cargo.js';
+import { CARGO_LOCK_CAP, crateFolders, readToml, type TomlTable, type TomlValue } from './cargo.js';
 import { CliRefusal, isPermissionError } from './codes.js';
 import { parseJson } from './json.js';
 import { isInsideRel, projectText, quoteArg } from './render.js';
@@ -47,6 +47,61 @@ function isFile(p: string): boolean {
 export function npmInstallVerb(npmDir: string): 'ci' | 'install' {
   return ['package-lock.json', 'npm-shrinkwrap.json'].some((name) => isFile(path.join(npmDir, name))) ? 'ci' : 'install';
 }
+
+/** The lines of an .npmrc that leave dev dependencies out. npm takes a key without a value as true, and what follows a `;` or `#` as a comment. */
+const NPMRC_OMITS_DEV = /^[ \t]*(?:omit(?:\[\])?[ \t]*=[ \t]*"?dev"?|production(?:[ \t]*=[ \t]*"?true"?)?)[ \t]*(?:[;#].*)?\r?$/m;
+
+/** The text of a file of npm's below the app's npm folder; null when it is not there or was not read. */
+function npmFile(npmDir: string, name: string, cap: number): string | null {
+  try {
+    const read = readContained(npmDir, path.join(npmDir, name), cap);
+    return read.ok ? read.text : null;
+  } catch {
+    // The folder itself is gone.
+    return null;
+  }
+}
+
+/** Whether a package lock names a dev dependency; null when it is not there or was not read. */
+function locksDev(npmDir: string, name: string): boolean | null {
+  const text = npmFile(npmDir, name, CARGO_LOCK_CAP);
+  if (text === null) return null;
+  try {
+    // Lockfile versions 2 and 3 have `packages`; version 1 has `dependencies` alone.
+    const doc = parseJson(text) as Record<string, Record<string, { dev?: unknown } | null> | undefined> | null;
+    return Object.values({ ...doc?.dependencies, ...doc?.packages }).some((entry) => entry?.dev === true);
+  } catch {
+    return null;
+  }
+}
+
+/** Whether npm leaves dev dependencies out where forma runs: see includeDev. */
+function omitsDev(npmDir: string, env: NodeJS.ProcessEnv): boolean {
+  if (env.NODE_ENV === 'production') return true;
+  for (const [name, value = ''] of Object.entries(env)) {
+    // npm reads its own variables in any letter case, and a list with a blank line between its items.
+    const key = name.toLowerCase();
+    if (key === 'npm_config_omit' && value.split(/\s+/).includes('dev')) return true;
+    if (key === 'npm_config_production' && value.toLowerCase() === 'true') return true;
+  }
+  if (NPMRC_OMITS_DEV.test(npmFile(npmDir, '.npmrc', CONFIG_FILE_CAP) ?? '')) return true;
+  return locksDev(npmDir, 'node_modules/.package-lock.json') === false && (locksDev(npmDir, 'npm-shrinkwrap.json') ?? locksDev(npmDir, 'package-lock.json')) === true;
+}
+
+/**
+ * What the end of every npm install line that forma prints for the app needs
+ * (BB-240): ` --include=dev` where npm leaves dev dependencies out, since
+ * Forma's build, compiler and CLI are such, and nothing elsewhere. Any one sign
+ * is enough: NODE_ENV=production or npm's own settings in the environment, the
+ * .npmrc beside the app's package.json, or the last install, when npm's record
+ * of it in node_modules has no dev dependency and the app's lockfile has some.
+ */
+export function includeDev(npmDir: string, env: NodeJS.ProcessEnv = process.env): '' | ' --include=dev' {
+  return omitsDev(npmDir, env) ? ' --include=dev' : '';
+}
+
+/** Why a line ends so, as CLI-003 says it at the end of its message. */
+export const DEV_LEFT_OUT = ' (npm leaves out dev dependencies here)';
 
 /** Whether a package.json declares a package `wanted` takes; null when the file is not a JSON object that can be read. */
 export function declaresPackage(packageJson: string, wanted: (name: string) => boolean): boolean | null {

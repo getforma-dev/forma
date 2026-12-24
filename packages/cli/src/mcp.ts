@@ -41,7 +41,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolRequest, ty
 import { z } from 'zod';
 import { CliRefusal, CODES, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
-import { findProject, leaveLaunchFolder, readJsonFile } from './core/project.js';
+import { findProject, includeDev, leaveLaunchFolder, readJsonFile } from './core/project.js';
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { quietWhenReaderGoes, readerGone } from './core/reader-gone.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
@@ -153,7 +153,7 @@ export function mcpLaunch(bin: string): { root: string; modules: string | null }
       throw new CliRefusal(
         'CLI-015',
         binMessage(`${link} is a link to a folder in no app, and forma mcp serves only an install inside the app`, 'the bin is at ', real),
-        link === BIN_UNDER_ROOT.slice(0, 2).join('/') ? [`Replace the link ${link} with a real install: remove it, then run npm ${lock ? 'ci' : 'install'} in admin/`] : [],
+        link === BIN_UNDER_ROOT.slice(0, 2).join('/') ? [`Replace the link ${link} with a real install: remove it, then run npm ${lock ? 'ci' : 'install'}${includeDev(path.join(launched, 'admin'))} in admin/`] : [],
       );
     }
   }
@@ -305,7 +305,8 @@ export function assertOwnInstall(root: string, cliVersion: string): void {
   // next line; anything else could carry shell text into a line an agent runs.
   const valid = typeof installed === 'string' && STRICT_SEMVER.test(installed) ? installed : null;
   const shown = valid ?? (typeof installed === 'string' ? 'not a valid version' : 'unreadable');
-  const next = valid !== null ? [`npm i -D -E @getforma/cli@${valid}`] : nextLinesFor(majorMinor(cliVersion));
+  const dev = includeDev(path.join(root, 'admin'));
+  const next = valid !== null ? [`npm i -D -E @getforma/cli@${valid}${dev}`] : nextLinesFor(majorMinor(cliVersion), dev);
   throw new CliRefusal(
     'CLI-001',
     `this forma mcp is ${cliVersion} but admin/node_modules/@getforma/cli is ${shown}; forma mcp never runs another CLI, so reinstall it with the next line in admin/`,
