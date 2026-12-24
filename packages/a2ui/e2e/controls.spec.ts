@@ -274,6 +274,25 @@ test.describe('a field that a person is typing in', () => {
     await expect(input).toHaveValue('9');
   });
 
+  test('keeps what is typed when the component itself writes another setting that the same field wrote', async ({ page }) => {
+    await draw(page, [{ id: 'root', component: 'Reference', name: at('/name'), named: at('/named') }], { name: 'old' });
+    const name = page.getByLabel('Name');
+    await name.fill('');
+    await page.keyboard.insertText('a pasted line\n');
+    await page.keyboard.press('Escape');
+    expect([await name.inputValue(), await model(page)]).toEqual(['a pasted line\n', { name: 'a pasted line', named: false }]);
+    await expect(page.locator('.reference')).not.toHaveAttribute('data-named');
+    await page.keyboard.type('!');
+    expect([await name.inputValue(), await model(page)]).toEqual(['a pasted line\n!', { name: 'a pasted line\n!', named: true }]);
+    // And key by key, also when nothing of it is in the data yet.
+    await name.fill('');
+    for (const typed of [' ', 'hello ', 'world']) {
+      await page.keyboard.type(typed);
+      await page.keyboard.press('Escape');
+    }
+    expect([await name.inputValue(), await model(page)]).toEqual([' hello world', { name: 'hello world', named: false }]);
+  });
+
   test('holds only its own cell in a list, so the agent can change the others meanwhile', async ({ page }) => {
     await draw(page, [{ id: 'root', component: 'List', children: { path: '/rows', componentId: 'cell' } }, { id: 'cell', component: 'Entry', label: 'Cell', value: at('text') }], { rows: [{ text: 'one', note: 'kept' }, { text: 'two' }] });
     await page.getByLabel('Cell').first().click();

@@ -26,14 +26,15 @@ export function listen(on: Handlers<never, never, never>, { context, props, bind
       binding.editing(true);
       whenLeft(target, () => {
         typing.delete(name);
-        if (binding.editing(false)) showBound(target);
+        if (binding.editing(false)) target.value = given(target);
       });
     }
     const field = typing.get(name);
     if (!binding.set(value) || field === undefined) return;
     // What was written may say less than what was typed: "1." is on its way to "1.5", and the view must not make it "1".
     // What another event writes, such as Enter to clear, is the component's own doing, and the field shows it at once.
-    if (binding.editing(true, typed ? target.value : undefined)) showBound(field);
+    // One field may write several settings. Only the one that the view gave it says what the field does without the typing.
+    if (binding.editing(true, typed ? target.value : undefined) && String(untrack(() => props[name]) ?? '') === given(field)) field.value = given(field);
   };
 
   return element => {
@@ -69,12 +70,10 @@ function touched(target: Element | null, element: Element): { own: boolean; key:
 }
 
 /**
- * Makes a field say what the view gave it last. The view may have had that value since before the person typed, and core
- * writes only what changes. Core keeps it in the attribute, or in a `<textarea>` as its text.
+ * What the view gave a field last. The view may have had that value since before the person typed, and core writes only
+ * what changes, so the field is told again. Core keeps it in the attribute, or in a `<textarea>` as its text.
  */
-function showBound(field: HTMLInputElement): void {
-  field.value = field.getAttribute('value') ?? field.defaultValue;
-}
+const given = (field: HTMLInputElement): string => field.getAttribute('value') ?? field.defaultValue;
 
 const hasFocus = (field: Element): boolean => (field.getRootNode() as Document | ShadowRoot).activeElement === field;
 

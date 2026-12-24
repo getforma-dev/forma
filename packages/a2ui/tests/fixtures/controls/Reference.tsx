@@ -16,4 +16,7 @@ export const on: ReferenceHandlers = {
     set('name', value.trim());
     set('named', value.trim() !== '');
   },
+  keydown({ event, set }) {
+    if ((event as KeyboardEvent).key === 'Escape') set('named', false);
+  },
 };
