@@ -81,11 +81,11 @@ export interface ToolRegistry {
    * and the record of each call that runs under it has it.
    */
   grant(name: string, scope: string): void;
-  /** From now on the person is asked again. A tool that has started goes on. */
+  /** From now on the person is asked again, also about a call that has not started yet. A tool that has started goes on. */
   withdraw(name: string): void;
   /**
-   * Turns down every call that still waits for the person, for good. `tools()` does so when a request is built. A page
-   * that leaves the conversation without one calls it itself.
+   * Turns down every call that still waits for the person, for good. `tools()` does so when a request is built and
+   * when a run starts. A page that leaves the conversation without one calls it itself, and so may a "No to all" button.
    */
   closeConsent(): void;
   /** The last 200 calls, in the order they were first asked about or decided. Read them with `selectToolRecords(store)`. */
@@ -203,9 +203,13 @@ export function createToolRegistry({ consent, askTogether = false }: ToolRegistr
     // The place and what belongs there, never the value.
     if (issue) return refuse(`the arguments do not fit: ${issue.path || '/'} ${issue.kind} ${issue.expected ?? ''}`.trimEnd());
     if (tool.effect !== 'read-only') {
-      const asked = askTogether ? ask(own, tool.definition) : turn.then(() => ask(own, tool.definition));
-      turn = asked;
-      const said = await asked;
+      let said: ToolRecord['answer'];
+      // Again if the scope that spared the question is gone by now.
+      do {
+        const asked = askTogether ? ask(own, tool.definition) : turn.then(() => ask(own, tool.definition));
+        turn = asked;
+        said = await asked;
+      } while (said === undefined && undecided.has(own) && scopes.get(name) === undefined);
       if (!undecided.delete(own)) return notAllowed(id);
       // Read now, so that a scope that was withdrawn in the meantime does not count.
       const scope = said ? undefined : scopes.get(name);
@@ -272,7 +276,10 @@ export function createToolRegistry({ consent, askTogether = false }: ToolRegistr
       scopes.set(name, scope);
     },
     withdraw: name => void scopes.delete(name),
-    closeConsent: () => [...undecided].forEach(close),
+    closeConsent() {
+      // Not over a copy: a subscriber who hears of one may ask about the next, and that one is closed too.
+      undecided.forEach(own => close(own));
+    },
     records: () => records,
     connect(notify) {
       changed = notify;

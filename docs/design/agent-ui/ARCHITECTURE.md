@@ -204,7 +204,7 @@ export interface ToolRegistry {
   sent(messages: readonly Message[]): void; // called by tools(): the calls these messages answer are done with
   grant(name: string, scope: string): void; // this tool runs without asking, until withdraw(name)
   withdraw(name: string): void;
-  closeConsent(): void;                     // turns down what still waits for the person; called by tools() when a request is built
+  closeConsent(): void;                     // turns down what still waits for the person; called by tools() when a request is built and when a run starts
   records(): readonly ToolRecord[];         // the last 200
   connect(notify: () => void): void;        // called by tools()
 }
@@ -245,9 +245,9 @@ export function mirror<T>(store: RunStore, select: (store: RunStore) => T): () =
 - **Which calls are pending.** Those of the last run that have no result, once the run has finished. The reader always works this out from the stream, because the standard makes `pendingToolCallIds` the same list and lets it be absent. A call that an interrupt names in `toolCallId` is not pending: the resume entry answers it. Calls stay pending until the next run starts, so a request that fails loses none, also when the server refuses it with a `RUN_ERROR` before any run.
 - **The page runs its tools itself, after the run.** `await client.run(...)`, then `await Promise.all(selectPendingToolCalls(store).map(registry.run))`, then `client.run(...)` again. Nothing runs by itself.
 - **Every pending call of a page tool is answered in the next request.** These are answers with `error` set: a tool that is not registered, arguments that are not JSON or do not fit `parameters`, a tool that threw, and a call whose tool has not returned when the next request goes out. For a tool that threw, the page gets the error through `reportError` and the agent only "the tool failed". There is no time limit, because a tool may wait for a person. A result that comes after its call was answered is dropped.
-- **A tool with side effects asks first (AS-7).** The one place that calls a tool waits for `consent` to give `true` for that call, or for a scope that the application gave with `grant`. The scope is read at the moment the tool starts, so a withdrawn one does not count. Nothing that comes from the stream reaches that decision. The callback is shown it, in `args` and `call`.
+- **A tool with side effects asks first (AS-7).** The one place that calls a tool waits for `consent` to give `true` for that call, or for a scope that the application gave with `grant`. The scope is read at the moment the tool starts, so a withdrawn one does not count and the person is asked instead. Nothing that comes from the stream reaches that decision. The callback is shown it, in `args` and `call`.
 - **What the person saw is what runs.** `run` freezes the arguments where they are, so the callback, the record, the selectors and the tool hold one object that nobody can change. A call whose name or arguments differ when the page runs it again is another question: the first is closed and its answer no longer counts. Once the tool has started the call is used up.
-- **Without a yes the agent hears one sentence**, "the person did not allow it", whether the person said no, the callback threw, or nobody answered. The record tells these apart. A question has no time limit. `tools()` closes the open ones, and those that wait their turn, when it offers for a request, because from there the agent may have read the refusal: a yes after that must not run the tool, also if the request fails. A page that leaves without another request calls `closeConsent()`. A page that is closed answers nothing: the tool did not run, and the server still has the call without an answer.
+- **Without a yes the agent hears one sentence**, "the person did not allow it", whether the person said no, the callback threw, or nobody answered. The record tells these apart. A question has no time limit. `tools()` closes the open ones, and those that wait their turn, when it offers for a request, because from there the agent may have read the refusal: a yes after that must not run the tool, also if the request fails. It closes them when a run starts too, because another run of the same response may answer those calls or change them. A page that leaves without another request calls `closeConsent()`. A page that is closed answers nothing: the tool did not run, and the server still has the call without an answer.
 - **The records are the registry's, read through the store.** No event brings them, so `tools(registry)` puts the registry's list in its family state and keeps the `notify` that `reset` gets. They outlive a run. A store that goes on with another registry shows that one's.
 - **What `parameters` may say.** `type` (one or several), `enum`, `properties`, `required`, `additionalProperties`, `items`, `minItems`, `minimum`, `maximum` and `pattern`: what the table of `check.ts` can hold. `register` throws for any other keyword that restricts, so no schema is half checked. It also throws for what the table cannot hold in these: an `enum` of objects or lists, a property named by a number, and a required property that `additionalProperties: false` forbids. A required property that is not described is held to `additionalProperties`. A schema with properties and no `type` asks for an object, which is stricter than the standard. `format` and descriptions are notes.
 - The conversation belongs to the store, because the client, text, tools, activities and snapshots all write messages into it.
@@ -929,14 +929,14 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 
 | Group | In the proof | Allowance, gzip |
 |---|---|---|
-| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300**. Built: 14,064, with every family. That is 1,764 over, more than the reserve holds, so other groups have to stay under their lines |
+| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300**. Built: 14,092, with every family. That is 1,792 over, more than the reserve holds, so other groups have to stay under their lines |
 | Transport, stop, timeouts, framing, limits, client | 4,695 | 2,400. Built: 2,850 |
 | Enforcement and its table, for every event type | 4,222. The generated table with `check.ts` is 8,576, and 2,470 gzip | 2,600. Built: 2,700 |
 | Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700. Built: 2,530 |
 | `chunks.ts` | new | 600. Built: 640 |
 | `json-patch.ts` | 3,635 | 1,500. Built: 820 |
 | `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500. Built, the first four: 880 |
-| `tools()` and the registry | new | 1,000. Built: 3,210, of which 1,280 for `tools()` and its selectors, and 830 for consent and its record |
+| `tools()` and the registry | new | 1,000. Built: 3,230, of which 1,280 for `tools()` and its selectors, and 850 for consent and its record |
 | **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800** |
 | JSON, pointer, data model | 4,081 | 1,600 |
 | Surface, component model, processor | 6,702 | 3,000 |
@@ -982,7 +982,7 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-511 | `adopt.ts` and `ComponentImplementation.adopt`. A component without `adopt`, or one that does not match, is rebuilt alone | The slots of `kernel.ts` |
 | FORMA-514, FORMA-516 | `src/agent/`, which takes a catalog's `instructions.md` as built-in text and adds the rules every catalog shares. It calls `Validator::check` for each message and `complete` at the end | `validate.rs` |
 | FORMA-517 | `bridge/approval.ts`, over `selectInterrupts` and the Basic Catalog. The approval state stays in `src/interrupt.rs`. An entry in `Resumed::ignored` is never an approval | `families/interrupts.ts` |
-| FORMA-518 | Consent in `tools.ts`: each tool declares its effect, and one with side effects asks before it runs (AS-7) | How `families/tools.ts` reduces an event. It only closes the open questions when a request is built, and shows the records |
+| FORMA-518 | Consent in `tools.ts`: each tool declares its effect, and one with side effects asks before it runs (AS-7) | How `families/tools.ts` reduces an event. It only closes the open questions when a request is built or a run starts, and shows the records |
 | FORMA-519, FORMA-520 | `src/audit.rs`, called from `run.rs` and `trust.rs` at named points, with no message text in the default record. `ThreadStore` gains replay: snapshots at the head of a response, which the page reads as ordinary snapshots | Event contents, the reader |
 | FORMA-522 | New files `families/reasoning.ts` and `families/subagents.ts`, and reasoning chunks in `chunks.ts` | The other families, `sequence.ts` |
 | FORMA-523, FORMA-525 | `callFunction` when `execute` is absent. The inspector reads `onReport`, `observe` and the bridge | The engine |

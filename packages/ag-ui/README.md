@@ -136,13 +136,14 @@ registry.register(deleteProject, args => api.deleteProject(args), 'side-effects'
   `call.metadata` or in its state is its own claim, never a consent.
 - One question is open at a time, in the order of the calls. `askTogether: true` asks about all at once.
 - `grant(name, scope)` lets one tool run without asking until `withdraw(name)`. A yes is never remembered by itself.
-- A call that changed before its tool started is asked about again.
+- A call that changed before its tool started is asked about again. So is one whose scope was withdrawn before then.
+- To refuse everything that waits, call `registry.closeConsent()`, for example from a "No to all" button.
 
 | What happens | The tool | The agent hears | `answer` in the record |
 |---|---|---|---|
 | The person says no | Does not run | "the person did not allow it" | `refused` |
 | `consent` throws or rejects | Does not run. The page hears it through `reportError` | The same | `failed` |
-| Nobody answers | The call waits, without a time limit. When the next request is built, the question closes for good | The same | `unanswered` |
+| Nobody answers | The call waits, without a time limit. When the next request is built, or the same response starts another run, the question closes for good | The same | `unanswered` |
 | The page leaves the conversation | Does not run. Call `registry.closeConsent()` where you call `dispose()` | The same, if this page sends another request | `unanswered` |
 | The page is closed or reloaded | Does not run | Nothing from this page. The server still has the call without an answer | None: the record was in the page |
 

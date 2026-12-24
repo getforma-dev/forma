@@ -153,6 +153,8 @@ export const tools = (registry?: ToolRegistry): EventFamily<ToolsState> => (!reg
     TOOLS.reset?.(draft, at, notify);
     registry.connect(notify);
     draft.state = { ...draft.state, records: registry.records };
+    // The calls of the run before no longer wait for the page, and this run may answer or change them.
+    if (at === 'run') registry.closeConsent();
   },
   start: input => registry.sent(input.messages),
   input(state) {

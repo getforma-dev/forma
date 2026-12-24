@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  createAgUiClient, createToolRegistry, metadata, selectPendingToolCalls, selectToolCalls, selectToolRecords, state, text, tools,
+  createAgUiClient, createToolRegistry, metadata, selectPendingToolCalls, selectToolCalls, selectToolRecords, snapshots, state, text, tools,
   type AgUiClient, type ConsentRequest, type Tool, type ToolCallView, type ToolEffect, type ToolMessage, type ToolRegistry, type ToolRegistryOptions,
 } from '../../src/index.js';
 import { replayFetch } from '../../src/testing.js';
@@ -227,6 +227,32 @@ describe('who can say yes', () => {
     expect(deleted).toEqual([{ id: 'a' }]);
   });
 
+  it.each([['together', true], ['one after the other', false]])('a scope for one use covers one call, and the person is asked about the other, %s', async (_name, askTogether) => {
+    const { registry, ids, question, deleted } = setUp({ askTogether });
+    const { client, run, answerAll } = page(registry, [STARTED, ...remove('a'), ...remove('b'), FINISHED]);
+    await run();
+    registry.grant('delete_project', 'once');
+    client.store.subscribe(() => { if (selectToolRecords(client.store).some(({ scope }) => scope)) registry.withdraw('delete_project'); });
+    const running = answerAll();
+    await settle();
+    expect([ids(), deleted]).toEqual([['b'], [{ id: 'a' }]]);
+    question(0).say(true);
+    await running;
+    expect(deleted).toEqual([{ id: 'a' }, { id: 'b' }]);
+    const [first, second] = selectToolRecords(client.store);
+    expect([first, second]).toMatchObject([{ callId: 'a', scope: 'once', ran: true }, { callId: 'b', answer: 'allowed', ran: true, askedAt: expect.any(Number) }]);
+    expect(second).not.toHaveProperty('scope');
+  });
+
+  it('a page can refuse everything that waits at once', async () => {
+    const set = setUp({ consent: () => { asked++; set.registry.closeConsent(); return true; } });
+    let asked = 0;
+    const { run, answerAll } = page(set.registry, [STARTED, ...remove('a'), ...remove('b'), ...remove('c'), FINISHED]);
+    await run();
+    await answerAll();
+    expect([asked, set.deleted, set.registry.results()]).toEqual([1, [], [refused('a'), refused('b'), refused('c')]]);
+  });
+
   it.each([['the text true', 'true'], ['a number', 1], ['an event', { type: 'click' }], ['nothing', undefined], ['null', null]])('%s is not a yes', async (_name, answer) => {
     const { registry, deleted } = setUp({ consent: () => answer as unknown as boolean });
     const { run, answerAll, client } = page(registry, [STARTED, ...remove('c'), FINISHED]);
@@ -292,6 +318,25 @@ describe('what the person saw is what runs', () => {
     await Promise.all([first, second]);
     expect([opened, asked.length]).toEqual([[10], 2]);
     expect(selectToolRecords(client.store)).toMatchObject([{ callId: 'c', args: 1, answer: 'unanswered', ran: false }, { callId: 'c', args: 10, answer: 'allowed', ran: true }]);
+  });
+
+  it('a call that became one of another tool is another question, and the scope of that tool does not cover the first', async () => {
+    const { registry, asked, question, deleted, opened } = withOpen();
+    registry.grant('open', 'always');
+    const { client, run } = page(registry, [STARTED, ...remove('c', 'p1'), FINISHED]);
+    await run();
+    const view = pendingOf(client);
+    const first = registry.run(view);
+    await settle();
+    const second = registry.run({ ...view, function: { ...view.function, name: 'open' } });
+    await settle();
+    expect(question(0).request.signal.aborted).toBe(true);
+    question(0).say(true);
+    await Promise.all([first, second]);
+    expect([deleted, opened, asked.length]).toEqual([[], [{ id: 'p1' }], 1]);
+    const records = selectToolRecords(client.store);
+    expect(records).toMatchObject([{ name: 'delete_project', answer: 'unanswered', ran: false }, { name: 'open', scope: 'always', ran: true }]);
+    expect(records).toHaveLength(2);
   });
 
   it('a call that changed after a no is asked about again, and after its tool started it is used up', async () => {
@@ -372,6 +417,53 @@ describe('without a yes', () => {
     expect([first, second]).toMatchObject([{ callId: 'a', answer: 'unanswered', ran: false, askedAt: expect.any(Number) }, { callId: 'b', answer: 'unanswered', ran: false }]);
     // The person never saw the second one.
     expect(second).not.toHaveProperty('askedAt');
+  });
+
+  /** One response with two runs. The page asks between them, and `events` are the second one's. */
+  async function askBetweenRuns(set: ReturnType<typeof setUp>, calls: unknown[], events: unknown[], ask: (client: AgUiClient) => void) {
+    const source = server();
+    const client = createAgUiClient({ url: '/run', families: [text(), tools(set.registry), snapshots()], fetch: source.fetch });
+    const settled = client.run(REQUEST);
+    source.send(frame({ ...STARTED, runId: 'r0' }, ...calls, { ...FINISHED, runId: 'r0' }));
+    await settle();
+    ask(client);
+    await settle();
+    expect([set.asked.length, set.question(0).request.signal.aborted]).toEqual([1, false]);
+    source.send(frame(STARTED, ...events, FINISHED));
+    source.end();
+    expect((await settled).status).toBe('finished');
+    return client;
+  }
+
+  it.each<[string, unknown[], unknown]>([
+    ['answers the call', [{ type: 'TOOL_CALL_RESULT', messageId: 'theirs', toolCallId: 'c', content: 'done here' }], { args: { id: 'p1' }, result: { content: 'done here' } }],
+    ['changes the call', [{ type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'c', role: 'assistant', toolCalls: [{ id: 'c', type: 'function', function: { name: 'delete_project', arguments: '{"id":"p2"}' } }] }] }], { args: { id: 'p2' } }],
+  ])('a later run of the same response that %s closes the question, and a late yes runs nothing', async (_name, events, now) => {
+    const set = setUp();
+    let running: Promise<void> | undefined;
+    const client = await askBetweenRuns(set, remove('c', 'p1'), events, ({ store }) => { running = Promise.all(selectPendingToolCalls(store).map(set.registry.run)).then(() => undefined); });
+    expect(selectToolCalls(client.store)).toMatchObject([now]);
+    expect(set.question(0).request.signal.aborted).toBe(true);
+    set.question(0).say(true);
+    await running;
+    expect([set.deleted, set.registry.results()]).toEqual([[], [refused('c')]]);
+    expect(selectToolRecords(client.store)).toMatchObject([{ args: { id: 'p1' }, answer: 'unanswered', ran: false }]);
+  });
+
+  it('a page that asks about the next call once it hears of the one before has none open after a later run started', async () => {
+    const set = setUp();
+    const client = await askBetweenRuns(set, [...remove('a'), ...remove('b')], [], ({ store }) => {
+      const askNext = () => {
+        const decided = selectToolRecords(store).filter(({ decidedAt }) => decidedAt !== undefined).length;
+        const next = selectPendingToolCalls(store)[decided];
+        if (next) void set.registry.run(next);
+      };
+      store.subscribe(askNext);
+      askNext();
+    });
+    await settle();
+    expect([set.ids(), set.deleted]).toEqual([['a'], []]);
+    expect(selectToolRecords(client.store)).toMatchObject([{ callId: 'a', answer: 'unanswered' }, { callId: 'b', answer: 'unanswered' }]);
   });
 
   it('a yes in the same moment as the next request does not count either', async () => {
