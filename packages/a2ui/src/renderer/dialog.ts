@@ -71,7 +71,7 @@ export function openDialog(instance: Held, dialog: HTMLDialogElement): void {
 
   // The page hears of each focus first, but not of one that moves within a shadow root. A click on the label, or on what is
   // inert, gives the focus to whatever around it takes one, such as a <main> that a skip link leads to.
-  const move = ({ target }: Event): void => { if (!around(dialog).includes(target as Node)) inside = false; };
+  const move = ({ target }: Event): void => { if (!around(dialog).some(each => each === target && takesFocus(each, dialog))) inside = false; };
   for (const each of around(dialog)) if (each.parentNode === null) each.addEventListener('focusin', move, { signal, capture: true });
   dialog.addEventListener('focusin', () => { inside = true; }, { signal });
   const press = (event: Event): void => {
@@ -116,6 +116,15 @@ function arrange(box: HTMLElement): void {
 function around(node: Node): Node[] {
   const next = (node as Element).assignedSlot ?? node.parentNode ?? (node as Partial<ShadowRoot>).host;
   return next ? [next, ...around(next)] : [];
+}
+
+/**
+ * Whether the focus of an element around the dialog can be its own. A component of the page with a closed shadow root is
+ * named for a field in it too, and that field is the page's. Where the dialog is in the shadow root itself, that root
+ * hears more. A closed component that has a `tabindex` as well cannot be told apart, and counts as having it itself.
+ */
+function takesFocus(element: Node, dialog: Node): boolean {
+  return (element as Element).matches('dialog, [tabindex], [contenteditable]') || around(dialog).some(each => (each as Partial<ShadowRoot>).host === element);
 }
 
 /** Where the Tab key arrives when it leaves the dialog, or comes to it from the page around the surface. It passes the focus on. */

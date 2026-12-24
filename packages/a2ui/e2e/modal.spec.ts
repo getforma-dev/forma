@@ -153,6 +153,15 @@ test('an update while a person types in the dialog leaves them there, and one th
   await expect(page.locator('.a2ui-surface')).toBeFocused();
   expect(await tab(page, 1)).toEqual(['before']);
 
+  // Something that contains the surface has the focus after a click on the label, so that is nowhere.
+  await page.evaluate(() => { document.querySelector('main')!.tabIndex = -1; });
+  await send(page, column('root', 'before', 'modal'));
+  await openByMouse(page, 'Another');
+  await page.locator('main').focus();
+  expect(await focused(page)).toBe('<main>');
+  await send(page, column('root', 'before'));
+  await expect(page.locator('.a2ui-surface')).toBeFocused();
+
   // And nobody is taken away from the page around the surface.
   await send(page, column('root', 'before', 'modal'));
   await openByMouse(page, 'Another');
@@ -293,6 +302,55 @@ test('Escape in a field of the page is the page\'s, also in the shadow root that
     await page.keyboard.press('Escape');
     await expect.poll(() => step(panel, 'count')).toBe(0);
   }
+});
+
+test('a page\'s dialog or editor around the surface leaves Escape with the open dialog, and a field in a closed component around it keeps the key and the focus', async ({ page }) => {
+  await draw(page);
+  const label = page.locator('.a2ui-surface-label');
+  const inner = page.locator('.a2ui-surface dialog');
+  const wrap = (kind: string): Promise<void> => page.evaluate(kind => {
+    const around = document.createElement(kind === 'dialog' ? 'dialog' : 'div');
+    around.id = 'around';
+    const surface = document.querySelector('.a2ui-surface')!;
+    const old = document.querySelector('#around');
+    (old ?? surface).replaceWith(around);
+    around.append(surface);
+    if (kind === 'editor') around.contentEditable = 'true';
+    if (kind === 'dialog') (around as HTMLDialogElement).showModal();
+    if (kind !== 'closed') return;
+    const field = document.createElement('input');
+    around.attachShadow({ mode: 'closed' }).append(field, document.createElement('slot'));
+    Object.assign(globalThis, { field, typed: () => field.matches(':focus') });
+  }, kind);
+  for (const kind of ['dialog', 'editor']) {
+    await wrap(kind);
+    await openByMouse(page);
+    await label.click();
+    await expect(page.locator('#around'), kind).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(inner, kind).toHaveCount(0);
+    if (kind === 'dialog') await expect(page.locator('#around')).toHaveAttribute('open');
+  }
+
+  await wrap('closed');
+  const toField = (): Promise<void> => page.evaluate('field.focus()');
+  await openByMouse(page);
+  await toField();
+  await page.keyboard.press('Escape');
+  // Longer than the event that would have closed it.
+  await page.evaluate(() => new Promise(done => setTimeout(done, 50)));
+  await expect(inner).toHaveCount(1);
+  // Back in the dialog, the key is the dialog's again.
+  await inner.focus();
+  await page.keyboard.press('Escape');
+  await expect(inner).toHaveCount(0);
+  // The agent takes the dialog away while the person types in the field.
+  await openByMouse(page);
+  await toField();
+  await send(page, column('root', 'before', 'after'));
+  await expect(inner).toHaveCount(0);
+  await page.keyboard.type('still here');
+  expect(await page.evaluate('[typed(), field.value]')).toEqual([true, 'still here']);
 });
 
 test('a dialog ends with an element around it that leaves, and stays open when that only moves', async ({ page }) => {
