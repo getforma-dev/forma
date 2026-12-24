@@ -160,6 +160,8 @@
     }
 
     > .a2ui-surface-content { padding: var(--_a2ui-l); }
+    /* The root never came: the sentence stands right under the label, and not under a band with nothing in it. */
+    > .a2ui-surface-content:empty:has(+ .a2ui-surface-notice:not(:empty)) { padding: 0; }
 
     /*
      * That a part is missing, under what the agent drew and on the application's side of a line, as the label is. The
@@ -846,9 +848,10 @@
      * What an agent hides from a screen reader is drawn, and nobody can use it (`@accessibility.hidden`). So a control in
      * it does not look as if one could: it has the grey of a button that does nothing, and its broken edge where it has an
      * edge. A text or a picture looks as always: an agent hides what is said twice. What is behind an open dialog is inert
-     * too, without `aria-hidden`, and the layer over it dims it.
+     * too, without `aria-hidden`, and the layer over it dims it. Both attributes also stand on what a component of the
+     * application takes out of use by itself, so the rule asks for the element of a component, where the agent's are.
      */
-    :is([inert][aria-hidden="true"], [inert][aria-hidden="true"] *) {
+    :is([data-a2ui-id][inert][aria-hidden="true"], [data-a2ui-id][inert][aria-hidden="true"] *) {
       &:is(.a2ui-button, .a2ui-tab, input, textarea, .a2ui-checkbox > label, .a2ui-options > label) {
         color: var(--_a2ui-muted);
         accent-color: var(--_a2ui-edge);
@@ -890,8 +893,8 @@
   :where(.a2ui-status) {
     position: absolute;
 
-    /* The frame that will be there. */
-    &:has(> .a2ui-status-text:not(:empty)) {
+    /* The frame that will be there, also when the application wants no words for it. */
+    &:has(> .a2ui-status-text:not(:empty), > .a2ui-placeholder) {
       position: static;
       box-sizing: border-box;
       min-inline-size: 0;
@@ -911,7 +914,7 @@
       unicode-bidi: plaintext;
     }
     /* While a surface is being made, the sentence stands where its label will be, over the room that is kept. */
-    > .a2ui-status-text:not(:only-child) {
+    > .a2ui-status-text:not(:empty, :only-child) {
       padding-block: var(--_a2ui-s);
       border-block-end: var(--_a2ui-stroke) solid var(--_a2ui-line);
       background: var(--_a2ui-surface);

@@ -50,6 +50,7 @@ const STATES: Record<string, (page: Page, entry: Entry) => Promise<void>> = {
   'audio-player-failed': (page, { id }) => expect(page.locator(`#${id} .a2ui-notice`)).toHaveText('This audio is not available.'),
   'audio-player-absent': async (page, { id }) => {
     await expect(page.locator(`#${id} .a2ui-audio-player`)).toHaveAttribute('data-state', 'absent');
+    await expect(page.locator(`#${id} .a2ui-notice > span`)).toBeVisible();
     await expect(page.locator(`#${id} .a2ui-notice`)).toHaveText('This audio is not available.');
   },
   'button-disabled': async (page, { id }) => {

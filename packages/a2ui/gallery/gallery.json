@@ -1890,12 +1890,12 @@
       "group": "components",
       "page": "ChoicePicker",
       "state": "filtered",
-      "name": "Filtered: a line under the options says how many are left",
+      "name": "Several, filtered: a line under them says how many are left",
       "filter": "an",
       "messages": [
         {"version":"1.0","createSurface":{"surfaceId":"choice-picker-filtered","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
         {"version":"1.0","updateComponents":{"surfaceId":"choice-picker-filtered","components":[
-          {"id":"root","component":"ChoicePicker","label":"Country","options":[{"label":"Argentina","value":"argentina"},{"label":"Belgium","value":"belgium"},{"label":"Canada","value":"canada"},{"label":"Denmark","value":"denmark"},{"label":"Egypt","value":"egypt"},{"label":"Finland","value":"finland"},{"label":"Ghana","value":"ghana"}],"value":{"@path":"/value"},"filterable":true}
+          {"id":"root","component":"ChoicePicker","label":"Country","options":[{"label":"Argentina","value":"argentina"},{"label":"Belgium","value":"belgium"},{"label":"Canada","value":"canada"},{"label":"Denmark","value":"denmark"},{"label":"Egypt","value":"egypt"},{"label":"Finland","value":"finland"},{"label":"Ghana","value":"ghana"}],"value":{"@path":"/value"},"variant":"multipleSelection","filterable":true}
         ]}},
         {"version":"1.0","updateDataModel":{"surfaceId":"choice-picker-filtered","value":{"value":["canada"]}}}
       ]
@@ -2411,7 +2411,7 @@
           {"id":"hidden_size","component":"ChoicePicker","label":"Size","options":[{"label":"Small","value":"s"},{"label":"Medium","value":"m"},{"label":"Large","value":"l"}],"value":["m"],"displayStyle":"chips","@accessibility":{"hidden":true}},
           {"id":"hidden_line","component":"Row","children":["hidden_icon","hidden_text"],"align":"center"},
           {"id":"hidden_icon","component":"Icon","name":"star","@accessibility":{"hidden":true}},
-          {"id":"hidden_text","component":"Text","text":"Favourite"},
+          {"id":"hidden_text","component":"Text","text":"Favourite","@accessibility":{"hidden":true}},
           {"id":"shown","component":"Column","children":["shown_title","shown_button","shown_field","shown_check","shown_size","shown_line"],"weight":1},
           {"id":"shown_title","component":"Text","text":"As always","variant":"caption"},
           {"id":"shown_button","component":"Button","child":"shown_word","action":{"event":{"name":"save"}},"variant":"primary"},

@@ -547,6 +547,9 @@ test('a part that is missing is said in the frame, under a line below what the a
     expect(await style(page, notice, 'border-top-style', 'border-top-width', 'border-top-color', 'background-color', 'padding-left'), id)
       .toEqual(await style(page, `#${id} .a2ui-surface-label`, 'border-bottom-style', 'border-bottom-width', 'border-bottom-color', 'background-image', 'padding-left').then(([line, width, color, image, padding]) => [line, width, color, /rgba?\([^)]+\)|color\([^)]+\)|oklab\([^)]+\)/.exec(image!)![0], padding]));
     expect(words.height, id).toBe(label.height);
+    // Between the two there is what the agent drew, or nothing: no empty band where the root never came.
+    expect([content.height > 100, content.y - label.bottom], id).toEqual([id === 'arriving-ended', 0]);
+    if (id === 'arriving-failed') expect(content.height).toBe(0);
   }
   // An English sentence on a page that runs from right to left: its words are in their own order, after the sign, which
   // stands where the line starts.
@@ -604,6 +607,13 @@ test('the status beside the surfaces looks like the frame that will be there, is
   expect(await style(page, making, 'color-scheme')).toEqual(['dark']);
   expect(await painted(page, (await style(page, making, 'background-color'))[0]!)).toBe(await painted(page, '#121212'));
   expect(await style(page, failed, 'color-scheme')).toEqual(['light']);
+
+  await page.evaluate(() => document.querySelector('.g-host.a2ui-dark')!.classList.remove('a2ui-dark'));
+  // An application may want no words while one is being made: the frame keeps its room, and has no bar without words in it.
+  await page.evaluate(making => { document.querySelector(`${making} > .a2ui-status-text`)!.replaceChildren(document.createTextNode('')); }, making);
+  const [bare, silent, kept] = [await box(page, making), await box(page, `${making} > .a2ui-status-text`), await box(page, `${making} > .a2ui-placeholder`)];
+  expect([bare.width, bare.height, silent.height, kept.y - bare.y, kept.height]).toEqual([surface.width, 6 * 24 + 34, 0, 17, 6 * 24]);
+  expect(await style(page, making, ...edge)).toEqual(await style(page, '#status-building .a2ui-surface', ...edge));
 
   // No surface is awaited: the same element says nothing. In a place with a gap it adds no room, and it has no edge.
   await openGallery(page, 'status', 'theme=light', served('.g-host { display: grid; gap: 40px; padding-block: 5px; } .g-host + .g-host { margin: 0; }'));
@@ -667,7 +677,7 @@ test('what an agent hides from a screen reader looks like a button that does not
   // The button that a rule refuses, on the same page: a broken edge, no fill, the grey of a note.
   const refusedButton = await style(page, '#accessibility-button-label-disabled .a2ui-button', ...edge);
   expect(refusedButton.slice(0, 3)).toEqual(['dashed', await style(page, part('shown', 'field') + ' input', 'border-top-color').then(([color]) => color), 'rgba(0, 0, 0, 0)']);
-  await expect(page.locator(`${entry} [inert][aria-hidden=true]`)).toHaveCount(5);
+  await expect(page.locator(`${entry} [inert][aria-hidden=true]`)).toHaveCount(6);
 
   expect(await style(page, part('hidden', 'button'), ...edge)).toEqual(refusedButton);
   expect(await style(page, part('hidden', 'field') + ' input', ...edge)).toEqual(refusedButton);
@@ -684,8 +694,8 @@ test('what an agent hides from a screen reader looks like a button that does not
   expect((await style(page, part('shown', 'size') + ' label:has(:checked)', ...edge)).slice(0, 2)).toEqual(['solid', await painted(page, '#2f55c8').then(() => style(page, part('shown', 'button'), 'background-color')).then(([color]) => color)]);
   expect(await style(page, part('shown', 'check') + ' input', 'accent-color')).not.toEqual([grey]);
   // A text and an icon that are hidden are as those that are not, and so is the name of the hidden field.
-  await expect(page.locator(part('hidden', 'icon') + '[inert][aria-hidden=true]')).toHaveCount(1);
-  for (const name of ['icon', 'text', 'title']) expect(await style(page, part('hidden', name), 'color', 'opacity'), name).toEqual(await style(page, part('shown', name), 'color', 'opacity'));
+  for (const name of ['icon', 'text']) await expect(page.locator(part('hidden', name) + '[inert][aria-hidden=true]'), name).toHaveCount(1);
+  for (const name of ['icon', 'text']) expect(await style(page, part('hidden', name), 'color', 'opacity'), name).toEqual(await style(page, part('shown', name), 'color', 'opacity'));
   expect(await style(page, part('hidden', 'field') + ' .a2ui-label', 'color')).toEqual(await style(page, part('shown', 'field') + ' .a2ui-label', 'color'));
   // A text that the agent hides alone, and tabs: the open one keeps its line, grey and broken.
   await send(page, 'accessibility-text-label', [{ id: 'root', component: 'Column', children: ['words', 'tabs'], '@accessibility': { hidden: true } }, { id: 'words', component: 'Text', text: 'Said twice' },
@@ -695,6 +705,23 @@ test('what an agent hides from a screen reader looks like a button that does not
   expect(await style(page, '#accessibility-text-label [data-a2ui-id=words]', 'color')).toEqual(await style(page, part('shown', 'text'), 'color'));
   expect(await style(page, `${tabs}[aria-selected=true]`, 'border-bottom-style', 'border-bottom-color', 'color')).toEqual(['dashed', grey, refusedButton[3]]);
   expect(await style(page, `${tabs}[aria-selected=false]`, 'border-bottom-color', 'color')).toEqual(['rgba(0, 0, 0, 0)', refusedButton[3]]);
+
+  // A component of the application takes a part of itself out of use with the same two attributes. No agent hid that part.
+  const own = await page.evaluate(selector => {
+    const looks = [false, true].map(isOff => {
+      const box = document.querySelector(selector)!.appendChild(document.createElement('div'));
+      box.toggleAttribute('inert', isOff);
+      if (isOff) box.setAttribute('aria-hidden', 'true');
+      return [document.createElement('input'), Object.assign(document.createElement('button'), { className: 'a2ui-button', textContent: 'Next' })].map(control => {
+        box.append(control);
+        const { color, borderTopStyle, borderTopColor, backgroundColor, accentColor } = getComputedStyle(control);
+        return [color, borderTopStyle, borderTopColor, backgroundColor, accentColor].join(' ');
+      });
+    });
+    return { inUse: looks[0]!, off: looks[1]! };
+  }, `${entry} [data-a2ui-id=shown]`);
+  expect(own.off).toEqual(own.inUse);
+  expect(own.inUse.map(look => / dashed /.test(look))).toEqual([false, false]);
 
   // What is behind an open dialog is inert too, and nobody hid it: it keeps its look under the layer that dims it.
   await openGallery(page, 'modal', 'theme=light');

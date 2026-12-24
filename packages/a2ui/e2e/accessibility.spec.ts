@@ -77,9 +77,10 @@ onGallery('the gallery has no serious violation', async ({ page }) => {
   expect(found).toEqual(Object.fromEntries(Object.entries(KNOWN).map(([what, ids]) => [what, [...ids].sort()])));
   // Every entry was on a page, with what it draws.
   expect(audited).toBe(ENTRIES.length);
-  // It does find something.
-  await page.evaluate(() => document.querySelector('.a2ui-surface-content')!.append(document.createElement('button')));
-  expect((await audit(page, ['button-name'])).violations.map(({ rule, impact }) => [rule, impact])).toEqual([['button-name', 'critical']]);
+  // It does find something, in a surface and in the status beside one.
+  await openGallery(page, 'status', 'view=sheet');
+  await page.evaluate(() => { for (const part of ['.a2ui-surface-content', '.a2ui-status']) document.querySelector(`#status-building ${part}`)!.append(Object.assign(document.createElement('button'), { className: part.slice(1) })); });
+  expect((await audit(page, ['button-name'])).violations.map(({ rule, impact, at }) => [rule, impact, at])).toEqual([['button-name', 'critical', ['status-building button.a2ui-surface-content', 'status-building button.a2ui-status']]]);
 });
 
 onGallery('each component says what it is, in each state', async ({ page }) => {

@@ -750,15 +750,15 @@ choice-picker-hint:
     paragraph [live=polite]
       StaticText "More than three toppings cost extra"
 choice-picker-filtered:
-  radiogroup "Country"
+  group "Country"
     StaticText "Country"
     searchbox "Country"
       StaticText "an"
-    radio "Canada" [checked=true]
+    checkbox "Canada" [checked=true]
     StaticText "Canada"
-    radio "Finland" [checked=false]
+    checkbox "Finland" [checked=false]
     StaticText "Finland"
-    radio "Ghana" [checked=false]
+    checkbox "Ghana" [checked=false]
     StaticText "Ghana"
     status [live=polite]
       StaticText "3 of 7"
@@ -986,7 +986,6 @@ accessibility-text-live:
     StaticText "3 of 5 done"
 accessibility-hidden:
   StaticText "Hidden from a screen reader"
-  StaticText "Favourite"
   StaticText "As always"
   button "Save changes"
     StaticText "Save changes"
