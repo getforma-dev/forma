@@ -99,7 +99,7 @@ describe('a binding where a component has an object of settings', () => {
   const panel = (more: Record<string, unknown>): Sent => ({ id: 'a', component: 'Panel', ...more });
   it.each<[string, Record<string, unknown>, string]>([
     ['an open object', { open: o }, 'open/@path'], ['an open object, by a call', { open: call({}) }, 'open/@call'], ['a closed object', { closed: o }, 'closed/@path'],
-    ['an item of a list', { list: [{}, o] }, 'list/1/@path'], ['an object of words', { words: o }, 'words/@path'], ['the object of a union', { either: o }, 'either/@path'],
+    ['an item of a list', { list: [{}, o] }, 'list/1/@path'], ['an object of words', { words: o }, 'words/@path'], ['with a path that is none', { words: { '@path': '/a~b' } }, 'words/@path'], ['the object of a union', { either: o }, 'either/@path'],
     ['the context of an event', { action: { event: { name: 'x', context: o } } }, 'action/event/context/@path'],
   ])('is refused, whatever the settings let through: %s', (_name, more, place) => {
     const { errors, reports, send, surface: model } = surface();

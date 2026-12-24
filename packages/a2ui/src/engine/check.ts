@@ -78,9 +78,9 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
     spent.set(rule, (spent.get(rule) ?? 0) + MAX_PATHS / ENOUGH + path.length + message.length);
     const index = /^\/components\/(\d+)/.exec(path)?.[1];
     const id = index === undefined ? undefined : (components as Component[])[Number(index)]?.id;
-    // What a table found may be said again, in better words.
+    // What a table found may be said again, in better words. Another fault at the same place is not that.
     const key = `${path} ${rule}`;
-    found.set(key, { code: found.get(key)?.code ?? code, message, path, ...(typeof id === 'string' && { componentId: id }), ...(rule && { rule }) });
+    if ((found.get(key)?.code ?? code) === code) found.set(key, { code, message, path, ...(typeof id === 'string' && { componentId: id }), ...(rule && { rule }) });
   };
   const run: Judge['run'] = (schema, at, value, path, look) => {
     for (const issue of check(schema, at, value, ENOUGH, look)) {
