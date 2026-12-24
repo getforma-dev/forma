@@ -81,15 +81,18 @@ All paths are under `packages/ag-ui/src/`.
 | `generated/schema.ts`, `generated/capabilities-schema.ts` | The check tables: events and the run request; an agent's capabilities | `AG_UI_SCHEMA` with the places `EVENT` and `RUN_AGENT_INPUT`; `AG_UI_CAPABILITIES_SCHEMA` | FORMA-465 |
 | `enforce.ts` | Measures the depth of the whole payload against `maxJsonDepth`, because `check` does not look inside an open value such as a state snapshot. Then runs `check(AG_UI_SCHEMA, EVENT, payload)` and decides: strip, drop or fail | `enforce`, `MalformedEventError` | FORMA-469 |
 | `chunks.ts` | Chunk expansion, with one open chunk stream per lane (the main run, and each subagent) | `createChunkExpander` | FORMA-470. FORMA-522 adds reasoning chunks, which pass unexpanded until then |
-| `limits.ts`, `sse.ts` | The caps and their defaults; framing, on bytes | `Limits`, `LimitError`, `resolveLimits`, `nestsDeeper`; `SseDecoder` | FORMA-469 |
+| `limits.ts`, `sse.ts` | The caps and their defaults; framing, on bytes | `Limits`, `LimitError`, `resolveLimits`, `keepWithin`; `SseDecoder` | FORMA-469 |
+| `failure.ts` | The error that carries a run's failure. A malformed value, a broken rule and a passed cap each extend it, so the client reports what it catches as it is, and anything else as `internal` | `ReaderError`, `messageOf` | FORMA-470 |
+| `json.ts` | What several modules ask of a JSON value: its depth, whether it is an object or a list, the keys of a pointer, an object without its undefined members | `nestsDeeper`, `isContainer`, `keysOf`, `present` | FORMA-470 |
+| `messages.ts` | A list of messages: find a call and its answer, change a call, place what a request brings. The store, `tools()` and `metadata()` use it | `callIn`, `isAnswerTo`, `withCall`, `placeMissing` | FORMA-470 |
 | `transport.ts`, `stop.ts`, `timeout.ts` | Three files: the request and its body; one abort signal for `stop()`, `dispose()` and `pagehide`; the silence and whole-run timers | | FORMA-469 |
-| `sequence.ts` | The run-level rules, and the two checks that every family of open items shares | `ProtocolViolation`, `SequenceRule`, `checkItem`, `checkAllClosed` | FORMA-469 |
+| `sequence.ts` | The run-level rules, and the check that every family of open items shares | `ProtocolViolation`, `SequenceRule`, `checkItems` | FORMA-469 |
 | `store.ts` | The run store, the conversation, family state | `createRunStore`, `RunStore`, `EventFamily`, `Draft`, `Conversation` | FORMA-469 |
 | `client.ts` | Joins the stages and settles the run | `createAgUiClient`, `RunActiveError` | FORMA-469 |
 | `version.ts` | Declares 1.0 on the request, and says what to warn about the version a producer declares | `AG_UI_PROTOCOL_VERSION`, `versionWarning` | FORMA-469; FORMA-471 adds the warning for a newer minor |
 | `families/text.ts` | Text messages | `text`, `selectMessages` | FORMA-469 |
 | `families/steps.ts`, `families/activities.ts` | Steps; activity snapshots and deltas | `steps`, `selectSteps`, `activities`, `selectActivities` | FORMA-469 |
-| `json-patch.ts` | RFC 6902, refusing prototype keys, with the three caps on a patch. Enforcement has checked the shape of the operations. It copies only the containers on the way to a change. `state()` and `activities()` each keep the sizes of their documents for it | `applyPatch`, `DocumentSizes`; `equal`, which `snapshots()`, `activities()` and `metadata()` use too | FORMA-469 lifts it; FORMA-473 completes it |
+| `json-patch.ts` | RFC 6902, refusing prototype keys, with the three caps on a patch. Enforcement has checked the shape of the operations. It copies only the containers on the way to a change. `state()` and `activities()` each keep the sizes of their documents for it | `applyPatch`, `DocumentSizes`; `equal` and `adopt`, which keep what says the same the same object, here and in `snapshots()` and `metadata()` | FORMA-469 lifts it; FORMA-473 completes it |
 | `families/state.ts` | State snapshots and deltas | `state`, `selectState` | FORMA-469 lifts it; FORMA-473 completes it |
 | `families/tools.ts` | Tool calls from start, arguments, end and result | `tools`, `selectToolCalls`, `selectPendingToolCalls`, `ToolCallView` | FORMA-470 |
 | `tools.ts` | The tools the page runs | `createToolRegistry`, `ToolRegistry` | FORMA-470; FORMA-518 adds consent |
@@ -813,14 +816,14 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 
 | Group | In the proof | Allowance, gzip |
 |---|---|---|
-| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300** |
-| Transport, stop, timeouts, framing, limits, client | 4,695 | 2,400 |
-| Enforcement and its table, for every event type | 4,222. The generated table with `check.ts` is 8,576, and 2,470 gzip | 2,600 |
-| Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700 |
-| `chunks.ts` | new | 600. Built: 700 |
-| `json-patch.ts` | 3,635 | 1,500 |
-| `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500 |
-| `tools()` and the registry | new | 1,000. Built: 2,470, of which 1,340 for `tools()` and its selectors |
+| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300**. Built, without `interrupts()`: 12,790 |
+| Transport, stop, timeouts, framing, limits, client | 4,695 | 2,400. Built: 2,850 |
+| Enforcement and its table, for every event type | 4,222. The generated table with `check.ts` is 8,576, and 2,470 gzip | 2,600. Built: 2,700 |
+| Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700. Built: 2,530 |
+| `chunks.ts` | new | 600. Built: 640 |
+| `json-patch.ts` | 3,635 | 1,500. Built: 820 |
+| `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500. Built, the first four: 880 |
+| `tools()` and the registry | new | 1,000. Built: 2,360, of which 1,260 for `tools()` and its selectors |
 | **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800** |
 | JSON, pointer, data model | 4,081 | 1,600 |
 | Surface, component model, processor | 6,702 | 3,000 |
@@ -842,7 +845,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | **Reserve** | | **500** |
 | **Total** | **38,506 and 13,309** | **48,000** |
 
-- A page that names only `text()`, `steps()` and `activities()` has its own line: 9,800 bytes gzip for `@getforma/ag-ui`, the sum of the five rows it loads. The proof's consumer, which does that much with 14 event types and no chunks, is 6,393. FORMA-470's size test holds the line: `packages/ag-ui/tests/size.test.ts`.
+- A page that names only `text()`, `steps()` and `activities()` has its own line: 9,800 bytes gzip for `@getforma/ag-ui`, the sum of the five rows it loads. The proof's consumer, which does that much with 14 event types and no chunks, is 6,393. FORMA-470's size test holds the line: `packages/ag-ui/tests/size.test.ts`. Built: 9,530. The built bytes of a group are what the bundle loses without its modules, and the first row has the rest of the page.
 - The gate is the one ceiling, plus a ratchet per entry: growth fails until the pull request accepts it with `--write` (FORMA-459). The lines above are for planning: a module may pass its line while its group holds.
 - A group takes from the reserve only with a note in the pull request that does it.
 - Each component ticket reports its bytes per component (FORMA-489 to FORMA-492). FORMA-493 measures the whole page as soon as all 18 exist.
