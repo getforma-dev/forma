@@ -77,13 +77,13 @@ function locksDev(npmDir: string, name: string): boolean | null {
 
 /** Whether npm leaves dev dependencies out where forma runs: see includeDev. */
 function omitsDev(npmDir: string, env: NodeJS.ProcessEnv): boolean {
-  if (env.NODE_ENV === 'production') return true;
-  for (const [name, value = ''] of Object.entries(env)) {
-    // npm reads its own variables in any letter case, and a list with a blank line between its items.
-    const key = name.toLowerCase();
-    if (key === 'npm_config_omit' && value.split(/\s+/).includes('dev')) return true;
-    if (key === 'npm_config_production' && value.toLowerCase() === 'true') return true;
-  }
+  // npm reads its own variables in any letter case, and a list with a blank line between its items.
+  const own = new Map(Object.entries(env).map(([name, value = '']) => [name.toLowerCase(), value.toLowerCase()]));
+  const names = (key: string) => (own.get(key) ?? '').split(/\s+/).includes('dev');
+  if (names('npm_config_include')) return false; // It wins over every other sign.
+  const production = own.get('npm_config_production');
+  if (names('npm_config_omit') || production === 'true') return true;
+  if (env.NODE_ENV === 'production' && production !== 'false') return true;
   if (NPMRC_OMITS_DEV.test(npmFile(npmDir, '.npmrc', CONFIG_FILE_CAP) ?? '')) return true;
   return locksDev(npmDir, 'node_modules/.package-lock.json') === false && (locksDev(npmDir, 'npm-shrinkwrap.json') ?? locksDev(npmDir, 'package-lock.json')) === true;
 }

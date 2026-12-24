@@ -78,6 +78,8 @@ describe('BB-240: when npm leaves dev dependencies out', () => {
     ['another NODE_ENV', env('NODE_ENV', 'development')],
     ['another kind left out', env('npm_config_omit', 'optional')],
     ['npm_config_production=false', env('npm_config_production', 'false')],
+    ['npm_config_include=dev, which wins', () => (env('NODE_ENV', 'production')(), env('npm_config_omit', 'dev')(), env('npm_config_include', 'dev')())],
+    ['npm_config_production=false, which wins over NODE_ENV', () => (env('NODE_ENV', 'production')(), env('npm_config_production', 'false')())],
     ['an .npmrc that says it of another kind, or in a comment', npmrc('omit=optional\nproduction=false\n; omit=dev\n# production=true\nomitted=dev\n')],
     ['an .npmrc that is no file', (admin) => mkdirSync(path.join(admin, '.npmrc'))],
     ['an .npmrc that leads out of the app', (admin) => {
