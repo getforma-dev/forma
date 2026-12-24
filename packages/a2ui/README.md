@@ -74,6 +74,7 @@ await run(); // the first paint
 | `settled` | Call it with the result of every run, before the next `input()`. Without it the bridge trusts nothing |
 | Undo | `run({ paint: true, shows: now }, { state: earlier })`: draw the state I send, the page shows this other one |
 | A press that waits | Nothing waits but reports of what went wrong. They go out with the next request and start none |
+| An old page | `failure.code` is `A2UI_CATALOG_MISMATCH` when the server has none of the page's catalogs, as after a release. Ask the person to load the page again |
 | `statuses()` | The activities that have a status in place of a surface: `building`, `retrying` or `failed`. Tracked. The words are yours |
 | One client | One bridge, with its processor, serves one client. What a person typed goes back to the agent that made the surface, and to no other |
 | `inlineCatalogs` | Off. Turn it on only for an agent that you know takes catalogs from a page |
