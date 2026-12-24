@@ -809,7 +809,7 @@ What `Validator` gives for a refused message:
 - Every problem of the message, its components and its calls, up to 100. If there are none, the first problem of the tree or the data. The browser reports one error for a message, and `refusal_of` makes that one of a list.
 - **When a component has several problems, the report names the place that holds them all**, with the code and the sentence of the first. A problem of another component does not count. Both sides follow this rule. Which one is first follows the order of the keys, and a Rust server does not keep that order. So the two reports may differ in the code or the place for a component whose problems have different codes, that names several missing children, or that fits no member of a union in its catalog. The verdict does not.
 - A message costs what it changes and what is above that in the tree. On an Apple M-series, release build, one text costs 2.3 µs and one place in the tree 4.2 µs, on 100 components and on 9,901 alike.
-- A surface holds its components as they were sent, and its data. A list holds only the items that were written, because one short message may write index 10,000 at each of many levels. The caps are the page's: 10,000 components, 10,000 drawn nodes, 32 surfaces.
+- A surface holds its components as they were sent, and its data. A list holds only the items that were written, because one short message may write index 10,000 at each of many levels. The caps are the page's, counted as it counts them: 10,000 components, 10,000 drawn nodes, 32 surfaces.
 
 **D21. The differ answers with a full paint whenever it is not sure.** A property test holds it: applying the difference to the old surface gives the new one.
 
