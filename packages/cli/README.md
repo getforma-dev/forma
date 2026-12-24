@@ -549,8 +549,11 @@ snippet, except in the shell's text form, which prints all of it.
 - `lint` (`src/core/lint.ts`): `CHECK-101`, a signal or memo that can change
   read once as a JSX child or non-event attribute (the rule of the 3.3
   compiler's `BUILD-304`, skipped when the installed compiler has it), on every
-  entry and the modules it imports (one outside the app root is named in an info
-  line, not read); `CHECK-102` (a note), a mounted SSR page
+  entry and the modules it imports, by a relative path, an alias of
+  `tsconfig.json` or the name of a package that npm links from inside the app
+  (`src/core/app-imports.ts`; a module or a linked package outside the app root
+  is named in an info line, not read, and so is an import that leads to no
+  file); `CHECK-102` (a note), a mounted SSR page
   missing from `ssrEntryPoints`; `CHECK-103` at the parser location when `build.ts` has a syntax error (exit 2), or a note for a valid `build.ts` whose
   entries are not a plain literal, or that has no `entryPoints`, so the check
   could not find the pages without running it and points to `forma verify build`;
