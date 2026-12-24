@@ -694,6 +694,11 @@ function unloadable(fromDir: string, specifier: string): string | null {
   return null;
 }
 
+/** Whether the walk has something to read where an import leads: a source, or what is no file (a folder outside the app root). */
+function mayBeSource(file: string): boolean {
+  return SOURCE_EXTENSIONS.has(path.extname(file).toLowerCase()) || !isFile(file);
+}
+
 /** An import that names a file the build loads and that holds no code. */
 const NO_CODE = /\.(?:css|json|txt)$/;
 
@@ -701,11 +706,11 @@ const NO_CODE = /\.(?:css|json|txt)$/;
  * What a walk tells of the files it did not check (BB-073): one this parser
  * could not read, with the place it stopped; one the bounded read refused (not
  * a regular file, over the cap, unreadable); one whose real path, given, is
- * outside the app root (BB-167); a package linked in from there, by its real
- * folder (BB-242); an import that names an alias or a package of the app's and
- * leads to no file (BB-243); and the bound itself, when modules were left
- * unvisited past it. `byName`: a package's name led to the file, so the
- * compiler layer does not read it.
+ * outside the app root (BB-167), or a folder there (BB-253); a package linked
+ * in from there, by its real folder (BB-242); an import that names an alias or
+ * a package of the app's and leads to no file (BB-243); and the bound itself,
+ * when modules were left unvisited past it. `byName`: a package's name led to
+ * the file, so the compiler layer does not read it.
  */
 export interface WalkHooks {
   /** A relative import that resolves to no file, in a module that was read (BB-169). */
@@ -777,7 +782,7 @@ export function reactiveReadsFrom(
         if (!NO_CODE.test(specifier)) hooks.onPackage?.(lead.linked);
       } else if ('nowhere' in lead) {
         if (required.some((at) => at.specifier === specifier)) hooks.onNowhere?.(file, specifier, lead.nowhere);
-      } else if (!seen.has(lead.file) && SOURCE_EXTENSIONS.has(path.extname(lead.file).toLowerCase())) {
+      } else if (!seen.has(lead.file) && mayBeSource(lead.file)) {
         queue.push({ file: lead.file, byName: byName || lead.byName });
       }
     }
@@ -811,9 +816,9 @@ export interface LintLayer {
    */
   unparsed: UnparsedFile[];
   /**
-   * What pages import and this layer did not read: a module outside the app
-   * root (BB-167), an import it found no file for (BB-243). Each one's info
-   * line, without the layer's name.
+   * What pages import and this layer did not read: a module or a folder outside
+   * the app root (BB-167, BB-253), an import it found no file for (BB-243). Each
+   * one's info line, without the layer's name.
    */
   outside: Set<string>;
 }

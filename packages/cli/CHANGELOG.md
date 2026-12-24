@@ -38,6 +38,8 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `forma check` names each package that npm links in from a folder outside the
   app, as `npm i ../../packages/fmt` does, and says that it was not checked.
   Before, it said "no findings" while the app's own `tsc` failed on that package.
+  It also names a folder outside the app that is imported by its path or by a
+  `tsconfig.json` alias.
 - `forma check` also finds a signal that is read once (`CHECK-101`) in a file
   that is imported by a `tsconfig.json` alias such as `@/w/c`, or by the name of
   a package that npm links from inside the app. Before, it followed relative

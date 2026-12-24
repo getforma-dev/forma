@@ -12,9 +12,10 @@
 //
 // An installed package is not the app's source, and is not opened. Neither is a
 // config or a package outside the app root: what was not read is told apart
-// from what is not there, so that the lint can say it (D71f). Two rare forms of a
-// linked package's package.json have no effect here: a `browser` map of files,
-// and a `require` condition beside `import`.
+// from what is not there, so that the lint can say it (D71f). An import of a
+// folder there leads to the folder, whatever its package.json names (BB-253).
+// Two rare forms of a linked package's package.json have no effect here: a
+// `browser` map of files, and a `require` condition beside `import`.
 //
 // A name is compared with every key of `paths`, `imports` or `exports`. For a
 // table that no app has (20,000 `paths`) that takes seconds, and is left so.
@@ -29,7 +30,7 @@ import { isInsideRel } from './render.js';
 
 /** Where an import leads; null for an installed package, or one that is not there. */
 export type Lead =
-  /** A file: a source or not, inside the app root or not. `byName`: a package's name led there. */
+  /** A file: a source or not, inside the app root or not; or a folder outside it. `byName`: a package's name led there. */
   | { file: string; byName: boolean }
   /** The real folder of a package that is linked in from outside the app root. */
   | { linked: string }
@@ -156,10 +157,16 @@ export function appImports(root: string, packages: LinkedPackages): AppImports {
   /** The folder of the nearest package.json, from a folder of the app up to its root. */
   const scopeOf = (dir: string): string | null => (manifest(dir) !== null ? dir : isTop(dir) ? null : scopeOf(path.dirname(dir)));
 
+  /** Whether something is at a path, and is outside the app root. */
+  const isOutside = (p: string): boolean => {
+    const real = realOrNull(p);
+    return real !== null && !isInsideRel(path.relative(root, real));
+  };
   const fileOf = (base: string) => filesTried(base).find(isFile) ?? null;
-  /** The file of a folder: what its package.json's browser, module or main names, else its index. */
+  /** The file of a folder: what its package.json's browser, module or main names, else its index. The folder itself, where its package.json is outside the app root. */
   const fileIn = (folder: string): string | null => {
     const own = manifest(folder);
+    if (own === null && isFile(path.join(folder, 'package.json')) && isOutside(folder)) return folder;
     for (const field of ['browser', 'module', 'main']) {
       const main = own?.[field];
       const found = typeof main === 'string' ? fileOf(path.join(folder, main)) ?? fileOf(path.join(folder, main, 'index')) : null;
@@ -237,7 +244,7 @@ export function appImports(root: string, packages: LinkedPackages): AppImports {
     if (RELATIVE.test(specifier)) {
       const base = path.resolve(dir, specifier);
       const file = FOLDER.test(specifier) ? fileIn(base) : at(base);
-      return file === null ? null : to(file);
+      return file !== null ? to(file) : isOutside(base) ? to(base) : null;
     }
     const aliases = aliasesFor(dir);
     const alias = aliases?.paths ? matched(aliases.paths, specifier) : null;
@@ -250,7 +257,9 @@ export function appImports(root: string, packages: LinkedPackages): AppImports {
       const file = at(base);
       if (file !== null) return to(file);
     }
-    const nowhere: Lead = { nowhere: aliases?.partial && alias === null ? 'config' : 'file' };
+    // A folder outside the app root is there, whatever the build finds in it.
+    const outside = bases.find(isOutside);
+    const nowhere: Lead = outside !== undefined ? to(outside) : { nowhere: aliases?.partial && alias === null ? 'config' : 'file' };
     const scope = scopeOf(dir);
     const own = scope === null ? null : manifest(scope);
     if (specifier.startsWith('#')) {
@@ -265,7 +274,7 @@ export function appImports(root: string, packages: LinkedPackages): AppImports {
     const [, name = '', rest = ''] = PACKAGE.exec(specifier) ?? [];
     // A package with exports may name itself.
     const folder = own?.name === name && own.exports ? scope : packages.folder(dir, name);
-    if (folder === null) return alias !== null || aliases?.partial || !NPM_NAME.test(name) ? nowhere : null;
+    if (folder === null) return alias !== null || aliases?.partial || outside !== undefined || !NPM_NAME.test(name) ? nowhere : null;
     if (installed(folder)) return null;
     if (!isInsideRel(path.relative(root, folder))) return { linked: folder };
     const exports = manifest(folder)?.exports ?? null;
