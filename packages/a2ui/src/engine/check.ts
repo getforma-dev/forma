@@ -95,7 +95,8 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
     const path = `${issue.path}/`.startsWith(`/${operation}/`) ? issue.path.slice(operation.length + 1) : issue.path;
     add(path, describeIssue(issue, path), codeOf(issue), issue.kind === 'unknown' && !/^\/(components|metadata)\//.test(path) ? 'allowUnknownProperties' : undefined);
   }
-  if (typeof surfaceId === 'string' && isPrototypeKey(surfaceId)) add('/surfaceId', 'surfaceId is not valid.');
+  // The table lets any text through here, and no DOM id can be made of half a character.
+  if (typeof surfaceId === 'string' && (isPrototypeKey(surfaceId) || /\p{Surrogate}/u.test(surfaceId))) add('/surfaceId', 'surfaceId is not valid.');
   if (operation === 'updateDataModel' && typeof body.path === 'string' && !isPointer(body.path)) add('/path', `Invalid path syntax: "${body.path}".`);
 
   const surface = operation === 'createSurface' ? body as { catalogId?: unknown } : scope.surface(idOf(surfaceId));
