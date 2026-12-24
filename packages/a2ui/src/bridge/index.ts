@@ -6,7 +6,7 @@ import { toWireError } from '../engine/errors.js';
 import { jsonEquals } from '../engine/json.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import type { ErrorMessage, UserAction } from '../generated/types.js';
-import { wellFormed } from '../../../shared/json.js';
+import { countValues, wellFormed } from '../../../shared/json.js';
 import { activityOf, addedBy, carriesCalls, isSurfaceActivity, messagesIn, notCarriedBy, statusIn, writeRequest, type Content, type Status } from './carriage.js';
 import { changesTo, createdBy, removal, targetOf, tried } from './repaint.js';
 
@@ -47,6 +47,8 @@ export interface SurfaceBridge {
 
 /** 2.4: an activity with more messages is due for a full paint, which starts it anew. */
 const MAX_MESSAGES = 200;
+/** 2.4: and so is one with more JSON values. The reader takes 100,000 after a change, and a server sends changes of up to the other half. */
+const MAX_VALUES = 50_000;
 /** 3.1: the first ones are kept. */
 const MAX_WAITING = 32;
 /** Characters of one report. A longer one repeats an id of the agent's, and would grow every request until one gets through. */
@@ -252,7 +254,7 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     return [wanted, ...[...sure].reverse()].find(surfaceId => {
       if (surfaceId === undefined || !sure.has(surfaceId) || !processor.surface(surfaceId)) return false;
       const content = contents.get(owners.get(surfaceId) ?? '');
-      return content !== undefined && (messagesIn(content)?.length ?? 0) <= MAX_MESSAGES;
+      return content !== undefined && (messagesIn(content)?.length ?? 0) <= MAX_MESSAGES && countValues(content) <= MAX_VALUES;
     });
   };
 

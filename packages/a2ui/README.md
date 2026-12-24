@@ -83,7 +83,7 @@ await run(); // the first paint
 
 | | |
 |---|---|
-| Changes only | While `trusted()`, the request says so, and a Forma server sends what changed. After a run that failed, was cut or was stopped the next one is a full paint. That costs what a person had typed, unless the surface returns its data |
+| Changes only | While `trusted()`, the request says so, and a Forma server sends what changed. After a run that failed, was cut or was stopped the next one is a full paint, and so it is now and then after many changes. That costs what a person had typed, unless the surface returns its data |
 | `settled` | Call it with the result of every run, before the next `input()`. Without it the bridge trusts nothing |
 | Undo | `run({ paint: true, shows: now }, { state: earlier })`: draw the state I send, the page shows this other one |
 | A press that waits | Nothing waits but reports of what went wrong. They go out with the next request and start none |

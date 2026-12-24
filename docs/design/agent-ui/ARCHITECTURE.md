@@ -1118,7 +1118,7 @@ impl SurfaceUpdate {
 
 **To decide what goes out and to send it are two steps.** `show` records what the new surface offers, and only `send` needs the run. The application saves its `PageSurfaces` in between. If the connection is lost while the update is sent, the page still shows the old surface, and a press that the new one does not offer is refused there. Had it been recorded after the event, the same button would have worked twice.
 
-`PageSurfaces` in memory also holds the page in a `Validator`, from the first full paint on. As JSON it holds only what the surfaces offer. A server that reads it back sends changes it cannot check, until its next full paint.
+`PageSurfaces` in memory also holds the page in a `Validator`, from the first full paint on. It also counts the JSON values that it added to each activity since ([BRIDGE.md](BRIDGE.md) 2.4). As JSON it holds only what the surfaces offer. A server that reads it back sends changes it cannot check, until its next full paint.
 
 With the feature `agent`, in `forma_a2ui::agent`:
 

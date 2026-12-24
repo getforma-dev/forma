@@ -38,3 +38,4 @@
 - A child list in a `createShow` lets go of its data when it closes, and not only when its component leaves.
 - A `surfaceId` with half of a character is refused, and a path with one no longer keeps a field from being drawn.
 - The bridge counts the press and the returned data together. When both do not fit into a request, the press goes and the data stays.
+- The bridge asks for a full paint once the activity of a surface holds more than 50,000 JSON values, as it does after 200 messages. Before, a run failed when the changes had filled the activity past the 100,000 that the reader takes.

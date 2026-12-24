@@ -900,6 +900,84 @@ fn a_surface_that_does_not_fit_into_one_event_is_refused_and_changes_nothing() {
     assert_eq!(length(&largest), 1_048_576);
 }
 
+/// The JSON values in one value, as a page counts them.
+fn values(value: &Value) -> usize {
+    1 + match value {
+        Value::Object(members) => members.values().map(values).sum(),
+        Value::Array(items) => items.iter().map(values).sum(),
+        _ => 0_usize,
+    }
+}
+
+/// A surface with this many numbers in its data, all the same.
+fn table(numbers: usize, number: u8) -> Surface {
+    let mut surface = Surface::new("s", &[grid()]).expect("the id is right");
+    surface
+        .component("root", "Box", json!({ "children": [] }))
+        .expect("the component is right")
+        .data("/rows", json!(vec![number; numbers]))
+        .expect("the data is right");
+    surface
+}
+
+/// A page names a surface while its activity holds 50,000 values, and refuses a change that makes them more than
+/// 100,000 (2.4).
+#[test]
+fn a_change_goes_out_only_while_the_page_has_room_for_its_values() {
+    let is_change = |update: &SurfaceUpdate| event(update)["type"] == "ACTIVITY_DELTA";
+    // The message, its version, its body, two texts in it and the list are 6.
+    for (numbers, fits) in [(49_994, true), (49_995, false)] {
+        let mut surfaces = PageSurfaces::default();
+        let update = surfaces.show(Some(&table(numbers, 1)), &table(numbers, 2));
+        let update = update.expect("shown");
+        assert_eq!(is_change(&update), fits, "{numbers}");
+        if fits {
+            assert_eq!(values(&event(&update)["patch"][0]["value"]), 50_000);
+        }
+    }
+}
+
+/// In one run the page cannot ask for a full paint, so the server counts what it adds.
+#[test]
+fn the_changes_of_one_run_never_fill_an_activity_past_what_a_page_takes() {
+    // The page starts with what it may name at most, or with a paint of any size.
+    for first in [None, Some(100), Some(20_000), Some(70_000), Some(120_000)] {
+        let mut surfaces = PageSurfaces::default();
+        let mut held = 50_000;
+        let mut before = table(first.unwrap_or(20_000), 0);
+        if first.is_some() {
+            let paint = surfaces.show(None, &before).expect("shown");
+            held = values(&event(&paint)["content"]);
+        }
+        let (mut changes, mut paints) = (0, 0);
+        for number in 1..=12 {
+            let next = table(20_000, number);
+            let update = surfaces.show(Some(&before), &next).expect("shown");
+            let sent = event(&update);
+            if is_paint(&sent) {
+                held = values(&sent["content"]);
+                paints += 1;
+            } else {
+                held += values(&sent["patch"][0]["value"]);
+                assert!(held <= 100_000, "{first:?}, {number}: {held}");
+                changes += 1;
+            }
+            // Nothing new is nothing to send, however full the activity is.
+            let again = surfaces.show(Some(&next), &next).expect("shown");
+            assert_eq!(again.event(), None);
+            before = next;
+        }
+        assert!(
+            changes >= 8 && paints >= 3,
+            "{first:?}: {changes}, {paints}"
+        );
+    }
+}
+
+fn is_paint(event: &Value) -> bool {
+    event["type"] == "ACTIVITY_SNAPSHOT"
+}
+
 /// During a release two versions read one store, and a release can be taken back.
 #[tokio::test]
 async fn what_a_later_version_saved_is_read() {

@@ -279,6 +279,38 @@ describe('what the next request says', () => {
     expect(bridge.trusted()).toBe(true);
   });
 
+  it('names a surface with up to 50,000 values in its activity, so that a change of as many still fits', async () => {
+    const { run, bridge, processor, contents } = page();
+    // The content, its list, the creation with its version and its ids, the data and the list in it are 9 values.
+    const zeros = (count: number) => Array.from({ length: count }, () => 0);
+    const holding = (values: number) => snapshot([create('s', { dataModel: { rows: zeros(values - 9) } })]);
+    await run([holding(50_001)]);
+    expect(bridge.trusted()).toBe(false);
+    await run([holding(50_000)]);
+    expect(bridge.trusted()).toBe(true);
+    // The largest change that a server sends to it: the message, its version, its body, two texts in it and the list are 6.
+    expect((await run([append([data('/rows', zeros(49_994))])])).status).toBe('finished');
+    expect(processor.surface('s')!.dataModel.get('/rows')).toHaveLength(49_994);
+    // The reader takes 100,000 values, and there is no room for one more.
+    expect(bridge.trusted()).toBe(false);
+    expect(await run([patch([{ op: 'add', path: '/more', value: 0 }])])).toMatchObject({ status: 'rejected', failure: { limit: 'maxPatchedValues' } });
+    expect(contents()).toHaveLength(1);
+  });
+
+  it.each([[200, 100], [9_000, 3]])('no run fails when each writes a table of %i rows anew, %i times', async (rows, times) => {
+    const { run, bridge, processor } = page();
+    const table = (time: number) => Array.from({ length: rows }, () => Array.from({ length: 12 }, () => time));
+    let paints = 0;
+    for (let time = 0; time < times; time += 1) {
+      const isChange = bridge.trusted();
+      paints += Number(!isChange);
+      const { status } = await run([isChange ? append([data('/rows', table(time))]) : snapshot([create('s', { dataModel: { rows: table(time) } })])]);
+      expect([time, status, processor.surface('s')!.dataModel.get('/rows/0/0')]).toEqual([time, 'finished', time]);
+    }
+    // One paint for each 50,000 values of the small table. The large one is over that from the start.
+    expect(paints).toBe(rows === 200 ? 5 : times);
+  });
+
   it('of several surfaces it names the one the person used, else the last that was painted', async () => {
     const { run, asked, processor, bridge } = page();
     await run([snapshot([surface('One', 'one')], 'a'), snapshot([surface('Two', 'two')], 'b')]);

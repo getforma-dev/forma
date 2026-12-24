@@ -24,4 +24,5 @@
 - `IssuedActions::issue_state` records what a surface offers that a `Validator` holds, such as one a model wrote. Only components that the root reaches offer anything.
 - The `agent` feature, off by default: `ModelKit` makes the system text and one tool from a catalog, and `draw` asks a model, checks the answer and has it corrected at most twice. An answer is drawn whole or not at all. The application implements `Provider`; the crate makes no network call. Its own data goes to the page under `/app`, and the model gets only the shape of it. `Recorded` answers from a list, for tests.
 - `PageSurfaces::show` refuses a surface whose full paint is over 1,048,576 bytes, before anything is recorded and also when little of it changed: a page reads no larger event.
+- `PageSurfaces::show` sends a full paint once its changes since the last one hold more than 50,000 JSON values: a page refuses a change that fills an activity past 100,000.
 - `PageSurfaces` and `IssuedActions` read what a later version of this crate saved, so a release can be taken back.
