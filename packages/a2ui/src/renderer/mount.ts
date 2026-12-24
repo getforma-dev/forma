@@ -117,54 +117,65 @@ export function renderSurfaces(
   const room = new Room();
   const placeFor = (id: string): Element | undefined => (typeof host === 'function' ? host(id) : host);
 
-  const draw = (surface: SurfaceModel<ComponentImplementation>, into: Element, isNew = true): void => {
+  /** Follows a surface from now on, and gives what draws it. */
+  const follow = (surface: SurfaceModel<ComponentImplementation>, into: Element): { draw(isNew: boolean): void; forget(): void } => {
     const { id } = surface;
     let view: ReturnType<typeof mount> | undefined;
-    // Asked for before the view does it, so that this runs while the view still stands on the page.
+    // Asked for when the surface is made and not when it is drawn: whoever asks after that finds that the view has let go.
     const forget = surface.onDisposed(() => {
+      created.delete(id);
+      if (view === undefined) return;
       // A full paint deletes a surface and creates it again in one go, and it must come back in the same place.
       const place = document.createComment('');
-      view?.element.before(place);
-      places.set(id, { place, kept: view?.leave() });
+      view.element.before(place);
+      places.set(id, { place, kept: view.leave() });
       queueMicrotask(() => {
         place.remove();
         places.delete(id);
       });
       views.delete(id);
+      view.dispose();
     });
-    // Whoever sends the message must not own what it draws.
-    const before = places.get(id);
-    view = createUnownedRoot(() => mount(surface, into, { ...options, ...(label !== undefined && { label: typeof label === 'function' ? label(id) : label }) }, voice, room, before?.kept));
-    views.set(id, { view, forget });
-    if (before?.place.parentNode === into) before.place.replaceWith(view.element);
-    if (isNew) voice.news(view.element);
+    return {
+      forget,
+      draw(isNew) {
+        // Whoever sends the message must not own what it draws.
+        const before = places.get(id);
+        view = createUnownedRoot(() => mount(surface, into, { ...options, ...(label !== undefined && { label: typeof label === 'function' ? label(id) : label }) }, voice, room, before?.kept));
+        views.set(id, { view, forget });
+        if (before?.place.parentNode === into) before.place.replaceWith(view.element);
+        if (isNew) voice.news(view.element);
+      },
+    };
   };
+  /** The surfaces that are not drawn yet. */
+  const created = new Map<string, ReturnType<typeof follow>>();
 
   for (const surface of processor.surfaceIds().map(id => processor.surface(id))) {
     const into = surface && placeFor(surface.id);
-    if (into) draw(surface, into, false);
+    if (into) follow(surface, into).draw(false);
   }
   // A call of `processMessages` is one batch, and an effect runs when that is over. One event may make a surface and
   // delete it again forty times, and to draw each of them would hold the page for a minute.
-  const created = new Map<SurfaceModel<ComponentImplementation>, Element>();
   const [turn, setTurn] = createSignal(0);
   const endTurns = createUnownedRoot(end => {
     createEffect(on(turn, () => {
-      const now = [...created];
+      const now = [...created.values()];
       created.clear();
-      for (const [surface, into] of now) if (processor.surface(surface.id) === surface) draw(surface, into);
+      for (const { draw } of now) draw(true);
     }));
     return end;
   });
   const stop = processor.onSurfaceCreated(surface => {
     const into = placeFor(surface.id);
     if (into === undefined) return;
-    created.set(surface, into);
+    created.set(surface.id, follow(surface, into));
     setTurn(count => count + 1);
   });
   const dispose = (): void => {
     stop();
     endTurns();
+    for (const { forget } of created.values()) forget();
     for (const { view, forget } of views.values()) {
       forget();
       view.dispose();

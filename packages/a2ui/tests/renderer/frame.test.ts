@@ -64,3 +64,23 @@ it('two surfaces of one page have the names that the application gives them, on 
     vi.useRealTimers();
   }
 });
+
+it('whoever hears of a surface after the page draws it finds that the view has let go when the surface ends', () => {
+  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [basicCatalog] });
+  const host = document.body.appendChild(document.createElement('main'));
+  const drawn = renderSurfaces(processor, host);
+  const held: unknown[] = [];
+  processor.onSurfaceCreated(surface => { surface.onDisposed(() => held.push([surface.id, surface.dataModel.activeSubscriptions, host.childElementCount])); });
+  const create = { version: '1.0', createSurface: { surfaceId: 's', catalogId: basicCatalog.id, dataModel: { t: 't' }, components: [{ id: 'root', component: 'Text', text: { '@path': '/t' } }] } };
+  const remove = { version: '1.0', deleteSurface: { surfaceId: 's' } };
+  processor.processMessages(create);
+  expect([processor.surface('s')?.dataModel.activeSubscriptions, host.textContent]).toEqual([1, 'Assistantt']);
+  processor.processMessages([remove, create, remove, create]);
+  expect(held.splice(0)).toEqual([['s', 0, 0], ['s', 0, 0]]);
+  expect([host.childElementCount, drawn.view('s')?.element]).toEqual([1, host.firstElementChild]);
+  // One that is not drawn yet when the page lets go of all is not drawn at all.
+  processor.onSurfaceCreated(() => drawn.dispose());
+  processor.processMessages({ ...create, createSurface: { ...create.createSurface, surfaceId: 'late' } });
+  expect(host.childNodes).toHaveLength(0);
+  processor.dispose();
+});
