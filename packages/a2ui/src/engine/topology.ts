@@ -1,7 +1,7 @@
 // The tree of a surface, as ids: what names what, how deep it is and how much it draws. A message is laid over it, judged, and taken out again if it is refused.
 import type { ComponentTable } from './catalog.js';
 import type { Reference } from './check.js';
-import { readAt } from './data-model.js';
+import { indexOf, readAt } from './data-model.js';
 import { A2uiError, type ReportCode } from './errors.js';
 import { isObject, type Json } from './json.js';
 import { MAX_LIST_INDEX, MAX_NESTING, MAX_NODES, MAX_WARNINGS } from './limits.js';
@@ -79,7 +79,7 @@ function longestList(value: unknown): number {
 }
 
 /** How long a list is at least once something is written at this place in it. */
-const lengthFor = (segment: string): number => (/^\d+$/.test(segment) && Number(segment) <= MAX_LIST_INDEX ? Number(segment) + 1 : 0);
+const lengthFor = (segment: string): number => (indexOf(segment) <= MAX_LIST_INDEX ? indexOf(segment) + 1 : 0);
 
 // The sentences hold the words that upstream's cases look for.
 const NO_ROOT = `Missing root component: no component has the id '${ROOT}'.`;
@@ -210,7 +210,7 @@ export function componentTree(data: () => Json | undefined): ComponentTree {
         // Without anything known the height is exact.
         return known === undefined ? refuse('RECURSION_LIMIT_EXCEEDED', tooDeep(id), id) : measure([], config, undefined);
       }
-      // Also with one row in each list: one without rows counts as much. It keeps the numbers small, whatever multiplies here.
+      // One row in each list has to fit, whatever the data holds. It keeps the numbers small, whatever multiplies here.
       if (nodesOf(size, 1) > MAX_NODES) tooMany(id);
       measured.set(id, size);
       // What it draws more than before, or less. Before it arrived it was pending.
@@ -339,8 +339,10 @@ export function componentTree(data: () => Json | undefined): ComponentTree {
       const brought = segments.reduce((longest, segment) => Math.max(longest, lengthFor(segment)), longestList(value));
       if (brought === 0) return;
       const longer = Math.max(longest, brought);
+      // As keys, because two names that are keys are not compared letter by letter. This is asked for every row.
+      const names = segments.map(segment => ({ [segment]: true }));
       const rows = (at: readonly string[]): number => {
-        const parted = segments.findIndex((segment, index) => segment !== at[index]);
+        const parted = names.findIndex((name, index) => index >= at.length || !Object.hasOwn(name, at[index] as string));
         // At or below the place that is written, the new value counts.
         if (parted === -1) return rowsOf(readAt(value, at.slice(segments.length)));
         const there = readAt(data(), at);

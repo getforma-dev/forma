@@ -26,8 +26,11 @@ const watchAt = (path: readonly string[], parent?: Watch): Watch => ({ path, par
 /** A list index is "0" or digits without a leading zero (RFC 6901 section 4). */
 const isIndex = (segment: string): boolean => /^(0|[1-9]\d*)$/.test(segment);
 
+/** The index that a segment is in a list, or -1. No list has one of 16 digits, so a long segment is not read again for every row. */
+export const indexOf = (segment: string): number => (segment.length < 16 && isIndex(segment) ? Number(segment) : -1);
+
 function memberOf(node: Json | undefined, segment: string): Json | undefined {
-  if (Array.isArray(node)) return isIndex(segment) ? node[Number(segment)] : undefined;
+  if (Array.isArray(node)) return node[indexOf(segment)];
   return isObject(node) ? own(node as Record<string, Json>, segment) : undefined;
 }
 

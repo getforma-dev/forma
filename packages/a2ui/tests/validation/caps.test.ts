@@ -138,6 +138,22 @@ describe('the nodes that a surface draws', () => {
     expect(errors()).toEqual([['INTEGRITY_ERROR', '/components', 's']]);
   });
 
+  it('are not the rows of an object whose key is a number with zeros before it', () => {
+    const { processor, errors, send } = page();
+    send(create([rowsOf('root', 'cell', '/rows'), box('cell', 'x', 'y'), text('x'), text('y')]), data('/rows/09000', 1));
+    expect([errors(), processor.surface('s')!.dataModel.get('/rows')]).toEqual([[], { '09000': 1 }]);
+    send(data('/', {}), data('/rows/9000', 1));
+    expect(errors()).toEqual([['INTEGRITY_ERROR', '/value', 's']]);
+  });
+
+  it('are capped with one row in each list, also where the data has none', () => {
+    const { processor, errors, send } = page();
+    // Each list brings 2 + 4,000 nodes with one row, and one node without.
+    const tree = (...lists: string[]) => [box('root', ...lists), ...lists.map(id => rowsOf(id, 'big', '/none')), { id: 'big', component: 'Box', children: list(4_000, 'x') } as Sent, text('x')];
+    send(create(tree('a', 'b')), create(tree('a', 'b', 'c'), {}, 't'));
+    expect([errors(), processor.surfaceIds()]).toEqual([[['INTEGRITY_ERROR', '/components/0', 't']], ['s']]);
+  });
+
   it('are capped in a cycle too, where only a setting lets one in', () => {
     const { processor, errors, send } = page(PERMISSIVE_VALIDATION);
     // The ring draws once and then a fallback. Its rows count like any others.
@@ -200,6 +216,7 @@ describe('a message costs its size, not its size times its names', () => {
     expect((user + system) / 1_000).toBeLessThan(3_000);
   };
   const LONG = 'k'.repeat(400_000);
+  const DIGITS = '1'.repeat(400_000);
   const unknown = list(4_000, { '@call': 'nope' });
 
   it.each(ANY)('with unknown calls under a long name, with %s', (name, validation) => {
@@ -224,16 +241,37 @@ describe('a message costs its size, not its size times its names', () => {
   });
 
   it.each([
-    ['many parts', 'a/'.repeat(400_000)],
-    ['one long part', LONG],
-  ])('with a template inside a list whose path has %s', (_name, path) => {
+    ['many parts', 'a/'.repeat(400_000), {}],
+    ['one long part', LONG, {}],
+    // In a list the part is an index, or nearly one.
+    ['one long part of digits', DIGITS, []],
+    ['one long part of digits and a letter', `${DIGITS}x`, []],
+  ])('with a template inside a list whose path has %s', (_name, path, row) => {
     const { errors, send } = page();
-    quickly(() => send(create([rowsOf('root', 'p', '/rows'), rowsOf('p', 'x', path), text('x')], { dataModel: { rows: list(4_000, {}) } })));
+    quickly(() => send(create([rowsOf('root', 'p', '/rows'), rowsOf('p', 'x', path), text('x')], { dataModel: { rows: list(4_000, row) } })));
     for (let write = 0; write < 5; write += 1) quickly(() => send(data('/k', [write])));
     expect(errors()).toEqual([]);
     // Its rows still count.
     if (path === LONG) send(data('/rows/0', { [LONG]: list(9_000) }));
     if (path === LONG) expect(errors()).toEqual([['INTEGRITY_ERROR', '/value', 's']]);
+  });
+
+  it('with a long place written, in a list that is drawn for every row of another', () => {
+    const { errors, send } = page();
+    send(create([rowsOf('root', 'p', '/rows'), rowsOf('p', 'x', '/l'), text('x')], { dataModel: { rows: list(4_900), other: list(4_900) } }));
+    quickly(() => send(data(`/l/${DIGITS.repeat(3)}`, [1])));
+    expect(errors()).toEqual([['DATA_ERROR', expect.any(String), 's']]);
+  });
+
+  it.each([['the same', 'a'], ['another by one letter', 'b']])('with a long name written, where a template inside a list reads %s', (_name, letter) => {
+    const { errors, send } = page();
+    const long = (letter: string): string => `/${LONG.repeat(9)}${letter}${LONG}`;
+    send(create([rowsOf('root', 'p', '/rows'), rowsOf('p', 'x', long('a')), text('x')], { dataModel: { rows: list(4_900), other: list(4_900) } }));
+    quickly(() => { for (let write = 0; write < 10; write += 1) send(data(long(letter), [write])); });
+    expect(errors()).toEqual([]);
+    // Its rows count exactly when the template reads them.
+    send(data(long(letter), [1, 2, 3]));
+    expect(errors()).toEqual(letter === 'a' ? [['INTEGRITY_ERROR', '/value', 's']] : []);
   });
 
   it('with a child that never comes, named many times inside a list', () => {
