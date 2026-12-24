@@ -58,10 +58,20 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `forma check` names each package that npm links in from a folder outside the
   app, as `npm i ../../packages/fmt` does, and says that it was not checked.
   Before, it said "no findings" while the app's own `tsc` failed on that package.
+  It also names a folder outside the app that is imported by its path or by a
+  `tsconfig.json` alias.
 - `forma check` also finds a signal that is read once (`CHECK-101`) in a file
   that is imported by a `tsconfig.json` alias such as `@/w/c`, or by the name of
   a package that npm links from inside the app. Before, it followed relative
-  imports only, and did not say so.
+  imports only, and did not say so. An alias may be in a config that
+  `tsconfig.json` extends, and may be written with `${configDir}`.
+- `CHECK-001` for an import of a file that the build has no loader for, such as
+  an `.svg`, covers every way to write the import: by a `tsconfig.json` alias, a
+  `#name` of `package.json` or a package's name too. `forma check` said "no
+  findings" of those, on a page that cannot build.
+- `forma check` no longer reads a module that the build drops, such as one from
+  which a file imports only a type. It gave `CHECK-001` or `CHECK-101` in such a
+  module, on an app that builds.
 
 ## [3.2.4]
 
