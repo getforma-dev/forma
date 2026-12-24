@@ -101,6 +101,7 @@ We refuse more than upstream's validator does. These are all the reasons:
 |---|---|
 | What the published schemas refuse and upstream's validator takes, such as a binding with a second property | The first row: the schemas are the standard |
 | A static `@index` call in a component that is reached outside a list template | `a2ui_protocol.md`, "`@index` scope restriction", asks for it |
+| A `@path` or a `@call` where the catalog asks for an object of settings and has no binding, such as a whole `context` of an event | An open object lets the key through as one more name. Then the settings that were checked would give way to data that was not |
 | A prototype key in a path, in the data or as an id | AS-18 |
 
 ### Addresses

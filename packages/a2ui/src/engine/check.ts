@@ -1,8 +1,8 @@
 // The one reader of the generated tables: what is wrong with a message, and which children a component names.
-import { check, MAX_PATHS, type Issue, type Schema } from '../../../shared/check.js';
+import { check, MAX_PATHS, type Issue, type Schema, type SchemaNode } from '../../../shared/check.js';
 import { A2UI_SCHEMA, AGENT_TO_RENDERER_MESSAGE, COMPONENT_ID, DATA_BINDING, EXTENSIONS, FUNCTION_CALL } from '../generated/schema.js';
 import type { Component } from '../generated/types.js';
-import type { Catalog, ComponentTable } from './catalog.js';
+import type { Catalog, ComponentTable, FunctionEntry, FunctionTable } from './catalog.js';
 import { A2uiError, describeIssue, type ReportCode } from './errors.js';
 import { asKey, isObject, isPrototypeKey, own } from './json.js';
 import { isPointer, parsePointer } from './pointer.js';
@@ -37,10 +37,15 @@ export interface Reference {
   readonly template?: string;
 }
 
+/** Whether an object stands for something else, whatever else is in it. */
+export const isBinding = (value: Readonly<Record<string, unknown>>): boolean => Object.hasOwn(value, '@path') || Object.hasOwn(value, '@call');
+
 /** Problems of one rule that are kept, and of one component that are looked for. One is enough to refuse a message. */
 const ENOUGH = 100;
 
 const isName = (name: string): boolean => check(A2UI_SCHEMA, COMPONENT_ID, name).length === 0;
+/** An id for a sentence. What is no text was found by the table, and to make a text of it could throw. */
+const idOf = (value: unknown): string => (typeof value === 'string' ? value : '');
 const join = (path: string, key: string | number): string => `${path}/${String(key).replace(/~/g, '~0').replace(/\//g, '~1')}`;
 
 /**
@@ -89,19 +94,10 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
   if (typeof surfaceId === 'string' && isPrototypeKey(surfaceId)) add('/surfaceId', 'surfaceId is not valid.');
   if (operation === 'updateDataModel' && typeof body.path === 'string' && !isPointer(body.path)) add('/path', `Invalid path syntax: "${body.path}".`);
 
-  const surface = operation === 'createSurface' ? body as { catalogId?: unknown } : scope.surface(String(surfaceId));
+  const surface = operation === 'createSurface' ? body as { catalogId?: unknown } : scope.surface(idOf(surfaceId));
   if (surface === undefined) return [...found.values()];
 
-  /** The catalog of a component or a call: the one it names, else the surface's default. There is no other fallback. */
-  const catalogOf = (named: unknown, what: string, path: string): Catalog | undefined => {
-    const id = named === undefined ? surface.catalogId : named;
-    const catalog = typeof id === 'string' ? scope.catalog(id) : undefined;
-    // A name that is no text was found by the table.
-    if (catalog === undefined && (named === undefined || typeof named === 'string')) {
-      add(path, named === undefined ? `${what} names no catalog, and surface "${surfaceId}" has no default catalogId.` : `Catalog not found: ${named} (named by ${what}).`, 'CATALOG_NOT_FOUND');
-    }
-    return catalog;
-  };
+  const judge: Judge = { surfaceId: idOf(surfaceId), catalog: (id = idOf(surface.catalogId)) => scope.catalog(id), say: add, run };
   const checkPath = (value: unknown, path: string): void => {
     if (typeof value !== 'string') return;
     try {
@@ -111,27 +107,14 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
       else add(path, (error as A2uiError).message, 'DATA_ERROR');
     }
   };
-  const checkCall = (call: Record<string, unknown>, path: string): void => {
-    run(A2UI_SCHEMA, FUNCTION_CALL, call, path);
-    const { '@call': name, args = {}, catalogId } = call;
-    // The one system function belongs to no catalog, and the table above holds it.
-    if (typeof name !== 'string' || name.startsWith('@')) return;
-    run(A2UI_SCHEMA, EXTENSIONS, args, `${path}/args`);
-    // A name that no catalog could have is wrong with any settings.
-    if (!isName(name)) return add(`${path}/@call`, `Function name '${name}' is not a Unicode identifier.`);
-    const catalog = catalogOf(catalogId, `function call "${name}"`, path);
-    if (catalog === undefined) return;
-    const entry = own(catalog.functions, name);
-    if (entry === undefined) add(path, `Unrecognized function '${name}': catalog ${catalog.id} does not have it.`, undefined, 'allowUnknownElements');
-    else if (entry.allowedCallers === 'agentOnly') add(path, `Function '${name}' is agentOnly: the page may not call it.`);
-    else run(entry.table.schema, entry.table.at, call, path);
-  };
   /** Calls, bindings and reserved keys, wherever they are in a component's settings. At the top are the settings themselves. */
   const checkDynamic = (value: unknown, path: string, top = false): void => {
     if (full()) return;
     if (Array.isArray(value)) return value.forEach((item, index) => checkDynamic(item, `${path}/${index}`));
     if (!isObject(value)) return;
-    if (!top && Object.hasOwn(value, '@call')) checkCall(value, path);
+    if (!top && Object.hasOwn(value, '@call')) {
+      checkCall(value, path, { ...judge, say: (at, message, code, rule) => add(at, rule === undefined ? message : `Unrecognized function '${idOf(value['@call'])}'. ${message}`, code, rule) });
+    }
     else if (!top && Object.hasOwn(value, '@path')) {
       run(A2UI_SCHEMA, DATA_BINDING, value, path);
       checkPath(value['@path'], `${path}/@path`);
@@ -145,20 +128,21 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
   };
 
   // Without its default catalog nothing more can be said of the components.
-  if (operation === 'createSurface' && body.catalogId !== undefined && !catalogOf(body.catalogId, `surface "${surfaceId}"`, '/catalogId')) return [...found.values()];
+  if (operation === 'createSurface' && body.catalogId !== undefined && !catalogOf(body.catalogId, `surface "${judge.surfaceId}"`, '/catalogId', judge)) return [...found.values()];
   if (Array.isArray(components)) components.forEach((component: unknown, index) => {
     if (!isObject(component)) return;
     const path = `/components/${index}`;
     const { id, component: type, '@catalogId': named, '@metadata': _, ...settings } = component;
     if (typeof id === 'string' && isPrototypeKey(id)) add(`${path}/id`, `components/${index}/id is not valid.`);
     if (typeof type !== 'string') return;
-    const catalog = catalogOf(named, `component "${id}"`, path);
+    const catalog = catalogOf(named, `component "${idOf(id)}"`, path, judge);
     if (catalog !== undefined) {
       const entry = own(catalog.components, type);
       if (!isName(type)) add(`${path}/component`, `Component type '${type}' is not a Unicode identifier.`);
       else if (entry === undefined) add(`${path}/component`, `Unknown component type '${type}': catalog ${catalog.id} does not have it.`, undefined, 'allowUnknownElements');
       else {
         run(entry.table.schema, entry.table.at, component, path);
+        checkBindings(entry.table.schema, entry.table.at, component, path, `Component "${idOf(id)}"`, add);
         for (const { path: at, template } of references(entry.table, component as Component)) if (template !== undefined) checkPath(template, `${path}${at.replace(/componentId$/, 'path')}`);
       }
     }
@@ -213,29 +197,103 @@ export function indexCallIn(value: unknown): string | undefined {
   return undefined;
 }
 
-/** The children that a component names, in order. This is the only place that knows which settings hold children. */
-export function references({ schema, at }: ComponentTable, component: Component): Reference[] {
-  const found: Reference[] = [];
+/** Shows `look` each part of a value that a table describes, with its node, and what is inside the part if `look` gives false. Of a union, the member that the check chose. */
+function walk(schema: Schema, at: number | string | undefined, value: unknown, path: string, look: (node: SchemaNode, value: unknown, path: string) => boolean): void {
   const visit = (at: number | string | undefined, value: unknown, path: string): void => {
     const node = typeof at === 'number' ? schema[at] : undefined;
-    if (node === undefined || node.r === 'value' || node.r === 'action' || node.r === 'checks') return;
-    if (typeof value === 'string') {
-      if (node.r === 'child') found.push({ path, componentId: asKey(value) });
-    } else if (Array.isArray(value)) {
-      if (node.r === 'children') value.forEach((id, index) => { if (typeof id === 'string') found.push({ path: `${path}/${index}`, componentId: asKey(id) }); });
-      else value.forEach((item, index) => visit(node.i, item, `${path}/${index}`));
-    } else if (isObject(value)) {
-      const { componentId, path: template } = value;
-      if (node.r === 'children') {
-        if (typeof componentId === 'string' && typeof template === 'string') found.push({ path: `${path}/componentId`, componentId: asKey(componentId), template });
-      } else if (node.m) {
-        const chosen = node.d === undefined ? Object.keys(node.m).find(key => Object.hasOwn(value, key)) : value[node.d];
-        visit(own(node.m, String(chosen)) ?? node.e, value, path);
-      } else for (const [key, member] of Object.entries(value)) visit(own(node.p ?? {}, key) ?? node.a, member, join(path, key));
+    if (node === undefined || look(node, value, path)) return;
+    const isList = Array.isArray(value);
+    if (node.u) visit(node.u.find(member => schema[member]?.t === (isList ? 'array' : typeof value)), value, path);
+    else if (isList) value.forEach((item, index) => visit(node.i, item, join(path, index)));
+    else if (isObject(value)) {
+      if (node.m) {
+        const chosen = node.d === undefined ? Object.keys(node.m).find(name => Object.hasOwn(value, name)) : value[node.d];
+        visit((typeof chosen === 'string' ? own(node.m, chosen) : undefined) ?? node.e, value, path);
+      } else for (const [name, member] of Object.entries(value)) visit(own(node.p ?? {}, name) ?? node.a, member, join(path, name));
     }
-    // Of a union only the member of the value's own type reads it.
-    if (node.r !== 'children') node.u?.forEach(member => visit(member, value, path));
   };
-  visit(at, component, '');
+  visit(at, value, path);
+}
+
+/** The children that a component names, in order. This is the only place that knows which settings hold children. */
+export function references(table: ComponentTable, component: Component): Reference[] {
+  const found: Reference[] = [];
+  const add = (path: string, id: unknown, template?: string): void => {
+    if (typeof id === 'string') found.push({ path, componentId: asKey(id), ...(template !== undefined && { template }) });
+  };
+  walk(table.schema, table.at, component, '', ({ r }, value, path) => {
+    if (r === 'child') add(path, value);
+    else if (r === 'children') {
+      if (Array.isArray(value)) value.forEach((id, index) => add(`${path}/${index}`, id));
+      else if (isObject(value) && typeof value.path === 'string') add(`${path}/componentId`, value.componentId, value.path);
+    }
+    return r !== undefined;
+  });
   return found;
+}
+
+/**
+ * Finds a binding that stands where the table asks for an object of another kind. An open object lets a `@path` or a
+ * `@call` through as one more name, and then the settings that were checked would give way to data that was not.
+ */
+function checkBindings(schema: Schema, at: number | string | undefined, value: unknown, path: string, what: string, say: Judge['say']): void {
+  walk(schema, at, value, path, (node, part, place) => {
+    if (!isObject(part) || !isBinding(part)) return false;
+    // The node of a value that may be bound. Of any other the member has to be found first.
+    if (node.u || node.m) return node.r === 'value';
+    const asksForObject = node.p || node.c || node.a !== undefined || node.t === 'object';
+    if (asksForObject && !isBinding(node.p ?? {})) {
+      say(`${place}/${Object.hasOwn(part, '@path') ? '@path' : '@call'}`, `${what} has a binding where its schema has none: ${place.slice(1)}`, 'INVALID_RESERVED_KEY');
+    }
+    return true;
+  });
+}
+
+/** How a call or a component is judged. A message goes on and collects what is wrong, and a call that runs stops at the first. */
+export interface Judge {
+  readonly surfaceId: string;
+  /** The catalog of that id, or the default when no id is given. */
+  catalog(id: string | undefined): Catalog | undefined;
+  say(path: string, message: string, code?: ReportCode, rule?: Problem['rule']): void;
+  /** Says what `check` finds. */
+  run(schema: Schema, at: number, value: unknown, path: string): void;
+}
+
+/** The catalog of a component or a call: the one it names, else the default. There is no other fallback. */
+function catalogOf(named: unknown, what: string, path: string, { surfaceId, catalog, say }: Judge): Catalog | undefined {
+  // The table says it of a name that is no text.
+  if (named !== undefined && typeof named !== 'string') return undefined;
+  const found = catalog(named);
+  if (found === undefined) {
+    say(path, named === undefined ? `${what[0]?.toUpperCase()}${what.slice(1)} names no catalog, and surface "${surfaceId}" has no default catalogId.` : `Catalog not found: ${named} (named by ${what}).`, 'CATALOG_NOT_FOUND');
+  }
+  return found;
+}
+
+/**
+ * Everything that is wrong with a call as it is written, for the message that brings it and for the page that runs it.
+ * What is inside its arguments is judged on its own. Gives what it calls. For the system function `@index`, which
+ * belongs to no catalog, that is nothing.
+ */
+export function checkCall(call: { readonly '@call'?: unknown; readonly args?: unknown; readonly catalogId?: unknown }, path: string, judge: Judge): { readonly catalog: Catalog; readonly entry: FunctionEntry } | undefined {
+  const { say, run } = judge;
+  const { '@call': name, args = {}, catalogId } = call;
+  if (typeof name === 'string' && name !== '@index' && !isName(name)) say(`${path}/@call`, `Function name "${name}" is not a valid UAX #31 identifier.`);
+  run(A2UI_SCHEMA, FUNCTION_CALL, call, path);
+  if (typeof name !== 'string' || name.startsWith('@')) return undefined;
+  const what = `Function "${name}"`;
+  if (isObject(args)) for (const key of ['@path', '@call']) if (Object.hasOwn(args, key)) say(`${path}/args/${key}`, `${what} must have an object of named arguments, not a binding.`, 'INVALID_RESERVED_KEY');
+  run(A2UI_SCHEMA, EXTENSIONS, args, `${path}/args`);
+  if (!isName(name)) return undefined;
+  const catalog = catalogOf(catalogId, `function "${name}"`, path, judge);
+  if (catalog === undefined) return undefined;
+  const entry = own(catalog.functions, name);
+  if (entry === undefined) say(path, `${what} is not in catalog ${catalog.id}.`, undefined, 'allowUnknownElements');
+  else if (entry.allowedCallers === 'agentOnly') say(path, `${what} cannot be called by renderer: it is agentOnly.`);
+  else {
+    run(entry.table.schema, entry.table.at, call, path);
+    checkBindings(entry.table.schema, own(entry.table.schema[entry.table.at]?.p ?? {}, 'args'), args, `${path}/args`, what, say);
+    return { catalog, entry };
+  }
+  return undefined;
 }

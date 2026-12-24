@@ -54,6 +54,7 @@ const REASONS: Record<string, (message: Fields, ours: Verdict, strict: Verdict) 
   'An unknown message kind, or an unknown property on a known message': (_, { error, warned }, strict) => error === undefined && warned && strict.error !== undefined,
   'What the published schemas refuse and upstream\'s validator takes': (message, { error }) => error !== undefined && breaksTheSchema(message),
   '`@index` outside a list template': (_, { error }) => error?.message.startsWith('@index function') === true,
+  'A binding where the catalog asks for an object of settings': (_, { error }) => error?.message.includes('has a binding where its schema has none: ') === true,
   'A prototype key': (_, { error }) => error?.code === 'DATA_ERROR',
   'The older keys, until FORMA-480': message => hasOlderKey(message),
 };
