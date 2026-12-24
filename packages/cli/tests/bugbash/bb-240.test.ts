@@ -22,7 +22,7 @@ import { call, connect } from '../mcp-client.js';
 import { forma } from '../scaffold-app.js';
 import { CLI, stackApp, verify } from './r3-verify-app.js';
 
-const WHY = "Forma's build packages are dev dependencies";
+const WHY = "npm can leave out dev dependencies";
 
 afterEach(() => {
   vi.unstubAllEnvs();

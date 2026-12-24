@@ -461,8 +461,8 @@ and writes none. No approval, trust or autostart setting is ever written.
 project skills: `.claude/skills/forma-stack/` for claude,
 `.agents/skills/forma-stack/` for codex and cursor, `.github/skills/forma-stack/` for vscode; claude-desktop has none. `--check` writes
 nothing and exits 2 when a file is missing or stale. With or without `--skill`,
-a named client's skill copy that names another CLI version is stale too. One
-that differs from the shipped skill in another way is an `info` line, and
+a named client's skill copy whose install lines name another CLI version is
+stale too. One that differs from the shipped skill in another way is an `info` line, and
 `CLI-009` with `--skill`. It runs nothing.
 
 `forma new <name> --template minimal|native-router|dashboard [--agents <client>]`

@@ -22,9 +22,9 @@ import { tempDir } from '../fixtures.js';
  * and wave 7's recipes and skill add more. FORMA-398 revisits this (for
  * example by minifying the bundled SDK chunk) before 3.3.0.
  *
- * Measured on the published package since 3.2.5 (FORMA-398). A plain `npm pack`
- * also holds the lock's development entries, which are not published: 3.2.3 was
- * 590,996 bytes that way, and 566,283 as published.
+ * Measured on the package as published since 3.2.5 (FORMA-398). A plain
+ * `npm pack` also holds the lock's development entries, about 24,000 bytes,
+ * which are not published from 3.2.4 on (FORMA-550).
  */
 const PACKED_BUDGET = 600_000;
 
