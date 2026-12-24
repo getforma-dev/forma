@@ -351,8 +351,12 @@ dependencies = [
 name = "forma-ag-ui"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "futures-core",
  "serde",
  "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
