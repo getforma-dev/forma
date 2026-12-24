@@ -37,7 +37,7 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
 | `engine/` and `renderer/` import only reactive primitives from `@getforma/core`. Only `basic/` imports what draws (`h`, compiled output) | The same tests |
 | `forma-a2ui` may depend on `forma-ag-ui`. Never the reverse | Cargo features (sections 7 and 8) |
 
-`define.ts` imports nothing. `build/` imports `define.ts` and bundles the reader of `scripts/agent-ui-codegen/` with the vendored schemas it reads, so an application's build needs neither. No other entry imports either of them, and a test on the built files holds that (FORMA-488).
+`define.ts` imports nothing. `build/` imports `define.ts` and holds the generator: the reader of a schema, the check table and the TypeScript writer. `scripts/agent-ui-codegen/` imports those three from it, so there is one generator. The vendored schemas it reads are bundled into the entry, so an application's build needs neither them nor the script. No page entry imports either of the two, and a test on the built files holds that (FORMA-488).
 
 `packages/shared/` is private source that both packages bundle, so it adds no dependency. It holds `check.ts`: `check(schema, at, value)` compares a JSON value with a table and returns a list of issues. It reports and never decides (FORMA-465).
 
@@ -234,7 +234,7 @@ All paths are under `packages/a2ui/src/`.
 | `engine/json.ts`, `engine/pointer.ts` | `Json`, `copyJson`, `jsonEquals`, own-key reads; JSON Pointer: `parsePointer`, `formatPointer`, `resolvePath` | FORMA-476 |
 | `engine/errors.ts`, `engine/data-model.ts` | `A2uiError`, `A2uiReport`, `reportOf`, `describeIssue`, `toWireError`; `DataModel` | FORMA-476 |
 | `engine/listeners.ts` | `Listeners`: the listeners of one event, where one that throws stops no other | FORMA-476 |
-| `engine/catalog.ts` | `Catalog`, `ComponentEntry`, `ComponentTable`, `FunctionEntry`, `FunctionTable`, `FunctionContext` | FORMA-476; FORMA-479 adds `document`; FORMA-480 adds the version check |
+| `engine/catalog.ts` | `Catalog`, `ComponentEntry`, `ComponentTable`, `FunctionEntry`, `FunctionTable`, `FunctionContext` | FORMA-476; FORMA-488 adds `extendSchema`, the rows of a generated catalog after those of `A2UI_SCHEMA`; FORMA-479 adds `document`; FORMA-480 adds the version check |
 | `engine/surface.ts` | `SurfaceModel`, `ComponentModel`, `SurfaceControl`, `Candidate`, `Environment` | FORMA-476 |
 | `engine/processor.ts` | `MessageProcessor`: read, check, commit | FORMA-476; FORMA-554 adds the check phase, the settings per rule and `complete()`; FORMA-480 adds the wrapper and the older key |
 | `engine/limits.ts` | Every engine cap of [SECURITY.md](SECURITY.md) section 6, as constants | FORMA-476 |
@@ -248,10 +248,11 @@ All paths are under `packages/a2ui/src/`.
 | `engine/action.ts` | `resolveAction`: an event to send | FORMA-476; FORMA-478 adds a function to run here |
 | `engine/capabilities.ts`, `engine/metadata.ts` | The capabilities report and the returned data model; metadata and extensions, with the identifier rule and the `dev_getforma_` keys | FORMA-479; FORMA-480 |
 | `define.ts` | The entry `./define`: the vocabulary, `defineComponent`, `defineCatalog`, `fromDocument`, `keyIn`, `when`, `inPage`, `DeclaredCatalog` | FORMA-488 |
-| `build/index.ts` | The entry `./build`: `writeCatalog`, `emitCatalog` (the files as text, for the Basic Catalog), `CatalogError` | FORMA-488; FORMA-503 adds the refusal of a changed published document |
+| `build/index.ts` | The entry `./build`: `writeCatalog`, `emitCatalog` (the same files as text), `CatalogError` | FORMA-488; FORMA-503 adds the refusal of a changed published document |
 | `build/read.ts`, `build/derive.ts` | The document and its drawing notes to one model, with every refusal of [DEFINITION.md](DEFINITION.md) section 10; a rule to its type and its expression | FORMA-488 |
 | `build/emit.ts`, `build/instructions.ts` | The files of one catalog; the text for a model | FORMA-488 |
-| `generated/basic-props.ts`, `generated/basic-page.ts`, `generated/basic-server.json`, `generated/basic-instructions.md` | For the Basic Catalog: the types its views draw with; its `parts`; its keys and rules for the server; its text for a model | FORMA-488 |
+| `build/model.ts`, `build/checks.ts`, `build/typescript.ts`, `build/standard.ts` | A JSON Schema as a model; the model as a check table; both as TypeScript; the standard's documents that every catalog is read with. `scripts/agent-ui-codegen/` uses them too | FORMA-465, FORMA-475; FORMA-488 moved them here |
+| `generated/basic-props.ts`, `generated/basic-page.ts`, `generated/basic-server.json`, `generated/basic-instructions.md` | For the Basic Catalog, written by `scripts/agent-ui-codegen/basic.mjs`: the types its views draw with; its `parts`; its keys and rules for the server; its text for a model | FORMA-488 |
 
 ### 4.3 Exports
 
@@ -533,7 +534,8 @@ All paths are under `packages/a2ui/src/renderer/`.
 | `context.ts` | The `RenderContext` of one instance: `prop`, `has`, the tracked reads of D12 | FORMA-486; FORMA-489 adds `media` |
 | `children.ts` | `child` and `children`: id lists and templates | FORMA-486; FORMA-490 adds the key hint |
 | `mount.ts` | `mountSurface`, `renderSurfaces`, and the labelled frame around each surface (AS-12) | FORMA-486 |
-| `compiled.ts` | `createCatalog`, `CatalogParts`, `component`, `extendSchema`, `Handlers`, `Gesture`: the adapter between a compiled view and a `RenderContext`. It brings each value to its declared type, keeps rows live, holds state, runs the derived values and calls the handlers | FORMA-488; FORMA-492 adds the editing rule: when to call `editing` ([DEFINITION.md](DEFINITION.md) section 7) |
+| `parts.ts` | `CatalogParts`, `Parts`, `Placed`, `Handlers`, `Gesture`: what a generated page is made of, as types only | FORMA-488 |
+| `compiled.ts` | `createCatalog`, `component`: the adapter between a compiled view and a `RenderContext`. It brings each value to its declared type, keeps rows live, holds state, runs the derived values and calls the handlers | FORMA-488; FORMA-492 adds the editing rule: when to call `editing` ([DEFINITION.md](DEFINITION.md) section 7) |
 | `binding.ts` | `bind`: two-way binding | FORMA-491; FORMA-492 adds `editing`, which holds an incoming value, and `checks` |
 | `accessibility.ts`, `focus.ts` | The `@accessibility` settings, mapped in one place; focus that survives a repaint | FORMA-495 |
 | `fallbacks.ts`, `status.ts` | Pending and error fallbacks, and the table of built-in sentences; `renderStatuses`: the placeholder and the failure sentence of [BRIDGE.md](BRIDGE.md) 2.6 | FORMA-497 |

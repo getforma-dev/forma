@@ -158,7 +158,7 @@ function object(fields: Record<string, Field>): Node;                  // closed
 function rows<F>(key: TextFieldOf<F> | '@index', fields: F): Node;     // a list of objects. Adds "No two rows share it." to the key's sentence.
                                                                        // '@index': rows with no key, each given its position as `key`
 function named<T>(name: string, holds: Node<T>, sentence: string): Named<T>;   // `$defs/<name>`, for a type used twice
-function bound<T>(holds: Node<T>): Node<T>;                            // the value, `{"@path"}` or `{"@call"}`
+function bound<T>(holds: Node<T>): Node<T>;                            // the value, `{"@path"}` or `{"@call"}`. An object needs one required field
 function optional<T>(holds: Node<T>, fallback?: T): Node<T>;           // a setting is required unless this is said. No default with `bound`
 function action(event: string, context?: Record<string, SettingName | Field>): Node;
 function keyIn(name): Rule;  function when(name, cases): Rule;  function inPage(first: string | number | boolean): Rule;
@@ -166,22 +166,24 @@ interface Drawing {                                                    // privat
   keys?: Record<ListName, FieldName | '@index'>;                       // `rows` gives these; `fromDocument` needs them written
   state?: Record<string, string | number | boolean>;                   // what a person changes that is not data, with its first value
   derive?: Record<string, Rule>;                                       // 'name' for the component, 'list.name' for each row
-  browserOnly?: true;                                                  // the file exports a ComponentImplementation, not a view
+  browserOnly?: true;                                                  // the file exports a ComponentImplementation, not a view. No state, no derive
 }
 function defineComponent(declared: { description: string; props: Record<string, Field>; checks?: true;
   allowedParents?: string[]; allowedChildren?: string[] } & Omit<Drawing, 'keys'>): Component;
 function defineCatalog(declared: { catalogId: string; title: string; description: string; instructions?: string;
   components: Record<string, Component> }): DeclaredCatalog;           // a component's name is its key here
 function fromDocument(document: object, drawing: Record<string, Drawing>, options?: { pending?: Record<string, Ticket> }): DeclaredCatalog;
-// @getforma/a2ui/build: Node only. Returns the paths that changed, or with `check` would. Throws CatalogError { file?, line?, column? }
+// @getforma/a2ui/build: Node only. Returns the paths that changed, or with `check` would, from `folder`. Throws CatalogError { file?, line?, column? }
 function writeCatalog(declared: DeclaredCatalog, folder: string, options?: { check?: boolean }): string[];
+function emitCatalog(declared: DeclaredCatalog, folder: string): Map<string, string>;   // the same files as text
 // @getforma/a2ui: what a generated page.ts calls. `root` runs once for each instance
 function createCatalog(parts: CatalogParts): Catalog<ComponentImplementation>;
 interface CatalogParts { id: string; schema: Schema; components: Record<string, Parts | Placed>;
   document: () => Promise<unknown>; functions?: Record<string, FunctionEntry>; root?: (element: Element, context: RenderContext) => void }
 interface Placed { at: number; allowedParents?: string[]; allowedChildren?: string[]; impl?: ComponentImplementation }   // no `impl`: checked, and drawn as the fallback
 interface Parts<P> extends Omit<Placed, 'impl'> { draw: (props: P) => unknown; on?: Handlers<P, never, never>;
-  keys?: Record<string, string>; defaults?: Partial<P>; state?: Partial<P>;                    // names as in `Drawing`
+  keys?: Record<string, string>; defaults?: Record<string, Value>; state?: Record<string, Value>;   // names as in `Drawing`: 'rows.tone' is a field of each row
+  inside?: Record<string, string>;                                     // a setting that is one field of another's object form: { svgPath: 'name' }
   derive?: Record<string, (props: P, row: never) => string | number | boolean | undefined>;    // `keyIn` and `when`, as expressions
   first?: Record<string, string | number | boolean>; later?: object }                          // `inPage`: the first values, and the view file's `derive`
 function component<P>(parts: Parts<P>): Parts<P>;                      // checks a view against its generated type; no code of its own
@@ -212,7 +214,7 @@ All of it goes to `generated/` beside `catalog.ts` and is **committed**. So a re
 | `instructions.md` | This catalog's part of the text for a model: the types it uses, a signature per component, and its own `instructions` | The `agent` feature, as text built into the server. It adds the rules that hold for every catalog (FORMA-514) |
 
 One compiled module per view, for the server, comes from the application's build and is not committed (FORMA-500, FORMA-510).
-For the Basic Catalog the same files are `packages/a2ui/src/generated/basic-{types,props,page,schema}.ts`, `basic-server.json` and `basic-instructions.md`, written by `scripts/agent-ui-codegen`. Its document stays upstream's file.
+For the Basic Catalog the same files are `packages/a2ui/src/generated/basic-{types,props,page,schema}.ts`, `basic-server.json` and `basic-instructions.md`. `scripts/agent-ui-codegen/index.mjs` writes the types and the table, `basic.mjs` beside it the other four. Its document stays upstream's file.
 
 A model reads a signature per component. Nested fields stand one on a line with their sentences, and types, formats, allowed values, defaults and required marks all survive. A format comes with an example: `A fixed value is written as date-time "2026-01-31T09:30:00Z"`. An action comes with its whole event: `Write "select" as {"event": {"name": "select_row", "context": {"row": {"@path": <the path "selected" is bound to>}}}}`.
 
@@ -282,6 +284,7 @@ Upstream's vendored file is their only declaration. When it changes, the generat
 ## 10. What happens on a mistake
 
 From one mistake at a time in the prototype. "Generator" means `writeCatalog`, and so the build and the check. Its line and column are those of the call that was wrong, such as `keyIn('selectd')`: each call keeps its own stack. A build that bundles `catalog.ts` before running it must turn source maps on.
+A message starts with that place, `catalog.ts:9:18: `, and then with the component's name where the generator knows it, `SummaryTable: `. The table leaves both out. `packages/a2ui/tests/build/refusals.test.ts` has every message in full.
 
 | Mistake | Found by | Says |
 |---|---|---|

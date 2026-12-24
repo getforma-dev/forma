@@ -12,6 +12,8 @@ own 0.x line. It is not part of the coordinated Forma release.
 | `@getforma/a2ui/engine` | The engine alone, without a DOM |
 | `@getforma/a2ui/basic` | The standard's 18 basic components |
 | `@getforma/a2ui/ag-ui` | A2UI carried by an AG-UI run |
+| `@getforma/a2ui/define` | The words a catalog of your own components is declared in. For a build, in Node |
+| `@getforma/a2ui/build` | `writeCatalog`: the document, types, page, server notes and model instructions of a declared catalog. For a build, in Node |
 | `@getforma/a2ui/inspector` | A development panel. Not for production pages |
 | `@getforma/a2ui/testing` | Helpers for an application's tests |
 
