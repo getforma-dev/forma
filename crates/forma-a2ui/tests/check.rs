@@ -865,10 +865,11 @@ fn a_check_ends_soon_whatever_the_catalog_and_the_message_ask() {
         &none,
         &text(100_000),
     );
+    // The engine's own count of a pattern halves where a pointer has 32 bits, and with it the cost.
     let large = json!({ "pattern": r"(([a-z]*)*[a-z]{0,1500}){1}\d$" });
-    refused("a large pattern", &large, &none, &text(100_000));
+    refused("a large pattern", &large, &none, &text(200_000));
     // The engine walks the pattern once before the first character, so no text is free.
-    let empty = json!(vec![""; 70_000]);
+    let empty = json!(vec![""; 140_000]);
     let each = json!({ "items": large });
     refused("a large pattern on empty texts", &each, &none, &empty);
     let format = all(json!({ "format": "uri" }), 1_000);
