@@ -93,7 +93,7 @@ const registry = createToolRegistry();   // one for each client
 registry.register({
   name: 'show_on_map', description: 'Shows a place on the map.',
   parameters: { type: 'object', properties: { place: { type: 'string' } }, required: ['place'] },
-}, args => map.show(args));
+}, args => map.show(args), 'read-only');
 
 const client = createAgUiClient({ url: '/agent', families: [text(), tools(registry)] });
 // After a run has finished:
@@ -113,7 +113,43 @@ if (pending.length > 0) {
 - A call that cannot run is answered with the reason. When a tool throws, the page hears the error through
   `reportError`, and the agent hears only that the tool failed. To tell the agent more, return it.
 - There is no time limit. If the next request goes out first, the call is answered as unfinished and a later result is dropped.
-- A tool with side effects must ask the person first. The registry does not do that yet.
+- Say what each tool does: `'read-only'` or `'side-effects'`. Anything else counts as side effects.
+
+### Ask before a tool with side effects
+
+Such a tool runs only once the person allowed that call, in a control of your own. The package draws nothing.
+
+```ts
+const registry = createToolRegistry({
+  // Your dialog, outside anything the agent draws. It closes when `signal` aborts.
+  consent: async ({ tool, args, signal }) => {
+    const choice = await confirmDialog({ title: tool.description, details: args, signal });
+    if (choice === 'always') registry.grant(tool.name, 'until this page closes');
+    return choice === 'once' || choice === 'always';
+  },
+});
+registry.register(deleteProject, args => api.deleteProject(args), 'side-effects');
+```
+
+- Return `true` only for a press of the person's. Any other value is a no.
+- Show `args`: they are frozen, and they are exactly what the tool gets. What the agent wrote in them, in
+  `call.metadata` or in its state is its own claim, never a consent.
+- One question is open at a time, in the order of the calls. `askTogether: true` asks about all at once.
+- `grant(name, scope)` lets one tool run without asking until `withdraw(name)`. A yes is never remembered by itself.
+- A call that changed before its tool started is asked about again. So is one whose scope was withdrawn before then.
+- To refuse everything that waits, call `registry.closeConsent()`, for example from a "No to all" button.
+
+| What happens | The tool | The agent hears | `answer` in the record |
+|---|---|---|---|
+| The person says no | Does not run | "the person did not allow it" | `refused` |
+| `consent` throws or rejects | Does not run. The page hears it through `reportError` | The same | `failed` |
+| Nobody answers | The call waits, without a time limit. When the next request is built, or the same response starts another run, the question closes for good | The same | `unanswered` |
+| The page leaves the conversation | Does not run. Call `registry.closeConsent()` where you call `dispose()` | The same, if this page sends another request | `unanswered` |
+| The page is closed or reloaded | Does not run | Nothing from this page. The server still has the call without an answer | None: the record was in the page |
+
+`selectToolRecords(store)` gives the last 200 calls that the page was asked to run, as plain data: `name`, `args`, `effect`,
+`askedAt`, `answer`, `scope`, `decidedAt` and `ran`. Only the registry writes them. So draw "allowed by you" from
+a record, never from what the agent says.
 
 `selectToolCalls(store)` gives every call, the agent's own included, with `open`, `args` or `problem`, and `result`.
 

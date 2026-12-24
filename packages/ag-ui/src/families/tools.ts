@@ -4,7 +4,7 @@ import type { AssistantMessage, ContentPart, Message, ToolCall, ToolMessage } fr
 import { nestsDeeper, present } from '../json.js';
 import { checkItems } from '../sequence.js';
 import type { Conversation, Draft, EventFamily, RunStore } from '../store.js';
-import type { ToolRegistry } from '../tools.js';
+import type { ToolRecord, ToolRegistry } from '../tools.js';
 
 /** A tool call with what the page needs to draw it or to run it. `function.arguments` is the text as it came. */
 export interface ToolCallView extends ToolCall {
@@ -36,6 +36,8 @@ interface ToolsState {
   readonly begun: boolean;
   /** What was made of each call, so that arguments are read once, and a call that did not change is the same object again. */
   readonly views: WeakMap<ToolCall, ToolCallView>;
+  /** What the registry did with the calls of the page's tools. It keeps them, because no event brings them. */
+  readonly records: () => readonly ToolRecord[];
 }
 
 const change = (calls: readonly RunCall[], ids: readonly (string | undefined)[], changes: Partial<RunCall>): RunCall[] =>
@@ -73,7 +75,7 @@ function assistantMessage(conversation: Conversation, id: string, subagentRunId:
 const TOOLS: EventFamily<ToolsState> = {
   name: 'tools',
   types: ['TOOL_CALL_START', 'TOOL_CALL_ARGS', 'TOOL_CALL_END', 'TOOL_CALL_RESULT', 'RUN_FINISHED', 'RUN_ERROR'],
-  init: () => ({ calls: [], finished: false, begun: false, views: new WeakMap() }),
+  init: () => ({ calls: [], finished: false, begun: false, views: new WeakMap(), records: () => [] }),
   check(event, { calls }) {
     const open = calls.filter(call => call.open).map(call => call.id);
     // A result answers its call, open or not.
@@ -147,8 +149,17 @@ const TOOLS: EventFamily<ToolsState> = {
  */
 export const tools = (registry?: ToolRegistry): EventFamily<ToolsState> => (!registry ? TOOLS : {
   ...TOOLS,
+  reset(draft, at, notify) {
+    TOOLS.reset?.(draft, at, notify);
+    registry.connect(notify);
+    draft.state = { ...draft.state, records: registry.records };
+    // The calls of the run before no longer wait for the page, and this run may answer or change them.
+    if (at === 'run') registry.closeConsent();
+  },
   start: input => registry.sent(input.messages),
   input(state) {
+    // The request says that the person did not allow these, so a late yes may not run them.
+    registry.closeConsent();
     const definitions = registry.definitions();
     const results = registry.results();
     // The standard lets no thread go on with an unanswered call. One of a tool that is not the page's is not the page's to answer.
@@ -199,3 +210,6 @@ export function selectPendingToolCalls(store: RunStore): ToolCallView[] {
   const views = new Map(selectToolCalls(store).map(call => [call.id, call]));
   return unanswered(store.state(TOOLS)).flatMap(({ id }) => views.get(id) ?? []);
 }
+
+/** What became of each call that the page was asked to run, with the person's answer. The last 200, whatever the run. */
+export const selectToolRecords = (store: RunStore): readonly ToolRecord[] => store.state(TOOLS).records();

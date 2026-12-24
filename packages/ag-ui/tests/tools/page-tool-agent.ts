@@ -13,8 +13,8 @@ import { createAgUiClient, createToolRegistry, selectMessages, selectPendingTool
  */
 export function pageToolRoundTrip(name: string, connect: () => typeof fetch): void {
   const open = (run: (args: unknown) => unknown) => {
-    const registry = createToolRegistry();
-    registry.register({ name: 'book', description: 'Books seats.', parameters: { type: 'object', properties: { seats: { type: 'integer', minimum: 1, maximum: 9 } }, required: ['seats'], additionalProperties: false } }, run);
+    const registry = createToolRegistry({ consent: () => true });
+    registry.register({ name: 'book', description: 'Books seats.', parameters: { type: 'object', properties: { seats: { type: 'integer', minimum: 1, maximum: 9 } }, required: ['seats'], additionalProperties: false } }, run, 'side-effects');
     const client = createAgUiClient({ url: '/agent', families: [text(), tools(registry)], fetch: connect() });
     const threadId = crypto.randomUUID();
     const events: AgUiEvent[] = [];

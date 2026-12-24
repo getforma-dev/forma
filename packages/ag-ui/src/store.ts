@@ -47,8 +47,11 @@ export interface EventFamily<S = unknown> {
   /** Throws `ProtocolViolation` when the event breaks the family's order. Changes nothing. */
   check?(event: AgUiEvent, state: S): void;
   reduce(event: AgUiEvent, draft: Draft<S>): void;
-  /** Clears what does not outlive a request, or a run inside one response. */
-  reset?(draft: Draft<S>, at: 'request' | 'run'): void;
+  /**
+   * Clears what does not outlive a request, or a run inside one response. A family that also changes when no event comes
+   * keeps `notify`, which tells the store's subscribers.
+   */
+  reset?(draft: Draft<S>, at: 'request' | 'run', notify: () => void): void;
   /** The request, as it was sent, when its first run has started: what the run's changes build on. Comes after `reset`. */
   start?(input: RunAgentInput, draft: Draft<S>): void;
   /** Throws when the request, with every offer in it, may not be sent. The run then settles as `rejected`. */
@@ -167,7 +170,7 @@ export function createRunStore(): RunStore {
         states.set(family.name, draft.state);
       };
       const reset = (at: 'request' | 'run') => {
-        for (const family of families) update(family, draft => family.reset?.(draft, at));
+        for (const family of families) update(family, draft => family.reset?.(draft, at, notify));
       };
       const notify = () => {
         // One that left while the others were told, `dispose()` included, is told no more.
