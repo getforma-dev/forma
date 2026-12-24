@@ -314,7 +314,8 @@ All paths are under `packages/a2ui/src/`.
 | `engine/action.ts` | `resolveAction`: an event to send | FORMA-476; FORMA-478 adds a function to run here |
 | `engine/capabilities.ts`, `engine/metadata.ts` | The capabilities report and the returned data model; metadata and extensions, with the identifier rule and the `dev_getforma_` keys | FORMA-479; FORMA-480 |
 | `define.ts` | The entry `./define`: the vocabulary, `defineComponent`, `defineCatalog`, `fromDocument`, `keyIn`, `when`, `inPage`, `DeclaredCatalog` | FORMA-488 |
-| `build/index.ts` | The entry `./build`: `writeCatalog`, `emitCatalog` (the same files as text), `CatalogError` | FORMA-488; FORMA-503 adds the refusal of a changed published document |
+| `build/index.ts` | The entry `./build`: `writeCatalog`, `emitCatalog` (the same files as text), `CatalogError` | FORMA-488 |
+| `build/published.ts` | Compares a document with the released one of its id in `published/`, and refuses any difference | FORMA-503 |
 | `build/read.ts`, `build/derive.ts` | The document and its drawing notes to one model, with every refusal of [DEFINITION.md](DEFINITION.md) section 10; a rule to its type and its expression | FORMA-488 |
 | `build/emit.ts`, `build/instructions.ts` | The files of one catalog; the text for a model | FORMA-488 |
 | `build/model.ts`, `build/checks.ts`, `build/typescript.ts`, `build/standard.ts` | A JSON Schema as a model; the model as a check table; both as TypeScript; the standard's documents that every catalog is read with. `scripts/agent-ui-codegen/` uses them too | FORMA-465, FORMA-475; FORMA-488 moved them here |
@@ -905,10 +906,11 @@ The crate is not a second engine. It checks and builds what our own server sends
 | `src/generated/` | Both message directions, the common types, the catalog definition, `ErrorCode`, and the check table with its checker. Not the Basic Catalog: a component is open data, checked against a catalog document | FORMA-475 |
 | `src/pointer.rs`, `src/catalog.rs` | JSON Pointer, refusing prototype keys; `Catalog::from_json`, which never fetches a reference | FORMA-482 |
 | `src/evaluator/` | The part of JSON Schema that catalogs use: compiled once at load, then run without backtracking. Private to the crate (D23) | FORMA-482 |
-| `src/check.rs` | One message, one component or one call against its catalog, with the verdicts of `engine/check.ts`; `Problem`; the older bare keys | FORMA-482 |
+| `src/check.rs` | One message, one component or one call against its catalog, with the verdicts of `engine/check.ts`; `Problem`, `refusal_of`; the older bare keys | FORMA-482; FORMA-555 adds `refusal_of` |
+| `src/capabilities.rs` | `ServedCatalogs`: the catalogs a page and the server have in common (FORMA-503). FORMA-479 adds the returned data model (AS-15) and the agent's own declaration, with `acceptsInlineCatalogs: false` | FORMA-503, FORMA-479 |
 | `src/validate.rs` | `Validator`, which holds each surface's state; `ValidationConfig` | FORMA-555 |
+| `src/topology.rs`, `src/data.rs` | The tree and the data of one surface, with the verdicts of `engine/topology.ts` and `engine/data-model.ts`. Private to the crate | FORMA-555 |
 | `src/surface.rs`, `src/diff.rs`, `src/action.rs` | `Surface`: components, data and actions; `diff`; `IssuedActions`, `decode_action` | FORMA-483 |
-| `src/capabilities.rs` | Reads the page's capabilities and the returned data model (AS-15); declares the agent's own, with `acceptsInlineCatalogs: false` | FORMA-479; FORMA-503 adds the choice of a catalog |
 | `src/agui.rs` | The carriage of [BRIDGE.md](BRIDGE.md), and the full-paint rule | FORMA-484 |
 | `src/eval/`, `src/ssr.rs` | Bindings and the standard functions, with the browser's answers; a checked surface as HTML | FORMA-508; FORMA-510 |
 | `src/agent/` | The tool definition, the instructions, the repair loop, `Provider` | FORMA-514; FORMA-516 adds `agent/stream.rs` |
@@ -934,28 +936,60 @@ pub fn references(component: &Value, scope: &Scope<'_>) -> Vec<Reference>;   // 
 pub fn nested_calls(component: &Value) -> Vec<(String, &Value)>;             // with the JSON Pointer to each
 pub fn read_older_keys(message: &mut Value, scope: &Scope<'_>);              // bare `catalogId`, `metadata`, ... to their `@` keys
 
-pub struct Validator { /* one SurfaceState per surface */ }
+/// The catalogs the server draws with, and older versions, each until a moment that the application states.
+pub struct ServedCatalogs { /* private */ }
+impl ServedCatalogs {
+    pub fn new(current: Vec<Arc<Catalog>>) -> Self;                             // preferred first
+    pub fn older(self, catalog: Arc<Catalog>, until: SystemTime) -> Self;       // only for a page that names it
+    /// What both have, in the page's order: create a surface with the first. `None`, for a page that states nothing, gives the current ones.
+    pub fn agree(&self, capabilities: Option<&Value>, now: SystemTime) -> Result<Vec<Arc<Catalog>>, CapabilitiesError>;
+}
+pub struct CapabilitiesError { pub code: ErrorCode, pub path: String, pub message: String }   // CATALOG_NOT_FOUND when nothing is in common
+
+/// The one report a page would send for a message with these problems.
+pub fn refusal_of(problems: &[Problem]) -> Option<Problem>;
+
+pub struct Validator { /* one SurfaceState per surface */ }                  // Clone: a point to come back to
 impl Validator {
     pub fn new(catalogs: Vec<Arc<Catalog>>, config: ValidationConfig) -> Self;
-    /// Checks a message against the surface it joins. On `Ok` the message is recorded. On `Err` nothing changed.
-    pub fn check(&mut self, message: &AgentToRendererMessage) -> Result<(), Vec<Problem>>;
+    /// Checks a message, as it goes on the wire, against the surface it joins. On `Ok` it is recorded. On `Err` nothing changed.
+    pub fn check(&mut self, message: &Value) -> Result<(), Vec<Problem>>;
     /// The end of a run: everything referenced must have arrived.
     pub fn complete(&mut self, surface_id: &str) -> Result<(), Vec<Problem>>;
+    pub fn surface(&self, id: &str) -> Option<&SurfaceState>;                 // catalog_id, component, component_ids, data
+    pub fn surface_ids(&self) -> impl Iterator<Item = &str>;
 }
 pub struct Problem { pub code: ErrorCode, pub surface_id: String, pub component_id: Option<String>, pub path: String, pub message: String }
 pub fn diff(old: &Surface, new: &Surface) -> Vec<AgentToRendererMessage>;
 pub fn decode_action(action: &serde_json::Value, issued: &IssuedActions) -> Result<DecodedAction, ActionError>;
 ```
 
-**D20. `ValidationConfig` has the same fields in Rust, in snake case, and one more preset.** `ValidationConfig::outgoing()` is strict on every rule, allows a child that has not arrived while a run is open, and makes `complete` an error. It is the third column of the profile's rule table. The two validators are held to one verdict by a shared corpus in `spec/agent-ui/corpus/validation/` (FORMA-555), and the two evaluators by `spec/agent-ui/corpus/expressions/` (FORMA-508).
+**D20. `ValidationConfig` has the names of the browser's in Rust, in snake case, and one more preset.** `ValidationConfig::outgoing()` is strict on every rule, and allows a tree that is not complete while a run is open. `complete` then judges it. It is the third column of the profile's rule table. `forma()` and `strict()` are the browser's. Four of the browser's fields have no use on a server and are left out: `allowUnknownElements` and `allowCycles` let through what only a page can draw a fallback for, `requireComplete` is the choice to call `complete`, and `maxDepth` is the cap. So `PERMISSIVE_VALIDATION` has no counterpart. The two validators are held to one verdict by a shared corpus in `spec/agent-ui/corpus/validation/` (FORMA-555), apart from the formats named below, and the two evaluators by `spec/agent-ui/corpus/expressions/` (FORMA-508).
 
-`Problem.path` is a JSON Pointer from the body of the message, as upstream's error cases write it: `/components/0/text`, `/path`, `/surfaceId`. A missing `version` is `/version`. `forma_a2ui::table` is the generated checker, `forma_a2ui::schema` its table.
+`Problem.path` is a JSON Pointer from the body of the message, as upstream's error cases write it: `/components/0/text`, `/path`, `/surfaceId`. A missing `version` is `/version`. A `DATA_ERROR` of `Validator` has the path in the data, as in section 4.8, and the path is empty when no place in the message is wrong. `forma_a2ui::table` is the generated checker, `forma_a2ui::schema` its table.
+
+What `Validator` gives for a refused message:
+
+- Every problem of the message, its components and its calls, up to 100. If there are none, the first problem of the tree or the data. The browser reports one error for a message, and `refusal_of` makes that one of a list.
+- **When a component has several problems, the report names the place that holds them all**, with the code and the sentence of the first. A problem of another component does not count. Both sides follow this rule. Which one is first follows the order of the keys, and a Rust server does not keep that order.
+- So the two reports may differ although the verdict is the same:
+
+  | Message | What may differ |
+  |---|---|
+  | A component whose problems have different codes, that names several missing children, or that fits no member of a union in its catalog | The code or the place |
+  | Several problems outside the components, such as two wrong properties of a `createSurface` | Which one is reported |
+  | A fault of the tree with more than one culprit: who may sit in whom, a cycle, `@index` outside a template, the depth, the number of nodes | The component that is named, and with it the place. This crate goes through the parents by sorted id, the browser in the order they arrived |
+  | A `createSurface` with a fault in its data and another one | This crate reports the `DATA_ERROR`. The browser reports the fault of the component, or that the surface already exists |
+
+- **The verdict differs in one point: a server is stricter with `format`.** It holds `uri` to the characters of RFC 3986, and it holds `date`, `time` and `date-time`. A page takes any address with a scheme and no white space, and reads the other three as notes. So a server refuses an `openUrl` with `https://é.example/a`, `https://a/%zz` or `https://a/{x}`, and a page takes it. What a server sends is still what a page takes. One rule for `uri` on both sides is still to be settled (FORMA-482).
+- A message costs what it changes and what is above that in the tree. On an Apple M-series, release build, one text costs 2.3 µs and one place in the tree 4.2 µs, on 100 components and on 9,901 alike. Two kinds of message cost more, and the caps bound both: taking a branch out costs the size of the branch, and on a surface whose longest list could pass the node cap, each change of the tree and each write that brings a row is counted node by node, up to 10,000.
+- A surface holds its components as they were sent, and its data. A list holds only the items that were written, because one short message may write index 10,000 at each of many levels. The caps are the page's, counted as it counts them: 10,000 components, 10,000 drawn nodes, 32 surfaces.
 
 **D21. The differ answers with a full paint whenever it is not sure.** A property test holds it: applying the difference to the old surface gives the new one.
 
 | Feature | Adds | Depends on | Default |
 |---|---|---|---|
-| none | `generated`, `pointer`, `catalog`, `evaluator`, `check`, `validate`, `surface`, `diff`, `action`, `capabilities` | serde, serde_json, unicode-ident, regex-lite | on |
+| none | `generated`, `pointer`, `catalog`, `evaluator`, `check`, `validate`, `topology`, `data`, `surface`, `diff`, `action`, `capabilities` | serde, serde_json, unicode-ident, regex-lite | on |
 | `agui` | `src/agui.rs` | `forma-ag-ui` | off |
 | `eval` | `src/eval/` | | off |
 | `ssr` | `src/ssr.rs`, and turns on `eval` | `forma-ir` | off |
@@ -1032,7 +1066,7 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-468, FORMA-474, FORMA-481, FORMA-485, FORMA-493, FORMA-498, FORMA-499, FORMA-515, FORMA-553 | Harnesses and lanes. They read [`profile.json`](profile.json), pass `ExecutionContext.validationConfig`, read the renderer through `describeView` and `MountOptions.observe`, regenerate `generated/`, and build the page of section 9 as one bundle | Hand-written package sources |
 | FORMA-487, FORMA-488 | `define.ts`, `build/` and `renderer/compiled.ts` (D23) end in a `Catalog<ComponentImplementation>`: a table and an `impl` per component, and a `document` | The kernel, `check.ts`, the compiler |
 | FORMA-494 | `packages/a2ui/gallery/`, outside the packed files | `src/` |
-| FORMA-500, FORMA-503, FORMA-504, FORMA-505 | Each `Catalog` has an `id` that carries its version and a `document`. The build and the CLI call `writeCatalog`, which writes and compares them. The order of `ProcessorOptions.catalogs` is the preference, and no match is `CATALOG_NOT_FOUND`. One `defineCatalog` call gives the document and, through `src/build.rs`, the Rust builders | The engine's rules |
+| FORMA-500, FORMA-503, FORMA-504, FORMA-505 | Each `Catalog` has an `id` that carries its version and a `document`. The build (`packages/build/src/catalogs.ts`) and the CLI call `writeCatalog`, which writes and compares them. The order of `ProcessorOptions.catalogs` is the preference, and no match is `CATALOG_NOT_FOUND`. One `defineCatalog` call gives the document and, through `src/build.rs`, the Rust builders | The engine's rules |
 | FORMA-501, FORMA-512 | The build keeps a surface's entry out of the shared chunks. A `forma-server` helper sits over the `ssr` feature | The packages, the crates' default features |
 | FORMA-506, FORMA-507 | Design notes beside this file. A new catalog is a new `Catalog`, in its own package | `basic/` |
 | FORMA-513 | Compares the page of `src/ssr.rs` with the browser's, node by node, over the gallery's corpus. Reads the renderer through `describeView` | Hand-written package sources |

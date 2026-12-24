@@ -4,10 +4,10 @@ One corpus for two validators: the engine of `@getforma/a2ui` in the browser, an
 
 | File | What it is | Who writes it |
 |---|---|---|
-| `cases.json` | Messages and the verdict on each, for three settings | People |
+| `cases.json`, `tree.json`, `data.json`, `reports.json` | Messages and the verdict on each, for three settings: every rule, then more on the tree, on writes to the data, and on the place a report names | People |
 | `upstream-verdicts.json` | What upstream's own validator says about many small messages, whole and broken | `node scripts/a2ui-upstream-verdicts.mjs` |
 
-## `cases.json`
+## A file of cases
 
 `catalogs` holds the catalogs of every case: a catalog document, or the path of one from the root of the repository.
 Each case starts with no surface and all of these catalogs. Its `messages` come one at a time.

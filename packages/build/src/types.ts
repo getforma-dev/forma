@@ -134,6 +134,19 @@ export interface BuildConfig {
    * anything is written.
    */
   previewFrame?: boolean;
+  /**
+   * The application's A2UI catalogs: the path of each `catalog.ts`, whose default
+   * export is a `defineCatalog(...)` or `fromDocument(...)` of `@getforma/a2ui/define`.
+   * Before it bundles, and again on each save in watch mode, the build writes the
+   * catalog's `generated/` folder beside the file, with the application's own
+   * `@getforma/a2ui` (experimental; `BUILD-809` when none is installed). Each
+   * document goes into the output at the path of its id:
+   * `https://example.com/catalogs/reports/v1/catalog.json` is
+   * `catalogs/reports/v1/catalog.json`, listed in the manifest's `assets`. So does
+   * each released document kept in `published/`. A catalog that is refused fails a
+   * production build before anything is bundled, and is printed in watch mode.
+   */
+  catalogs?: readonly string[];
   /** Directory containing .woff2 font files to copy */
   fontDir?: string;
   /** Enable SSR IR emission */

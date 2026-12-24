@@ -336,7 +336,9 @@ export function componentTree(data: () => Json | undefined): ComponentTree {
     },
 
     acceptData(segments, value) {
-      // A write past the end of a list makes it longer. One that brings no row cannot make the surface draw more.
+      // A deletion makes no list longer.
+      if (value === undefined || value === null) return;
+      // A write past the end of a list does. One that brings no row cannot make the surface draw more.
       const brought = segments.reduce((longest, segment) => Math.max(longest, lengthFor(segment)), longestList(value));
       if (brought === 0) return;
       const longer = Math.max(longest, brought);

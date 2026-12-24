@@ -1,7 +1,9 @@
 //! A2UI 1.0 for Rust servers: surfaces, catalogs and checks.
 //!
 //! [`Catalog::from_json`] reads a catalog document once. [`check_message`] then says, for one message
-//! of a surface with such catalogs, every reason a page would refuse it.
+//! of a surface with such catalogs, every reason a page would refuse it. A [`Validator`] holds the
+//! surfaces of a page, and also sees what takes more than one message to see.
+//! [`ServedCatalogs::agree`] chooses the catalogs from what a page says it can draw.
 //!
 //! ```
 //! use std::sync::Arc;
@@ -37,19 +39,25 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod capabilities;
 mod catalog;
 mod check;
+mod data;
 mod evaluator;
 mod generated;
 pub mod pointer;
+mod topology;
+mod validate;
 
+pub use capabilities::{CapabilitiesError, ServedCatalogs};
 pub use catalog::{Catalog, CatalogError, ComponentEntry, FunctionEntry};
 pub use check::{
-    check_call, check_component, check_message, nested_calls, read_older_keys, references, Problem,
-    Scope,
+    check_call, check_component, check_message, nested_calls, read_older_keys, references,
+    refusal_of, Problem, Scope,
 };
 pub use evaluator::Reference;
 pub use generated::{check as table, schema, types};
+pub use validate::{SurfaceState, ValidationConfig, Validator};
 
 /// The protocol version this crate implements and declares.
 pub const PROTOCOL_VERSION: &str = "1.0";

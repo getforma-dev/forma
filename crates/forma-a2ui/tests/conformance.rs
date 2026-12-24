@@ -3,6 +3,8 @@
 
 #![allow(clippy::print_stdout)] // the counts are this harness's report
 
+#[path = "conformance/agreement.rs"]
+mod agreement;
 #[path = "conformance/catalogs.rs"]
 mod catalogs;
 #[path = "conformance/common_types.rs"]
@@ -15,6 +17,8 @@ mod messages;
 mod run;
 #[path = "conformance/suites.rs"]
 mod suites;
+#[path = "conformance/surfaces.rs"]
+mod surfaces;
 
 use std::collections::BTreeMap;
 use std::path::Path;

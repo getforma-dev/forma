@@ -1,5 +1,5 @@
 // The verdicts that this engine and the Rust validator share. The corpus is described in its README.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { FORMA_VALIDATION, MessageProcessor, PERMISSIVE_VALIDATION, STRICT_VALIDATION, type A2uiReport } from '../../src/engine.js';
@@ -9,11 +9,17 @@ interface Refusal { code: string; path?: string }
 interface Case { name: string; messages: unknown[]; forma: (Refusal | null)[]; permissive: (Refusal | null)[]; strict: (Refusal | null)[]; complete?: string[] }
 
 const ROOT = resolve(__dirname, '../../../..');
-const { catalogs: documents, cases } = JSON.parse(readFileSync(resolve(ROOT, 'spec/agent-ui/corpus/validation/cases.json'), 'utf8')) as { catalogs: Record<string, unknown>; cases: Case[] };
-const catalogs = Object.values(documents).map(document => catalogFromDocument(typeof document === 'string' ? JSON.parse(readFileSync(resolve(ROOT, document), 'utf8')) : document));
+const FOLDER = resolve(ROOT, 'spec/agent-ui/corpus/validation');
+const read = (path: string): unknown => JSON.parse(readFileSync(resolve(ROOT, path), 'utf8'));
+/** The cases of every file that has some, each with the catalogs of its file. */
+const cases = readdirSync(FOLDER).filter(file => file.endsWith('.json')).flatMap(file => {
+  const { catalogs: documents = {}, cases = [] } = read(resolve(FOLDER, file)) as { catalogs?: Record<string, unknown>; cases?: Case[] };
+  const catalogs = Object.values(documents).map(document => catalogFromDocument(typeof document === 'string' ? read(document) : document));
+  return cases.map(entry => ({ ...entry, name: `${file}: ${entry.name}`, catalogs }));
+});
 const PRESETS = { forma: FORMA_VALIDATION, permissive: PERMISSIVE_VALIDATION, strict: STRICT_VALIDATION };
 
-it.each(cases.map(entry => [entry.name, entry] as const))('%s gets the verdict of the corpus', (_name, { messages, complete, ...expected }) => {
+it.each(cases.map(entry => [entry.name, entry] as const))('%s gets the verdict of the corpus', (_name, { messages, complete, catalogs, ...expected }) => {
   for (const [name, validation] of Object.entries(PRESETS) as [keyof typeof PRESETS, typeof FORMA_VALIDATION][]) {
     const processor = new MessageProcessor({ catalogs, validation });
     const reports: A2uiReport[] = [];
