@@ -239,7 +239,7 @@ The build also puts each document into the output at the path of its id, and so 
 | `server.json` | `keys`, `state`, `derive` and `browserOnly` as data | `forma-a2ui` with `ssr`, beside the document, which has the types and defaults |
 | `instructions.md` | This catalog's part of the text for a model: the types it uses, a signature per component, and its own `instructions` | The `agent` feature, as text built into the server. It adds the rules that hold for every catalog (FORMA-514) |
 
-One compiled module per view, for the server, comes from the application's build and is not committed (FORMA-500, FORMA-510).
+One compiled module per view, for the server, comes from the application's build when it has `ssr`, and is not committed. The manifest names it, with `server.json` beside it (FORMA-570, D42 in [ARCHITECTURE.md](ARCHITECTURE.md)).
 For the Basic Catalog the same files are `packages/a2ui/src/generated/basic-{types,props,page,schema}.ts`, `basic-server.json` and `basic-instructions.md`. `scripts/agent-ui-codegen/index.mjs` writes the types and the table, `basic.mjs` beside it the other four. Its document stays upstream's file.
 
 A model reads a signature per component. Nested fields stand one on a line with their sentences, and types, formats, allowed values, defaults and required marks all survive. A format comes with an example: `A fixed value is written as date-time "2026-01-31T09:30:00Z"`. An action comes with its whole event: `Write "select" as {"event": {"name": "select_row", "context": {"row": {"@path": <the path "selected" is bound to>}}}}`.
@@ -420,6 +420,7 @@ A message starts with that place, `catalog.ts:9:18: `, and then with the compone
 | Another catalog was released under the version | Generator | `published/v1.json already holds "https://.../reports/v1/catalog.json", and a released document is never replaced. Give this catalog a version that no file there has: "https://.../figures/v2/catalog.json"` |
 | An id without a version | Generator | `the id "https://example.com/reports.json" has no version of the form v1 or v1_0. ...` |
 | A file in `published/` that is no catalog, or has another version's name | Generator | `published/v2.json holds "https://.../v1/catalog.json". A released document is kept under the version of its id: that is published/v1.json` |
+| A view that a server cannot draw, in a build with `ssr` | The build | `catalogs/reports/SummaryTable.tsx:8:21  BUILD-610  ...`, the compiler's own diagnostic, with its fix. Or mark the component `browserOnly` |
 | An id that is no address to serve a file at | The build | `"reports/v1" is not an address the catalog can be served at. ...` |
 | `catalogs` in build.ts, and no `@getforma/a2ui` in the application | The build | `BUILD-809 catalogs needs @getforma/a2ui, ... Install @getforma/a2ui in the application that has the catalog, or take the catalog out of catalogs` |
 | `bound` forgotten on data | **Nobody.** It shows in the diff of `catalog.json` | |

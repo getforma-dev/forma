@@ -41,7 +41,7 @@ function writeViews(): void {
   const { modules, diagnostics } = compileViews(compiler, Object.keys(components).map(name => `src/basic/${name}.tsx`), 'dist');
   const refused = diagnostics.filter(({ strict }) => strict).map(({ file, line, column, code, message }) => `${file}:${line}:${column}  ${code}  ${message}`);
   if (refused.length > 0) throw new Error(`a server cannot draw every view of the Basic Catalog:\n${refused.join('\n')}`);
-  mkdirSync('dist/views');
+  mkdirSync('dist/views', { recursive: true }); // tsup cleans the files of the build before, and leaves the folder
   for (const [name, bytes] of modules) writeFileSync(`dist/views/${name}.ir`, bytes);
   const views = Object.fromEntries([...modules.keys()].map(name => [name, `views/${name}.ir`]));
   const server = JSON.parse(readFileSync('src/generated/basic-server.json', 'utf8')) as object;

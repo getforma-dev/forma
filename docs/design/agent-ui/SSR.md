@@ -376,7 +376,7 @@ pub enum RenderError { Surface(Vec<Problem>), View { component_id: String }, Too
 impl PageSurfaces { pub fn serve(&mut self, new: &Surface, shows: Option<&Value>, views: &[Views], page: &Page) -> Result<SurfaceHtml, RenderError>; }
 
 // crates/forma-a2ui/src/server.rs, feature `server`: turns on `ssr`, depends on forma-server (FORMA-512)
-pub fn views(manifest: &AssetManifest, catalog: Arc<Catalog>, server: &Value) -> Result<Views, Vec<ViewError>>;   // at startup
+pub fn views(manifest: &AssetManifest, catalog: Arc<Catalog>, read: impl Fn(&str) -> Option<Vec<u8>>) -> Result<Views, Vec<ViewError>>;   // at startup. The modules and `server.json` are the manifest's, under the catalog's id (D42). `read` gives the bytes of an embedded file, and each is held to its digest
 pub fn with_surface(ctx: RenderCtx, place: &str, html: SurfaceHtml) -> Result<RenderCtx, OtherLanguage>;   // adds to the place, after what is there, and sets `lang`. A page has one: another than the page has already is an error
 ```
 
@@ -388,7 +388,7 @@ pub fn with_surface(ctx: RenderCtx, place: &str, html: SurfaceHtml) -> Result<Re
 | FORMA-511 | `adopt.ts`, `SurfaceBridge.served`, `Evaluation.computed`, `RenderContext.adopting()` | `hydrateSurfaces(processor, host, options)`, not `hydrateSurface(root, appliedOperations)`. A mismatch mounts the whole surface and names no component. It depends on FORMA-507 and FORMA-492, not on FORMA-510 |
 | FORMA-512 | `server.rs` in `forma-a2ui`, and in `forma-server` only `RenderCtx::with_place(name, RawHtml)`, which adds to what the place holds, `with_lang` and `lang`. An example that saves its `PageSurfaces` before it answers, gives each `Served.paint` to the bridge and the served state to its requests (4.4), and asks for a paint when a surface was refused and nothing is drawn (4.3) | The helper is in `forma-a2ui`: a published crate cannot depend on one that is not. The headers are those of `PageResponse`, and nothing is set. It records the three times of section 8, not one |
 | FORMA-513 | For every entry of the gallery's corpus: the server's HTML against the page's tree while `adopting()`, node by node; every node kept and none written; and the page after it took over against a page that only mounted | Three comparisons, not one. It also records, for each component, what was late |
-| FORMA-570, before FORMA-512 | The build writes one compiled module for each view and lists it in the manifest with its integrity. The package ships the modules of its 18 views | FORMA-500 was built without it. FORMA-510's own tests compile the views themselves |
+| FORMA-570, before FORMA-512 | With `ssr`, the build writes one compiled module for each view and lists it in the manifest, with `server.json` (D42 in [ARCHITECTURE.md](ARCHITECTURE.md)). The package ships the modules of its 18 views as `./views.json` | FORMA-500 was built without it. FORMA-510's own tests compile the views themselves |
 
 **Published code that P5 changes**, all of it added and none of it changed: `forma-ir` (FORMA-509), `forma-server` (the place and `lang`), `@getforma/build` (the modules of the views). Existing pages keep every byte. `@getforma/core` does not change.
 

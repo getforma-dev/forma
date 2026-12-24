@@ -579,7 +579,8 @@ await build({
 |---|---|
 | Before anything is bundled | The catalog's `generated/` folder is written beside the file: its document, types, page, server notes and text for a model. A file that is right is left alone |
 | In the output | The document is at the path its id names. `https://example.com/catalogs/reports/v1/catalog.json` is `dist/catalogs/reports/v1/catalog.json`, and is in the manifest's `assets` with its digest. So is each released document kept in `published/` beside the file |
-| On a save, in watch mode | The same again. A save that is refused is printed, and the files written last stay in use |
+| In the output, with `ssr: true` | Each view is compiled to a module of its own, `SummaryTable.aa0aef99.ir`, for a server that draws surfaces. The manifest names it under the catalog's id |
+| On a save, in watch mode | The same again. The files in the catalog's folder are watched, so a view that takes markup from a file elsewhere is compiled again on the next save in the folder. A save that is refused is printed, and the files written last stay in use |
 | When a catalog is refused | The build fails with `file:line:column  what is wrong`, and the previous output stays |
 
 The files are written by the application's own `@getforma/a2ui`, which this
@@ -588,6 +589,25 @@ package does not depend on. Without one the build stops with `BUILD-809`.
 [README](https://github.com/getforma-dev/forma/tree/main/packages/a2ui#readme)
 says where it stands.
 A build without `catalogs` writes what it always did.
+
+With `ssr: true`, the manifest has a member `catalogs`:
+
+```json
+"catalogs": {
+  "https://example.com/catalogs/reports/v1/catalog.json": {
+    "views": { "SummaryTable": "SummaryTable.aa0aef99.ir" },
+    "server": { "SummaryTable": { "keys": { "rows": "id" } }, "Trend": { "browserOnly": true } }
+  }
+}
+```
+
+`views` has a file of `assets` for each component, and `server` is the catalog's
+`generated/server.json`. The 18 views of the Basic Catalog stand there too, under its
+own id: `@getforma/a2ui` brings them compiled. A view that a server cannot draw fails
+the build with the compiler's diagnostic. Change the view, or mark its component
+`browserOnly` in `catalog.ts`: its file then exports a component that draws itself, and
+the server leaves its place to the page. A `forma-server` that does not know the member
+ignores it.
 
 `forma catalog build` writes the same files without a build, and `forma catalog check`
 finds what is out of date or changed after its release. Both call
@@ -657,13 +677,14 @@ dist/
 ├── home.m3n4o5p6.ir          # FMIR binary (if ssr: true)
 ├── forma-runtime.y5z6a7b8.js # Core's preview-frame runtime, minified and uncompressed (if previewFrame: true)
 ├── inter.woff2                # Copied fonts (never hashed)
+├── SummaryTable.aa0aef99.ir  # A view of an A2UI catalog, for the server (if catalogs is set and ssr: true)
 ├── catalogs/reports/v1/catalog.json # An A2UI catalog, at the path of its id (if catalogs is set)
 ├── sw.js                      # Service worker (generated last, never hashed)
 └── manifest.json              # Asset manifest (generated last, never compressed)
 ```
 
 Nothing else is written. In particular an SSR build emits **only** `<page>.ir`
-per entry: no island registry, no island metadata sidecar. (Through 0.1.9 it
+per entry, and one `.ir` for each view of a catalog: no island registry, no island metadata sidecar. (Through 0.1.9 it
 also wrote `<page>.islands.js` and `<page>.islands.json`, which every consumer
 had to delete by hand — see the CHANGELOG.)
 

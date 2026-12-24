@@ -95,7 +95,9 @@ const snapshot = (root: string): Record<string, string> => Object.fromEntries(re
 
 describe('the compiled views of a catalog', () => {
   it('are a module each, in the manifest under the id of their catalog with its notes for the server, and those of the Basic Catalog beside them', async () => {
-    const { root, dist, read, config } = application();
+    const { root, dist, write, read, config } = application();
+    // Bytes that no compiler gives, so that it shows when the package's own are compiled again.
+    write('node_modules/@getforma/a2ui/dist/views/Divider.ir', 'as it was released');
     const { manifest } = await build(config);
     expect(JSON.parse(read('dist/manifest.json'))).toEqual(manifest);
     expect(Object.keys(manifest.catalogs!)).toEqual([ID, BASIC]);
@@ -115,10 +117,9 @@ describe('the compiled views of a catalog', () => {
       const bytes = readFileSync(join(dist, file));
       expect(file).toBe(`${name}.${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.ir`);
       expect(manifest.assets[file]).toEqual({ immutable: true, integrity: digest(bytes) });
-      expect(compiler.dumpFmir(bytes)).toMatch(/^FMIR v3 /);
+      if (name === 'Divider') expect(bytes.toString()).toBe('as it was released');
+      else expect(compiler.dumpFmir(bytes)).toMatch(/^FMIR v3 /);
     }
-    // The package's own bytes, and not another compilation of them.
-    for (const [name, file] of Object.entries(basic.views)) expect(readFileSync(join(dist, file))).toEqual(readFileSync(join(installed, `dist/views/${name}.ir`)));
     // A view is no page: no route names it, and nothing in the output is left of compiling it.
     expect(Object.keys(manifest.aliases).sort()).toEqual(['home.ir']);
     expect(readdirSync(dist).filter(file => file.startsWith('.'))).toEqual([]);
