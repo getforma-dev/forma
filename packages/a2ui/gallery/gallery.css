@@ -93,12 +93,22 @@ body {
 .g-log b { font-size: 0.75rem; }
 
 /* What a page of another kind gives a surface. Set on the place the surfaces stand in, as an application would. */
+/* As the templates of a Forma application have them: they follow the person, and no class changes them. */
 :root[data-tokens="forma"] .g-host {
-  --bg: light-dark(#ffffff, #16181c);
-  --fg: light-dark(#1b1b1b, #e8e6e3);
-  --muted: light-dark(#5c5c5c, #9aa0a6);
-  --accent: light-dark(#2d6a4f, #7ee2a8);
-  --border: light-dark(#dcdcdc, #2c3038);
+  --bg: #ffffff;
+  --fg: #1b1b1b;
+  --muted: #5c5c5c;
+  --accent: #2d6a4f;
+  --border: #dcdcdc;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-tokens="forma"] .g-host {
+    --bg: #16181c;
+    --fg: #e8e6e3;
+    --muted: #9aa0a6;
+    --accent: #7ee2a8;
+    --border: #2c3038;
+  }
 }
 :root[data-tokens="themed"] .g-host {
   --a2ui-color-primary: light-dark(#0f766e, #5eead4);

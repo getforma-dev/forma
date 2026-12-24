@@ -109,7 +109,8 @@ function arrange(box: HTMLElement): void {
   }
   const above = label?.offsetHeight ?? 0;
   for (const { style } of dialogs) Object.assign(style, { top: `calc(${TOP} + ${above}px)`, maxHeight: `max(50dvh, 100dvh - ${TOP} - ${above}px)` });
-  box.style.minHeight = isOpen ? `${Math.max(...dialogs.map(({ offsetHeight }) => offsetHeight))}px` : '';
+  // As high as the highest dialog and the box's own padding around it, also on a page that counts the padding in every height.
+  Object.assign(box.style, isOpen ? { boxSizing: 'content-box', minHeight: `${Math.max(...dialogs.map(({ offsetHeight }) => offsetHeight))}px` } : { boxSizing: '', minHeight: '' });
 }
 
 /** Everything around a node as it is drawn, out of each shadow root and up to the page. */

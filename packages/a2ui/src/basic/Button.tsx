@@ -18,7 +18,7 @@ export const on: ButtonHandlers = {
   click({ event, props, raise }) {
     const { target, currentTarget } = event;
     // A control inside the button has the press for itself.
-    if (!props.invalid && (target as Element).closest('a, audio, button, input, label, select, textarea, video') === currentTarget) raise('action', 'once');
+    if (!props.invalid && (target as Element).closest('a, audio, button, input, label, select, textarea, video, [role=button]') === currentTarget) raise('action', 'once');
   },
   keydown({ event }) {
     // A browser presses a button again and again while Enter is held down.

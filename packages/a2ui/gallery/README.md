@@ -14,4 +14,6 @@ Every component of the Basic Catalog in each of its states, and five surfaces an
 | `opened` | `true` if the page presses the trigger of the entry's last Modal after drawing, so that its dialog is open |
 | `messages` | A2UI 1.0 messages, complete and in order: `createSurface`, `updateComponents`, and `updateDataModel` where there is data |
 
+What is drawn also depends on four settings that are not in the data, and that a test or a benchmark which compares with these surfaces has to share. `page.ts` gives Text the view `richText`, the processor the locale `en-US` and the time zone `UTC`, and the frame the label `Assistant`.
+
 An address under `/media/` is answered by `files.mjs`: `picture-<width>x<height>-<hue>.svg` is a picture, `tone.wav` twelve seconds of sound, `slow-*` never arrives and `missing-*` does not exist. The page also shows upstream's own examples, read from `spec/vendor/a2ui/upstream/catalogs/basic/v1/examples/` and never copied.

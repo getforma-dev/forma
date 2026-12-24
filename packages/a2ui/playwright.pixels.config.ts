@@ -18,5 +18,6 @@ export default defineConfig({
   workers: 2,
   fullyParallel: true,
   use: { channel: 'chrome', headless: true, viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC', colorScheme: 'light' },
-  expect: { toHaveScreenshot: { animations: 'disabled', caret: 'hide', maxDiffPixels: 100 } },
+  // The tolerance for a colour is a quarter of the usual one, which lets every faint line and tint of this design go.
+  expect: { toHaveScreenshot: { animations: 'disabled', caret: 'hide', maxDiffPixels: 100, threshold: 0.05 } },
 });

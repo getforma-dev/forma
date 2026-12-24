@@ -2,11 +2,24 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { openGallery, refused } from './support/gallery.js';
+import { contrasts, openGallery, refused } from './support/gallery.js';
 
 test.use({ viewport: { width: 1280, height: 900 }, locale: 'en-US', timezoneId: 'UTC' });
 
 const SHEET = readFileSync(resolve(import.meta.dirname, '../src/basic/basic.css'), 'utf8');
+const README = readFileSync(resolve(import.meta.dirname, '../README.md'), 'utf8');
+/** What a page of today usually starts with, in the manner of a utility framework: no space, no edge, no fill, no size. */
+const RESET = `*, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; }
+  h1, h2, h3, h4, h5, h6 { font-size: inherit; font-weight: inherit; }
+  ol, ul { list-style: none; }
+  button, input, textarea { font: inherit; color: inherit; border-radius: 0; background-color: transparent; }
+  img, svg, video, audio { display: block; vertical-align: middle; }`;
+/** Answers with the page's own stylesheet, and with `before` in front of the sheet, as in a file that was joined. */
+const served = (own: string, before = '') => (pathname: string): { type: string; body: string } | undefined =>
+  pathname === '/gallery.css' ? { type: 'text/css', body: own } : pathname === '/basic.css' && before ? { type: 'text/css', body: before + SHEET } : undefined;
+/** Draws other components in place of those of an entry, as an agent would. */
+const send = (page: Page, surfaceId: string, components: object[]): Promise<void> => page.evaluate(({ surfaceId, components }) =>
+  (globalThis as unknown as { gallery: { shown: Map<string, { send(message: object): void }> } }).gallery.shown.get(surfaceId)!.send({ version: '1.0', updateComponents: { surfaceId, components } }), { surfaceId, components });
 const style = (page: Page, selector: string, ...names: string[]): Promise<string[]> =>
   page.locator(selector).first().evaluate((element, names) => names.map(name => getComputedStyle(element).getPropertyValue(name)), names);
 /** A colour as the browser paints it, so two ways to write one colour compare equal. */
@@ -69,6 +82,53 @@ test('a rule of the application wins without !important, and nothing outside a s
   expect(withSheet).toHaveLength(11);
 });
 
+test('a reset in a layer leaves a surface whole, in each order that the README names', async ({ page }) => {
+  const look = async (): Promise<unknown[]> => {
+    await openGallery(page, 'form');
+    return drawn();
+  };
+  const drawn = async (): Promise<unknown[]> => [
+    await style(page, '.a2ui-surface', 'border-top-width'), await style(page, '.a2ui-surface-content', 'padding-left'), await style(page, '.a2ui-surface-label', 'padding-left'),
+    await style(page, '.a2ui-text-field input', 'border-top-width', 'background-color', 'padding-left', 'border-top-left-radius'),
+    await style(page, '.a2ui-button[data-variant=borderless]', 'padding-left', 'min-height'), await style(page, '.a2ui-text > h2', 'font-size', 'font-weight'),
+  ];
+  const whole = await look();
+  expect(whole.slice(0, 2)).toEqual([['1px'], ['16px']]);
+  const orders = [...README.matchAll(/^\| .*?`(@layer [\w, ]+;)` \|$/gm)].map(match => match[1]!);
+  expect(orders).toEqual(['@layer reset, a2ui, app;', '@layer theme, base, a2ui, components, utilities;']);
+  // The font of the gallery's page, so that only the reset differs.
+  const font = 'body { font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; } :root { color-scheme: light dark; }';
+  for (const order of orders) {
+    const [reset, own] = order.includes('base') ? ['base', 'components'] : ['reset', 'app'];
+    const page_ = `${font} @layer ${reset} { ${RESET} } @layer ${own} { .a2ui-button { letter-spacing: 1px; } }`;
+    await openGallery(page, 'form', '', served(page_, order));
+    expect(await drawn(), order).toEqual(whole);
+    // The page's own layer after it wins.
+    expect(await style(page, '.a2ui-button', 'letter-spacing')).toEqual(['1px']);
+    // A list in a text has its marks.
+    await openGallery(page, 'text', '', served(page_, order));
+    expect(await style(page, '#text-markdown .a2ui-text ul', 'list-style-type')).toEqual(['disc']);
+    // The order is what does it: with the sheet first, the reset takes the edge of the frame.
+    await openGallery(page, 'form', '', served(page_, `@layer a2ui, ${reset}, ${own};`));
+    expect(await style(page, '.a2ui-surface', 'border-top-width')).toEqual(['0px']);
+  }
+});
+
+test('an open dialog ends inside its frame, also on a page that counts the padding in every height', async ({ page }) => {
+  const sizing = '*, ::before, ::after { box-sizing: border-box; }';
+  for (const [kind, answer] of [['no reset', undefined], ['in no layer', served(sizing)], ['in a layer before the sheet', served(`@layer reset { ${RESET} }`, '@layer reset, a2ui, app;')]] as const) {
+    await openGallery(page, 'modal', '', answer);
+    const rooms = await page.locator('.a2ui-surface:has(dialog)').evaluateAll(frames => frames.map(frame => frame.getBoundingClientRect().bottom - frame.querySelector('dialog')!.getBoundingClientRect().bottom));
+    expect(rooms.length, kind).toBeGreaterThanOrEqual(2);
+    // The room that the sheet leaves around everything in a frame.
+    for (const room of rooms) expect(room, kind).toBeGreaterThanOrEqual(16);
+  }
+  // Closed again, the box says nothing of a height.
+  await page.locator('#modal-open .a2ui-modal-close').click();
+  await expect(page.locator('#modal-open dialog')).toHaveCount(0);
+  expect(await page.locator('#modal-open .a2ui-surface-content').getAttribute('style')).toBe('contain: layout;');
+});
+
 test('a press is not lost when the label of a Button is replaced while the mouse is down', async ({ page }) => {
   await openGallery(page, 'button');
   const entry = page.locator('#button-default');
@@ -85,8 +145,23 @@ test('a press is not lost when the label of a Button is replaced while the mouse
   await expect(entry.locator('.g-log')).toContainText('"name": "root"');
   // What the rule is for: the words of a button are not what a person presses.
   expect(await style(page, '#button-default .a2ui-button > .a2ui-text', 'pointer-events')).toEqual(['none']);
-  // A control inside a button keeps its own press.
-  expect(SHEET).toContain('> :not(:has(a, audio, button, input, label, select, textarea, video)) { pointer-events: none; }');
+});
+
+test('a control inside a Button keeps its own press, also a text that opens a dialog', async ({ page }) => {
+  await openGallery(page, 'button');
+  const entry = page.locator('#button-default');
+  const outer = { id: 'root', component: 'Button', child: 'inner', action: { event: { name: 'outer' } } };
+  await send(page, 'button-default', [outer, { id: 'inner', component: 'Modal', trigger: 'words', content: 'more' }, { id: 'words', component: 'Text', text: 'Read the terms' }, { id: 'more', component: 'Text', text: 'All of them' }]);
+  await entry.getByText('Read the terms').click();
+  await expect(entry.locator('dialog')).toBeVisible();
+  await entry.locator('.a2ui-modal-close').click();
+  await expect(entry.locator('dialog')).toHaveCount(0);
+  // The child itself is a control.
+  await send(page, 'button-default', [{ ...outer, child: 'button' }, { id: 'button', component: 'Button', child: 'label', action: { event: { name: 'inner' } } }, { id: 'label', component: 'Text', text: 'Inside' }]);
+  await entry.getByText('Inside').click();
+  await expect(entry.locator('.g-log')).toContainText('"name": "inner"');
+  // And the button around it heard none of the two.
+  await expect(entry.locator('.g-log')).not.toContainText('"name": "outer"');
 });
 
 test('the focus ring is two pixels of a colour that contrasts 3 to 1 with what is around it, on the page, a card and a dialog, light and dark', async ({ page }) => {
@@ -159,6 +234,54 @@ test('the label of the frame stays in sight, readable and uncovered, over an ope
   await page.locator('.a2ui-surface .a2ui-checkbox').scrollIntoViewIfNeeded();
   await page.mouse.wheel(0, 200);
   await expect.poll(() => page.locator('.a2ui-surface-label').evaluate(label => { const { top, bottom } = label.getBoundingClientRect(); return top >= 0 && bottom <= innerHeight && scrollY > 100; })).toBe(true);
+  // At each step on the way down nothing of the surface is over it, a control that has a place of its own included.
+  const label = (): Promise<{ seen: number; covered: string[] }> => page.evaluate(() => {
+    const label = document.querySelector<HTMLElement>('.a2ui-surface-label')!, frame = label.parentElement!.getBoundingClientRect(), covered: string[] = [];
+    let seen = 0;
+    for (let y = scrollY + frame.top; y < scrollY + frame.bottom - 60; y += 20) {
+      scrollTo(0, y);
+      const { left, width, top, height } = label.getBoundingClientRect();
+      for (const part of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+        const there = document.elementFromPoint(left + width * part, top + height / 2);
+        if (there === label) seen += 1; else covered.push(`${y}: ${there?.className}`);
+      }
+    }
+    return { seen, covered };
+  });
+  const way = await label();
+  expect(way.covered).toEqual([]);
+  expect(way.seen).toBeGreaterThan(50);
+
+  // A header of the page is over the label, whatever its place in the order is. `--a2ui-top` is how a page keeps them apart.
+  await page.evaluate(() => { const header = document.body.appendChild(document.createElement('div')); header.id = 'header'; Object.assign(header.style, { position: 'fixed', inset: '0 0 auto', height: '60px', zIndex: '1', background: '#fff' }); });
+  const under = (): Promise<string[]> => page.evaluate(() => {
+    const label = document.querySelector<HTMLElement>('.a2ui-surface-label')!, frame = label.parentElement!.getBoundingClientRect();
+    scrollTo(0, scrollY + frame.top + 200);
+    const { left, width, top, height } = label.getBoundingClientRect();
+    return [document.elementFromPoint(left + width / 2, 30)?.id ?? '', document.elementFromPoint(left + width / 2, top + height / 2) === label ? 'label' : 'covered'];
+  });
+  expect(await under()).toEqual(['header', 'covered']);
+  await page.evaluate(() => { document.documentElement.style.setProperty('--a2ui-top', '60px'); scrollTo(0, 0); });
+  expect(await under()).toEqual(['header', 'label']);
+});
+
+test('what is wider than the frame paints nothing outside it', async ({ page }) => {
+  // A rule of the page, or a component of its own, may be as wide as it likes.
+  await openGallery(page, 'card', '', served('.g-host { width: 300px; } #card-default .a2ui-surface-content > * { width: 900px; }'));
+  const seen = await page.locator('#card-default').evaluate(entry => {
+    entry.scrollIntoView();
+    const frame = entry.querySelector('.a2ui-surface')!.getBoundingClientRect(), wide = entry.querySelector('.a2ui-surface-content > *')!, box = wide.getBoundingClientRect();
+    const at = (x: number): boolean => wide.contains(document.elementFromPoint(x, box.top + box.height / 2));
+    return { reaches: box.right > frame.right + 100, inside: at(frame.right - 20), outside: at(frame.right + 20) };
+  });
+  expect(seen).toEqual({ reaches: true, inside: true, outside: false });
+});
+
+test('the label is readable on a page where --muted and --accent are pale backgrounds', async ({ page }) => {
+  await openGallery(page, 'button', '', served(':root { --muted: oklch(0.97 0 0); --accent: oklch(0.97 0 0); --border: oklch(0.922 0 0); }'));
+  const labels = (await page.evaluate(contrasts)).filter(({ what }) => what.includes('a2ui-surface-label'));
+  expect(labels.length).toBeGreaterThan(3);
+  expect(labels.filter(({ ratio }) => ratio < 4.5)).toEqual([]);
 });
 
 test('the two classes fix the scheme, the nearer one wins, and without a class a surface has the scheme of the page', async ({ page }) => {
@@ -202,6 +325,7 @@ test("a page themed for another renderer of the standard looks right: upstream's
   expect(await style(page, '.a2ui-surface', 'background-color', 'color', 'border-top-color', 'border-top-width', 'border-top-left-radius', 'font-size', 'line-height'))
     .toEqual(['rgb(10, 20, 30)', 'rgb(240, 240, 200)', 'rgb(90, 100, 110)', '2px', '3px', '20px', '40px']);
   expect(await style(page, '.a2ui-button[data-variant=primary]', 'border-top-left-radius')).toEqual(['3px']);
+  expect(await style(page, '.a2ui-slider input', 'border-top-left-radius')).toEqual(['1.5px']);
   expect(await style(page, '.a2ui-button[data-variant=borderless]', 'color', 'background-color')).toEqual(['rgb(200, 30, 60)', 'rgba(0, 0, 0, 0)']);
   expect(await style(page, '.a2ui-text-field input', 'background-color', 'color', 'border-top-color')).toEqual(['rgb(5, 5, 5)', 'rgb(255, 255, 255)', 'rgb(90, 100, 110)']);
   // Space: the grid base is the middle step, and the content of the frame stands two of them in.
@@ -229,6 +353,30 @@ test("a page themed for another renderer of the standard looks right: upstream's
     'font-family-monospace', 'color-input', 'color-on-input', 'grid-base', 'spacing-xs', 'spacing-s', 'spacing-m', 'spacing-l', 'spacing-xl', 'font-size', 'font-scale', 'font-size-xs', 'font-size-s', 'font-size-m',
     'font-size-l', 'font-size-xl', 'font-size-2xl', 'line-height-headings', 'line-height-body'];
   expect(upstream.filter(name => !SHEET.includes(`var(--a2ui-${name},`))).toEqual(['color-primary-light', 'color-primary-dark', 'color-secondary-light', 'color-secondary-dark', 'border', 'spacing-xl', 'font-size-xs']);
+});
+
+test('without a radius every corner is square, a chip too', async ({ page }) => {
+  const chip = '#choice-picker-chips .a2ui-options > label';
+  await openGallery(page, 'choice-picker');
+  expect(await style(page, chip, 'border-top-left-radius')).toEqual(['16px']);
+  await openGallery(page, 'choice-picker', '', served(':root { --a2ui-border-radius: 0px; }'));
+  expect(await style(page, chip, 'border-top-left-radius')).toEqual(['0px']);
+});
+
+test('a class against the scheme of a Forma page gives a surface colours of its own, not half of each', async ({ page }) => {
+  for (const [preferred, theme, back, text] of [['light', 'dark', '#121212', '#fff'], ['dark', 'light', '#fff', '#000']] as const) {
+    await page.emulateMedia({ colorScheme: preferred });
+    await openGallery(page, 'text-field', 'tokens=forma');
+    const surface = async (): Promise<string[]> => Promise.all((await style(page, '.a2ui-surface', 'background-color', 'color')).map(color => painted(page, color)));
+    const forma = preferred === 'light' ? ['#ffffff', '#1b1b1b'] : ['#16181c', '#e8e6e3'];
+    expect(await surface()).toEqual([await painted(page, forma[0]!), await painted(page, forma[1]!)]);
+    await openGallery(page, 'text-field', `tokens=forma&theme=${theme}`);
+    expect(await style(page, '.a2ui-surface', 'color-scheme')).toEqual([theme]);
+    expect(await surface()).toEqual([await painted(page, back), await painted(page, text)]);
+    // The page can still say what such a surface looks like.
+    await page.evaluate(() => (document.querySelector('.g-host') as HTMLElement).style.setProperty('--a2ui-color-background', 'rgb(1, 2, 3)'));
+    expect((await surface())[0]).toBe('1 2 3 255');
+  }
 });
 
 test('a Forma page gives a surface its colours: --bg, --fg, --muted, --accent and --border', async ({ page }) => {
@@ -290,4 +438,15 @@ test('nothing moves for a person who asked for less motion, and a forced palette
   const [line, other] = [await style(page, '.a2ui-tab[aria-selected=true]', 'border-bottom-color', 'border-bottom-width'), await style(page, '.a2ui-tab[aria-selected=false]', 'border-bottom-color')];
   expect(line[1]).toBe('2px');
   expect(line[0]).not.toBe(other[0]);
+  // Only the open tab has a line that is seen: that of the others has the colour of the canvas.
+  const canvas = await painted(page, await page.evaluate(() => { const probe = document.body.appendChild(document.createElement('i')); probe.style.color = 'Canvas'; const { color } = getComputedStyle(probe); probe.remove(); return color; }));
+  expect(await painted(page, other[0]!)).toBe(canvas);
+  expect(await painted(page, line[0]!)).not.toBe(canvas);
+  // The line beside refused choices is in the colour of the text, which contrasts in every palette.
+  await openGallery(page, 'choice-picker');
+  expect(await style(page, '#choice-picker-invalid .a2ui-options', 'border-left-color')).toEqual(await style(page, '#choice-picker-invalid .a2ui-options', 'color'));
+  // The drawn sign loses its stroke here and would look like something to choose, so it goes. The sentence stays.
+  await openGallery(page, 'video');
+  await expect(page.locator('#video-failed .a2ui-notice > span')).toBeVisible();
+  expect(await page.locator('#video-failed .a2ui-notice > span').evaluate(notice => getComputedStyle(notice, '::before').display)).toBe('none');
 });

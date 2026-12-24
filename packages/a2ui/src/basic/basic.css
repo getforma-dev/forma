@@ -2,7 +2,8 @@
  * The look of the Basic Catalog. A page links it once: `@getforma/a2ui/basic.css`.
  *
  * - Everything is in the cascade layer `a2ui`, so a rule of the application that is in no layer wins, whatever its
- *   selector. A page with layers of its own names this one first: `@layer a2ui, app;`.
+ *   selector. A page with layers of its own names this one after its reset and before its own components:
+ *   `@layer reset, a2ui, app;`.
  * - No rule matches an element outside `.a2ui-surface`.
  * - Colours, space, type and lines come from the `--a2ui-*` custom properties of the standard's web renderers, read from
  *   the page by name. Where the page sets none, from `--bg`, `--fg`, `--muted`, `--accent` and `--border` of a Forma
@@ -52,12 +53,26 @@
     --_a2ui-large: var(--a2ui-font-size-l, calc(1em * var(--_a2ui-scale)));
     --_a2ui-larger: var(--a2ui-font-size-xl, calc(1em * var(--_a2ui-scale) * var(--_a2ui-scale)));
     --_a2ui-largest: var(--a2ui-font-size-2xl, calc(1em * var(--_a2ui-scale) * var(--_a2ui-scale) * var(--_a2ui-scale)));
+    /* What a person presses is never smaller than this, however small the text of the page is. */
+    --_a2ui-target: 24px;
     /* The height of a button, a field and a tab. It grows with the text. */
-    --_a2ui-control: 2.5em;
+    --_a2ui-control: max(2.5em, var(--_a2ui-target));
 
     /* White on a dark primary colour and black on a light one, also for a colour that the page chose. */
     @supports (color: oklch(from red clamp(0, (0.56 - l) * 999, 1) 0 0)) {
       --_a2ui-on-primary: var(--a2ui-color-on-primary, oklch(from var(--_a2ui-primary) clamp(0, (0.56 - l) * 999, 1) 0 0));
+    }
+
+    /*
+     * A page writes `--bg` and the others for its own scheme. Under a class the surface has a scheme of its own, so there
+     * they are not read.
+     */
+    :where(.a2ui-light, .a2ui-dark) &, &:where(.a2ui-light, .a2ui-dark) {
+      --_a2ui-bg: var(--a2ui-color-background, Canvas);
+      --_a2ui-fg: var(--a2ui-color-on-background, CanvasText);
+      --_a2ui-muted: var(--a2ui-color-muted, color-mix(in oklab, var(--_a2ui-fg) 68%, var(--_a2ui-bg)));
+      --_a2ui-line: var(--a2ui-color-border, color-mix(in oklab, var(--_a2ui-fg) 14%, var(--_a2ui-bg)));
+      --_a2ui-primary: var(--a2ui-color-primary, light-dark(#2f55c8, #a9bcff));
     }
 
     /* The frame is the application's: it says that what is inside was drawn by an agent. */
@@ -66,6 +81,8 @@
     min-inline-size: 0;
     /* Not `hidden`: the label has to stay at the top of the window, and a box that scrolls would hold it. */
     overflow: clip;
+    /* The label is in front of what is in the surface, and of nothing else on the page. */
+    isolation: isolate;
     border: var(--_a2ui-stroke) solid var(--_a2ui-line);
     border-radius: var(--_a2ui-radius);
     background: var(--_a2ui-bg);
@@ -86,7 +103,8 @@
       /* Never see-through, so that a dialog passes behind it. */
       background-color: var(--_a2ui-bg);
       background-image: linear-gradient(var(--_a2ui-surface), var(--_a2ui-surface));
-      color: var(--_a2ui-muted);
+      /* Not the muted colour, which a page can mean for a background. This one is made for what is behind it. */
+      color: var(--_a2ui-fg);
       font-size: var(--_a2ui-small);
       font-weight: 600;
       letter-spacing: 0.01em;
@@ -138,7 +156,8 @@
       > h4 { font-size: 1em; }
       > :is(h5, h6) { font-size: var(--_a2ui-small); }
       > h6 { color: var(--_a2ui-muted); }
-      :is(ul, ol) { padding-inline-start: 1.5em; }
+      /* The browser's own marks, which many a reset takes away. */
+      :is(ul, ol) { padding-inline-start: 1.5em; list-style: revert; }
       li + li, li > :is(ul, ol) { margin-block: var(--_a2ui-xs) 0; }
       :is(code, pre) {
         font-family: var(--a2ui-font-family-monospace, ui-monospace, monospace);
@@ -171,7 +190,8 @@
       max-inline-size: 20rem;
       block-size: auto;
       /* Until the picture says its own. */
-      aspect-ratio: auto 3 / 2;
+      --_a2ui-ratio: 3 / 2;
+      aspect-ratio: auto var(--_a2ui-ratio);
       border-radius: var(--_a2ui-radius);
       background-color: var(--_a2ui-secondary);
       color: var(--_a2ui-muted);
@@ -186,13 +206,16 @@
       &[data-variant="icon"] { inline-size: 1.5em; block-size: 1.5em; border-radius: calc(var(--_a2ui-radius) / 2); }
       &[data-variant="avatar"] { inline-size: 2.5em; block-size: 2.5em; border-radius: 50%; }
       &[data-variant="smallFeature"] { inline-size: 6rem; block-size: 6rem; }
-      &[data-variant="largeFeature"] { max-inline-size: none; max-block-size: 25rem; aspect-ratio: auto 16 / 9; }
+      &[data-variant="largeFeature"] { max-inline-size: none; max-block-size: 25rem; --_a2ui-ratio: 16 / 9; }
       &[data-variant="header"] { max-inline-size: none; block-size: 12.5rem; }
 
       /* No picture: a broken edge and a circle with a line through it, and the description where a browser shows one. */
       &:is([data-state="absent"], [data-state="failed"]) {
         outline: var(--_a2ui-stroke) dashed var(--_a2ui-edge);
         outline-offset: calc(-1 * var(--_a2ui-stroke));
+        /* The words stand clear of the edge, and the room stays what it was. `auto` would leave the padding out of it. */
+        padding: var(--_a2ui-m);
+        aspect-ratio: var(--_a2ui-ratio);
         background-image:
           linear-gradient(to top right, transparent calc(50% - 0.75px), var(--_a2ui-edge) calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px)),
           radial-gradient(closest-side, transparent calc(100% - 2px), var(--_a2ui-edge) calc(100% - 1.5px) calc(100% - 0.5px), transparent 100%);
@@ -204,6 +227,7 @@
       /* No room for the words of a description. A screen reader still has them. */
       &:is([data-variant="icon"], [data-variant="avatar"]) {
         overflow: hidden;
+        padding: 0;
         color: transparent;
       }
     }
@@ -221,12 +245,8 @@
       }
     }
 
-    .a2ui-video, .a2ui-audio-player {
-      display: grid;
-      min-inline-size: 0;
-      gap: var(--_a2ui-s);
-    }
     .a2ui-video {
+      display: grid;
       overflow: hidden;
       border-radius: var(--_a2ui-radius);
       background: var(--_a2ui-secondary);
@@ -247,6 +267,10 @@
       > .a2ui-notice { place-self: center; }
     }
     .a2ui-audio-player {
+      display: flex;
+      flex-direction: column;
+      gap: var(--_a2ui-s);
+
       > .a2ui-label { font-weight: 500; overflow-wrap: break-word; }
       > .a2ui-label:empty { display: none; }
       > audio {
@@ -326,21 +350,42 @@
 
       > * { flex: none; max-inline-size: min(20rem, 85%); }
     }
-    /* A weight is a share of the row, whatever is in it. Nothing gets narrower than its longest word: then the row scrolls. */
+    /*
+     * A weight is a share of the row, whatever is in it. Nothing in a row gets narrower than its longest word: then the
+     * row scrolls.
+     */
     .a2ui-row > [style*="flex-grow"] { flex-basis: 0; }
+    /* These scroll, so a browser would let a row squeeze them to nothing. */
+    .a2ui-row > :is(.a2ui-row, .a2ui-list) { min-inline-size: min-content; }
+    .a2ui-row > .a2ui-list[data-direction="horizontal"] { min-inline-size: min(10rem, 100%); }
+    /* And a share of a row need not hold every tab side by side. */
+    .a2ui-row > [style*="flex-grow"] .a2ui-tabs-list { contain: inline-size; }
+    /*
+     * Before it scrolls, what does not fit goes to the next line, so that no button is out of sight. Not in a row of only
+     * words and signs, which is a line of a table. And only with a weight: without one a text would leave its icon as soon
+     * as it is longer than the line, where it can wrap beside it.
+     */
+    .a2ui-row:has(> [style*="flex-grow"]):has(> :not(.a2ui-text, .a2ui-icon, .a2ui-divider)) { flex-wrap: wrap; }
 
+    /*
+     * A box around one thing is a column. So what is in it is as wide as the box, and a row in it scrolls, and the box still
+     * asks for the width of its longest word.
+     */
+    .a2ui-card, .a2ui-tabs, .a2ui-modal-trigger {
+      display: flex;
+      flex-direction: column;
+    }
     .a2ui-card {
-      display: grid;
       box-sizing: border-box;
-      min-inline-size: 0;
       padding: var(--_a2ui-l);
       border: var(--_a2ui-stroke) solid var(--_a2ui-line);
       border-radius: var(--_a2ui-radius);
       background: var(--_a2ui-surface);
       color: var(--_a2ui-on-surface);
+
+      /* As high as the card too, if the card is stretched. */
+      > * { flex-grow: 1; }
     }
-    /* What is in a card, a tab or a dialog is as wide as that, and a row in it scrolls. Not as wide as its longest line. */
-    :is(.a2ui-card, .a2ui-tabs, .a2ui-modal, .a2ui-modal-trigger) > * { min-inline-size: 0; }
 
     .a2ui-divider {
       flex: none;
@@ -357,10 +402,6 @@
       }
     }
 
-    .a2ui-tabs {
-      display: grid;
-      min-inline-size: 0;
-    }
     .a2ui-tabs-list {
       display: flex;
       overflow-x: auto;
@@ -399,12 +440,11 @@
     }
 
     /* As wide as a button would be in its place. */
-    .a2ui-modal { display: inline-grid; }
-    .a2ui-modal-trigger { display: grid; }
-    .a2ui-modal, .a2ui-modal-trigger { min-inline-size: 0; }
+    .a2ui-modal { display: inline-flex; flex-direction: column; }
     /* A text or a picture that opens a dialog. */
     .a2ui-modal-trigger[role="button"] {
-      justify-self: start;
+      align-self: flex-start;
+      min-block-size: var(--_a2ui-target);
       border-radius: calc(var(--_a2ui-radius) / 2);
       text-decoration: underline;
       text-underline-offset: 0.2em;
@@ -430,7 +470,7 @@
         z-index: 1;
         display: block;
         box-sizing: border-box;
-        min-block-size: 2em;
+        min-block-size: max(2em, var(--_a2ui-target));
         margin-block: var(--_a2ui-m);
         margin-inline: auto calc(-1 * var(--_a2ui-m));
         padding: 0 var(--_a2ui-m);
@@ -495,7 +535,7 @@
        * A press belongs to the button and not to its words, so an update that replaces them between the press and the
        * release loses no click. A control inside the button keeps its own press.
        */
-      > :not(:has(a, audio, button, input, label, select, textarea, video)) { pointer-events: none; }
+      > :not(:is(a, audio, button, input, label, select, textarea, video, [role="button"]), :has(a, audio, button, input, label, select, textarea, video, [role="button"])) { pointer-events: none; }
       > .a2ui-text { white-space: normal; }
       /* Why it does nothing. */
       > .a2ui-notes {
@@ -504,8 +544,6 @@
         > :not(:empty) { display: block; }
       }
     }
-
-    .a2ui-text-field, .a2ui-date-time-input, .a2ui-checkbox, .a2ui-choice, .a2ui-slider { min-inline-size: 0; }
 
     .a2ui-text-field > label, .a2ui-date-time-input > label, .a2ui-slider > label {
       display: grid;
@@ -602,6 +640,7 @@
 
     .a2ui-checkbox > label, .a2ui-options > label:not([hidden]) {
       display: flex;
+      min-block-size: var(--_a2ui-target);
       gap: var(--_a2ui-m);
       padding-block: 0.125em;
       overflow-wrap: break-word;
@@ -628,6 +667,8 @@
     }
 
     .a2ui-choice {
+      /* A browser gives a group of choices the width of its longest word, also where there is less room. */
+      min-inline-size: auto;
       margin: 0;
       padding: 0;
       border: 0;
@@ -655,10 +696,10 @@
         > label:not([hidden]) {
           align-items: center;
           gap: 0;
-          min-block-size: 2em;
+          min-block-size: max(2em, var(--_a2ui-target));
           padding: 0 calc(var(--_a2ui-m) * 1.5);
           border: var(--_a2ui-stroke) solid var(--_a2ui-edge);
-          border-radius: 1em;
+          border-radius: min(1em, calc(var(--_a2ui-radius) * 2));
 
           &:hover { background: var(--_a2ui-secondary); }
           /* A chosen chip has a tick, and not only another colour. */
@@ -703,8 +744,9 @@
       input {
         display: block;
         inline-size: 100%;
-        block-size: 1.5em;
+        block-size: max(1.5em, var(--_a2ui-target));
         margin: 0;
+        border-radius: calc(var(--_a2ui-radius) / 2);
         font: inherit;
         cursor: pointer;
       }
@@ -719,6 +761,8 @@
         text-align: end;
       }
       > .a2ui-notes { grid-column: 1 / -1; }
+      /* Its name is not broken either. Elsewhere a word that is longer than the line is. */
+      .a2ui-row & { grid-template-columns: minmax(auto, 1fr) auto; }
       /* Without a number it still stands somewhere. Grey, and a dash where the number would be. */
       &[data-empty="true"] {
         input { accent-color: var(--_a2ui-edge); }
@@ -738,12 +782,15 @@
       .a2ui-button[data-variant="primary"] { border-color: ButtonText; }
       .a2ui-button[aria-disabled="true"] { color: GrayText; border-color: GrayText; }
       .a2ui-tab[aria-selected="true"] { border-block-end-color: Highlight; }
-      .a2ui-choice[data-style="chips"] label:has(:checked) { border-color: Highlight; }
-      .a2ui-choice[aria-invalid="true"] > .a2ui-options { border-inline-start-color: Mark; }
+      /* A forced palette draws a transparent line too. Only the open tab has one that is seen. */
+      .a2ui-tab:not([aria-selected="true"]) { border-block-end-color: Canvas; }
+      .a2ui-choice[aria-invalid="true"] > .a2ui-options { border-inline-start-color: CanvasText; }
+      /* Without the line through it, the circle would be one to choose. The sentence is enough. */
+      .a2ui-notice > span::before { display: none; }
     }
   }
 
-  /* A class nearer to the surface wins over one further out. */
+  /* Of two classes, one inside the other, the one nearer to the surface wins. */
   :where(.a2ui-light .a2ui-surface, .a2ui-surface.a2ui-light) { color-scheme: light; }
   :where(.a2ui-dark .a2ui-surface, .a2ui-surface.a2ui-dark) { color-scheme: dark; }
   :where(.a2ui-dark .a2ui-light .a2ui-surface, .a2ui-dark .a2ui-surface.a2ui-light) { color-scheme: light; }

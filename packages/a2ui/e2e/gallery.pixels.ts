@@ -22,8 +22,10 @@ for (const name of [...Object.keys(COMPONENTS), ...SURFACES].map(pageOf)) {
 }
 
 // A page of another kind, once each: what a Forma page gives a surface, and a page themed for another renderer.
-for (const [look, settings] of Object.entries({ 'forma-light': 'theme=light&tokens=forma', 'forma-dark': 'theme=dark&tokens=forma', 'themed-light': 'theme=light&tokens=themed', 'themed-dark': 'theme=dark&tokens=themed' })) {
+// A Forma page follows the person.
+for (const [look, colorScheme, settings] of [['forma-light', 'light', 'tokens=forma'], ['forma-dark', 'dark', 'tokens=forma'], ['themed-light', 'light', 'theme=light&tokens=themed'], ['themed-dark', 'light', 'theme=dark&tokens=themed']] as const) {
   test(`form, ${look}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
     await openGallery(page, 'form', `view=sheet&${settings}`);
     await expect(page.locator('main')).toHaveScreenshot(`form-${look}.png`);
   });

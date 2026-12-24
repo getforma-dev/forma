@@ -52,15 +52,23 @@ A page from `forma-server` allows pictures of its own origin, and no sound or fi
 ## How it looks
 
 Link `@getforma/a2ui/basic.css` once. Without it everything is there and usable, and nothing is arranged. With the Forma
-build, name it before your own stylesheet:
+build, name it after a reset and before your own stylesheet:
 
 ```ts
 cssEntries: [{ input: ['node_modules/@getforma/a2ui/dist/basic.css', 'src/styles/app.css'], outfile: 'app.css' }],
 ```
 
 A page from `forma-server` loads it with no change to its policy. It is one cascade layer, `a2ui`, so any rule of yours
-that is in no layer wins, without `!important`. If you use layers yourself, name it first: `@layer a2ui, app;`. No rule
-in it matches anything outside a surface.
+that is in no layer wins, without `!important`. No rule in it matches anything outside a surface.
+
+A reset has to come before it, or fields and buttons lose their edges, and the frame too. If your page has one, or uses
+layers, let the first stylesheet begin with the order of them all:
+
+| Your page | Its first line |
+|---|---|
+| Has layers of its own | `@layer reset, a2ui, app;` |
+| Uses Tailwind 4, as the `dashboard` template does | `@layer theme, base, a2ui, components, utilities;` |
+| Has a reset in no layer, such as `* { padding: 0; border: 0 }` | The same as the first, and the reset moved into its layer: `@import url(reset.css) layer(reset);`. In no layer it wins over the whole sheet |
 
 A surface takes its font, its size and its line height from your page. Its colours, space and lines come from the custom
 properties of the standard's web renderers, which you set on `:root` or on anything around a surface:
@@ -72,16 +80,26 @@ properties of the standard's web renderers, which you set on `:root` or on anyth
 | `--a2ui-color-secondary`, `--a2ui-color-on-secondary`, `--a2ui-color-secondary-hover` | A default button | A tint of the text colour |
 | `--a2ui-color-surface`, `--a2ui-color-on-surface` | A Card | A lighter tint |
 | `--a2ui-color-input`, `--a2ui-color-on-input` | A field | The background and the text |
-| `--a2ui-color-border`, `--a2ui-border-width`, `--a2ui-border-radius` | Every line, edge and corner | `--border` of a Forma page for lines that divide. The edge of a field contrasts 3 to 1 |
+| `--a2ui-color-border`, `--a2ui-border-width`, `--a2ui-border-radius` | Every line, edge and corner. An avatar stays round | `--border` of a Forma page for lines that divide. The edge of a field contrasts 3 to 1 |
 | `--a2ui-grid-base`, `--a2ui-spacing-xs` to `-l` | Space. The base is the middle step, and the others halve and double it | `0.5rem` |
 | `--a2ui-font-size`, `--a2ui-font-scale`, `--a2ui-font-size-s` to `-2xl` | The size of text, and the step to a caption and to a heading | Your page's size, and 1.2 |
 | `--a2ui-line-height-body`, `--a2ui-line-height-headings`, `--a2ui-font-family-title`, `--a2ui-font-family-monospace` | Lines and families | Your page's, 1.2 for a heading, and a monospace family for code |
 | `--a2ui-color-muted`, `--a2ui-color-error`, `--a2ui-color-focus` | A caption and a hint, a failed rule, the focus ring. These three are Forma's | `--muted` of a Forma page; a red; the text colour |
 
-`.a2ui-dark` or `.a2ui-light` on a surface or on anything around it fixes its scheme. Without one a surface has the
-`color-scheme` of your page: declare `color-scheme: light dark` there, as the Forma templates do, and it follows the
-person. If your page uses `--accent`, `--border` or `--muted` for something that is no colour, set the `--a2ui-color-*`
-property of that name, which is read first.
+`.a2ui-dark` or `.a2ui-light` on a surface or on anything around it fixes its scheme. Of two, one inside the other, the
+nearer one wins. The five names of a Forma page are not read under a class, since your page wrote them for its own scheme.
+Set the `--a2ui-color-*` properties to give such a surface colours of its own.
+
+Without a class a surface has the `color-scheme` of your page: declare `color-scheme: light dark` there, as the Forma
+templates do, and it follows the person. A page that is dark by its own colours and declares no scheme gets white
+surfaces: declare `color-scheme: dark`, or set `--a2ui-color-background` and `--a2ui-color-on-background`.
+
+Some pages use `--accent`, `--border` or `--muted` for something else: a length, or a pale background, as `--muted` and
+`--accent` are in shadcn/ui. A caption or a borderless button would then be too faint to read. Set
+`--a2ui-color-primary`, `--a2ui-color-border` and `--a2ui-color-muted`, which are read first.
+
+In a Row nothing is narrower than its longest word. When a Row is too narrow for that and one of its children has a
+`weight`, the last children go to the next line. A Row without a weight, or of only words and icons, scrolls sideways.
 
 `npm run gallery -w packages/a2ui` in this repository shows every component in each state, light, dark and from right to
 left.

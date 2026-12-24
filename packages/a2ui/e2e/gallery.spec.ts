@@ -68,8 +68,12 @@ const STATES: Record<string, (page: Page, entry: Entry) => Promise<void>> = {
 async function missing(page: Page, id: string, state: string): Promise<void> {
   const picture = page.locator(`#${id} .a2ui-image`).first();
   await expect(picture).toHaveAttribute('data-state', state);
-  expect((await picture.boundingBox())!.height).toBeGreaterThan(150);
+  const { width, height } = (await picture.boundingBox())!;
+  expect(height).toBeGreaterThan(150);
+  expect(Math.abs(width - 1.5 * height)).toBeLessThan(1);
   expect(await picture.evaluate(image => { const { outlineStyle, backgroundImage } = getComputedStyle(image); return [outlineStyle, backgroundImage.includes('gradient')]; })).toEqual(['dashed', true]);
+  // The description, which a browser writes in the corner, stands clear of the edge.
+  expect(await picture.evaluate(image => parseFloat(getComputedStyle(image).paddingLeft))).toBeGreaterThanOrEqual(8);
   // A picture that is there has neither.
   expect(await page.locator('#image-default .a2ui-image').evaluate(image => { const { outlineStyle, backgroundImage } = getComputedStyle(image); return [outlineStyle, backgroundImage]; })).toEqual(['none', 'none']);
 }
@@ -87,6 +91,15 @@ const spills = (page: Page): Promise<string[]> => page.evaluate(() => [...docume
   });
   return [...(surface.scrollWidth > surface.clientWidth ? [`${id}: the frame scrolls`] : []), ...out.map(element => `${id}: ${element.tagName.toLowerCase()}.${element.className}`)];
 }));
+
+/** Each word in a Row that stands on more than one line, by the word. A Row scrolls or wraps before it breaks one. */
+const brokenWords = (page: Page): Promise<string[]> => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.a2ui-surface .a2ui-row *')].flatMap(element =>
+  [...element.childNodes].filter((node): node is Text => node.nodeType === Node.TEXT_NODE).flatMap(node => [...node.data.matchAll(/[\p{L}\p{N}]+/gu)].filter(({ 0: word, index }) => {
+    const range = document.createRange();
+    range.setStart(node, index);
+    range.setEnd(node, index + word.length);
+    return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1;
+  }).map(([word]) => `${element.closest('.g-entry')?.id}: ${word}`))));
 
 for (const [name, own] of Object.entries(COMPONENTS)) {
   test(`${name} draws in every state`, async ({ page }) => {
@@ -312,9 +325,12 @@ test('the switches of the gallery change the theme, the direction, the text size
   await press('View', 'Surfaces only').click();
   await expect(page.locator('.g-messages').first()).toBeHidden();
   await expect(page.locator('.a2ui-surface').first()).toBeVisible();
-  // A page of another kind: the names of a Forma page reach the surface.
+  // A page of another kind: the names of a Forma page reach the surface, in the scheme that the person prefers.
   await press('Page tokens', 'A Forma page').click();
-  expect(await page.locator('.a2ui-surface').first().evaluate(surface => getComputedStyle(surface).getPropertyValue('--accent'))).toContain('#7ee2a8');
+  const accent = (): Promise<string> => page.locator('.a2ui-surface').first().evaluate(surface => getComputedStyle(surface).getPropertyValue('--accent'));
+  expect(await accent()).toBe('#2d6a4f');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  expect(await accent()).toBe('#7ee2a8');
 });
 
 const WHOLE = [...Object.keys(COMPONENTS), ...SURFACES].map(pageOf);
@@ -330,6 +346,7 @@ test('nothing leaves its frame at 280 pixels, at twice the text size, or from ri
       expect(frame, name).toBeGreaterThan(width === 358 ? 260 : 540);
       expect(frame, name).toBeLessThanOrEqual(width === 358 ? 282 : 564);
       expect(await spills(page), `${name} ${settings}`).toEqual([]);
+      expect(await brokenWords(page), `${name} ${settings}`).toEqual([]);
       // Nothing of a surface is under another part of it by accident: the label is above the content.
       expect(await page.evaluate(() => [...document.querySelectorAll('.a2ui-surface')].filter(surface => {
         const [label, content] = [surface.children[0]!.getBoundingClientRect(), surface.children[1]!.getBoundingClientRect()];
@@ -339,23 +356,91 @@ test('nothing leaves its frame at 280 pixels, at twice the text size, or from ri
   }
 });
 
+test('in a narrow surface no button beside a weight is out of sight, and an icon stays beside its caption', async ({ page }) => {
+  for (const width of [358, 398]) {
+    await page.setViewportSize({ width, height: 900 });
+    await openGallery(page, 'results', 'view=sheet');
+    // The row of a result: a picture, a text with a weight, and a price over a button.
+    const rows = await page.locator('.a2ui-list > .a2ui-card > .a2ui-row').evaluateAll(rows => rows.map(row => {
+      const line = row.getBoundingClientRect();
+      const inside = [...row.querySelectorAll('.a2ui-button, .a2ui-text')].every(each => { const { left, right } = each.getBoundingClientRect(); return left >= line.left && right <= line.right; });
+      return { hidden: row.scrollWidth - row.clientWidth, inside, buttons: row.querySelectorAll('.a2ui-button').length };
+    }));
+    expect(rows).toEqual(Array(3).fill({ hidden: 0, inside: true, buttons: 1 }));
+
+    await openGallery(page, 'dashboard', 'view=sheet');
+    // Three cards with a weight: none of them scrolls, nor the row they are in.
+    expect(await page.locator('.a2ui-row').evaluateAll(rows => rows.map(row => row.scrollWidth - row.clientWidth))).toEqual(Array(8).fill(0));
+    // An icon and its caption are one line, and a line of a table is one too.
+    const lines = await page.locator('.a2ui-row:not(:has(.a2ui-row, .a2ui-choice))').evaluateAll(rows => rows.map(row => {
+      const [first, ...others] = [...row.children].map(child => child.getBoundingClientRect());
+      return others.every(({ left, top, bottom }, at) => left >= [first!, ...others][at]!.right && top < first!.bottom && bottom > first!.top);
+    }));
+    expect(lines).toEqual(Array(6).fill(true));
+  }
+  // Where there is room, it is one line, as the agent wrote it.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openGallery(page, 'results', 'view=sheet');
+  const [row] = [await boxes(page, 'results-default', '.a2ui-list > .a2ui-card > .a2ui-row')];
+  expect(row).toHaveLength(3);
+  expect(row[2]!.x).toBeGreaterThanOrEqual(row[1]!.right);
+});
+
+test('whatever stands in a Row, nothing in it is narrower than its longest word', async ({ page }) => {
+  await page.setViewportSize({ width: 358, height: 900 });
+  await openGallery(page, 'row', 'view=sheet');
+  const text = (id: string): object => ({ id, component: 'Text', text: 'Satisfied customers' });
+  // Each three times beside itself, with a weight and without: a box that grows with what is in it, and one that scrolls.
+  const kinds: Record<string, (id: string) => object[]> = {
+    Card: id => [{ id, component: 'Card', child: `${id}_t` }, text(`${id}_t`)],
+    'Card in a Column': id => [{ id, component: 'Column', children: [`${id}_c`] }, { id: `${id}_c`, component: 'Card', child: `${id}_t` }, text(`${id}_t`)],
+    List: id => [{ id, component: 'List', children: [`${id}_t`] }, text(`${id}_t`)],
+    'List along the line': id => [{ id, component: 'List', direction: 'horizontal', children: [`${id}_t`] }, text(`${id}_t`)],
+    Row: id => [{ id, component: 'Row', children: [`${id}_i`, `${id}_t`] }, { id: `${id}_i`, component: 'Icon', name: 'check' }, text(`${id}_t`)],
+    Tabs: id => [{ id, component: 'Tabs', tabs: [{ title: 'One', child: `${id}_t` }] }, text(`${id}_t`)],
+    TextField: id => [{ id, component: 'TextField', label: 'Satisfied customers', value: '' }],
+    Slider: id => [{ id, component: 'Slider', label: 'Satisfied customers', min: 0, max: 100, value: 100 }],
+    ChoicePicker: id => [{ id, component: 'ChoicePicker', label: 'Satisfied customers', options: [{ label: 'Neighbourhoods', value: 'a' }], value: ['a'] }],
+    AudioPlayer: id => [{ id, component: 'AudioPlayer', url: '/media/tone.wav', description: 'Satisfied customers' }],
+  };
+  for (const [kind, make] of Object.entries(kinds)) {
+    for (const weight of [undefined, 1]) {
+      const children = ['a', 'b', 'c'];
+      const components = [{ id: 'root', component: 'Row', children }, ...children.flatMap(id => { const [first, ...others] = make(id); return [{ ...first, ...(weight === undefined ? {} : { weight }) }, ...others]; })];
+      await page.evaluate(components => (globalThis as unknown as { gallery: { shown: Map<string, { send(message: object): void }> } }).gallery.shown.get('row-default')!
+        .send({ version: '1.0', updateComponents: { surfaceId: 'row-default', components } }), components);
+      await expect(page.locator('#row-default .a2ui-surface-content > .a2ui-row > *')).toHaveCount(3);
+      expect(await page.locator('#row-default .a2ui-surface-content').textContent(), kind).toContain('Satisfied customers');
+      expect((await brokenWords(page)).filter(word => word.startsWith('row-default')), `${kind}, weight ${weight}`).toEqual([]);
+      expect(await spills(page), `${kind}, weight ${weight}`).toEqual([]);
+    }
+  }
+  expect(await reports(page)).toEqual([]);
+});
+
 test('text, icons and what stands in a field contrast with what is behind them, light and dark, on each kind of page', async ({ page }) => {
   test.setTimeout(180_000);
-  for (const settings of ['theme=light', 'theme=dark', 'theme=light&tokens=forma', 'theme=dark&tokens=forma', 'theme=light&tokens=themed', 'theme=dark&tokens=themed']) {
-    const names = settings.includes('tokens') ? ['form', 'button', 'approval', 'choice-picker'] : WHOLE;
+  // What the person prefers, and what the page says. A Forma page follows the person, and a class may say the opposite.
+  for (const [colorScheme, settings] of [
+    ['light', 'theme=light'], ['light', 'theme=dark'], ['light', 'tokens=forma'], ['dark', 'tokens=forma'], ['light', 'theme=dark&tokens=forma'], ['dark', 'theme=light&tokens=forma'],
+    ['light', 'theme=light&tokens=themed'], ['light', 'theme=dark&tokens=themed'],
+  ] as const) {
+    await page.emulateMedia({ colorScheme });
+    const names = settings.includes('tokens') ? ['form', 'button', 'approval', 'choice-picker', 'text-field'] : WHOLE;
     for (const name of names) {
       await openGallery(page, name, `view=sheet&${settings}`);
       const measured = await page.evaluate(contrasts);
       expect(measured.length, name).toBeGreaterThan(0);
       // 3 to 1 for the edge of a field, which is no text.
-      expect(measured.filter(({ what, ratio }) => ratio < (what.endsWith(' edge') ? 3 : 4.5)), `${name} ${settings}`).toEqual([]);
+      expect(measured.filter(({ what, ratio }) => ratio < (what.endsWith(' edge') ? 3 : 4.5)), `${name} ${settings}, for a person who prefers ${colorScheme}`).toEqual([]);
     }
   }
 });
 
-test('what a person presses is at least 24 pixels each way', async ({ page }) => {
+// The size and the height of a line are the page's. Without a stylesheet a line is as high as the font wants it.
+for (const [kind, css] of Object.entries({ "on the gallery's own page": undefined, 'on a page with no stylesheet of its own': '', 'on a page of small text': 'body { font-size: 12px; line-height: 1.2; }' })) test(`what a person presses is at least 24 pixels each way ${kind}`, async ({ page }) => {
   for (const name of ['button', 'check-box', 'choice-picker', 'slider', 'tabs', 'text-field', 'date-time-input', 'modal', 'form']) {
-    await openGallery(page, name, 'view=sheet');
+    await openGallery(page, name, 'view=sheet', pathname => (pathname === '/gallery.css' && css !== undefined ? { type: 'text/css', body: css } : undefined));
     const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.a2ui-surface :is(button, [role=button], input:not([type=checkbox], [type=radio]), textarea, label:has(input[type=checkbox], input[type=radio]))')].filter(control => {
       const { width, height } = control.getBoundingClientRect();
       return width > 0 && !control.closest('[inert]') && (width < 24 || height < 24);
