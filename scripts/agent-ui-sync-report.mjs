@@ -13,15 +13,20 @@
  */
 import { SCHEMA_ITSELF } from './agent-ui-sync-diff.mjs';
 
-const LONGEST = 120;
-
-export function code(value, longest = LONGEST) {
+/** One closed code span of at most `longest` characters. */
+function span(value, longest) {
   const text = (typeof value === 'string' ? value : JSON.stringify(value) ?? 'nothing')
     // \p{C} is control, formatting (direction marks too) and unassigned characters; \p{Z} is every separator.
     .replace(/[\p{C}\p{Z}]+/gu, ' ').replaceAll('`', "'").trim();
   const characters = [...text];
   return `\`${characters.length > longest ? `${characters.slice(0, longest).join('')}…` : text || '(blank)'}\``;
 }
+
+// One parameter each, so that `map` cannot hand them the index of an item as a length.
+/** A name, a path or a value. */
+export const code = value => span(value, 120);
+/** A sentence: why something failed or stopped. */
+const reason = value => span(value, 240);
 
 const TITLES = { a2ui: 'A2UI', 'ag-ui': 'AG-UI' };
 const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
@@ -70,8 +75,8 @@ function verdict(run) {
 
 // ------------------------------------------------------------------ what a change does to us
 
-/** Texts that say what an implementation must do. The others are upstream's guides and plans. */
-const NORMATIVE = /^(specification|docs\/spec|catalogs|spec)\//;
+/** Texts that our documents take a rule or a number from: the specifications, the guides beside the suites and the module blueprints. The others describe examples and plans. */
+const NORMATIVE = /^(specification|docs\/spec|catalogs|spec|conformance(?!\/test_data\/)|blueprints\/modules)\//;
 const toRead = run => (run.text ?? []).filter(({ path, sections }) => NORMATIVE.test(path) && sections.length > 0);
 
 /** A case as the gates name it: its suite, ` > ` and its name. */
@@ -86,7 +91,7 @@ function bySide(sides, thingsOf) {
   for (const half of sides) for (const { name, why } of thingsOf(half)) said.set(name, [...(said.get(name) ?? []), { side: half.side, why }]);
   return [...said].map(([name, on]) => {
     const same = on.every(({ why }) => why === on[0].why);
-    const reasons = same ? [`The ${on.map(({ side }) => side).join(' and the ')}: ${code(on[0].why, 240)}`] : on.map(({ side, why }) => `The ${side}: ${code(why, 240)}`);
+    const reasons = same ? [`The ${on.map(({ side }) => side).join(' and the ')}: ${reason(on[0].why)}`] : on.map(({ side, why }) => `The ${side}: ${reason(why)}`);
     return `${named(name)}. ${reasons.join('. ')}`;
   });
 }
@@ -96,18 +101,26 @@ const otherProblems = ({ sides }) => bySide(sides, ({ others }) => others.map(pr
   const at = problem.lastIndexOf(': ');
   return at === -1 ? { name: problem, why: 'stops the gate' } : { name: problem.slice(0, at), why: problem.slice(at + 2) };
 }));
-const stoppedHalves = ({ sides }) => sides.filter(({ stopped }) => stopped !== undefined).map(({ side, stopped }) => `the ${side}'s: ${code(stopped, 240)}`);
-const refusals = ({ refused }) => refused.map(({ script, reason }) => `\`${script}\`: ${code(reason, 240)}`);
+const stoppedHalves = ({ sides }) => sides.filter(({ stopped }) => stopped !== undefined).map(({ side, stopped }) => `the ${side}'s: ${reason(stopped)}`);
+const refusals = ({ refused }) => refused.map(({ script, reason: why }) => `\`${script}\`: ${reason(why)}`);
 const typeNames = ({ generated: { types } }) => ['added', 'removed', 'changed'].flatMap(key => types[key].map(name => `${key} ${code(name)}`));
+
+const ANSWERS = { later: 'waits for', decline: 'is declined by' };
+/** A case that the profile leaves out by name, and what upstream did to it. The gates cannot say it: they do not run the case. */
+const leftOut = ({ notRun }) => notRun.map(({ suite, name, removed, parts, features }) => {
+  const what = removed ? 'Upstream removed it' : `Changed: ${parts.map(code).join(', ') || 'the case'}`;
+  return `${code(name)} in ${code(suite)}. ${what}. It ${features.map(({ id, status, sides }) => `${ANSWERS[status]} ${code(id)}${sides ? ` for the ${sides.join(' and the ')}` : ''}`).join(' and ')}`;
+});
 
 /** Each thing a person has to do before the pin can move: what it is, and the items. */
 const work = rehearsal => [
   [count => `${plural(count, 'case')} ${count === 1 ? 'fails' : 'fail'} now`, failures(rehearsal)],
   [count => `${plural(count, 'half', 'halves')} of the gate did not get as far as its cases`, stoppedHalves(rehearsal)],
   [count => `${plural(count, 'generator')} ${count === 1 ? 'refuses' : 'refuse'} the new files, so the rest was tried with what we have`, refusals(rehearsal)],
-  [count => `${plural(count, 'question')} for the profile`, rehearsal.undecided.map(problem => code(problem, 240))],
+  [count => `${plural(count, 'question')} for the profile`, rehearsal.undecided.map(reason)],
   [count => `${plural(count, 'other thing')} the gate stops at`, otherProblems(rehearsal)],
-  [count => `${plural(count, 'type error')} in our sources`, rehearsal.typeErrors.map(line => code(line, 240))],
+  [count => `${plural(count, 'case')} that the profile leaves out by name changed or went away upstream. Read what reopens ${count === 1 ? 'its' : 'each'} entry`, leftOut(rehearsal)],
+  [count => `${plural(count, 'type error')} in our sources`, rehearsal.typeErrors.map(reason)],
 ].filter(([, items]) => items.length > 0).map(([title, items]) => [title(items.length), items]);
 
 const isKnown = rehearsal => rehearsal !== undefined && rehearsal.failed === undefined && rehearsal.sameAs === undefined;
@@ -132,7 +145,7 @@ function impact(run, limit) {
     const names = typeNames(rehearsal);
     if (names.length > 0) lines.push(`- Generated types: ${shorten(names, Math.min(limit, AT_THE_TOP), 'in the details below').join(', ')}.`);
     if (rehearsal.newCases.length > 0) lines.push(`- New cases: ${rehearsal.newCases.length}. The details say what each side does with them.`);
-  } else if (rehearsal?.failed !== undefined) lines.push(`- What it does to us is not known: ${code(rehearsal.failed, 240)}.`);
+  } else if (rehearsal?.failed !== undefined) lines.push(`- What it does to us is not known: ${reason(rehearsal.failed)}.`);
   else if (rehearsal?.sameAs !== undefined) return undefined;
   const texts = toRead(run).map(({ path, sections }) => `${shorten(sections.map(code), Math.min(limit, AT_THE_TOP)).join(', ')} in ${code(path)}`);
   if (texts.length > 0) lines.push(nested(['Read what the text says now. No case may cover it', texts]));
@@ -169,7 +182,7 @@ function sections(run) {
   const { files, schemas, cases, text, bridge, unreadable, irregular } = run;
   const counted = ({ path, status, sections: under = [], ...rest }) => `${status} ${code(path)}, ${lines(rest)}${under.length > 0 ? `, under ${shorten(under.map(code), 20).join(', ')}` : ''}`;
   return [
-    ['Files that could not be read', unreadable.map(({ path, reason }) => `${code(path)}: ${code(reason)}`)],
+    ['Files that could not be read', unreadable.map(({ path, reason: why }) => `${code(path)}: ${reason(why)}`)],
     ['Entries that are not regular files (not read)', irregular.map(path => code(path))],
     ['Schema definitions', schemas.flatMap(({ path, status, added, removed, changed }) => {
       const where = name => `${name === SCHEMA_ITSELF ? 'the top level' : code(name)} in ${code(path)}`;
@@ -215,15 +228,16 @@ function watchedSummary(watched) {
   return [[count('open'), 'open'], [count('closed'), 'closed'], [count(undefined), 'not known']].filter(([number]) => number > 0).map(([number, state]) => `${number} ${state}`).join(', ');
 }
 
+/** Stands at the top and not in the last line: GitHub may not answer in one week, and a topic that went and came back there would be two comments without news. */
+function closedTopics(watched) {
+  const closed = watched.filter(({ state }) => state === 'closed').map(({ topic }) => topic);
+  return closed.length === 0 ? undefined : `An upstream discussion that touches one of our additions has closed: ${closed.join(', ')}.`;
+}
+
 /**
  * Always the last line of the report, and made only of our own words: the workflow posts it as a comment when it changes.
  */
-function decision({ runs, watched = [] }) {
-  const closed = watched.filter(({ state }) => state === 'closed').map(({ topic }) => topic);
-  return `${pinDecision(runs)}${closed.length > 0 ? ` An upstream discussion that touches one of our additions has closed: ${closed.join(', ')}.` : ''}`;
-}
-
-function pinDecision(runs) {
+function decision({ runs }) {
   const standards = wanted => [...new Set(runs.filter(wanted).map(run => TITLES[run.standard]))];
   const needing = standards(run => run.level === 'minor');
   if (needing.length > 0) {
@@ -255,8 +269,7 @@ export function renderReport(report, maxLength = Infinity) {
   const write = limit => [
     // The workflow reads this line.
     `<!-- agent-ui-sync: ${hasFailure(report) ? 'incomplete' : hasNews(report) ? 'news' : 'no change'} -->`,
-    decision(report),
-    ...runs.filter(run => run.level !== undefined && run.level !== 'none').map(run => impact(run, limit)).filter(part => part !== undefined),
+    ...[decision(report), closedTopics(watched), ...runs.filter(run => run.level !== undefined && run.level !== 'none').map(run => impact(run, limit))].filter(part => part !== undefined),
     '**What changed upstream**',
     [
       ...runs.map(run => `- ${verdict(run)}`),

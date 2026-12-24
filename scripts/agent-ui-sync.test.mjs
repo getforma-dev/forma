@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -301,6 +301,7 @@ test('npm versions: a newer one, a failure and an unusable answer', async () => 
 
 const PROCESSOR = 'conformance/core/message_processor_v1_0.yaml';
 const DELETION = 'conformance/core/data_deletion.yaml';
+const ACTIONS = 'conformance/core/actions.yaml';
 /** A name that would be a line of the gate's own. */
 const FORGED = 'a: failed\n  STOPS THE GATE b.yaml > c: failed';
 
@@ -327,6 +328,9 @@ test('the report names the cases that are new, those that now fail and the types
     suite(DELETION, ([first, ...rest]) => [first, ...rest, { ...first, name: 'planted_passes' }, { ...first, name: 'planted_fails', expect: { surfaces: { s1: { dataModel: { user: 'x' } } } } },
       { ...first, name: FORGED, whatIsThis: 1 }]);
     suite(PROCESSOR, cases => cases.filter(({ name }) => name !== 'test_v10_get_renderer_capabilities'));
+    // Two of the three cases that the profile declines by name, and one that it runs. The case taken out above is declined for one side and run by the other.
+    suite(ACTIONS, cases => cases.filter(({ name }) => name !== 'test_action_event_with_data_binding').map(each => (
+      ['test_action_direct_name_shorthand', 'test_action_event_with_dispatch_metadata'].includes(each.name) ? { ...each, description: 'planted' } : each)));
     write('conformance/core/planted.yaml', [{ name: 'planted_nowhere', action: 'validate' }]);
     // Nothing that was fetched may run.
     for (const path of ['conformance/core/planted.test.ts', 'conformance/vitest.config.js', 'conformance/conftest.py', 'specification/v1_0/build.js']) write(path, script);
@@ -340,6 +344,8 @@ test('the report names the cases that are new, those that now fail and the types
   assert.deepEqual(first.rehearsal.generated.types, { added: [], removed: [], changed: ['AccessibilityAttributes'] });
   assert.ok(first.rehearsal.generated.files.some(({ path }) => path === 'crates/forma-a2ui/src/generated/types.rs'), 'both languages are regenerated');
   assert.deepEqual(first.rehearsal.undecided, ['conformance/core/planted.yaml: an upstream suite with no entry in the profile']);
+  const declined = { suite: ACTIONS, features: [{ id: 'a2ui-old-versions', status: 'decline', sides: ['engine'] }] };
+  assert.deepEqual(first.rehearsal.notRun, [{ ...declined, name: 'test_action_direct_name_shorthand', parts: ['description'] }, { ...declined, name: 'test_action_event_with_data_binding', removed: true }]);
   assert.equal(existsSync(marker), false, 'a fetched script did not run');
   const report = renderReport({ runs: [first, second, twin], packages: [] });
   assert.match(report, /- 2 cases fail now:\n {2}- `planted_fails` in `conformance\/core\/data_deletion\.yaml`\. The engine: `[^`]+`\n/);
@@ -356,6 +362,22 @@ test('the report names the cases that are new, those that now fail and the types
   assert.match(second.rehearsal.sides[0].counts, /^\d+ passed, 0 failed, /);
   assert.match(report, /generators refuse the new files, so the rest was tried with what we have:\n {2}- `agent-ui-codegen\/index\.mjs`: `/);
   assert.equal(JSON.parse(readFileSync(new URL('../spec/vendor/a2ui/PROVENANCE.json', import.meta.url), 'utf8')).commit, readProvenance('a2ui').commit);
+});
+
+/** A rehearsal in which everything went well. */
+const CLEAN = { refused: [], generated: { files: [], types: { added: [], removed: [], changed: [] } }, undecided: [], notRun: [], typeErrors: [], sides: [{ side: 'engine', counts: '1 passed, 0 failed', failed: [], others: [] }], alreadyFailing: [], newCases: [] };
+
+test('a changed or removed case that the profile leaves out by name is work, and no all-clear', () => {
+  const run = newer(({ write }) => write('blueprints/README.md', 'x'));
+  const written = notRun => renderReport({ runs: [{ ...run, rehearsal: { ...CLEAN, notRun } }], packages: [] });
+  assert.match(written([]), /every case we run passes\.\n[\s\S]+\*\*No decision needed\.\*\* .+\n$/);
+  const report = written([
+    { suite: 'a.yaml', name: 'one', parts: ['args', 'expect'], features: [{ id: 'x', status: 'decline', sides: ['engine'] }, { id: 'y', status: 'later', sides: ['validator'] }] },
+    { suite: 'a.yaml', name: 'two', removed: true, features: [{ id: 'x', status: 'decline' }] },
+  ]);
+  assert.match(report, /\n- 2 cases that the profile leaves out by name changed or went away upstream\. Read what reopens each entry:\n {2}- `one` in `a\.yaml`\. Changed: `args`, `expect`\. It is declined by `x` for the engine and waits for `y` for the validator\n {2}- `two` in `a\.yaml`\. Upstream removed it\. It is declined by `x`\n/);
+  assert.match(report, /\*\*Work needed: A2UI\.\*\* .+\n$/);
+  assert.doesNotMatch(report, /[Nn]o decision needed|every case we run passes/);
 });
 
 test('a rehearsal that cannot be made is a failure of the report, and not an all-clear', async () => {
@@ -426,7 +448,10 @@ test('of a discussion only its state, a count, a date and the title are taken, a
   const report = renderReport({ runs: [], packages: [], watched });
   assert.match(report, /\*\*Upstream discussions we watch\*\*: 1 open, 1 closed, 4 not known\.\n/);
   assert.match(report, /\n- \[Topic 2\]\(https:\/\/redirect\.github\.com\/o\/r\/issues\/2\), which touches "ours": closed, 1 comment, last change 2026-12-02: `done`\n/);
-  assert.match(report, /has closed: Topic 2\.\n$/, 'a closed discussion is part of the last line, which the workflow posts');
+  assert.match(report, /\n\nAn upstream discussion that touches one of our additions has closed: Topic 2\.\n\n\*\*What changed upstream\*\*\n/, 'a closed discussion is at the top');
+  const lastLine = text => text.trimEnd().split('\n').at(-1);
+  const unanswered = watched.map(({ repository, number, topic, touches }) => ({ repository, number, topic, touches }));
+  assert.equal(lastLine(report), lastLine(renderReport({ runs: [], packages: [], watched: unanswered })), 'a week without an answer from GitHub changes nothing in the line that the workflow posts');
   const outside = report.replace(/`[^`\n]*`/g, '');
   assert.doesNotMatch(outside, /@|closes|planted/);
   assert.equal(outside.split('<details>').length, outside.split('</details>').length);
@@ -461,6 +486,42 @@ test('upstream text cannot leave its code span', () => {
   assert.equal(outside.split('<details>').length, outside.split('</details>').length);
   assert.equal(outside.split('<!--').length, 2, 'only the marker is a comment');
   assert.doesNotMatch(report, /[\u2028\u202e]/);
+});
+
+test('every name in a list is printed whole', () => {
+  const cases = more => JSON.stringify([{ name: 'a_case', arguments: 1, expectation: 1, ...more }]);
+  const run = newer(({ write }) => write('blueprints/README.md', 'x'));
+  const result = compare('a2ui',
+    { 'specification/v1_0/docs/a.md': '# First heading\none\n# Second heading\none\n', 'conformance/core/x.yaml': cases() },
+    { 'specification/v1_0/docs/a.md': '# First heading\ntwo\n# Second heading\ntwo\n', 'conformance/core/x.yaml': cases({ arguments: 2, expectation: 2 }) },
+    { newerVersions: ['specification/v1_1/', 'specification/v2_0/'] });
+  const report = renderReport({ runs: [{ ...run, ...result, rehearsal: { ...CLEAN, undecided: ['first question', 'second question'], typeErrors: ['first error', 'second error'] } }], packages: [] });
+  assert.match(report, /newer version published: `specification\/v1_1\/`, `specification\/v2_0\/`;/);
+  assert.match(report, /No case may cover it:\n {2}- `First heading`, `Second heading` in `specification\/v1_0\/docs\/a\.md`\n/);
+  assert.match(report, /\+2 −2 lines, under `First heading`, `Second heading`\n/);
+  assert.match(report, /changed `a_case` in `conformance\/core\/x\.yaml`: `arguments`, `expectation`\n/);
+  assert.match(report, /`first question`\n {2}- `second question`\n[\s\S]+`first error`\n {2}- `second error`\n/);
+  assert.doesNotMatch(report, /…/);
+});
+
+test('a change in any upstream text that our design documents name is something to read', () => {
+  const folder = new URL('../docs/design/agent-ui/', import.meta.url);
+  const documents = readdirSync(folder).filter(name => name.endsWith('.md')).map(name => readFileSync(new URL(name, folder), 'utf8')).join('\n');
+  const named = SOURCES.flatMap(standard => [...readManifest(standard).keys()].map(path => ({ standard, path: path.slice('upstream/'.length) })))
+    // A README is named by its folder, and too many share the name to tell which is meant.
+    .filter(({ standard, path }) => kindOf(standard, path) === 'text' && !path.endsWith('README.md') && documents.includes(path.split('/').at(-1)));
+  const paths = named.map(({ path }) => path);
+  for (const path of ['conformance/conformance_harness_implementation_guide.md', 'blueprints/modules/a2ui_core.blueprint.md', 'docs/spec/1.0/basic/processing.mdx']) assert.ok(paths.includes(path), path);
+  const reportOn = (standard, path) => {
+    const run = newer(() => {});
+    return renderReport({ runs: [{ ...run, standard, ...compare(standard, { [path]: '# Limits\n10,000\n' }, { [path]: '# Limits\n500\n' }), rehearsal: CLEAN }], packages: [] });
+  };
+  for (const { standard, path } of named) {
+    const report = reportOn(standard, path);
+    assert.ok(report.includes(`No case may cover it:\n  - \`Limits\` in \`${path}\``), path);
+    assert.match(report, /\*\*Work needed: .+\n$/, path);
+  }
+  for (const path of ['blueprints/features/skill_generator.blueprint.md', 'conformance/test_data/skills/x.skill.md']) assert.match(reportOn('a2ui', path), /\*\*No decision needed\.\*\* .+\n$/, path);
 });
 
 test('without a known answer the report says so instead of "no decision needed"', () => {

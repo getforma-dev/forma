@@ -17,7 +17,7 @@ node scripts/agent-ui-sync.mjs a2ui --rehearse        # or: ag-ui. A commit, tag
 | **Work needed** | Anyone, but the change that moves the pin also does what the top of the report lists |
 | **Decision needed** | A maintainer first. A 1.0 schema changed, or there is a newer version. The decision is recorded on the issue or in [README.md](README.md), section 7 |
 | **Decision not known** | A comparison or a rehearsal failed. The report names the reason. Repair that first |
-| An upstream discussion has closed | A maintainer looks at the addition it touches, which the report names |
+| An upstream discussion has closed | A maintainer looks at the addition it touches, which the report names. This stands at the top of the report. It is not posted as a comment, because GitHub does not always answer when we ask |
 
 ## 2. Move the pin
 
@@ -44,6 +44,7 @@ A command that stops names the place. `index.mjs` stops at a schema it cannot re
 | Each changed heading the report names, in `git diff spec/vendor` | A rule can change in the text alone. No case and no schema shows it |
 | Each citation that `agent-ui-citations.mjs` asks to read again | The line it stood on was edited |
 | `git diff docs/design/agent-ui/profile.json` | A new case gets the answer of its suite. Name it in an entry of its own when another ticket or another answer fits better |
+| Each case that the report says the profile leaves out by name | No gate runs it. [PROFILE.md](PROFILE.md) says what reopens its entry |
 | Each case that fails | Follow upstream, or leave the case out in the profile with a reason and what reopens it. Never through a pending list |
 | "passes and checks little" | Read the case, then add its name to `weak.json` beside the harness |
 | [SECURITY.md](SECURITY.md), section 6 | A cap we chose may have become upstream's |

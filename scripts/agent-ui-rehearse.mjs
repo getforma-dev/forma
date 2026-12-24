@@ -166,6 +166,19 @@ function placesOf(root, suite, name) {
   return feature === undefined ? [] : [{ answer: status === 'decline' ? 'declined' : status, feature }];
 }
 
+/**
+ * The cases that upstream changed or removed, that an entry of the profile leaves out by name and that no side runs, so no gate
+ * says anything about them. Read before the profile is fitted, which drops the names that are gone.
+ */
+function leftOutByName(root, cases) {
+  const { features } = JSON.parse(readFileSync(join(root, 'docs/design/agent-ui/profile.json'), 'utf8'));
+  const skipping = features.filter(({ status }) => status === 'later' || status === 'decline');
+  return cases.flatMap(({ suite, removed, changed }) => [...changed, ...removed.map(name => ({ name, removed: true }))].map(each => ({
+    suite, ...each,
+    features: skipping.flatMap(({ id, status, covers }) => covers.filter(cover => cover.suite === suite && cover.cases?.includes(each.name)).map(({ sides }) => ({ id, status, sides }))),
+  }))).filter(({ suite, name, features: found }) => found.length > 0 && !placesOf(root, suite, name).some(({ answer }) => answer === 'run'));
+}
+
 /** The working copy of the repository, without what was built or installed in it. */
 function copyRepository(root) {
   for (const name of readdirSync(root)) if (name !== 'target') rmSync(join(root, name), { recursive: true, force: true });
@@ -222,6 +235,7 @@ async function rehearseOne({ standard, commit, committed, tree, cases }, plan, b
   if (broken) return { failed: `the ${broken.side}'s half of the gate does not run at the pinned commit: ${broken.stopped}` };
 
   const generatedBefore = readGenerated(root);
+  const notRun = leftOutByName(root, cases);
   writeFiles(standard, tree, join(root, 'spec/vendor'));
   movePin(standard, { commit, committed }, join(root, 'spec/vendor'));
   const refused = [];
@@ -246,6 +260,7 @@ async function rehearseOne({ standard, commit, committed, tree, cases }, plan, b
     refused,
     generated: diffGenerated(generatedBefore, readGenerated(root)),
     undecided,
+    notRun,
     typeErrors: after.typeErrors.filter(line => !before.typeErrors.includes(line)),
     sides: after.sides.map(({ side, counts, stopped, failed, others }) => ({
       side, counts, stopped,
