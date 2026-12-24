@@ -41,7 +41,7 @@ const heard = (page: Page): Promise<string[]> => page.evaluate(() => globalThis.
 const column = (id: string, ...children: string[]): Body => ({ id, component: 'Column', children });
 const NEWS = 'Helper: new content';
 
-for (const how of ['polite', 'assertive']) test(`fifty small updates of a live text are three announcements, and one alone is heard at once: ${how}`, async ({ page }) => {
+for (const how of ['polite', 'assertive']) test(`fifty small updates of a live text are two announcements, and one alone is heard at once: ${how}`, async ({ page }) => {
   await draw(page, [text('root', at('/t'), live(how))], { t: 'start' });
   await page.clock.runFor(10_000);
   await heard(page);
@@ -49,7 +49,7 @@ for (const how of ['polite', 'assertive']) test(`fifty small updates of a live t
     await send(page, data('/t', `step ${step}`));
     await page.clock.runFor(100);
   }
-  expect(await heard(page)).toEqual(['step 1', 'step 2']);
+  expect(await heard(page)).toEqual(['step 1']);
   // The surface shows each of them at once.
   await expect(page.locator('.a2ui-text')).toHaveText('step 50');
   await page.clock.runFor(1_100);
@@ -98,7 +98,7 @@ const RULES: Record<string, Body> = {
   ChoicePicker: { label: 'l', options: [{ label: 'a', value: 'a' }], value: at('/v') }, DateTimeInput: { label: 'l', enableDate: true, value: at('/v') },
 };
 const VALUES: Record<string, unknown> = { CheckBox: true, TextField: 'x', Slider: 3, ChoicePicker: ['a'], DateTimeInput: '2026-12-24' };
-for (const [component, settings] of Object.entries(RULES)) test(`fifty messages of a rule that nobody asked for are three announcements: ${component}`, async ({ page }) => {
+for (const [component, settings] of Object.entries(RULES)) test(`fifty messages of a rule that nobody asked for are two announcements: ${component}`, async ({ page }) => {
   for (const severity of ['error', 'warning']) for (const more of [{}, { '@accessibility': { label: 'Name', live: 'polite' } }]) {
     await page.evaluate(() => { globalThis.set?.host.remove(); });
     await draw(page, [{ id: 'root', component, ...settings, '@checks': [{ condition: at('/ok') }], ...more }], { v: VALUES[component], ok: { valid: true } });
@@ -112,7 +112,7 @@ for (const [component, settings] of Object.entries(RULES)) test(`fifty messages 
     await page.clock.runFor(1_200);
     // A line in a region that is live too is in both for this listener. A browser tells of the nearest one.
     const said = (await heard(page)).flatMap(each => /Shout \d+/.exec(each) ?? []);
-    expect([...new Set(said)], severity).toEqual(['Shout 1', 'Shout 2', 'Shout 50']);
+    expect([...new Set(said)], severity).toEqual(['Shout 1', 'Shout 50']);
   }
 });
 
@@ -140,6 +140,112 @@ test('a person hears at once what is wrong with a field that they leave, however
   // And not a second time when it is quiet.
   await page.clock.runFor(10_000);
   expect(await heard(page)).toEqual([`noise ${step}`]);
+});
+
+const checked = (more: Body = {}): Body => ({ id: 'f', component: 'TextField', label: 'f', value: at('/v'), '@checks': [{ condition: at('/ok') }], ...more });
+for (const [change, message] of Object.entries<(step: number) => Body>({
+  'whose row moves': step => update(column('root', ...(step % 2 ? ['x', 'f'] : ['f', 'x']))),
+  'that becomes another kind of field': step => update(checked({ variant: step % 2 ? 'longText' : 'shortText' })),
+})) test(`an agent cannot shout from a field that a person is in, and ${change} each time`, async ({ page }) => {
+  await draw(page, [column('root', 'f', 'x'), checked(), text('x', 'x')], { v: 'x', ok: { valid: true } });
+  await page.getByLabel('f').click();
+  await page.clock.runFor(10_000);
+  await heard(page);
+  for (let step = 1; step <= 50; step += 1) {
+    await send(page, message(step), data('/ok', { valid: false, severity: 'error', message: `Shout ${step}` }));
+    await page.clock.runFor(100);
+  }
+  await expect(page.getByLabel('f')).toBeFocused();
+  await page.clock.runFor(1_200);
+  expect(await heard(page)).toEqual(['Shout 1', 'Shout 50']);
+});
+
+/** A field that must be filled in, beside a text that an agent changes. */
+const needed = (message: string): Body => ({ id: 'f', component: 'TextField', label: 'f', value: at('/v'), '@checks': [{ condition: { '@call': 'required', args: { value: at('/v') } }, message }] });
+const NEED: Body[] = [column('root', 'noise', 'f'), text('noise', at('/t'), live('polite')), needed('Need.')];
+async function empty(page: Page): Promise<void> {
+  await page.getByLabel('f').click();
+  await page.keyboard.type('x'); await page.keyboard.press('Backspace');
+  await page.clock.runFor(10_000);
+  await heard(page);
+}
+
+for (const by of ['mouse', 'finger']) test(`a person who leaves a field for something outside the surface hears at once what is wrong with it: ${by}`, async ({ page }) => {
+  await draw(page, NEED, { v: '', t: '' });
+  await page.evaluate(() => { document.body.append(Object.assign(document.createElement('p'), { id: 'outside', textContent: 'Outside' })); });
+  await empty(page);
+  for (let step = 0; step < 3; step += 1) {
+    await send(page, data('/t', `noise ${step}`));
+    await page.clock.runFor(100);
+  }
+  await heard(page);
+  if (by === 'mouse') await page.locator('#outside').click();
+  // The focus goes when the finger is lifted. That is long after it came down, and the browser then sends this one.
+  else await page.evaluate(() => {
+    document.querySelector('#outside')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    (document.activeElement as HTMLElement).blur();
+  });
+  await page.clock.runFor(200);
+  expect(await heard(page)).toEqual(['Need.']);
+});
+
+test('sixty live texts that change at once are one announcement, and quick steps are two', async ({ page }) => {
+  const ids = Array.from({ length: 60 }, (_, index) => `t${index}`);
+  await draw(page, [column('root', ...ids), ...ids.map(id => text(id, at(`/${id}`), live('assertive')))], {});
+  await page.clock.runFor(10_000);
+  await heard(page);
+  await send(page, ...ids.map((id, index) => data(`/${id}`, `word ${index}`)));
+  await page.clock.runFor(200);
+  expect(await heard(page)).toEqual([ids.map((_, index) => `word ${index}`).join('. ')]);
+  await page.clock.runFor(10_000);
+  expect(await heard(page)).toEqual([]);
+
+  // A reader may not have come to the first one yet, so that is said again.
+  await send(page, data('/t0', 'one'));
+  await page.clock.runFor(20);
+  await send(page, data('/t1', 'two'));
+  await page.clock.runFor(1_200);
+  expect(await heard(page)).toEqual(['one', 'one. two']);
+
+  await page.clock.runFor(10_000);
+  let count = 0;
+  for (let round = 0; round < 12; round += 1) {
+    for (let step = 0; step < 14; step += 1) {
+      await send(page, data('/t0', `${round}: ${step}`));
+      await page.clock.runFor(10);
+    }
+    await page.clock.runFor(5_000 - 140);
+    count += (await heard(page)).length;
+  }
+  expect(count).toBeGreaterThan(11);
+  expect(count).toBeLessThanOrEqual(24);
+});
+
+test('one announcement has a thousand characters at the most, and what is wrong with the field that a person leaves comes first', async ({ page }) => {
+  await draw(page, NEED, { v: '', t: '' });
+  await empty(page);
+  await send(page, data('/t', 'x'.repeat(50_000)));
+  await page.clock.runFor(200);
+  expect(await heard(page)).toEqual(['x'.repeat(1_000)]);
+  await page.clock.runFor(10_000);
+
+  // Both within the moment that the line of the page waits.
+  await send(page, data('/t', 'y'.repeat(50_000)));
+  await page.keyboard.press('Tab');
+  await page.clock.runFor(200);
+  expect(await heard(page)).toEqual([`Need. ${'y'.repeat(994)}`]);
+
+  // The words of a rule are the agent's too.
+  await send(page, update(needed('z'.repeat(50_000))));
+  await empty(page);
+  await page.keyboard.press('Tab');
+  await page.clock.runFor(200);
+  expect(await heard(page)).toEqual(['z'.repeat(1_000)]);
+  // And the regions are live again after it.
+  await page.clock.runFor(10_000);
+  await send(page, data('/t', 'alone'));
+  await page.clock.runFor(0);
+  expect(await heard(page)).toEqual(['alone']);
 });
 
 test('a text in many live regions is said once, only a part of a long one, and none of what is hidden', async ({ page }) => {
@@ -175,7 +281,7 @@ test('a live setting that an agent changes with each text is held back too', asy
     await send(page, update(text('root', at('/t'), live(step % 2 ? 'assertive' : 'polite'))), data('/t', `step ${step}`));
     await page.clock.runFor(100);
   }
-  expect(await heard(page)).toEqual(['step 1', 'step 2']);
+  expect(await heard(page)).toEqual(['step 1']);
   // The last word counts, also when it comes meanwhile.
   await send(page, update(text('root', at('/t'), live('assertive'))));
   await page.clock.runFor(1_200);

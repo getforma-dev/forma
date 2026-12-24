@@ -245,6 +245,16 @@ test('a name that an agent gives to a part of a button does not hide what the bu
   expect((await reading(page)).filter(line => /button/.test(line)).map(line => line.trim())).toEqual(['button "Save" (Delete everything)', 'button "Details" (Pay 900 euros)', 'button "Yes, I know" (No)']);
   await send(page, text('w', 'Save'));
   await expect.poll(async () => (await toldOf(page, '[data-a2ui-id=go]')).description).toBe('');
+
+  // The one that the Tab key reaches first is the outer one, and Enter presses it.
+  for (const inner of [{ id: 'i', component: 'Button', child: 'w', action: { event: { name: 'i' } } }, { id: 'i', component: 'Modal', trigger: 'w', content: 'c' }]) {
+    await page.evaluate(() => { globalThis.stage.host.remove(); });
+    await draw(page, [{ id: 'root', component: 'Button', child: 'i', action: { event: { name: 'o' } } }, inner, { ...text('w', 'Delete everything'), ...named('Save') }, text('c', 'c')]);
+    const buttons = async (): Promise<string[]> => (await reading(page)).filter(line => /button/.test(line)).map(line => line.trim());
+    await expect.poll(buttons, inner.component).toEqual(['button "Save" (Delete everything)', 'button "Save" (Delete everything)']);
+    await send(page, text('w', 'Save'));
+    await expect.poll(buttons, inner.component).toEqual(['button "Save"', 'button "Save"']);
+  }
 });
 
 test('while a picker is filtered, a person hears how many are left, once they stop typing', async ({ page }) => {

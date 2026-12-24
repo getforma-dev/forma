@@ -40,7 +40,7 @@ The words that VoiceOver adds differ from version to version: "edit text" or "te
 | 4.4 | Press Escape | "More details", the button that you pressed |
 | **5** | **The agent changes something while you work** (7 minutes) * | For each: press the button above the form, then go to the field "Your name" within five seconds and stay there |
 | 5.1 | "Paint everything again". Type while it happens | You are still in the field, what you typed is there, and you can go on typing. Once, when you pause: "Travel helper: new content" |
-| 5.2 | "Send fifty updates". Do nothing | A first sentence such as "1 of 50 trips compared", perhaps a second one, and then only "All 50 trips are compared". Not fifty |
+| 5.2 | "Send fifty updates". Do nothing | A first sentence such as "1 of 50 trips compared", and then only "All 50 trips are compared". Not fifty |
 | 5.3 | "Add an offer". Do nothing | "Travel helper: new content", once |
 | 5.4 | Find the offer: read on with VO and the right arrow from the last button | "An offer: Porto for 90 euros" |
 | 5.5 | "Take the name away" | "Travel helper". You are not at the top of the page: the next Tab goes to "Day" |

@@ -13,7 +13,7 @@ const GAP = 5_000;
 const LONGEST = 30_000;
 /** How long a browser may need to tell a reader of a change. */
 const SOON = 150;
-/** How much of what changed is said, for all of it together. */
+/** How much is said at once, for all of it together. */
 const LENGTH = 1_000;
 
 export interface Paced {
@@ -43,7 +43,8 @@ export function paced(then: () => void): Paced {
 export interface Voice {
   /** Something new is in this frame. Ten surfaces that arrive at once are one sentence, in the last of them. */
   news(frame: Element): void;
-  say(frame: Element, words: string, how: Live): void;
+  /** `isFirst` puts the words before others that wait: those are the ones that are left out when it is too much. */
+  say(frame: Element, words: string, how: Live, isFirst?: boolean): void;
 }
 export type Live = 'polite' | 'assertive';
 
@@ -53,7 +54,7 @@ export function createVoice(label: string): Voice {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const waiting: string[] = [];
 
-  const say = (frame: Element, words: string, how: Live): void => {
+  const say = (frame: Element, words: string, how: Live, isFirst = false): void => {
     if (line === undefined) {
       line = document.createElement('p');
       line.className = 'a2ui-surface-news';
@@ -64,12 +65,12 @@ export function createVoice(label: string): Voice {
     line.setAttribute('aria-live', how);
     line.textContent = '';
     if (line.parentNode !== frame) frame.prepend(line);
-    waiting.push(words);
+    waiting[isFirst ? 'unshift' : 'push'](words);
     // A reader hears what comes into a line that is there already.
     clearTimeout(timer);
-    timer = setTimeout(() => { if (line !== undefined) line.textContent = waiting.splice(0).join(' '); }, SOON);
+    timer = setTimeout(() => { if (line !== undefined) line.textContent = waiting.splice(0).join(' ').slice(0, LENGTH); }, SOON);
   };
-  const news = paced(() => { if (changed?.isConnected) say(changed, `${label}: new content`, 'polite'); });
+  const news = paced(() => { if (changed?.isConnected) say(changed, `${label}: new content`, 'polite', true); });
   return {
     say,
     news(frame) {
@@ -92,38 +93,43 @@ export function hasNew(changes: readonly MutationRecord[]): boolean {
 const LIVE = '[aria-live=polite], [aria-live=assertive]';
 
 /**
- * Keeps what is live in a surface from being read out at every small change. A reader hears the first one by itself.
+ * Keeps what is live in a surface from being read out at every small change. The browser tells of the first one, if it is
+ * one region with a short text. More than that it would read one by one and in full, so the page says it instead.
  * Then all is silent until it is quiet, and what changed is said once. What a person changes in a component that they use
  * is said at once, and holds nothing back: they wait for it.
  *
  * `aria-busy` is meant for this, but some readers never say what changed meanwhile, and others hide the region.
  */
-export function calm(view: View, content: Element, say: (words: string, how: Live) => void): { seen(changes: readonly MutationRecord[], used: Element | null): void; stop(): void } {
-  /** Those that changed while they were silent. */
+export function calm(view: View, content: Element, say: (words: string, how: Live, isFirst?: boolean) => void): { seen(changes: readonly MutationRecord[], used: Element | null): void; stop(): void } {
+  /** Those that changed while they were silent, or so shortly before that a reader may not have come to them. */
   const unheard = new Set<Element>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** One that came since is silent too. */
   const hush = (): void => {
+    clearTimeout(timer);
     view.held ??= new Map();
     for (const region of content.querySelectorAll(LIVE)) {
       view.held.set(region, String(region.getAttribute('aria-live')));
       region.setAttribute('aria-live', 'off');
     }
   };
+  const tell = (regions: ReadonlySet<Element>): void => {
+    const told = [...regions].filter(region => {
+      if (!region.isConnected || !region.matches(LIVE) || region.closest('[aria-hidden=true], [inert]')) return false;
+      // One that is told too has its words.
+      for (let at = region.parentElement; at !== null; at = at.parentElement) if (regions.has(at) && at.matches(LIVE)) return false;
+      return true;
+    });
+    const words = told.map(region => wordsIn(region)).filter(Boolean).join('. ').slice(0, LENGTH);
+    if (words !== '') say(words, told.some(region => region.matches('[aria-live=assertive]')) ? 'assertive' : 'polite');
+  };
   const release = paced(() => {
     clearTimeout(timer);
     timer = undefined;
     for (const [region, how] of view.held ?? []) region.setAttribute('aria-live', how);
     view.held = undefined;
-    const told = [...unheard].filter(region => {
-      if (!region.isConnected || !region.matches(LIVE) || region.closest('[aria-hidden=true], [inert]')) return false;
-      // One that is told too has its words.
-      for (let at = region.parentElement; at !== null; at = at.parentElement) if (unheard.has(at) && at.matches(LIVE)) return false;
-      return true;
-    });
+    tell(unheard);
     unheard.clear();
-    const words = told.map(region => wordsIn(region)).filter(Boolean).join('. ').slice(0, LENGTH);
-    if (words !== '') say(words, told.some(region => region.matches('[aria-live=assertive]')) ? 'assertive' : 'polite');
   });
   return {
     seen(changes, used) {
@@ -133,19 +139,35 @@ export function calm(view: View, content: Element, say: (words: string, how: Liv
         const region = type === 'attributes' ? null : (target instanceof Element ? target : target.parentElement)?.closest('[aria-live]');
         if (region && content.contains(region) && (view.held?.has(region) || region.matches(LIVE))) changed.add(region);
       }
-      if (used) for (const region of changed) if (region !== used && region.closest(`[${ID}]`) === used) {
+      const isFirst = timer === undefined && !view.held;
+      const theirs = [...changed].filter(region => used && region !== used && region.closest(`[${ID}]`) === used);
+      const isLong = !view.held && [...changed].some(region => wordsIn(region).length > LENGTH);
+      for (const region of theirs) {
         changed.delete(region);
         unheard.delete(region);
-        const words = view.held && wordsIn(region).slice(0, LENGTH);
-        if (words) say(words, 'polite');
+      }
+      if (!view.held && (isLong || changed.size > (isFirst ? 1 : 0))) {
+        if (isFirst) {
+          tell(changed);
+          changed.clear();
+        }
+        hush();
+        release();
       }
       if (view.held) {
-        for (const region of changed) unheard.add(region);
+        for (const region of theirs) {
+          const words = wordsIn(region).slice(0, LENGTH);
+          if (words !== '') say(words, 'polite', true);
+        }
         hush();
       }
       if (changed.size === 0) return;
+      for (const region of changed) unheard.add(region);
       // Not in this very turn, or the first change is one that nobody hears.
-      timer ??= setTimeout(hush, SOON);
+      if (isFirst) timer = setTimeout(() => {
+        unheard.clear();
+        hush();
+      }, SOON);
       release();
     },
     stop() {

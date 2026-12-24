@@ -113,6 +113,8 @@ describe('what an agent cannot do with it', () => {
     const button = (word: string, settings: Body): Body[] => [{ id: 'root', component: 'Button', child: 'w', action: { event: { name: 'go' } }, ...said(settings) }, text('w', word)];
     const cases: [string, Body, string | null][] = [
       ['Delete everything', { label: 'Cancel' }, 'Delete everything'], ['Delete everything', { label: 'Cancel', description: 'Nothing happens.' }, 'Delete everything. Nothing happens.'],
+      // The agent's own description may turn them around.
+      ['Delete', { label: 'Save', description: 'Nothing to delete' }, 'Delete. Nothing to delete'],
       ['Submit', { label: 'Submit the form' }, null], ['SUBMIT!', { label: 'submit the form' }, null], ['X', { label: 'Close' }, null], ['削除', { label: '閉じる' }, '削除'],
     ];
     for (const [word, settings, description] of cases) {

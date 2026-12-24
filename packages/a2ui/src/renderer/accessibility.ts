@@ -145,13 +145,13 @@ function settle(view: View, instance: Held, context: Context, element: Element):
     // One of the two that the table gives may be from the server.
     const role = isServed && !over.has(on) && /^(?:group|img)$/.test(had('role') ?? '') ? null : had('role');
     // A name wins over the words on a button, because the standard says so. So that it cannot say something else than
-    // what a person who sees would press, words that it leaves out are read after it. The name may also be that of
-    // something in the button.
+    // what a person who sees would press, words that it leaves out are read after it, and before the agent's
+    // description, which could turn them around. The name may also be that of something in the button.
     const { label, description } = now;
     const isButton = on.matches(BUTTON);
     const shown = label === undefined && !isButton ? '' : shownOn(on, UNSEEN);
     const name = label ?? (had('aria-label') || wordsIn(on, undefined, nameOf));
-    const words = WORD.test(shown) && !says(`${name} ${description ?? ''}`, shown) ? shown.slice(0, 200) : undefined;
+    const words = WORD.test(shown) && !says(name, shown) ? shown.slice(0, 200) : undefined;
     // The error of a field stays a part of what is said of it.
     const notes = description === undefined && words === undefined ? [] : (had('aria-describedby') ?? '').split(' ').flatMap(id => {
       const note = id && element.querySelector(`#${CSS.escape(id)}`);
@@ -190,8 +190,9 @@ function settle(view: View, instance: Held, context: Context, element: Element):
       look();
       // It may be a part of the name of a button around it, once it stands there. What stands for one may become one yet.
       queueMicrotask(() => {
-        const button = element.parentElement?.closest(`${BUTTON}, [data-press]`);
-        if (button) ownerOf(view, button)?.recheck?.(button);
+        // Every one, because a button can stand in a button, and the outer one is the first that the Tab key reaches.
+        const around = (inner: Element): Element | null | undefined => inner.parentElement?.closest(`${BUTTON}, [data-press]`);
+        for (let button = around(element); button; button = around(button)) ownerOf(view, button)?.recheck?.(button);
       });
     },
     recheck(button) {

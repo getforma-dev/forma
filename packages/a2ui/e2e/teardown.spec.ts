@@ -11,11 +11,17 @@ for (const end of ENDS) test(`no listener or effect is left after teardown: ${en
     const { core, messages, mountSurface, runs, stage } = rig;
     // Listeners on what belongs to the page. One on an element of the surface goes with that element, which the end of
     // this test shows.
-    let listeners = 0;
-    const { addEventListener } = EventTarget.prototype;
+    const listeners: [EventTarget, ...Parameters<typeof EventTarget.prototype.addEventListener>][] = [];
+    const { addEventListener, removeEventListener } = EventTarget.prototype;
+    const isCapture = (options: unknown): boolean => (typeof options === 'object' ? (options as AddEventListenerOptions | null)?.capture : options) === true;
     EventTarget.prototype.addEventListener = function (this: EventTarget, ...args: Parameters<typeof addEventListener>) {
-      if (!(this instanceof Element) || this.isConnected) listeners += 1;
+      if (!(this instanceof Element) || this.isConnected) listeners.push([this, ...args]);
       addEventListener.apply(this, args);
+    };
+    EventTarget.prototype.removeEventListener = function (this: EventTarget, ...args: Parameters<typeof removeEventListener>) {
+      const at = listeners.findIndex(([target, type, listener, options]) => target === this && type === args[0] && listener === args[1] && isCapture(options) === isCapture(args[2]));
+      if (at >= 0) listeners.splice(at, 1);
+      removeEventListener.apply(this, args);
     };
 
     const set = stage();
@@ -55,7 +61,7 @@ for (const end of ENDS) test(`no listener or effect is left after teardown: ${en
     globalThis.kept = [set as never];
     return {
       live, nodes: set.host.childNodes.length - before, subscriptions: set.processor.activeSubscriptions(), model: surface.dataModel.activeSubscriptions, ran: [...runs], actions: set.actions.length,
-      listeners, reports: after, errors: rig.errors,
+      listeners: listeners.length, reports: after, errors: rig.errors,
     };
   }, end);
   expect(seen).toEqual({

@@ -35,21 +35,32 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
     const view = createView(surface, idPrefix, { ...options, label });
     let gone = false;
     const { element, content } = frame(surface.id, label);
-    const regions = calm(view, content, (words, how) => voice.say(element, words, how));
+    const regions = calm(view, content, (...said) => voice.say(element, ...said));
     const focus = keepFocus(view, element, kept);
     /** What a person does is no news to them. */
     let isTheirs = false;
+    /** Whether they press something, anywhere on the page. */
+    let isPressing = false;
     /** The component that they use, or have just left. */
     let used: Element | null = null;
+    const later = (): void => void setTimeout(() => {
+      isTheirs = isPressing = false;
+      used = null;
+    });
     for (const type of ['click', 'change', 'input', 'keydown', 'pointerdown', 'focusout']) element.addEventListener(type, ({ target }) => {
-      // The focus also leaves what an agent takes away.
+      // The focus also leaves what an agent takes away, moves or draws in another way, and that is nothing a person does.
+      if (type === 'focusout' && !isTheirs && !isPressing) return;
       isTheirs ||= type !== 'focusout';
       used = (target as Element).closest(`[${ID}]`);
-      setTimeout(() => {
-        isTheirs = false;
-        used = null;
-      });
+      later();
     }, { capture: true });
+    const press = (): void => {
+      isPressing = true;
+      later();
+    };
+    // A finger takes the focus away with the second one, long after the first.
+    const presses = ['pointerdown', 'mousedown'];
+    for (const type of presses) document.addEventListener(type, press, { capture: true });
     const changed = new MutationObserver(changes => {
       focus.seen(changes);
       regions.seen(changes, used);
@@ -68,6 +79,7 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
       forget();
       changed.disconnect();
       regions.stop();
+      for (const type of presses) document.removeEventListener(type, press, { capture: true });
     });
     const { node, instances } = drawRoot(view);
     content.append(node);
