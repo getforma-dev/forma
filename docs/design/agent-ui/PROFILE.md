@@ -33,9 +33,9 @@ Four rules hold the profile together.
 | The data model and bindings by JSON Pointer | **Adopt** | The dashboard |  | FORMA-476 |
 | Inputs that write back to the data model | **Adopt** | Approvals |  | FORMA-491, FORMA-492 |
 | Actions and error reports to the agent | **Adopt** | The dashboard | Our own server accepts only an action it issued for that surface. The browser engine does not restrict action names. | FORMA-476, FORMA-483 |
-| Functions and expressions (the 15 standard functions) | **Adapt** | Approvals, the dashboard | Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes only a complete http or https address: see "Addresses". | FORMA-478 |
+| Functions and expressions (the 15 standard functions) | **Adapt** | Approvals, the dashboard | Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes only a complete http or https address: see "Addresses". | FORMA-478, FORMA-556 |
 | Checks on inputs and their results | **Adopt** | Approvals |  | FORMA-478, FORMA-492 |
-| Message validation | **Adapt** | Everything we draw or send | Set rule by rule: see "Validation, rule by rule" | FORMA-477, FORMA-482 |
+| Message validation | **Adapt** | Everything we draw or send | Set rule by rule: see "Validation, rule by rule" | FORMA-477, FORMA-554, FORMA-482, FORMA-555 |
 | The capabilities report, the returned data model and catalog agreement | **Adopt** | A platform card | Catalogs are immutable and versioned by address | FORMA-479, FORMA-503 |
 | The page describes its catalogs to the agent in band | **Adopt** | A platform card, the dashboard with a model | Only the catalogs the page was built with | FORMA-479 |
 | A server accepts a catalog that a foreign renderer describes | **Decline** |  | Our server builds only from catalogs it was compiled with, so it never reads a catalog document from a request. Reopens: A named integration whose components our server cannot know in advance. |  |
@@ -80,7 +80,7 @@ What Forma chooses is the default a Forma app gets.
 |---|---|---|---|
 | A message that breaks the protocol's schema | Refused | As upstream | Never sent |
 | A component type or setting that is not in the surface's catalogs | The message is refused | The unknown-component fallback is drawn, with a diagnostic | Never sent |
-| A call to a function that its catalog does not declare | The message is refused | Accepted, and reported as an error when it runs | Never sent |
+| A call to a function that its catalog does not declare | The message is refused. A call inside a `${...}` template is checked when it runs: the binding is null and `EXPRESSION_ERROR` is reported | Accepted, and reported as an error when it runs | Never sent |
 | A cycle among components | The message is refused whole | The cyclic fallback is drawn, with a diagnostic | Never sent |
 | Duplicate ids in one message | Refused | As upstream | Never sent |
 | A child that has not arrived, or a component not yet reachable from the root | Accepted while the run is open. Reported if still unresolved when the run ends | Accepted | Allowed during a run. An error if unresolved at its end |
@@ -92,7 +92,7 @@ The unit is one message: it is applied whole or not at all. A refused message do
 
 The last row is a setting of its own. With upstream's strict rules an unknown property is refused, and the strict cases test that.
 
-A comparison with upstream's own validator, used as a development tool, shows that we refuse everything its permissive mode refuses, and that every difference from its strict mode is a row of this table (FORMA-477).
+A comparison with upstream's own validator, used as a development tool, shows that we refuse everything its permissive mode refuses, and that every difference from its strict mode is a row of this table (FORMA-554).
 
 ### Addresses
 

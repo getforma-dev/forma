@@ -332,14 +332,14 @@
     ]
    },
    "conformance/core/composition_constraints.yaml": {
-    "owner": "FORMA-477",
+    "owner": "FORMA-554",
     "gate": "G2",
     "groups": [
      {
       "answer": "run",
       "rules": "strict",
       "feature": "a2ui-validation",
-      "ticket": "FORMA-477",
+      "ticket": "FORMA-554",
       "cases": [
        "test_composition_surface_implicit_parent_container",
        "test_composition_unallowed_parent_error",
@@ -487,7 +487,7 @@
     ]
    },
    "conformance/core/error_responses.yaml": {
-    "owner": "FORMA-477",
+    "owner": "FORMA-554",
     "gate": "G2",
     "groups": [
      {
@@ -503,7 +503,7 @@
       "answer": "run",
       "rules": "strict",
       "feature": "a2ui-validation",
-      "ticket": "FORMA-477",
+      "ticket": "FORMA-554",
       "cases": [
        "test_error_response_create_surface_unknown_catalog_id",
        "test_error_response_create_surface_duplicate_surface_id",
@@ -538,7 +538,7 @@
       "answer": "run",
       "rules": "permissive",
       "feature": "a2ui-validation",
-      "ticket": "FORMA-477",
+      "ticket": "FORMA-554",
       "cases": [
        "test_error_response_update_components_buffered_streaming_non_strict"
       ]
@@ -558,14 +558,14 @@
     ]
    },
    "conformance/core/expressions.yaml": {
-    "owner": "FORMA-478",
+    "owner": "FORMA-556",
     "gate": "G2",
     "groups": [
      {
       "answer": "run",
       "rules": "strict",
       "feature": "a2ui-functions",
-      "ticket": "FORMA-478",
+      "ticket": "FORMA-556",
       "cases": [
        "test_expr_plain_text_is_one_literal",
        "test_expr_empty_template",
@@ -643,12 +643,6 @@
        "test_expr_error_exponent_out_of_range",
        "test_expr_error_negative_exponent_out_of_range",
        "test_expr_error_integer_out_of_range",
-       "test_expression_parser_string_interpolation_multiple_bindings",
-       "test_expression_parser_escaped_interpolation_sequence",
-       "test_expression_parser_nested_function_call",
-       "test_expression_parser_data_type_coercion_matrix",
-       "test_expression_parser_syntax_error_unclosed_brace",
-       "test_expression_parser_max_depth_exceeded_error",
        "test_expr_error_max_depth_nested_interpolations",
        "test_expr_error_max_depth_function_arguments",
        "test_expr_null_keyword_produces_no_part",
@@ -678,6 +672,20 @@
        "test_expr_error_space_separated_identifiers",
        "test_expr_error_positional_function_arg",
        "test_expr_max_depth_nested_interpolations"
+      ]
+     },
+     {
+      "answer": "run",
+      "rules": "strict",
+      "feature": "a2ui-functions",
+      "ticket": "FORMA-478",
+      "cases": [
+       "test_expression_parser_string_interpolation_multiple_bindings",
+       "test_expression_parser_escaped_interpolation_sequence",
+       "test_expression_parser_nested_function_call",
+       "test_expression_parser_data_type_coercion_matrix",
+       "test_expression_parser_syntax_error_unclosed_brace",
+       "test_expression_parser_max_depth_exceeded_error"
       ]
      }
     ]
@@ -891,14 +899,14 @@
     ]
    },
    "conformance/core/message_processor_scaling.yaml": {
-    "owner": "FORMA-477",
+    "owner": "FORMA-554",
     "gate": "G2",
     "groups": [
      {
       "answer": "run",
       "rules": "permissive",
       "feature": "a2ui-validation",
-      "ticket": "FORMA-477",
+      "ticket": "FORMA-554",
       "cases": [
        "test_scaling_process_single_component_messages_relaxed_v10",
        "test_scaling_process_single_component_messages_v10",
@@ -1088,7 +1096,7 @@
       "answer": "run",
       "rules": "strict",
       "feature": "a2ui-validation",
-      "ticket": "FORMA-477",
+      "ticket": "FORMA-554",
       "cases": [
        "test_batch_duplicate_component_ids_in_same_message_error",
        "test_batch_atomic_rollback_on_candidate_topology_cycle",
@@ -1103,7 +1111,7 @@
       "answer": "run",
       "rules": "permissive",
       "feature": "a2ui-validation",
-      "ticket": "FORMA-477",
+      "ticket": "FORMA-554",
       "cases": [
        "test_v10_call_validation_config_tightens_permissive_processor",
        "test_v10_call_validation_config_leaves_out_rules_as_strict"
@@ -1425,7 +1433,7 @@
     ]
    },
    "conformance/core/validator_v0_8.yaml": {
-    "owner": "FORMA-477",
+    "owner": "FORMA-554",
     "gate": "G2",
     "groups": [
      {
@@ -1466,7 +1474,7 @@
     ]
    },
    "conformance/core/validator_v0_9.yaml": {
-    "owner": "FORMA-477",
+    "owner": "FORMA-554",
     "gate": "G2",
     "groups": [
      {
@@ -1520,14 +1528,14 @@
     ]
    },
    "conformance/core/validator_v1_0.yaml": {
-    "owner": "FORMA-477",
+    "owner": "FORMA-554",
     "gate": "G2",
     "groups": [
      {
       "answer": "run",
       "rules": "strict",
       "feature": "a2ui-validation",
-      "ticket": "FORMA-477",
+      "ticket": "FORMA-554",
       "cases": [
        "test_validator_1_0",
        "test_custom_catalog_1_0",
@@ -1584,7 +1592,7 @@
       "answer": "run",
       "rules": "permissive",
       "feature": "a2ui-validation",
-      "ticket": "FORMA-477",
+      "ticket": "FORMA-554",
       "cases": [
        "test_v10_uax31_astral_non_identifier_component_type_error"
       ]
@@ -2355,14 +2363,14 @@
     ]
    },
    "conformance/core/composition_constraints.yaml": {
-    "owner": "FORMA-482",
+    "owner": "FORMA-555",
     "gate": "G2",
     "groups": [
      {
       "answer": "run",
       "rules": "strict",
       "feature": "a2ui-validation",
-      "ticket": "FORMA-482",
+      "ticket": "FORMA-555",
       "cases": [
        "test_composition_surface_implicit_parent_container",
        "test_composition_unallowed_parent_error",
@@ -2387,14 +2395,14 @@
     ]
    },
    "conformance/core/data_deletion.yaml": {
-    "owner": "FORMA-482",
+    "owner": "FORMA-555",
     "gate": "G2",
     "groups": [
      {
       "answer": "run",
       "rules": "strict",
       "feature": "a2ui-data-model",
-      "ticket": "FORMA-482",
+      "ticket": "FORMA-555",
       "cases": [
        "test_data_deletion_value_null",
        "test_data_deletion_nested_pointer_sibling_preservation",
@@ -2408,14 +2416,14 @@
     ]
    },
    "conformance/core/data_model_pointers.yaml": {
-    "owner": "FORMA-482",
+    "owner": "FORMA-555",
     "gate": "G2",
     "groups": [
      {
       "answer": "run",
       "rules": "strict",
       "feature": "a2ui-data-model",
-      "ticket": "FORMA-482",
+      "ticket": "FORMA-555",
       "cases": [
        "test_pointer_escape_characters",
        "test_pointer_array_indexing",
@@ -2429,7 +2437,7 @@
     ]
    },
    "conformance/core/error_responses.yaml": {
-    "owner": "FORMA-482",
+    "owner": "FORMA-555",
     "gate": "G2",
     "groups": [
      {
@@ -2445,7 +2453,7 @@
       "answer": "run",
       "rules": "strict",
       "feature": "a2ui-validation",
-      "ticket": "FORMA-482",
+      "ticket": "FORMA-555",
       "cases": [
        "test_error_response_create_surface_unknown_catalog_id",
        "test_error_response_create_surface_incompatible_catalog_version",
@@ -2472,7 +2480,7 @@
       "answer": "run",
       "rules": "streaming",
       "feature": "a2ui-validation",
-      "ticket": "FORMA-482",
+      "ticket": "FORMA-555",
       "cases": [
        "test_error_response_update_components_buffered_streaming_non_strict"
       ]
@@ -2492,14 +2500,14 @@
     ]
    },
    "conformance/core/message_processor_v1_0.yaml": {
-    "owner": "FORMA-482",
+    "owner": "FORMA-555",
     "gate": "G2",
     "groups": [
      {
       "answer": "run",
       "rules": "streaming",
       "feature": "a2ui-surfaces",
-      "ticket": "FORMA-482",
+      "ticket": "FORMA-555",
       "cases": [
        "test_v10_create_surface_inline_initialization",
        "test_v10_create_surface_optional_catalog_id",
@@ -2568,7 +2576,7 @@
       "answer": "run",
       "rules": "strict",
       "feature": "a2ui-surfaces",
-      "ticket": "FORMA-482",
+      "ticket": "FORMA-555",
       "cases": [
        "test_batch_duplicate_component_ids_in_same_message_error",
        "test_batch_atomic_rollback_on_candidate_topology_cycle",
@@ -2614,14 +2622,14 @@
     ]
    },
    "conformance/core/reserved_keys.yaml": {
-    "owner": "FORMA-482",
+    "owner": "FORMA-555",
     "gate": "G2",
     "groups": [
      {
       "answer": "run",
       "rules": "strict",
       "feature": "a2ui-validation",
-      "ticket": "FORMA-482",
+      "ticket": "FORMA-555",
       "cases": [
        "test_reserved_at_path_valid",
        "test_reserved_at_call_valid",
@@ -2646,14 +2654,14 @@
     ]
    },
    "conformance/core/validator_v1_0.yaml": {
-    "owner": "FORMA-482",
+    "owner": "FORMA-555",
     "gate": "G2",
     "groups": [
      {
       "answer": "run",
       "rules": "strict",
       "feature": "a2ui-validation",
-      "ticket": "FORMA-482",
+      "ticket": "FORMA-555",
       "cases": [
        "test_validator_1_0",
        "test_custom_catalog_1_0",
@@ -2710,7 +2718,7 @@
       "answer": "run",
       "rules": "streaming",
       "feature": "a2ui-validation",
-      "ticket": "FORMA-482",
+      "ticket": "FORMA-555",
       "cases": [
        "test_v10_uax31_astral_non_identifier_component_type_error"
       ]
@@ -2804,14 +2812,14 @@
     ]
    },
    "conformance/agent/renderer_state.yaml": {
-    "owner": "FORMA-482",
+    "owner": "FORMA-555",
     "gate": "G2",
     "groups": [
      {
       "answer": "run",
       "rules": "strict",
       "feature": "a2ui-validation",
-      "ticket": "FORMA-482",
+      "ticket": "FORMA-555",
       "cases": [
        "test_renderer_state_direct_json_retains_state_across_turns",
        "test_renderer_state_direct_json_unknown_surface_rejected",
