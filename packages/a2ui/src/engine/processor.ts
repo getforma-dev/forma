@@ -57,10 +57,10 @@ export class MessageProcessor<out I = unknown> {
   }
 
   /**
-   * Applies one message, a list of them or the wrapper `{ messages: [...] }`, in order. Never throws. Each message is applied whole or not at all: one
-   * that is refused is reported, and the next is checked against what is there. The call is one batch, so an effect
-   * that reads what several messages change runs once, after the last. Past MAX_WORK the rest of the list is refused
-   * with one report, and what was applied stays.
+   * Applies one message, a list of them or the wrapper `{ messages: [...] }`, in order. Never throws. Each message is
+   * applied whole or not at all: one that is refused is reported, and the next is checked against what is there. The
+   * call is one batch, so an effect that reads what several messages change runs once, after the last. Past MAX_WORK
+   * the rest of the list is refused with one report, and what was applied stays.
    */
   processMessages(messages: unknown, { validationConfig }: ExecutionContext = {}): void {
     const config = validationConfig === undefined ? this.#validation : settingsOf(validationConfig);

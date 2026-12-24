@@ -419,8 +419,8 @@ That count has a cost for data too. The tree knows the length of the longest lis
 
 | One event of about 1 MB | Messages | Before | Now |
 |---|---|---|---|
-| Updates that nest one level too deep, on 9,500 components | 7,500 | 70 s | 0.5 s. Each is refused by itself, and the budget is not used up |
-| Refused updates of a parent with 9,000 children | 8,500 | 58 s | 0.4 s, and 93 messages were looked at |
+| Updates that nest one level too deep, on 9,500 components | 7,500 | 70 s | 0.6 s. Each is refused by itself, and the budget is not used up |
+| Refused updates of a parent with 9,000 children | 8,500 | 58 s | 0.5 s, and 93 messages were looked at |
 | Writes that bring a row, under nested lists of 4,900 rows | 11,000 | 13 s | 0.45 s, and 681 messages were applied |
 
 **Checking a message never costs one size times another.** Names and paths are the sender's, and may be as long as a message. So the path of a problem is put together only for a problem that is kept, and the problems of one rule hold at most 1,000,000 characters together, and at most 100 problems. The path of a template is read once, when its component is accepted, and never again for a row. One of more than 50 segments leads to no data, so it has no rows. A segment of 16 characters or more is no list index, and that is known without reading it. JavaScript compares two texts letter by letter, unless both are the one copy it keeps of an object's key. So a name that is looked up for every row is made that copy once, where it is read: the segments of a template's path and of a written path, and the ids of components and of the children they name (`asKey` in `engine/json.ts`). `references` and `dataPath` give such names to the renderer too. The way to a child is kept as its parts, because a name in it may be long and stand over thousands of children.
@@ -1123,7 +1123,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | `json-patch.ts` | 3,635 | 1,500. Built: 820 |
 | `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500. Built, the first four: 880 |
 | `tools()` and the registry | new | 1,000. Built: 3,230, of which 1,280 for `tools()` and its selectors, and 850 for consent and its record |
-| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800**. Built so far: 13,640, without capabilities, metadata and the older keys. It is over its line, and most of that is the tree of `topology.ts` |
+| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800**. Built so far: 14,300, without capabilities. It is 1,500 over its line, and most of that is the tree of `topology.ts`. The older keys, the wrapper and the metadata of an action took 320 of it (FORMA-480), and the budget of a call 330 (FORMA-563) |
 | JSON, pointer, data model | 4,081 | 1,600 |
 | Surface, component model, processor | 6,702 | 3,000 |
 | `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message tables | new | 3,600. Built: 4,730, of which 2,650 for the tree |
