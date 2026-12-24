@@ -9,8 +9,12 @@ export default fromDocument(document, {
   ChoicePicker: {
     keys: { options: 'value' }, state: { filter: '' },
     derive: {
+      // The data may name several options where one can be chosen. `spare` is each after the first: nothing is, until the page runs.
+      picked: inPage(''), 'options.named': keyIn('value'), 'options.spare': inPage(false),
+      'options.chosen': when('options.named', { true: when('options.spare', { true: false, false: true }), false: false }),
+      'options.hidden': inPage(false),
       type: when('variant', { multipleSelection: 'checkbox', mutuallyExclusive: 'radio' }),
-      'options.chosen': keyIn('value'), 'options.hidden': inPage(false),
+      role: when('variant', { multipleSelection: 'group', mutuallyExclusive: 'radiogroup' }),
     },
   },
   DateTimeInput: {
@@ -26,7 +30,7 @@ export default fromDocument(document, {
   },
   Icon: { derive: { path: inPage('') } },
   Modal: { state: { open: false } },
-  Slider: { derive: { step: inPage('any') } },
+  Slider: { derive: { step: inPage('any'), empty: inPage(false), said: inPage('') } },
   Tabs: {
     keys: { tabs: '@index' }, state: { open: '0' },
     derive: {
@@ -50,6 +54,5 @@ export default fromDocument(document, {
   pending: {
     Image: 'FORMA-489', Icon: 'FORMA-489', Divider: 'FORMA-489', Video: 'FORMA-489', AudioPlayer: 'FORMA-489',
     Tabs: 'FORMA-490', Modal: 'FORMA-490',
-    CheckBox: 'FORMA-491', ChoicePicker: 'FORMA-491', Slider: 'FORMA-491',
   },
 });

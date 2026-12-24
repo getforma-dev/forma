@@ -19,15 +19,9 @@
       "modal_open_shows_content"
     ]
   },
-  "FORMA-491": {
-    "conformance/core/adapter_conformance.yaml": [
-      "action_execution_event_vs_local_function_call"
-    ]
-  },
   "FORMA-492": {
     "conformance/core/adapter_conformance.yaml": [
-      "divider_and_slider_datetime_render",
-      "two_way_binding_inputs_checkbox_choice_slider_datetime"
+      "divider_and_slider_datetime_render"
     ]
   },
   "FORMA-495": {

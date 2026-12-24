@@ -81,7 +81,8 @@ function draw(body: Body, options?: MountOptions) {
 
 /**
  * The nodes a server would send for what `view` shows: the same elements, with core's comments around each list and each
- * bound text, and the key on each row. `keyOf` gives the key of a row that a component's own list made.
+ * bound text, and the key on each row. `keyOf` gives the key of a row that a component's own list made. The ids are those
+ * that `adopt` uses, because the view may still be on the page.
  */
 function serve(view: SurfaceView, keyOf: (row: Element) => string | undefined): HTMLElement {
   const drawn = [...view.element.querySelectorAll('[data-a2ui-id]')];
@@ -100,6 +101,7 @@ function serve(view: SurfaceView, keyOf: (row: Element) => string | undefined): 
     const element = node.cloneNode() as Element;
     const key = keys.get(node as Element) ?? keyOf(node as Element);
     if (key !== undefined) element.setAttribute('data-forma-key', key);
+    for (const { name, value } of [...element.attributes]) if (value.startsWith('a2ui-s:')) element.setAttribute(name, value.replace('a2ui-s', 'adopted'));
     element.append(...[...node.childNodes].flatMap(copy));
     return [element];
   };

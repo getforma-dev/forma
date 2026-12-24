@@ -3,7 +3,7 @@
 
 import { component, type CatalogParts } from '../renderer/parts.js';
 import { A2UI_BASIC_SCHEMA, TEXT_COMPONENT, IMAGE_COMPONENT, ICON_COMPONENT, VIDEO_COMPONENT, AUDIO_PLAYER_COMPONENT, ROW_COMPONENT, COLUMN_COMPONENT, LIST_COMPONENT, CARD_COMPONENT, TABS_COMPONENT, MODAL_COMPONENT, DIVIDER_COMPONENT, BUTTON_COMPONENT, TEXT_FIELD_COMPONENT, CHECK_BOX_COMPONENT, CHOICE_PICKER_COMPONENT, SLIDER_COMPONENT, DATE_TIME_INPUT_COMPONENT } from './basic-schema.js';
-import type { TextProps, RowProps, ColumnProps, ListProps, CardProps, ButtonProps, TextFieldProps, DateTimeInputProps } from './basic-props.js';
+import type { TextProps, RowProps, ColumnProps, ListProps, CardProps, ButtonProps, TextFieldProps, CheckBoxProps, ChoicePickerProps, SliderProps, DateTimeInputProps } from './basic-props.js';
 import { Text } from '../basic/Text.js';
 import { Row } from '../basic/Row.js';
 import { Column } from '../basic/Column.js';
@@ -11,6 +11,9 @@ import { List } from '../basic/List.js';
 import { Card } from '../basic/Card.js';
 import { Button, on as buttonOn } from '../basic/Button.js';
 import { TextField, on as textFieldOn, derive as textFieldDerive } from '../basic/TextField.js';
+import { CheckBox, on as checkBoxOn } from '../basic/CheckBox.js';
+import { ChoicePicker, on as choicePickerOn, derive as choicePickerDerive } from '../basic/ChoicePicker.js';
+import { Slider, on as sliderOn, derive as sliderDerive } from '../basic/Slider.js';
 import { DateTimeInput, on as dateTimeInputOn, derive as dateTimeInputDerive } from '../basic/DateTimeInput.js';
 
 export const parts: CatalogParts = {
@@ -68,9 +71,35 @@ export const parts: CatalogParts = {
       first: { wrong: false, problem: '', advice: '', quiet: '' },
       later: textFieldDerive,
     }),
-    CheckBox: { at: CHECK_BOX_COMPONENT },
-    ChoicePicker: { at: CHOICE_PICKER_COMPONENT },
-    Slider: { at: SLIDER_COMPONENT },
+    CheckBox: /* @__PURE__ */ component<CheckBoxProps>({
+      at: CHECK_BOX_COMPONENT,
+      draw: CheckBox,
+      on: checkBoxOn,
+    }),
+    ChoicePicker: /* @__PURE__ */ component<ChoicePickerProps>({
+      at: CHOICE_PICKER_COMPONENT,
+      draw: ChoicePicker,
+      on: choicePickerOn,
+      keys: { options: 'value' },
+      defaults: { variant: 'mutuallyExclusive', displayStyle: 'checkbox' },
+      state: { filter: '' },
+      derive: {
+        'options.named': (props, row: ChoicePickerProps['options'][number]) => props.value.some(each => each === row.value),
+        'options.chosen': (props, row: ChoicePickerProps['options'][number]) => row.named ? (row.spare ? false : true) : false,
+        type: props => props.variant === 'multipleSelection' ? 'checkbox' : 'radio',
+        role: props => props.variant === 'multipleSelection' ? 'group' : 'radiogroup',
+      },
+      first: { picked: '', 'options.spare': false, 'options.hidden': false },
+      later: choicePickerDerive,
+    }),
+    Slider: /* @__PURE__ */ component<SliderProps>({
+      at: SLIDER_COMPONENT,
+      draw: Slider,
+      on: sliderOn,
+      defaults: { min: 0 },
+      first: { step: 'any', empty: false, said: '' },
+      later: sliderDerive,
+    }),
     DateTimeInput: /* @__PURE__ */ component<DateTimeInputProps>({
       at: DATE_TIME_INPUT_COMPONENT,
       draw: DateTimeInput,

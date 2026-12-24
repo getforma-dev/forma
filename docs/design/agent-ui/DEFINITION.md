@@ -107,8 +107,12 @@ export default fromDocument(document, {
   ChoicePicker: {
     keys: { options: 'value' }, state: { filter: '' },
     derive: {
+      // The data may name several options where one can be chosen. `spare` is each after the first: nothing is, until the page runs.
+      picked: inPage(''), 'options.named': keyIn('value'), 'options.spare': inPage(false),
+      'options.chosen': when('options.named', { true: when('options.spare', { true: false, false: true }), false: false }),
+      'options.hidden': inPage(false),
       type: when('variant', { multipleSelection: 'checkbox', mutuallyExclusive: 'radio' }),
-      'options.chosen': keyIn('value'), 'options.hidden': inPage(false),
+      role: when('variant', { multipleSelection: 'group', mutuallyExclusive: 'radiogroup' }),
     },
   },   // the other entries are in section 9
 });
@@ -122,27 +126,40 @@ import type { ChoicePickerDerive, ChoicePickerHandlers, ChoicePickerProps } from
 
 export function ChoicePicker(props: ChoicePickerProps) {
   return (
-    <fieldset class="a2ui-choice" data-style={() => props.displayStyle} aria-invalid={() => props.invalid}>
-      <legend id={props.domId}>{() => props.label}</legend>
-      {createShow(() => props.filterable, () => <input type="search" aria-labelledby={props.domId} /> as HTMLElement)}
-      {createList(() => props.options, option => option.value, option => (
-        <label hidden={() => option.hidden}>
-          <input type={() => props.type} name={props.domId} data-key={() => option.value} checked={() => option.chosen} />
-          <span>{() => option.label}</span>
-        </label> as HTMLElement
-      ))}
-      <p class="a2ui-error" role="alert">{() => props.error}</p>
-      <p class="a2ui-hint">{() => props.hint}</p>
+    <fieldset class="a2ui-choice" role={() => props.role} data-style={() => props.displayStyle} aria-invalid={() => props.invalid} aria-describedby={props.domId}>
+      <legend>{() => props.label}</legend>
+      {createShow(() => props.filterable, () => <input type="search" value={() => props.filter} aria-label={() => props.label} /> as HTMLElement)}
+      <div class="a2ui-options">
+        {createList(() => props.options, option => option.value, option => (
+          <label hidden={() => option.hidden}>
+            <input type={() => props.type} name={props.domId} data-key={() => option.value} checked={() => option.chosen} />
+            <span>{() => option.label}</span>
+          </label> as HTMLElement
+        ))}
+      </div>
+      <div class="a2ui-notes" id={props.domId}>
+        <p class="a2ui-error" role="alert">{() => props.error}</p>
+        <p class="a2ui-hint">{() => props.hint}</p>
+      </div>
     </fieldset>
   );
 }
-export const derive: ChoicePickerDerive = { 'options.hidden': (props, option) => !(option.label ?? '').toLowerCase().includes(props.filter.toLowerCase()) };
+export const derive: ChoicePickerDerive = {
+  picked({ options, value }) {
+    const keys = new Set(options.map(option => option.value));
+    return value.find(key => keys.has(key)) ?? '';
+  },
+  'options.spare': (props, option) => props.variant === 'mutuallyExclusive' && option.value !== props.picked,
+  // Without the field nobody could take the filter away again.
+  'options.hidden': (props, option) => props.filterable && !(option.label ?? '').toLowerCase().includes(props.filter.toLowerCase()),
+};
 export const on: ChoicePickerHandlers = {
   input({ event, key, set }) { if (key === undefined) set('filter', (event.target as HTMLInputElement).value); },
-  change({ key, props, set }) {
+  change({ event, key, props, set }) {
     if (key === undefined) return;
-    const others = props.value.filter(value => value !== key);
-    set('value', props.variant === 'mutuallyExclusive' ? [key] : others.length < props.value.length ? others : [...props.value, key]);
+    // Of several, one that is not among the options stays: the agent put it there, and nobody has taken it away.
+    const others = props.variant === 'multipleSelection' ? props.value.filter(value => value !== key) : [];
+    set('value', (event.target as HTMLInputElement).checked ? [...others, key] : others);
   },
 };
 ```
@@ -190,7 +207,7 @@ function component<P>(parts: Parts<P>): Parts<P>;                      // checks
 function extendSchema(base: string, rows: Schema): Schema;             // the rows after A2UI_SCHEMA; throws if `base` is another version's
 type Handlers<P, Written, Raised extends string> = { [E in 'click' | 'change' | 'input' | 'focusout' | 'keydown' | 'close']?: (gesture: Gesture<P, Written, Raised>) => void };
 interface Gesture<P, Written, Raised extends string> { readonly event: Event; readonly props: Readonly<P>; readonly key: string | undefined;
-  set<K extends keyof Written>(name: K, value: Written[K]): void; raise(name: Raised): void }
+  set<K extends keyof Written>(name: K, value: Written[K]): void; raise(name: Raised, how?: 'once'): void }
 // @getforma/a2ui/basic. Each entry is laid over the generated one of that name, whose place and limits it keeps. An unknown name throws
 function createBasicCatalog(options?: { components?: Record<string, { impl: ComponentImplementation } | { later: object }> }): Catalog<ComponentImplementation>;
 const basicCatalog: Catalog<ComponentImplementation>;                  // createBasicCatalog()
@@ -246,7 +263,7 @@ A view is markup and bindings in the compiler's admitted subset ([subset.md](../
 - **An attribute that may be absent needs a cast.** `value={() => props.value}` fails `tsc` when the type says `?`, because `@getforma/core` does not type an absent value there, though it draws one as no attribute. Until it does (FORMA-541), write `value={() => props.value as string}`, and the same for `placeholder`, `src`, `href`, `title`, `min` and `max`. The compiler accepts the cast and refuses `?? ''`. Text, `data-*` and `aria-*` need none. Three more are typed too narrowly: `poster` takes no function, so write `poster={(() => props.posterUrl) as unknown as string}`. `controls` is not known on `<audio>`, so write that element as `h('audio', { controls: true, src: () => props.url as string })`. The attribute `tabindex` is written `tabIndex`.
 - **Only an error makes a control invalid**, and only that disables it. A warning or an info leaves it enabled and shows as `hint`. A plain `false` is an error. For a rule whose condition is a call, the rule's message wins over the result's. For one bound to data, the result's wins (`a2ui_protocol.md`, "`DynamicBoolean` and `CheckRule` Coercion").
 - **A server holds a value to its format before it is sent.** The page's table checks `uri` only, so it never refuses a date that a server let through. A date-time may leave out its zone: a date field writes it that way.
-- **Handlers run in the browser only.** The adapter listens on the instance's own element. An event from a nested component reaches its parents too, and `key` is the nearest `data-key` in the component's own markup, so an option inside a tab cannot switch the tab. `set` takes a bound setting or a state, and `raise` a setting that holds an action. Both are `RenderContext.bind` and `RenderContext.action` underneath. A handler runs under no owner, because what it opens must outlive it.
+- **Handlers run in the browser only.** The adapter listens on the instance's own element. An event from a nested component reaches its parents too, and `key` is the nearest `data-key` in the component's own markup, so an option inside a tab cannot switch the tab. `set` takes a bound setting or a state, and `raise` a setting that holds an action. Both are `RenderContext.bind` and `RenderContext.action` underneath. `raise(name, 'once')` counts a double click as one press, by the rule for Button in section 9. A handler runs under no owner, because what it opens must outlive it.
 - **`set` writes where the agent bound the setting, at once.** A setting with a fixed value, with a call or left out has no place to write to: nothing happens, what the person did stays in the control, and development says so. The same goes for a component that has left. A path that cannot be written is reported as `DATA_ERROR`. Nothing else writes: not a drawing, not a value that comes in.
 - **Do not write a list of rows.** `set('rows', props.rows.filter(...))` replaces the agent's list with what the view was given of it. An address that this page refuses, a field that is not declared and a row without a key are then gone from the data, and a boolean that was left out is `false`. While a person types, it also writes back the other rows as they were. For a field in each row, take a child template (`children`) with a field component bound to a relative path: each cell then has a binding of its own. A list of plain values, such as the chosen keys, is written whole and loses nothing but entries that do not fit.
 - **`close` is the exception.** A `<dialog>` fires it, for Escape too, and it does not bubble. The adapter listens for it in the capture phase and gives it only to the component whose own markup fired it, so closing a modal inside a modal leaves the outer one open.
@@ -287,11 +304,17 @@ Upstream's vendored file is their only declaration. When it changes, the generat
 | Modal | `state: { open: false }` |
 | TextField | `multiline`, `secret` and `keyboard`: `when('variant', ...)`. `state: { stage: '' }`, and `wrong`, `problem`, `advice` and `quiet`: `inPage`, for the checks of a field that a person types in |
 | DateTimeInput | `type`: `when('enableDate', ...)` over `when('enableTime', ...)`. `shown`, `earliest` and `latest`: `inPage('')`, from `value`, `min` and `max`. The four of TextField for its checks. `state: { stage: '', form: '' }`: beside the stage, the last value that was one |
-| Slider | `step`: `inPage('any')`, from `min`, `max` and `steps`. A browser moves a slider into its range. The adapter puts it back on its value when `min`, `max` or `step` change, so the view does nothing for it |
+| Slider | `step`: `inPage('any')`, from `min`, `max` and `steps` (`basic/slider-values.ts`). `empty`: `inPage(false)`, and `said`, what a reader hears: `inPage('')`, both from `value`. A browser moves a slider into its range. The adapter puts it back on its value when `min`, `max` or `step` change, so the view does nothing for it |
 | Icon | `path`: `inPage('')`, from the default icon set. `name` can be a word or an object with `svgPath`, and the view gets both as `name` and `svgPath` |
 
 - **Only what is open is in the tree**, as upstream's `tabs_switch_content` and `modal_open_shows_content` require. Tabs draws a panel in `createShow(() => tab.selected, ...)`, and Modal its dialog and content in `createShow(() => props.open, ...)`. What a closed panel held in state is gone. What it held in the data is not.
 - **Tabs moves focus from its `keydown` handler**: the arrow keys, Home and End `set` the open tab and focus its button, since only that one can be reached with Tab. Modal calls `showModal()` after its `click` handler has `set` `open`, and `close()` from its close button. Its `close` handler sets `open` back. The browser then keeps focus inside and returns it.
+- **Button is disabled with `aria-disabled`**, so the Tab key still finds it and a screen reader says why nothing happens. The reason stands inside the button, which is the component's one element, and is hidden there from the button's name.
+- **A double click on a Button is one press.** Its second click is dropped when the first one ran the same action of the same Button, and that action is an event, or a function that needs a person's gesture, such as `openUrl`. Nothing else is dropped: not the third click of a quick row, not a click after a refused one, not a click on another Button or a new action that has just come to stand there. Any other function that runs here, such as a step up, counts every click. The action is compared as the agent wrote it, so a double click sends one event also when the data changed between its clicks. `renderer/double-click.ts` does this for `raise('action', 'once')`.
+- **Enter held down is one press**, and a control inside the button has its own press. A press that a script makes sends an event too, but never counts as a person's: what needs one, such as `openUrl`, is refused. "On its way" can mean no more here than these: the page knows when an action has left, and nothing in the standard says that the agent took it or is done with it. The application knows whether a run is open, and ignores a press while one is ([ARCHITECTURE.md](ARCHITECTURE.md), D17).
+- **A press is lost when its label is replaced under the mouse.** An update that gives a Button another `child`, or a child of another type, between the press and the release takes away the element that was pressed, and a browser then fires no click. New text, new data and a new `variant` lose nothing. The stylesheet can end this for a label that holds no control, with `pointer-events: none` on it (FORMA-496).
+- **ChoicePicker writes a list of texts in both variants.** Of several, a value that is not among the options stays in the list, because the agent put it there. Of one, it gives way. The filter is not data: it hides options and changes no choice, and it does nothing once `filterable` is gone. The options are a list in the component, as upstream has it, and only their labels can be bound. A list with several values where one can be chosen is the agent's mistake: the first that is an option is shown, and the data stays as it is until a person chooses. HTML from the server marks each of them, because only the page can tell the first one.
+- **Slider writes at every step while it is dragged**, not at the end. What else shows the number follows the hand, and the agent hears nothing before an action. With `steps` it writes the number of the step without what a division leaves behind, and the last step is `max` also where 100 is divided in three. Without, it writes thousandths of the range or less, not the fifteen digits of a pixel. The number beside it is what the data holds. Without a number a native slider still stands in the middle. It then has `data-empty`, a reader hears a dash and not that number, and a press where it stands writes it.
 - **DateTimeInput converts both ways**, because a native control accepts only its own format: `2026-01-31T09:30:00Z` would draw an empty field. Its `input` handler converts back before `set` (`basic/date-time-values.ts`). HTML from the server shows the field empty until the page runs.
   - A date with a time and a zone names a moment. A control that shows a time shows it on the person's clock, and it is written back with that clock's zone: `2026-01-31T11:00:00+01:00`. An empty field that takes a date and a time is written with a zone if `min` or `max` has one. A time alone, in an empty field, is written without: `min` and `max` do not say on which clock it is meant.
   - A moment that falls outside the years 1 to 9999 on the person's clock is shown as none, because a control has no such date. So a `max` of `9999-12-31T23:59:59Z` is no limit east of UTC either.

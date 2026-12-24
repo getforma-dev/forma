@@ -76,8 +76,14 @@ function elementAt(tree: ViewNode | undefined, address: string): Element | undef
   return node?.element;
 }
 
+/** The one function that a case calls and leaves to the harness. */
+const incrementCounter: Catalog['functions'][string] = {
+  returnType: 'void', table: { schema: [{}], at: 0 },
+  execute: ({ path, step }, { data }) => data.set(String(path), Number(data.get(String(path))) + Number(step)),
+};
+
 function start({ basic, documents, rules }: Setup) {
-  const catalogs = [...basic.map(id => ({ ...basicCatalog, id })), ...documents.map(document => catalogFromDocument(document) as Catalog<ComponentImplementation>)];
+  const catalogs = [...basic.map(id => ({ ...basicCatalog, id, functions: { ...basicCatalog.functions, incrementCounter } })), ...documents.map(document => catalogFromDocument(document) as Catalog<ComponentImplementation>)];
   const processor = new MessageProcessor<ComponentImplementation>({ catalogs, ...optionsFor(rules) });
   const host = document.body.appendChild(document.createElement('main'));
   let seen: Pick<Outcome, 'reports' | 'actions' | 'outbound' | 'heldAtDeletion' | 'errors'>;

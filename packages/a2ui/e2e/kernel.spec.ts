@@ -71,7 +71,8 @@ test.describe('what a change touches', () => {
       set.send(messages.components([{ id: 'a', component: 'Probe', text: 'a' }]), messages.components([{ id: 'c', component: 'Button', child: 'b', action: { event: { name: 'go' } } }]));
       return { runs: Object.fromEntries(runs), counts: set.count(), html: set.find('.a2ui-card').innerHTML.replaceAll(/<!--.*?-->/g, '') };
     });
-    expect(seen).toEqual({ runs: { b: 1, 'b effect': 1 }, counts: dom({ created: 4, removed: 5 }), html: '<button type="button" class="a2ui-button" data-a2ui-id="c"><output title="b" data-a2ui-id="b"></output></button>' });
+    expect(seen).toEqual({ runs: { b: 1, 'b effect': 1 }, counts: dom({ created: 9, removed: 5 }), html: '<button type="button" class="a2ui-button" data-variant="default" aria-describedby="a2ui-s::root:child:c:" data-a2ui-id="c"><output title="b" data-a2ui-id="b"></output>'
+      + '<span class="a2ui-notes" id="a2ui-s::root:child:c:" aria-hidden="true"><span class="a2ui-error"></span><span class="a2ui-hint"></span></span></button>' });
   });
 
   test('the same type from another catalog is another component', async ({ page }) => {
