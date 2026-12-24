@@ -1,7 +1,7 @@
 // `validate` and `process_messages`, the one-message cases of the specification's own tests, and the timing cases.
 import assert from 'node:assert/strict';
 import type { Rules } from '../../../../../scripts/agent-ui-profile.mjs';
-import { MessageProcessor, reportOf, resolveDynamic, STRICT_VALIDATION, type A2uiReport, type ValidationConfig } from '../../../src/engine.js';
+import { MessageProcessor, reportOf, resolveDynamic, STRICT_VALIDATION, type A2uiReport, type Catalog, type ValidationConfig } from '../../../src/engine.js';
 import { checkMessage, refusalOf, type CheckScope } from '../../../src/engine/check.js';
 import { readOlderKeys } from '../../../src/engine/older-keys.js';
 import { settingsOf } from '../../../src/engine/validation.js';
@@ -89,23 +89,29 @@ export function validate(testCase: Case, rules?: Rules): void {
 /** The published schema refuses the older name, and the processor reads it while agents change over. So the table is asked about the message as it was sent. */
 const OLDER_KEY = 'Invalid: component with bare legacy metadata on envelope';
 
+/** The catalog of a one-message case, what has to be sent before its message, and the message. */
+export function schemaMessages(testCase: Case): { catalog: Catalog; before: Fields | undefined; message: Fields } {
+  const catalog = testCase.catalog === undefined ? basicCatalog() : catalogFromDocument(readUpstreamJson(`specification/v1_0/test/${String(testCase.catalog)}`));
+  const { data } = testCase;
+  assert(isFields(data));
+  const update = data.updateComponents ?? data.updateDataModel;
+  if (isFields(update)) return { catalog, before: { version: '1.0', createSurface: { surfaceId: update.surfaceId, catalogId: catalog.id } }, message: data };
+  // The schema of the file says what the components are, so a surface that names no catalog has this one.
+  return { catalog, before: undefined, message: testCase.catalog === undefined ? data : { ...data, createSurface: { catalogId: catalog.id, ...(data.createSurface as Fields) } } };
+}
+
 /** One message that a JSON Schema validator accepts or refuses. The surface it updates is there, and it has the catalog of the file. */
 export function schemaCase(testCase: Case, rules?: Rules): void {
   onlyKeys(testCase, [...LABELS, 'schema', 'catalog', 'valid', 'data'], 'the case');
-  const catalog = testCase.catalog === undefined ? basicCatalog() : catalogFromDocument(readUpstreamJson(`specification/v1_0/test/${String(testCase.catalog)}`));
+  const { catalog, before, message } = schemaMessages(testCase);
   const processor = new MessageProcessor({ catalogs: [catalog], validation: settingsFor(rules), locale: 'en-US' });
   const reports: A2uiReport[] = [];
   processor.onReport(report => reports.push(report));
-  const { data } = testCase;
-  assert(isFields(data));
-  let message = data;
-  const update = data.updateComponents ?? data.updateDataModel;
-  if (isFields(update)) processor.processMessages({ version: '1.0', createSurface: { surfaceId: update.surfaceId, catalogId: catalog.id } });
-  // The schema of the file says what the components are, so a surface that names no catalog has this one.
-  else if (testCase.catalog !== undefined) message = { ...data, createSurface: { catalogId: catalog.id, ...(data.createSurface as Fields) } };
+  if (before !== undefined) processor.processMessages(before);
   assert.deepEqual(reports, [], 'the surface is there');
   processor.processMessages(message);
   if (testCase.name === OLDER_KEY) {
+    assert.equal(testCase.valid, false, 'the schema refuses it');
     assert.deepEqual(reports, [], 'the processor reads the older name');
     const refusal = refusalOf(checkMessage(message, { catalog: () => catalog, surface: () => undefined }), settingsFor(rules));
     assert.deepEqual([refusal?.code, refusal?.path], ['VALIDATION_FAILED', '/components/0/metadata']);
@@ -114,7 +120,7 @@ export function schemaCase(testCase: Case, rules?: Rules): void {
   processor.dispose();
 }
 
-const expand = (template: unknown[], count: number): string => template.map(part => {
+export const expand = (template: unknown[], count: number): string => template.map(part => {
   if (typeof part === 'string') return part;
   const { repeat, separator, ...rest } = part as { repeat: string; separator: string };
   onlyKeys(rest, [], 'a repeated part');

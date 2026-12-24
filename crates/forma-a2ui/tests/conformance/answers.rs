@@ -4,7 +4,7 @@ use forma_a2ui::types::ErrorCode;
 use forma_a2ui::{read_message, Problem};
 use serde_json::{json, Value};
 
-use crate::run::{Pass, Verdict};
+use crate::run::Verdict;
 use crate::suites::{only_keys, Case};
 
 /// `ValidationError`: the message itself is wrong.
@@ -28,12 +28,10 @@ pub(crate) fn judge(case: &Case) -> Verdict {
         (Some(Value::Bool(true)), Ok(message)) => {
             let read = json!(message);
             (read == *data)
-                .then_some(Pass::Checked)
+                .then_some(())
                 .ok_or_else(|| format!("it was read as {read}"))
         }
-        (Some(Value::Bool(false)), Err(problems)) if about_the_message(&problems) => {
-            Ok(Pass::Checked)
-        }
+        (Some(Value::Bool(false)), Err(problems)) if about_the_message(&problems) => Ok(()),
         (valid, read) => Err(format!("valid is {valid:?}, and it was read as {read:?}")),
     }
 }
@@ -64,7 +62,7 @@ pub(crate) fn process(case: &Case) -> Verdict {
             return Err(format!("the harness does not know the error {expected}"));
         }
         return match read {
-            Err(problems) if about_the_message(&problems) => Ok(Pass::Checked),
+            Err(problems) if about_the_message(&problems) => Ok(()),
             other => Err(format!("got {other:?}")),
         };
     }
@@ -76,7 +74,7 @@ pub(crate) fn process(case: &Case) -> Verdict {
     }
     let got = json!({ "handled": true, "callback": { "kind": kind, "message": read } });
     if case.fields.get("expect") == Some(&got) {
-        Ok(Pass::Checked)
+        Ok(())
     } else {
         Err(format!("got {got}"))
     }

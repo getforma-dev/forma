@@ -43,7 +43,7 @@ export async function runCase(testCase: Case, driver: Driver | undefined, rules?
 
 /**
  * Whether almost any engine would pass: the case refuses nothing, and all it expects is that what was sent is there.
- * A deletion, a computed value or a refusal is a real check.
+ * A deletion, a computed value or a refusal is a real check. So is `null`, upstream's word for a key that is gone.
  */
 export function checksLittle(testCase: Case): boolean {
   if (testCase.action === 'schema') return testCase.valid === true;
@@ -51,7 +51,7 @@ export function checksLittle(testCase: Case): boolean {
   const parts = [testCase, ...(Array.isArray(testCase.steps) ? testCase.steps : [])].filter(isFields);
   if (parts.some(part => part.expectError !== undefined)) return false;
   const sent = JSON.stringify(parts.map(({ messages, payload }) => [messages, payload]));
-  const isThere = (value: unknown): boolean => sent.includes(JSON.stringify(value));
+  const isThere = (value: unknown): boolean => value !== null && sent.includes(JSON.stringify(value));
   return parts.every(({ expect }) => expect === undefined || (isFields(expect) && isFields(expect.surfaces) && Object.values(expect.surfaces).every(surface => {
     if (!isFields(surface) || surface.exists === false || CHECK_RESULTS.some(name => name in surface) || 'dataModel' in surface || 'metadata' in surface) return false;
     return Object.values(surface.components ?? {}).every(component => isFields(component) && Object.values(component).every(isThere));

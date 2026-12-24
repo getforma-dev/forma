@@ -87,7 +87,7 @@ What Forma chooses is the default a Forma app gets.
 | A child that has not arrived, or a component not yet reachable from the root | Accepted while the run is open. Reported if still unresolved when the run ends | Accepted | Allowed during a run. An error if unresolved at its end |
 | A component that a later message left behind, unreachable | Accepted | Accepted | Allowed. The protocol has no message that deletes one component |
 | Depth or size beyond the caps | Refused, with any settings | Refused | Never sent |
-| An unknown message kind, or an unknown property on a known message | Ignored with a warning, so a newer 1.x peer still works | As upstream | Not applicable |
+| An unknown message kind, or an unknown property on a known message | Ignored with a warning, so a newer 1.x peer still works as long as its messages say `1.0` | As upstream | Not applicable |
 
 The unit is one message: it is applied whole or not at all. A refused message does not undo the others of its batch.
 

@@ -6,7 +6,7 @@ use forma_a2ui::types::{AgentCapabilities, ErrorCode};
 use forma_a2ui::{read_renderer_capabilities, PROTOCOL_VERSION};
 use serde_json::{json, Value};
 
-use crate::run::{Pass, Verdict};
+use crate::run::Verdict;
 use crate::suites::{only_keys, Case};
 
 /// The capabilities in the metadata of a transport, for one version of the protocol.
@@ -34,13 +34,13 @@ pub(crate) fn read(case: &Case) -> Verdict {
             return Err(format!("the harness does not know the error {expected}"));
         }
         return match read {
-            Err(error) if error.code == ErrorCode::CatalogError => Ok(Pass::Checked),
+            Err(error) if error.code == ErrorCode::CatalogError => Ok(()),
             other => Err(format!("got {other:?}")),
         };
     }
     let read = json!(read.map_err(|error| error.to_string())?);
     if case.fields.get("expect") == Some(&read) {
-        Ok(Pass::Checked)
+        Ok(())
     } else {
         Err(format!("got {read}"))
     }
@@ -54,8 +54,8 @@ pub(crate) fn declared(case: &Case) -> Verdict {
     let issues = check(SCHEMA, AGENT_CAPABILITIES, data);
     let read = serde_json::from_value::<AgentCapabilities>(data.clone());
     match (case.fields.get("valid"), issues.is_empty(), read) {
-        (Some(Value::Bool(true)), true, Ok(read)) if json!(read) == *data => Ok(Pass::Checked),
-        (Some(Value::Bool(false)), false, Err(_)) => Ok(Pass::Checked),
+        (Some(Value::Bool(true)), true, Ok(read)) if json!(read) == *data => Ok(()),
+        (Some(Value::Bool(false)), false, Err(_)) => Ok(()),
         (valid, _, read) => Err(format!("valid is {valid:?}, with {issues:?} and {read:?}")),
     }
 }

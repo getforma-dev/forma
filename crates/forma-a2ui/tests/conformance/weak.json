@@ -1,0 +1,180 @@
+{
+ "conformance/agent/agent_functions.yaml": [
+  "test_process_action_with_its_callback",
+  "test_process_error_with_its_callback"
+ ],
+ "conformance/agent/renderer_capabilities.yaml": [
+  "both keys present returns only v1.0 key for v1.0",
+  "empty metadata returns null",
+  "metadata key holding null returns null",
+  "null metadata returns null",
+  "v1.0 ignores a lone a2uiClientCapabilities",
+  "v1.0 reads a2uiRendererCapabilities"
+ ],
+ "conformance/agent/renderer_state.yaml": [
+  "test_renderer_state_direct_json_delete_then_recreate_surface"
+ ],
+ "conformance/core/catalog.yaml": [
+  "test_v10_uax31_standard_mixin_property_names_allowed",
+  "test_v10_uax31_valid_non_ascii_identifier"
+ ],
+ "conformance/core/composition_constraints.yaml": [
+  "test_composition_dropped_child_is_not_checked_against_surface",
+  "test_composition_dropped_child_is_not_checked_against_surface_when_references_may_dangle",
+  "test_composition_surface_implicit_parent_container"
+ ],
+ "conformance/core/error_responses.yaml": [
+  "test_error_response_update_components_buffered_streaming_non_strict"
+ ],
+ "conformance/core/message_processor_v1_0.yaml": [
+  "test_composition_constraints_preserved_on_partial_parent_update",
+  "test_permissive_mode_allows_dangling_references",
+  "test_permissive_mode_allows_orphan_components",
+  "test_v10_at_catalog_id_routes_when_target_declares_optional_custom_catalog_id",
+  "test_v10_at_metadata_with_omitted_optional_custom_metadata_property",
+  "test_v10_at_prefixed_envelope_coexists_with_custom_component_properties",
+  "test_v10_calls_in_lists_naming_their_catalog",
+  "test_v10_component_from_named_catalog_with_closed_schema_accepted",
+  "test_v10_components_naming_catalogs_on_surface_without_default",
+  "test_v10_create_surface_optional_catalog_id",
+  "test_v10_create_surface_with_metadata_extensions",
+  "test_v10_custom_envelope_properties_on_flat_component_schema",
+  "test_v10_function_call_naming_catalog_with_valid_args",
+  "test_v10_function_call_without_catalog_id_uses_surface_default",
+  "test_v10_index_function_on_surface_with_default",
+  "test_v10_index_function_on_surface_without_default",
+  "test_v10_inline_catalog_id_and_metadata_standard_only_beside_inline_id",
+  "test_v10_legacy_catalog_id_routes_by_default_catalog_schema",
+  "test_v10_legacy_catalog_id_routes_when_target_declares_non_string_catalog_id",
+  "test_v10_nested_call_in_args_naming_its_catalog",
+  "test_v10_permissive_incremental_streaming_out_of_order_before_root",
+  "test_v10_strict_function_call_to_schema_only_function_of_surface_catalog",
+  "test_v10_update_components_replaces_component_metadata",
+  "test_v10_update_components_stores_component_metadata"
+ ],
+ "conformance/core/reserved_keys.yaml": [
+  "test_plain_object_escaped_doubled_at_key",
+  "test_plain_object_with_literal_path_and_call",
+  "test_reserved_at_call_index",
+  "test_reserved_at_call_valid",
+  "test_reserved_at_path_valid"
+ ],
+ "conformance/core/validator_v1_0.yaml": [
+  "test_v10_component_nesting_depth_at_limit",
+  "test_v10_component_nesting_depth_within_limit",
+  "test_v10_incremental_update_same_component_id_across_messages",
+  "test_v10_incremental_update_without_root",
+  "test_v10_multi_surface_independent_roots",
+  "test_v10_nested_function_calls_at_global_depth_limit",
+  "test_v10_nested_function_calls_within_global_depth",
+  "test_v10_topology_component_id_array_child_reachable",
+  "test_v10_topology_template_child_reachable",
+  "test_v10_uax31_astral_plane_identifier_accepted",
+  "test_v10_validate_at_prefixed_component_envelope_mixins"
+ ],
+ "specification/v1_0/test/cases/agent_capabilities.json": [
+  "Valid agent capabilities omitting optional supportedCatalogIds",
+  "Valid version-keyed agent capabilities"
+ ],
+ "specification/v1_0/test/cases/button_checks.json": [
+  "Button action with optional userMessage (literal and path binding)",
+  "Button with nested valid checks",
+  "Button with variant 'borderless'",
+  "Button with variant 'primary'"
+ ],
+ "specification/v1_0/test/cases/catalog_schema_relaxation.json": [
+  "Valid catalog with leaf $defs (design tokens, value unions, payload structures) and metadata.extensions"
+ ],
+ "specification/v1_0/test/cases/checkable_components.json": [
+  "CheckBox with valid checks",
+  "ChoicePicker with length validation (exactly 2)",
+  "ChoicePicker with valid checks",
+  "DateTimeInput with valid checks",
+  "Slider with min/max numeric validation",
+  "Slider with valid checks",
+  "Slider with valid steps property",
+  "TextField with check without static message (valid)",
+  "TextField with complex logic checks (AND/OR/NOT)",
+  "TextField with min/max length validation",
+  "TextField with regex validation",
+  "TextField with valid checks"
+ ],
+ "specification/v1_0/test/cases/composition_constraints.json": [
+  "Valid catalog allowing component at top level or in container",
+  "Valid catalog restricting component to top level"
+ ],
+ "specification/v1_0/test/cases/contact_form_example_test.json": [
+  "Contact Form Example: Create Surface",
+  "Contact Form Example: Update Components",
+  "Contact Form Example: Update Data Model"
+ ],
+ "specification/v1_0/test/cases/dynamic_value_validation.json": [
+  "DynamicValue: Valid DataBinding",
+  "DynamicValue: Valid FunctionCall",
+  "DynamicValue: Valid literal array",
+  "DynamicValue: Valid literal boolean",
+  "DynamicValue: Valid literal number",
+  "DynamicValue: Valid literal object",
+  "DynamicValue: Valid literal string",
+  "DynamicValue: Valid plain object containing literal path and call keys",
+  "DynamicValue: Valid plain object with escaped @@path key"
+ ],
+ "specification/v1_0/test/cases/function_catalog_validation.json": [
+  "@index: Valid call",
+  "and: Valid call",
+  "email: Valid call",
+  "formatCurrency: Valid args",
+  "formatDate: Valid args",
+  "formatNumber: Valid args",
+  "formatString: Valid call",
+  "length: Valid literal array",
+  "length: Valid max",
+  "length: Valid min",
+  "not: Valid call",
+  "numeric: Valid range",
+  "openUrl: Valid call in Action",
+  "or: Valid call",
+  "pluralize: Valid args",
+  "regex: Valid call",
+  "required: Valid call"
+ ],
+ "specification/v1_0/test/cases/function_definitions.json": [
+  "Valid function allowing agentOnly callers",
+  "Valid function allowing agentOnly callers without user activation",
+  "Valid function allowing rendererOrAgent callers",
+  "Valid function requiring user activation with default allowedCallers",
+  "Valid function requiring user activation with rendererOnly callers",
+  "Valid function with default allowedCallers"
+ ],
+ "specification/v1_0/test/cases/icon_checks.json": [
+  "Icon: Valid custom SVG icon with data bound svgPath path",
+  "Icon: Valid custom SVG icon with literal svgPath string",
+  "Icon: Valid data bound Icon.name",
+  "Icon: Valid standard icon string"
+ ],
+ "specification/v1_0/test/cases/initial_state_validation.json": [
+  "Valid component with @accessibility attributes",
+  "Valid component with @metadata.extensions in createSurface",
+  "Valid createSurface with both components list and dataModel update",
+  "Valid createSurface with metadata.extensions",
+  "Valid createSurface with non-ASCII Unicode UAX #31 extension keys",
+  "Valid createSurface with only components list",
+  "Valid createSurface with only dataModel update",
+  "Valid createSurface without catalogId"
+ ],
+ "specification/v1_0/test/cases/renderer_messages.json": [
+  "Valid action message",
+  "Valid action message with metadata.extensions",
+  "Valid action message with optional userMessage",
+  "Valid error message (unallowed child)",
+  "Valid error message (unallowed parent)",
+  "Valid error message (validation failed)",
+  "error: Valid with callId"
+ ],
+ "specification/v1_0/test/cases/tabs_checks.json": [
+  "Tabs with valid tabs array"
+ ],
+ "specification/v1_0/test/cases/text_variants.json": [
+  "Text with valid variant 'caption'"
+ ]
+}
