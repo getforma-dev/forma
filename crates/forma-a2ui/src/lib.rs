@@ -48,6 +48,8 @@ mod action;
 pub mod agent;
 #[cfg(feature = "agui")]
 pub mod agui;
+#[cfg(feature = "build")]
+pub mod build;
 mod capabilities;
 mod catalog;
 mod check;
@@ -59,6 +61,7 @@ pub mod pointer;
 mod returned_data;
 mod surface;
 mod topology;
+pub mod typed;
 mod validate;
 
 pub use action::{decode_action, read_message, ActionError, DecodedAction, IssuedActions};

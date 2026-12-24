@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D28, each with its reason.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D29, each with its reason.
 
 ## 1. Rules for builders
 
@@ -966,7 +966,8 @@ The crate is not a second engine. It checks and builds what our own server sends
 | `src/agui.rs` | The carriage of [BRIDGE.md](BRIDGE.md): `PageRequest`, what a request says about the page's surfaces; `PageSurfaces` and `SurfaceUpdate`, what takes the page to the next one | FORMA-484 |
 | `src/eval/`, `src/ssr.rs` | Bindings and the standard functions, with the browser's answers; a checked surface as HTML | FORMA-508; FORMA-510 |
 | `src/agent/` | The model kit. `rules.md` is the text that holds for every catalog; `tool.rs` the tool's schema; `model.rs` `Provider` and the messages; `draw.rs` `ModelKit`, `Drawing` and the loop; `answer.rs` what a model may send; `repair.rs` the report to it; `shape.rs` data without its values; `usage.rs` tokens; `recorded.rs` a provider for tests | FORMA-514; FORMA-516 adds `agent/stream.rs` |
-| `src/build.rs` | A catalog document to Rust builders | FORMA-502 |
+| `src/build.rs`, `src/build/` | A catalog document to Rust builders: `shape.rs` reads the schemas, `names.rs` makes the names and comments, `build.rs` writes the file | FORMA-502 |
+| `src/typed.rs` | What generated builders are made of, and what a caller hands to them: `path`, `Event`, `Check`, `Accessibility` | FORMA-502 |
 
 ```rust
 impl Catalog {
@@ -1020,6 +1021,7 @@ pub struct Problem { pub code: ErrorCode, pub surface_id: String, pub component_
 impl Surface {
     pub fn new(id: &str, catalogs: &[Arc<Catalog>]) -> Result<Self, Vec<Problem>>;
     pub fn component(&mut self, id: &str, component: &str, settings: Value) -> Result<&mut Self, Vec<Problem>>;
+    pub fn add<C: typed::Component>(&mut self, id: &str, component: C) -> Result<&mut Self, Vec<Problem>>;   // a generated builder; ends in `component`
     pub fn data(&mut self, path: &str, value: Value) -> Result<&mut Self, Vec<Problem>>;   // as `updateDataModel` writes
     pub fn send_data_model(&mut self) -> &mut Self;
     pub fn paint(&self) -> Result<AgentToRendererMessage, Vec<Problem>>;                    // one `createSurface`, strict
@@ -1043,6 +1045,27 @@ pub struct DecodedAction { pub name: String, pub surface_id: String, pub compone
 pub enum ActionError { Malformed(Vec<Problem>), NotIssued, Context { entry: String }, CatalogNotFound { id: String }, Repeated }
 pub fn read_message(message: &Value) -> Result<RendererToAgentMessage, Vec<Problem>>;       // any message of a page
 pub fn read_data_model(returned: &Value, issued: &IssuedActions) -> Result<RendererDataModel, Vec<Problem>>;
+```
+
+In `forma_a2ui::typed`, for a caller of generated builders:
+
+```rust
+pub fn path(pointer: impl Into<String>) -> Path;                                            // `{"@path": ...}`
+impl Path { pub fn each(self, component_id: impl Into<String>) -> Children; }               // a list template
+pub fn index(first: impl Into<Dynamic<Number>>) -> Call;                                    // `@index`
+pub struct Dynamic<T>;   // a value of the kind `T`, a `Path` or a call. `T`: String, bool, Number, Integer, Json, List<T>, or a generated type
+impl Event { pub fn new(name) -> Self; pub fn context(self, entry: &str, value: impl Into<Dynamic<Json>>) -> Self; pub fn user_message(self, message) -> Self; }
+impl Check { pub fn new(condition) -> Self; pub fn message(self, message: impl Into<String>) -> Self; }
+impl Accessibility { pub fn new() -> Self; /* label, description, live, hidden */ }
+pub trait Component { const CATALOG_ID: &'static str; const NAME: &'static str; }           // a builder with every required setting
+pub trait Function {}                                                                       // the same for a call
+```
+
+With the feature `build`, in `forma_a2ui::build`:
+
+```rust
+pub fn builders(document: &Value) -> Result<String, CatalogError>;                          // the text of one Rust file
+pub fn write_builders(document: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()>;  // for a build script
 ```
 
 With the feature `agui`, in `forma_a2ui::agui`:
@@ -1149,7 +1172,7 @@ What `Validator` gives for a refused message:
 
 | Feature | Adds | Depends on | Default |
 |---|---|---|---|
-| none | `generated`, `pointer`, `catalog`, `evaluator`, `check`, `validate`, `topology`, `data`, `surface`, `diff`, `action`, `capabilities` | serde, serde_json, unicode-ident, regex-lite | on |
+| none | `generated`, `pointer`, `catalog`, `evaluator`, `check`, `validate`, `topology`, `data`, `surface`, `typed`, `diff`, `action`, `capabilities` | serde, serde_json, unicode-ident, regex-lite | on |
 | `agui` | `src/agui.rs` | `forma-ag-ui` | off |
 | `eval` | `src/eval/` | | off |
 | `ssr` | `src/ssr.rs`, and turns on `eval` | `forma-ir` | off |
@@ -1157,6 +1180,16 @@ What `Validator` gives for a refused message:
 | `build` | `src/build.rs`, for a build script and the CLI | | off |
 
 **D22. A type is generated if a vendored schema defines it. Whatever holds state or makes a decision is written by hand.** Generated in TypeScript and in Rust: from the AG-UI `schema.json`, every event, `RunAgentInput`, messages and content parts, tools, context, interrupts, resume entries, outcomes, token usage, the JSON Patch types and the reader's enforcement table; from the A2UI 1.0 schemas, the messages in both directions, the common types, the catalog definition, the capabilities, the returned data model and the 14 error codes; from the Basic Catalog document, its table and settings types, in TypeScript only, and what D23 lists for any catalog. Rust types omit an absent optional and never write `null`. Regenerating is a no-op, and a test holds that.
+
+**D29. A builder carries its missing settings in its type.** `TextField::new().label("To buy")` is a `TextField<Set, missing::Value>`, and only a `TextField` with nothing missing is a `Component`. So a required setting that was forgotten is found by the compiler, which names it.
+
+- **Settings are given by name, never by position.** `TextField::new(label, value)` would be shorter. But both are text: when a catalog renames one, or lists its required settings in another order, such a call would still compile and draw the two in each other's place.
+- **A type says which names, kinds and bindings fit. `Surface::component` says the rest**, as for a surface written by hand, so there is one check.
+- **A value stays a value.** A name in a JSON value that starts with an `@` is written with two, so data from elsewhere cannot become a binding. Write a binding with `path`.
+- **An event that is declared in `dev_getforma_actions` has a type of its own.** Its name is fixed. An entry that carries a setting gets what the setting was given, or its default. Nothing is written when there is neither. An entry the agent fills is required.
+- **Names follow the Rust types of page props** (`pagePropsRust` in `@getforma/compiler`): words split the same way, a nested type has the name of its parent and its field, a keyword is raw, and a clash stops the run. Unlike there, a name need not be ASCII, because a catalog's need not.
+- **A catalog's sentences become comments as plain text.** Unescaped, `cargo test` would compile and run a code block that a catalog brought along.
+- The generated file uses no `unsafe` and no crate but this one. The version of the generator is that of the crate, because a build script takes both from one `Cargo.lock`.
 
 **D25. The catalog loader has an evaluator of its own.** A catalog document is JSON Schema, so the Rust side needs one. It knows the keywords below and refuses a document with any other keyword or format, so no rule of a catalog is passed over. A `$ref` to a common type runs the generated table, so those types give the browser's issues.
 

@@ -1,0 +1,112 @@
+{
+  "protocolVersion": "1.0",
+  "catalogId": "https://example.com/catalogs/names/v1/catalog.json",
+  "components": {
+    "Loop": {
+      "type": "object",
+      "description": "A list with `code`, [a link][x], <b>markup</b> and https://example.com/a_b.\n\n    let indented = \"code\";\n\n```\ncompile_error!(\"a catalog's text was compiled\");\n```\n- one\n2. two\n# three",
+      "properties": {
+        "component": { "const": "Loop" },
+        "type": { "type": "string" },
+        "self": { "type": "string" },
+        "crate": { "type": "string" },
+        "new": { "type": "string" },
+        "gen": { "type": "boolean" },
+        "checks": { "type": "array", "items": { "type": "string" } },
+        "accessibility": { "type": "string" },
+        "add": { "type": "integer", "default": 3000000000 },
+        "next": { "type": "integer" },
+        "default": { "type": "number", "default": -1.5 },
+        "isHTMLText": { "type": "boolean" },
+        "into": { "type": "string" },
+        "from": { "type": "string" },
+        "from_str": { "type": "string" },
+        "clone": { "type": "string" },
+        "größe": { "type": "number" },
+        "日本": { "type": "string" },
+        "utf8_text2go": { "type": "string" }
+      },
+      "required": ["component", "type", "self", "from", "日本"]
+    },
+    "string": {
+      "type": "object",
+      "properties": { "component": { "const": "string" }, "text": { "$ref": "common_types.json#/$defs/DynamicString" } }
+    },
+    "Into": { "type": "object", "properties": { "component": { "const": "Into" } } },
+    "from": { "type": "object", "properties": { "component": { "const": "from" } } },
+    "R1": { "type": "object", "properties": { "component": { "const": "R1" }, "child": { "$ref": "common_types.json#/$defs/Child" }, "of": { "$ref": "#/$defs/R2" } }, "required": ["child", "of"] },
+    "Debug": { "type": "object", "properties": { "component": { "const": "Debug" } } },
+    "Option": { "type": "object", "properties": { "component": { "const": "Option" } } },
+    "Default": { "type": "object", "properties": { "component": { "const": "Default" } } },
+    "FAQ": { "type": "object", "properties": { "component": { "const": "FAQ" }, "live": { "$ref": "common_types.json#/$defs/AccessibilityAttributes" } } },
+    "Shape": {
+      "type": "object",
+      "properties": {
+        "component": { "const": "Shape" },
+        "ratio": { "enum": ["16:9", "4:3", "2xl", "self", "x-large", "spaceAround", "spaceBetween", "say \"hi\"\u202e", "日本"] },
+        "level": { "enum": [1, 2, 3] },
+        "fixed": { "const": "always" },
+        "never": false,
+        "size": { "oneOf": [{ "type": "string", "enum": ["small", "large"] }, { "type": "number" }] },
+        "fill": { "anyOf": [{ "$ref": "#/$defs/R2" }, { "type": "string" }, { "type": "integer" }, { "type": "boolean" }] },
+        "points": { "anyOf": [{ "$ref": "common_types.json#/$defs/DataBinding" }, { "type": "array", "items": { "type": "object", "properties": { "x": { "$ref": "common_types.json#/$defs/DynamicNumber" } }, "required": ["x"] } }] },
+        "two": { "oneOf": [{ "type": "object", "properties": { "a": { "type": "string" } }, "additionalProperties": false }, { "type": "object", "properties": { "b": { "type": "string" } }, "additionalProperties": false }] },
+        "anything": {},
+        "tone": { "oneOf": [{ "$ref": "#/$defs/R2" }, { "$ref": "common_types.json#/$defs/DataBinding" }, { "$ref": "common_types.json#/$defs/FunctionCall" }] },
+        "where": { "$ref": "common_types.json#/$defs/DataBinding" },
+        "run": { "$ref": "common_types.json#/$defs/FunctionCall" },
+        "lists": { "oneOf": [{ "type": "array", "items": { "type": "string" } }, { "type": "array", "items": { "type": "number" } }] },
+        "menu": { "$ref": "#/$defs/Menu" }
+      }
+    },
+    "Hostile": {
+      "type": "object",
+      "description": "*/ } pub fn evil() {}\r\n} pub fn evil() {}",
+      "metadata": { "extensions": { "dev_getforma_actions": { "version": 1, "actions": { "go": {
+        "event": "\"); }\n} pub fn evil() {} // `",
+        "context": {
+          "a`\n} pub fn evil() {}": { "setting": "note" },
+          "why\n} pub fn evil() {}": { "type": "string" },
+          "most": { "setting": "most" }
+        }
+      } } } } },
+      "properties": {
+        "component": { "const": "Hostile" },
+        "note": { "type": "string", "default": "\"); } pub fn evil() {}" },
+        "most": { "type": "integer", "default": 3000000000 },
+        "go": { "$ref": "common_types.json#/$defs/Action" }
+      }
+    },
+    "Many": {
+      "type": "object",
+      "allOf": [{ "$ref": "#/$defs/Common" }, { "type": "object", "properties": {
+        "a": { "type": "string" }, "b": { "type": "string" }, "c": { "type": "string" }, "d": { "type": "string" }, "e": { "type": "string" },
+        "f": { "type": "string" }, "g": { "type": "string" }, "h": { "type": "string" }, "i": { "type": "string" }, "j": { "type": "string" },
+        "k": { "type": "string" }, "l": { "type": "string" }, "m": { "type": "string" }
+      }, "required": ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"] }]
+    }
+  },
+  "functions": {
+    "loop": {
+      "type": "object", "returnType": "string",
+      "properties": { "@call": { "const": "loop" }, "args": { "type": "object", "properties": {
+        "type": { "$ref": "common_types.json#/$defs/DynamicString" }, "tone": { "$ref": "#/$defs/R2" }, "checks": { "type": "string" }
+      }, "required": ["type"] } },
+      "required": ["@call", "args"]
+    },
+    "now": {
+      "type": "object", "returnType": "string",
+      "properties": { "@call": { "const": "now" } }, "required": ["@call"]
+    },
+    "free": { "returnType": "any" },
+    "secret": {
+      "type": "object", "returnType": "string", "allowedCallers": "agentOnly",
+      "properties": { "@call": { "const": "secret" }, "args": { "type": "object" } }, "required": ["@call"]
+    }
+  },
+  "$defs": {
+    "R2": { "type": "string", "enum": ["r1", "r2"] },
+    "Common": { "type": "object", "properties": { "weight": { "type": "number" } }, "required": ["weight"] },
+    "Menu": { "type": "object", "properties": { "text": { "type": "string" }, "more": { "type": "array", "items": { "$ref": "#/$defs/Menu" } } }, "required": ["text"] }
+  }
+}
