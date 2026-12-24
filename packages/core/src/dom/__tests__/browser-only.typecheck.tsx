@@ -42,7 +42,52 @@ function browserOnlyContracts(): void {
   // @ts-expect-error props are an object
   browserOnly((title: string) => <canvas aria-label={title} />);
 
-  // So is what it renders: JSX refuses these as it does without browserOnly().
+  // So are the props of a component that can do without them.
+  type Style = { tone?: string };
+  const Preset = browserOnly(({ tone = 'info' }: Style = {}) => <i title={tone} />);
+  const Maybe = browserOnly((props?: Style) => <i title={props?.tone} />);
+  const Nullable = browserOnly((props: Style | null) => <i title={props?.tone} />);
+  const Sample = browserOnly((props: Props = { title: 'Sales' }) => <canvas aria-label={props.title} />);
+  const Quiet = browserOnly((props: Props = { title: 'Sales' }) => { document.title = props.title; });
+  const Bare = browserOnly((props: {}) => <b>{Object.keys(props).length}</b>);
+  void (<main><Preset /><Preset tone="warn" /><Maybe tone="warn" /><Nullable tone="warn" /><Sample title="Costs" /><Bare /></main>);
+  void activateIslands({ Preset, Maybe, Nullable, Sample, Quiet, Bare });
+  // @ts-expect-error tone is a string
+  void (<Preset tone={42} />);
+  // @ts-expect-error Preset has no such prop
+  void (<Preset colour="red" />);
+  // @ts-expect-error tone is a string here too
+  void (<Maybe tone={42} />);
+  // @ts-expect-error and here
+  void (<Nullable tone={42} />);
+  // @ts-expect-error title is required, as it is without browserOnly()
+  void (<Sample />);
+  // @ts-expect-error Bare has no props
+  void (<Bare title="Sales" />);
+  // Inside one, props are never undefined, so a direct call passes them.
+  const Named = browserOnly<Style | undefined>((props) => <i title={props.tone} />);
+  // @ts-expect-error props are missing
+  void Named(undefined);
+
+  // A callback prop keeps its parameter types beside untyped props.
+  const Axis = browserOnly((props: { label: (n: number) => string }) => <ol><li>{props.label(1)}</li></ol>);
+  void (<Axis label={(n) => n.toFixed(2)} {...library} />);
+  // @ts-expect-error a number has no such method
+  void (<Axis label={(n) => n.toUpperCase()} {...library} />);
+
+  // The props of a generic component are not inferred, so name them.
+  const Rows = browserOnly(<T,>(props: { items?: T[] }) => <ul>{props.items?.length}</ul>);
+  const Lines = browserOnly<{ items: string[] }>(<T,>(props: { items: T[] }) => <ul>{props.items.length}</ul>);
+  void (<main><Rows items={['a']} /><Lines items={['a']} /></main>);
+  void activateIslands({ Axis, Rows, Lines });
+  // @ts-expect-error items are strings
+  void (<Lines items={[42]} />);
+
+  // A test can stand in for browserOnly itself.
+  const standIn: typeof browserOnly = (component) => component as any;
+  void standIn;
+
+  // What it renders is checked too: JSX refuses these as it does without browserOnly().
   // They can still be registered, since activation takes them.
   const Effect = browserOnly((props: Props) => { document.title = props.title; });
   const Text = browserOnly((props: Props) => props.title);

@@ -18,13 +18,17 @@ type Rendered = HTMLElement | DocumentFragment | null;
  * what either call returns.
  *
  * An alias, not an interface: the package does not export this name, and a
- * project that emits declarations can write out only an alias (TS4023). `E` keeps
- * the casts that Forma 3.2.0 needed: with a plain `HTMLElement` there, TypeScript
- * refuses `browserOnly(Impl) as typeof Impl` when `Impl` returns a canvas (TS2352).
+ * project that emits declarations can write out only an alias (TS4023).
+ *
+ * `E['el']` is an `HTMLElement`, spelled so that two things compile. With
+ * `el: HTMLElement`, TypeScript refuses `browserOnly(Impl) as typeof Impl`, which
+ * Forma 3.2.0 needed, when `Impl` returns a canvas and has a prop such as
+ * `data: number[]` (TS2352). With `<E extends HTMLElement>(el: E, …)`, a callback
+ * prop beside `{...props}` of type `any` loses its parameter types (TS7006).
  */
 export type BrowserOnlyComponent<P, R = unknown> = {
   (props: P): R;
-  <E extends HTMLElement>(el: E, props: Record<string, unknown> | null): R;
+  <E extends { el: HTMLElement }>(el: E['el'], props: Record<string, unknown> | null): R;
 };
 
 /**
@@ -55,15 +59,19 @@ export type BrowserOnlyComponent<P, R = unknown> = {
  *
  * Verified by: src/dom/__tests__/browser-only.typecheck.tsx
  */
-export function browserOnly<P extends object>(
-  component: (props: P) => Rendered,
-): BrowserOnlyComponent<P, Rendered>;
+export function browserOnly<P extends object | null | undefined>(
+  component: (props: Exclude<P, null | undefined>) => Rendered,
+): BrowserOnlyComponent<Exclude<P, null | undefined>, Rendered>;
+// In both, `P` admits `undefined` and `null` for a component whose props can be left
+// out, such as `(props?: Props) => …`. With `P extends object` alone, TypeScript
+// would infer nothing there, and the tag would take any prop.
+//
 // The result here is `unknown` spelled out. If it said `unknown`, TypeScript would
 // pick this overload for a result typed `any`, and JSX would refuse the tag. A
 // project without `strict` needs `void` too, to register one that returns nothing.
-export function browserOnly<P extends object>(
-  component: (props: P) => {} | null | undefined | void,
-): BrowserOnlyComponent<P>;
+export function browserOnly<P extends object | null | undefined>(
+  component: (props: Exclude<P, null | undefined>) => {} | null | undefined | void,
+): BrowserOnlyComponent<Exclude<P, null | undefined>>;
 export function browserOnly<P extends object>(
   component: (props: P) => unknown,
 ): BrowserOnlyComponent<P> {

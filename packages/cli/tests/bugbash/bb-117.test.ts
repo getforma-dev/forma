@@ -46,10 +46,10 @@ const LATER_CORE_TYPES = CORE_TYPES
   .replace(/interface BrowserOnlyComponent<P> \{[^}]*\}/, `type Rendered = HTMLElement | DocumentFragment | null;
   type BrowserOnlyComponent<P, R = unknown> = {
     (props: P): R;
-    <E extends HTMLElement>(el: E, props: Record<string, unknown> | null): R;
+    <E extends { el: HTMLElement }>(el: E['el'], props: Record<string, unknown> | null): R;
   };`)
-  .replace(/export function browserOnly.*/, `export function browserOnly<P extends object>(component: (props: P) => Rendered): BrowserOnlyComponent<P, Rendered>;
-  export function browserOnly<P extends object>(component: (props: P) => {} | null | undefined | void): BrowserOnlyComponent<P>;`);
+  .replace(/export function browserOnly.*/, `export function browserOnly<P extends object | null | undefined>(component: (props: Exclude<P, null | undefined>) => Rendered): BrowserOnlyComponent<Exclude<P, null | undefined>, Rendered>;
+  export function browserOnly<P extends object | null | undefined>(component: (props: Exclude<P, null | undefined>) => {} | null | undefined | void): BrowserOnlyComponent<Exclude<P, null | undefined>>;`);
 const TSCONFIG = JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', strict: true, jsx: 'preserve', lib: ['ES2022', 'DOM'], types: [] }, include: ['src'] });
 
 const page = (row: string, component: string) => `import { browserOnly, createList } from '@getforma/core';

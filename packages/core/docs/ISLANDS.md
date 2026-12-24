@@ -420,9 +420,10 @@ Verified by `src/dom/__tests__/browser-only.test.ts` > "called as a component, r
 
 ### Type checking a `browserOnly()` component
 
-TypeScript accepts the component as a JSX tag when the one you wrapped returns an
-HTML element, a fragment or `null`, and it checks the same props. A component
-that returns anything else, such as a string, `undefined`, a portal or an SVG
+TypeScript accepts the component as a JSX tag when the type of the one you
+wrapped says it returns an HTML element, a fragment or `null`. It checks the same
+props, unless the component is generic: TypeScript cannot infer those. A component
+typed to return anything else, such as a string, nothing, a portal or an SVG
 element that a chart library made, can be registered, but rendering it as a tag
 reports `TS2786`. Put such a result in a `<div>`, or return `null` for nothing.
 
