@@ -22,7 +22,8 @@ body {
   color: var(--g-fg);
   font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
-:focus-visible { outline: 2px solid var(--g-fg); outline-offset: 2px; }
+/* Only the gallery's own controls: a ring inside a surface is the stylesheet's. */
+:is(.g-top, .g-nav, .g-entry > header) :focus-visible, .g-code:focus-visible { outline: 2px solid var(--g-fg); outline-offset: 2px; }
 
 .g-top {
   grid-area: top;
