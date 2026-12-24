@@ -505,7 +505,9 @@ missing or repeated one is `CLI-004`, whose snippet is the whole page, part by
 part. A name that the code of the page uses and `src/main.rs` does not import
 is `CLI-004` too, with the same snippet. So is an `Arc::new(AppState {` literal
 that is not below `pages.finalize()` in its block, since the bind put in before
-that line declares what the literal reads. The page takes minimal's shape,
+that line declares what the literal reads. Where `Cargo.toml` has no
+`forma-ir`, which the code of the page uses, the snippet has a part for it: the
+`cargo add` line that adds it. The page takes minimal's shape,
 which reads its route's mode from the manifest, where the code of `src/main.rs`
 (without its comments and strings) has all of minimal's marks of it
 (`Option<PageHandle<`, `manifest.route(`, `RouteMode::`, `PageConfig {`,
