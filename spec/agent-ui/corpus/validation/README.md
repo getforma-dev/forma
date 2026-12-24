@@ -4,7 +4,7 @@ One corpus for two validators: the engine of `@getforma/a2ui` in the browser, an
 
 | File | What it is | Who writes it |
 |---|---|---|
-| `cases.json`, `tree.json`, `data.json`, `reports.json`, `extensions.json` | Messages and the verdict on each, for three settings: every rule, then more on the tree, on writes to the data, on the place a report names, and on metadata and the older names of a component's envelope | People |
+| `cases.json`, `tree.json`, `data.json`, `reports.json`, `extensions.json`, `settings.json` | Messages and the verdict on each, for three settings: every rule, then more on the tree, on writes to the data, on the place a report names, on metadata and the older names of a component's envelope, and on bindings that stand where a catalog asks for settings | People |
 | `upstream-verdicts.json` | What upstream's own validator says about many small messages, whole and broken | `node scripts/a2ui-upstream-verdicts.mjs` |
 
 ## A file of cases

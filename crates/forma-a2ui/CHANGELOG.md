@@ -14,6 +14,8 @@
 - `IssuedActions`, `decode_action` and `take_once`: only an action that a surface of this thread offers now is taken, with the context it was offered with, and held to what the catalog declares in `dev_getforma_actions`.
 - `read_message` reads any message of a page, and `read_data_model` the data it returns, up to 1,048,576 bytes and only for a surface that was created to return it.
 - A reserved key and a malformed binding are also refused in a component's plain data, as in the browser.
+- A `@path` or a `@call` where a catalog asks for an object of settings is refused, as in the browser, also when the catalog leaves that object open.
+- A key beside `extensions` in the metadata of a message is refused with any settings, as in the browser.
 - The conformance harness for the validator's side: 369 of upstream's cases pass, and the pending list names the rest.
 - The conformance harness for the validator's side: 190 of upstream's cases pass, and the pending list names the rest.
 - `ServedCatalogs`: the catalogs that a page and a server have in common, in the page's order. An older version is served until a moment the application states. Nothing in common is `CATALOG_NOT_FOUND`. Upstream's 13 cases on agreeing about catalogs pass.

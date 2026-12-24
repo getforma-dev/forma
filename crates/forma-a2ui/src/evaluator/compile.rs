@@ -6,7 +6,10 @@ use serde_json::{Map, Value};
 
 use super::format::Format;
 use super::pattern::Pattern;
-use super::{same, standard_kinds, Allowed, Condition, Kinds, Node, Others, Schemas, Target};
+use super::{
+    same, standard_asks, standard_kinds, Allowed, Asks, Condition, Kinds, Node, Others, Schemas,
+    Target, BINDING_KEYS,
+};
 use crate::catalog::{is_identifier, CatalogError, ENVELOPE_KEYS};
 use crate::generated::schema::place;
 use crate::pointer::join;
@@ -207,8 +210,12 @@ impl Compiler {
         for members in &unions {
             admits = admits.and(members.iter().map(of).fold(Kinds::NONE, Kinds::or));
         }
+        let parts = every.iter().chain(unions.iter().flatten());
+        let asks = parts.filter_map(|part| Some(self.nodes.get(*part)?.asks));
+        let asks = asks.fold(own_asks(self.nodes.get(at)?), Asks::max);
         if let Some(node) = self.nodes.get_mut(at) {
             node.admits = admits;
+            node.asks = asks;
         }
         if let Some(slot) = depths.get_mut(at) {
             *slot = Some(deepest + 1);
@@ -372,6 +379,30 @@ impl Compiler {
                     "must refer to a leaf definition of this catalog or to one of the standard's common types. Nothing is fetched",
                 )
             })
+    }
+}
+
+/// What a schema asks for where a binding stands, without what it combines.
+fn own_asks(node: &Node) -> Asks {
+    if BINDING_KEYS
+        .iter()
+        .any(|key| node.properties.contains_key(*key))
+    {
+        return Asks::Binding;
+    }
+    if let Some(Target::Standard(target)) = node.reference {
+        return standard_asks(target);
+    }
+    let rules = |others: &Others| !matches!(others, Others::Open);
+    let of_object = (node.kinds != Kinds::ANY && node.kinds.and(Kinds::OBJECT) != Kinds::NONE)
+        || !node.properties.is_empty()
+        || !node.required.is_empty()
+        || rules(&node.additional)
+        || rules(&node.unevaluated);
+    if of_object {
+        Asks::Settings
+    } else {
+        Asks::Nothing
     }
 }
 
