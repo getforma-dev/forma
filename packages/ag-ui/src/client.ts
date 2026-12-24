@@ -7,6 +7,7 @@ import { openRunSignal, type RunSignal } from './stop.js';
 import { createRunStore, safely, writeTo, type EventFamily, type RunFailure, type RunStatus, type RunStore, type Settlement } from './store.js';
 import { startTimeouts, type Timeouts } from './timeout.js';
 import { RequestError, buildInput, openStream, placeMissing, readChunks, type RunRequest } from './transport.js';
+import { versionWarning } from './version.js';
 
 /**
  * Sees each parsed payload first, before anything is checked, so it can translate a shape. `null` drops it.
@@ -113,7 +114,8 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
     const accept = (event: AgUiEvent) => {
       checkOrder(event);
       if (event.type === 'RUN_STARTED') {
-        // FORMA-471: the warning for a newer `event.protocolVersion` goes here.
+        const newer = versionWarning(event.protocolVersion);
+        if (newer) writer.warn(newer);
         // The request has begun to count, so what the page sent is now part of the conversation.
         const first = sent === undefined ? undefined : JSON.parse(sent) as RunAgentInput;
         if (first) writer.replaceConversation(placeMissing(store.conversation(), first.messages));
