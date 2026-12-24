@@ -1,0 +1,163 @@
+// What an agent sends reaches a page through @getforma/ag-ui and @getforma/a2ui, so
+// neither package may hold a way to turn a string into markup or code. The source and
+// the production bundles are parsed, not searched: a comment or a longer name that
+// mentions a sink is not a finding, and a property reached through brackets is. A name
+// put together at run time, or a method kept in a variable first, is beyond a parser.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { build } from 'esbuild';
+import ts from 'typescript';
+import { EXPERIMENTAL_NPM_PACKAGES } from './experimental-line.mjs';
+import { ROOT, bundle, publicEntries } from './agent-ui-size.mjs';
+
+const HTML_SINKS = new Set(['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'setHTMLUnsafe', 'parseHTMLUnsafe', 'createContextualFragment',
+  'parseFromString', 'srcdoc', 'dangerouslySetInnerHTML', 'trustedHtml']);
+/** Exports of @getforma/core that parse an HTML string, under names too common to refuse everywhere. */
+const CORE_HTML_IMPORTS = new Set(['template', 'templateMany']);
+
+/** The last name in the expression a member is read from: `ownerDocument` for `node.ownerDocument!`. */
+function receiverName(node) {
+  while (ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node) || ts.isAsExpression(node)) node = node.expression;
+  if (ts.isIdentifier(node)) return node.text;
+  if (ts.isPropertyAccessExpression(node)) return node.name.text;
+  return ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression) ? node.argumentExpression.text : '';
+}
+
+/** Every use of a refused construct in one file, as `rule: text`. */
+function violations(code, fileName = 'source.ts') {
+  const found = [];
+  const report = (rule, node) => found.push(`${rule}: ${node.getText().slice(0, 60)}`);
+  const literal = node => node && ts.isStringLiteralLike(node) ? node.text : undefined;
+  const writesDocument = (node, member) => /^write(ln)?$/.test(member) && /doc(ument)?$/i.test(receiverName(node.expression));
+  const visit = node => {
+    if (ts.isIdentifier(node)) {
+      const parent = node.parent;
+      if (HTML_SINKS.has(node.text)) report('HTML sink', parent);
+      if (node.text === 'eval') report('eval', parent);
+      if (node.text === 'Function' && !ts.isTypeNode(parent) && !(ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword)) report('Function constructor', parent);
+      if (node.text === 'console') report('console', parent);
+    } else if (ts.isElementAccessExpression(node)) {
+      const name = literal(node.argumentExpression);
+      if (HTML_SINKS.has(name) || writesDocument(node, name)) report('HTML sink', node);
+      if (name === 'eval') report('eval', node);
+      if (name === 'Function') report('Function constructor', node);
+      if (name === 'console') report('console', node);
+    } else if (ts.isPropertyAssignment(node)) {
+      if (HTML_SINKS.has(literal(node.name))) report('HTML sink', node);
+    } else if (ts.isComputedPropertyName(node)) {
+      if (HTML_SINKS.has(literal(node.expression))) report('HTML sink', node.parent);
+    } else if (ts.isPropertyAccessExpression(node)) {
+      if (writesDocument(node, node.name.text)) report('HTML sink', node);
+    } else if (ts.isCallExpression(node)) {
+      const callee = node.expression.getText().split('.').at(-1);
+      if (/^set(Attribute|AttributeNS|Attr)$/.test(callee) && node.arguments.some(argument => HTML_SINKS.has(literal(argument)))) report('HTML sink', node);
+      if (/(^|\.)(Reflect\.(get|set|defineProperty)|Object\.defineProperty)$/.test(node.expression.getText()) && HTML_SINKS.has(literal(node.arguments[1]))) report('HTML sink', node);
+      if (/^set(Timeout|Interval)$/.test(callee) && literal(node.arguments[0]) !== undefined) report('eval', node);
+    } else if (ts.isImportDeclaration(node) && literal(node.moduleSpecifier)?.startsWith('@getforma/core')) {
+      const names = node.importClause?.namedBindings;
+      if (names && ts.isNamedImports(names)) for (const each of names.elements) if (CORE_HTML_IMPORTS.has((each.propertyName ?? each.name).text)) report('HTML sink', each);
+    }
+    if ((ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) && /javascript:/i.test(node.text)) report('javascript: address', node);
+    if (ts.isRegularExpressionLiteral(node) && /javascript:/i.test(node.text)) report('javascript: address', node);
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile(fileName, code, ts.ScriptTarget.Latest, true));
+  return found;
+}
+
+/** What the module graph of a built file reaches outside `directory`, by the bundler's own account. */
+async function outsideImports(entry, directory) {
+  const { metafile } = await build({ entryPoints: [entry], absWorkingDir: directory, bundle: true, write: false, metafile: true, format: 'esm', platform: 'neutral', packages: 'external', logLevel: 'silent' });
+  return Object.entries(metafile.inputs).flatMap(([input, { imports }]) => [
+    ...(input.startsWith('..') ? [input] : []), ...imports.filter(each => each.external).map(each => each.path)]);
+}
+
+/** The same for its type declarations: a type from an absent package breaks an application's type check. */
+function outsideTypes(entry, seen = new Set()) {
+  if (seen.has(entry)) return [];
+  seen.add(entry);
+  const { importedFiles, typeReferenceDirectives } = ts.preProcessFile(readFileSync(entry, 'utf8'));
+  return [...typeReferenceDirectives, ...importedFiles].flatMap(({ fileName }) =>
+    fileName.startsWith('.') ? outsideTypes(resolve(dirname(entry), fileName.replace(/\.js$/, '.d.ts')), seen) : [fileName]);
+}
+
+function manifestFailures(manifest) {
+  const failures = ['dependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies'].filter(kind => manifest[kind] && Object.keys(manifest[kind]).length);
+  return [...failures, ...Object.keys(manifest.peerDependencies ?? {}).filter(name => !name.startsWith('@getforma/')).map(name => `peer ${name}`)];
+}
+
+for (const name of EXPERIMENTAL_NPM_PACKAGES) {
+  test(`@getforma/${name}: no HTML sink, no code from a string and no javascript: address in the source`, () => {
+    const directory = resolve(ROOT, `packages/${name}/src`);
+    const files = readdirSync(directory, { recursive: true }).filter(file => /\.[cm]?[jt]sx?$/.test(file));
+    assert(files.includes('index.ts'), 'the scan must read the package');
+    const found = files.flatMap(file => violations(readFileSync(join(directory, file), 'utf8'), file)
+      .filter(each => !each.startsWith('console:')).map(each => `${file}: ${each}`));
+    assert.deepEqual(found, []);
+  });
+  test(`@getforma/${name}: no runtime dependency`, () => {
+    assert.deepEqual(manifestFailures(JSON.parse(readFileSync(resolve(ROOT, `packages/${name}/package.json`), 'utf8'))), []);
+  });
+}
+
+test('the production bundle of every page entry is free of the same constructs, and of console calls', async () => {
+  const pages = publicEntries().filter(entry => entry.page);
+  assert(pages.length >= 6);
+  for (const { specifier } of pages) {
+    const { code, inputs } = await bundle(`export * from ${JSON.stringify(specifier)};`);
+    assert(inputs.some(input => /^packages\/(a2ui|ag-ui)\/dist\//.test(input)), `${specifier}: the built package was not read`);
+    assert.deepEqual(violations(Buffer.from(code).toString(), 'bundle.js'), [], specifier);
+  }
+});
+
+test("@getforma/ag-ui's base entry reaches nothing outside its package, in code or in types", async () => {
+  const directory = resolve(ROOT, 'packages/ag-ui');
+  assert.deepEqual(await outsideImports('dist/index.js', directory), []);
+  assert.deepEqual(outsideTypes(join(directory, 'dist/index.d.ts')), []);
+});
+
+test('each source rule goes red on the construct it refuses and stays quiet on its neighbours', () => {
+  const red = {
+    'HTML sink': ['node.innerHTML = text;', 'node["outerHTML"] = text;', 'node.insertAdjacentHTML("beforeend", text);', 'const { innerHTML } = node;',
+      'import { setHTMLUnsafe } from "@getforma/core";', 'import { template as t } from "@getforma/core";', 'document.write(text);', 'window.document.writeln(text);',
+      'node.ownerDocument.write(text);', 'node.ownerDocument!.write(text);', 'document["write"](text);', 'frame["contentDocument"].write(text);', 'const draw = (doc: Document) => doc.write(text);',
+      'Reflect.set(node, "innerHTML", text);', 'Object.defineProperty(node, "innerHTML", { value: text });', '({ ["innerHTML"]: text });', 'const { ["innerHTML"]: markup } = node;',
+      'h("div", { dangerouslySetInnerHTML: { __html: text } });', 'h("iframe", { "srcdoc": text });', 'frame.setAttribute("srcdoc", text);', 'new DOMParser().parseFromString(text, "text/html");'],
+    eval: ['eval(text);', '(0, eval)(text);', 'globalThis["eval"](text);', 'setTimeout("run()", 1);'],
+    'Function constructor': ['new Function(text);', 'Function("return 1")();', 'const Make = globalThis.Function;', 'const Make = Function;'],
+    'javascript: address': ['link.href = "javascript:run()";', 'const url = `JavaScript:${text}`;', 'const test = /^javascript:/;'],
+    console: ['console.log(text);', 'globalThis.console.warn(text);', 'globalThis["console"].warn(text);'],
+  };
+  for (const [rule, cases] of Object.entries(red)) for (const code of cases) {
+    const found = violations(code);
+    assert(found.length > 0 && found.every(each => each.startsWith(`${rule}:`)), `${code} -> ${JSON.stringify(found)}`);
+  }
+  for (const code of ['// node.innerHTML = eval(text)\nnode.textContent = text;', 'const refused = new Set(["innerHTML", "srcdoc"]);', 'stream.write(text);', 'stream["write"](text);', 'Reflect.set(node, "title", "innerHTML");', '({ ["title"]: text });', 'let f: Function; f instanceof Function;',
+    'const template = component.template;', 'const evaluate = 1; const url = "https://example.com/javascript";', 'setTimeout(() => run(), 1);', 'node.setAttribute("title", "innerHTML is refused");'])
+    assert.deepEqual(violations(code), [], code);
+});
+
+test('the graph and manifest rules go red', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'forma-agent-ui-guard-'));
+  try {
+    const write = (path, text) => { mkdirSync(dirname(join(directory, path)), { recursive: true }); writeFileSync(join(directory, path), text); };
+    write('package/dist/index.js', 'import "./chunk.js"; export const base = 1;');
+    write('package/dist/chunk.js', 'export { value } from "../src-only.js";');
+    write('package/src-only.js', 'export const value = 1;');
+    write('outside.js', 'globalThis.outside = 1;');
+    const inside = join(directory, 'package');
+    assert.deepEqual(await outsideImports('dist/index.js', inside), []);
+    for (const [text, expected] of [['import { createSignal } from "@getforma/core"; export const value = createSignal;', '@getforma/core'], ['export const value = () => import("late");', 'late'],
+      ['import "node:fs"; export const value = 1;', 'node:fs'], ['import "../../outside.js"; export const value = 1;', '../outside.js']]) {
+      write('package/dist/chunk.js', text);
+      assert.deepEqual(await outsideImports('dist/index.js', inside), [expected]);
+    }
+    write('package/dist/index.d.ts', 'export type { Chunk } from "./chunk.js";');
+    write('package/dist/chunk.d.ts', 'export type Chunk = import("@getforma/core").SignalGetter<string>;');
+    assert.deepEqual(outsideTypes(join(inside, 'dist/index.d.ts')), ['@getforma/core']);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+  assert.deepEqual(manifestFailures({ dependencies: { left: '1' }, optionalDependencies: { right: '1' }, peerDependencies: { '@getforma/core': '^3.2.0', react: '19' } }), ['dependencies', 'optionalDependencies', 'peer react']);
+});

@@ -2,6 +2,8 @@
   "schema": 2,
   "policy": "Explicitly reviewed execution-bearing inputs for Linux overlap. Any membership/content drift chooses complete serial before work; no automatic reclassification. Product/harness/config/lock changes require renewed resource review. Full current tracked source is independently sealed inside each admitted run.",
   "roots": [
+    "crates/forma-a2ui",
+    "crates/forma-ag-ui",
     "crates/forma-ir-derive/src",
     "crates/forma-ir/examples",
     "crates/forma-ir/src",
@@ -10,6 +12,8 @@
     "crates/forma-server/src",
     "crates/forma-server/tests",
     "e2e",
+    "packages/a2ui",
+    "packages/ag-ui",
     "packages/build/browser-tests",
     "packages/build/scripts",
     "packages/build/src",
@@ -31,7 +35,8 @@
     "packages/router/src",
     "packages/router/tests",
     "packages/shared",
-    "scripts"
+    "scripts",
+    "spec"
   ],
   "files": [
     ".github/workflows/ci.yml",
@@ -83,7 +88,9 @@
     "packages/core/fuzz/expressions/out",
     "e2e/target",
     "e2e/fixtures/apps/target",
-    "packages/core/fuzz/target"
+    "packages/core/fuzz/target",
+    "packages/a2ui/dist",
+    "packages/ag-ui/dist"
   ],
   "excludePaths": [
     "e2e/fixtures/formajs-runtime.global.js",
@@ -116,7 +123,19 @@
     "packages/create-app/CONTRIBUTING.md",
     "packages/create-app/LICENSE",
     "packages/router/CHANGELOG.md",
-    "packages/router/LICENSE"
+    "packages/router/LICENSE",
+    "crates/forma-a2ui/README.md",
+    "crates/forma-a2ui/CHANGELOG.md",
+    "crates/forma-a2ui/LICENSE",
+    "crates/forma-ag-ui/README.md",
+    "crates/forma-ag-ui/CHANGELOG.md",
+    "crates/forma-ag-ui/LICENSE",
+    "packages/a2ui/README.md",
+    "packages/a2ui/CHANGELOG.md",
+    "packages/a2ui/LICENSE",
+    "packages/ag-ui/README.md",
+    "packages/ag-ui/CHANGELOG.md",
+    "packages/ag-ui/LICENSE"
   ],
   "generatedDirectoryNames": [
     "node_modules",

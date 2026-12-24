@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { NPM_PACKAGES, CRATE_PACKAGES, ROUTER_PACKAGE_SET, npmPackagesForVersion, packageIdentitiesForVersion, candidateNpmPackages } from './release-package-inventory.mjs';
+import { EXPERIMENTAL_NPM_PACKAGES } from './experimental-line.mjs';
 import { ROOT, versionFiles, assertReleaseSet, json } from './release-set.mjs';
 import { readRecordedSet } from './release-support.mjs';
 import { join } from 'node:path';
@@ -12,7 +13,7 @@ test('source builds and packs five npm packages with router before the CLI',()=>
   assert.deepEqual(NPM_PACKAGES,['core','compiler','build','router','create-app']);
   assert.equal(CRATE_PACKAGES.length,3);
   const root=json(join(ROOT,'package.json')),lock=json(join(ROOT,'package-lock.json'));
-  assert.deepEqual(new Set(root.workspaces),new Set(NPM_PACKAGES.map(name=>`packages/${name}`)));
+  assert.deepEqual(new Set(root.workspaces),new Set([...NPM_PACKAGES,...EXPERIMENTAL_NPM_PACKAGES].map(name=>`packages/${name}`)));
   for(const name of NPM_PACKAGES)assert(lock.packages[`packages/${name}`],name);
   assert(root.scripts.build.indexOf('packages/core')<root.scripts.build.indexOf('packages/router'));
 });
