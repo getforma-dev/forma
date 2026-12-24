@@ -14,7 +14,7 @@ use forma_ag_ui::{
 use futures_core::Stream;
 use serde_json::{json, Value};
 use support::event;
-use support::http::{ask, events, history, refused, with, Server};
+use support::http::{ask, events, history, refused, replay, with, Server};
 
 /// A store that takes its time, as a database does.
 struct Slow(MemoryThreadStore, Duration);
@@ -552,6 +552,115 @@ async fn a_save_over_an_old_revision_is_refused() {
         .await
         .unwrap();
     assert!(![first, second].contains(&again));
+}
+
+#[tokio::test]
+async fn a_replayed_thread_arrives_as_snapshots() {
+    let store = Arc::new(MemoryThreadStore::new());
+    let server = Server::answering(RunEndpoint::new(Arc::clone(&store)));
+    server.run("ada", &ask("t", "one")).await;
+    server.run("ada", &ask("t", "two")).await;
+
+    let events = server.run("ada", &replay("t")).await;
+    let types: Vec<_> = events.iter().map(|event| &event["type"]).collect();
+    assert_eq!(
+        types,
+        [
+            "RUN_STARTED",
+            "MESSAGES_SNAPSHOT",
+            "STATE_SNAPSHOT",
+            "RUN_FINISHED"
+        ]
+    );
+    let messages = events[1]["messages"].as_array().unwrap();
+    let said: Vec<_> = messages.iter().map(|it| it["content"].clone()).collect();
+    let answer = "Two changes went out today.";
+    assert_eq!(said, ["one", answer, "two", answer]);
+    assert!(events[1].get("metadata").is_none(), "nothing is missing");
+    assert_eq!(server.runs(), 2, "the agent does not run for it");
+}
+
+#[tokio::test]
+async fn a_deleted_thread_replays_nothing() {
+    let store = Arc::new(MemoryThreadStore::new());
+    let deleting = Arc::clone(&store);
+    let server = Server::new(RunEndpoint::new(Arc::clone(&store)), move |_, mut run| {
+        let store = Arc::clone(&deleting);
+        async move {
+            run.keep("notes", json!("my notes"));
+            run.text("a", "my secret").await.unwrap();
+            run.state_snapshot(json!({"it": "my secret"}))
+                .await
+                .unwrap();
+            let content = [("it".to_owned(), json!("my secret"))].into();
+            run.activity_snapshot("b", "x", content).await.unwrap();
+            // The person has it deleted while the agent still writes.
+            store.delete("ada", "open").await.unwrap();
+            let _ = run.complete().await;
+        }
+    });
+    server.run("ada", &ask("t", "my secret")).await;
+    let whole = json!(server.run("ada", &replay("t")).await).to_string();
+    assert_eq!(whole.matches("my secret").count(), 4);
+    assert!(!whole.contains("my notes"), "the page never gets those");
+
+    store.delete("ada", "t").await.unwrap();
+    let last = server.run("ada", &ask("open", "my secret")).await;
+    assert_eq!(last.last().unwrap()["code"], "THREAD_NOT_SAVED");
+    for thread_id in ["t", "open", "never"] {
+        let events = server.run("ada", &replay(thread_id)).await;
+        assert_eq!(events.len(), 3, "{events:?}");
+        assert_eq!(events[1]["type"], "MESSAGES_SNAPSHOT");
+        assert_eq!(events[1]["messages"], json!([]));
+        assert!(!json!(events).to_string().contains("secret"));
+        // To ask did not make it.
+        assert_eq!(store.load("ada", thread_id).await.unwrap(), None);
+    }
+    // A later run on the same id starts from nothing.
+    server.run("ada", &ask("t", "again")).await;
+    let input = server.last_input();
+    assert_eq!(history(&input), ["user:again"]);
+    assert_eq!((input.kept("notes"), input.activities().len()), (None, 0));
+}
+
+#[tokio::test]
+async fn the_log_stays_under_its_bound_after_10_000_updates() {
+    let store = Arc::new(MemoryThreadStore::new());
+    let server = Server::new(
+        RunEndpoint::new(Arc::clone(&store)),
+        |input, mut run| async move {
+            let run_id = input.run_id().to_owned();
+            for n in 0..1_000 {
+                let content = [("n".to_owned(), json!([n, "x".repeat(1_000)]))].into();
+                let id = format!("activity {}", n % 100);
+                run.activity_snapshot(&id, "x", content).await.unwrap();
+                let patch = json!([{"op": "add", "path": "/n/-", "value": n}]);
+                let change = json!({"type": "ACTIVITY_DELTA", "messageId": id, "activityType": "x", "patch": patch});
+                run.emit(event(change)).await.unwrap();
+                run.text(format!("{run_id}/{n}"), "x".repeat(100))
+                    .await
+                    .unwrap();
+            }
+            run.complete().await.unwrap();
+        },
+    );
+    let mut sizes = Vec::new();
+    for _ in 0..5 {
+        server.run("ada", &ask("t", "go on")).await;
+        let thread = store.load("ada", "t").await.unwrap().unwrap().thread;
+        assert_eq!(thread.entries().len(), 200);
+        assert_eq!(thread.activities().count(), 64);
+        let last = thread.activities().find(|it| it.id == "activity 99");
+        assert_eq!(
+            json!(last.unwrap().content)["n"],
+            json!([999, "x".repeat(1_000), 999])
+        );
+        assert_eq!(thread.activities().find(|it| it.id == "activity 0"), None);
+        sizes.push(serde_json::to_string(&thread).unwrap().len());
+    }
+    // 10,000 updates of activities and 5,000 messages, and each run leaves as much as the first.
+    let (least, most) = (sizes.iter().min().unwrap(), sizes.iter().max().unwrap());
+    assert!(most - least < 2_000 && *most < 200_000, "{sizes:?}");
 }
 
 #[tokio::test]

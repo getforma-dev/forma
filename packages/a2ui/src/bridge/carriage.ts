@@ -46,6 +46,7 @@ export interface Outgoing {
   readonly surfaceId: string | undefined;
   readonly shows: unknown;
   readonly paint: boolean;
+  readonly replay: boolean;
   readonly messages: readonly RendererToAgentMessage[];
   readonly capabilities: RendererCapabilities;
   readonly data: RendererDataModel | undefined;
@@ -54,7 +55,7 @@ export interface Outgoing {
 }
 
 /** 3.2, 3.3 and 4. */
-export function writeRequest({ action, surfaceId, shows, paint, messages, capabilities, data, catalog }: Outgoing): Pick<RunAgentInput, 'forwardedProps' | 'context'> {
+export function writeRequest({ action, surfaceId, shows, paint, replay, messages, capabilities, data, catalog }: Outgoing): Pick<RunAgentInput, 'forwardedProps' | 'context'> {
   const version = 1;
   return {
     forwardedProps: {
@@ -62,6 +63,7 @@ export function writeRequest({ action, surfaceId, shows, paint, messages, capabi
       forma: {
         ...(surfaceId !== undefined && { surface: { version, surfaceId, ...(shows !== undefined && { shows }) } }),
         ...(paint && { paint: { version } }),
+        ...(replay && { replay: { version } }),
         a2ui: {
           version,
           ...(messages.length > 0 && { messages }),
