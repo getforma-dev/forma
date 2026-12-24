@@ -18,8 +18,9 @@ no virtual DOM.
 
 ## What it looks like
 
-A page is a TSX component. This is the counter from the minimal starter,
-shortened:
+A page is a TSX component. This is the counter island from the minimal starter's
+`admin/src/home/app.tsx`, shortened; the page component around it,
+`Home(props: HomeProps)`, and its `mount` call are left out:
 
 ```tsx
 import { h, activateIslands, createSignal } from '@getforma/core';
@@ -40,7 +41,7 @@ await activateIslands({ Counter });
 The component runs once. When `count` changes, the one text node that reads it
 updates. Nothing re-renders.
 
-A Rust handler supplies the data. This excerpt is from the starter's
+A Rust handler supplies the data. This is condensed from the starter's
 `src/main.rs`; the full handler also covers the explicit Browser mode:
 
 ```rust
@@ -59,16 +60,17 @@ match home.render(&HomeProps { count: 7 }, &ctx) {
 }
 ```
 
-If the page and the handler disagree, the server does not start. Change the
-Rust field and its value to a `String`, and `cargo run` exits before it opens a
-port, naming both lines:
+If the Rust type cannot supply what the page declares, the server does not
+start. Change the Rust field and its value to a `String`, and `cargo run` exits
+before it opens a port, naming both lines:
 
 ```text
 BIND-102 route / props count: TypeScript declares number, Rust declares string; TypeScript app.tsx:3:20; Rust src/main.rs:21:5
 ```
 
 The server's response already contains the rendered counter. The comment
-markers tell the island which nodes to adopt:
+markers enclose the text the island will update. This is the starter's full
+counter, with line breaks added and four `data-forma-*` attributes left out:
 
 ```html
 <section aria-label="Counter" data-forma-island="0" data-forma-component="Counter">
@@ -105,8 +107,10 @@ of `/about` as well: that page has no island, so the response contains no
 Other ways in:
 
 - **Without the CLI:** `npx @getforma/create-app@3.2.0 my-app --template minimal`,
-  then follow the generated README. See [scaffolder usage](packages/create-app/README.md)
-  and [rendering modes](packages/create-app/docs/RENDERING-PHASES.md).
+  then follow the generated README. Its quick start builds Browser mode; for the
+  Rust rendering shown above, run `npm run build:ssr` instead of `npm run build`.
+  See [scaffolder usage](packages/create-app/README.md) and
+  [rendering modes](packages/create-app/docs/RENDERING-PHASES.md).
 - **Browser only, no Rust:** install `@getforma/core@3.2.0` and follow the
   [core quickstart](packages/core/README.md). That path needs neither Rust nor FMIR.
 - **In your browser:** the [playground](https://getforma.dev/play/) and the
@@ -122,8 +126,8 @@ Each line names where to look, so you can check it on your own machine.
 | FMIR module for the home page | 761 bytes | `admin/dist/home.*.ir` |
 | FMIR module for the About page | 404 bytes | `admin/dist/about.*.ir` |
 | JavaScript sent for `/about` | none | `curl -s 127.0.0.1:3000/about` has no `<script>` |
-| JavaScript sent for `/`, one island | 26.6 KB gzip | `admin/dist/size-report.json` |
-| Response policy | nonce CSP, Trusted Types, subresource integrity | `curl -sI 127.0.0.1:3000/` |
+| JavaScript sent for `/`, one island | 26.6 KB gzip | `admin/dist/home.*.js.gz` |
+| Response policy | nonce CSP, Trusted Types, subresource integrity | `curl -si 127.0.0.1:3000/` (CSP in the headers, `integrity` on the tags) |
 
 One observation, not a benchmark: on Linux x86-64 with Rust 1.97.0, the
 starter's release build was a 3.5 MB binary whose resident memory peaked at
@@ -137,10 +141,14 @@ Comparative results, with methods and raw data, are on the
   component library will not drop in.
 - **The server path accepts a subset of TSX.** It is
   [defined here](packages/compiler/docs/subset.md). Components cannot receive
-  `children`, nesting is inlined to three levels, and arithmetic, filtering or
-  mapping over server data belongs in your Rust handler.
+  `children`, they nest at most three deep below the page, and arithmetic or
+  filtering over server data belongs in your Rust handler. Render rows from an
+  array prop with `createList`, not `.map()`.
 - **No silent fallback.** Source the compiler cannot prove fails the build with
-  a coded diagnostic. Browser rendering is something you choose explicitly.
+  a coded diagnostic. A gap to know about in 3.2: in a page or plain component
+  (not an island), only the first `return` is compiled and later ones are ignored
+  without a warning, so put conditions inside the returned markup. Browser
+  rendering is something you choose explicitly.
 - **No streaming** of native pages, no JavaScript SSR and no built-in
   server-component cache.
 - **You bring the application.** APIs, authentication and storage are yours.
@@ -152,16 +160,17 @@ These are different trades, not a ranking.
 | | You write UI in | The server renders with | The interactive part |
 |---|---|---|---|
 | **Forma** | A TSX subset | Rust, walking a compiled binary. No JavaScript engine. | The same components, activated as islands and checked against the server's HTML |
-| Server templates (Askama, Tera, Jinja) with htmx or Alpine | A template language | The server's own language | Written separately from the template |
+| Server templates (Askama, Tera, Jinja) with htmx or Alpine | A template language | The server's own language | HTML attributes in the template: htmx fetches HTML from the server, Alpine runs JavaScript expressions |
 | Leptos, Dioxus | Rust | Rust | The same Rust components, compiled to WebAssembly |
 | Topcoat | Rust, in a `view!` macro | Rust | Rust expressions translated to JavaScript, plus fragments the server re-renders |
-| Next.js, Astro | JSX, TSX or framework components | A JavaScript runtime | The same components. React libraries work. |
+| Next.js, Astro | JSX or TSX; in Astro, `.astro` files plus React, Vue or other framework components | A JavaScript runtime | The framework components you mark to run in the browser. React libraries work. |
 | RustJX, rari | React TSX | A JavaScript engine embedded in a Rust server | React itself |
 
 Rendering request data into a template on the server is old and it works.
 Forma adds one thing to that: the server's HTML and the browser's behavior come
-from the same typed component, and the compiler refuses source it cannot prove
-renders the same way in both places.
+from the same typed component. The compiler is built to refuse source that would
+render differently in the two places. If an island still does not match the
+server's HTML, it stays inactive and reports a coded error.
 
 Choose Forma when you want to write UI in TypeScript and serve it from a small
 Rust binary with no JavaScript runtime to operate. If you need the React
@@ -207,10 +216,12 @@ five read-only tools, so an editor or agent can see the project before it
 changes anything: which routes exist, which Rust type feeds each page, what a
 diagnostic means, and what a new page would change.
 
-Add `--agents claude` to the `new` command above to set up Claude Code, or
-[configure another client](packages/cli/README.md#connect-an-editor). Then
-preview a page as one diff across the TSX file, the build entries and the Rust
-handler:
+To set up Claude Code, run
+`npx --offline --no-install @getforma/cli agents --client claude` in
+`my-app/admin`, or
+[configure another client](packages/cli/README.md#connect-an-editor). Then, in
+the same folder, preview a page as one diff across the TSX file, the build
+entries and the Rust handler:
 
 ```sh
 npx --offline --no-install @getforma/cli add page repairs --route /repairs
