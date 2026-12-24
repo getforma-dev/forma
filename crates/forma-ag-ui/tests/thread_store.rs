@@ -572,7 +572,7 @@ async fn deleting_an_owner_removes_every_thread_of_theirs() {
     assert_eq!(kept(&store, "ben", "1").await, ["user:1"]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_idle_thread_expires() {
     let store = MemoryThreadStore::new().idle(Duration::from_millis(400));
     let revision = store

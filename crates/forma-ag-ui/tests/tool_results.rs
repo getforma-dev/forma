@@ -464,6 +464,71 @@ async fn a_request_that_ends_with_the_servers_own_result_is_served() {
     assert_eq!(history(&server.last_input()).last().unwrap(), "tool:2");
 }
 
+/// The page names its result after the call, so a call whose result could not
+/// come back is refused in the run that makes it.
+#[tokio::test]
+async fn a_page_tool_call_has_an_id_that_its_result_can_carry() {
+    for in_chunks in [false, true] {
+        for (length, name, is_taken) in [
+            (249, "confirm", true),
+            (250, "confirm", false),
+            (250, "the_agents_own", true),
+        ] {
+            let store = Arc::new(MemoryThreadStore::new());
+            let id = "c".repeat(length);
+            let call = id.clone();
+            let server = Server::new(endpoint(&store), move |input, mut run| {
+                let call = call.clone();
+                async move {
+                    if input.question().is_none() {
+                        return run.complete().await.map(drop).unwrap();
+                    }
+                    let made = if in_chunks {
+                        run.emit(event(json!({
+                            "type": "TOOL_CALL_CHUNK", "toolCallId": call,
+                            "toolCallName": name, "delta": "{}",
+                        })))
+                        .await
+                    } else {
+                        run.tool_call_start(&call, name).await
+                    };
+                    match made {
+                        Ok(()) => assert!(is_taken),
+                        Err(RunError::Sink(ThreadSinkError::CallIdTooLong { tool })) => {
+                            assert!(!is_taken);
+                            assert_eq!(tool, "confirm");
+                            return;
+                        }
+                        Err(error) => panic!("{error}"),
+                    }
+                    run.complete().await.unwrap();
+                }
+            });
+            let input = with(ask("t", "Send it?"), json!({"tools": [tool("confirm")]}));
+            let events = server.run("ada", &input).await;
+            let is_pending = is_taken && name == "confirm";
+            assert_eq!(
+                kept(&store).await.waiting_tool(&id).is_some(),
+                is_pending,
+                "{length} {name}"
+            );
+            let end = if is_taken {
+                "RUN_FINISHED"
+            } else {
+                "RUN_ERROR"
+            };
+            assert_eq!(events.last().unwrap()["type"], end);
+            if is_pending {
+                let result_id = format!("{id}-result");
+                server
+                    .run("ada", &answer(&[result(&result_id, &id, json!(YES))]))
+                    .await;
+                assert_eq!(server.last_input().results().len(), 1);
+            }
+        }
+    }
+}
+
 /// An agent that calls `confirm` for the first question, and does `later` after that.
 fn once<F>(store: &Arc<MemoryThreadStore>, arguments: &'static str, later: F) -> Server
 where

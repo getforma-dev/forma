@@ -3,11 +3,16 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+// A test may pause the clock of the runtime. Without the feature there is none.
+#[cfg(not(feature = "axum"))]
+use std::time::Instant;
 use std::{error, fmt};
 
 use serde::{Deserialize, Serialize};
 use serde_json::ser::{Formatter, Serializer};
+#[cfg(feature = "axum")]
+use tokio::time::Instant;
 
 use crate::input::MAX_ID;
 #[cfg(feature = "axum")]
