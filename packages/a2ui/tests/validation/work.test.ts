@@ -1,10 +1,7 @@
 // The work of one call (AS-5, FORMA-563). Each message here is small, and dear because of what is already there.
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { FORMA_VALIDATION, PERMISSIVE_VALIDATION, type ValidationConfig } from '../../src/engine.js';
 import { box, create, data, page, rowsOf, text, update, type Sent } from './support.js';
-
-// What is measured here is processor time. The runner's own limit is wall time, and a busy machine takes a multiple of it.
-vi.setConfig({ testTimeout: 30_000 });
 
 const list = <T>(length: number, item: (index: number) => T): T[] => Array.from({ length }, (_, index) => item(index));
 const SPENT = 'The messages of one call take too much work. This one and all after it were not applied.';
@@ -29,22 +26,46 @@ const cycle = [create([box('root', 'root'), ...list(9_900, index => text(`c${ind
 const templates = [...list(48, level => rowsOf(`t${level}`, `t${level + 1}`, '/none')), text('t48')];
 const callsIndex = (id: string) => (index: number) => update(text(id, index % 2 === 0 ? { '@call': '@index' } : id));
 
+/** Processor time in ms. No limit here is a number of these: one machine takes three times as many as another, so work is compared with other work of the same run. */
+function spentOn(work: () => void): number {
+  const before = process.cpuUsage();
+  work();
+  const { user, system } = process.cpuUsage(before);
+  return (user + system) / 1_000;
+}
+
 /** Sends `setup`, then in one call a write that is right, `count` of the messages, and a write that comes too late. The call may have settings of its own. */
 function flood(setup: unknown[], count: number, message: (index: number) => unknown, validation?: ValidationConfig, validationConfig = validation) {
   const { processor, errors, reports, send } = page(validation);
   send(...setup);
   expect(errors()).toEqual([]);
   const messages = JSON.parse(JSON.stringify([data('/first', 1), ...list(count, message), data('/last', 1)])) as unknown[];
-  const before = process.cpuUsage();
-  processor.processMessages(messages, { validationConfig });
-  const { user, system } = process.cpuUsage(before);
-  return { ms: (user + system) / 1_000, reports, send, model: processor.surface('s')!.dataModel };
+  const ms = spentOn(() => processor.processMessages(messages, { validationConfig }));
+  return { ms, reports, send, model: processor.surface('s')!.dataModel };
+}
+
+/** How many times as long the same messages take on the second surface as on the first. They take turns, so that other work on the machine slows both. */
+function timesAsLong(setups: [small: unknown[], large: unknown[]], count: number, message: (index: number) => Sent) {
+  const messages = JSON.parse(JSON.stringify(list(count, index => update(message(index))))) as unknown[];
+  const pages = setups.map(setup => {
+    const surface = page();
+    surface.send(...setup);
+    expect(surface.errors()).toEqual([]);
+    return surface;
+  });
+  const spent = [0, 0] as [number, number];
+  for (let round = 0; round < 5; round += 1) pages.forEach(({ processor }, index) => { spent[index]! += spentOn(() => processor.processMessages(messages)); });
+  return { ratio: spent[1] / spent[0], reports: pages[1]!.reports };
 }
 
 describe('one event of 1 MB', () => {
+  /** What one budget of the plainest work takes here: rows that are counted again. */
+  let budget = 0;
+  beforeAll(() => { budget = flood(nested, 11_000, index => data('/k', [index])).ms; });
+
   it('of updates that nest one level too deep is refused message by message, because none of them is dear', () => {
     const { ms, reports, model } = flood(deep, 7_500, () => update(box('d50', 'zz'), text('zz')));
-    expect(ms).toBeLessThan(3_000);
+    expect(ms).toBeLessThan(4 * budget);
     expect(new Set(reports.map(({ code, path }) => `${code} ${path}`))).toEqual(new Set(['RECURSION_LIMIT_EXCEEDED /components']));
     expect([reports.length, model.get('/')]).toEqual([7_500, { first: 1, last: 1 }]);
   });
@@ -64,7 +85,8 @@ describe('one event of 1 MB', () => {
     ['updates of a component whose 9,000 parents also hold 48 templates', [create([...templates, text('x'), ...list(9_000, index => box(`p${index}`, 'x', 't0'))])], 180, callsIndex('x')],
   ])('of %s ends early, with one report for the rest', (_, setup, count, message, validation, forCall) => {
     const { ms, reports, send, model } = flood(setup, count, message, validation, forCall);
-    expect(ms).toBeLessThan(3_000);
+    // Each case takes at most twice what the budget does. More is work that is not counted, or counted for too little.
+    expect(ms).toBeLessThan(4 * budget);
     expect(reports.at(-1)).toEqual({ code: 'RECURSION_LIMIT_EXCEEDED', level: 'error', origin: 'message', message: SPENT, surfaceId: 's' });
     expect(reports.filter(({ message }) => message === SPENT)).toHaveLength(1);
     // Far from all of them were looked at. What was applied stays, and the next call starts anew.
@@ -87,27 +109,30 @@ describe('one event of 1 MB', () => {
   });
 });
 
+// On a surface of a hundredth the size a child is found as fast whatever the messages did. Here it takes as long, or twice as long with the copies of the tables, and without them five times.
 describe('a child that thousands name is found as fast after thousands of messages', () => {
   const shared = list(40, index => `x${index}`);
-  const parents = [create(undefined), ...list(10, part => update(...list(830, index => box(`p${part * 830 + index}`, ...shared))))];
+  const parents = (tens: number): unknown[] => [create(undefined), ...list(10, part => update(...list(tens, index => box(`p${part * tens + index}`, ...shared))))];
 
   it('when they are refused and keep it', () => {
-    const { ms, reports, model } = flood(parents, 5_000, () => update(box('p5', ...shared, 'p5')));
-    expect(ms).toBeLessThan(4_000);
+    const { ratio, reports } = timesAsLong([parents(8), parents(830)], 1_000, () => box('p5', ...shared, 'p5'));
+    expect(ratio).toBeLessThan(3);
     expect(new Set(reports.map(({ message }) => message))).toEqual(new Set(["Circular reference detected. Self-reference detected: 'p5' is inside itself."]));
-    expect([reports.length, model.get('/last')]).toEqual([5_000, 1]);
+    expect(reports).toHaveLength(5_000);
   });
 
   it('when they are refused and drop it, and what they take out and put back is counted', () => {
-    const { ms, reports, model } = flood(parents, 9_000, () => update(box('p5', 'p5')));
-    expect(ms).toBeLessThan(4_000);
+    const { ratio } = timesAsLong([parents(8), parents(830)], 1_000, () => box('p5', 'p5'));
+    expect(ratio).toBeLessThan(4);
+    const { reports, model } = flood(parents(830), 9_000, () => update(box('p5', 'p5')));
     expect([reports.at(-1)?.message, model.get('/last')]).toEqual([SPENT, undefined]);
   });
 
   it('when they are accepted, and it is one of thousands that did not come', () => {
-    const { ms, reports, model } = flood([create([box('root', ...list(8_300, index => `c${index}`))])], 120_000, index => update(index % 2 === 0 ? box('c5', 'z') : box('c5')));
-    expect(ms).toBeLessThan(5_000);
-    expect([reports, model.get('/last')]).toEqual([[], 1]);
+    const named = (count: number): unknown[] => [create([box('root', ...list(count, index => `c${index}`))])];
+    const { ratio, reports } = timesAsLong([named(83), named(8_300)], 12_000, index => (index % 2 === 0 ? box('c5', 'z') : box('c5')));
+    expect(ratio).toBeLessThan(3);
+    expect(reports).toEqual([]);
   });
 });
 

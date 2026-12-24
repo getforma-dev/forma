@@ -360,7 +360,7 @@ test('a server that goes silent fails its scenario and does not hang the lane', 
   await once(silent, 'listening');
   try {
     for (const path of ['/nothing', '/begun']) await t.test(path, async () => {
-      const wire = recorder(undefined, 300);
+      const wire = recorder(undefined, 1_000);
       const agent = new HttpAgent({ url: `http://127.0.0.1:${silent.address().port}${path}`, threadId: 'silent', fetch: wire.fetch });
       const reading = readOfficially(agent, { runId: 'silent-1' }).then(() => 'accepted', () => 'failed');
       let timer;

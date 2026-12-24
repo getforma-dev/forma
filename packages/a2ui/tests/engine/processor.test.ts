@@ -260,7 +260,8 @@ describe('the processor', () => {
       processor.processMessages(create('t'));
       expect(surface.environment).toBe(processor.surface('t')!.environment);
       expect([surface.environment.locale, surface.environment.timeZone]).toEqual(['de-CH', undefined]);
-      expect(Math.abs(surface.environment.now().getTime() - Date.now())).toBeLessThan(1_000);
+      const [before, now, after] = [Date.now(), surface.environment.now().getTime(), Date.now()];
+      expect(before <= now && now <= after).toBe(true);
     } finally {
       document.documentElement.removeAttribute('lang');
     }

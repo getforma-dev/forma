@@ -26,7 +26,8 @@ function page(where, ...messages) {
 /** The components of the new surface, and the data. What the old one had besides is named by nothing any more. */
 const shown = (surface, ids) => ({ components: ids.map(id => surface.component(id).definition()), data: surface.dataModel.get('/') });
 
-test(`the engine gets from the old surface to the new one, for ${PAIRS} pairs`, { timeout: 300_000 }, async () => {
+// The time is for Cargo too, which may have to build the example first.
+test(`the engine gets from the old surface to the new one, for ${PAIRS} pairs`, { timeout: 900_000 }, async () => {
   const child = spawn('cargo', ['run', '--locked', '--quiet', '--release', '-p', 'forma-a2ui', '--example', 'differences', '--', SEED, String(PAIRS)], { cwd: ROOT, stdio: ['ignore', 'pipe', 'inherit'] });
   const exited = once(child, 'exit');
   let [pairs, changed] = [0, 0];
