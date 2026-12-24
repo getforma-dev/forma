@@ -1249,7 +1249,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | **Reserve** | | **500** | |
 | **Total** | **38,506 and 13,309** | **48,000** | **42,786** |
 
-- `node scripts/agent-ui-size-where.mjs` prints the "Built" column, and with `--modules` every module. A compressor shares what repeats between rows, so the rows of a group add up to more than the group, and the five groups to 735 less than the page. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
+- `node scripts/agent-ui-size-where.mjs` prints the "Built" column, and with `--modules` every module. A compressor shares what repeats between rows, so the rows of a group do not add up to the group, and the five groups come to 735 less than the page. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
 - A page that names only `text()`, `steps()` and `activities()` has its own line: 9,800 bytes gzip for `@getforma/ag-ui`, the sum of the five rows it loads. The proof's consumer, which does that much with 14 event types and no chunks, is 6,393. FORMA-470's size test holds the line: `packages/ag-ui/tests/size.test.ts`. Built: 9,707, which leaves 93.
 - The gate is the one ceiling, plus a ratchet per entry: growth fails until the pull request accepts it with `--write` (FORMA-459). The lines above are for planning: a module may pass its line while its group holds.
 - A group takes from the reserve only with a note in the pull request that does it.
