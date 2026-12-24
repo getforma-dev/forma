@@ -291,8 +291,8 @@ const WHERE = {
   handler: 'a new handler function, beside the others',
 };
 
-/** A css list of build.ts that a refusal may hold, which says nothing of project text: plain names. */
-const PLAIN_LIST = "\\[(?:'[\\w.-]{1,40}'(?:, )?){0,4}\\]";
+/** A css list of build.ts that a refusal may hold, which says nothing of project text: plain names, in either quotes. */
+const PLAIN_LIST = `\\[(?:(?:'[\\w.-]{1,40}'|"[\\w.-]{1,40}")(?:, )?){0,4}\\]`;
 const PLAIN_CSS = new RegExp(`\\bcss: (${PLAIN_LIST})`);
 
 /**
