@@ -81,7 +81,8 @@ describe('a tool with side effects', () => {
   });
 
   it('leaving the effect out does not compile', () => {
-    const file = fileURLToPath(new URL('./no-effect.ts', import.meta.url));
+    // The compiler names every file with forward slashes, on Windows too.
+    const file = fileURLToPath(new URL('./no-effect.ts', import.meta.url)).replaceAll('\\', '/');
     const problems = (effect: string) => {
       const source = `import { createToolRegistry } from '../../src/index.js'; createToolRegistry().register({ name: 'a', description: '' }, () => 1${effect});`;
       const options: ts.CompilerOptions = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, strict: true, noEmit: true, skipLibCheck: true, types: [] };

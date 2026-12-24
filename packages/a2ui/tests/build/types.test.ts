@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import { expect, it } from 'vitest';
-import { edited, REPORTS, type Edit } from './support.ts';
+import { edited, REPORTS, slashed, type Edit } from './support.ts';
 
 const PACKAGE = resolve(__dirname, '../..');
 const options: ts.CompilerOptions = {
@@ -20,7 +20,7 @@ const sources = new Map<string, ts.SourceFile | undefined>();
 let last: ts.Program | undefined;
 /** What the compiler says, as `file: message`. The files that no edit touches are read and checked once. */
 function said(edits: readonly Edit[] = [], roots = ROOTS): string[] {
-  const changed = new Map(edits.map(([file, from, to = '']) => [join(REPORTS, file), edited(readFileSync(join(REPORTS, file), 'utf8'), from, to)]));
+  const changed = new Map(edits.map(([file, from, to = '']) => [slashed(join(REPORTS, file)), edited(readFileSync(join(REPORTS, file), 'utf8'), from, to)]));
   const host = ts.createCompilerHost(options, true);
   const { getSourceFile } = host;
   host.getSourceFile = (name, version, ...rest) => {
@@ -31,7 +31,7 @@ function said(edits: readonly Edit[] = [], roots = ROOTS): string[] {
   };
   const program = ts.createProgram(roots, options, host, last);
   last = program;
-  return ts.getPreEmitDiagnostics(program).map(({ file, messageText }) => `${file ? relative(REPORTS, file.fileName) : ''}: ${ts.flattenDiagnosticMessageText(messageText, ' ')}`);
+  return ts.getPreEmitDiagnostics(program).map(({ file, messageText }) => `${file ? slashed(relative(REPORTS, file.fileName)) : ''}: ${ts.flattenDiagnosticMessageText(messageText, ' ')}`);
 }
 
 const VIEW = 'SummaryTable.tsx', PICKER = 'PeriodPicker.tsx', CATALOG = 'catalog.ts', TYPES = 'generated/types.ts';

@@ -3,6 +3,7 @@
 // To write the example catalog again after a change: node tests/build/declare.mjs tests/fixtures/reports
 import { registerHooks } from 'node:module';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const source = new URL('../../src/', import.meta.url);
 registerHooks({ resolve: (specifier, context, next) => next(specifier === '@getforma/a2ui/define' ? new URL('define.ts', source).href : specifier, context) });
@@ -11,7 +12,7 @@ const { emitCatalog, writeCatalog } = await import(new URL('build/index.ts', sou
 const results = [];
 for (const folder of process.argv.slice(2).map(path => resolve(path))) {
   try {
-    const { default: declared } = await import(join(folder, 'catalog.ts'));
+    const { default: declared } = await import(pathToFileURL(join(folder, 'catalog.ts')).href);
     results.push({ files: Object.fromEntries(emitCatalog(declared, folder)), written: writeCatalog(declared, folder), again: writeCatalog(declared, folder, { check: true }) });
   } catch (error) {
     const { name, message, file, line, column, stack } = error;

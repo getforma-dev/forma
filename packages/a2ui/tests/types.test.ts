@@ -5,7 +5,8 @@ import { directionOf, isListed, readExamples, readMessages } from '../../../scri
 
 // The generated types through the TypeScript compiler: each value becomes one line,
 // `const d: <its type> = <the value>;`, in a file that exists only here.
-const VIRTUAL = resolve(__dirname, 'values-as-typed-constants.ts');
+// The compiler names every file with forward slashes, on Windows too.
+const VIRTUAL = resolve(__dirname, 'values-as-typed-constants.ts').replaceAll('\\', '/');
 
 interface Line { type: string; text: string }
 

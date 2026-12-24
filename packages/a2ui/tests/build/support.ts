@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect } from 'vitest';
 
+/** A path as the compiler and a module's address have it, on Windows too. */
+export const slashed = (path: string): string => path.replaceAll('\\', '/');
 export const REPORTS = resolve(__dirname, '../fixtures/reports');
 export const UPSTREAM = resolve(__dirname, '../../../../spec/vendor/a2ui/upstream');
 export const readJson = (file: string): Record<string, unknown> => JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;

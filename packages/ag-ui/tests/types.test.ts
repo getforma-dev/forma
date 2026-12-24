@@ -6,7 +6,8 @@ import { expect, it } from 'vitest';
 // The generated types against the vendored schema fixtures, through the TypeScript compiler:
 // each fixture document becomes one line, `const d: <its definition> = <the document>;`.
 const FIXTURES = new URL('../../../spec/vendor/ag-ui/upstream/spec/1.0/fixtures/', import.meta.url);
-const VIRTUAL = fileURLToPath(new URL('./fixtures-as-typed-constants.ts', import.meta.url));
+// The compiler names every file with forward slashes, on Windows too.
+const VIRTUAL = fileURLToPath(new URL('./fixtures-as-typed-constants.ts', import.meta.url)).replaceAll('\\', '/');
 
 interface Fixture { name: string; definition: string; text: string; keyword?: string; faulty?: unknown }
 
