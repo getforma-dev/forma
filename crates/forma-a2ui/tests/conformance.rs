@@ -3,6 +3,8 @@
 
 #![allow(clippy::print_stdout)] // the counts are this harness's report
 
+#[path = "conformance/agreement.rs"]
+mod agreement;
 #[path = "conformance/catalogs.rs"]
 mod catalogs;
 #[path = "conformance/common_types.rs"]

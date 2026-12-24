@@ -46,23 +46,6 @@
       "Invalid: action metadata contains unrecognized property (additionalProperties: false)"
     ]
   },
-  "FORMA-503": {
-    "conformance/agent/catalog_resolution.yaml": [
-      "test_named_catalog_becomes_active",
-      "test_every_named_catalog_becomes_active",
-      "test_unknown_catalog_id_is_ignored",
-      "test_no_catalog_in_common_is_an_error",
-      "test_no_registered_catalogs_is_an_error",
-      "test_repeated_catalog_id_activates_it_once",
-      "test_absent_capabilities_activate_every_catalog",
-      "test_absent_capabilities_without_catalogs_activate_nothing",
-      "test_empty_supported_catalog_ids_is_an_error",
-      "test_inline_catalog_is_rejected",
-      "test_rejected_inline_catalog_alone_is_an_error",
-      "test_inline_catalogs_that_is_not_an_array_is_an_error",
-      "test_capabilities_without_the_catalogs_version_are_invalid"
-    ]
-  },
   "FORMA-555": {
     "conformance/core/composition_constraints.yaml": [
       "test_composition_surface_implicit_parent_container",

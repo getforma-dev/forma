@@ -1,7 +1,8 @@
 //! A2UI 1.0 for Rust servers: surfaces, catalogs and checks.
 //!
 //! [`Catalog::from_json`] reads a catalog document once. [`check_message`] then says, for one message
-//! of a surface with such catalogs, every reason a page would refuse it.
+//! of a surface with such catalogs, every reason a page would refuse it. [`ServedCatalogs::agree`]
+//! chooses the catalogs from what a page says it can draw.
 //!
 //! ```
 //! use std::sync::Arc;
@@ -37,12 +38,14 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod capabilities;
 mod catalog;
 mod check;
 mod evaluator;
 mod generated;
 pub mod pointer;
 
+pub use capabilities::{CapabilitiesError, ServedCatalogs};
 pub use catalog::{Catalog, CatalogError, ComponentEntry, FunctionEntry};
 pub use check::{
     check_call, check_component, check_message, nested_calls, read_older_keys, references, Problem,

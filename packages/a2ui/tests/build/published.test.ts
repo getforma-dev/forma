@@ -60,8 +60,8 @@ it('says what changed in the words of the declaration', () => {
   const says = (components: Record<string, Component>): string => /published\/v1\.json, (.*)\. Give the changed/.exec(refusal(() => writeCatalog(catalog('v1', components), folder)).message)?.[1] ?? '';
   const other = (props: Parameters<typeof defineComponent>[0]['props']): Component => defineComponent({ description: 'A note.', props });
   const text = [string, 'The words.'] as const;
-  expect(says({ Memo: note() })).toMatch(/^Note is gone, Memo is new/);
-  expect(says({ Note: note(), Memo: note() })).toMatch(/^Memo is new/);
+  expect(says({ Memo: note() })).toBe('Note is gone, Memo is new');
+  expect(says({ Note: note(), Memo: note() })).toBe('Memo is new');
   expect(says({ Note: other({ text }) })).toBe('Note.tone is gone');
   expect(says({ Note: other({ text, tone: [optional(choice('good', 'ugly')), 'What it means.'] }) })).toBe('Note.tone.enum was "bad" and is "ugly"');
   expect(says({ Note: other({ text, tone: [optional(choice('good', 'bad', 'ugly')), 'What it means.'] }) })).toBe('Note.tone.enum was ["good","bad"] and is ["good","bad","ugly"]');
@@ -77,6 +77,9 @@ it('how a file is laid out is no change, and the next version is one that no fil
   writeCatalog(catalog('v2'), folder);
   publish('v2');
   expect(refusal(() => writeCatalog(catalog('v1', { Memo: note() }), folder)).message).toContain(`the id "${id('v3')}"`);
+  // A document may list less than it holds, so its lists count too.
+  write('published/v2.json', JSON.stringify({ ...document, $id: id('v2'), catalogId: id('v2'), $defs: { anyComponent: { oneOf: [] }, anyFunction: { not: {} } } }));
+  expect(refusal(() => writeCatalog(catalog('v2'), folder)).message).toContain('Since published/v2.json, anyComponent');
 });
 
 it('an id without a version, and a file in published/ that protects nothing, are refused', () => {

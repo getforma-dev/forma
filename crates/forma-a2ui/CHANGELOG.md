@@ -9,3 +9,4 @@
 - `check_message`, `check_component` and `check_call`: every reason a page would refuse a message, with the standard's code, a JSON Pointer and the component id. `references`, `nested_calls` and `read_older_keys` beside them.
 - The generated check table is `forma_a2ui::table`.
 - The conformance harness for the validator's side: 190 of upstream's cases pass, and the pending list names the rest.
+- `ServedCatalogs`: the catalogs that a page and a server have in common, in the page's order. An older version is served until a moment the application states. Nothing in common is `CATALOG_NOT_FOUND`. Upstream's 13 cases on agreeing about catalogs pass.

@@ -26,8 +26,11 @@ export function keepPublished(document: Json, folder: string, at: Trace): void {
   const published = publishedIn(folder, at);
   const released = published.get(version);
   if (released?.catalogId !== id) return;
-  const changes = changesIn(released, document);
-  if (changes.length === 0) return;
+  const every = changesIn(released, document);
+  if (every.length === 0) return;
+  // The two unions only list what is in the catalog, so they repeat a component that is gone or new.
+  const told = every.filter(change => !/^any(?:Component|Function)\b/.test(change));
+  const changes = told.length > 0 ? told : every;
 
   let next = version;
   do next = next.replace(/\d+$/, last => String(Number(last) + 1)); while (published.has(next));

@@ -146,7 +146,7 @@ export interface BuildConfig {
    * each released document kept in `published/`. A catalog that is refused fails a
    * production build before anything is bundled, and is printed in watch mode.
    */
-  catalogs?: string[];
+  catalogs?: readonly string[];
   /** Directory containing .woff2 font files to copy */
   fontDir?: string;
   /** Enable SSR IR emission */
