@@ -30,6 +30,7 @@ export function validateNavigation(config: BuildConfig): void {
       owners.add(owner);
       const entry = config.entryPoints.find(item => item.outfile === `${owner}.js`);
       if (!entry || entry.ssr === false) fail(`owner ${owner} must select an existing native entry`);
+      if (entry!.isolated) fail(`owner ${owner} cannot be isolated: group ${group.id} is bundled as one script; remove isolated, or put the page outside the group`);
       const physical = realpathSync(entry!.entry);
       if (physicalEntries.has(physical)) fail(`owner ${owner} must have a distinct declaration entry`);
       physicalEntries.add(physical);
