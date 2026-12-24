@@ -162,9 +162,11 @@ it('a case about functions, templates, checks or rows fails when what it expects
     ['conformance/core/index_function.yaml', 'test_index_function_with_offset', testCase => { (testCase.expect as { surfaces: { main: { components: object } } }).surfaces.main.components = { text_1: { text: '1' } }; }],
     ['conformance/core/index_function.yaml', 'test_index_function_with_offset', testCase => { (testCase.expect as { surfaces: { main: { components: object } } }).surfaces.main.components = { text_2: { text: '3' } }; }],
   ];
+  // Read once: a case is found in all the suites.
+  const cases = new Map(engineSuites().flatMap(({ path, cases }) => cases.map(testCase => [`${path} > ${testCase.name}`, testCase] as const)));
   for (const [path, name, spoil] of wrong) {
-    expect(await run(named(path, name)), name).toBeUndefined();
-    const testCase = named(path, name);
+    const testCase = structuredClone(cases.get(`${path} > ${name}`)!);
+    expect(await run(testCase), name).toBeUndefined();
     spoil(testCase);
     expect(await run(testCase), `${name}, spoiled`).toBeTypeOf('string');
   }
