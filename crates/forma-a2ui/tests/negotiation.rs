@@ -64,7 +64,7 @@ fn an_older_page_keeps_working_after_the_server_gains_v2() {
     for now in [
         released,
         released + 29 * DAY,
-        window - Duration::from_nanos(1),
+        window - Duration::from_millis(1), // Windows tells time in steps of 100 nanoseconds
     ] {
         let agreed = server.agree(Some(&cached), now).expect("inside the window");
         assert_eq!(ids(&agreed), [id(1)]);

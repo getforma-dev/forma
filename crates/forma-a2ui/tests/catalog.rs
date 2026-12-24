@@ -498,10 +498,14 @@ fn each_cap_of_a_document_holds_on_both_sides() {
         refused(Value::Object(chain(17, head_first)), "too many schemas");
     }
 
-    // How much a pattern takes is the engine's count: about 244 and 256.3 KiB.
+    // How much a pattern takes is the engine's count: about 244 and 256.3 KiB where a pointer has 64 bits,
+    // and about half of that where it has 32.
     let pattern = |count: usize| json!({ "Many": { "pattern": format!("a{{{count}}}") } });
     assert_eq!(loads(pattern(7_800)), Ok(()));
-    refused(pattern(8_200), "a size limit");
+    refused(pattern(20_000), "a size limit");
+    if cfg!(target_pointer_width = "64") {
+        refused(pattern(8_200), "a size limit");
+    }
     let patterns =
         |count: usize| json!({ "Many": { "anyOf": vec![json!({ "pattern": "a" }); count] } });
     assert_eq!(loads(patterns(1_024)), Ok(()));
