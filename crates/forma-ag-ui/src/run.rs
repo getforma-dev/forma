@@ -249,7 +249,8 @@ impl<S: Sink> Run<S> {
     /// Closes what is open first. The thread's next request brings the answers.
     ///
     /// Keep the pending interrupts for the thread before you let go of the sink:
-    /// the response ends with it, and the answers may come right after.
+    /// the response ends with it, and the answers may come right after. A run of
+    /// `RunRequest::respond` has kept them already.
     ///
     /// Give each interrupt an id the thread has never used. An answer names only
     /// the id, so with a second use an old answer would fit the new question.

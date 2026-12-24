@@ -4,6 +4,7 @@ use std::fmt;
 use std::future::poll_fn;
 use std::pin::pin;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use axum::body::Body;
 use axum::extract::{FromRef, FromRequest, FromRequestParts, Request};
@@ -21,7 +22,10 @@ use crate::limits::{Gate, Lease, Limits, RunBudget};
 use crate::record::{Open, Place, Record, ThreadSink};
 use crate::run::{Run, RunIds};
 use crate::store::{StoreError, Thread, ThreadStore};
-use crate::trust::{dropped_value, DefaultTrustPolicy, TrustPolicy, TrustedInput, INPUT_DROPPED};
+use crate::trust::{
+    dropped_value, DefaultTrustPolicy, Dropped, DroppedKind, TrustPolicy, TrustedInput,
+    INPUT_DROPPED,
+};
 use crate::types::Message;
 use crate::Rejection;
 
@@ -341,9 +345,17 @@ impl WebOrigin {
 /// 4. The size of the body, the time it takes, its depth and its shape.
 /// 5. That the thread has no open run, and the owner not too many.
 /// 6. The thread from the store, and the [`TrustPolicy`].
-/// 7. The [`RunBudget`].
+/// 7. The answers to what the thread's last run stopped to ask.
+/// 8. The [`RunBudget`].
 ///
 /// A request that fails one gets a [`Rejection`], and nothing of it is kept.
+///
+/// # A page that does not know what was asked
+///
+/// The end of a run can get lost, and a second tab never had it. So a request
+/// that says nothing about the open interrupts is not refused: its run asks them
+/// again, and your code does not run. Nothing of the request is kept but the run
+/// id. The page sends its messages again with the answers.
 #[derive(Debug)]
 pub struct RunRequest<O> {
     /// Who is asking, as the application's extractor made it.
@@ -421,11 +433,21 @@ impl<O: Owner> RunRequest<O> {
             parent_run_id: request.parent_run_id.clone(),
         };
         let resume = request.resume.take().unwrap_or_default();
-        let asked = match request.messages.last() {
+        let mut asked = match request.messages.last() {
             Some(Message::User(message)) => Some(message.id.clone()),
             _ => None,
         };
-        let admitted = endpoint.policy.admit(request, &thread)?;
+        let mut admitted = endpoint.policy.admit(request, &thread)?;
+        let taken = thread.answer(&resume, SystemTime::now())?;
+        let ignored = taken.ignored.iter();
+        admitted
+            .dropped
+            .extend(ignored.map(|id| Dropped::new(DroppedKind::ResumeEntry, id)));
+        let asks_again = !thread.interrupts().is_empty();
+        if asks_again {
+            asked = None;
+            admitted.messages.clear();
+        }
         let results = admitted
             .messages
             .iter()
@@ -435,7 +457,8 @@ impl<O: Owner> RunRequest<O> {
             });
         let results = results.collect();
         thread.begin(&ids.run_id, admitted.messages)?;
-        if let Some(budget) = &endpoint.budget {
+        // To ask again costs nothing, and the page could not go on without it.
+        if let Some(budget) = endpoint.budget.as_ref().filter(|_| !asks_again) {
             if !budget.allow(&key, &ids.thread_id).await {
                 return Err(Rejection::BudgetSpent);
             }
@@ -452,7 +475,8 @@ impl<O: Owner> RunRequest<O> {
                 state: admitted.state,
                 context: admitted.context,
                 forwarded_props: admitted.forwarded_props,
-                resume,
+                answers: taken.answers,
+                repeated_answers: taken.repeated,
             },
             ids,
             dropped: dropped_value(&admitted.dropped),
@@ -476,8 +500,9 @@ impl<O> RunRequest<O> {
     /// response. `work` writes the run, as with [`RunStream::spawn`].
     ///
     /// The run has sent `RUN_STARTED` when `work` gets it, and the custom event
-    /// [`INPUT_DROPPED`] if the policy dropped anything. Its messages are saved
-    /// in the thread by the [`ThreadSink`].
+    /// [`INPUT_DROPPED`] if anything was dropped. Its messages are saved in the
+    /// thread by the [`ThreadSink`], and so is what it stops to ask. If the page
+    /// has to be asked again first, `work` is not called.
     ///
     /// # Errors
     ///
@@ -502,6 +527,7 @@ impl<O> RunRequest<O> {
             .save(&owner, &ids.thread_id, revision, &thread)
             .await
             .map_err(refusal)?;
+        let asks_again = thread.interrupts().to_vec();
         let page_tools: Vec<String> = input
             .page_tools
             .iter()
@@ -528,6 +554,11 @@ impl<O> RunRequest<O> {
                 if run.custom(INPUT_DROPPED, names).await.is_err() {
                     return;
                 }
+            }
+            if !asks_again.is_empty() {
+                // On an error the run is dropped, which ends the stream.
+                let _ = run.interrupt(asks_again).await;
+                return;
             }
             work(input, run).await;
         }))

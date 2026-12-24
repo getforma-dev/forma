@@ -58,6 +58,18 @@ pub enum Rejection {
     ToolResultRefused,
     /// A tool result fails the check of its tool.
     ToolResultInvalid,
+    /// An open interrupt has no entry in `resume`, and another one has.
+    InterruptUncovered,
+    /// An entry of `resume` names an interrupt this thread never raised.
+    InterruptNotPending,
+    /// Two entries of `resume` answer one interrupt.
+    InterruptRepeated,
+    /// An entry of `resume` resolves an interrupt whose time is over.
+    InterruptExpired,
+    /// The status of an entry of `resume` is not one of the standard's two.
+    InterruptStatus,
+    /// The thread took another answer to the interrupt before.
+    InterruptAnswered,
     /// The application's [`RunBudget`](crate::RunBudget) said no.
     BudgetSpent,
     /// The thread changed while the request was read.
@@ -106,6 +118,12 @@ impl Rejection {
             Self::StateRefused => (422, "STATE_REFUSED", "The state of the page was not accepted."),
             Self::ToolResultRefused => (409, "TOOL_RESULT_REFUSED", "This conversation is not waiting for this result."),
             Self::ToolResultInvalid => (422, "TOOL_RESULT_INVALID", "The result of the tool was not accepted."),
+            Self::InterruptUncovered => (409, "INTERRUPT_UNCOVERED", "Every open question of this conversation needs an answer."),
+            Self::InterruptNotPending => (409, "INTERRUPT_NOT_PENDING", "This conversation is not waiting for this answer."),
+            Self::InterruptRepeated => (409, "INTERRUPT_REPEATED", "One question was given two answers."),
+            Self::InterruptExpired => (409, "INTERRUPT_EXPIRED", "The time to answer this question is over."),
+            Self::InterruptStatus => (409, "INTERRUPT_STATUS", "An answer is neither given nor cancelled."),
+            Self::InterruptAnswered => (409, "INTERRUPT_ANSWERED", "This question already has another answer."),
             Self::BudgetSpent => (429, "BUDGET_SPENT", "No more runs can be started for now."),
             Self::ThreadChanged => (409, "THREAD_CHANGED", "The conversation changed in the meantime. Try again."),
             Self::StoreFailed => (503, "STORE_FAILED", "The conversation could not be read or saved."),
