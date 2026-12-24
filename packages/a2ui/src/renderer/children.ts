@@ -3,11 +3,11 @@ import { createComputed } from '@getforma/core';
 import { readAt } from '../engine/data-model.js';
 import type { Scope } from '../engine/dynamic.js';
 import { isObject, type Json } from '../engine/json.js';
-import { MAX_NODES } from '../engine/limits.js';
+import { MAX_HELD, MAX_NODES } from '../engine/limits.js';
 import { formaExtension } from '../engine/metadata.js';
 import { dataPath, resolvePath } from '../engine/pointer.js';
 import type { Metadata } from '../generated/types.js';
-import type { Held, Reference, View } from './kernel.js';
+import type { Held, References, View } from './kernel.js';
 import { tracked } from './tracked.js';
 
 /** One component for each row of the list at `path`. */
@@ -30,14 +30,14 @@ const nameOf = (scope: Scope): string | undefined => (scope as Partial<MovingSco
 const MAX_KEY = 200;
 
 /** `now` is what names the child, or the children, as the component was sent. */
-export function childOf({ scope }: Held, now: () => unknown): () => Reference[] {
+export function childOf({ scope }: Held, now: () => unknown): References {
   return () => {
     const id = now();
     return typeof id === 'string' ? [{ id, scope, suffix: '' }] : [];
   };
 }
 
-export function childrenOf(view: View, instance: Held, now: () => unknown): () => Reference[] {
+export function childrenOf(view: View, instance: Held, now: () => unknown): References {
   const { scope } = instance;
   // A change inside a row does not change which rows there are.
   const list = tracked<readonly unknown[] | Template>(view, instance, read => {
@@ -48,44 +48,50 @@ export function childrenOf(view: View, instance: Held, now: () => unknown): () =
     const data = read(path);
     const all = Array.isArray(data) ? data : [];
     const [rows, field, around] = [Math.min(all.length, MAX_NODES), keyField(view, instance), nameOf(scope)];
-    const places = field === undefined && around === undefined ? undefined : placesOf(all.slice(0, rows), field, resolvePath(value.path, around ?? scope.path));
+    // In a surface that is full no row is told apart any more. Thousands of lists would each read all of their keys, and draw nothing.
+    const places = (field === undefined && around === undefined) || view.held >= MAX_HELD ? undefined : placesOf(all.slice(0, rows), field, resolvePath(value.path, around ?? scope.path));
     return { componentId: value.componentId, path, rows, ...(places && { places }) };
   }, sameList);
 
+  /** The scopes of the rows that are in the list. */
   const moving = new Map<string, MovingScope>();
   const scopeOf = (name: string): MovingScope => {
     const at = createComputed<Scope>(before => {
-      const { path, places } = list() as Partial<Template>;
+      // A row that has left does not follow the list any more: whoever still asks where it was would hold on to the list.
+      const { path, places } = moving.get(name) === scope ? list() as Partial<Template> : {} as Partial<Template>;
       const index = places?.get(name);
-      // A row that is about to leave stays where it was.
+      // Nor does one that is about to leave.
       if (path === undefined || index === undefined) return before ?? { path: name };
       const now = { path: below(path, index), index };
       return before?.path === now.path ? before : now;
     });
-    return { name, get path() { return at().path; }, get index() { return at().index as number; } };
+    const scope: MovingScope = { name, get path() { return at().path; }, get index() { return at().index as number; } };
+    return scope;
   };
 
-  return () => {
+  const references = (most: number) => {
     const value = list() ?? [];
+    for (const name of moving.keys()) if (!('componentId' in value && value.places?.has(name))) moving.delete(name);
     if ('componentId' in value) {
       const { componentId: id, path, rows, places } = value;
       // The row's place in the data is in its key, so a template that points at another list makes other rows.
-      if (places === undefined) return Array.from({ length: rows }, (_, index) => ({ id, scope: { path: below(path, index), index }, suffix: `:${below(path, index)}` }));
-      for (const name of moving.keys()) if (!places.has(name)) moving.delete(name);
-      return Array.from(places.keys(), name => {
+      if (places === undefined) return Array.from({ length: Math.min(rows, most) }, (_, index) => ({ id, scope: { path: below(path, index), index }, suffix: `:${below(path, index)}` }));
+      return [...places.keys()].slice(0, most).map(name => {
         const scope = moving.get(name) ?? scopeOf(name);
         moving.set(name, scope);
         return { id, scope, suffix: `:${name}` };
       });
     }
     const seen = new Map<string, number>();
-    return value.flatMap(id => {
+    return value.slice(0, most).flatMap(id => {
       if (typeof id !== 'string') return [];
       const earlier = seen.get(id) ?? 0;
       seen.set(id, earlier + 1);
       return [{ id, scope, suffix: earlier > 0 ? `#${earlier}` : '' }];
     });
   };
+  // The scopes follow nothing but the list, so they end with it.
+  return Object.assign(references, { release: list.release });
 }
 
 const below = (path: string, segment: string | number): string => `${path === '/' ? '' : path}/${segment}`;

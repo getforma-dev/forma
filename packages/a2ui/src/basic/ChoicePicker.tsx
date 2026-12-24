@@ -1,12 +1,13 @@
 import { createList, createShow, h } from '@getforma/core';
 import type { ChoicePickerDerive, ChoicePickerHandlers, ChoicePickerProps } from '../generated/basic-props';
 import { counted } from './choice-values';
+import { calledBy } from './words';
 
 export function ChoicePicker(props: ChoicePickerProps) {
   return (
     <fieldset class="a2ui-choice" id={() => props.group} role={() => props.role} data-style={() => props.displayStyle} aria-invalid={() => props.invalid} aria-describedby={props.domId}>
       <legend>{() => props.label}</legend>
-      {createShow(() => props.filterable, () => <input type="search" value={() => props.filter} aria-labelledby={() => props.group} aria-label="Filter" /> as HTMLElement)}
+      {createShow(() => props.filterable, () => <input type="search" value={() => props.filter} aria-labelledby={() => props.group} ref={calledBy(props, 'filter')} /> as HTMLElement)}
       <div class="a2ui-options">
         {createList(() => props.options, option => option.value, option => (
           <label hidden={() => option.hidden}>

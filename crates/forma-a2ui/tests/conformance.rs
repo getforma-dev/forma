@@ -40,9 +40,12 @@ use run::run;
 use suites::{cases, json, profile, repository, Answer, Case, Suite};
 
 /// Past the test harness, which holds back what `println!` writes.
+/// Each entry is one line, whatever upstream named a case: the upstream report reads them.
 fn print(lines: &[String]) {
     let mut out = std::io::stdout().lock();
-    out.write_all(format!("{}\n", lines.join("\n")).as_bytes())
+    let lines = lines.iter().map(|line| line.replace(['\r', '\n'], " "));
+    let text: String = lines.map(|line| format!("\n{line}")).collect();
+    out.write_all(format!("{text}\n").as_bytes())
         .expect("a line");
 }
 
@@ -183,7 +186,7 @@ fn g2_leaves_nothing_failed_unexplained_or_pending() {
     let (facts, ran) = facts();
     let problems = problems(&facts);
     let total = count(facts.profile.iter(), &facts.outcomes);
-    let mut lines = vec![format!("\nG2 (FORMA-485) validator: {}", line(total))];
+    let mut lines = vec![format!("G2 (FORMA-485) validator: {}", line(total))];
     for (path, suite) in &facts.profile {
         let own = count([(path, suite)].into_iter(), &facts.outcomes);
         lines.push(format!("  {path}: {}", line(own)));
@@ -319,11 +322,7 @@ fn red_each_thing_the_gate_is_there_for_stops_it() {
         "weak.json lists it, and it is not",
     );
     one(
-        &|facts| {
-            facts.page = facts
-                .page
-                .replace("| validator | 404 |", "| validator | 405 |")
-        },
+        &|facts| facts.page = facts.page.replace("| validator | ", "| validator | 1"),
         "counts: ",
     );
     one(&|facts| facts.page.clear(), "counts: ");

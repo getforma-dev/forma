@@ -50,8 +50,7 @@ export function openDialog(instance: Held, dialog: HTMLDialogElement): void {
     over.abort();
     sizes.disconnect();
     left.disconnect();
-    // Not while the component ends: that goes through this very list.
-    if (!instance.released) instance.releases.splice(instance.releases.indexOf(end), 1);
+    instance.releases.delete(end);
     dialog.open = false;
     // A page that took over a server's HTML keeps what was in the place, and shows it again the next time.
     place.replaceWith(dialog);
@@ -85,7 +84,7 @@ export function openDialog(instance: Held, dialog: HTMLDialogElement): void {
   dialog.addEventListener('close', end, { signal });
   // An element around the dialog may leave. One that only moves is back when this is heard.
   left.observe(box, { childList: true, subtree: true, attributeFilter: ['aria-hidden'] });
-  instance.releases.push(end);
+  instance.releases.add(end);
   arrange(box);
   sizes.observe(dialog);
   if (box.previousElementSibling !== null) sizes.observe(box.previousElementSibling);

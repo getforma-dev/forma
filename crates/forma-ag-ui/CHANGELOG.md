@@ -13,3 +13,7 @@
 - `ThreadSinkError::CallIdTooLong`: a call to a page tool whose result could not come back, because its id is longer than 249 bytes, is refused in the run that makes it.
 - `Run::continue_activity` says that the page still has an activity from an earlier run, so that this run may change it (FORMA-484).
 - `Rejection::ByApplication`: a handler refuses a request for a reason of its own, in the form of every other refusal (FORMA-484).
+- A page gets its thread back as snapshots (FORMA-520): one that was loaded again asks with `forwardedProps.forma.replay`, and no agent runs. One that lost a response, or a second tab, gets them at the head of its next run, which starts from the thread's state. A response that costs no budget counts as an open run until its last event is handed to the connection. What does not fit into one event is left out by whole turns, and `metadata.forma.leftOut` counts it.
+- A `Thread` keeps the state and the activities its runs left, and what `Run::keep` puts there for `TrustedInput::kept`. `TrustedInput::page_shows` says whether a page has the last run, and `answered_history` tells a model of the calls that nobody answered. Messages go by whole turns.
+- `SequenceError::StateTooLarge`: a run cannot send a state of more than 100,000 values, which `@getforma/ag-ui` refuses. `count_values` counts as the page does.
+- The state of a request has room of its own beside the 100,000 values of the rest, so a page can send back every state it accepted.

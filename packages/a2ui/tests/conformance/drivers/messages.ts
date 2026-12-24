@@ -154,7 +154,7 @@ export function measureGrowth(testCase: Case): void {
   // machine it takes more of them to find one. More runs do not help an engine whose time does grow faster.
   const best = [Infinity, Infinity];
   let ratio = Infinity;
-  const until = performance.now() + 3_000;
+  const until = performance.now() + 15_000;
   for (let round = 0; round < 7 || (ratio > Number(testCase.max_ratio) && performance.now() < until); round += 1) {
     best[0] = Math.min(best[0]!, time(small!));
     best[1] = Math.min(best[1]!, time(large!));

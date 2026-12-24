@@ -1,5 +1,7 @@
 // How many options a filter leaves, for a person who does not see them go.
 import { createEffect } from '@getforma/core';
+import { messagesOf } from '../renderer/compiled.js';
+import { say } from '../renderer/messages.js';
 
 /** Nobody is told at each key. */
 const PAUSE = 700;
@@ -22,7 +24,7 @@ export const counted = (picker: Filtered) => (place: Element): void => {
     if (filter !== asked) [asked, next] = [filter, 0];
     const timer = setTimeout(() => {
       next = performance.now() + GAP;
-      place.textContent = `${left} of ${options.length}`;
+      say(place, 'filtered', messagesOf(picker), { left, all: options.length });
     }, Math.max(PAUSE, next - performance.now()));
     return () => clearTimeout(timer);
   });

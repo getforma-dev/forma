@@ -30,7 +30,9 @@ pub struct Limits {
     pub messages: usize,
     /// The requests of one owner in any 60 seconds. `usize::MAX` turns it off.
     pub requests_per_minute: usize,
-    /// The runs one owner may have open.
+    /// The runs one owner may have open. A response that costs no [`RunBudget`] counts
+    /// until its last event is handed to the connection: the thread it asked for, or the
+    /// open questions.
     pub runs_per_owner: usize,
 }
 
@@ -75,7 +77,7 @@ impl fmt::Debug for dyn RunBudget {
 }
 
 #[cfg(feature = "axum")]
-pub(crate) use gate::{Gate, Lease};
+pub(crate) use gate::{Gate, Lease, Slot};
 
 #[cfg(feature = "axum")]
 mod gate {
@@ -99,8 +101,15 @@ mod gate {
         requests: HashMap<String, VecDeque<Instant>>,
         /// When owners without a recent request were last forgotten.
         swept: Option<Instant>,
+        open: HashMap<String, Open>,
+    }
+
+    /// What one owner has open.
+    #[derive(Debug, Default)]
+    struct Open {
+        slots: usize,
         /// The threads with an open run.
-        runs: HashMap<String, BTreeSet<String>>,
+        threads: BTreeSet<String>,
     }
 
     impl Gate {
@@ -129,7 +138,7 @@ mod gate {
             Ok(())
         }
 
-        /// Opens a run. It counts until the lease is dropped.
+        /// Opens a run. The thread is closed to others until the lease is dropped.
         pub(crate) fn run(
             self: &Arc<Self>,
             owner: &str,
@@ -137,21 +146,22 @@ mod gate {
             limits: &Limits,
         ) -> Result<Lease, Rejection> {
             let mut counts = self.lock();
-            let open = counts.runs.get(owner);
-            if open.is_some_and(|threads| threads.contains(thread_id)) {
+            let known = counts.open.get(owner);
+            if known.is_some_and(|open| open.threads.contains(thread_id)) {
                 return Err(Rejection::ThreadBusy);
             }
-            if open.map_or(0, BTreeSet::len) >= limits.runs_per_owner {
+            if known.map_or(0, |open| open.slots) >= limits.runs_per_owner {
                 return Err(Rejection::TooManyRuns);
             }
-            counts
-                .runs
-                .entry(owner.to_owned())
-                .or_default()
-                .insert(thread_id.to_owned());
-            Ok(Lease {
+            let open = counts.open.entry(owner.to_owned()).or_default();
+            open.slots += 1;
+            open.threads.insert(thread_id.to_owned());
+            let slot = Arc::new(Slot {
                 gate: Arc::clone(self),
                 owner: owner.to_owned(),
+            });
+            Ok(Lease {
+                slot,
                 thread_id: thread_id.to_owned(),
             })
         }
@@ -161,22 +171,44 @@ mod gate {
         }
     }
 
+    /// One of the runs that an owner may have open.
+    #[derive(Debug)]
+    pub(crate) struct Slot {
+        gate: Arc<Gate>,
+        owner: String,
+    }
+
+    impl Drop for Slot {
+        fn drop(&mut self) {
+            let mut counts = self.gate.lock();
+            if let Some(open) = counts.open.get_mut(&self.owner) {
+                open.slots -= 1;
+                if open.slots == 0 {
+                    counts.open.remove(&self.owner);
+                }
+            }
+        }
+    }
+
     /// The one open run of a thread.
     #[derive(Debug)]
     pub(crate) struct Lease {
-        gate: Arc<Gate>,
-        owner: String,
+        slot: Arc<Slot>,
         thread_id: String,
+    }
+
+    impl Lease {
+        /// Its slot, to hold when the thread is open to others again.
+        pub(crate) fn slot(&self) -> Arc<Slot> {
+            Arc::clone(&self.slot)
+        }
     }
 
     impl Drop for Lease {
         fn drop(&mut self) {
-            let mut counts = self.gate.lock();
-            if let Some(threads) = counts.runs.get_mut(&self.owner) {
-                threads.remove(&self.thread_id);
-                if threads.is_empty() {
-                    counts.runs.remove(&self.owner);
-                }
+            let mut counts = self.slot.gate.lock();
+            if let Some(open) = counts.open.get_mut(&self.slot.owner) {
+                open.threads.remove(&self.thread_id);
             }
         }
     }

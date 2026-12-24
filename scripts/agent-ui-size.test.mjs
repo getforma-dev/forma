@@ -14,7 +14,7 @@ test('growth, a missing or stale ratchet and the ceiling each fail; shrinking an
   assert.deepEqual(sizeFailures({ entries: { a: { ...size(1000), gzip: 1002 }, b: size(2000) }, total }, ratchets), []);
   assert.deepEqual(sizeFailures({ entries: { a: { ...size(1000), gzip: 1003 }, b: size(2000) }, total }, ratchets), ['a grew to 1003 B gzip from 1000 B']);
   assert.deepEqual(sizeFailures({ entries: { a: size(1000), c: size(1) }, total }, ratchets), ['c has no ratchet', 'b has a ratchet and is not a public entry']);
-  assert.match(sizeFailures({ entries: ratchets, total: size(CEILING_GZIP + 1) }, ratchets)[0], /48001 B gzip, over the 48000 B ceiling/);
+  assert.match(sizeFailures({ entries: ratchets, total: size(CEILING_GZIP + 1) }, ratchets)[0], /68501 B gzip, over the 68500 B ceiling/);
   assert.match(sizeFailures({ entries: { a: size(1000), b: size(2000) }, total }, { a: { raw: 3000 }, b: size(2000) })[0], /a grew/, 'a ratchet without a figure refuses');
 });
 

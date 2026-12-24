@@ -7,6 +7,8 @@ import { calm, createVoice, hasNew, type Voice } from './announce.js';
 import { ID } from './element.js';
 import { keepFocus, type Kept } from './focus.js';
 import { createView, drawRoot, type Position } from './kernel.js';
+import { wordsFor } from './messages.js';
+import { watchAbsent } from './status.js';
 import type { ComponentImplementation, MountOptions } from './types.js';
 
 export interface SurfaceView {
@@ -23,18 +25,21 @@ export interface SurfaceView {
  * effect it was called in ends. Do not call it in a function child: what a later run of one makes has no owner (FORMA-558).
  */
 export function mountSurface(surface: SurfaceModel<ComponentImplementation>, host: Element, options: MountOptions = {}): SurfaceView {
-  const { leave: _, ...view } = mount(surface, host, options, createVoice(options.label ?? LABEL));
+  const { leave: _, ...view } = mount(surface, host, options, voiceFor(options));
   return view;
 }
 
-const LABEL = 'Assistant';
+const labelOf = ({ label, messages }: MountOptions): string => label ?? wordsFor('label', messages).text;
+const voiceFor = (options: MountOptions): Voice => createVoice(labelOf(options), options.messages);
 
 /** `leave` gives what the next drawing of the same surface needs, as `kept`. */
-function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { label = LABEL, idPrefix = `a2ui-${surface.id}`, ...options }: MountOptions, voice: Voice, kept?: Kept): SurfaceView & { leave(): Kept } {
+function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { idPrefix = `a2ui-${surface.id}`, ...options }: MountOptions, voice: Voice, kept?: Kept): SurfaceView & { leave(): Kept } {
   return createRoot(end => untrack(() => {
+    const label = labelOf(options);
     const view = createView(surface, idPrefix, { ...options, label });
     let gone = false;
     const { element, content } = frame(surface.id, label);
+    watchAbsent(view, element, options.messages);
     const regions = calm(view, content, (...said) => voice.say(element, ...said));
     const focus = keepFocus(view, element, kept);
     /** What a person does is no news to them. */
@@ -103,7 +108,7 @@ export function renderSurfaces(
   const views = new Map<string, { view: SurfaceView; forget(): void }>();
   /** For each surface that was deleted in this turn, a comment where it stood, and where the person was in it. */
   const places = new Map<string, { readonly place: Comment; readonly kept: Kept | undefined }>();
-  const voice = createVoice(options?.label ?? LABEL);
+  const voice = voiceFor(options ?? {});
 
   const draw = (surface: SurfaceModel<ComponentImplementation>, isNew = true): void => {
     const { id } = surface;

@@ -22,6 +22,6 @@ export default defineConfig<{ mode: Mode }>({
   projects: [
     { name: 'chromium' },
     // Once more with the build of core that warns, of two rows with one key for example. A warning fails the test.
-    { name: 'chromium-development', testMatch: ['**/rules.spec.ts', '**/surfaces.spec.ts', '**/focus.spec.ts'], use: { mode: 'development' } },
+    { name: 'chromium-development', testMatch: ['**/rules.spec.ts', '**/surfaces.spec.ts', '**/focus.spec.ts', '**/fallbacks.spec.ts', '**/streaming.spec.ts'], use: { mode: 'development' } },
   ],
 });

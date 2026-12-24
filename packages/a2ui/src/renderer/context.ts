@@ -13,12 +13,13 @@ import type { ValidationResult } from '../generated/types.js';
 import { childOf, childrenOf } from './children.js';
 import { openDialog } from './dialog.js';
 import { DoubleClicks, happensElsewhere } from './double-click.js';
-import type { Held, Reference, View } from './kernel.js';
+import type { Held, References, View } from './kernel.js';
+import { wordsFor, type Messages } from './messages.js';
 import { tracked } from './tracked.js';
 import type { Count, RenderContext, WritableBinding } from './types.js';
 
 /** Keeps the components it is given drawn. The kernel's own, handed in because the kernel makes the contexts. */
-export type Place = (view: View, parent: Held, property: string, references: () => readonly Reference[]) => Node;
+export type Place = (view: View, parent: Held, property: string, references: References) => Node;
 
 function asItIs<T>(value: unknown, count: Count): T {
   if (typeof value === 'string') count(value.length);
@@ -83,10 +84,22 @@ export class Context implements RenderContext {
   }
 
   checks(): () => readonly ValidationResult[] {
+    const { messages } = this;
     const results = this.counted((read, count) => {
-      const { validationResults } = evaluateChecks(this.model.property('@checks'), this.evaluation(read));
-      for (const { message = '' } of validationResults) count(message.length);
-      return validationResults;
+      const evaluation = this.evaluation(read);
+      /** The package's own sentences, each with what a person is told in its place. Why a rule could not be worked out is for the report. */
+      const ours = new Map([[wordsFor('email').text, wordsFor('email', messages).text]]);
+      const failed = (error: unknown): void => {
+        ours.set(reportOf(error).message, wordsFor('unchecked', messages).text);
+        evaluation.failed?.(error);
+      };
+      const { validationResults } = evaluateChecks(this.model.property('@checks'), { ...evaluation, failed });
+      return validationResults.map(result => {
+        const { message = '' } = result;
+        const said = ours.get(message);
+        count((said ?? message).length);
+        return said === undefined ? result : { ...result, message: said };
+      });
     });
     // Without an answer nothing was checked, and that is no reason to let a person go on.
     return () => results() ?? UNCHECKED;
@@ -94,6 +107,11 @@ export class Context implements RenderContext {
 
   has(name: string): () => boolean {
     return tracked(this.view, this.instance, () => this.model.has(name)) as () => boolean;
+  }
+
+  awaited(name: string): () => boolean {
+    const isThere = this.prop(name, value => value !== undefined && value !== null);
+    return () => isThere() !== true && !this.view.surface.isSettled(this.componentId);
   }
 
   child(name: string, now = propertyAt(this.model, name)): Node {
@@ -141,6 +159,10 @@ export class Context implements RenderContext {
     return this.view.media(address);
   }
 
+  get messages(): Messages | undefined {
+    return this.view.messages;
+  }
+
   adopting(): boolean {
     return this.view.adopting();
   }
@@ -155,7 +177,8 @@ export class Context implements RenderContext {
     // The way from the root, because one component may stand in several places, for the same row too.
     const steps = [part];
     for (let at: Held | undefined = this.instance; at !== undefined; at = at.parent) steps.unshift(at.property, at.componentId + at.suffix);
-    return [this.view.idPrefix, ...steps].map(encodeURIComponent).join(':');
+    // A path may hold half of a character, which cannot be encoded.
+    return [this.view.idPrefix, ...steps].map(step => encodeURIComponent(step.replace(/\p{Surrogate}/gu, '\ufffd'))).join(':');
   }
 
   /** A getter for a property. `held` may put another value in its place. */

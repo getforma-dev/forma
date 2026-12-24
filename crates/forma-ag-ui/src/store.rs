@@ -1,6 +1,10 @@
 //! The server's own record of a conversation, and where it is kept.
 
-use std::collections::{HashMap, VecDeque};
+#[cfg(feature = "axum")]
+use std::borrow::Cow;
+#[cfg(feature = "axum")]
+use std::collections::BTreeSet;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -11,6 +15,7 @@ use std::{error, fmt};
 
 use serde::{Deserialize, Serialize};
 use serde_json::ser::{Formatter, Serializer};
+use serde_json::Value;
 #[cfg(feature = "axum")]
 use tokio::time::Instant;
 
@@ -20,9 +25,14 @@ use crate::interrupt::ResumeError;
 use crate::interrupt::{Answer, PendingInterrupts};
 use crate::limits::BoxFuture;
 #[cfg(feature = "axum")]
-use crate::types::ResumeEntry;
-use crate::types::{Interrupt, Message, ToolCall};
+use crate::types::{
+    ActivityDeltaEvent, ActivitySnapshotEvent, ContentPart, Event, JsonPatch, ResumeEntry,
+    StateDeltaEvent, ToolMessage, ToolMessageContent, UserMessage, UserMessageContent,
+};
+use crate::types::{ActivityMessage, Interrupt, Message, ToolCall};
 use crate::Rejection;
+#[cfg(feature = "axum")]
+use crate::{patch, patch::MAX_STATE, replay};
 
 /// How many messages a thread keeps. The oldest go first.
 const KEPT_MESSAGES: usize = 200;
@@ -33,6 +43,10 @@ const KEPT_RUN_IDS: usize = 1_000;
 /// The same for the ids of interrupts, so that no old answer fits a new question.
 #[cfg(feature = "axum")]
 const KEPT_INTERRUPT_IDS: usize = 1_000;
+/// How many activities a thread keeps: the 32 surfaces a page can hold, and as
+/// many that were taken away. The one that changed longest ago goes first.
+#[cfg(feature = "axum")]
+const KEPT_ACTIVITIES: usize = 64;
 
 /// Who wrote a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,11 +79,28 @@ struct Waiting {
 /// What the server knows of a conversation: its messages, the runs it has had,
 /// the page tools it waits for, and what its last run stopped to ask.
 ///
-/// It is plain data for a [`ThreadStore`], as JSON or in memory. It keeps the
-/// last 200 messages, up to 4 MiB of them as JSON, and the last 1,000 run ids
-/// and interrupt ids. A call that is answered at last stays for that run, however
-/// old it is, and so does what came after it. Of the answers to interrupts it
-/// keeps those that one request brought last.
+/// It also keeps what a page has to be shown again after a reload: the state and
+/// the activities its runs left, such as surfaces. And it keeps what the
+/// application puts beside them with [`Run::keep`](crate::Run::keep). All of it
+/// goes when the thread goes.
+///
+/// It is plain data for a [`ThreadStore`], as JSON or in memory.
+///
+/// # What it keeps
+///
+/// | | |
+/// |---|---|
+/// | Messages | The last 200, up to 4 MiB of them as JSON |
+/// | The state | As the last run left it, if a page reads it in one event and it has at most 100,000 values |
+/// | Activities | The last content of 64, up to 4 MiB, each if a page reads it in one event. The one that changed longest ago goes first |
+/// | Run ids, interrupt ids | The last 1,000 of each |
+/// | Answers to interrupts | Those that one request brought last |
+///
+/// Between runs, messages go by whole turns: what a person said, and all that was
+/// said until they spoke again. So no answer is there without its question. No
+/// result is ever there without its call. If the last turn alone is too long, its question stays and
+/// the oldest of what followed goes. A call that is answered at last stays for
+/// that run, however old it is, and so does what came after it.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Thread {
@@ -80,6 +111,33 @@ pub struct Thread {
     /// The answers that were taken last, to know them when they come again.
     answered: Vec<Answer>,
     interrupt_ids: VecDeque<String>,
+    /// How many messages went to make room.
+    left_out: usize,
+    /// As the last run left it. `None` before the first one, and when it is too large.
+    state: Option<Value>,
+    activities: Vec<Shown>,
+    /// The last run stopped before its end, or one did and none has painted since. The
+    /// activities may not fit the state then.
+    cut: bool,
+    kept: BTreeMap<String, Value>,
+}
+
+/// An activity, and the message it stands behind. `None` is the start.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Shown {
+    after: Option<String>,
+    message: ActivityMessage,
+    /// Larger than that of every activity that changed before it.
+    changed: u64,
+}
+
+/// Which messages stay when there is no room for all.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Tail {
+    /// The question of the turn that is cut, which stays.
+    pub(crate) question: Option<usize>,
+    /// This one and all after it stay.
+    pub(crate) first: usize,
 }
 
 /// What a thread made of the `resume` list of a request.
@@ -127,6 +185,25 @@ impl Thread {
             .iter()
             .find(|call| call.id == tool_call_id)
             .map(|call| call.tool.as_str())
+    }
+
+    /// The state its last run left. `None` if it had none, or if the state is too
+    /// large for a page to read in one event.
+    #[must_use]
+    pub fn state(&self) -> Option<&Value> {
+        self.state.as_ref()
+    }
+
+    /// The activities its runs left on the page, such as surfaces, in the order
+    /// they came. They are for the page to draw, and no part of the conversation.
+    pub fn activities(&self) -> impl Iterator<Item = &ActivityMessage> {
+        self.activities.iter().map(|shown| &shown.message)
+    }
+
+    /// What a run kept with the thread under this name.
+    #[must_use]
+    pub fn kept(&self, name: &str) -> Option<&Value> {
+        self.kept.get(name)
     }
 
     /// What the last run stopped to ask, in the order it was raised. Until it has
@@ -178,7 +255,7 @@ impl Thread {
             self.put(message, Origin::Page);
         }
         self.run_ids.push_back(run_id.to_owned());
-        self.trim(&answered);
+        self.trim(&answered, false);
         Ok(())
     }
 
@@ -203,38 +280,102 @@ impl Thread {
         call + 1 + results
     }
 
-    /// Lets the oldest go. A result does not stay without its call. The calls
-    /// `answered` by this request stay with what follows them: a page whose
-    /// result was taken must not find it gone. The next trim lets them go.
-    fn trim(&mut self, answered: &[String]) {
-        let mut room = KEPT_BYTES;
-        let mut first = self.entries.len();
-        for entry in self.entries.iter().rev().take(KEPT_MESSAGES) {
-            let size = json_size(entry);
-            // The newest stays, whatever its size: the request limits it.
-            if size > room && first < self.entries.len() {
-                break;
-            }
-            room = room.saturating_sub(size);
-            first -= 1;
-        }
+    /// Lets the oldest go. The calls `answered` by this request stay with what
+    /// follows them: a page whose result was taken must not find it gone. The next
+    /// trim lets them go.
+    ///
+    /// During a run the history may begin with an answer whose question went. With
+    /// `whole_turns`, at the end of it, that answer goes too.
+    fn trim(&mut self, answered: &[String], whole_turns: bool) {
+        // The newest stays, whatever its size: the request limits it.
+        let mut tail = self.tail(KEPT_BYTES, true, whole_turns);
         let is_answered =
             |entry: &Entry| calls_of(&entry.message).any(|call| answered.contains(&call.id));
-        if let Some(call) = self.entries.iter().position(is_answered) {
-            first = first.min(call);
+        if let Some(call) = self.entries[..tail.first].iter().position(is_answered) {
+            tail = Tail {
+                question: self.question_before(call),
+                first: call,
+            };
         }
-        if first > 0 {
-            while matches!(self.entries.get(first), Some(entry) if matches!(entry.message, Message::Tool(_)))
-            {
-                first += 1;
-            }
-            self.entries.drain(..first);
+        if tail.first > 0 {
+            let before = self.entries.len();
+            let mut at = 0;
+            self.entries.retain(|_| {
+                at += 1;
+                at > tail.first || tail.question == Some(at - 1)
+            });
+            self.left_out += before - self.entries.len();
             let mut waiting = std::mem::take(&mut self.waiting);
             waiting.retain(|waiting| self.call(&waiting.id).is_some());
             self.waiting = waiting;
         }
         let old = self.run_ids.len().saturating_sub(KEPT_RUN_IDS);
         self.run_ids.drain(..old);
+    }
+
+    /// The last messages that `room` bytes of JSON hold, 200 at most. No result loses
+    /// its call, and with `whole_turns` no answer its question. With `newest`, the
+    /// last one is in it whatever its size.
+    pub(crate) fn tail(&self, room: usize, newest: bool, whole_turns: bool) -> Tail {
+        let all = self.entries.len();
+        let mut left = room;
+        let mut first = all;
+        for entry in self.entries.iter().rev().take(KEPT_MESSAGES) {
+            let size = json_size(entry);
+            if size > left && !(newest && first == all) {
+                break;
+            }
+            left = left.saturating_sub(size);
+            first -= 1;
+        }
+        let whole = |first| Tail {
+            question: None,
+            first,
+        };
+        if first == 0 && self.left_out == 0 {
+            return whole(0);
+        }
+        // From the next question on, every turn is whole.
+        let is_question = |entry: &Entry| matches!(entry.message, Message::User(_));
+        match self.entries[first..].iter().position(is_question) {
+            Some(next) if whole_turns => return whole(first + next),
+            None if first > 0 => {}
+            _ => return whole(first + self.results_at(first)),
+        }
+        // The last turn alone is too long. Its question stays, and more of what is oldest goes for it.
+        let mut question = self.question_before(first);
+        if let Some(at) = question {
+            let size = json_size(&self.entries[at]);
+            while first + usize::from(newest) < all && (size > left || all - first >= KEPT_MESSAGES)
+            {
+                left = left.saturating_add(json_size(&self.entries[first]));
+                first += 1;
+            }
+            if size > left && !newest {
+                first = all;
+            }
+        }
+        first += self.results_at(first);
+        if first == all && !newest {
+            question = None; // alone it would look as if nobody had answered
+        }
+        match question {
+            Some(at) if at + 1 == first => whole(at),
+            _ => Tail { question, first },
+        }
+    }
+
+    /// How many results stand here, without their call if the ones before go.
+    fn results_at(&self, at: usize) -> usize {
+        let results = self.entries[at..].iter();
+        results
+            .take_while(|entry| matches!(entry.message, Message::Tool(_)))
+            .count()
+    }
+
+    fn question_before(&self, at: usize) -> Option<usize> {
+        let mut before = self.entries[..at].iter();
+        before.rposition(|entry| matches!(entry.message, Message::User(_)))
     }
 }
 
@@ -274,8 +415,166 @@ impl Thread {
         self.put(message, Origin::Server);
     }
 
+    /// Whether a page that sent these messages lacks something that was said, because a
+    /// response got lost or another tab had it. A page may leave out what is oldest, so it
+    /// is judged from the first message on that it names. What it said itself proves
+    /// nothing about what came before: it may have missed that too.
+    ///
+    /// A page without tools keeps no calls and no results, so none is missed there.
+    /// And one that shows nothing of the thread may leave its history out on purpose.
+    pub(crate) fn says_more_than(&self, sent: &[Message], has_tools: bool) -> bool {
+        let copy_of = |message: &Message| {
+            let id = id_of(message)?;
+            sent.iter().rev().find(|copy| id_of(copy) == Some(id))
+        };
+        let mut entries = self.entries.iter();
+        let Some(first) = entries.position(|entry| copy_of(&entry.message).is_some()) else {
+            return false;
+        };
+        // A snapshot could not bring what comes before this, so the page would never have it.
+        let first = first.max(self.tail(replay::ROOM, false, true).first);
+        // The page has it, and not only the beginning. The policy may have taken what
+        // the page wrote in other words, so another text is no sign.
+        let has_all = |copy: &str, text: &str| copy.len() >= text.len() || !text.starts_with(copy);
+        let has_calls = |copy: &Message, message: &Message| {
+            calls_of(message).all(|call| {
+                let mut copies = calls_of(copy).filter(|copy| copy.id == call.id);
+                copies.any(|copy| has_all(&copy.function.arguments, &call.function.arguments))
+            })
+        };
+        self.entries[first..].iter().any(|Entry { message, .. }| {
+            let is_about_tools = matches!(message, Message::Tool(_)) || text_of(message).is_empty();
+            let is_there = |copy| {
+                has_all(&text_of(copy), &text_of(message))
+                    && (!has_tools || has_calls(copy, message))
+            };
+            (has_tools || !is_about_tools) && !copy_of(message).is_some_and(is_there)
+        })
+    }
+
+    /// The state a run starts from, or has set.
+    pub(crate) fn set_state(&mut self, state: Value) {
+        self.state = Some(state);
+    }
+
+    pub(crate) fn change_state(&mut self, event: &StateDeltaEvent) {
+        let patched = self.state.as_mut().map(|state| {
+            let mut patch = operations(&event.delta);
+            patch::apply(state, &mut patch, false)
+        });
+        if let Some(Err(_)) = patched {
+            self.state = None; // the guard of the run has refused such a change
+        }
+    }
+
+    pub(crate) fn paint(&mut self, event: &ActivitySnapshotEvent) {
+        let message = ActivityMessage {
+            id: event.message_id.clone(),
+            activity_type: event.activity_type.clone(),
+            content: event.content.clone(),
+            subagent_run_id: event.subagent_run_id.clone(),
+            metadata: None,
+        };
+        let known = self
+            .activities
+            .iter()
+            .position(|it| it.message.id == message.id);
+        match known {
+            Some(_) if event.replace == Some(false) => {}
+            Some(at) => {
+                self.activities[at].message = message;
+                self.has_changed(at);
+            }
+            None => {
+                let mut entries = self.entries.iter().rev();
+                let after = entries.find_map(|entry| id_of(&entry.message));
+                self.show(after.map(str::to_owned), message);
+            }
+        }
+    }
+
+    /// Changes an activity the thread has. The page may have others, from before
+    /// the thread kept any.
+    pub(crate) fn change_activity(&mut self, event: &ActivityDeltaEvent) {
+        let mut known = self.activities.iter();
+        let Some(at) = known.position(|it| it.message.id == event.message_id) else {
+            return;
+        };
+        let message = &mut self.activities[at].message;
+        let content = std::mem::take(&mut message.content);
+        let mut content = Value::Object(content.into_iter().collect());
+        // One by one: if one does not apply, the content is not known any more.
+        let is_applied = operations(&event.patch)
+            .into_iter()
+            .all(|operation| patch::apply(&mut content, &mut [operation], true).is_ok());
+        if let (true, Value::Object(content)) = (is_applied, content) {
+            message.content = content.into_iter().collect();
+            message.activity_type.clone_from(&event.activity_type);
+            self.has_changed(at);
+        } else {
+            self.activities.remove(at);
+        }
+    }
+
+    fn show(&mut self, after: Option<String>, message: ActivityMessage) {
+        self.activities.push(Shown {
+            after,
+            message,
+            changed: 0,
+        });
+        self.has_changed(self.activities.len() - 1);
+        if self.activities.len() > KEPT_ACTIVITIES {
+            let oldest = self.activities.iter().map(|it| it.changed).min();
+            self.activities.retain(|it| Some(it.changed) != oldest);
+        }
+    }
+
+    fn has_changed(&mut self, at: usize) {
+        let last = self.activities.iter().map(|it| it.changed).max();
+        self.activities[at].changed = last.unwrap_or_default() + 1;
+    }
+
+    pub(crate) fn keep(&mut self, name: &str, value: Value) {
+        if value.is_null() {
+            self.kept.remove(name);
+        } else {
+            self.kept.insert(name.to_owned(), value);
+        }
+    }
+
+    /// Whether the last run stopped before its end, or an activity may not fit the state since one did.
+    pub(crate) fn is_cut(&self) -> bool {
+        self.cut
+    }
+
+    pub(crate) fn all_kept(&self) -> &BTreeMap<String, Value> {
+        &self.kept
+    }
+
+    /// How many messages went to make room.
+    pub(crate) fn left_out(&self) -> usize {
+        self.left_out
+    }
+
+    /// Each activity, and the id of the message it stands behind.
+    pub(crate) fn shown(&self) -> impl Iterator<Item = (Option<&str>, &ActivityMessage)> {
+        let shown = self.activities.iter();
+        shown.map(|shown| (shown.after.as_deref(), &shown.message))
+    }
+
     /// Takes the messages of a snapshot. One the thread had keeps its origin.
     pub(crate) fn replace(&mut self, messages: &[Message]) {
+        // One that carries an activity names them all.
+        if messages.iter().any(|it| matches!(it, Message::Activity(_))) {
+            self.activities.clear();
+            let mut after = None;
+            for message in messages {
+                match message {
+                    Message::Activity(message) => self.show(after.clone(), message.clone()),
+                    _ => after = id_of(message).map(str::to_owned),
+                }
+            }
+        }
         let old = std::mem::take(&mut self.entries);
         let origins: HashMap<&str, Origin> = old
             .iter()
@@ -283,7 +582,6 @@ impl Thread {
             .collect();
         self.entries = messages
             .iter()
-            // Activities are for the page to draw, and no part of the conversation.
             .filter(|message| !matches!(message, Message::Activity(_) | Message::Unknown(_)))
             .map(|message| Entry {
                 message: message.clone(),
@@ -299,7 +597,9 @@ impl Thread {
     /// result whose arguments are no JSON goes. A message that says nothing goes too.
     ///
     /// A call from before waits on, unless a snapshot answered it or took it out.
-    pub(crate) fn finish(&mut self, in_order: bool, called: Vec<(String, String)>) {
+    ///
+    /// `painted` says whether the run sent an activity whole.
+    pub(crate) fn finish(&mut self, in_order: bool, painted: bool, called: Vec<(String, String)>) {
         if !in_order {
             let is_cut = |call: &&ToolCall| {
                 serde_json::from_str::<serde::de::IgnoredAny>(&call.function.arguments).is_err()
@@ -332,7 +632,46 @@ impl Thread {
                 .filter(|(id, _)| unanswered.contains(id))
                 .map(|(id, tool)| Waiting { id, tool }),
         );
-        self.trim(&[]);
+        self.cut = !in_order || (self.cut && !painted && !self.activities.is_empty());
+        self.drop_what_no_page_reads();
+        self.trim(&[], true);
+    }
+
+    /// A state or an activity that a page refuses cannot be shown again. The page then has
+    /// to hear that this is not all, as after a run that was cut.
+    fn drop_what_no_page_reads(&mut self) {
+        let is_too_large = |state: &mut Value| {
+            if patch::count_values(state) > MAX_STATE {
+                return true;
+            }
+            let event = replay::state_event(state.take());
+            let size = replay::size_of(&event);
+            if let Event::StateSnapshot(event) = event {
+                *state = event.snapshot;
+            }
+            size.is_none()
+        };
+        if self.state.as_mut().is_some_and(is_too_large) {
+            self.state = None;
+            self.cut = true;
+        }
+        let mut last_first: Vec<&Shown> = self.activities.iter().collect();
+        last_first.sort_by_key(|it| std::cmp::Reverse(it.changed));
+        let mut left = KEPT_BYTES;
+        let cut = &mut self.cut;
+        let fits = |it: &&&Shown| {
+            let size = replay::size_of(&replay::activity_event(&it.message));
+            *cut |= size.is_none();
+            let rest = size.and_then(|size| left.checked_sub(size));
+            left = rest.unwrap_or(left);
+            rest.is_some()
+        };
+        let kept: BTreeSet<u64> = last_first
+            .iter()
+            .filter(fits)
+            .map(|it| it.changed)
+            .collect();
+        self.activities.retain(|it| kept.contains(&it.changed));
     }
 }
 
@@ -415,6 +754,33 @@ impl Thread {
     }
 }
 
+/// What a message says. Without a text is the same as with an empty one.
+#[cfg(feature = "axum")]
+fn text_of(message: &Message) -> Cow<'_, str> {
+    let parts = |parts: &[ContentPart]| serde_json::to_string(parts).unwrap_or_default();
+    match message {
+        Message::Developer(message) => message.content.as_str().into(),
+        Message::System(message) => message.content.as_str().into(),
+        Message::Assistant(message) => message.content.as_deref().unwrap_or_default().into(),
+        Message::User(UserMessage { content, .. }) => match content {
+            UserMessageContent::String(text) => text.as_str().into(),
+            UserMessageContent::Array(array) => parts(array).into(),
+        },
+        Message::Tool(ToolMessage { content, .. }) => match content {
+            ToolMessageContent::String(text) => text.as_str().into(),
+            ToolMessageContent::Array(array) => parts(array).into(),
+        },
+        Message::Activity(_) | Message::Reasoning(_) | Message::Unknown(_) => "".into(),
+    }
+}
+
+/// The operations of a patch as JSON, which the guard of the run has checked.
+#[cfg(feature = "axum")]
+fn operations(patch: &JsonPatch) -> Vec<Value> {
+    let json = patch.iter().map(serde_json::to_value);
+    json.collect::<Result<_, _>>().unwrap_or_default()
+}
+
 /// Whether two entries give one answer. Metadata is about the answer, and no part of it.
 #[cfg(feature = "axum")]
 fn says_the_same(one: &ResumeEntry, other: &ResumeEntry) -> bool {
@@ -448,7 +814,7 @@ pub(crate) fn id_of(message: &Message) -> Option<&str> {
     })
 }
 
-fn calls_of(message: &Message) -> impl Iterator<Item = &ToolCall> {
+pub(crate) fn calls_of(message: &Message) -> impl Iterator<Item = &ToolCall> {
     let calls = match message {
         Message::Assistant(message) => message.tool_calls.as_deref(),
         _ => None,
@@ -485,7 +851,7 @@ fn memory_size(value: &impl Serialize) -> usize {
 }
 
 /// Counts what is written, and keeps none of it.
-struct Count(usize);
+pub(crate) struct Count(pub(crate) usize);
 
 impl Write for Count {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {

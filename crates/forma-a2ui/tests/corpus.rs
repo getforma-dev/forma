@@ -78,10 +78,11 @@ fn with_present_names(message: &Value, catalogs: &[Arc<Catalog>], validator: &Va
 }
 
 /// What our own server is told: what a Forma page refuses, and what this version does not know. That the
-/// tree is incomplete is no refusal while the run is open.
+/// tree is incomplete is no refusal while the run is open. Every setting has the same caps, so one that only
+/// the strict settings meet stands on a surface that an incomplete tree had kept from changing.
 fn outgoing(forma: &Value, strict: &Value) -> Value {
-    let incomplete = strict["code"] == "INTEGRITY_ERROR";
-    if forma.is_null() && !incomplete {
+    let open = ["INTEGRITY_ERROR", "RECURSION_LIMIT_EXCEEDED"].map(Value::from);
+    if forma.is_null() && !open.contains(&strict["code"]) {
         strict.clone()
     } else {
         forma.clone()

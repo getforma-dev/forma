@@ -1,6 +1,6 @@
 # Listening to a surface: the check that a person does
 
-The tests read what Chrome tells a screen reader, and an audit finds what a rule can find. Neither hears it. So once before a release, and after a change of `renderer/accessibility.ts`, `focus.ts` or `announce.ts`, one person does this with VoiceOver on a Mac. It takes twenty minutes. What the design decided is D31 in [ARCHITECTURE.md](ARCHITECTURE.md).
+The tests read what Chrome tells a screen reader, and an audit finds what a rule can find. Neither hears it. So once before a release, and after a change of `renderer/accessibility.ts`, `focus.ts` or `announce.ts`, one person does this with VoiceOver on a Mac. It takes twenty minutes. What the design decided is D33 in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Before you start
 

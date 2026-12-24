@@ -6,8 +6,10 @@
 
 | File | What it is |
 |---|---|
-| `replies.jsonl` | One run a line: `run` is request, form, model and round. `replies` has the first answer and, when the study refused it, the repaired one. `messages` is the text as the model wrote it. `valid` is the verdict of the study's own validator |
+| `replies.jsonl` | One run a line: `run` is request, form, model and round. `replies` has the first answer and, when the study refused it, the repaired one. `messages` is the text as the model wrote it. `valid` is the verdict of the study's own validator. `tokensIn`, `tokensOut` and `reasoning` are the counts that the provider gave with the answer. The test puts the first two into `Usage` |
 | `requests.json` | What was asked, and in `shown` the screen that was already up |
+
+The files are under the [license of this repository](../../../../LICENSE).
 
 The models wrote text between tags. The kit asks for a tool call, so the test puts each text in as the call's `messages`.
 

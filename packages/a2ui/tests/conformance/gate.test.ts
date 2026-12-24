@@ -13,8 +13,8 @@ import { engineSuites, isFields, type Case, type Fields, type Suite } from './su
 // Gate G2, the engine's half: `cargo test -p forma-a2ui --test conformance` holds the validator's. CONFORMANCE.md says
 // what each must print. It is judged with no pending list, so nothing unfinished can pass it.
 const text = (path: string): string => readFileSync(resolve(__dirname, path), 'utf8');
-/** Past the console that a test runner may hold back. */
-const print = (...lines: string[]): void => void process.stdout.write(`${lines.join('\n')}\n`);
+/** Past the console that a test runner may hold back. Each entry is one line, whatever upstream named a case: the upstream report reads them. */
+const print = (...lines: string[]): void => void process.stdout.write(`${lines.map(line => line.replace(/[\r\n]/g, ' ')).join('\n')}\n`);
 const UPSTREAM = '../../../../spec/vendor/a2ui/upstream';
 
 /** Every suite file upstream ships, whoever runs it. */
@@ -134,7 +134,7 @@ it('red: each thing that the gate is there for stops it', () => {
   expect(problems({ files: facts.files.filter(file => file !== path) })).toEqual([`${path}: the profile lists this suite, and upstream has no such file`]);
   expect(problems({ thin: [...facts.thin, place] })).toEqual([`${place}: passes and checks little, and weak.json does not list it`]);
   expect(problems({ thin: facts.thin.slice(1) })).toEqual([`${facts.thin[0]}: weak.json lists it, and it is not a pass that checks little`]);
-  expect(problems({ page: facts.page.replace('| engine | 688 |', '| engine | 689 |') })).toEqual([expect.stringMatching(counted)]);
+  expect(problems({ page: facts.page.replace(/(\| engine \| )\d+/, '$10') })).toEqual([expect.stringMatching(counted)]);
   expect(problems({ page: '' })).toEqual([expect.stringMatching(/says nothing$/)]);
 });
 

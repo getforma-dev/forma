@@ -12,12 +12,14 @@ import type { Catalog } from '../engine/catalog.js';
 import { newBudget, type Budget, type Scope } from '../engine/dynamic.js';
 import { A2uiError, reportOf, type ReportCode } from '../engine/errors.js';
 import { own } from '../engine/json.js';
-import { MAX_NESTING, MAX_NODES } from '../engine/limits.js';
+import { MAX_HELD, MAX_NESTING, MAX_NODES } from '../engine/limits.js';
 import type { SurfaceModel } from '../engine/surface.js';
 import { keepAccessible } from './accessibility.js';
 import { Context, type Place } from './context.js';
 import { dress, ID } from './element.js';
+import { standIn, type Fallbacks } from './fallbacks.js';
 import { mediaFrom } from './media.js';
+import type { Messages } from './messages.js';
 import { isOwn } from './tracked.js';
 import type { ComponentImplementation, MountOptions } from './types.js';
 
@@ -29,8 +31,18 @@ export interface Reference {
   readonly suffix: string;
 }
 
-/** `resolved` is on the page. For the others nothing is, or nothing that takes space. */
-export type InstanceState = 'resolved' | 'pending' | 'unknown-type' | 'cyclic' | 'too-deep' | 'failed';
+/** What a child position names. It makes at most `most` of the references, so that a long list costs no more than there is room for. */
+export interface References {
+  (most: number): readonly Reference[];
+  /** Ends what follows the data for it. */
+  readonly release?: (() => void) | undefined;
+}
+
+/**
+ * `resolved` is on the page. For the others nothing is, or what stands in for them. `pending` may still arrive, and is
+ * an `unresolved-reference` when the run has ended without it.
+ */
+export type InstanceState = 'resolved' | 'pending' | 'unresolved-reference' | 'unknown-type' | 'cyclic' | 'too-deep' | 'failed';
 
 /** The instances in one child position, in order. Tracked. */
 export interface Position {
@@ -69,13 +81,17 @@ export interface Held extends Instance {
   /** It failed, and the agent has sent its component again since. */
   mended: boolean;
   released: boolean;
+  /** It is in its position, and counts in `View.held`. */
+  held: boolean;
   /** How many characters of text its properties hold. */
   characters: number;
   readonly positions: Map<string, Position & (() => readonly Held[])>;
   /** Looks again at what is said of a button in its own markup, because something in that has another name. */
   recheck?: ((button: Element) => void) | undefined;
+  /** What stands on the page while it is not drawn. Null where nothing does. */
+  standIn?: Element | null;
   /** What to run when it ends. */
-  readonly releases: (() => void)[];
+  readonly releases: Set<() => void>;
   /** Ends everything that was made for it. There while it is in a row. */
   end?: (() => void) | undefined;
 }
@@ -89,11 +105,13 @@ export interface View {
   /** Whose element it is, for each instance on the page, and whose dialog. */
   readonly owners: WeakMap<Element, Held>;
   /** While no change is read out, what `aria-live` is otherwise on each element that has it: see `calm`. */
-  held?: Map<Element, string> | undefined;
+  silent?: Map<Element, string> | undefined;
   /** The comment before the root component. */
   start?: Node | null | undefined;
   /** How many instances are on the page and stay there. */
   drawn: number;
+  /** How many instances there are, drawn or not. One that waits for its component is made for each row too. */
+  held: number;
   /** How many characters of text they hold. */
   characters: number;
   /**
@@ -103,6 +121,14 @@ export interface View {
   readonly budget: Budget;
   /** The rule for an address of a picture, a sound or a film. */
   readonly media: (address: unknown) => string | undefined;
+  readonly fallbacks: Fallbacks | undefined;
+  /** Every element that ever stood in for a component here. One element cannot stand in two places. */
+  readonly standIns: WeakSet<Element>;
+  readonly messages: Messages | undefined;
+  /** The instances that are not drawn: those that may still arrive, and those of which nobody has told the person. */
+  readonly absent: Set<Held>;
+  /** Called when `absent` has changed, once the drawing is done. */
+  told?: () => void;
   /** Tracked: whether the surface is still what the server drew. */
   readonly adopting: () => boolean;
   /**
@@ -116,17 +142,21 @@ export interface View {
    * Reports what went wrong with an instance, once the drawing is done. Whoever listens may answer with a message, and
    * a list that is being drawn would not hear of the change.
    */
-  report(error: unknown, instance: Instance): void;
+  report(error: unknown, instance: Pick<Instance, 'componentId'>): void;
+  /** Whether the instance belongs in `absent`. */
+  miss(instance: Held, isAbsent: boolean): void;
 }
 
-export function createView(surface: SurfaceModel<ComponentImplementation>, idPrefix: string, { mediaOrigins, label = '' }: Pick<MountOptions, 'mediaOrigins' | 'label'> = {}, adopting = (): boolean => false): View {
+export function createView(surface: SurfaceModel<ComponentImplementation>, idPrefix: string, { mediaOrigins, fallbacks, messages, label = '' }: Pick<MountOptions, 'mediaOrigins' | 'fallbacks' | 'messages' | 'label'> = {}, adopting = (): boolean => false): View {
   const waiting = new Set<() => void>();
   let busy = false;
   let budget: Budget | undefined;
   const [turn, setTurn] = createSignal(0);
   createEffect(() => { turn(); });
+  const absent = new Set<Held>();
+  let isTelling = false;
   const view: View = {
-    surface, idPrefix, label, owners: new WeakMap(), drawn: 0, characters: 0, media: mediaFrom(mediaOrigins), adopting,
+    surface, idPrefix, label, owners: new WeakMap(), drawn: 0, held: 0, characters: 0, media: mediaFrom(mediaOrigins), fallbacks, standIns: new WeakSet(), messages, absent, adopting,
     get budget() {
       if (budget === undefined) {
         budget = newBudget();
@@ -156,6 +186,17 @@ export function createView(surface: SurfaceModel<ComponentImplementation>, idPre
       restoreFocus?.();
     },
     report: (error, { componentId }) => queueMicrotask(() => surface.report(reportOf(error, componentId))),
+    miss(instance, isAbsent) {
+      if (absent.has(instance) === isAbsent) return;
+      if (isAbsent) absent.add(instance);
+      else absent.delete(instance);
+      if (isTelling) return;
+      isTelling = true;
+      queueMicrotask(() => {
+        isTelling = false;
+        view.told?.();
+      });
+    },
   };
   return view;
 }
@@ -168,17 +209,31 @@ export function drawRoot(view: View): { node: Node; instances: Position } {
 }
 
 /** Keeps the components of one child position drawn: those that the `property` of the parent names. */
-function drawPosition(view: View, parent: Held | undefined, property: string, references: () => readonly Reference[]): { node: Node; instances: Position & (() => readonly Held[]) } {
+function drawPosition(view: View, parent: Held | undefined, property: string, references: References): { node: Node; instances: Position & (() => readonly Held[]) } {
   const [retries, setRetries] = createSignal(0);
   const retry = (): void => setRetries(count => count + 1);
   let round = -1;
+  let over = false;
   const instances = createComputed<readonly Held[]>((before = []) => {
-    if (parent !== undefined && (parent.released || !isOwn(view, parent))) return before;
+    if (over || (parent !== undefined && (parent.released || !isOwn(view, parent)))) return before;
     retries();
     round += 1;
     const known = before.length > 0 ? new Map(before.map(instance => [instance.key, instance])) : undefined;
-    const now = references().map(reference => instanceOf(view, parent, property, reference, known, round));
-    return now.length === before.length && now.every((instance, index) => instance === before[index]) ? before : now;
+    // Those that were here make room, or stay.
+    const room = Math.max(MAX_HELD - view.held + before.length, 0);
+    const named = references(room + 1);
+    const now = named.slice(0, room).map(reference => instanceOf(view, parent, property, reference, known, round));
+    const first = named[room];
+    if (first !== undefined) {
+      view.report(new A2uiError('RECURSION_LIMIT_EXCEEDED', `Surface "${view.surface.id}" names more than ${MAX_HELD} components, with every row. The others are left out.`), { componentId: first.id });
+      // The report asks the agent for a better component. When it comes, there may be room.
+      view.surface.component(first.id).definition();
+    }
+    if (now.length === before.length && now.every((instance, index) => instance === before[index])) return before;
+    // Here and not where the list is written, because what comes next needs the room.
+    const staying = new Set(now);
+    for (const instance of before) if (!staying.has(instance)) leave(view, instance);
+    return now;
   });
 
   const position: { start?: Node | null } & typeof instances = instances;
@@ -186,7 +241,6 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
   let placed = instances();
   /** What it showed before and has yet to let go of. */
   let gone: Held[] = [];
-  let over = false;
   const endGone = (): void => {
     const ending = gone;
     gone = [];
@@ -199,12 +253,11 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
   // Before the list, so that it also holds for a component that ends all this while it is being drawn.
   createEffect(() => () => {
     over = true;
-    for (const instance of placed) {
-      leave(view, instance);
-      gone.push(instance);
-    }
+    for (const instance of untrack(instances)) leave(view, instance);
+    gone = gone.concat(placed);
     placed = [];
     endGone();
+    references.release?.();
     // An element must not outlive its place here, and neither must the place that a row of a list had.
     position.start = null;
     if (property.includes('/') && parent?.positions.get(property) === position) parent.positions.delete(property);
@@ -228,10 +281,7 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
   createEffect(on(instances, now => {
     if (now === placed) return;
     const staying = new Set(now);
-    for (const instance of placed) if (!staying.has(instance)) {
-      leave(view, instance);
-      gone.push(instance);
-    }
+    for (const instance of placed) if (!staying.has(instance)) gone.push(instance);
     placed = now;
     view.commit(write);
   }));
@@ -244,6 +294,14 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
  * longer counts either: core takes old rows down only when it has made the new ones.
  */
 function leave(view: View, instance: Held): void {
+  if (instance.held) view.held -= 1;
+  instance.held = false;
+  release(view, instance);
+}
+
+/** The same for one that keeps its place, because it failed. */
+function release(view: View, instance: Held): void {
+  view.miss(instance, false);
   if (instance.released) return;
   instance.released = true;
   if (instance.end !== undefined) view.drawn -= 1;
@@ -251,33 +309,63 @@ function leave(view: View, instance: Held): void {
   for (const position of instance.positions.values()) for (const inner of untrack(position)) leave(view, inner);
 }
 
-/** The instances that have a row. Of the others it reports why they cannot be drawn. */
+/** The instances that have a row: the drawn ones, and those that something stands in for. Of the others it reports why they cannot be drawn. */
 function drawable(view: View, instances: readonly Held[]): readonly Held[] {
   return instances.filter(instance => {
-    // FORMA-497 gives an instance that is not drawn a row too, when the application has a fallback for it.
-    if (instance.state !== 'resolved' && instance.state !== 'failed') diagnose(view, instance);
-    return instance.state === 'resolved' || instance.state === 'failed';
+    if (instance.state === 'resolved' || instance.state === 'failed') return true;
+    diagnose(view, instance);
+    // A server draws no fallback, so there is none while its HTML is taken over.
+    if (instance.standIn === undefined && !instance.released && !untrack(view.adopting)) {
+      createUnownedRoot(end => {
+        instance.standIn = askStandIn(view, instance);
+        if (instance.standIn === null) return end();
+        instance.end = end;
+        // It counts like the component that it stands for.
+        view.drawn += 1;
+      });
+    }
+    return !!instance.standIn;
   });
 }
 
+/** Asks what stands in for an instance, and whether a person has yet to be told of it. Call it in a root of its own, which also keeps what a fallback reads from being tracked. */
+function askStandIn(view: View, instance: Held): Element | null {
+  let found: Element | null | undefined;
+  try {
+    if (view.drawn < MAX_NODES) found = standIn(view, instance);
+    if (found != null) {
+      if (!(found instanceof Element) || found.isConnected || view.standIns.has(found)) throw new TypeError('A fallback must return one new element, or null.');
+      view.standIns.add(found);
+    }
+  } catch (detail) {
+    found = undefined;
+    queueMicrotask(() => view.surface.report({ code: 'EXECUTION_ERROR', level: 'error', origin: 'host', message: `A fallback of the application threw, for component "${instance.componentId}".`, detail }));
+  }
+  view.miss(instance, instance.state === 'pending' || found === undefined);
+  return found ?? null;
+}
+
 /** The instance that stands for a reference: the one that was there, unless something else must be drawn. */
-function instanceOf({ surface }: View, parent: Held | undefined, property: string, { id, scope, suffix }: Reference, known: ReadonlyMap<string, Held> | undefined, round: number): Held {
+function instanceOf(view: View, parent: Held | undefined, property: string, { id, scope, suffix }: Reference, known: ReadonlyMap<string, Held> | undefined, round: number): Held {
+  const { surface } = view;
   const model = surface.component(id);
   const type = model.type();
   const catalog = model.catalog();
   const key = `${type ?? ''}${catalog === undefined || catalog.id === surface.catalogId ? '' : `@${catalog.id}`}:${id}${suffix}`;
   const before = known?.get(key);
-  if (before !== undefined && !before.mended) return before;
+  const isOver = type === undefined && surface.isUnresolved(id);
+  if (before !== undefined && !before.mended && isOver === (before.state === 'unresolved-reference')) return before;
 
   const depth = parent === undefined ? 0 : parent.depth + 1;
-  const state = type === undefined ? 'pending'
+  const state = type === undefined ? (isOver ? 'unresolved-reference' : 'pending')
     : isInside(parent, id, scope) ? 'cyclic'
     : implementationOf(catalog, type) === undefined ? 'unknown-type'
     : depth > MAX_NESTING ? 'too-deep'
     : 'resolved';
+  view.held += 1;
   return {
     key, round, componentId: id, type, catalog, scope, suffix, parent, property, depth, state,
-    mended: false, released: false, characters: 0, positions: new Map(), releases: [],
+    mended: false, released: false, held: true, characters: 0, positions: new Map(), releases: new Set(),
   };
 }
 
@@ -290,7 +378,7 @@ function isInside(parent: Instance | undefined, id: string, { path }: Scope): bo
   return false;
 }
 
-/** Reports why a component is not drawn. A child that has not arrived is nothing to report. */
+/** Reports why a component is not drawn. Of a child that has not arrived the engine reports, when the run is over. */
 function diagnose(view: View, instance: Instance): void {
   const { state, componentId, type } = instance;
   const report = (code: ReportCode, problem: string): void => view.report(new A2uiError(code, `Component "${componentId}" ${problem}.`), instance);
@@ -306,7 +394,8 @@ const place: Place = (view, parent, property, references) => {
 };
 
 /**
- * Draws an instance into its row. A component that throws leaves an empty place, and everything around it stands.
+ * Draws an instance into its row. A component that throws leaves an empty place, or the application's fallback, and
+ * everything around it stands.
  * `retry` is called when its component is sent again.
  *
  * What is made belongs to the instance and to nobody else (FORMA-336). Core gives a row to whichever effect the list
@@ -318,6 +407,7 @@ function draw(view: View, instance: Held, retry: () => void): Node {
   const nothing = (): Node => document.createComment(`a2ui:failed:${componentId}`);
   // Something that a component did took this one away again while the list was being drawn.
   if (instance.released) return nothing();
+  if (instance.standIn) return instance.standIn;
   try {
     if (view.drawn >= MAX_NODES) throw new A2uiError('RECURSION_LIMIT_EXCEEDED', `Surface "${surface.id}" draws more than ${MAX_NODES} components. The others are left out.`);
     // When the component throws, core disposes what it had made so far.
@@ -326,9 +416,12 @@ function draw(view: View, instance: Held, retry: () => void): Node {
       view.drawn += 1;
       // onCleanup does nothing directly under a root (FORMA-560), so the end of an effect stands for it.
       createEffect(() => () => {
-        leave(view, instance);
+        release(view, instance);
         // Emptied, because a position keeps the last instances it had, and these hold on to the element.
-        for (const release of instance.releases.splice(0)) release();
+        for (const end of instance.releases) {
+          instance.releases.delete(end);
+          end();
+        }
         instance.recheck = undefined;
       });
       const context = new Context(view, instance, place);
@@ -342,14 +435,14 @@ function draw(view: View, instance: Held, retry: () => void): Node {
     instance.released = true;
     view.report(error, instance);
     // The report asks the agent for a better component. When it comes, the instance is drawn anew.
-    createUnownedRoot(end => {
+    return createUnownedRoot(end => {
       instance.end = end;
       createEffect(on(() => surface.component(componentId).definition(), () => {
         instance.mended = true;
         retry();
       }, { defer: true }));
+      return askStandIn(view, instance) ?? nothing();
     });
-    return nothing();
   }
 }
 

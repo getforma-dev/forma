@@ -4,6 +4,7 @@
 import { wordsIn } from './accessibility.js';
 import { ID } from './element.js';
 import type { View } from './kernel.js';
+import { wordsFor, type Messages, type Words } from './messages.js';
 
 /** Nothing is said before it has been quiet for this long. */
 const QUIET = 1_000;
@@ -50,13 +51,13 @@ export interface Voice {
 }
 export type Live = 'polite' | 'assertive';
 
-export function createVoice(label: string): Voice {
+export function createVoice(label: string, messages?: Messages): Voice {
   let line: HTMLElement | undefined;
   let changed: Element | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const waiting: string[] = [];
+  const waiting: Words[] = [];
 
-  const say = (frame: Element, words: string, how: Live, isFirst = false): void => {
+  const put = (frame: Element, words: Words, how: Live, isFirst = false): void => {
     if (line === undefined) {
       line = document.createElement('p');
       line.className = 'a2ui-surface-news';
@@ -70,11 +71,18 @@ export function createVoice(label: string): Voice {
     waiting[isFirst ? 'unshift' : 'push'](words);
     // A reader hears what comes into a line that is there already.
     clearTimeout(timer);
-    timer = setTimeout(() => { if (line !== undefined) line.textContent = waiting.splice(0).join(' ').slice(0, LENGTH); }, SOON);
+    timer = setTimeout(() => {
+      if (line === undefined) return;
+      const said = waiting.splice(0);
+      line.textContent = said.map(({ text }) => text).join(' ').slice(0, LENGTH);
+      // Beside words of the agent it has no mark: nobody knows their language.
+      line.lang = said.length === 1 ? said[0]!.lang ?? '' : '';
+      if (line.lang === '') line.removeAttribute('lang');
+    }, SOON);
   };
-  const news = paced(() => { if (changed?.isConnected) say(changed, `${label}: new content`, 'polite', true); });
+  const news = paced(() => { if (changed?.isConnected) put(changed, wordsFor('news', messages, { label }), 'polite', true); });
   return {
-    say,
+    say: (frame, text, ...how) => put(frame, { text }, ...how),
     news(frame) {
       changed = frame;
       news();
@@ -87,7 +95,7 @@ const componentsIn = (nodes: NodeList): Element[] => [...nodes].flatMap(node => 
 
 /** An element whose changes a browser reads out: a region that an agent calls live, or a line of a view, such as the error of a field. */
 const LIVE = '[aria-live=polite], [aria-live=assertive]';
-const isLive = (view: View, region: Element): boolean => view.held?.has(region) || region.matches(LIVE);
+const isLive = (view: View, region: Element): boolean => view.silent?.has(region) || region.matches(LIVE);
 /** What nobody is told of, and what a person enters. */
 const UNHEARD = '[aria-hidden=true], [inert], [hidden], input, select, textarea';
 
@@ -128,9 +136,9 @@ export function calm(view: View, content: Element, say: (words: string, how: Liv
   /** One that came since is silent too. */
   const hush = (): void => {
     clearTimeout(timer);
-    view.held ??= new Map();
+    view.silent ??= new Map();
     for (const region of content.querySelectorAll(LIVE)) {
-      view.held.set(region, String(region.getAttribute('aria-live')));
+      view.silent.set(region, String(region.getAttribute('aria-live')));
       region.setAttribute('aria-live', 'off');
     }
   };
@@ -150,8 +158,8 @@ export function calm(view: View, content: Element, say: (words: string, how: Liv
   const release = paced(() => {
     clearTimeout(timer);
     timer = undefined;
-    for (const [region, how] of view.held ?? []) region.setAttribute('aria-live', how);
-    view.held = undefined;
+    for (const [region, how] of view.silent ?? []) region.setAttribute('aria-live', how);
+    view.silent = undefined;
     tell(unheard);
     unheard.clear();
   });
@@ -170,14 +178,14 @@ export function calm(view: View, content: Element, say: (words: string, how: Liv
         const region = came.length === 0 ? null : (target instanceof Element ? target : target.parentElement)?.closest('[aria-live]');
         if (region && content.contains(region) && isLive(view, region)) add(changed, region, came.map(node => [node, oldValue ?? '']));
       }
-      const isFirst = timer === undefined && !view.held;
+      const isFirst = timer === undefined && !view.silent;
       const theirs = [...changed.keys()].filter(region => used && region !== used && region.closest(`[${ID}]`) === used);
-      const isLong = !view.held && [...changed.values()].some(came => wordsOf(came, true).length > LENGTH);
+      const isLong = !view.silent && [...changed.values()].some(came => wordsOf(came, true).length > LENGTH);
       for (const region of theirs) {
         changed.delete(region);
         unheard.delete(region);
       }
-      if (!view.held && (isLong || changed.size > (isFirst ? 1 : 0))) {
+      if (!view.silent && (isLong || changed.size > (isFirst ? 1 : 0))) {
         if (isFirst) {
           tell(changed);
           changed.clear();
@@ -185,7 +193,7 @@ export function calm(view: View, content: Element, say: (words: string, how: Liv
         hush();
         release();
       }
-      if (view.held) {
+      if (view.silent) {
         for (const region of theirs) {
           const words = wordsIn(region).slice(0, LENGTH);
           if (words !== '') say(words, 'polite', true);

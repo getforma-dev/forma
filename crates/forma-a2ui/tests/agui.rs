@@ -14,10 +14,11 @@ use forma_a2ui::{
     check_message, ActionError, CapabilitiesError, Catalog, Problem, Scope, ServedCatalogs,
     Surface, ValidationConfig, Validator,
 };
+use forma_ag_ui::sse::frame;
 use forma_ag_ui::types::Event;
 use forma_ag_ui::{
-    DefaultTrustPolicy, MemoryThreadStore, Owner, Rejection, Run, RunEndpoint, RunError, RunIds,
-    RunRequest, RunStream, SequenceError, TrustedInput,
+    count_values, DefaultTrustPolicy, Limits, MemoryThreadStore, Owner, Rejection, Run,
+    RunEndpoint, RunError, RunIds, RunRequest, RunStream, SequenceError, TrustedInput,
 };
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -864,6 +865,154 @@ fn a_surface_that_cannot_be_painted_changes_nothing() {
     assert_eq!(json!(surfaces), before);
 }
 
+/// A page reads no line over 1,048,576 bytes, so a larger event would end this run and every one after it.
+#[test]
+fn a_surface_that_does_not_fit_into_one_event_is_refused_and_changes_nothing() {
+    let sized = |bytes: usize| {
+        let text = ("c", "Text", json!({ "text": "y".repeat(bytes) }));
+        screen("s", &json!(["p", "c"]), &[text])
+    };
+    let length = |update: &SurfaceUpdate| {
+        let event = update.event().expect("there is something to send");
+        frame(event).expect("it nests as deep as it may").len()
+    };
+    let mut surfaces = PageSurfaces::default();
+    let small = sized(1);
+    let around = length(&surfaces.show(None, &small).expect("shown")) - 1;
+
+    let most = 1_048_576 - around;
+    for old in [None, Some(&small)] {
+        let before = json!(surfaces);
+        let problems = surfaces.show(old, &sized(most + 1)).expect_err("too large");
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].surface_id, "s");
+        assert!(
+            problems[0].message.contains("1048576 bytes"),
+            "{problems:?}"
+        );
+        assert_eq!(json!(surfaces), before);
+        // The page still has the small one, and goes on from it.
+        let next = surfaces.show(Some(&small), &sized(2)).expect("shown");
+        assert_eq!(event(&next)["type"], "ACTIVITY_DELTA");
+        let _back = surfaces.show(Some(&sized(2)), &small).expect("shown");
+    }
+    let largest = surfaces.show(None, &sized(most)).expect("it fits");
+    assert_eq!(length(&largest), 1_048_576);
+}
+
+/// A surface with this many numbers in its data, all the same.
+fn table(numbers: usize, number: u8) -> Surface {
+    let mut surface = Surface::new("s", &[grid()]).expect("the id is right");
+    surface
+        .component("root", "Box", json!({ "children": [] }))
+        .expect("the component is right")
+        .data("/rows", json!(vec![number; numbers]))
+        .expect("the data is right");
+    surface
+}
+
+/// A page names a surface while its activity holds 50,000 values, and refuses a change that makes them more than
+/// 100,000 (2.4).
+#[test]
+fn a_change_goes_out_only_while_the_page_has_room_for_its_values() {
+    let is_change = |update: &SurfaceUpdate| event(update)["type"] == "ACTIVITY_DELTA";
+    // The message, its version, its body, two texts in it and the list are 6.
+    for (numbers, fits) in [(49_994, true), (49_995, false)] {
+        let mut surfaces = PageSurfaces::default();
+        let update = surfaces.show(Some(&table(numbers, 1)), &table(numbers, 2));
+        let update = update.expect("shown");
+        assert_eq!(is_change(&update), fits, "{numbers}");
+        if fits {
+            assert_eq!(count_values(&event(&update)["patch"][0]["value"]), 50_000);
+        }
+    }
+    // A text is one value more for every 16 characters.
+    let long = |length: usize, letter: &str| orders(&letter.repeat(length * 16));
+    for (length, fits) in [(49_994, true), (49_995, false)] {
+        let mut surfaces = PageSurfaces::default();
+        let update = surfaces.show(Some(&long(length, "a")), &long(length, "b"));
+        assert_eq!(is_change(&update.expect("shown")), fits, "{length}");
+    }
+    // After a paint over that half, what it is over counts too, and so do the content and its list.
+    for (numbers, fits) in [(39_980, true), (39_981, false)] {
+        let mut surfaces = PageSurfaces::default();
+        let whole = table(60_000, 1);
+        let paint = event(&surfaces.show(None, &whole).expect("shown"));
+        let update = surfaces.show(Some(&whole), &table(numbers, 2));
+        let update = update.expect("shown");
+        assert_eq!(is_change(&update), fits, "{numbers}");
+        if fits {
+            let added = count_values(&event(&update)["patch"][0]["value"]);
+            assert_eq!(count_values(&paint["content"]) + added, 100_000);
+        }
+    }
+}
+
+/// In one run the page cannot ask for a full paint, so the server counts what it adds.
+#[test]
+fn the_changes_of_one_run_never_fill_an_activity_past_what_a_page_takes() {
+    // The page starts with what it may name at most, or with a paint of any size.
+    for first in [None, Some(20_000), Some(70_000)] {
+        let mut surfaces = PageSurfaces::default();
+        let mut held = 50_000;
+        let mut before = table(first.unwrap_or(20_000), 0);
+        if first.is_some() {
+            let paint = surfaces.show(None, &before).expect("shown");
+            held = count_values(&event(&paint)["content"]);
+        }
+        let (mut changes, mut paints) = (0, 0);
+        for number in 1..=12 {
+            let next = table(20_000, number);
+            let update = surfaces.show(Some(&before), &next).expect("shown");
+            let sent = event(&update);
+            if is_paint(&sent) {
+                held = count_values(&sent["content"]);
+                paints += 1;
+            } else {
+                held += count_values(&sent["patch"][0]["value"]);
+                assert!(held <= 100_000, "{first:?}, {number}: {held}");
+                changes += 1;
+            }
+            // Nothing new is nothing to send, however full the activity is.
+            let again = surfaces.show(Some(&next), &next).expect("shown");
+            assert_eq!(again.event(), None);
+            before = next;
+        }
+        assert!(
+            changes >= 8 && paints >= 3,
+            "{first:?}: {changes}, {paints}"
+        );
+    }
+}
+
+fn is_paint(event: &Value) -> bool {
+    event["type"] == "ACTIVITY_SNAPSHOT"
+}
+
+/// During a release two versions read one store, and a release can be taken back.
+#[tokio::test]
+async fn what_a_later_version_saved_is_read() {
+    let mut saved = json!(painted());
+    let issued = &mut saved["issued"];
+    issued["taken"] = json!([{
+        "surfaceId": "orders", "componentId": "send", "name": "send_order", "timestamp": "2026-12-23T10:00:00Z", "later": 1
+    }]);
+    issued["later"] = json!(1);
+    issued["surfaces"]["orders"]["later"] = json!(1);
+    issued["surfaces"]["orders"]["actions"][0]["later"] = json!(1);
+    saved["later"] = json!(1);
+    let mut surfaces: PageSurfaces = serde_json::from_value(saved).expect("it reads");
+    // And it still knows what was offered, and what was taken.
+    let page = read(&examples()[3], &surfaces).await;
+    let Asks::Action(action) = &page.asks else {
+        panic!("{:?}", page.asks);
+    };
+    assert_eq!(
+        surfaces.issued().take_once(action),
+        Err(ActionError::Repeated)
+    );
+}
+
 /// The lines of the README are from the example, which `e2e/agent-ui/surfaces.test.mjs` runs.
 #[test]
 fn the_readme_shows_the_example_server() {
@@ -889,5 +1038,489 @@ fn the_readme_shows_the_example_server() {
             example.contains(&words(block)),
             "not in the example:\n{block}"
         );
+    }
+}
+
+/// An endpoint whose agent shows the surface of the state, and what its last run and its page made of that.
+mod kept {
+    use super::*;
+    use forma_ag_ui::ThreadStore;
+
+    type Seen = Arc<std::sync::Mutex<Vec<(PageRequest, PageSurfaces)>>>;
+
+    #[derive(Clone)]
+    struct Shop {
+        endpoint: RunEndpoint,
+        seen: Seen,
+    }
+    impl FromRef<Shop> for RunEndpoint {
+        fn from_ref(shop: &Shop) -> Self {
+            shop.endpoint.clone()
+        }
+    }
+
+    fn total(state: &Value) -> String {
+        state["total"].as_str().unwrap_or("nothing").to_owned()
+    }
+
+    fn note() -> Surface {
+        let mut note = Surface::new("note", &[pairs::basic()]).expect("the id is right");
+        note.component("root", "Text", json!({ "text": "A note" }))
+            .expect("the component is right");
+        note
+    }
+
+    async fn agent(
+        State(shop): State<Shop>,
+        request: RunRequest<Ada>,
+    ) -> Result<RunStream, Rejection> {
+        let surfaces = PageSurfaces::of(request.input());
+        let page = PageRequest::read(request.input(), &served(), &surfaces, SystemTime::now())?;
+        request
+            .respond(|input, mut run| async move {
+                let mut surfaces = surfaces;
+                shop.seen
+                    .lock()
+                    .expect("no panic")
+                    .push((page.clone(), surfaces.clone()));
+                let mut old = page.shown("orders").map(|shown| orders(&total(shown)));
+                let again = surfaces.remove_again(&page);
+                let question = input.question().filter(|_| page.asks != Asks::Paint);
+                let asked = question.map(|question| json!(question.content));
+                let asked = asked.unwrap_or(input.state()["total"].clone());
+                // Each line is a surface of its own, and the last one is the state.
+                let lines = asked.as_str().unwrap_or("nothing").lines();
+                run.state_snapshot(json!({ "total": lines.clone().last() }))
+                    .await
+                    .expect("sent");
+                for gone in again {
+                    gone.send(&mut run).await.expect("sent");
+                }
+                for line in lines {
+                    // Two of them are about a second surface.
+                    let update = match line {
+                        "a note" => Some(surfaces.show(None, &note()).expect("shown")),
+                        "no note" => Some(surfaces.remove("note")),
+                        _ => None,
+                    };
+                    if let Some(update) = update {
+                        surfaces.keep(&mut run);
+                        update.send(&mut run).await.expect("sent");
+                        continue;
+                    }
+                    let new = orders(line);
+                    let update = surfaces.show(old.as_ref(), &new).expect("shown");
+                    surfaces.keep(&mut run);
+                    update.send(&mut run).await.expect("sent");
+                    old = Some(new);
+                }
+                run.complete().await.expect("it ends");
+            })
+            .await
+    }
+
+    struct Server {
+        router: Router,
+        seen: Seen,
+        store: Arc<MemoryThreadStore>,
+    }
+
+    impl Server {
+        fn new() -> Self {
+            let store = Arc::new(MemoryThreadStore::new());
+            let policy = allow_surfaces(DefaultTrustPolicy::new().allow_state(|_| true));
+            let limits = Limits {
+                requests_per_minute: usize::MAX,
+                ..Limits::default()
+            };
+            let endpoint = RunEndpoint::new(Arc::clone(&store))
+                .policy(policy)
+                .limits(limits);
+            let seen = Seen::default();
+            let shop = Shop {
+                endpoint,
+                seen: Arc::clone(&seen),
+            };
+            let router = Router::new().route("/", post(agent)).with_state(shop);
+            Self {
+                router,
+                seen,
+                store,
+            }
+        }
+
+        async fn run(&self, run_id: &str, members: Value) -> Vec<Value> {
+            let mut input = json!({ "threadId": "t", "runId": run_id, "messages": [] });
+            for (name, value) in members.as_object().expect("members") {
+                input[name] = value.clone();
+            }
+            let request = Request::post("/")
+                .header("host", "app.example")
+                .header("origin", "https://app.example")
+                .header("content-type", "application/json")
+                .body(Body::from(input.to_string()))
+                .expect("a request");
+            let response = self.router.clone().oneshot(request).await.expect("served");
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = to_bytes(response.into_body(), usize::MAX).await;
+            let body = body.expect("whole");
+            let text = std::str::from_utf8(&body).expect("text");
+            let data = text.lines().filter_map(|line| line.strip_prefix("data: "));
+            data.map(|json| serde_json::from_str(json).expect("an event"))
+                .collect()
+        }
+
+        fn last(&self) -> (PageRequest, PageSurfaces) {
+            let seen = self.seen.lock().expect("no panic");
+            seen.last().expect("a run").clone()
+        }
+    }
+
+    fn says(id: &str, words: &str) -> Value {
+        json!([{ "id": id, "role": "user", "content": words }])
+    }
+    fn shows(state: Value) -> Value {
+        json!({ "forma": { "surface": { "version": 1, "surfaceId": "orders" } }, "state": state })
+    }
+    fn is_activity(event: &Value) -> bool {
+        let kind = event["type"].as_str();
+        kind.is_some_and(|kind| kind.starts_with("ACTIVITY"))
+    }
+    fn kinds(events: &[Value]) -> Vec<&str> {
+        let kinds = events.iter().filter_map(|event| event["type"].as_str());
+        kinds.filter(|kind| kind.starts_with("ACTIVITY")).collect()
+    }
+    fn asking_with(state: Value, messages: Value) -> Value {
+        let forma = shows(state.clone())["forma"].clone();
+        json!({ "messages": messages, "state": state, "forwardedProps": { "forma": forma } })
+    }
+
+    #[tokio::test]
+    async fn after_a_replay_the_server_knows_the_page_and_the_next_change_is_small() {
+        let server = Server::new();
+        server
+            .run("r1", json!({ "messages": says("q1", "3 orders") }))
+            .await;
+        server
+            .run(
+                "r2",
+                asking_with(json!({ "total": "3 orders" }), says("q2", "4 orders")),
+            )
+            .await;
+
+        let ask = json!({ "forwardedProps": { "forma": { "replay": { "version": 1 } } } });
+        let replayed = server.run("r3", ask).await;
+        assert_eq!(
+            server.seen.lock().expect("no panic").len(),
+            2,
+            "no agent ran"
+        );
+        let messages = replayed[2]["messages"].as_array().expect("messages");
+        let activity = messages.iter().find(|it| it["role"] == "activity");
+        let content = activity.expect("the surface")["content"]["a2ui_operations"].clone();
+        let content = content.as_array().expect("a list");
+        assert_eq!(content.len(), 2, "a paint and one change");
+        let mut page = page_of(&[pairs::basic()]);
+        for message in content {
+            assert_eq!(page.check(message), Ok(()));
+        }
+        let mut painted = page_of(&[pairs::basic()]);
+        let paint = orders("4 orders").paint().expect("it can be painted");
+        assert_eq!(painted.check(&json!(paint)), Ok(()));
+        assert_eq!(
+            drawn(&page, &orders("4 orders")),
+            drawn(&painted, &orders("4 orders"))
+        );
+
+        // The page names the surface, with the state that it was given.
+        let state = replayed[1]["snapshot"].clone();
+        let next = server
+            .run("r4", asking_with(state, says("q4", "5 orders")))
+            .await;
+        assert_eq!(kinds(&next), ["ACTIVITY_DELTA"]);
+        // The server holds that page again, and not only what it offers: a change of what is not there does not go out.
+        let other = |text: &str| {
+            let mut other = Surface::new("other", &[pairs::basic()]).expect("the id is right");
+            let settings = json!({ "text": format!("{text}{}", "x".repeat(400)) });
+            other
+                .component("root", "Text", settings)
+                .expect("the component is right");
+            other
+        };
+        let (_, mut surfaces) = server.last();
+        let mut saved: PageSurfaces = serde_json::from_value(json!(surfaces)).expect("plain data");
+        for (surfaces, kind) in [
+            (&mut surfaces, "ACTIVITY_SNAPSHOT"),
+            (&mut saved, "ACTIVITY_DELTA"),
+        ] {
+            let mut two = other("one");
+            two.data("/n", json!(1)).expect("data");
+            let update = surfaces.show(Some(&other("one")), &two).expect("shown");
+            assert_eq!(event(&update)["type"], kind);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_page_with_another_copy_than_the_thread_has_is_painted_in_full() {
+        let server = Server::new();
+        server
+            .run("r1", json!({ "messages": says("q1", "3 orders") }))
+            .await;
+        // Another tab, whose run says nothing that this one could miss.
+        server
+            .run(
+                "r2",
+                asking_with(json!({ "total": "3 orders" }), says("q2", "4 orders")),
+            )
+            .await;
+        for (run, state, kind) in [
+            ("r3", "3 orders", "ACTIVITY_SNAPSHOT"),
+            ("r4", "5 orders", "ACTIVITY_DELTA"),
+            ("r5", "6 orders", "ACTIVITY_DELTA"),
+        ] {
+            let next: u32 = run[1..].parse().expect("a number");
+            let words = says(run, &format!("{} orders", next + 2));
+            let state = json!({ "total": state });
+            let events = server.run(run, asking_with(state.clone(), words)).await;
+            assert_eq!(kinds(&events), [kind], "{run}");
+            let (page, _) = server.last();
+            assert_eq!(page.shown("orders").is_some(), kind == "ACTIVITY_DELTA");
+        }
+    }
+
+    /// What a page that applies these events shows: its activities by their id, and the surfaces they draw.
+    #[derive(Default)]
+    struct Tab(BTreeMap<String, Vec<Value>>);
+
+    impl Tab {
+        fn take(&mut self, events: &[Value]) {
+            for event in events {
+                if event["type"] == "MESSAGES_SNAPSHOT" {
+                    // What a snapshot leaves out goes, and the activities of the page with it.
+                    let messages = event["messages"].as_array().expect("messages");
+                    let shown = messages.iter().filter(|it| it["role"] == "activity");
+                    self.0 = shown
+                        .map(|it| {
+                            let id = it["id"].as_str().expect("an id").to_owned();
+                            let content = it["content"]["a2ui_operations"].as_array();
+                            (id, content.expect("a list").clone())
+                        })
+                        .collect();
+                } else if is_activity(event) {
+                    let id = event["messageId"].as_str().expect("an id").to_owned();
+                    follow(self.0.entry(id).or_default(), event);
+                }
+            }
+        }
+
+        fn surfaces(&self) -> Vec<String> {
+            let mut page = page_of(&[pairs::basic()]);
+            for message in self.0.values().flatten() {
+                assert_eq!(page.check(message), Ok(()));
+            }
+            page.surface_ids().map(str::to_owned).collect()
+        }
+    }
+
+    /// BRIDGE.md 2.7. The first tab has said that it has everything, so no removal is sent again.
+    #[tokio::test]
+    async fn a_surface_that_another_tab_took_away_goes_with_the_next_run_after_one_with_words() {
+        let orders = |number: u32| json!({ "total": format!("{number} orders") });
+        let replay = json!({ "forwardedProps": { "forma": { "replay": { "version": 1 } } } });
+        let taking = "no note\n3 orders";
+        let paint = json!({ "forma": { "paint": { "version": 1 } } });
+        for (removal, says_something) in [
+            (json!({ "messages": says("q2", taking) }), true),
+            (
+                json!({ "state": { "total": taking }, "forwardedProps": paint }),
+                false,
+            ),
+        ] {
+            let server = Server::new();
+            server
+                .run("r1", json!({ "messages": says("q1", "a note\n3 orders") }))
+                .await;
+            let mut second = Tab::default();
+            second.take(&server.run("r2", replay.clone()).await);
+            assert_eq!(second.surfaces(), ["note", "orders"]);
+
+            server.run("r3", removal).await;
+            let mut nothing_new = asking_with(orders(3), json!([]));
+            nothing_new["forwardedProps"]["forma"]["paint"] = paint["forma"]["paint"].clone();
+            let sure = server.run("r4", nothing_new).await;
+            assert_eq!(kinds(&sure), [""; 0]);
+
+            // The second tab names what it has: the first words, and now its own.
+            let words = json!([says("q1", "a note\n3 orders")[0], says("q5", "4 orders")[0]]);
+            let next = server
+                .run("r5", asking_with(orders(3), words.clone()))
+                .await;
+            second.take(&next);
+            let brought = next.iter().any(|it| it["type"] == "MESSAGES_SNAPSHOT");
+            assert_eq!(brought, says_something);
+            if !says_something {
+                // Nothing showed that it missed a run. The next words of the first tab do.
+                assert_eq!(second.surfaces(), ["note", "orders"]);
+                server
+                    .run("r6", json!({ "messages": says("q6", "5 orders") }))
+                    .await;
+                let words = json!([words[0], words[1], says("q7", "6 orders")[0]]);
+                second.take(&server.run("r7", asking_with(orders(4), words)).await);
+            }
+            assert_eq!(second.surfaces(), ["orders"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_log_of_a_surface_stays_under_its_bound_after_10_000_changes() {
+        let mut surfaces = PageSurfaces::default();
+        let mut content = Vec::new();
+        let mut before = None;
+        let (mut paints, mut longest) = (0, 0);
+        for n in 0..10_000 {
+            let surface = orders(&format!("{n} orders"));
+            let update = surfaces.show(before.as_ref(), &surface).expect("shown");
+            let event = event(&update);
+            paints += usize::from(event["type"] == "ACTIVITY_SNAPSHOT");
+            follow(&mut content, &event);
+            longest = longest.max(content.len());
+            before = Some(surface);
+            if n % 1_000 == 999 {
+                // Read back in between, as from a store.
+                surfaces = serde_json::from_value(json!(surfaces)).expect("it is plain data");
+                let mut page = page_of(&[pairs::basic()]);
+                assert!(content.iter().all(|message| page.check(message).is_ok()));
+                assert_eq!(
+                    page.surface("orders").expect("there").data()["total"],
+                    json!(format!("{n} orders"))
+                );
+            }
+        }
+        // One snapshot and 256 changes.
+        assert_eq!((longest, paints), (257, 10_000_usize.div_ceil(257)));
+        assert!(json!(surfaces).to_string().len() < 2_000);
+    }
+
+    /// Such a page does not follow BRIDGE.md 2.4, or is of another release. A change would end its run.
+    #[tokio::test]
+    async fn a_page_that_names_a_surface_with_too_many_values_gets_all_of_it() {
+        for (length, kind) in [(60_000, "ACTIVITY_SNAPSHOT"), (45_000, "ACTIVITY_DELTA")] {
+            let server = Server::new();
+            let (first, second) = ("a".repeat(length * 16), "b".repeat(45_000 * 16));
+            let mut content = Vec::new();
+            let painted = server
+                .run("r1", json!({ "messages": says("q1", &first) }))
+                .await;
+            let next = server
+                .run(
+                    "r2",
+                    asking_with(json!({ "total": first }), says("q2", &second)),
+                )
+                .await;
+            assert_eq!(kinds(&next), [kind]);
+            for event in painted.iter().chain(&next).filter(|it| is_activity(it)) {
+                follow(&mut content, event);
+            }
+            assert!(count_values(&json!({ "a2ui_operations": content })) <= 100_000);
+        }
+    }
+
+    /// All that bounds an activity holds together, in a thread that is read back for each run.
+    #[tokio::test]
+    async fn a_long_conversation_of_small_and_large_changes_never_goes_past_what_a_page_takes() {
+        let server = Server::new();
+        let mut seed = 7_u64;
+        let mut next = |below: u64| {
+            seed = (seed * 1_103_515 + 12_345) % 2_147_483;
+            usize::try_from(seed % below).expect("it is small")
+        };
+        let mut content: Vec<Value> = Vec::new();
+        let (mut held, mut state) = (0, json!({}));
+        // Of the paints that the page did not ask for: how many were due for the values, and how many for the messages.
+        let (mut changes, mut asked, mut full, mut long) = (0, 0, 0, 0);
+        for run in 0..24 {
+            // One run is long, and in some the texts are.
+            let is_large = run % 6 == 0;
+            let updates = match run {
+                10 => 280,
+                _ if is_large => 4,
+                _ => 1 + next(4),
+            };
+            let sizes = (0..updates).map(|_| match is_large {
+                true => 8_000 + next(16_000),
+                false => next(4),
+            });
+            let lines: Vec<String> = sizes
+                .enumerate()
+                .map(|(n, size)| format!("{run}.{n} {}", "x".repeat(size * 16)))
+                .collect();
+            let words = says(&format!("q{run}"), &lines.join("\n"));
+            // As the bridge of the page does.
+            let names = !content.is_empty() && content.len() <= 200 && held <= 50_000;
+            let request = if names {
+                asking_with(state.clone(), words)
+            } else {
+                json!({ "messages": words, "state": state })
+            };
+            let events = server.run(&format!("r{run}"), request).await;
+            assert_eq!(events.last().expect("an end")["type"], "RUN_FINISHED");
+
+            let updates: Vec<&Value> = events.iter().filter(|it| is_activity(it)).collect();
+            assert_eq!(updates.len(), lines.len(), "run {run}");
+            for (n, (event, line)) in updates.into_iter().zip(&lines).enumerate() {
+                let (messages, values) = (content.len(), held);
+                follow(&mut content, event);
+                held = if is_paint(event) {
+                    count_values(&event["content"])
+                } else {
+                    values + count_values(&event["patch"][0]["value"])
+                };
+                if !is_paint(event) {
+                    changes += 1;
+                    assert!(content.len() <= 257 && held <= 100_000, "run {run}");
+                } else if n == 0 && !names {
+                    asked += 1;
+                } else if messages > 256 {
+                    long += 1;
+                } else {
+                    // The message of the change, and what the page held, are over the half that is left for changes.
+                    assert!(values + 6 + line.len() / 16 > 50_000, "run {run}, {n}");
+                    full += 1;
+                }
+            }
+            state = json!({ "total": lines.last() });
+            if run % 10 == 0 {
+                let mut page = page_of(&[pairs::basic()]);
+                assert!(content.iter().all(|message| page.check(message).is_ok()));
+                let data = page.surface("orders").expect("there").data();
+                assert_eq!(data["total"], state["total"]);
+            }
+        }
+        assert!(
+            changes > 290 && asked > 1 && full > 1 && long > 0,
+            "{changes} changes; paints: {asked} asked for, {full} full, {long} long"
+        );
+    }
+
+    #[tokio::test]
+    async fn what_a_surface_offers_goes_with_its_thread() {
+        let server = Server::new();
+        server
+            .run("r1", json!({ "messages": says("q1", "3 orders") }))
+            .await;
+        let press = examples()[3]["forwardedProps"]["a2uiAction"].clone();
+        let press = |run: &str| {
+            (
+                run.to_owned(),
+                json!({ "forwardedProps": { "a2uiAction": press } }),
+            )
+        };
+        let (run, request) = press("r2");
+        server.run(&run, request).await;
+        assert!(matches!(server.last().0.asks, Asks::Action(_)));
+        server.store.delete("ada", "t").await.expect("deleted");
+        let (run, request) = press("r3");
+        server.run(&run, request).await;
+        assert_eq!(server.last().0.asks, Asks::Refused(ActionError::NotIssued));
     }
 }

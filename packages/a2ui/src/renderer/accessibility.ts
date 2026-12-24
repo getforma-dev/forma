@@ -108,17 +108,17 @@ function settle(view: View, instance: Held, context: Context, element: Element):
 
   /** What the view gives an attribute. It may have written it again since. */
   const given = (on: Element, name: string): string | null => {
-    const value = (name === 'aria-live' && view.held?.get(on)) || on.getAttribute(name);
+    const value = (name === 'aria-live' && view.silent?.get(on)) || on.getAttribute(name);
     const ours = over.get(on)?.get(name);
     return ours && value === ours.now ? ours.before : value;
   };
   const put = (on: Element, name: string, value: string | null): void => {
-    if (name === 'aria-live' && view.held) {
+    if (name === 'aria-live' && view.silent) {
       // Nothing is read out now: see `calm`.
       if (value === 'polite' || value === 'assertive') {
-        view.held.set(on, value);
+        view.silent.set(on, value);
         value = 'off';
-      } else view.held.delete(on);
+      } else view.silent.delete(on);
     }
     if (on.getAttribute(name) === value) return;
     if (value === null) on.removeAttribute(name);
@@ -180,9 +180,9 @@ function settle(view: View, instance: Held, context: Context, element: Element):
     else watch.disconnect();
   };
 
-  instance.releases.push(() => {
+  instance.releases.add(() => {
     watch.disconnect();
-    view.held?.delete(element);
+    view.silent?.delete(element);
   });
   return {
     follow() {
@@ -210,14 +210,15 @@ function settle(view: View, instance: Held, context: Context, element: Element):
 
 /** Tells the application of a control that ends up without a name. */
 function warnOfNoName(instance: Held, context: Context, element: Element): void {
+  const control = controlOf(element);
+  if (!control.matches('audio, button, fieldset, input, select, textarea, video')) return;
   // Not at once: its text may be on its way.
   const timer = setTimeout(() => {
-    const control = controlOf(element);
-    if (instance.released || element.closest('[inert]') || !control.matches('audio, button, fieldset, input, select, textarea, video')) return;
+    if (instance.released || element.closest('[inert]')) return;
     if (control.getAttribute('aria-label') || control.hasAttribute('aria-labelledby') || shownOn(control) !== '' || control.querySelector('[aria-label], img[alt]:not([alt=""])') !== null) return;
     context.report({ code: 'DATA_ERROR', level: 'warning', path: '/@accessibility/label', message: `Component "${instance.componentId}" has no name for a screen reader. Give it a label.` });
   }, 1_000);
-  instance.releases.push(() => clearTimeout(timer));
+  instance.releases.add(() => clearTimeout(timer));
 }
 
 /** The element that is named: the one that the view marks, else the component's own. */
