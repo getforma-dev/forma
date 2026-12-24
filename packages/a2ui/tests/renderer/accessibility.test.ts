@@ -266,16 +266,13 @@ describe('what an agent cannot do with it', () => {
       expect(longest()).toBe(seen);
     }
     plainly.mockRestore();
-    // Each mark is looked at once, so many short runs cost about what one long run does, and not thirty times that.
-    const time = (label: string): number => {
-      const start = performance.now();
-      for (let row = 0; row < 20; row += 1) settingsOf({ label }, 'Assistant');
-      return performance.now() - start;
-    };
-    // In turns, so that whatever else the machine does meanwhile meets both.
-    const [short, long] = [`${'\u0301\u0323'.repeat(15)}.`.repeat(320), '\u0301\u0323'.repeat(5_000)];
-    const times = Array.from({ length: 10 }, () => [time(short), time(long)] as const);
-    expect(Math.min(...times.map(([each]) => each)) / Math.min(...times.map(([, each]) => each))).toBeLessThan(9);
+    // A run of thirty is taken in one step. Where it is left alone, each of its marks is looked at up to thirty times.
+    const short = `${'\u0301\u0323'.repeat(15)}.`.repeat(320);
+    const cut = vi.spyOn(String.prototype, 'replace');
+    settingsOf({ label: short }, 'Assistant');
+    const patterns = cut.mock.calls.map(([pattern]) => pattern as unknown).filter((pattern): pattern is RegExp => pattern instanceof RegExp && pattern.source.includes('\\p{M}'));
+    cut.mockRestore();
+    expect(patterns.map(pattern => short.match(pattern)?.length)).toEqual([320]);
     // As many as a language has are all read.
     expect([settingsOf({ label: 'カ\uff9eイト\uff9e' }, 'ガイド').label, settingsOf({ label: 'カイト' }, 'ガイド').label]).toEqual([undefined, 'カイト']);
   });
