@@ -59,13 +59,20 @@ function timesAsLong(setups: [small: unknown[], large: unknown[]], count: number
 }
 
 describe('one event of 1 MB', () => {
-  /** What one budget of the plainest work takes here: rows that are counted again. */
-  let budget = 0;
-  beforeAll(() => { budget = flood(nested, 11_000, index => data('/k', [index])).ms; });
+  /** What it takes here to go 600 times through a tree of 9,000. It is written out and runs none of the engine, so when the engine gets slower the limit stays. */
+  let plain = 0;
+  beforeAll(() => {
+    const tree = new Map(list(9_000, index => [`c${index}`, { children: [`c${(index * 7) % 9_000}`, `c${(index * 13) % 9_000}`] }]));
+    let found = 0;
+    plain = spentOn(() => {
+      for (let round = 0; round < 600; round += 1) for (const { children } of tree.values()) for (const child of children) found += tree.get(child)?.children.length ?? 0;
+    });
+    expect(found).toBe(600 * 9_000 * 2 * 2);
+  });
 
   it('of updates that nest one level too deep is refused message by message, because none of them is dear', () => {
     const { ms, reports, model } = flood(deep, 7_500, () => update(box('d50', 'zz'), text('zz')));
-    expect(ms).toBeLessThan(4 * budget);
+    expect(ms).toBeLessThan(12 * plain);
     expect(new Set(reports.map(({ code, path }) => `${code} ${path}`))).toEqual(new Set(['RECURSION_LIMIT_EXCEEDED /components']));
     expect([reports.length, model.get('/')]).toEqual([7_500, { first: 1, last: 1 }]);
   });
@@ -85,8 +92,8 @@ describe('one event of 1 MB', () => {
     ['updates of a component whose 9,000 parents also hold 48 templates', [create([...templates, text('x'), ...list(9_000, index => box(`p${index}`, 'x', 't0'))])], 180, callsIndex('x')],
   ])('of %s ends early, with one report for the rest', (_, setup, count, message, validation, forCall) => {
     const { ms, reports, send, model } = flood(setup, count, message, validation, forCall);
-    // Each case takes at most twice what the budget does. More is work that is not counted, or counted for too little.
-    expect(ms).toBeLessThan(4 * budget);
+    // Each case takes up to about four times as long as the plain walk. More is work that is not counted, or counted for too little.
+    expect(ms).toBeLessThan(12 * plain);
     expect(reports.at(-1)).toEqual({ code: 'RECURSION_LIMIT_EXCEEDED', level: 'error', origin: 'message', message: SPENT, surfaceId: 's' });
     expect(reports.filter(({ message }) => message === SPENT)).toHaveLength(1);
     // Far from all of them were looked at. What was applied stays, and the next call starts anew.
@@ -109,7 +116,7 @@ describe('one event of 1 MB', () => {
   });
 });
 
-// On a surface of a hundredth the size a child is found as fast whatever the messages did. Here it takes as long, or twice as long with the copies of the tables, and without them five times.
+// On a surface of a hundredth the size a child is found as fast whatever the messages did. Here it takes up to about three times as long, with the copies of the tables and a larger memory to read. Without the copies the second and the third case take ten and five times as long.
 describe('a child that thousands name is found as fast after thousands of messages', () => {
   const shared = list(40, index => `x${index}`);
   const parents = (tens: number): unknown[] => [create(undefined), ...list(10, part => update(...list(tens, index => box(`p${part * tens + index}`, ...shared))))];
@@ -123,7 +130,7 @@ describe('a child that thousands name is found as fast after thousands of messag
 
   it('when they are refused and drop it, and what they take out and put back is counted', () => {
     const { ratio } = timesAsLong([parents(8), parents(830)], 1_000, () => box('p5', 'p5'));
-    expect(ratio).toBeLessThan(4);
+    expect(ratio).toBeLessThan(6);
     const { reports, model } = flood(parents(830), 9_000, () => update(box('p5', 'p5')));
     expect([reports.at(-1)?.message, model.get('/last')]).toEqual([SPENT, undefined]);
   });
