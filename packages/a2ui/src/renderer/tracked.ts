@@ -12,9 +12,10 @@ const unchanged = (before: unknown, now: unknown): boolean => Object.is(before, 
 
 /**
  * What a subscription counts for. The data model keeps its path, and something for each part of it, and in each row of a
- * list both may be the row's own. So one by a deep or a long path is several.
+ * list both may be the row's own. Two parts take about as much as a whole subscription by a short path. So one by a path
+ * of up to four parts is one, and from there on each two parts are one more, and so are each 128 characters.
  */
-const weightOf = (path: string): number => 1 + ((path.split('/').length - 1) >> 3) + (path.length >> 7);
+const weightOf = (path: string): number => Math.max(1, (path.split('/').length - 2) >> 1) + (path.length >> 7);
 
 /**
  * Whether the component still is what the instance was drawn for. When its type changes, the bindings of the instance

@@ -145,10 +145,11 @@ test.describe('what every row of a template asks for again has a bound on the su
     const seen = await page.evaluate(async () => {
       const { messages } = rig;
       const steps: unknown[] = [];
-      for (const path of [(index: number) => `${index}${'/a'.repeat(46)}`, (index: number) => `${index}`.padStart(1000, 'a')]) {
+      for (const path of [(index: number) => `${index}/a`, (index: number) => `${index}${'/a'.repeat(46)}`, (index: number) => `${index}`.padStart(1000, 'a')]) {
         const rows = (count: number): number[] => Array.from({ length: count }, () => 0);
-        const value = { '@call': 'and', args: { values: Array.from({ length: 10 }, (_, index) => ({ '@path': path(index) })) } };
-        const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { rows: rows(9990) }, components: [{ id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'CheckBox', label: 'l', value }] });
+        const row = (value: unknown): object => ({ id: 'row', component: 'CheckBox', label: 'l', value });
+        const heavy = row({ '@call': 'and', args: { values: Array.from({ length: 10 }, (_, index) => ({ '@path': path(index) })) } });
+        const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { rows: rows(9990) }, components: [{ id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, heavy] });
         await null;
         steps.push([set.findAll('input').length, set.processor.activeSubscriptions(), set.codes()]);
         // What a row had is given back whole, so as many have room again.
@@ -158,13 +159,20 @@ test.describe('what every row of a template asks for again has a bound on the su
         set.send(messages.data('/rows', rows(9990)));
         await null;
         steps.push(set.processor.activeSubscriptions());
+        // So is what a row had that stays and reads another place now.
+        for (const component of [row({ '@path': 'v' }), heavy]) {
+          set.send(messages.components([component]));
+          await null;
+          steps.push(set.processor.activeSubscriptions());
+        }
         set.view.dispose();
       }
       return steps;
     });
-    // The list listens to one place. A path of 49 parts counts as seven, and one of more than 1,000 characters as eight.
-    const [deep, long] = [1 + Math.floor(99_999 / 7), 1 + Math.floor(99_999 / 8)];
-    expect(seen).toEqual([[9990, deep, ['RECURSION_LIMIT_EXCEEDED row']], 51, deep, [9990, long, ['RECURSION_LIMIT_EXCEEDED row']], 51, long]);
+    // The list listens to one place. A path of four parts counts as one, so ten in every row fit. One of 49 parts counts
+    // as 24, and one of more than 1,000 characters as eight.
+    const [deep, long] = [1 + Math.floor(99_999 / 24), 1 + Math.floor(99_999 / 8)];
+    expect(seen).toEqual([[99_901, []], [deep, ['RECURSION_LIMIT_EXCEEDED row']], [long, ['RECURSION_LIMIT_EXCEEDED row']]].flatMap(([most, codes]) => [[9990, most, codes], 51, most, 9991, most]));
   });
 
   test('a choice of 10,000 options whose value is a list of 200,000 texts, and 9,000 tabs of which the last one opens', async ({ page }) => {
