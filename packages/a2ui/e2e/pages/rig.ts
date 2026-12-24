@@ -1,6 +1,6 @@
 // The page of the renderer's tests: a processor, a place to draw in, and a count of what the DOM was asked to do.
 import * as core from '@getforma/core';
-import { basicCatalog } from '../../src/basic.js';
+import { basicCatalog, createBasicCatalog, richText } from '../../src/basic.js';
 import { MessageProcessor, mountSurface, renderSurfaces, STRICT_VALIDATION, type A2uiReport, type MountOptions, type SurfaceModel, type SurfaceView, type UserAction } from '../../src/index.js';
 import { createView, drawRoot, type Instance, type Position } from '../../src/renderer/kernel.js';
 import type { ComponentImplementation } from '../../src/renderer/types.js';
@@ -55,9 +55,15 @@ const withBasic = (catalog: typeof basicCatalog): typeof basicCatalog => ({ ...c
 const controls = withBasic(controlsCatalog);
 const figures = withBasic(reportsCatalog);
 
+/** The Basic Catalog as a page has it that draws Markdown, and brings one icon of its own. */
+const replaced = {
+  ...createBasicCatalog({ components: { Text: { impl: richText }, Icon: { later: { path: ({ name }: { name?: string }) => (name === 'home' ? 'M4 4h16v16H4z' : '') } } } }),
+  id: 'https://example.com/catalogs/replaced/v1/catalog.json',
+};
+
 /** A processor and an empty place on the page. It takes what upstream's permissive settings take, so the renderer meets all of it. */
 function stage() {
-  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [ownCatalog, basicCatalog, controls, figures], ...optionsFor('permissive') });
+  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [ownCatalog, basicCatalog, replaced, controls, figures], ...optionsFor('permissive') });
   const host = document.createElement('main');
   document.body.append(host);
   const reports: A2uiReport[] = [];
@@ -133,6 +139,6 @@ core.onError((error, info) => errors.push(`${info?.source ?? ''}: ${error instan
 const violations: string[] = [];
 document.addEventListener('securitypolicyviolation', event => violations.push(event.violatedDirective));
 
-export const rig = { core, stage, draw, counter, messages, outline, describeView, mountSurface, renderSurfaces, serve, adopt, errors, violations, runs, hook, basicCatalog, ownCatalog, OWN_CATALOG_ID, controls, figures, STRICT_VALIDATION };
+export const rig = { core, stage, draw, counter, messages, outline, describeView, mountSurface, renderSurfaces, serve, adopt, errors, violations, runs, hook, basicCatalog, ownCatalog, OWN_CATALOG_ID, replaced, controls, figures, STRICT_VALIDATION };
 export type Rig = typeof rig;
 Object.assign(globalThis, { rig });

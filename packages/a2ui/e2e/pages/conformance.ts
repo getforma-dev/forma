@@ -1,7 +1,7 @@
 // The page of the conformance cases: the published files, and what one step of a case left behind.
 import { onError } from '@getforma/core';
 import { MessageProcessor, renderSurfaces, toWireError, type A2uiReport, type Catalog, type ComponentImplementation, type SurfaceView, type UserAction } from '@getforma/a2ui';
-import { basicCatalog } from '@getforma/a2ui/basic';
+import { basicCatalog, createBasicCatalog, richText } from '@getforma/a2ui/basic';
 import { catalogFromDocument, describeView, type ViewNode } from '@getforma/a2ui/testing';
 import type { Rules } from '../../../../scripts/agent-ui-profile.mjs';
 import { optionsFor } from '../../tests/renderer/options.js';
@@ -12,8 +12,15 @@ export interface Setup {
   /** The catalogs that the case brings itself. They check, and draw nothing. */
   documents: unknown[];
   rules: Rules | undefined;
+  /** Where media may come from. */
+  mediaOrigins: string[];
+  /** Whether Text draws its Markdown. */
+  rich: boolean;
 }
-export type Outline = Omit<ViewNode, 'element' | 'children'> & { children?: Outline[]; /** Elements directly inside its own. */ elements?: number };
+export type Outline = Omit<ViewNode, 'element' | 'children'> & { children?: Outline[]; /** Elements directly inside its own. */ elements?: number; shown?: Shown };
+
+/** What the element of a component that only shows something says of it. */
+export interface Shown { url: string | null | undefined; name: string | null; axis: string | null }
 
 /** What there is after a step, and what happened in it. */
 export interface Outcome {
@@ -38,7 +45,13 @@ export interface Outcome {
 
 type Instances = ReturnType<SurfaceView['instances']>;
 const everyInstance = (instances: Instances): Instances => instances.flatMap(instance => [instance, ...[...instance.positions.values()].flatMap(position => everyInstance(position()))]);
-const outline = ({ element, children, ...node }: ViewNode): Outline => ({ ...node, ...(element && { elements: element.childElementCount }), ...(children && { children: children.map(outline) }) });
+const outline = ({ element, children, ...node }: ViewNode): Outline => ({ ...node, ...(element && { elements: element.childElementCount, shown: shownBy(element) }), ...(children && { children: children.map(outline) }) });
+
+/** Reads the page and not the data: a picture that shows something else than the data holds must fail. */
+function shownBy(element: Element): Shown {
+  const media = [element, ...element.querySelectorAll('audio, video')].find(each => each.matches('img, audio, video') && each.closest('[data-a2ui-id]') === element);
+  return { url: media?.getAttribute('src'), name: element.getAttribute('data-name'), axis: element.getAttribute('aria-orientation') };
+}
 
 /** The element at an address such as `root/children/0`. */
 function elementAt(tree: ViewNode | undefined, address: string): Element | undefined {
@@ -48,8 +61,8 @@ function elementAt(tree: ViewNode | undefined, address: string): Element | undef
   return node?.element;
 }
 
-function start({ basic, documents, rules }: Setup) {
-  const catalogs = [...basic.map(id => ({ ...basicCatalog, id })), ...documents.map(document => catalogFromDocument(document) as Catalog<ComponentImplementation>)];
+function start({ basic, documents, rules, mediaOrigins, rich }: Setup) {
+  const catalogs = [...basic.map(id => ({ ...(rich ? createBasicCatalog({ components: { Text: { impl: richText } } }) : basicCatalog), id })), ...documents.map(document => catalogFromDocument(document) as Catalog<ComponentImplementation>)];
   const processor = new MessageProcessor<ComponentImplementation>({ catalogs, ...optionsFor(rules) });
   const host = document.body.appendChild(document.createElement('main'));
   let seen: Pick<Outcome, 'reports' | 'actions' | 'outbound' | 'heldAtDeletion' | 'errors'>;
@@ -62,7 +75,7 @@ function start({ basic, documents, rules }: Setup) {
   });
   processor.onAction(action => { seen.actions.push(action); seen.outbound.push({ version: '1.0', action }); });
   onError(error => seen.errors.push(String(error)));
-  const drawn = renderSurfaces(processor, host);
+  const drawn = renderSurfaces(processor, host, { mediaOrigins });
   // Asked for after the view did, so it hears of the end when the view has let go and the data still counts.
   processor.onSurfaceCreated(surface => surface.onDisposed(() => { seen.heldAtDeletion[surface.id] = surface.dataModel.activeSubscriptions; }));
 

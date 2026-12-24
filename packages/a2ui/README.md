@@ -45,6 +45,22 @@ your own too, and allow it in the page's policy as well:
 renderSurfaces(processor, main, { mediaOrigins: [location.origin, 'https://media.example/shop/'] });
 ```
 
+A page from `forma-server` allows pictures of its own origin, and no sound or film: a route names their sources with
+`PolicyExtensions::media_src`.
+
+## Parts of the Basic Catalog in your own way
+
+Text is plain unless you name `richText`, which draws headings, lists, emphasis and code. Icons come from a default set
+unless you give a path for a name, on a grid of 24 by 24. Your function also gets the paths that an agent sends:
+
+```ts
+import { createBasicCatalog, richText, type IconDerive } from '@getforma/a2ui/basic';
+
+const paths: Record<string, string> = { home: 'M4 11l8-7 8 7v9H4z' };
+const path: IconDerive['path'] = ({ name = '', svgPath }) => svgPath ?? paths[name] ?? '';   // '' is drawn from the default set
+const catalog = createBasicCatalog({ components: { Text: { impl: richText }, Icon: { later: { path } } } });
+```
+
 ## Carry it on AG-UI
 
 `createSurfaceBridge` joins the engine to a client of [`@getforma/ag-ui`](../ag-ui/README.md). It draws the surfaces that a

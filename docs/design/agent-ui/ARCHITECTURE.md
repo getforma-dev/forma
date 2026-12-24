@@ -811,7 +811,9 @@ All paths are under `packages/a2ui/src/`.
 |---|---|---|
 | `basic/index.ts` | `basicCatalog`, `BASIC_CATALOG_ID`, and `createBasicCatalog`, which lays an application's replacements over the generated `parts` ([DEFINITION.md](DEFINITION.md) section 9). `createCatalog` over those, the functions, and `root`, which applies `weight` | FORMA-486; FORMA-488 |
 | `basic/catalog.ts` | `fromDocument` with upstream's document: the entries of [DEFINITION.md](DEFINITION.md) section 9, and `pending`, the components with no view yet. Runs in Node only | FORMA-488; each component ticket shortens `pending` |
-| `basic/{Text,Image,Icon,Divider,Video,AudioPlayer}.tsx`, `basic/icons.ts`, `basic/rich-text.ts` | The display set; the default icon set; `richText`, the optional Text that builds DOM nodes | FORMA-488 writes Text; FORMA-489 |
+| `basic/{Text,Image,Icon,Divider,Video,AudioPlayer}.tsx` | The display set | FORMA-488 writes Text; FORMA-489 |
+| `basic/media-values.ts`, `basic/icon-values.ts`, `basic/icons.ts` | Whether a picture, a film or a sound is there; where the drawing of an icon comes from, and when it says its name; the default icon set, loaded with the first icon | FORMA-489 |
+| `basic/rich-text.ts`, `basic/markdown.ts` | `richText`, the optional Text that builds DOM nodes; a part of Markdown, read into a tree | FORMA-489 |
 | `basic/{Row,Column,List,Card,Tabs,Modal}.tsx` | The layout set | FORMA-488 writes the first four; FORMA-490 |
 | `basic/{Button,CheckBox,ChoicePicker,Slider}.tsx`; `basic/{TextField,DateTimeInput}.tsx` | The choice set; the text set | FORMA-488 writes Button; FORMA-491; FORMA-492 |
 | `basic/functions.ts` | The 14 standard functions of the catalog, as one record, `functions` | FORMA-478 |
@@ -1249,7 +1251,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | Accessibility, focus, fallbacks, statuses; and binding, checks and the editing rule | new | 2,500 | The first four are not built. The others are in the two rows above, and are at most 800 of them |
 | **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** | **6,164** |
 | Tables for 18 components and 14 functions, and the catalog | new. 1,861 gzip as generated | 1,900 | 2,494 |
-| Display set, with the default icons | 1 of its 6 is in the proof | 2,200 | 20, for Text |
+| Display set | 1 of its 6 is in the proof | 2,200 | 2,939. Of those, 1,950 are `richText`, which only a page that names it has. Icon is 520, the three media components 360, Text and Divider 45. The default icons are 1,860 more, loaded with the first icon |
 | Layout set | 4 of its 6 | 3,100 | 61, for four |
 | Choice inputs | 1 of its 4 | 2,200 | 43, for Button |
 | Text inputs | new | 1,700 | not built |

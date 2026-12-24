@@ -7,24 +7,27 @@ import type { ConformancePage, Outcome, Outline, Setup } from '../pages/conforma
 import { open } from './page.js';
 declare const conformance: ConformancePage;
 
+/** Where the pictures, the sound and the film of the cases are. */
+const MEDIA = 'https://example.com';
+
 type Driver = (page: Page, testCase: Case, rules?: Rules) => Promise<void>;
 
 /**
- * Still without a driver: the actions of `accessibility.yaml` (FORMA-495), `markdown_subset.yaml` (FORMA-489) and the
- * whole conversations of `e2e/` (FORMA-498). Their cases fail, and are pending.
+ * Still without a driver: the actions of `accessibility.yaml` (FORMA-495) and the whole conversations of `e2e/`
+ * (FORMA-498). Their cases fail, and are pending.
  */
-export const DRIVERS: Readonly<Record<string, Driver>> = { render_surface: renderSurface, validate: validateDrawn };
+export const DRIVERS: Readonly<Record<string, Driver>> = { render_surface: renderSurface, validate: validateDrawn, render_markdown: renderMarkdown };
 
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const createdIn = (messages: unknown): Fields[] => [messages].flat().flatMap(message => (isFields(message) && isFields(message.createSurface) ? [message.createSurface] : []));
 
 /** Opens a page with the catalogs of the case. An id that nobody declares stands for the Basic Catalog. */
-async function start(page: Page, problems: string[], testCase: Case, messages: unknown[], rules: Rules | undefined): Promise<void> {
+async function start(page: Page, problems: string[], testCase: Case, messages: unknown[], rules: Rules | undefined, rich = false): Promise<void> {
   const documents = list(testCase.catalogs).filter(isFields);
   const named = messages.flatMap(createdIn).flatMap(({ catalogId }) => (typeof catalogId === 'string' ? [catalogId] : []));
   const basic = [...new Set(named)].filter(id => !documents.some(({ catalogId }) => catalogId === id));
-  await open(page, 'conformance.ts', problems);
-  await page.evaluate((setup: Setup) => { conformance.current = conformance.start(setup); }, { basic, documents, rules });
+  await open(page, 'conformance.ts', problems, 'production', MEDIA);
+  await page.evaluate((setup: Setup) => { conformance.current = conformance.start(setup); }, { basic, documents, rules, mediaOrigins: [MEDIA], rich });
 }
 
 /** Does something on the page, and says what came of it. */
@@ -96,6 +99,7 @@ function assertView(expected: unknown, actual: Outline | null | undefined, paren
   assert.deepEqual([actual.id, actual.state], [expected.id, expected.state ?? 'resolved'], `${at}: id and state`);
   if (expected.type !== undefined) assert.equal(actual.type, expected.type, `${at}: type`);
   if (expected.text !== undefined) assert.equal(actual.text, expected.text, `${at}: text`);
+  for (const name of ['url', 'name', 'axis'] as const) if (expected[name] !== undefined) assert.equal(actual.shown?.[name], expected[name], `${at}: ${name}`);
   if (expected.occupiesLayout !== undefined) {
     assert.equal(expected.occupiesLayout, false, `${at}: a case says it only of what is not drawn`);
     // Around it are only the elements of the children that are drawn.
@@ -105,7 +109,7 @@ function assertView(expected: unknown, actual: Outline | null | undefined, paren
   assert.equal(drawn.length, children.length, `${at}: children, found ${JSON.stringify(drawn.map(({ id }) => id))}`);
   children.forEach((child, index) => assertView(child, drawn[index], actual, `${at}/children/${index}`));
   // Last, so that a node which is wrong fails for that and not for what the harness cannot read.
-  onlyKeys(expected, ['id', 'type', 'state', 'text', 'occupiesLayout', 'children'], at);
+  onlyKeys(expected, ['id', 'type', 'state', 'text', 'url', 'name', 'axis', 'occupiesLayout', 'children'], at);
 }
 
 /** As many as expected, in order, each with the members that the case names. A message is matched by a part of it. */
@@ -179,4 +183,29 @@ async function validateDrawn(page: Page, testCase: Case, rules?: Rules): Promise
     }
     assert.deepEqual([...problems, ...outcome.errors], [], `${where}: the page reported a problem`);
   }
+}
+
+// ---- render_markdown
+
+/** The elements that stand for what a case calls present or absent. */
+const MARKDOWN = { emphasis: 'em', strong: 'strong', heading: 'h1, h2, h3, h4, h5, h6', list_item: 'li', code: 'code', image: 'img, picture, svg', link: 'a, [href], [role=link]' };
+/** All that a text is ever made of. HTML that came through would be something else. */
+const OWN = 'p, h1, h2, h3, h4, h5, h6, ul, ol, li, pre, code, em, strong';
+
+async function renderMarkdown(page: Page, testCase: Case, rules?: Rules): Promise<void> {
+  onlyKeys(testCase, [...LABELS, 'markdown', 'expectVisibleText', 'expectPresent', 'expectAbsent'], 'the case');
+  const problems: string[] = [];
+  const create = { version: '1.0', createSurface: { surfaceId: 's', catalogId: 'basic', components: [{ id: 'root', component: 'Text', text: testCase.markdown }] } };
+  await start(page, problems, testCase, [create], rules, true);
+  const { reports, errors } = await step(page, 's', [], () => page.evaluate(message => conformance.current!.send(message), create));
+  const text = page.locator('[data-a2ui-id=root]');
+  assert.equal((await text.innerText()).replace(/\s+/g, ' ').trim(), testCase.expectVisibleText, 'the visible text');
+  const count = (kind: string): Promise<number> => {
+    if (kind === 'html') return text.locator(`:not(${OWN})`).count();
+    assert(Object.hasOwn(MARKDOWN, kind), `the harness does not know "${kind}"`);
+    return text.locator(MARKDOWN[kind as keyof typeof MARKDOWN]).count();
+  };
+  for (const kind of list(testCase.expectPresent).map(String)) assert(await count(kind) > 0, `${kind} is missing`);
+  for (const kind of list(testCase.expectAbsent).map(String)) assert.equal(await count(kind), 0, `${kind} is there`);
+  assert.deepEqual([...problems, ...reports, ...errors], [], 'the page reported a problem');
 }

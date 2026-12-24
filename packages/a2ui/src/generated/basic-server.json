@@ -1,4 +1,11 @@
 {
+  "Image": {
+    "derive": {
+      "alt": {
+        "inPage": ""
+      }
+    }
+  },
   "Icon": {
     "derive": {
       "path": {
