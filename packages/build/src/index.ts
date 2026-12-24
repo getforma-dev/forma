@@ -21,6 +21,7 @@ export type {
   RouteMapping,
   AssetManifest,
   AssetMetadata,
+  CatalogManifest,
   RouteManifest,
   BuildDiagnostic,
   BuildDiagnosticChainLink,

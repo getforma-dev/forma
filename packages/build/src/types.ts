@@ -147,6 +147,11 @@ export interface BuildConfig {
    * `catalogs/reports/v1/catalog.json`, listed in the manifest's `assets`. So does
    * each released document kept in `published/`. A catalog that is refused fails a
    * production build before anything is bundled, and is printed in watch mode.
+   *
+   * With `ssr`, each view is compiled to a module of its own too, listed in the
+   * manifest's `catalogs` with those of the Basic Catalog, which `@getforma/a2ui`
+   * brings compiled. A view that cannot be drawn on a server fails the build with
+   * the compiler's diagnostic, unless its component is marked `browserOnly`.
    */
   catalogs?: readonly string[];
   /** Directory containing .woff2 font files to copy */
@@ -234,6 +239,17 @@ export interface AssetMetadata {
   retained?: boolean;
 }
 
+/** What a server draws the components of one A2UI catalog with (`catalogs`, FORMA-570). */
+export interface CatalogManifest {
+  /** The compiled module of each view, by the component's name: a file of `assets`, which has its digest. */
+  views: Record<string, string>;
+  /**
+   * The catalog's `server.json`, by the component's name: list keys, first values and derived values. A component with
+   * `browserOnly` has no module, and the server leaves it to the page.
+   */
+  server: Record<string, Record<string, unknown>>;
+}
+
 export interface AssetManifest {
   version: 2;
   writer: string;
@@ -251,6 +267,11 @@ export interface AssetManifest {
   aliases: Record<string, string>;
   assets: Record<string, AssetMetadata>;
   routes: Record<string, RouteManifest>;
+  /**
+   * By the catalog's id. Only with `ssr` and `catalogs`. A server that does not know this member ignores it, as it does
+   * any other.
+   */
+  catalogs?: Record<string, CatalogManifest>;
 }
 
 /** One link of a composition chain, from the page down (BUILD-403). */
