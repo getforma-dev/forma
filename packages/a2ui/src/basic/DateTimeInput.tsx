@@ -40,5 +40,6 @@ export const on: DateTimeInputHandlers = {
     set('value', fromControl(value, props.type, form, [props.min ?? '', props.max ?? '']));
     set('form', form);
   },
+  change: follow,
   focusout: follow,
 };

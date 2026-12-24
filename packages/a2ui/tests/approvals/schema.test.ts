@@ -64,6 +64,22 @@ describe('inside of the subset', () => {
     expect([answered(formFor(one(list, false))), answered(formFor(one(list, false)), [[]]), answered(formFor(one(list)), [[]])]).toEqual([{ payload: { a: ['x'] } }, { payload: {} }, { payload: { a: [] } }]);
   });
 
+  it('one type or null is that type, and may be left out: absent if it can be, and else null', () => {
+    const withNull = (type: object, more: object = {}): object => ({ anyOf: [type, { type: 'null' }], title: 'Words', ...more });
+    for (const [type, entered, value] of [[{ type: 'string', maxLength: 5 }, 'Ada', 'Ada'], [{ type: 'integer' }, '4', 4], [{ type: 'boolean' }, ['1'], false], [{ enum: ['a', 'b'] }, ['1'], 'b'], [{ type: 'string', format: 'date' }, '2028-02-29', '2028-02-29'], [{ type: 'array', items: { enum: ['a', 'b'] } }, ['0'], ['a']]] as [object, Json, Json][]) {
+      for (const [isRequired, empty] of [[false, {}], [true, { a: null }]] as const) {
+        const schema = one(withNull(type, { default: null }), isRequired);
+        const form = formFor(schema);
+        expect([form.fields[0]!.title, form.fields[0]!.control.label]).toEqual(['Words', 'Words (optional)']);
+        expect([answered(form), answered(form, [entered])], JSON.stringify(schema)).toEqual([{ payload: empty }, { payload: { a: value } }]);
+        for (const payload of [empty, { a: value }]) expect(ajv.validate(schema, payload), JSON.stringify(payload)).toBe(true);
+      }
+    }
+    // Null may stand first, and a default and what is wrong are as without it.
+    const form = formFor(one({ anyOf: [{ type: 'null' }, { type: 'string', maxLength: 3, default: 'Ada' }] }));
+    expect([answered(form), answered(form, ['Grace'])]).toEqual([{ payload: { a: 'Ada' } }, { problems: ['Please enter at most 3 characters.'] }]);
+  });
+
   it('an object that asks for nothing is answered with an empty one', () => {
     for (const schema of [{ type: 'object' }, object({}), { type: 'object', additionalProperties: false, $schema: 'https://json-schema.org/draft/2020-12/schema' }]) expect(answered(formFor(schema))).toEqual({ payload: {} });
   });
@@ -94,7 +110,8 @@ describe('inside of the subset', () => {
     let state = 517;
     const next = (limit: number): number => { state = (state * 1_103_515_245 + 12_345) % 2_147_483_648; return Math.floor((state / 2_147_483_648) * limit); };
     const pick = <T>(list: readonly T[]): T => list[next(list.length)]!;
-    const property = (): object => pick([
+    const property = (): object => (next(4) === 0 ? { anyOf: [single(), { type: 'null' }] } : single());
+    const single = (): object => pick([
       () => ({ type: 'string', ...(next(2) && { minLength: next(3) }), ...(next(2) && { maxLength: 3 + next(4) }) }), () => ({ type: 'string', format: pick(['email', 'date', 'date-time']) }),
       () => ({ type: pick(['number', 'integer']), ...(next(2) && { minimum: next(5) - 2 }), ...(next(2) && { maximum: 3 + next(5) }) }), () => ({ type: 'boolean' }),
       () => ({ enum: pick([['a', 'b'], [1, 'b', false]]) }), () => ({ oneOf: [{ const: 1, title: 'x' }, { const: 'b', title: 'y' }] }), () => ({ type: 'array', items: { enum: ['a', 'b', 3] } }),
@@ -121,7 +138,8 @@ const NESTED = Array.from({ length: 5_000 }).reduce<object>(inner => ({ type: 'o
 const OUTSIDE: [string, unknown][] = [
   ['no object', { type: 'boolean' }], ['no type', { properties: { a: { type: 'string' } } }], ['several types', { type: ['object', 'null'] }], ['a list', [{ type: 'object' }]], ['any answer', {}],
   ['a keyword that is not known', { ...one({ type: 'string' }), minProperties: 1 }], ['a keyword in a property', one({ type: 'string', pattern: '^(a+)+$' })], ['one of our own', one({ type: 'string', 'x-label': 'a' })], ['a keyword of another type', one({ type: 'string', minimum: 1 })],
-  ['a reference', { ...one({ $ref: '#/$defs/a' }), $defs: { a: { type: 'string' } } }], ['a choice of schemas', one({ anyOf: [{ type: 'string' }, { type: 'null' }] })], ['a choice at the top', { type: 'object', oneOf: [{ required: ['a'] }] }],
+  ['a reference', { ...one({ $ref: '#/$defs/a' }), $defs: { a: { type: 'string' } } }], ['a choice of schemas', one({ anyOf: [{ type: 'string' }, { type: 'number' }] })], ['a choice of three', one({ anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'null' }] })], ['nothing but null', one({ anyOf: [{ type: 'null' }, { type: 'null' }] })], ['a choice in a choice', one({ anyOf: [{ anyOf: [{ type: 'string' }, { type: 'null' }] }, { type: 'null' }] })],
+  ['a null with more to it', one({ anyOf: [{ type: 'string' }, { type: 'null', const: null }] })], ['a type beside a choice', one({ type: 'string', anyOf: [{ type: 'string' }, { type: 'null' }] })], ['null alone', one({ type: 'null' })], ['a choice at the top', { type: 'object', oneOf: [{ required: ['a'] }] }],
   ['an object in the object', one({ type: 'object', properties: {} })], ['a list of any text', one({ type: 'array', items: { type: 'string' } })], ['a list without items', one({ type: 'array' })], ['a list of lists', one({ type: 'array', items: { type: 'array', items: { enum: ['a'] } } })],
   ['how many of a list', one({ type: 'array', items: { enum: ['a'] }, minItems: 1 })], ['another format', one({ type: 'string', format: 'uri' })], ['a format of a prototype', one({ type: 'string', format: 'constructor' })], ['a type of a prototype', one({ type: 'constructor' })],
   ['a property that nobody described', object({ a: { type: 'string' } }, ['b'])], ['one that every object has', object({ a: { type: 'string' } }, ['toString'])], ['a required list that is none', { ...one({ type: 'string' }), required: 'a' }],

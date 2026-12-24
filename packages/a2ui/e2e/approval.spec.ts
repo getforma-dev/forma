@@ -27,13 +27,15 @@ const focused = (page: Page): Promise<string> => page.evaluate(() => {
   const at = document.activeElement as HTMLInputElement;
   return at.labels?.[0]?.textContent ?? at.textContent ?? '';
 });
+/** Until a form takes a press: nothing on it says so. The page's own clock, so that it comes after the page's timer. */
+const settled = (page: Page): Promise<unknown> => page.evaluate(() => new Promise(resolve => setTimeout(resolve, 600)));
 const sentence = (page: Page) => page.locator('.a2ui-questions-text');
 
 test('a screen reader is told who asks, what is asked, and what is wrong', async ({ page }) => {
   await asks(page, BOOKING);
   await expect(sentence(page)).toHaveText('Reports assistant is waiting for your answer.');
   expect(await toldOf(page, '.a2ui-questions-text')).toMatchObject({ role: 'status', states: { live: 'polite' } });
-  await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled();
+  await settled(page);
   const [frame, ...inside] = await reading(page);
   expect(frame).toBe('region "Reports assistant: question 1 of 1"');
   const lines = inside.map(line => line.trim());
@@ -47,6 +49,7 @@ test('a screen reader is told who asks, what is asked, and what is wrong', async
   // The first that is wrong has the person, and says why.
   expect(await focused(page)).toBe('Name');
   await expect(page.locator('[data-a2ui-id=field0]')).toContainText('Please answer this.');
+  expect(await toldOf(page, '[data-a2ui-id=field0] input')).toMatchObject({ states: { invalid: 'true' } });
   expect(await toldOf(page, '[data-a2ui-id=field3] input')).toMatchObject({ states: { invalid: 'true' } });
   await expect(page.locator('[data-a2ui-id=field3]')).toContainText('Please enter 4 or less.');
   expect(await page.evaluate(() => approval.answers.length)).toBe(1);
@@ -61,7 +64,7 @@ test('a person with only a keyboard answers, hears that it was sent, and is wher
   await asks(page, BOOKING);
   // A question does not take the focus by itself.
   expect(await focused(page)).toBe('Before');
-  await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled();
+  await settled(page);
   await page.keyboard.press('Tab');
   expect(await focused(page)).toBe('Name');
   await page.keyboard.type('Ada');
@@ -82,7 +85,7 @@ test('a person with only a keyboard answers, hears that it was sent, and is wher
 test('half a date is not left out without a word', async ({ page }) => {
   await asks(page, { ...BOOKING, responseSchema: { type: 'object', properties: { day: { type: 'string', format: 'date', title: 'Day' } } } });
   const send = page.getByRole('button', { name: 'Send' });
-  await expect(send).toBeEnabled();
+  await settled(page);
   await page.locator('input[type=date]').focus();
   await page.keyboard.type('06');
   await send.click();
@@ -98,6 +101,7 @@ test.describe('in Los Angeles', () => {
   test('a moment that a person picks goes out with the zone of their clock', async ({ page }) => {
     await asks(page, { ...BOOKING, responseSchema: { type: 'object', required: ['at'], properties: { at: { type: 'string', format: 'date-time', title: 'At' } } } });
     await page.locator('input[type=datetime-local]').fill('2027-06-12T09:30');
+    await settled(page);
     await page.getByRole('button', { name: 'Send' }).click();
     await expect.poll(async () => JSON.stringify(await last(page))).toMatch(/"at":"2027-06-12T09:30:00-07:00"/);
   });
@@ -107,12 +111,13 @@ test('a double click answers one question, and not the next one that comes in it
   await asks(page, { id: 'i', reason: 'approval', message: 'Rename it?' });
   await page.evaluate(() => { approval.next.push([{ id: 'j', reason: 'approval', message: 'Delete everything?' }]); });
   const approve = page.getByRole('button', { name: 'Approve' });
-  await expect(approve).toBeEnabled();
+  await settled(page);
   const box = (await approve.boundingBox())!;
   await page.mouse.click(box.x + 5, box.y + 5);
   await expect(page.getByText('Delete everything?')).toBeVisible();
   await page.mouse.click(box.x + 5, box.y + 5);
   expect(await page.evaluate(() => approval.answers.length)).toBe(2);
+  await settled(page);
   await approve.click();
   await expect.poll(() => last(page)).toEqual([{ interruptId: 'j', status: 'resolved' }]);
 });
@@ -122,7 +127,7 @@ test('a double click on an answer keeps it, and one on Change only opens the que
   const first = page.getByRole('region', { name: 'question 1 of 2' });
   const twice = async (name: string): Promise<void> => {
     const button = first.getByRole('button', { name });
-    await expect(button).toBeEnabled();
+    await settled(page);
     const box = (await button.boundingBox())!;
     await page.mouse.dblclick(box.x + 5, box.y + 5);
   };
@@ -132,7 +137,9 @@ test('a double click on an answer keeps it, and one on Change only opens the que
   await twice('Change');
   await expect(first.getByRole('button', { name: 'Approve' })).toBeEnabled();
   await expect(first.getByText('this is sent when')).toHaveCount(0);
+  await settled(page);
   await page.getByRole('region', { name: 'question 2 of 2' }).getByRole('button', { name: 'Decline' }).click();
+  await settled(page);
   await first.getByRole('button', { name: 'Decline' }).click();
   await expect.poll(() => last(page)).toEqual([{ interruptId: 'i', status: 'cancelled' }, { interruptId: 'j', status: 'cancelled' }]);
 });
@@ -145,10 +152,13 @@ test('the form fits a narrow screen, and after a run that failed it stands again
   await page.getByLabel('Yes').check();
   await page.locator('input[type=date]').fill('2027-06-12');
   await page.evaluate(() => { approval.next.push('error'); });
+  await settled(page);
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText('Send: this is sent when every question has its answer.')).toBeVisible();
+  await settled(page);
   await page.getByRole('button', { name: 'Approve' }).click();
   await expect(sentence(page)).toHaveText('This did not work. You can send your answer again.');
+  await settled(page);
   await page.getByRole('button', { name: 'Change' }).click();
   await expect(page.getByLabel('Name')).toHaveValue('Ada');
   await expect(page.locator('input[type=date]')).toHaveValue('2027-06-12');

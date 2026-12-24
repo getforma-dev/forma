@@ -29,5 +29,6 @@ export const on: TextFieldHandlers = {
     follow(gesture);
     gesture.set('value', gesture.props.variant === 'number' ? numberFrom(value) : value);
   },
+  change: follow,
   focusout: follow,
 };

@@ -77,11 +77,52 @@ it('a second press sends nothing, on the same button or on the other one', async
   expect(page.buttons().map(button => button.getAttribute('aria-disabled'))).toEqual(['true', 'true']);
 });
 
+it('no button looks as if it did nothing when a form comes or changes, only while an answer is on its way', async () => {
+  const page = openPage();
+  const states = (): (string | null)[] => page.frames().flatMap((_, index) => page.buttons(index)).map(button => button.getAttribute('aria-disabled'));
+  await page.arrives({ id: 'i', message: 'Delete the spring report?' }, { id: 'j', message: 'And the copy?' });
+  expect(states()).toEqual([null, null, null, null]);
+  // And yet it takes no press.
+  page.press('Approve');
+  expect(page.presses()).toEqual(['Approve', 'Decline']);
+  await page.settle();
+  page.press('Approve');
+  expect([page.presses(), states()]).toEqual([['Change'], [null, null, null]]);
+  await page.settle();
+  page.replies.push({ hold: Promise.resolve([DONE]), before: new Promise(resolve => setTimeout(resolve, 50)) });
+  page.press('Approve', 1);
+  expect(states()).toEqual(['true', 'true', 'true']);
+  await vi.waitFor(() => expect(page.sentence()).toBe('Your answer was sent.'));
+});
+
+it('a field that nobody touched is marked after a press, as a choice is, and right again when it is answered', async () => {
+  const page = openPage();
+  await page.asks({ id: 'i', message: 'Book it?', responseSchema: object({ name: { type: 'string' }, day: { type: 'string', format: 'date' }, about: { type: 'string', maxLength: 500 }, meal: { enum: ['meat', 'fish'] }, note: { type: 'string' } }, ['name', 'day', 'about', 'meal']) });
+  const marks = (): (string | null)[] => [0, 1, 2, 3, 4].map(index => page.field(index).querySelector('input:not([type=radio]), textarea')?.getAttribute('aria-invalid') ?? page.field(index).getAttribute('aria-invalid'));
+  expect(marks()).toEqual([null, null, null, null, null]);
+  page.press('Send');
+  expect(marks()).toEqual(['true', 'true', 'true', 'true', null]);
+  // Nothing was picked for them.
+  expect(page.host.querySelectorAll(':checked')).toHaveLength(0);
+  page.type(0, 'Ada');
+  page.pick(3, 'fish');
+  expect(marks()).toEqual([null, 'true', 'true', null, null]);
+});
+
+it('a long message is compared by its start, because to put its marks in order takes the square of their number', async () => {
+  const message = `Delete it? a${'\u0301\u0323'.repeat(20_000)}`;
+  const normalize = vi.spyOn(String.prototype, 'normalize');
+  const page = openPage();
+  await page.asks({ id: 'i', message, reason: message });
+  const longest = Math.max(...normalize.mock.contexts.map(text => String(text).length));
+  expect([longest, page.presses(), page.host.textContent!.includes(message)]).toEqual([1_000, ['Approve', 'Decline'], true]);
+});
+
 it('a button of the application that looks at no check cannot send twice either, or before the form has stood for a moment', async () => {
   const Button: ComponentImplementation = { render: context => h('button', { class: 'a2ui-button', onClick: context.action('action') }, context.child('child')) };
   const answered: unknown[] = [];
   const page = openPage({ catalog: createBasicCatalog({ components: { Button: { impl: Button } } }), answer: entries => { answered.push(entries); return new Promise(() => undefined); } });
-  await page.asks({ id: 'i', message: 'Delete it?' });
+  await page.arrives({ id: 'i', message: 'Delete it?' });
   const [approve, decline] = page.buttons();
   approve?.click();
   expect(answered).toEqual([]);

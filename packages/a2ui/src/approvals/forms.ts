@@ -111,7 +111,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
       { id: 'root', component: 'Column', children: [...lines, ...inputs, { id: 'buttons' }].map(({ id }) => id) }, ...lines, ...inputs,
       { id: 'buttons', component: 'Row', children: presses },
       ...presses.flatMap(press => [
-        { id: press, component: 'Button', child: `${press}_text`, action: { event: { name: press } }, '@checks': [{ condition: at('/isReady') }] },
+        { id: press, component: 'Button', child: `${press}_text`, action: { event: { name: press } }, '@checks': [{ condition: at('/isOpen') }] },
         { id: `${press}_text`, component: 'Text', text: words(press) },
       ]),
     ];
@@ -126,15 +126,15 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     arm();
   };
 
-  /** Takes no press until the forms have stood for a moment, and none while an answer is on its way. */
+  /**
+   * Takes no press until the forms have stood for a moment, and none while an answer is on its way. Only the second looks
+   * like it: buttons that go grey for a moment at each press are a flicker, and say to a reader that they do nothing.
+   */
   const arm = (): void => {
     clearTimeout(settles);
-    const ready = (now: boolean): void => {
-      isReady = now;
-      shown.forEach(question => write(question, '/isReady', now));
-    };
-    ready(false);
-    if (!isSending) settles = setTimeout(ready, SETTLES, true);
+    isReady = false;
+    shown.forEach(question => write(question, '/isOpen', !isSending));
+    if (!isSending) settles = setTimeout(() => { isReady = true; }, SETTLES);
   };
 
   /** Ends the questions whose time is over, and says whether there was one. An answer on its way may be in time: that is known once its run began, or failed to. */
@@ -171,6 +171,8 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     const { form, interrupts, view } = question;
     question.isTried = true;
     const { payload, wrong } = check(question);
+    // A field that nobody has touched is not marked as wrong before it hears that its value counts. A browser says that with `change`.
+    question.form?.fields.forEach((_, index) => view?.element.querySelector(`[${ID}=field${index}] :is(input:not([type=radio], [type=checkbox]), textarea)`)?.dispatchEvent(new Event('change', { bubbles: true })));
     // Half a date is no value, so only the browser knows of it. It says so, in the language of the person.
     const half = view?.element.querySelector<HTMLInputElement>('input:invalid');
     if (half) half.reportValidity();
@@ -207,8 +209,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
   processor.onReport(({ level, message }) => { if (level === 'error') globalThis.reportError?.(new Error(message)); });
   processor.onAction(({ surfaceId, name: pressed }: UserAction) => {
     const question = shown.find(({ id }) => id === surfaceId);
-    // The buttons know the first of these too, unless the application has a Button of its own that does not look. The time
-    // may have gone by without the timer, as on a computer that slept.
+    // The time may have gone by without the timer, as on a computer that slept.
     if (!question || !isReady || expire()) return;
     const press = pressed as Press;
     if (press === 'change') return keep(question);
@@ -234,7 +235,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
       const fields = form?.fields ?? [];
       processor.processMessages({ version: '1.0', createSurface: {
         surfaceId: id, catalogId: catalog.id, components: componentsOf(question),
-        dataModel: { isReady: false, entered: fields.map(({ start }) => start), checked: fields.map(() => true) },
+        dataModel: { isOpen: true, entered: fields.map(({ start }) => start), checked: fields.map(() => true) },
       } });
       processor.surface(id)?.dataModel.subscribe('/entered', () => { if (question.isTried) check(question); });
     }

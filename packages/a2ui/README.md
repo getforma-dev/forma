@@ -291,10 +291,11 @@ not enough, it does not do the thing, and says so. It checks each payload too, b
 | `type: "boolean"` | Yes or No, and neither until the person picks one |
 | `enum` of texts, numbers, `true` and `false`, or `oneOf` with nothing but `const` and `title` in each. At most 50 | One of a list |
 | `type: "array"` whose `items` are such a list, with or without `uniqueItems` | Several of a list. With nothing picked it goes out as `[]` if it is `required`, and not at all if it is not |
+| `anyOf` of one of these and `{ "type": "null" }`, in either order | That input, which may be left empty. What is empty goes out as `null` if the property is `required`, and not at all if it is not |
 | Each of them: `title`, `description`, `default` | The label, or else the name; a line below the input; what is there from the start. A default that does not fit is left out |
 
 - **Everything else is outside**, a keyword that is not known too, and one thing outside makes the whole schema so. That
-  holds for `pattern`, `anyOf`, `$ref`, `null`, an object in the object, a list of free text, a name or a text of more than 1,000
+  holds for `pattern`, any other `anyOf`, `$ref`, an object in the object, a list of free text, a name or a text of more than 1,000
   characters, and two names or two options that look the same. Letters of two scripts that look alike, such as the Latin
   and the Cyrillic a, are not taken for the same.
 - What a person leaves empty is not in the payload. Do not put the default in its place: they may have taken it out.
@@ -302,7 +303,7 @@ not enough, it does not do the thing, and says so. It checks each payload too, b
   the last one has its own. More than 32 at once can only be declined.
 - After a run that failed the form stands again with what was entered. If another page was faster, the form goes and says so.
 - No form takes a press for half a second after one of them came or changed, so the second click of a double click never
-  answers a question.
+  answers a question. The buttons look as always meanwhile.
 
 ## When the page is loaded again, and Back and Forward
 
