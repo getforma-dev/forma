@@ -17,11 +17,9 @@ const isSent = (message: Message | null | undefined): boolean => message?.role !
  */
 export function buildInput(request: RunRequest, offers: readonly Partial<RunAgentInput>[], enforce: (input: unknown) => RunAgentInput): RunAgentInput {
   const { messages: own } = request;
-  const input = enforce({ ...request, messages: Array.isArray(own) ? own.filter(isSent) : own, protocolVersion: AG_UI_PROTOCOL_VERSION });
-  const members = input as unknown as Record<string, unknown>;
+  let input = enforce({ ...request, messages: Array.isArray(own) ? own.filter(isSent) : own, protocolVersion: AG_UI_PROTOCOL_VERSION });
   for (const { messages = [], ...offer } of offers) {
-    input.messages = placeMissing(input.messages, messages.filter(isSent));
-    for (const [name, value] of Object.entries(offer)) members[name] ??= value;
+    input = { ...offer, ...input, messages: placeMissing(input.messages, messages.filter(isSent)) };
   }
   return enforce(input);
 }
@@ -107,7 +105,7 @@ export async function openStream(
   } catch (error) {
     throw new ReaderError({ kind: 'network', message: messageOf(error) });
   }
-  const type = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase();
-  if (!response.ok || type !== 'text/event-stream') throw new ReaderError(await refusal(response, limits, signal, heard));
+  const isStream = /^text\/event-stream\s*(;|$)/i.test(response.headers.get('Content-Type') ?? '');
+  if (!response.ok || !isStream) throw new ReaderError(await refusal(response, limits, signal, heard));
   return response.body;
 }
