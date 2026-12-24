@@ -411,6 +411,9 @@ export function readModel(source: RawSchema | readonly SchemaDocument[], options
     named.add(pointer);
     return define(name, pointer, schema?.description, readHere(schema, pointer));
   }
+  const misplaced = (pointer: string): never => fail(`${pointer}/${URL_CONTEXT}`, 'is only read on a text, or beside a "$ref" to one');
+  /** Each reference that is marked as an address. What it stands for is known only when all definitions are read. */
+  const addressed: { pointer: string; reference: Reference }[] = [];
   const named = new Set<string>();
   const repeated: { pointer: string; name: string; type: Type }[] = [];
   function define(name: string, pointer: string, description: string | undefined, type: Type): Type {
@@ -438,7 +441,7 @@ export function readModel(source: RawSchema | readonly SchemaDocument[], options
 
     // An address is checked before it is used, so a mark that no reader would see stops the run.
     const urlContext = has(URL_CONTEXT) ? { urlContext: String(schema[URL_CONTEXT]) } : {};
-    if (has(URL_CONTEXT) && !has('$ref') && (schema.type !== 'string' || has('enum') || has('const'))) fail(`${pointer}/${URL_CONTEXT}`, 'is only read on a text, or beside a "$ref" to one');
+    if (has(URL_CONTEXT) && !has('$ref') && (schema.type !== 'string' || has('enum') || has('const'))) misplaced(pointer);
 
     if (composed && has('allOf') && !has('unevaluatedProperties') && !has('properties')) {
       only('allOf', 'type');
@@ -463,6 +466,7 @@ export function readModel(source: RawSchema | readonly SchemaDocument[], options
       only('$ref', 'not');
       definition(name);
       const reference: Reference = { kind: 'ref', name, ...urlContext };
+      if (has(URL_CONTEXT)) addressed.push({ pointer, reference });
       return nonNull ? narrow(reference, { kind: 'any', nonNull }, pointer) : reference;
     }
 
@@ -778,6 +782,8 @@ export function readModel(source: RawSchema | readonly SchemaDocument[], options
   }
   for (const { name } of places.values()) definition(name);
   for (const type of waiting.keys()) settle(type as Type);
+  // A text, or a union with one in it, such as a text that can be bound.
+  for (const { pointer, reference } of addressed) if (!members(reference).some(member => resolve(member).kind === 'string')) misplaced(pointer);
   for (const pointer of Object.keys(names)) if (!named.has(pointer)) fail(pointer, 'is given a name and is not in the schema');
   for (const { pointer, name, type } of repeated) {
     if (!sameShape(type, definitions.get(name)?.type)) fail(pointer, `is named ${name}, which has another shape at ${pointers.get(name)}`);

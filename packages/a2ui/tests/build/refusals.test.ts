@@ -143,6 +143,10 @@ it('what the vocabulary cannot say is refused in a document, in words that name 
   const misfit = (value: string, name = 'a'): string => `Note: the default ${value} of "${name}" is not a value that it takes`;
   const isBound = 'Note: "a" can be bound, and a bound setting takes no default: the data may hold nothing yet. Say in its sentence what is shown then';
   const media = { 'x-a2ui-url-context': 'media' };
+  const marked = (at: string): string => `catalog.json#/${at}/x-a2ui-url-context: is only read on a text, or beside a "$ref" to one`;
+  const onNote = marked('components/Note/properties/a');
+  const picture = { ...shared('N'), ...media };
+  const words = { type: 'array', items: { type: 'string' } };
   const cases: [ReturnType<typeof fromDocument>, string][] = [
     [note({ menu: shared('Menu') }, { Menu: menu }), endless('menu.next', 'Menu')],
     [note({ tree: { type: 'array', items: shared('Tree') } }, { Tree: tree }, { keys: { tree: 'id', 'tree.below': 'id' } }), endless('tree.below', 'Tree')],
@@ -164,7 +168,16 @@ it('what the vocabulary cannot say is refused in a document, in words that name 
     [note({ a: shared('NoteHandlers') }, { NoteHandlers: { type: 'string' } }), SHARED('NoteHandlers')],
     [note({ a: shared('Pair') }, { Pair: { type: 'object', properties: { 12: { type: 'string' } } } }), KEY('12')],
     [note(JSON.parse('{"o": {"type": "object", "properties": {"__proto__": {"type": "string"}}}}') as object), `Note: ${KEY('__proto__')}`],
-    [note({ a: { type: 'string', enum: ['/a.png'], ...media } }), 'catalog.json#/components/Note/properties/a/x-a2ui-url-context: is only read on a text, or beside a "$ref" to one'],
+    [note({ a: { type: 'string', enum: ['/a.png'], ...media } }), onNote],
+    [note({ a: picture }, { N: words }), onNote],
+    [note({ a: picture }, { N: words }, { browserOnly: true }), onNote],
+    [note({ a: picture }, { N: { type: 'string', enum: ['/a.png'] } }), onNote],
+    [note({ a: picture }, { N: { type: 'number' } }), onNote],
+    [note({ a: picture }, { N: { type: 'object', properties: { src: { type: 'string' } } } }), onNote],
+    [note({ a: picture }, { N: { oneOf: [{ type: 'integer' }, common('DataBinding')] } }), onNote],
+    [note({ a: { ...common('DynamicStringList'), ...media } }), onNote],
+    [note({ a: { type: 'array', items: picture } }, { N: words }), marked('components/Note/properties/a/items')],
+    [note({}, { M: picture, N: words }), marked('$defs/M')],
     [note({ a: { type: 'string' } }, { Base: { type: 'object', properties: { a: { type: 'string', ...media } } } }, { own: { allOf: [shared('Base')] } }),
       'catalog.json#/components/Note/properties/a: one description says that the text is an address and the other does not'],
   ];
@@ -179,6 +192,7 @@ it('what the vocabulary cannot say is refused in a document, in words that name 
     note({ menu: shared('Menu') }, { Menu: menu }, { browserOnly: true }),
     note({ from: shared('Day'), to: shared('Day') }, { Day: { type: 'object', properties: { at: { type: 'string' } } } }),
     note({ a: { ...shared('Word'), default: 'x' }, b: { type: 'integer', minimum: 1, default: 1 }, c: { type: 'boolean', default: false }, d: { type: 'array', items: { type: 'string' }, default: [] } }, { Word: { type: 'string', enum: ['x', 'y'] } }),
+    note({ a: picture, b: { type: 'array', items: picture }, c: { ...shared('Given'), ...media }, d: { ...common('DynamicString'), ...media } }, { N: shared('Text'), Text: { type: 'string' }, Given: common('DynamicString') }),
   ];
   for (const declared of right) expect(emitCatalog(declared, REPORTS).size).toBe(5);
 });

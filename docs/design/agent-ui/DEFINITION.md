@@ -227,7 +227,7 @@ A view is markup and bindings in the compiler's admitted subset ([subset.md](../
 | Declared | The view gets | Absent, or of another type |
 |---|---|---|
 | Text, a date or a time | A string, by the standard's conversion (`a2ui_core.blueprint.md`, "Type Coercion Standards") | absent |
-| `media` | The address, if `RenderContext.media` allows it | absent |
+| `media` | The address, if `RenderContext.media` allows it | its default, else absent |
 | `number`, `integer` | A finite number. Text that is a number counts | absent |
 | `choice` | One of its values | its default, else absent |
 | `boolean` | By the standard's table | `false` |
@@ -303,6 +303,7 @@ A message starts with that place, `catalog.ts:9:18: `, and then with the compone
 | A setting, a field or a state has a dot in its name | Generator | `"rows.title" has a dot in it, which stands between a list and a field of its rows. Choose another name` |
 | A setting or a field is named with a whole number | Generator | `"1" cannot be the name of a setting or a field: such a key has a meaning of its own in JavaScript. Choose another` |
 | A shared type has a name that `types.ts` uses, such as `Handlers` or `<Name>Props` | Generator | `"Handlers" cannot be the name of a shared type: the generated types could not have it beside their own. Choose another` |
+| A document marks something other than a text as an address | Generator | `catalog.json#/components/Note/properties/a/x-a2ui-url-context: is only read on a text, or beside a "$ref" to one` |
 | A type holds itself, such as a menu in a menu, and a view is to draw it | Generator | `"menu.next" is of the shared type "Menu" and inside it, so it has no end and a view cannot draw it. ...` |
 | A rule names no list, or misses a value; an action's context names no setting | Generator | `derive["type"] has no case for "mutuallyExclusive", which "variant" can be` |
 | A parent or child that is no component | Generator | `allowedParents names "Colum", which is not a component of this catalog or of the Basic Catalog` |

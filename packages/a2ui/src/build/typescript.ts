@@ -125,20 +125,25 @@ function node(source: CheckNode, inUnion: boolean): string {
   return parts.length === 0 ? '{}' : `{ ${parts.join(', ')} }`;
 }
 
-/** The rows of a table that are not of the table it extends, one to a line. The comment on a row is its place and the definitions it stands for. */
+/**
+ * The rows of a table that are not of the table it extends, one to a line. The comment on a row is its place and the definitions it stands for.
+ *
+ * The other table is written without knowing this one, so an object in it says its type only if a union there needs that.
+ * Where a union here is the first to choose such a row by JSON type, it gets a row of its own that says it, after all others.
+ */
 export function tableRows({ nodes, definitions, base }: CheckTable): string[] {
   const namesAt = new Map<number, string[]>();
   for (const [name, at] of definitions) namesAt.set(at, [...(namesAt.get(at) ?? []), name]);
   const members = (sources: readonly CheckNode[]): Set<number> => new Set(sources.flatMap(source => (source.variants ?? []).filter(variant => typeof variant === 'number')));
-  const inUnion = members(nodes);
-  // The other table is written without knowing this one, so a member taken from it must already say its type.
   const before = members(nodes.slice(0, base));
-  for (const at of members(nodes.slice(base))) {
-    if (at < base && !before.has(at) && !node(nodes[at] ?? {}, false).startsWith('{ t:')) throw new Error(`row ${at} of the first table is a member of a union by JSON type and does not say its type`);
-  }
-  return nodes.slice(base).map((source, index) => {
+  const added = nodes.slice(base);
+  const untyped = [...members(added)].filter(at => at < base && !before.has(at) && !node(nodes[at] ?? {}, false).startsWith('{ t:'));
+  const again = new Map(untyped.map((at, index) => [at, nodes.length + index]));
+  const inUnion = new Set([...members(added), ...again.values()]);
+  return [...added, ...untyped.map(at => nodes[at] ?? {})].map((source, index) => {
     const at = base + index;
-    return `/* ${[at, ...(namesAt.get(at) ?? [])].join(' ')} */ ${node(source, inUnion.has(at))},\n`;
+    const variants = source.variants?.map(variant => (typeof variant === 'number' ? again.get(variant) ?? variant : variant));
+    return `/* ${[at, ...(namesAt.get(at) ?? [])].join(' ')} */ ${node({ ...source, ...(variants && { variants }) }, inUnion.has(at))},\n`;
   });
 }
 

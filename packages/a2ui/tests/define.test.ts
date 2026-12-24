@@ -1,9 +1,11 @@
 // @vitest-environment node
 import Ajv from 'ajv/dist/2020.js';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { check, type Issue } from '../../shared/check.js';
-import { emitCatalog } from '../src/build/index.ts';
+import { emitCatalog, writeCatalog } from '../src/build/index.ts';
 import {
   boolean, bound, children, choice, defineCatalog, defineComponent, fromDocument, inPage, keyIn, listOf, named, number, optional, rows, string, when, type Json,
 } from '../src/define.ts';
@@ -87,6 +89,38 @@ it('the table and a JSON Schema validator agree on every value of a corpus, righ
   }
   expect(verdicts.right).toBeGreaterThan(80);
   expect(verdicts.wrong).toBeGreaterThan(500);
+});
+
+it("a union may choose one of the package's own objects by JSON type, also where no union of the package does", async () => {
+  const common = (name: string): Json => ({ $ref: `common_types.json#/$defs/${name}` });
+  const component = (name: string, properties: Json): Json => ({ type: 'object', properties: { component: { const: name }, ...properties }, required: ['component'] });
+  const address = 'https://a2ui.org/specification/v1_0/unions.json';
+  const written = {
+    catalogId: address,
+    components: {
+      Sample: component('Sample', { text: { oneOf: [{ type: 'string' }, common('DataBinding')] }, count: { oneOf: [{ type: 'integer' }, common('DataBinding')] } }),
+      Raw: component('Raw', { any: { oneOf: [{ type: 'string' }, common('ComponentCommon')] } }),
+    },
+  };
+  ajv.addSchema({ ...written, $id: address }, address);
+  const folder = mkdtempSync(join(tmpdir(), 'forma-a2ui-unions-'));
+  try {
+    for (const name of ['Sample', 'Raw']) writeFileSync(join(folder, `${name}.ts`), `export const ${name} = () => null;\n`);
+    writeCatalog(fromDocument(written, { Raw: { browserOnly: true } }), folder);
+    const { catalog } = await loadPage(folder);
+    const values = [...changes({ id: 'a' })];
+    for (const [name, setting, wrong] of [['Sample', 'text', 5], ['Sample', 'count', 'x'], ['Raw', 'any', 5]] as const) {
+      const official = ajv.compile({ $ref: `${address}#/components/${name}/properties/${setting}` });
+      const { table } = catalog.components[name] ?? {};
+      const at = table?.schema[table.at]?.p?.[setting];
+      if (table === undefined || typeof at !== 'number') throw new Error(`no row for ${name}.${setting}`);
+      for (const value of values) expect(check(table.schema, at, value).length === 0, `${name}.${setting} ${JSON.stringify(value)}`).toBe(official(value));
+      expect(official(wrong)).toBe(false);
+      expect(official(name === 'Raw' ? { id: 'a' } : { '@path': '/a' })).toBe(true);
+    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 const Weight = named('Weight', number, String(upstream.$defs.Weight?.description));
