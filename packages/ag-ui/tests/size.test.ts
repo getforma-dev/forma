@@ -13,7 +13,7 @@ describe('what a page pays for', () => {
   it('a page that names only text() and activities() has nothing of the tool family, and still expands chunks', async () => {
     const holds = async (names: string) => {
       const code = new TextDecoder().decode(await page(names));
-      return OF_TOOLS.filter(each => code.includes(each)).concat(code.includes('TOOL_CALL_ARGS') && code.includes('the first chunk of an item') ? 'chunks' : []);
+      return OF_TOOLS.filter(each => code.includes(each)).concat(code.includes('TOOL_CALL_ARGS') && code.includes('an item opens with') ? 'chunks' : []);
     };
     expect(await holds(DRAWS)).toEqual(['chunks']);
     expect(await holds(`${DRAWS}, tools, selectToolCalls, createToolRegistry`)).toEqual([...OF_TOOLS, 'chunks']);

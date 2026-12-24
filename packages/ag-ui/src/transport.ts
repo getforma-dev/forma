@@ -23,13 +23,12 @@ export function place(messages: Message[], message: Message): void {
   messages.splice(at, 0, message);
 }
 
-/** Places each message whose id `messages` does not hold yet. */
+/** Places each message that `messages` does not hold yet, by its id. A call is answered once, so the result that is there stands. */
 export function placeMissing(messages: readonly Message[], added: readonly Message[]): Message[] {
   const placed = [...messages];
-  const held = new Set(messages.map(({ id }) => id));
-  for (const message of added) if (!held.has(message.id)) {
-    held.add(message.id);
-    place(placed, message);
+  for (const message of added) {
+    const isSame = (each: Message) => each.id === message.id || (each.role === 'tool' && message.role === 'tool' && each.toolCallId === message.toolCallId);
+    if (!placed.some(isSame)) place(placed, message);
   }
   return placed;
 }
@@ -45,11 +44,8 @@ export function buildInput(request: RunRequest, offers: readonly Partial<RunAgen
   const { messages: own } = request;
   const input = enforce({ ...request, messages: Array.isArray(own) ? own.filter(isSent) : own, protocolVersion: AG_UI_PROTOCOL_VERSION });
   const members = input as unknown as Record<string, unknown>;
-  // A call is answered once, so the caller's answer to one stands and an offered one is left out.
-  const answered = new Set(input.messages.flatMap(message => (message.role === 'tool' ? message.toolCallId : [])));
-  const isWanted = (message: Message) => isSent(message) && !(message.role === 'tool' && answered.has(message.toolCallId));
   for (const { messages = [], ...offer } of offers) {
-    input.messages = placeMissing(input.messages, messages.filter(isWanted));
+    input.messages = placeMissing(input.messages, messages.filter(isSent));
     for (const [name, value] of Object.entries(offer)) members[name] ??= value;
   }
   return enforce(input);

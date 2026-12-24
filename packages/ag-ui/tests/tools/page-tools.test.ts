@@ -235,6 +235,17 @@ describe('the answers in the next request', () => {
     expect([registry.results(), selectPendingToolCalls(client.store)]).toEqual([[], []]);
   });
 
+  it('a call that the agent answered itself is not answered again', async () => {
+    const registry = createToolRegistry();
+    registry.register(PAY, () => 'by the page');
+    const { client, run, requests } = page(registry, [STARTED, ...call('c', 'pay'), { type: 'TOOL_CALL_RESULT', messageId: 'r', toolCallId: 'c', content: 'by the agent' }, FINISHED], [STARTED, FINISHED]);
+    await run();
+    await registry.run(only(client));
+    await run();
+    expect(answers(requests[1]?.messages).map(({ content }) => content)).toEqual(['by the agent']);
+    expect([answers(client.store.conversation()).length, registry.results()]).toEqual([1, []]);
+  });
+
   it("a call of a tool that is not the page's is not answered for it", async () => {
     const registry = createToolRegistry();
     registry.register(PAY, () => 'paid');

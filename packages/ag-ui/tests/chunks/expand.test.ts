@@ -109,7 +109,7 @@ describe('what a later chunk may say', () => {
     ['a name the first chunk did not give', OPEN, { name: 'Bob' }, 'name'],
   ])('%s', (_name, first, more, conflict) => {
     const seen = refusal(first, chunk({ ...more, delta: 'b' }));
-    if (conflict) expect(seen).toMatchObject({ rule: 'conflicting-chunk', message: `TEXT_MESSAGE_CHUNK: ${conflict} is not what m was opened with` });
+    if (conflict) expect(seen).toMatchObject({ rule: 'conflicting-chunk', message: `TEXT_MESSAGE_CHUNK: not the ${conflict} that m was opened with` });
     else expect((seen as AgUiEvent[]).at(-1)).toEqual({ type: 'TEXT_MESSAGE_CONTENT', messageId: 'm', delta: 'b' });
   });
 
@@ -120,7 +120,7 @@ describe('what a later chunk may say', () => {
   });
 
   it('a chunk of the other kind does not go on with the item, so it needs an id of its own', () => {
-    expect(refusal(OPEN, call({ delta: '{' }))).toMatchObject({ rule: 'incomplete-chunk', message: 'TOOL_CALL_CHUNK: the first chunk of an item needs its toolCallId' });
+    expect(refusal(OPEN, call({ delta: '{' }))).toMatchObject({ rule: 'incomplete-chunk', message: 'TOOL_CALL_CHUNK: an item opens with a toolCallId' });
     // A message and a call may have the same id.
     expect(short(OPEN, call({ toolCallId: 'm', toolCallName: 'f', delta: '1' }))).toEqual(['START m', 'CONTENT m a', 'END m', 'START m', 'ARGS m 1']);
   });
@@ -145,6 +145,12 @@ describe('the lane of each subagent', () => {
     expect(short(OPEN, { ...START, messageId: 'undefined' }, { type: 'CUSTOM', name: 'x', value: 1 })).toContain('END m');
   });
 
+  it('an event of the whole run closes every lane', () => {
+    for (const type of ['RUN_STARTED', 'RUN_FINISHED', 'RUN_ERROR', 'MESSAGES_SNAPSHOT']) {
+      expect(short(OPEN, mine('s'), { type }).slice(4), type).toEqual(['END m', 'END s @s', type]);
+    }
+  });
+
   it('the end of a subagent closes its lane only', () => {
     for (const type of ['SUBAGENT_FINISHED', 'SUBAGENT_ERROR']) {
       expect(short(OPEN, mine('s'), { type, subagentRunId: 's' }, chunk({ delta: 'b' })).slice(4)).toEqual(['END s @s', `${type} @s`, 'CONTENT m b']);
@@ -154,7 +160,7 @@ describe('the lane of each subagent', () => {
   it('a chunk without an id or an owner goes on with the only open item of its kind, and more than one is refused', () => {
     expect(short(mine('s'), chunk({ delta: 'b' })).at(-1)).toBe('CONTENT s b @s');
     expect(short(call({ toolCallId: 'c', toolCallName: 'f' }), mine('s'), chunk({ delta: 'b' })).at(-1)).toBe('CONTENT s b @s');
-    expect(refusal(mine('s'), mine('t'), chunk({ delta: 'b' }))).toMatchObject({ rule: 'incomplete-chunk', message: 'TEXT_MESSAGE_CHUNK: it has no messageId, and more than one item is open' });
+    expect(refusal(mine('s'), mine('t'), chunk({ delta: 'b' }))).toMatchObject({ rule: 'incomplete-chunk', message: 'TEXT_MESSAGE_CHUNK: no messageId, and several are open' });
   });
 
   it('a chunk that gives an open item another owner is refused', () => {
