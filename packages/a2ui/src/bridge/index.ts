@@ -51,15 +51,18 @@ const MAX_MESSAGES = 200;
 const MAX_WAITING = 32;
 /** Characters of one report. A longer one repeats an id of the agent's, and would grow every request until one gets through. */
 const MAX_REPORT = 4_096;
-/** Bytes. A server takes no more data than this back, and a request that is too large never gets through. */
+/**
+ * Bytes of the press and the data together, half of what a request may hold. A server takes no more data than this back,
+ * and a request that is too large never gets through.
+ */
 const MAX_DATA = 1_048_576;
-/** JSON values. A server takes 100,000 in a request, and the rest of it needs room too. */
+/** JSON values, of both together too. A server takes 100,000 in a request, and the rest of it needs room as well. */
 const MAX_DATA_VALUES = 50_000;
 
 /** By surface id, the activity that has it now. Empty when none changes hands. */
 type Heirs = ReadonlyMap<string, string>;
 
-/** 3.1: whether a server takes this much data back. It counts values as `forma-ag-ui` does, before it reads them. */
+/** 3.1: whether a server takes this much. It counts values as `forma-ag-ui` does, before it reads them. */
 function isTaken(json: string): boolean {
   if (new TextEncoder().encode(json).length > MAX_DATA) return false;
   let values = 1;
@@ -295,7 +298,8 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
       const data = processor.getRendererDataModel();
       return writeRequest({
         action, paint, shows, capabilities, messages: [...waiting], surfaceId: nameable(action?.surfaceId), catalog: processor.catalogs[0],
-        data: data && isTaken(JSON.stringify(data)) ? data : undefined,
+        // The press goes first: without the data it still arrives.
+        data: data && isTaken(JSON.stringify(data) + (action ? JSON.stringify(action) : '')) ? data : undefined,
       });
     },
 

@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use forma_ag_ui::sse::frame;
 use forma_ag_ui::types::{
     ActivityDeltaEvent, ActivitySnapshotEvent, AddOperation, Event, JsonPatchOperation,
 };
@@ -19,11 +20,11 @@ use crate::action::{decode_action, read_message, ActionError, DecodedAction, Iss
 use crate::capabilities::{CapabilitiesError, ServedCatalogs, RENDERER_CAPABILITIES};
 use crate::catalog::Catalog;
 use crate::check::{refusal_of, Problem};
-use crate::diff::{diff, Difference};
+use crate::diff::compare;
 use crate::returned_data::read_each;
-use crate::surface::{message, Surface};
+use crate::surface::{message, Surface, MAX_EVENT};
 use crate::types::{
-    AgentToRendererMessage, RendererDataModel, RendererError, RendererToAgentMessage,
+    AgentToRendererMessage, ErrorCode, RendererDataModel, RendererError, RendererToAgentMessage,
 };
 use crate::validate::{ValidationConfig, Validator, MAX_SURFACES};
 use crate::PROTOCOL_VERSION;
@@ -288,22 +289,40 @@ impl PageSurfaces {
     ///
     /// # Errors
     ///
-    /// Why `new` cannot be painted. Nothing is recorded then.
+    /// Why `new` cannot be painted: it is not whole, or with all of its data it does not fit into one event of
+    /// 1,048,576 bytes, the largest that a page reads. That holds for a small change too: a page that lost the
+    /// connection needs all of it. Nothing is recorded then.
     pub fn show(
         &mut self,
         old: Option<&Surface>,
         new: &Surface,
     ) -> Result<SurfaceUpdate, Vec<Problem>> {
-        let difference = match old {
-            Some(old) => diff(old, new)?,
-            None => Difference::FullPaint(Box::new(new.paint()?)),
+        let (creation, changes) = match old {
+            Some(old) => compare(old, new)?,
+            None => (new.paint()?, None),
         };
-        let event = match difference {
-            Difference::Changes(messages) if self.page_takes(new.id(), &messages) => {
-                change(new.id(), messages)
+        let creation = json!(creation);
+        let whole = paint(new.id(), vec![creation.clone()]);
+        if !fits(&whole) {
+            return Err(vec![Problem {
+                code: ErrorCode::ValidationFailed,
+                surface_id: new.id().to_owned(),
+                component_id: None,
+                path: String::new(),
+                message: format!("Must fit into one event of {MAX_EVENT} bytes with all of its data, because a page reads no larger one"),
+            }]);
+        }
+        let change = changes.map(|messages| (change(new.id(), &messages), messages));
+        let event = match change {
+            Some((event, messages))
+                if event.as_ref().is_none_or(fits) && self.page_takes(new.id(), &messages) =>
+            {
+                event
             }
-            Difference::Changes(_) => Some(self.repaint(new, new.paint()?)?),
-            Difference::FullPaint(paint) => Some(self.repaint(new, *paint)?),
+            _ => {
+                self.repaint(new, &creation)?;
+                Some(whole)
+            }
         };
         self.issued.issue(new);
         Ok(SurfaceUpdate(event))
@@ -358,24 +377,19 @@ impl PageSurfaces {
     }
 
     /// The page drops the surface it has and makes the new one.
-    fn repaint(
-        &mut self,
-        new: &Surface,
-        creation: AgentToRendererMessage,
-    ) -> Result<Event, Vec<Problem>> {
-        let creation = json!(creation);
+    fn repaint(&mut self, new: &Surface, creation: &Value) -> Result<(), Vec<Problem>> {
         let gone = deletion(new.id());
         let known = self.page.as_mut().is_some_and(|page| {
             let _ = page.check(&gone);
-            page.check(&creation).is_ok()
+            page.check(creation).is_ok()
         });
         if !known {
             // The first paint. Or a page with other catalogs, or with no room left: it was loaded again.
             let mut page = Validator::new(new.catalogs().to_vec(), ValidationConfig::outgoing());
-            page.check(&creation)?;
+            page.check(creation)?;
             self.page = Some(page);
         }
-        Ok(paint(new.id(), vec![creation]))
+        Ok(())
     }
 }
 
@@ -436,9 +450,15 @@ fn paint(surface_id: &str, messages: Vec<Value>) -> Event {
     })
 }
 
+/// Whether a page reads an event of this size.
+fn fits(event: &Event) -> bool {
+    // One that nests too deep has no frame. The run says so when it is sent.
+    frame(event).map_or(true, |frame| frame.len() <= MAX_EVENT)
+}
+
 /// Only what changed (2.4).
-fn change(surface_id: &str, messages: Vec<AgentToRendererMessage>) -> Option<Event> {
-    let add = |message| {
+fn change(surface_id: &str, messages: &[AgentToRendererMessage]) -> Option<Event> {
+    let add = |message: &AgentToRendererMessage| {
         JsonPatchOperation::Add(AddOperation {
             path: format!("/{OPERATIONS}/-"),
             value: json!(message),
@@ -449,7 +469,7 @@ fn change(surface_id: &str, messages: Vec<AgentToRendererMessage>) -> Option<Eve
         Event::ActivityDelta(ActivityDeltaEvent {
             message_id: activity_id(surface_id),
             activity_type: ACTIVITY.to_owned(),
-            patch: messages.into_iter().map(add).collect(),
+            patch: messages.iter().map(add).collect(),
             ..Default::default()
         })
     })

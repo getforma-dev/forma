@@ -371,6 +371,25 @@ describe('what the next request says', () => {
     expect(await sends({ [`"${'\\",['.repeat(20_000)}`]: 1 })).toBe(true);
   });
 
+  it('counts the press and the data together, and the press goes first', async () => {
+    const { run, bridge, processor } = page();
+    await run([snapshot([create('form', { sendDataModel: true, dataModel: { note: '' } })])]);
+    const { dataModel } = processor.surface('form')!;
+    const pressed = async (context: Fields): Promise<{ action: unknown; hasData: boolean }> => {
+      const { forwardedProps } = await bridge.input({ action: { name: 'go', surfaceId: 'form', sourceComponentId: 'root', timestamp: '2026-12-23T10:00:00Z', context } });
+      const { a2uiAction, forma } = forwardedProps as { a2uiAction: { userAction: { context: unknown } }; forma: { a2ui: Fields } };
+      return { action: a2uiAction.userAction.context, hasData: 'a2uiRendererDataModel' in forma.a2ui };
+    };
+    // Each fits alone. A server refuses a request with more than 100,000 values or 2,097,152 bytes.
+    for (const half of [Array.from({ length: 30_000 }, () => 0), 'x'.repeat(600_000)]) {
+      dataModel.set('/', { half } as never);
+      expect(await pressed({ small: 1 })).toEqual({ action: { small: 1 }, hasData: true });
+      expect(await pressed({ half })).toEqual({ action: { half }, hasData: false });
+      dataModel.set('/', { note: 'typed' });
+      expect(await pressed({ half })).toEqual({ action: { half }, hasData: true });
+    }
+  });
+
   it('describes the page in both ways, and its catalogs only when the author says so', async () => {
     const document = vi.fn(() => Promise.resolve({ catalogId: 'urn:own', protocolVersion: '1.0', components: { Text: { type: 'object' } } }));
     const catalogs = [{ ...BASIC, id: 'urn:own', components: { Text: BASIC.components.Text! }, document }, BASIC];

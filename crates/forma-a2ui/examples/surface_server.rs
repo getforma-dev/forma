@@ -187,6 +187,9 @@ impl FromRef<App> for RunEndpoint {
 }
 
 /// What each thread's page has. The endpoint lets a thread have one run at a time, so nothing comes between.
+///
+/// This one only grows, and keeps what was typed after its thread is gone. A real server keeps both in one row, so that
+/// they expire and are deleted together.
 #[derive(Clone, Default)]
 struct Surfaces(Arc<Mutex<BTreeMap<Thread, PageSurfaces>>>);
 

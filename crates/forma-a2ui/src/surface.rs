@@ -12,6 +12,10 @@ use crate::types::{AgentToRendererMessage, ErrorCode};
 use crate::validate::{SurfaceState, ValidationConfig, Validator};
 use crate::PROTOCOL_VERSION;
 
+/// The largest event that a page reads, in bytes with its `data: `: `maxLineBytes` of `@getforma/ag-ui`.
+#[cfg(any(feature = "agent", feature = "agui"))]
+pub(crate) const MAX_EVENT: usize = 1_048_576;
+
 /// One surface as it should look: its components, their actions, and its data.
 ///
 /// It describes a whole screen. For the next screen build the next surface, and let

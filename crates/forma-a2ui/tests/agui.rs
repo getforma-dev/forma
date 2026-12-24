@@ -14,6 +14,7 @@ use forma_a2ui::{
     check_message, ActionError, CapabilitiesError, Catalog, Problem, Scope, ServedCatalogs,
     Surface, ValidationConfig, Validator,
 };
+use forma_ag_ui::sse::frame;
 use forma_ag_ui::types::Event;
 use forma_ag_ui::{
     DefaultTrustPolicy, MemoryThreadStore, Owner, Rejection, Run, RunEndpoint, RunError, RunIds,
@@ -862,6 +863,65 @@ fn a_surface_that_cannot_be_painted_changes_nothing() {
         assert!(surfaces.show(old.as_ref(), &broken).is_err());
     }
     assert_eq!(json!(surfaces), before);
+}
+
+/// A page reads no line over 1,048,576 bytes, so a larger event would end this run and every one after it.
+#[test]
+fn a_surface_that_does_not_fit_into_one_event_is_refused_and_changes_nothing() {
+    let sized = |bytes: usize| {
+        let text = ("c", "Text", json!({ "text": "y".repeat(bytes) }));
+        screen("s", &json!(["p", "c"]), &[text])
+    };
+    let length = |update: &SurfaceUpdate| {
+        let event = update.event().expect("there is something to send");
+        frame(event).expect("it nests as deep as it may").len()
+    };
+    let mut surfaces = PageSurfaces::default();
+    let small = sized(1);
+    let around = length(&surfaces.show(None, &small).expect("shown")) - 1;
+    let before = json!(surfaces);
+
+    let most = 1_048_576 - around;
+    for old in [None, Some(&small)] {
+        let problems = surfaces.show(old, &sized(most + 1)).expect_err("too large");
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].surface_id, "s");
+        assert!(
+            problems[0].message.contains("1048576 bytes"),
+            "{problems:?}"
+        );
+        assert_eq!(json!(surfaces), before);
+        // The page still has the small one, and goes on from it.
+        let next = surfaces.show(Some(&small), &sized(2)).expect("shown");
+        assert_eq!(event(&next)["type"], "ACTIVITY_DELTA");
+        let _back = surfaces.show(Some(&sized(2)), &small).expect("shown");
+    }
+    let largest = surfaces.show(None, &sized(most)).expect("it fits");
+    assert_eq!(length(&largest), 1_048_576);
+}
+
+/// During a release two versions read one store, and a release can be taken back.
+#[tokio::test]
+async fn what_a_later_version_saved_is_read() {
+    let mut saved = json!(painted());
+    let issued = &mut saved["issued"];
+    issued["taken"] = json!([{
+        "surfaceId": "orders", "componentId": "send", "name": "send_order", "timestamp": "2026-12-23T10:00:00Z", "later": 1
+    }]);
+    issued["later"] = json!(1);
+    issued["surfaces"]["orders"]["later"] = json!(1);
+    issued["surfaces"]["orders"]["actions"][0]["later"] = json!(1);
+    saved["later"] = json!(1);
+    let mut surfaces: PageSurfaces = serde_json::from_value(saved).expect("it reads");
+    // And it still knows what was offered, and what was taken.
+    let page = read(&examples()[3], &surfaces).await;
+    let Asks::Action(action) = &page.asks else {
+        panic!("{:?}", page.asks);
+    };
+    assert_eq!(
+        surfaces.issued().take_once(action),
+        Err(ActionError::Repeated)
+    );
 }
 
 /// The lines of the README are from the example, which `e2e/agent-ui/surfaces.test.mjs` runs.

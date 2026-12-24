@@ -1,6 +1,7 @@
 // A page and a server hold one list together: the bridge of @getforma/a2ui in the page, and the feature `agui` of
 // forma-a2ui in the example server. What is on the page has to be what a fresh page would be given, after every run,
-// after a lost connection, and when one of the two is of another version than the other.
+// after a lost connection, and when one of the two is of another version than the other. One thing differs by contract:
+// a release that draws the same state another way reaches an open page with a refused press or a full paint (BRIDGE.md, 6).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
