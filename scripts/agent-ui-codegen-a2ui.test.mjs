@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { A2UI, errorCodes } from './agent-ui-codegen/a2ui.mjs';
-import { buildChecks } from './agent-ui-codegen/checks.mjs';
+import { buildChecks } from '../packages/a2ui/src/build/checks.ts';
 import { functionsOf, generate, readSource, REPOSITORY, SOURCES } from './agent-ui-codegen/index.mjs';
-import { readModel, SchemaError } from './agent-ui-codegen/model.mjs';
+import { readModel, SchemaError } from '../packages/a2ui/src/build/model.ts';
 
 const text = path => readFileSync(join(REPOSITORY, A2UI.vendor, path), 'utf8');
 const documents = () => A2UI.documents.map(({ path, ...entry }) => ({ ...entry, schema: JSON.parse(text(path)) }));

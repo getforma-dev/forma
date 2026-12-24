@@ -16,10 +16,10 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { A2UI } from './a2ui.mjs';
-import { buildChecks } from './checks.mjs';
-import { readModel } from './model.mjs';
+import { buildChecks, tableId } from '../../packages/a2ui/src/build/checks.ts';
+import { readModel } from '../../packages/a2ui/src/build/model.ts';
 import { emitRustModule, emitRustSchema, emitRustTypes } from './rust.mjs';
-import { emitSchema, emitTypes } from './typescript.mjs';
+import { emitSchema, emitTypes } from '../../packages/a2ui/src/build/typescript.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPOSITORY = resolve(HERE, '../..');
@@ -80,12 +80,14 @@ export function generate(root = REPOSITORY) {
     const model = readSource(source, root);
 
     for (const { file, ...options } of source.types) files.set(`${source.typescript}/${file}`, emitTypes(model, header, options));
-    for (const { file, constant, roots, holds = standard, extends: base, functions } of source.tables) {
+    for (const { file, constant, roots, holds = standard, extends: base, functions, id } of source.tables) {
       const extended = source.tables.find(table => table.file === base);
-      files.set(`${source.typescript}/${file}`, emitSchema(buildChecks(model, roots, { extend: extended?.roots, marks: source.marks }), {
+      const table = buildChecks(model, roots, { extend: extended?.roots, marks: source.marks });
+      files.set(`${source.typescript}/${file}`, emitSchema(table, {
         header, holds, constant, checkModule: '../../../shared/check.js',
         extend: extended && { constant: extended.constant, module: `./${base.replace(/\.ts$/, '.js')}` },
         functions: functions && { constant: functions, module: './types.js', entries: functionsOf(model) },
+        id: id && tableId(table.nodes),
       }));
     }
 

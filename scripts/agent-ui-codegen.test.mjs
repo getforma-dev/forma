@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { buildChecks } from './agent-ui-codegen/checks.mjs';
+import { buildChecks } from '../packages/a2ui/src/build/checks.ts';
 import { generate, outdated, REPOSITORY, SOURCES, write } from './agent-ui-codegen/index.mjs';
-import { firstSentence, readModel, SchemaError } from './agent-ui-codegen/model.mjs';
-import { emitSchema } from './agent-ui-codegen/typescript.mjs';
+import { firstSentence, readModel, SchemaError } from '../packages/a2ui/src/build/model.ts';
+import { emitSchema } from '../packages/a2ui/src/build/typescript.ts';
 
 const INDEX = fileURLToPath(new URL('./agent-ui-codegen/index.mjs', import.meta.url));
 const SCHEMA = 'spec/vendor/ag-ui/upstream/spec/1.0/schema.json';
@@ -103,7 +103,7 @@ test('a change to the schema reaches every language, and the check sees it befor
 
 test('the command exits 1 and names the file when the check fails, and 2 on an argument it does not know', t => {
   const root = copyOfRepository(t);
-  cpSync(join(REPOSITORY, 'scripts/agent-ui-codegen'), join(root, 'scripts/agent-ui-codegen'), { recursive: true });
+  for (const folder of ['scripts/agent-ui-codegen', 'packages/a2ui/src/build']) cpSync(join(REPOSITORY, folder), join(root, folder), { recursive: true });
   const copy = join(root, 'scripts/agent-ui-codegen/index.mjs');
   assert.equal(execFileSync(process.execPath, [copy, '--check'], { encoding: 'utf8' }), `${generate().size} generated files are up to date\n`);
   const types = join(root, 'packages/ag-ui/src/generated/types.ts');
