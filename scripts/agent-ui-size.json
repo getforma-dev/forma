@@ -1,5 +1,5 @@
 {
-  "@getforma/ag-ui": {"raw": 28032, "gzip": 10027, "brotli": 9058},
+  "@getforma/ag-ui": {"raw": 28070, "gzip": 10046, "brotli": 9066},
   "@getforma/ag-ui/forma": {"raw": 375, "gzip": 271, "brotli": 224},
   "@getforma/ag-ui/testing": {"raw": 349, "gzip": 270, "brotli": 219},
   "@getforma/a2ui": {"raw": 19558, "gzip": 7294, "brotli": 6545},

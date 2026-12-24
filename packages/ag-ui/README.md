@@ -50,7 +50,7 @@ family reads still reaches `onEvent`, checked.
 | `usage()` | `selectUsage` | The tokens the last run used, for each provider and model and in total. An absent count is unknown, not zero |
 
 What a selector gives is for reading only. An object that did not change is the same object as
-before. A state snapshot, or the `state` of a request, is compared as a whole: one that differs replaces every object in it.
+before. A state or activity snapshot, or the `state` of a request, is compared as a whole: one that differs replaces every object in it.
 
 ## Draw it with Forma
 

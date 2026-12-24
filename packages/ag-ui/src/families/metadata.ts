@@ -1,4 +1,5 @@
 import type { Message } from '../generated/types.js';
+import { equal } from '../json-patch.js';
 import { LimitError } from '../limits.js';
 import type { EventFamily } from '../store.js';
 
@@ -45,8 +46,9 @@ const METADATA: EventFamily<undefined> = {
       // Any other event builds nothing that lasts. Its metadata is its own, and `onEvent` has it.
       default: return;
     }
-    if (target) conversation.put(target);
-    else warn(`metadata-not-placed:${event.type}`);
+    if (!target) warn(`metadata-not-placed:${event.type}`);
+    // Metadata that says nothing new leaves the item the same object.
+    else if (!equal(conversation.get(target.id), target)) conversation.put(target);
   },
 };
 

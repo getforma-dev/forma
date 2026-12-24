@@ -1,5 +1,5 @@
 import type { ActivityMessage, Metadata } from '../generated/types.js';
-import { applyPatch, type DocumentSizes } from '../json-patch.js';
+import { applyPatch, equal, type DocumentSizes } from '../json-patch.js';
 import type { EventFamily, RunStore } from '../store.js';
 
 // An activity is a message of the conversation, so all that is kept here is the sizes of the contents.
@@ -12,10 +12,12 @@ const ACTIVITIES: EventFamily<DocumentSizes> = {
     const { messageId: id, activityType, subagentRunId } = event;
     const known = conversation.get(id);
     if (known ? known.role !== 'activity' : event.type === 'ACTIVITY_DELTA') return warn(`not-an-activity:${id}`);
+    // One that says the same stays the same object, so what draws it does not run again.
+    const put = (next: ActivityMessage): void => { if (!equal(known, next)) conversation.put(next); };
     if (event.type === 'ACTIVITY_SNAPSHOT') {
       if (known && event.replace === false) return;
       // A snapshot replaces the content and the owner. The metadata gathered so far stays.
-      return conversation.put({
+      return put({
         id, role: 'activity', activityType, content: event.content,
         ...(subagentRunId !== undefined && { subagentRunId }),
         ...(known?.metadata && { metadata: known.metadata }),
@@ -26,7 +28,7 @@ const ACTIVITIES: EventFamily<DocumentSizes> = {
     if (!result.applied) return warn(`patch-not-applied:ACTIVITY_DELTA:${id}: ${result.reason}`);
     const { value } = result;
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return warn(`patch-not-applied:ACTIVITY_DELTA:${id}: the content must stay an object`);
-    conversation.put({ ...activity, activityType, content: value as Metadata });
+    put({ ...activity, activityType, content: value as Metadata });
   },
 };
 
