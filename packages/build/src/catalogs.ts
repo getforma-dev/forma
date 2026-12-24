@@ -14,6 +14,7 @@ import { createRequire, SourceMap, type SourceMapPayload } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { watchSourceRecovery } from './watch-source-recovery.js';
 
 type WriteCatalog = (declared: unknown, folder: string) => string[];
 
@@ -77,8 +78,11 @@ async function load(name: string): Promise<Source> {
   return { name, file, folder, write: writeCatalog };
 }
 
-/** Everything is bundled in, also `@getforma/a2ui/define`, so the module can run from a folder that has no packages. */
-function bundleOf({ file, folder }: Source): esbuild.BuildOptions & { write: false } {
+/**
+ * Everything is bundled in, also `@getforma/a2ui/define`, so the module can run from a folder that has no packages.
+ * `onRead` hears the text of `catalog.ts` that a bundle was made from.
+ */
+function bundleOf({ file, folder }: Source, onRead?: (text: string) => void): esbuild.BuildOptions & { write: false } {
   return {
     entryPoints: [file], outfile: join(folder, 'catalog.mjs'), write: false,
     bundle: true, platform: 'node', format: 'esm', sourcemap: 'external', logLevel: 'silent',
@@ -89,8 +93,10 @@ function bundleOf({ file, folder }: Source): esbuild.BuildOptions & { write: fal
         builder.onLoad({ filter: /./ }, ({ path }) => {
           if (path !== file) return undefined;
           const released = join(folder, 'published');
+          const contents = readFileSync(file, 'utf8');
+          onRead?.(contents);
           return {
-            contents: readFileSync(file, 'utf8'), loader: 'ts', resolveDir: folder,
+            contents, loader: 'ts', resolveDir: folder,
             watchDirs: [folder, released],
             watchFiles: [file, ...filesIn(folder, /\.tsx?$/), ...filesIn(released, /\.json$/)],
           };
@@ -144,16 +150,22 @@ function refusal({ name, file }: Source, findings: readonly (readonly [message: 
 }
 
 async function watchSource(source: Source, catalogs: Catalogs): Promise<void> {
-  const { plugins = [], ...options } = bundleOf(source);
+  let read = '';
+  const { plugins = [], ...options } = bundleOf(source, text => { read = text; });
   let settled!: () => void;
   const first = new Promise<void>(resolve => { settled = resolve; });
-  const context = await esbuild.context({
+  const recovery = watchSourceRecovery();
+  const context = recovery.attach(await esbuild.context({
     ...options,
     plugins: [...plugins, {
       name: 'forma-catalog-write',
       setup(builder) {
         builder.onEnd(async result => {
           try {
+            // esbuild reads the file for itself after `onLoad` did, and compares later saves with that. It takes a save
+            // in between for the text of this bundle, and would never build it.
+            // Verified by: packages/build/tests/watch-catalog-source.test.ts > "a save between the two reads of catalog.ts is written too"
+            if (existsSync(source.file) && readFileSync(source.file, 'utf8') !== read) recovery.changed();
             await declare(source, result);
             catalogs.onWritten?.();
           } catch (error) {
@@ -163,8 +175,8 @@ async function watchSource(source: Source, catalogs: Catalogs): Promise<void> {
           }
         });
       },
-    }],
-  });
+    }, recovery.plugin],
+  }));
   await context.watch();
   await first;
 }
