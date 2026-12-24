@@ -15,6 +15,9 @@
 // from what is not there, so that the lint can say it (D71f). Two rare forms of a
 // linked package's package.json have no effect here: a `browser` map of files,
 // and a `require` condition beside `import`.
+//
+// A name is compared with every key of `paths`, `imports` or `exports`. For a
+// table that no app has (20,000 `paths`) that takes seconds, and is left so.
 
 import { statSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
@@ -72,8 +75,9 @@ const PACKAGE = /^((?:@[^/]+\/)?[^/]+)(.*)$/s;
 const NPM_NAME = /^(?:@[a-z0-9][\w.~-]*\/)?[a-z0-9][\w.~-]*$/i;
 const URL_LIKE = /^(?:https?|data):|^\/\//;
 const DECLARATIONS = /\.d\.[cm]?ts$/;
-/** The conditions of package.json's `exports` that the build takes. */
+/** The conditions of package.json's `exports` that the build takes, and the most of them inside one another. */
 const CONDITIONS = ['import', 'module', 'browser', 'default'];
+const CONDITIONS_DEPTH = 16;
 /** The most configs that extend one another in a row. */
 const EXTENDS_DEPTH = 8;
 
@@ -90,11 +94,12 @@ function matched(table: Table, name: string): { value: unknown; star: string } |
 }
 
 /** The first target that a value of package.json's `exports` gives under the build's conditions. */
-function target(value: unknown): string | null {
+function target(value: unknown, depth = 0): string | null {
   if (typeof value === 'string') return value;
+  if (depth === CONDITIONS_DEPTH) return null;
   const options = Array.isArray(value) ? value : isTable(value) ? Object.keys(value).filter((name) => CONDITIONS.includes(name)).map((name) => value[name]) : [];
   for (const option of options) {
-    const found = target(option);
+    const found = target(option, depth + 1);
     if (found !== null) return found;
   }
   return null;
@@ -153,10 +158,13 @@ export function appImports(root: string, packages: LinkedPackages): (dir: string
     const query = path.basename(base).search(/(?!^)[?#]/);
     return fileOf(base) ?? fileIn(base) ?? (query === -1 ? null : at(path.join(path.dirname(base), path.basename(base).slice(0, query))));
   };
-  /** The file that package.json's `exports` or `imports` give for a name: they name it in full. */
-  const exported = (folder: string, map: unknown, name: string): string | null => {
+  /** What package.json's `exports` or `imports` give for a name. */
+  const given = (map: unknown, name: string): string | null => {
     const found = matched(isTable(map) && Object.keys(map).some((key) => /^[.#]/.test(key)) ? map : { '.': map }, name);
-    const to = found && target(found.value)?.replaceAll('*', () => found.star);
+    return found && (target(found.value)?.replaceAll('*', () => found.star) ?? null);
+  };
+  /** The file of a package's folder that they give: they name it in full. */
+  const exported = (folder: string, to: string | null): string | null => {
     const base = to?.startsWith('./') ? path.join(folder, to) : null;
     const file = base === null ? undefined : [base, ...behindScript(base)].find(isFile);
     return file === undefined || DECLARATIONS.test(file) ? null : file;
@@ -231,7 +239,11 @@ export function appImports(root: string, packages: LinkedPackages): (dir: string
     const scope = scopeOf(dir);
     const own = scope === null ? null : manifest(scope);
     if (specifier.startsWith('#')) {
-      const file = scope === null ? null : exported(scope, own?.imports, specifier);
+      if (scope === null) return nowhere;
+      const name = given(own?.imports, specifier);
+      // One that is no path is a package's, as an import of it in that folder.
+      if (name !== null && /^[^./#]/.test(name)) return lead(scope, name);
+      const file = exported(scope, name);
       return file === null ? nowhere : to(file);
     }
     if (isBuiltin(specifier) || URL_LIKE.test(specifier)) return null;
@@ -242,7 +254,7 @@ export function appImports(root: string, packages: LinkedPackages): (dir: string
     if (installed(folder)) return null;
     if (!isInsideRel(path.relative(root, folder))) return { linked: folder };
     const exports = manifest(folder)?.exports ?? null;
-    const file = exports !== null ? exported(folder, exports, `.${rest}`) : rest ? at(path.join(folder, rest)) : fileIn(folder);
+    const file = exports !== null ? exported(folder, given(exports, `.${rest}`)) : rest ? at(path.join(folder, rest)) : fileIn(folder);
     return file === null ? { nowhere: 'file' } : to(file, true);
   };
   const leads = new Map<string, Lead>();

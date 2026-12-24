@@ -102,6 +102,8 @@ const TABLE: Array<[string, Case]> = [
   ['a linked package whose entry is not there', { from: '@acme/ui', files: pkg('ui', { exports: './dist/index.js' }, 'src/index.tsx') }],
   ['a linked package that is not built yet, and has only its types', { from: '@acme/ui', files: pkg('ui', { exports: { '.': { types: './src/index.tsx', import: './dist/index.js' } } }, 'src/index.tsx') }],
   ['a linked package whose exports give only types', { from: '@acme/ui', files: pkg('ui', { exports: { types: './src/index.tsx' } }, 'src/index.tsx') }],
+  ["a name of package.json's imports that is a dependency", { from: '#clicker', files: { 'package.json': '{ "dependencies": { "@getforma/core": "3.2.0" }, "imports": { "#clicker": "clicker" } }', 'node_modules/clicker/index.jsx': READ_ONCE }, bundles: [] }],
+  ["a name of package.json's imports that is a linked package", { from: '#ui/button', files: { 'package.json': '{ "dependencies": { "@getforma/core": "3.2.0" }, "imports": { "#ui/*": "@acme/ui/*" } }', ...pkg('ui', { main: 'index.tsx' }, 'button.tsx', 'index.tsx') }, bundles: ['packages/ui/button.tsx'] }],
 ];
 
 describe.each(DOORS)('BB-243, %s: the lint reads what the build bundles', (_door, door) => {
@@ -140,6 +142,16 @@ describe('BB-243: nothing outside the app root is read for it', () => {
     const root = app(above);
     write(path.join(root, 'admin', 'src', 'home', 'app.tsx'), "import { Shape } from '@/shapes';\nimport type { Other } from '@/others';\nexport const shape = {} as Shape & Other;\n");
     expect((await check(root)).unread).toEqual([]);
+  });
+});
+
+describe('BB-243: a package.json made to break it', () => {
+  it('exports nested without end: the package was not checked, and check answers', async () => {
+    const root = app({ from: '@acme/ui', files: pkg('ui', {}, 'index.tsx') });
+    const levels = 20_000;
+    write(path.join(root, 'admin', 'packages', 'ui', 'package.json'), `{ "name": "@acme/ui", "exports": ${'{"import":'.repeat(levels)}"./index.tsx"${'}'.repeat(levels)} }`);
+    const r = await check(root);
+    expect(r).toMatchObject({ read: [], unread: [expect.stringContaining('@acme/ui')] });
   });
 });
 
