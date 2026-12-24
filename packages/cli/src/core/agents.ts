@@ -32,9 +32,9 @@ import { CliRefusal } from './codes.js';
 import { mcpDoor } from './release.js';
 import { projectText, quoteArg, stripUnsafe } from './render.js';
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
-import { hoistedNext, installedAbove, lockedVersions, majorMinor, nextLinesFor, olderVersion, ownPackageDir, projectMinor, staleInstall, STRICT_SEMVER, versionInText } from './versions.js';
+import { assertVersionsMatch, hoistedNext, installedAbove, lockedVersions, majorMinor, nextLinesFor, olderVersion, ownPackageDir, projectMinor, readVersions, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
-import { declaresPackage, npmInstallVerb, npmLine, npxLine, readJsonFile } from './project.js';
+import { declaresPackage, DEV_LEFT_OUT, includeDev, notReadInfo, npmInstallVerb, npmLine, npxLine, readContained, readJsonFile } from './project.js';
 import { rangeAdmitsMinor } from './semver-range.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop', 'cursor', 'vscode'] as const;
@@ -86,13 +86,13 @@ export interface ClientEntry {
 }
 
 export interface AgentsOutcome {
-  /** The stamp of the block this CLI writes: `3.2.0 cli=3.2.4`. */
+  /** The stamp of the block this CLI writes: `3.2.0 cli=3.2.5`. */
   block: string;
   files: AgentsFile[];
   steps: string[];
   entry: ClientEntry | null;
   next: string[];
-  /** D85c: a block stamped by a newer @getforma/cli, named in one line. */
+  /** D85c: a block stamped by a newer @getforma/cli, named in one line; BB-244: a skill copy that is not the shipped one. */
   info: string[];
 }
 
@@ -132,7 +132,7 @@ function shownStamp(stamp: string): string {
   return projectText(stripUnsafe(stamp), 60);
 }
 
-/** `3.2.0 cli=3.2.4` from a BEGIN line. */
+/** `3.2.0 cli=3.2.5` from a BEGIN line. */
 function stampOf(beginLine: string): string {
   return beginLine.trim().slice(BEGIN_PREFIX.length).replace(/\s*-->$/, '');
 }
@@ -529,6 +529,19 @@ function skillFiles(destDir: string): Array<{ rel: string; text: string }> {
   return listFiles(src).map((rel) => ({ rel: `${destDir}/${rel}`, text: readFileSync(path.join(src, rel), 'utf8') }));
 }
 
+/** The CLI versions a skill's install lines pin. A version that a note only mentions is not one (BB-244). */
+function cliVersionsIn(text: string): string[] {
+  return [...text.matchAll(/@getforma\/cli@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/g)].map((m) => m[1]);
+}
+
+/** A file of a skill copy that --skill did not ask for (BB-244): it refuses nothing, and one that is there and is not read gets an info line. */
+function lookAtCopy(root: string, rel: string, info: string[]): Buffer | null {
+  const read = readContained(root, path.join(root, rel), SAFE_READ_CAP);
+  if (read.ok) return Buffer.from(read.text, 'utf8');
+  if (read.why !== 'missing') info.push(notReadInfo(rel, read.why));
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // Version gate
 // ---------------------------------------------------------------------------
@@ -588,7 +601,7 @@ function refuseDeclared(root: string, cliMinor: string | null): void {
       ? `admin/package.json pins @getforma/core ${verdict.only}.x`
       : // The range as declared (BB-043's class): quoteArg keeps its spaces and names what cannot be seen.
         `admin/package.json declares @getforma/core ${quoteArg(spec)}, which cannot resolve to ${cliMinor}.x`;
-  throw new CliRefusal('CLI-001', `${where}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`, nextLinesFor(verdict.nearest));
+  throw new CliRefusal('CLI-001', `${where}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`, nextLinesFor(verdict.nearest, includeDev(path.join(root, 'admin'))));
 }
 
 /** The cli= version of the one block in AGENTS.md, or null when there is no such block or stamp. */
@@ -611,8 +624,9 @@ function refuseOlderCli(root: string, cliVersion: string): void {
   const npmDir = path.join(root, 'admin');
   const locked = lockedVersions({ root, mode: 'stack', npmDir })?.('@getforma/cli') ?? null;
   if (locked === null || !olderVersion(cliVersion, locked)) return;
+  const dev = includeDev(npmDir);
   // The lock's version is read from the project, so the message is marked as CLI-001's is.
-  throw new CliRefusal('CLI-003', `This CLI is @getforma/cli ${cliVersion}, older than the ${locked} that admin/package-lock.json gives: the install is stale; run the next line in admin/`, ['npm ci'], {
+  throw new CliRefusal('CLI-003', `This CLI is @getforma/cli ${cliVersion}, older than the ${locked} that admin/package-lock.json gives: the install is stale; run the next line in admin/${dev && DEV_LEFT_OUT}`, [`npm ci${dev}`], {
     untrusted_fields: ['message'],
   });
 }
@@ -644,24 +658,23 @@ export const TOO_LARGE_DETAIL = 'larger than forma reads';
  */
 export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   const cliMinor = majorMinor(opts.cliVersion);
+  const npmDir = path.join(root, 'admin');
+  const project = { root, mode: 'stack' as const, npmDir };
   // The installed version decides (BB-018); the declared range only before npm ci (BB-056).
   const installed = installedCore(root);
-  if (installed !== null) {
+  if (installed === null) refuseDeclared(root, cliMinor);
+  else {
+    // The comparison of info and check, crates included, and its next lines (BB-246).
+    const report = readVersions(project, opts.cliVersion, opts.cwd, true);
     // Only a strict semver has a minor, as in readVersions; anything else is a
     // mismatch, shown through the one version helper (BB-043): quoted, capped.
-    const minor = projectMinor(installed);
-    if (minor !== cliMinor) {
-      // BB-200: a package-lock.json at this minor means the install is stale, as info and verify say.
-      const stale = cliMinor !== null && staleInstall({ root, mode: 'stack', npmDir: path.join(root, 'admin') }, [{ name: '@getforma/core', version: installed }], cliMinor);
-      throw new CliRefusal(
-        'CLI-001',
-        `admin/node_modules has @getforma/core ${versionInText(installed)}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`,
-        stale ? [stale.next] : nextLinesFor(minor),
-        { untrusted_fields: ['message'] },
-      );
+    if (projectMinor(installed) !== cliMinor) {
+      throw new CliRefusal('CLI-001', `admin/node_modules has @getforma/core ${versionInText(installed)}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`, report.next, {
+        untrusted_fields: ['message'],
+      });
     }
+    assertVersionsMatch(report);
   }
-  if (installed === null) refuseDeclared(root, cliMinor);
   // On purpose after the core gates: an installed core of another minor is CLI-001 even when this CLI is also older than the lock.
   refuseOlderCli(root, opts.cliVersion);
   const info = newerStampInfo(root, opts.cliVersion);
@@ -687,30 +700,41 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
     for (const { rel, entry } of clientConfigs(client)) changes.push(merged(rel, (existing) => mergeMcpJsonBytes(existing, rel, entry)));
   }
   const steps: string[] = [];
-  const npmDir = path.join(root, 'admin');
-  const project = { root, mode: 'stack' as const, npmDir };
   const next: string[] = [];
-  if (opts.skill && client !== undefined) {
-    const dest = SKILL_DIRS[client];
-    if (dest === null) {
-      steps.push(`--skill: ${CLIENT_NAMES[client]} has no project skill folder, so no skill was copied.`);
+  // The client's skill copy is looked at whether or not --skill asks for one (BB-244).
+  const dest = client === undefined ? null : SKILL_DIRS[client];
+  const staleCopies: AgentsFile[] = [];
+  const byHand: string[] = [];
+  if (opts.skill && client !== undefined && dest === null) {
+    steps.push(`--skill: ${CLIENT_NAMES[client]} has no project skill folder, so no skill was copied.`);
+  }
+  for (const file of dest === null ? [] : skillFiles(dest)) {
+    // Compared as bytes (BB-050) with line ends folded, as the block is (BB-213): a copy is current only
+    // when it is the shipped file byte for byte but for CRLF. A copy over the read cap is not the
+    // shipped one: it differs (CLI-009 below; BB-032).
+    const shipped = Buffer.from(file.text, 'utf8');
+    const existing = opts.skill ? readSafeBytes(root, file.rel) : lookAtCopy(root, file.rel, info);
+    if (existing === null) {
+      if (opts.skill) changes.push({ rel: file.rel, merge: { bytes: shipped, state: 'missing' } });
+      continue;
+    }
+    if (existing !== TOO_LARGE && foldEol(existing).equals(foldEol(shipped))) {
+      if (opts.skill) changes.push({ rel: file.rel, merge: { bytes: existing, state: 'current' } });
+      continue;
+    }
+    const step = `Merge ${file.rel} by hand from admin/node_modules/@getforma/cli/skills/${SKILL_NAME}/, or delete ${dest}/ and re-run with --skill`;
+    const own = cliVersionsIn(file.text);
+    const other = existing === TOO_LARGE ? undefined : cliVersionsIn(existing.toString('utf8')).find((version) => !own.includes(version));
+    if (other !== undefined && opts.check) {
+      staleCopies.push({ path: file.rel, state: 'stale', detail: `for @getforma/cli ${projectText(other, 60)}, this CLI is ${opts.cliVersion}`, written: false });
+      byHand.push(step);
+    } else if (opts.skill) {
+      throw new CliRefusal('CLI-009', `${file.rel} differs from the ${SKILL_NAME} skill this CLI ships; forma overwrites no skill copy`, [step]);
+    } else if (other !== undefined) {
+      info.push(`${file.rel} is the skill of @getforma/cli ${projectText(other, 60)}, and this CLI is ${opts.cliVersion}; forma overwrites no skill copy`);
+      byHand.push(step);
     } else {
-      for (const file of skillFiles(dest)) {
-        // Compared as bytes (BB-050) with line ends folded, as the block is (BB-213): a copy is current only
-        // when it is the shipped file byte for byte but for CRLF. A copy over the read cap is not the
-        // shipped one: it differs (CLI-009 below; BB-032).
-        const shipped = Buffer.from(file.text, 'utf8');
-        const existing = readSafeBytes(root, file.rel);
-        if (existing === null) changes.push({ rel: file.rel, merge: { bytes: shipped, state: 'missing' } });
-        else if (existing !== TOO_LARGE && foldEol(existing).equals(foldEol(shipped))) changes.push({ rel: file.rel, merge: { bytes: existing, state: 'current' } });
-        else {
-          throw new CliRefusal(
-            'CLI-009',
-            `${file.rel} differs from the ${SKILL_NAME} skill this CLI ships; forma overwrites no skill copy`,
-            [`Merge ${file.rel} by hand from admin/node_modules/@getforma/cli/skills/${SKILL_NAME}/, or delete ${dest}/ and re-run with --skill`],
-          );
-        }
-      }
+      info.push(`${file.rel} differs from the ${SKILL_NAME} skill this CLI ships; forma left it as it is`);
     }
   }
   const entry = client === undefined || !mcpDoor() ? null : userEntry(client, root);
@@ -727,6 +751,8 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
       const flags = [client ? `--client ${client}` : '', opts.skill ? '--skill' : ''].filter(Boolean).join(' ');
       next.push(npxLine(project, opts.cwd ?? root, `agents${flags ? ` ${flags}` : ''}`));
     }
+    // After the line above: forma agents changes no skill copy, so it is for the other files only.
+    files.push(...staleCopies);
   } else {
     // Staged, then renamed (BB-035): a target that cannot be written (a
     // read-only folder a later file needs) refuses before any file changed.
@@ -745,14 +771,18 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   // The block's commands need the CLI (BB-172). Install a declared package with the app's other dependencies.
   // Of a package.json that does not parse that is not known: npm's own words on it are what helps.
   const declared = declaresPackage(path.join(root, 'admin', 'package.json'), (name) => name === '@getforma/cli');
-  const install = `i -D -E @getforma/cli@${opts.cliVersion}`;
+  const dev = includeDev(npmDir);
+  const install = `i -D -E @getforma/cli@${opts.cliVersion}${dev}`;
+  const restore = `${npmInstallVerb(npmDir)}${dev}`;
   let line: string | null;
-  if (opts.check) line = client === undefined || cli ? null : declared === null ? npmInstallVerb(npmDir) : install;
-  else line = declared === false ? install : cli ? null : npmInstallVerb(npmDir);
+  if (opts.check) line = client === undefined || cli ? null : declared === null ? restore : install;
+  else line = declared === false ? install : cli ? null : restore;
   // In a workspace that hoists Forma, npm ci changes nothing: the version gate's own line stands in (BB-196).
   const hoisted = hoistedNext(npmDir);
   const lines = hoisted === null ? (line === null ? [] : [line]) : opts.check && client === undefined ? [] : hoisted;
   // Written for the folder the command ran in (BB-082): plain npm in admin/, --prefix admin at the root.
   for (const args of lines) next.push(npmLine(project, opts.cwd ?? root, args));
+  // Last: the merge takes the shipped skill from the CLI that a line above may install.
+  next.push(...byHand);
   return { block: stampOf(block.split('\n')[0]), files, steps, entry, next, info };
 }

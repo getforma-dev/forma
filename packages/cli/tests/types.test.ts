@@ -229,9 +229,10 @@ describe('types: links out of the app root (plan §10 A1, D58.2)', () => {
 
   // A hoisted package (real path under an outside node_modules) and a linked
   // package (admin/node_modules/<pkg> is a link out of the root, npm link) both
-  // ship .ts sources with a type error. They are skipped like any outside
-  // file, but without an info line, so such packages cannot flood the answer.
-  it('skips an outside package under node_modules without an info line', async () => {
+  // ship .ts sources with a type error. They are skipped like any outside file.
+  // The hoisted one is a third party's: no line. The linked one is the team's own
+  // code: one line for the package (BB-242), so that it cannot flood the answer.
+  it('skips outside packages under node_modules, and names the linked one alone', async () => {
     const root = makeCheckApp(tempDir());
     const admin = path.join(root, 'admin');
     cpSync(OWN_TS, path.join(admin, 'node_modules', 'typescript'), { recursive: true });
@@ -249,7 +250,7 @@ describe('types: links out of the app root (plan §10 A1, D58.2)', () => {
     const r = await check(root);
     const types = r.data.diagnostics.filter((d) => d.layer === 'types');
     expect(types.map((d) => `${d.code} ${d.file}:${d.line}:${d.column}`)).toEqual(['TS2322 admin/src/rows.ts:5:14']);
-    expect(r.data.info.filter((l) => l.startsWith('types layer'))).toEqual([]);
+    expect(r.data.info.filter((l) => /types layer|hoisted-pkg|linked-pkg/.test(l))).toEqual(['package linked-pkg was not checked: its real path is outside the app root']);
     expect(JSON.stringify(r.data)).not.toContain(outside);
   });
 });

@@ -1,0 +1,266 @@
+// Where an import of the app's source leads (BB-243), for the lint layer's walk.
+//
+// The app's build is the judge: a file it bundles from inside the app root is a
+// file the lint reads. So an import is led as esbuild leads it with the options
+// of @getforma/build, in this order:
+// - a relative path: the extensions and the index files that esbuild tries;
+// - `paths`, then `baseUrl`, of the nearest tsconfig.json up to the app root,
+//   with what it extends;
+// - a `#name` of the nearest package.json's `imports`;
+// - a package that node_modules links in from inside the app root, by its
+//   package.json: `exports`, else `browser`, `module` or `main`, else an index.
+//
+// An installed package is not the app's source, and is not opened. Neither is a
+// config or a package outside the app root: what was not read is told apart
+// from what is not there, so that the lint can say it (D71f). Two rare forms of a
+// linked package's package.json have no effect here: a `browser` map of files,
+// and a `require` condition beside `import`.
+//
+// A name is compared with every key of `paths`, `imports` or `exports`. For a
+// table that no app has (20,000 `paths`) that takes seconds, and is left so.
+
+import { statSync } from 'node:fs';
+import { isBuiltin } from 'node:module';
+import path from 'node:path';
+import { parseJson } from './json.js';
+import { inNodeModules, realOrNull, type LinkedPackages } from './linked-packages.js';
+import { CONFIG_FILE_CAP, readContained } from './project.js';
+import { isInsideRel } from './render.js';
+
+/** Where an import leads; null for an installed package, or one that is not there. */
+export type Lead =
+  /** A file: a source or not, inside the app root or not. `byName`: a package's name led there. */
+  | { file: string; byName: boolean }
+  /** The real folder of a package that is linked in from outside the app root. */
+  | { linked: string }
+  /** An alias or a package of the app's, and no file was found for it; or it may be an alias of a config that was not read (`config`). */
+  | { nowhere: 'file' | 'config' }
+  | null;
+
+type Table = Record<string, unknown>;
+const isTable = (value: unknown): value is Table => typeof value === 'object' && value !== null && !Array.isArray(value);
+/** A string of a JSON text, to its end where it is not closed, so that a text is read through once. */
+const STRING = String.raw`("(?:\\[^]|[^"\\])*(?:"|\\?$))`;
+const COMMENTS = new RegExp(String.raw`${STRING}|//.*|/\*[^]*?(?:\*/|$)`, 'g');
+const TRAILING_COMMAS = new RegExp(String.raw`${STRING}|,(?=\s*[}\]])`, 'g');
+
+export function isFile(p: string): boolean {
+  try {
+    return statSync(p, { throwIfNoEntry: false })?.isFile() === true;
+  } catch {
+    return false;
+  }
+}
+
+/** What esbuild adds to an import's path, in its order. */
+export const BUILD_EXTENSIONS = ['', '.tsx', '.ts', '.jsx', '.js', '.css', '.json'];
+/** The TypeScript that esbuild takes for a script that is not there. */
+const TS_FOR_JS: ReadonlyArray<[RegExp, string[]]> = [
+  [/\.jsx?$/, ['.ts', '.tsx']],
+  [/\.mjs$/, ['.mts']],
+  [/\.cjs$/, ['.cts']],
+];
+const behindScript = (base: string) => TS_FOR_JS.flatMap(([js, ts]) => (js.test(base) ? ts.map((ext) => base.replace(js, ext)) : []));
+
+/** The files esbuild tries for an import's path, in its order. */
+export function filesTried(base: string): string[] {
+  return [...BUILD_EXTENSIONS.map((ext) => base + ext), ...behindScript(base)];
+}
+
+/** A relative import, and one that names a folder (`.`, `..`, `./list/`). */
+export const RELATIVE = /^\.\.?(?:\/|$)/;
+const FOLDER = /(?:^|\/)\.{0,2}$/;
+/** A package's name, and the path in it. */
+const PACKAGE = /^((?:@[^/]+\/)?[^/]+)(.*)$/s;
+const NPM_NAME = /^(?:@[a-z0-9][\w.~-]*\/)?[a-z0-9][\w.~-]*$/i;
+const URL_LIKE = /^(?:https?|data):|^\/\//;
+const DECLARATIONS = /\.d\.[cm]?ts$/;
+/** The conditions of package.json's `exports` that the build takes, and the most of them inside one another. */
+const CONDITIONS = ['import', 'module', 'browser', 'default'];
+const CONDITIONS_DEPTH = 16;
+/** The most configs that extend one another in a row. */
+const EXTENDS_DEPTH = 8;
+
+/** The entry of a table of names and patterns for a name: its own, else the pattern with the most before its `*`; and what the `*` stands for. */
+function matched(table: Table, name: string): { value: unknown; star: string } | null {
+  if (Object.hasOwn(table, name)) return { value: table[name], star: '' };
+  let best: { key: string; head: string; tail: string } | null = null;
+  for (const key of Object.keys(table)) {
+    const [head, tail, more] = key.split('*');
+    if (tail === undefined || more !== undefined || name.length < head.length + tail.length || !name.startsWith(head) || !name.endsWith(tail)) continue;
+    if (best === null || head.length > best.head.length || (head.length === best.head.length && tail.length > best.tail.length)) best = { key, head, tail };
+  }
+  return best && { value: table[best.key], star: name.slice(best.head.length, name.length - best.tail.length) };
+}
+
+/** The first target that a value of package.json's `exports` gives under the build's conditions. */
+function target(value: unknown, depth = 0): string | null {
+  if (typeof value === 'string') return value;
+  if (depth === CONDITIONS_DEPTH) return null;
+  const options = Array.isArray(value) ? value : isTable(value) ? Object.keys(value).filter((name) => CONDITIONS.includes(name)).map((name) => value[name]) : [];
+  for (const option of options) {
+    const found = target(option, depth + 1);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+/** What a tsconfig.json, with what it extends, says of imports. */
+interface Aliases {
+  paths?: Table;
+  /** The folder of the config that holds `paths`: they are relative to it where there is no baseUrl. */
+  pathsIn?: string;
+  baseUrl?: string;
+  /** One of the configs was not read: it is outside the app root, not there, or not JSON. */
+  partial: boolean;
+}
+
+/** Leads the imports of an app: `dir` is the real folder of the file that holds one. What was read is kept for the life of the function, one run of the layer. */
+export function appImports(root: string, packages: LinkedPackages): (dir: string, specifier: string) => Lead {
+  const isTop = (dir: string) => dir === root || path.dirname(dir) === dir;
+
+  const tables = new Map<string, Table | null>();
+  /** The object in a JSON file inside the app root, which may hold comments and trailing commas; null when it is not there or was not read. */
+  const table = (file: string): Table | null => {
+    let found = tables.get(file);
+    if (found === undefined) {
+      found = null;
+      const read = isFile(file) ? readContained(root, file, CONFIG_FILE_CAP) : null;
+      if (read?.ok) {
+        try {
+          const value: unknown = parseJson(read.text.replace(COMMENTS, '$1').replace(TRAILING_COMMAS, '$1'));
+          if (isTable(value)) found = value;
+        } catch {
+          // Not JSON: TypeScript, npm and esbuild say so.
+        }
+      }
+      tables.set(file, found);
+    }
+    return found;
+  };
+  const manifest = (folder: string) => table(path.join(folder, 'package.json'));
+  /** The folder of the nearest package.json, from a folder of the app up to its root. */
+  const scopeOf = (dir: string): string | null => (manifest(dir) !== null ? dir : isTop(dir) ? null : scopeOf(path.dirname(dir)));
+
+  const fileOf = (base: string) => filesTried(base).find(isFile) ?? null;
+  /** The file of a folder: what its package.json's browser, module or main names, else its index. */
+  const fileIn = (folder: string): string | null => {
+    const own = manifest(folder);
+    for (const field of ['browser', 'module', 'main']) {
+      const main = own?.[field];
+      const found = typeof main === 'string' ? fileOf(path.join(folder, main)) ?? fileOf(path.join(folder, main, 'index')) : null;
+      if (found !== null) return found;
+    }
+    return fileOf(path.join(folder, 'index'));
+  };
+  /** The file or folder at a path; a `?query` or `#hash` is tried as a part of the name, and then without. */
+  const at = (base: string): string | null => {
+    const query = path.basename(base).search(/(?!^)[?#]/);
+    return fileOf(base) ?? fileIn(base) ?? (query === -1 ? null : at(path.join(path.dirname(base), path.basename(base).slice(0, query))));
+  };
+  /** What package.json's `exports` or `imports` give for a name. */
+  const given = (map: unknown, name: string): string | null => {
+    const found = matched(isTable(map) && Object.keys(map).some((key) => /^[.#]/.test(key)) ? map : { '.': map }, name);
+    return found && (target(found.value)?.replaceAll('*', () => found.star) ?? null);
+  };
+  /** The file of a package's folder that they give: they name it in full. */
+  const exported = (folder: string, to: string | null): string | null => {
+    const base = to?.startsWith('./') ? path.join(folder, to) : null;
+    const file = base === null ? undefined : [base, ...behindScript(base)].find(isFile);
+    return file === undefined || DECLARATIONS.test(file) ? null : file;
+  };
+
+  const configs = new Map<string, Aliases>();
+  const aliasesIn = (config: string, depth = 0): Aliases => {
+    const known = configs.get(config);
+    if (known) return known;
+    const own = depth < EXTENDS_DEPTH ? table(config) : null;
+    const found: Aliases = { partial: own === null };
+    configs.set(config, found);
+    const dir = path.dirname(config);
+    for (const name of [own?.extends ?? []].flat()) {
+      const base = typeof name === 'string' ? extended(dir, name) : null;
+      const from: Aliases = base === null ? { partial: true } : aliasesIn(base, depth + 1);
+      Object.assign(found, from, { partial: found.partial || from.partial });
+    }
+    const options = isTable(own?.compilerOptions) ? own.compilerOptions : {};
+    if (typeof options.baseUrl === 'string') found.baseUrl = path.resolve(dir, options.baseUrl);
+    if (isTable(options.paths)) Object.assign(found, { paths: options.paths, pathsIn: dir });
+    return found;
+  };
+  /** The config that an `extends` names: by its path, or in a package. */
+  const extended = (dir: string, name: string): string | null => {
+    const [, pkg = '', rest = ''] = PACKAGE.exec(name) ?? [];
+    const base = RELATIVE.test(name) || path.isAbsolute(name) ? path.resolve(dir, name) : path.join(packages.folder(dir, pkg) ?? path.join(dir, 'node_modules', pkg), rest);
+    return [base, `${base}.json`, path.join(base, 'tsconfig.json')].find(isFile) ?? null;
+  };
+  const nearest = new Map<string, Aliases | null>();
+  /** The aliases of the nearest tsconfig.json, from a folder of the app up to its root. */
+  const aliasesFor = (dir: string): Aliases | null => {
+    let found = nearest.get(dir);
+    if (found === undefined) {
+      const config = ['tsconfig.json', 'jsconfig.json'].map((name) => path.join(dir, name)).find(isFile);
+      found = config !== undefined ? aliasesIn(config) : isTop(dir) ? null : aliasesFor(path.dirname(dir));
+      nearest.set(dir, found);
+    }
+    return found;
+  };
+
+  /** Whether a path is in a node_modules folder: one of the app's, for a path inside its root. */
+  const installed = (p: string) => {
+    const rel = path.relative(root, p);
+    return inNodeModules(isInsideRel(rel) ? rel : p);
+  };
+  /** A file that was found: as it was reached, or by its real path where that went through node_modules; null for an installed package's. */
+  const to = (file: string, byName = false): Lead => {
+    if (!installed(file)) return { file, byName };
+    const real = realOrNull(file);
+    return real === null || installed(real) ? null : { file: real, byName };
+  };
+
+  const lead = (dir: string, specifier: string): Lead => {
+    if (RELATIVE.test(specifier)) {
+      const base = path.resolve(dir, specifier);
+      const file = FOLDER.test(specifier) ? fileIn(base) : at(base);
+      return file === null ? null : to(file);
+    }
+    const aliases = aliasesFor(dir);
+    const alias = aliases?.paths ? matched(aliases.paths, specifier) : null;
+    // An alias to declarations is TypeScript's alone.
+    const targets = [alias?.value ?? []].flat().filter((name): name is string => typeof name === 'string' && !DECLARATIONS.test(name));
+    const bases = targets.map((name) => path.resolve(aliases!.baseUrl ?? aliases!.pathsIn!, name.replace('*', () => alias!.star)));
+    if (aliases?.baseUrl !== undefined) bases.push(path.join(aliases.baseUrl, specifier));
+    if (path.isAbsolute(specifier)) bases.push(specifier);
+    for (const base of bases) {
+      const file = at(base);
+      if (file !== null) return to(file);
+    }
+    const nowhere: Lead = { nowhere: aliases?.partial && alias === null ? 'config' : 'file' };
+    const scope = scopeOf(dir);
+    const own = scope === null ? null : manifest(scope);
+    if (specifier.startsWith('#')) {
+      if (scope === null) return nowhere;
+      const name = given(own?.imports, specifier);
+      // One that is no path is a package's, as an import of it in that folder.
+      if (name !== null && /^[^./#]/.test(name)) return lead(scope, name);
+      const file = exported(scope, name);
+      return file === null ? nowhere : to(file);
+    }
+    if (isBuiltin(specifier) || URL_LIKE.test(specifier)) return null;
+    const [, name = '', rest = ''] = PACKAGE.exec(specifier) ?? [];
+    // A package with exports may name itself.
+    const folder = own?.name === name && own.exports ? scope : packages.folder(dir, name);
+    if (folder === null) return alias !== null || aliases?.partial || !NPM_NAME.test(name) ? nowhere : null;
+    if (installed(folder)) return null;
+    if (!isInsideRel(path.relative(root, folder))) return { linked: folder };
+    const exports = manifest(folder)?.exports ?? null;
+    const file = exports !== null ? exported(folder, given(exports, `.${rest}`)) : rest ? at(path.join(folder, rest)) : fileIn(folder);
+    return file === null ? { nowhere: 'file' } : to(file, true);
+  };
+  const leads = new Map<string, Lead>();
+  return (dir, specifier) => {
+    const key = `${dir}\0${specifier}`;
+    if (!leads.has(key)) leads.set(key, lead(dir, specifier));
+    return leads.get(key)!;
+  };
+}

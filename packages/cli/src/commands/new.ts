@@ -18,7 +18,7 @@ import { brokenInstall, CliRefusal, EXIT, isPermissionError, PERMISSION_ERRNOS, 
 import type { CommandSpec } from '../core/commands.js';
 import { CLIENT_NAMES, CLIENTS, syncAgents, type Client, type ClientEntry } from '../core/agents.js';
 import { dieOnceAnswered, execDisabled, NO_EXEC_ENV, signalStatus } from '../core/exec.js';
-import { readJsonFile, realWorkingDir } from '../core/project.js';
+import { includeDev, readJsonFile, realWorkingDir } from '../core/project.js';
 import { mcpDoor } from '../core/release.js';
 import { cap, stripUnsafe } from '../core/render.js';
 import { RELEASE_CRATES } from '../core/versions.js';
@@ -134,6 +134,15 @@ function pinnedBin(): string {
   return realpathSync.native(path.resolve(path.dirname(pkgFile), rel));
 }
 
+/** Node's error for a module that is not there, with the file that asked for it: the one that imports it, or the first of its require stack. Node ends these lines with \r\n on Windows. */
+const MODULE_NOT_FOUND = /^Error(?: \[ERR_MODULE_NOT_FOUND\])?: Cannot find (?:package|module) .*(?:\r?\nRequire stack:\r?\n.*)?/m;
+
+/** Whether create-app ended because its own install lacks a module (BB-248): the error names a file of the node_modules that holds its `bin`. */
+function lacksModule(stderr: string, bin: string): boolean {
+  const modules = /^.*?[\\/]node_modules[\\/]/.exec(bin)?.[0];
+  return modules !== undefined && MODULE_NOT_FOUND.exec(stderr)?.[0].includes(modules) === true;
+}
+
 interface CreateAppRun {
   status: number | null;
   signal: NodeJS.Signals | null;
@@ -161,7 +170,8 @@ function runCreateApp(bin: string, name: string, template: string, cwd: string):
     let stderr = '';
     child.stdout?.on('data', () => {});
     child.stderr?.on('data', (chunk: Buffer) => {
-      stderr = (stderr + chunk.toString('utf8')).slice(-4000);
+      // Room for a long require stack: what is missing is said above it (BB-248).
+      stderr = (stderr + chunk.toString('utf8')).slice(-64_000);
     });
     let timedOut = false;
     const killTree = () => {
@@ -225,14 +235,14 @@ function mcpNextLine(name: string, client: Client): string {
   }
 }
 
-/** The ordered next lines of loop (a) (plan §8); no MCP line while the MCP door is off (D56). */
-export function newNextLines(name: string, client: Client | null, cliVersion: string): string[] {
+/** The ordered next lines of loop (a) (plan §8); no MCP line while the MCP door is off (D56). `dev` is what includeDev gives for the new app. */
+export function newNextLines(name: string, client: Client | null, cliVersion: string, dev = ''): string[] {
   const next = [`cd ${name}`];
   if (client !== null) {
     next.push('Read AGENTS.md now: the Forma rules for this app');
     if (mcpDoor()) next.push(mcpNextLine(name, client));
   }
-  next.push(`cd admin && npm ci && npm i -D -E @getforma/cli@${cliVersion}`);
+  next.push(`cd admin && npm ci${dev} && npm i -D -E @getforma/cli@${cliVersion}${dev}`);
   next.push(VERIFY_FULL_LINE);
   return next;
 }
@@ -288,9 +298,10 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
       if (isPermissionError(err)) throw cannotCreate(name, (err as NodeJS.ErrnoException).code ?? 'EACCES');
       throw err;
     }
+    const bin = createAppBin();
     let ran: CreateAppRun;
     try {
-      ran = await runCreateApp(createAppBin(), name, template, cwd);
+      ran = await runCreateApp(bin, name, template, cwd);
     } catch (err) {
       // create-app could not be started at all. A working folder that went
       // after the checks above (BB-031's race) is the environment, in the
@@ -313,6 +324,7 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
       );
     }
     if (ran.status !== 0) {
+      if (lacksModule(ran.stderr, bin)) throw brokenInstall();
       // create-app's own permission failure (a folder made read-only after the
       // check, a read-only mount): CLI-019, never a stray stderr line (D61).
       const errno = /\b(EACCES|EPERM|EROFS)\b/.exec(ran.stderr)?.[1];
@@ -357,7 +369,7 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
       files,
       steps: [...steps, 'The first verification compiles Rust. Allow 10 minutes or run it in the background.'],
       entry,
-      next: newNextLines(name, client, ctx.cliVersion),
+      next: newNextLines(name, client, ctx.cliVersion, includeDev(path.join(root, 'admin'), ctx.env)),
     };
     return { exit: EXIT.ok, data };
   },
