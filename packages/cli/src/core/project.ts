@@ -88,12 +88,14 @@ export function npmLock(npmDir: string): unknown {
  * range. One that npmLock does not give is not known to.
  */
 function lockDisagrees(npmDir: string): boolean {
-  const lock = npmLock(npmDir);
+  const lock = npmLock(npmDir) as { packages: Record<string, { peerDependencies?: Record<string, unknown> }> } | null;
   if (lock === null) return false;
   try {
     const pkg = parseJson(npmFile(npmDir, 'package.json', CONFIG_FILE_CAP) ?? 'null');
-    const peers = Object.entries(pkg.peerDependencies ?? {}).filter(([name]) => pkg.peerDependenciesMeta?.[name]?.optional !== true);
-    // npm installs an app's own peers too, and takes the last of these that names a package.
+    // npm installs an app's own peers too, unless it was told not to (legacy-peer-deps): then the lockfile declares them alone.
+    const settled = lock.packages[''].peerDependencies ?? {};
+    const peers = Object.entries(pkg.peerDependencies ?? {}).filter(([name, range]) => pkg.peerDependenciesMeta?.[name]?.optional !== true && settled[name] !== range);
+    // npm takes the last of these that names a package.
     const declared = { ...Object.fromEntries(peers), ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.devDependencies };
     return Object.entries(declared).some(([name, range]) => !lockAccepts(lock, name, String(range)));
   } catch {

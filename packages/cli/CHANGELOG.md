@@ -14,8 +14,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - Where npm leaves out dev dependencies, for example with
   `NODE_ENV=production` or `omit=dev`, every npm install command that the CLI
   suggests ends with `--include=dev`, and `CLI-003` says why. Where npm's
-  settings leave out optional dependencies, as `omit=optional` does, it ends with
-  `--include=optional`: the program of esbuild is one. Before, `npm ci` left the
+  variables or the app's `.npmrc` leave out optional dependencies, as
+  `omit=optional` does, it ends with `--include=optional`: the program of esbuild
+  is one. Before, `npm ci` left the
   packages out again and the same refusal came back. The `npm ci` in the
   `AGENTS.md` rules and in `forma explain CLI-003` always has `--include=dev`.
 - Where the lockfile does not hold what `package.json` declares, for example

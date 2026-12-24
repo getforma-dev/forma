@@ -56,6 +56,9 @@ describe('BB-251: a package that package.json declares and the lockfile does not
     const built = stackApp("console.error('Error: The package \"@esbuild/linux-x64\" could not be found, and is needed by esbuild.'); process.exitCode = 1;");
     files(path.join(built, 'admin'), { ...TYPED, scripts: { 'build:ssr': 'node build-fake.cjs' } });
     expect((await verify(built, 'build')).data.next).toEqual([expect.stringMatching(/^npm install in admin\//)]);
+    const offline = stackApp("console.error('npm error code ENOTFOUND\\nnpm error network request to https://registry.npmjs.org failed'); process.exitCode = 1;");
+    files(path.join(offline, 'admin'), { ...TYPED, scripts: { 'build:ssr': 'node build-fake.cjs' } });
+    expect((await verify(offline, 'build')).data.next).toEqual([expect.stringMatching(/^npm install in admin\//)]);
   }, 60_000);
 
   it('CLI-015 for a linked admin/node_modules: npm install', () => {
@@ -79,6 +82,8 @@ describe('BB-251: when the two agree', () => {
     ['a peer that is locked, and an optional one that is not', { peerDependencies: { ...CORE, react: '*' }, peerDependenciesMeta: { react: { optional: true } } }, LOCKED, 'ci'],
     ['a package linked from the app itself, whose link has no version', { dependencies: { kit: '^1.0.0' } }, { ...kit, '': { dependencies: { kit: '^1.0.0' } } }, 'ci'],
     ['a peer at an address', { peerDependencies: { kit: 'file:packages/kit' } }, { ...kit, '': { peerDependencies: { kit: 'file:packages/kit' } } }, 'ci'],
+    ['a peer that npm left out of the lockfile it wrote, as with legacy-peer-deps', { peerDependencies: { react: '*' } }, { ...LOCKED, '': { peerDependencies: { react: '*' } } }, 'ci'],
+    ['a peer typed in after that', { peerDependencies: { react: '^19' } }, { ...LOCKED, '': { peerDependencies: { react: '*' } } }, 'install'],
     ['a package that only the lockfile still has', {}, LOCKED, 'ci'],
   ])('%s', (_name, pkg, packages, verb) => {
     const dir = tempDir();
