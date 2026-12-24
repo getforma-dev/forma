@@ -34,7 +34,7 @@ import { projectText, quoteArg, stripUnsafe } from './render.js';
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
 import { hoistedNext, installedAbove, lockedVersions, majorMinor, nextLinesFor, olderVersion, ownPackageDir, projectMinor, staleInstall, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
-import { declaresPackage, DEV_LEFT_OUT, includeDev, npmInstallVerb, npmLine, npxLine, readJsonFile } from './project.js';
+import { declaresPackage, DEV_LEFT_OUT, includeDev, notReadInfo, npmInstallVerb, npmLine, npxLine, readContained, readJsonFile } from './project.js';
 import { rangeAdmitsMinor } from './semver-range.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop', 'cursor', 'vscode'] as const;
@@ -92,7 +92,7 @@ export interface AgentsOutcome {
   steps: string[];
   entry: ClientEntry | null;
   next: string[];
-  /** D85c: a block stamped by a newer @getforma/cli, named in one line. */
+  /** D85c: a block stamped by a newer @getforma/cli, named in one line; BB-244: a skill copy that is not the shipped one. */
   info: string[];
 }
 
@@ -529,6 +529,19 @@ function skillFiles(destDir: string): Array<{ rel: string; text: string }> {
   return listFiles(src).map((rel) => ({ rel: `${destDir}/${rel}`, text: readFileSync(path.join(src, rel), 'utf8') }));
 }
 
+/** The CLI versions a skill's text names: its heading and its install lines. */
+function cliVersionsIn(text: string): string[] {
+  return [...text.matchAll(/@getforma\/cli[@ ](\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/g)].map((m) => m[1]);
+}
+
+/** A file of a skill copy that --skill did not ask for (BB-244): it refuses nothing, and one that is there and is not read gets an info line. */
+function lookAtCopy(root: string, rel: string, info: string[]): Buffer | null {
+  const read = readContained(root, path.join(root, rel), SAFE_READ_CAP);
+  if (read.ok) return Buffer.from(read.text, 'utf8');
+  if (read.why !== 'missing') info.push(notReadInfo(rel, read.why));
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // Version gate
 // ---------------------------------------------------------------------------
@@ -691,27 +704,40 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   const npmDir = path.join(root, 'admin');
   const project = { root, mode: 'stack' as const, npmDir };
   const next: string[] = [];
-  if (opts.skill && client !== undefined) {
-    const dest = SKILL_DIRS[client];
-    if (dest === null) {
-      steps.push(`--skill: ${CLIENT_NAMES[client]} has no project skill folder, so no skill was copied.`);
+  // The client's skill copy is looked at whether or not --skill asks for one (BB-244).
+  const dest = client === undefined ? null : SKILL_DIRS[client];
+  const staleCopies: AgentsFile[] = [];
+  const byHand: string[] = [];
+  if (opts.skill && client !== undefined && dest === null) {
+    steps.push(`--skill: ${CLIENT_NAMES[client]} has no project skill folder, so no skill was copied.`);
+  }
+  for (const file of dest === null ? [] : skillFiles(dest)) {
+    // Compared as bytes (BB-050) with line ends folded, as the block is (BB-213): a copy is current only
+    // when it is the shipped file byte for byte but for CRLF. A copy over the read cap is not the
+    // shipped one: it differs (CLI-009 below; BB-032).
+    const shipped = Buffer.from(file.text, 'utf8');
+    const existing = opts.skill ? readSafeBytes(root, file.rel) : lookAtCopy(root, file.rel, info);
+    if (existing === null) {
+      if (opts.skill) changes.push({ rel: file.rel, merge: { bytes: shipped, state: 'missing' } });
+      continue;
+    }
+    if (existing !== TOO_LARGE && foldEol(existing).equals(foldEol(shipped))) {
+      if (opts.skill) changes.push({ rel: file.rel, merge: { bytes: existing, state: 'current' } });
+      continue;
+    }
+    const step = `Merge ${file.rel} by hand from admin/node_modules/@getforma/cli/skills/${SKILL_NAME}/, or delete ${dest}/ and re-run with --skill`;
+    const own = cliVersionsIn(file.text);
+    const other = existing === TOO_LARGE ? undefined : cliVersionsIn(existing.toString('utf8')).find((version) => !own.includes(version));
+    if (other !== undefined && opts.check) {
+      staleCopies.push({ path: file.rel, state: 'stale', detail: `for @getforma/cli ${projectText(other, 60)}, this CLI is ${opts.cliVersion}`, written: false });
+      byHand.push(step);
+    } else if (opts.skill) {
+      throw new CliRefusal('CLI-009', `${file.rel} differs from the ${SKILL_NAME} skill this CLI ships; forma overwrites no skill copy`, [step]);
+    } else if (other !== undefined) {
+      info.push(`${file.rel} is the skill of @getforma/cli ${projectText(other, 60)}, and this CLI is ${opts.cliVersion}; forma overwrites no skill copy`);
+      byHand.push(step);
     } else {
-      for (const file of skillFiles(dest)) {
-        // Compared as bytes (BB-050) with line ends folded, as the block is (BB-213): a copy is current only
-        // when it is the shipped file byte for byte but for CRLF. A copy over the read cap is not the
-        // shipped one: it differs (CLI-009 below; BB-032).
-        const shipped = Buffer.from(file.text, 'utf8');
-        const existing = readSafeBytes(root, file.rel);
-        if (existing === null) changes.push({ rel: file.rel, merge: { bytes: shipped, state: 'missing' } });
-        else if (existing !== TOO_LARGE && foldEol(existing).equals(foldEol(shipped))) changes.push({ rel: file.rel, merge: { bytes: existing, state: 'current' } });
-        else {
-          throw new CliRefusal(
-            'CLI-009',
-            `${file.rel} differs from the ${SKILL_NAME} skill this CLI ships; forma overwrites no skill copy`,
-            [`Merge ${file.rel} by hand from admin/node_modules/@getforma/cli/skills/${SKILL_NAME}/, or delete ${dest}/ and re-run with --skill`],
-          );
-        }
-      }
+      info.push(`${file.rel} differs from the ${SKILL_NAME} skill this CLI ships; forma left it as it is`);
     }
   }
   const entry = client === undefined || !mcpDoor() ? null : userEntry(client, root);
@@ -728,6 +754,8 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
       const flags = [client ? `--client ${client}` : '', opts.skill ? '--skill' : ''].filter(Boolean).join(' ');
       next.push(npxLine(project, opts.cwd ?? root, `agents${flags ? ` ${flags}` : ''}`));
     }
+    // After the line above: forma agents changes no skill copy, so it is for the other files only.
+    files.push(...staleCopies);
   } else {
     // Staged, then renamed (BB-035): a target that cannot be written (a
     // read-only folder a later file needs) refuses before any file changed.
@@ -757,5 +785,7 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   const lines = hoisted === null ? (line === null ? [] : [line]) : opts.check && client === undefined ? [] : hoisted;
   // Written for the folder the command ran in (BB-082): plain npm in admin/, --prefix admin at the root.
   for (const args of lines) next.push(npmLine(project, opts.cwd ?? root, args));
+  // Last: the merge takes the shipped skill from the CLI that a line above may install.
+  next.push(...byHand);
   return { block: stampOf(block.split('\n')[0]), files, steps, entry, next, info };
 }

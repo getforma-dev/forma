@@ -210,7 +210,9 @@ approval, trust and autostart settings to you. Start a new session after
 changing the config. If the client disabled the entry, re-enable it first.
 `agents --client claude --check` reports missing or stale files without
 writing them. Add `--skill` during setup to copy the optional `forma-stack`
-skill for any client in the table except Claude Desktop.
+skill for any client in the table except Claude Desktop. A copy that another
+CLI release wrote counts as stale. Forma overwrites no skill copy, and the
+printed next step says how to refresh it.
 
 ### Five things to ask your agent
 
@@ -458,7 +460,10 @@ and writes none. No approval, trust or autostart setting is ever written.
 `--skill` copies the bundled `forma-stack` skill to where the client reads
 project skills: `.claude/skills/forma-stack/` for claude,
 `.agents/skills/forma-stack/` for codex and cursor, `.github/skills/forma-stack/` for vscode; claude-desktop has none. `--check` writes
-nothing and exits 2 when a file is missing or stale. It runs nothing.
+nothing and exits 2 when a file is missing or stale. With or without `--skill`,
+a named client's skill copy that names another CLI version is stale too. One
+that differs from the shipped skill in another way is an `info` line, and
+`CLI-009` with `--skill`. It runs nothing.
 
 `forma new <name> --template minimal|native-router|dashboard [--agents <client>]`
 (step 3.3) runs the exact `@getforma/create-app@3.2.0` this package depends on,

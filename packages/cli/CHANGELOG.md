@@ -15,6 +15,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   Before, `CLI-015` gave only the second, which ran a file that was not there.
 - `forma new` answers `CLI-003` with a repair command when a package that it
   needs is missing from the CLI's own install. It ended in an internal error.
+- After an upgrade, `forma agents --client <client>` names a `forma-stack`
+  skill copy that is still for another CLI version and says how to refresh it,
+  and `--check` calls it stale and exits 2. Both said nothing of it, while the
+  copy told the agent to install the older CLI.
 
 ## [3.2.4]
 
