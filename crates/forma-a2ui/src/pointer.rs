@@ -82,7 +82,7 @@ impl DataPath {
     }
 }
 
-fn segments(text: &str) -> Result<Vec<String>, PointerError> {
+pub(crate) fn segments(text: &str) -> Result<Vec<String>, PointerError> {
     // The syntax of the whole path comes first: it counts also where a prototype key does not.
     let mut after_tilde = text.split('~').skip(1);
     if !after_tilde.all(|rest| rest.starts_with(['0', '1'])) {

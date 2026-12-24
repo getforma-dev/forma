@@ -113,6 +113,12 @@ impl<'a> Scope<'a> {
         self.catalogs.iter().find(|catalog| catalog.id() == id)
     }
 
+    /// The catalog of that id, or the default when none is given.
+    #[cfg(feature = "eval")]
+    pub(crate) fn catalog(&self, id: Option<&str>) -> Option<&'a Catalog> {
+        self.find(id.or(self.default)?)
+    }
+
     /// The catalog of a component: the one it names, else the default.
     pub(crate) fn catalog_of(&self, component: &Value) -> Option<&'a Arc<Catalog>> {
         let named = component.get("@catalogId");
