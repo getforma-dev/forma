@@ -99,7 +99,7 @@ test('every input can be reached and used with the keyboard', async ({ page, pro
   await tab();
   await keyboard.type('12242026');
   while (await page.evaluate(() => (document.activeElement as HTMLInputElement).type === 'date')) await keyboard.press('Tab');
-  expect(await here(page)).toBe('checkbox: I agree');
+  await expect.poll(() => here(page)).toBe('checkbox: I agree');
   expect((await toldOf(page, '.a2ui-button')).description).toBe('Agree first.');
   await keyboard.press('Space');
   // Of a group of radio buttons the chosen one.
@@ -117,21 +117,21 @@ test('every input can be reached and used with the keyboard', async ({ page, pro
   await keyboard.press('ArrowRight');
   expect(await tab()).toBe('tab: Trip');
   await keyboard.press('ArrowRight');
-  expect(await here(page)).toBe('tab: Cost');
+  await expect.poll(() => here(page)).toBe('tab: Cost');
   expect(await tab()).toBe('tabpanel: Cost');
   expect(await tab()).toBe('button: More');
   await keyboard.press('Enter');
-  expect(await here(page)).toBe('dialog: More');
+  await expect.poll(() => here(page)).toBe('dialog: More');
   expect(await tab()).toBe('button: Close');
   expect(await tab()).toBe('textbox: Remark');
   await keyboard.type('none');
   await keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect(await here(page)).toBe('button: More');
+  await expect.poll(() => here(page)).toBe('button: More');
   expect(await tab()).toBe('Audio: The call');
   // Then the parts of the player, which are the browser's.
   while (await page.evaluate(() => document.activeElement?.localName === 'audio')) await keyboard.press('Tab');
-  expect(await here(page)).toBe('button: Send');
+  await expect.poll(() => here(page)).toBe('button: Send');
   await keyboard.press('Enter');
 
   expect(await model(page)).toEqual({ name: 'Ada', story: 'One\ntwo', count: '12', code: 'secret', day: '2026-12-24', agree: true, one: ['plum'], many: ['apple', 'plum'], level: 6, remark: 'none' });
@@ -162,12 +162,12 @@ test('what an agent hides cannot be used by anybody, and the focus does not stay
   expect(await page.evaluate(() => globalThis.stage.actions.length)).toBe(0);
   await page.getByRole('button', { name: 'before' }).focus();
   await page.keyboard.press('Tab');
-  expect(await here(page)).toBe('button: after');
+  await expect.poll(() => here(page)).toBe('button: after');
   expect((await reading(page)).filter(line => /pay|Card/.test(line))).toEqual([]);
   expect((await audit(page)).violations).toEqual([]);
   await data(page, '/hidden', false);
   await page.keyboard.press('Shift+Tab');
-  expect(await here(page)).toBe('textbox: Card');
+  await expect.poll(() => here(page)).toBe('textbox: Card');
 });
 
 test('while a picker is filtered, a person hears how many are left, once they stop typing', async ({ page }) => {
@@ -193,7 +193,7 @@ test('while a picker is filtered, a person hears how many are left, once they st
 test('an open dialog has the label that the agent gave it', async ({ page }) => {
   await draw(page, [{ id: 'root', component: 'Modal', trigger: 'open', content: 'c', '@accessibility': { label: 'Your trip' } }, text('open', 'Open'), text('c', 'Lisbon')]);
   await page.getByRole('button', { name: 'Open' }).click();
-  expect(await here(page)).toBe('dialog: Your trip');
+  await expect.poll(() => here(page)).toBe('dialog: Your trip');
   await send(page, text('c', 'Porto'));
   await expect(page.getByRole('dialog', { name: 'Your trip' })).toContainText('Porto');
 });
