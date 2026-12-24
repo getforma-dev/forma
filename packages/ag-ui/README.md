@@ -84,7 +84,7 @@ This is the whole of it. The agent can book seats with a tool that the page runs
 
 ```ts
 import {
-  createAgUiClient, createToolRegistry, interrupts, resume, selectInterrupts, selectPendingToolCalls, text, tools,
+  createAgUiClient, createToolRegistry, interrupts, resume, selectInterrupts, selectPendingToolCalls, snapshots, text, tools,
   type RunRequest, type RunResult,
 } from '@getforma/ag-ui';
 
@@ -95,7 +95,7 @@ registry.register({
 }, args => api.book(args), 'side-effects');
 
 const threadId = crypto.randomUUID();
-const client = createAgUiClient({ url: '/agent', families: [text(), interrupts(), tools(registry)] });
+const client = createAgUiClient({ url: '/agent', families: [text(), snapshots(), interrupts(), tools(registry)] });
 const { store } = client;
 
 type Request = Pick<RunRequest, 'messages' | 'resume'>;
@@ -157,13 +157,18 @@ await client.run({ threadId, runId: crypto.randomUUID(), messages: [], forwarded
 ```
 
 - No agent runs for it. The store then holds the conversation, the state, and the questions that wait for an answer.
-- `failure.code` is `THREAD_BUSY` for a moment when the page was loaded again during a run. Ask again.
+- `failure.code` is `THREAD_BUSY` while a run is open: for a moment when the page was loaded again during one, and as long
+  as the agent takes when another tab has it. Ask again, and wait longer each time, up to 5 seconds. Each request counts as
+  one of the 60 a minute, so go on after `TOO_MANY_REQUESTS` and `TOO_MANY_RUNS` too.
 - `store.outcome()?.type` is `cancelled` if the last run was cut. The person may want to ask again.
 - A call of a page tool that the closed page left open is in the conversation without a result. It is not run again, because
   the first page may have done so. Your agent hears that nobody answered.
 - After a lost connection, do this before you let the person repeat something that changes data. The run may have been
   finished, and only its answer got lost.
-- A page that has part of a conversation gets the rest without asking, at the head of its next run.
+- A page that has part of a conversation gets the rest without asking, at the head of its next run. Without `snapshots()` it
+  cannot take that in, and every later answer brings it again.
+- A page that opened an empty thread and waited has nothing that shows what another tab said since. If two tabs may open one
+  new thread, do this once more before its first words.
 
 This needs a server with `forma-ag-ui`. Another one ignores the member, and may answer the last message again.
 

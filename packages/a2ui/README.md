@@ -85,9 +85,17 @@ The server has the thread with its surfaces. Keep the thread's id in the address
 paint above:
 
 ```ts
-while ((await run({ replay: true }))?.failure?.code === 'THREAD_BUSY') await new Promise(resolve => setTimeout(resolve, 200));
+// Another tab may have a run open, and a request that is refused for it counts as one of the 60 a minute.
+const LATER = ['THREAD_BUSY', 'TOO_MANY_RUNS', 'TOO_MANY_REQUESTS'];
+let result = await run({ replay: true });
+for (let wait = 200; LATER.includes(result?.failure?.code ?? ''); wait = Math.min(2 * wait, 5_000)) {
+  await new Promise(resolve => setTimeout(resolve, wait));
+  result = await run({ replay: true });
+}
 if (!bridge.trusted()) await run({ paint: true }); // a new thread, or its last run was cut
 ```
+
+A run of another tab can take a minute with a slow model. Show that the page waits for it.
 
 The browser's history is your part: one entry for each state that the page showed. To draw the surface of an entry is the
 server's, as for Undo:

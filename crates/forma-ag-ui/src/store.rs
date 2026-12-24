@@ -91,7 +91,7 @@ struct Waiting {
 /// | | |
 /// |---|---|
 /// | Messages | The last 200, up to 4 MiB of them as JSON |
-/// | The state | As the last run left it, if a page reads it in one event |
+/// | The state | As the last run left it, if a page reads it in one event and it has at most 100,000 values |
 /// | Activities | The last content of 64, up to 4 MiB, each if a page reads it in one event. The one that changed longest ago goes first |
 /// | Run ids, interrupt ids | The last 1,000 of each |
 /// | Answers to interrupts | Those that one request brought last |

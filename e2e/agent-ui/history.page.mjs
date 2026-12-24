@@ -4,6 +4,7 @@ import { createSurfaceBridge } from '../../packages/a2ui/dist/ag-ui.js';
 import { MessageProcessor } from '../../packages/a2ui/dist/engine.js';
 import { catalogFromDocument } from '../../packages/a2ui/dist/testing.js';
 import { activities, createAgUiClient, selectMessages, selectState, snapshots, state, text } from '../../packages/ag-ui/dist/index.js';
+import { openThread } from './thread.mjs';
 import document_ from '../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json' with { type: 'json' };
 
 const threadId = new URL(location.href).searchParams.get('thread');
@@ -46,7 +47,7 @@ document.querySelector('form').addEventListener('submit', event => {
 
 // The thread has what the person was looking at last. If the last run was cut, or there is none, its state is drawn.
 // After a reload the server needs a moment to see that the page before is gone.
-while ((await run({ replay: true })).failure?.code === 'THREAD_BUSY') await new Promise(resolve => setTimeout(resolve, 200));
+await openThread(() => run({ replay: true }));
 if (!bridge.trusted()) await run({ paint: true });
 history.replaceState(selectState(store), '');
 document.body.dataset.ready = 'yes';

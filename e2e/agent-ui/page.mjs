@@ -7,6 +7,7 @@ import { MessageProcessor, newBudget, resolveAction } from '../../packages/a2ui/
 import { catalogFromDocument } from '../../packages/a2ui/dist/testing.js';
 import { activities, createAgUiClient, createToolRegistry, interrupts, selectInterrupts, selectState, snapshots, state, text, tools } from '../../packages/ag-ui/dist/index.js';
 import { LIMIT_MS, eventsIn } from './support.mjs';
+import { openThread } from './thread.mjs';
 
 const document = JSON.parse(readFileSync(new URL('../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json', import.meta.url), 'utf8'));
 export const catalog = catalogFromDocument(document);
@@ -70,15 +71,7 @@ export function openPage({ server, change = request => request, hear = response 
     processor, bridge, client, store, runs, reports, run, surface, threadId, visitor, registry, located,
     asked: () => selectInterrupts(store),
     /** What a page does first: it asks for its thread, as the server has it. */
-    async start() {
-      let result = await run({ replay: true });
-      // The server takes a moment to see that the page before is gone.
-      for (const begun = performance.now(); result.failure?.code === 'THREAD_BUSY' && performance.now() - begun < LIMIT_MS;) {
-        await new Promise(resolve => setTimeout(resolve, 100));
-        result = await run({ replay: true });
-      }
-      return result;
-    },
+    start: () => openThread(() => run({ replay: true }), LIMIT_MS),
     say: words => run({}, { messages: [...store.conversation(), { id: `said-${pageId}-${runs.length}`, role: 'user', content: words }] }),
     type: words => surface().dataModel.set('/draft', words),
     /** What a press of the button sends. */

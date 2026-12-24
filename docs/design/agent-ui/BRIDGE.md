@@ -257,11 +257,13 @@ Undo is done on the page: it sends the earlier state as `state`, the current one
 
 ### 4.5 `replay`
 
-A page that was just opened knows its thread's id and nothing else. It asks for the thread with this member and no messages, and it gets the conversation, the state, the surfaces and the open questions, as snapshots ([ARCHITECTURE.md](ARCHITECTURE.md) D29). No code of the application runs.
+A page that was just opened knows its thread's id and nothing else. It asks for the thread with this member and no messages, and it gets the state, the conversation, the surfaces and the open questions, as snapshots ([ARCHITECTURE.md](ARCHITECTURE.md) D31). No code of the application runs.
 
 1. `bridge.input({ replay: true })`. The surfaces come as activities inside `MESSAGES_SNAPSHOT`, each at its place in the conversation, or as an `ACTIVITY_SNAPSHOT` when there is no room there. Each is a full paint: its log from the last one on.
 2. When the run has finished, the page is trusted, and the next request asks for changes only. The server has the same: `PageSurfaces::of` makes its copy of the page from the activities that it sent.
-3. If `trusted()` is false, the thread is new or its last run was cut. The page then asks with `paint`, and gets the surface of the state it now has.
+3. If `trusted()` is false, the thread is new or its last run was cut. The page then asks with `paint`, and gets the surface of the state it now has. One case looks whole and is not: a run was cut between the state and the surface, and the run after it only asked a question. The replay ends with that question, `trusted()` is true, and the surface may be older than the state. The next run paints in full, because the server does not count the page's surface as current then.
+
+While another run is open the answer is `THREAD_BUSY`. The page asks again and waits longer each time, up to 5 seconds, because each request counts against the limit of its owner ([SECURITY.md](SECURITY.md) section 6).
 
 **Back and Forward in the browser are two halves.** The page's own: one history entry for each state it showed, with `history.pushState(state, '')`, and what to do on `popstate`. Ours: `paint` with the state of the entry, and `shows` with the present one. The answer is the difference. The thread then has the surface that the person went back to, so a reload shows it too. The conversation does not go back: what was said was said.
 

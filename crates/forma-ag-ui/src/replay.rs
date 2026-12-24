@@ -145,21 +145,19 @@ pub(crate) fn snapshots(
                 ..Default::default()
             }));
         };
+        // Behind all the rest, or the page would send them as something said long ago.
+        messages.extend(own);
         if let Some(at) = out_of_place(&messages, named) {
             let (before, behind) = messages.split_at(at);
             // An activity that went off the page would lose what was typed into it. A page
             // that names none may have them all the same.
             let is_activity = |message: &&Message| matches!(message, Message::Activity(_));
-            let names_any = messages
-                .iter()
-                .filter(is_activity)
-                .any(|it| is_in(named, it));
+            let mut activities = messages.iter().filter(is_activity);
+            let names_any = activities.any(|it| is_in(named, it));
             let stays = behind.iter().filter(is_activity);
             let stays = stays.filter(|message| !names_any || is_in(named, message));
-            // Words that only the page has never go off it, not for a moment.
-            send(before.iter().chain(stays).chain(&own).cloned().collect());
+            send(before.iter().chain(stays).cloned().collect());
         }
-        messages.extend(own);
         send(messages);
     } else {
         apart.extend(thread.activities());

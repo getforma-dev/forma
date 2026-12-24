@@ -218,18 +218,27 @@ answers, and your code does not run:
 
 | It gets | As |
 |---|---|
-| The conversation, with what your runs drew at its place | `MESSAGES_SNAPSHOT` |
 | The state | `STATE_SNAPSHOT` |
+| The conversation, with what your runs drew at its place | `MESSAGES_SNAPSHOT` |
 | The open questions | The end of the run, as when they were asked |
 
 Any AG-UI client reads that. A page that lost a response, or a second tab, gets the same without asking, at the head of its next
 run: its messages show what it is missing. That run starts from the state of the thread, and not from the older one in the
 request. A page that sends none of its earlier messages is not caught up. It has to ask.
 
+**Two tabs that both opened an empty thread** are such pages. When one has spoken, the first words of the other name nothing of
+the thread, and its empty state replaces what the first one made. If your page can be open twice on a new thread, have it ask
+once more before its first words.
+
 - The run ends as the thread's last one did. If that one was cut, this one ends as cancelled, and the page should have your
   code draw the state again.
 - A conversation over 1 MiB comes without its oldest turns, and `metadata.forma.leftOut` says how many messages are missing.
-- While the old run is still ending, the answer is `THREAD_BUSY`. Try again in a moment.
+- While a run is open, the answer is `THREAD_BUSY`: for a moment after a reload, and as long as your model takes when another
+  tab has it. Each try counts as one of the 60 requests a minute, so the page waits longer each time. The
+  [README of `@getforma/a2ui`](../../packages/a2ui/README.md#when-the-page-is-loaded-again-and-back-and-forward) has the loop.
+- It costs no budget, so it counts as one of the owner's 4 open runs until the page has read it.
+- If a run was cut between the state and what is drawn from it, and the next one only asked a question, the replay ends with the
+  question. What is drawn may then be older than the state, until the next run.
 - **A tool the page never answered** stays open, because a slow tab may still answer it, and no other page runs it.
   Give your model `input.answered_history()`: it says after such a call that no result came back.
 - **An approval nobody gave** is asked again by every page that opens the thread. Once its time is over it can only be
@@ -238,7 +247,8 @@ request. A page that sends none of its earlier messages is not caught up. It has
 ## What a thread keeps, and for how long
 
 The last 200 messages up to 4 MiB, by whole turns, so that no answer stands without its question and no result without its
-call. Beside them the state, and the last content of what your runs drew. `run.keep("notes", value)` puts something of yours
+call. Beside them the state, and the last content of what your runs drew. A run may not send a state of more than 100,000 values,
+because no page takes it. `run.keep("notes", value)` puts something of yours
 with it, and `input.kept("notes")` reads it in the next run. The page never gets that.
 
 A `Thread` is one value with all of this in it. So there is one row to delete, or to let expire:
@@ -251,6 +261,10 @@ A `Thread` is one value with all of this in it. So there is one row to delete, o
 
 `Arc<MemoryThreadStore>` is a store too, so your route that deletes can share it with the endpoint. A run that is still open
 when its thread is deleted ends with `THREAD_NOT_SAVED`, and does not bring it back. That rests on the comparison in `save`.
+
+**A page that still shows the conversation can bring a part of it back.** It sends its state with its next request, and that
+makes a new thread with the same id. So after a deletion close or reload the pages that have the thread open, or give the person
+a new thread id.
 
 ## What counts of a request
 

@@ -59,7 +59,7 @@ test('a page that is loaded again in the middle of a conversation has all of it,
     assert.equal(loaded.bridge.trusted(), true);
     assertWhole(loaded);
     assert.deepEqual([loaded.store.warnings(), loaded.runs.length], [[], 1]);
-    assert.deepEqual(loaded.events().map(({ type }) => type), ['RUN_STARTED', 'MESSAGES_SNAPSHOT', 'STATE_SNAPSHOT', 'RUN_FINISHED']);
+    assert.deepEqual(loaded.events().map(({ type }) => type), ['RUN_STARTED', 'STATE_SNAPSHOT', 'MESSAGES_SNAPSHOT', 'RUN_FINISHED']);
   }
 
   // The official client asks for it in the same way, and holds the same.
@@ -210,6 +210,48 @@ test('two tabs that take turns hold one list, also when one of them is loaded ag
   await one.start();
   assert.deepEqual(seen(one), seen(last));
   assert.equal(one.bridge.trusted(), true);
+});
+
+/** What the second tab is doing when its response is cut, the events of that response, and what the list has then. */
+const TURNS = {
+  'a question to the person': { events: 6, begin: page => page.say('clear the list'), list: ['Milk', 'Tea', 'Eggs'] },
+  'something to buy': { events: 9, begin: page => page.say('Jam'), list: ['Milk', 'Tea', 'Jam', 'Eggs'] },
+  'a press': { events: 9, begin: page => { page.type('Jam'); return page.press(); }, list: ['Milk', 'Tea', 'Jam', 'Eggs'] },
+};
+
+test('a tab that missed a run of the other one, and lost its own response at any point, loses nothing of the list', { concurrency: 6 }, async t => {
+  await Promise.all(Object.entries(TURNS).flatMap(([name, { events, begin, list }]) => ['lost', 'closed'].map(how => t.test(`${name}, ${how}`, async () => {
+    for (let cut = 1; cut <= events; cut += 1) {
+      const at = `${how} after ${cut} events`;
+      const one = openPage();
+      await one.run();
+      await one.say('Milk');
+      let count = 0;
+      const send = (url, init) => globalThis.fetch(url, init);
+      const cutAt = cutting(send, 0, cut, how);
+      const two = again(one, { send: (url, init) => (count++ === 1 ? cutAt(url, init) : send(url, init)) });
+      await two.start();
+      assert.equal(count, 1, at);
+      await one.say('Tea');
+      await begin(two);
+      // A run that was closed is over a moment later.
+      const goOn = async page => { while ((await page.say('Eggs')).failure?.code === 'THREAD_BUSY') await new Promise(resolve => setTimeout(resolve, 20)); };
+      // The end of the response was the question, and then the person answers that first.
+      if (two.asked().length > 0) await answer(two, no);
+      await goOn(two);
+      // Or the page hears of the question now, and `Eggs` waits behind it.
+      if (two.asked().length > 0) assert.deepEqual(await answer(two, no), FINISHED, at);
+
+      const last = again(one);
+      await last.start();
+      // The server may have been stopped before it wrote `Jam` down. Nothing of another tab goes for that.
+      const expected = how === 'closed' && !last.items().includes('Jam') ? list.filter(item => item !== 'Jam') : list;
+      assert.deepEqual([last.items(), two.items()], [expected, expected], at);
+      assertWhole(two, at);
+      const words = page => page.store.conversation().map(({ role, content }) => [role, role === 'activity' ? '' : content]);
+      assert.deepEqual(words(two), words(last), at);
+    }
+  }))));
 });
 
 test('a tab that did not see an Undo of another one is painted in full, and nobody gets a list of both', async () => {

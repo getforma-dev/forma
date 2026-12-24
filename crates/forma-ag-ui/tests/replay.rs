@@ -414,6 +414,8 @@ async fn what_the_page_wrote_and_the_thread_did_not_take_stays_on_the_page() {
         let ids = restated(&events);
         assert_eq!(ids[ids.len() - 3..], ["a2", "c-result", "late"]);
         assert_eq!(ids[..2], ["q1", "c"]);
+        // What it missed comes first, so that its own words are the last on the page and count when it sends them again.
+        assert_eq!(restated(&events[..3]), ids[..ids.len() - 2]);
         assert!(!ids.contains(&"x"), "nobody said that");
         assert_eq!(events.last().unwrap()["outcome"]["type"], "interrupt");
         let kept = store.load("ada", "t").await.unwrap().unwrap().thread;

@@ -371,7 +371,8 @@ impl WebOrigin {
 /// `"forwardedProps": {"forma": {"replay": {"version": 1}}}`. Your code does not
 /// run, no budget is asked and nothing is saved. The answer ends as the last run
 /// did: with its questions, as cancelled if it was stopped, or as a success. A
-/// thread that is not there gives an empty conversation.
+/// thread that is not there gives an empty conversation. The response counts as an
+/// open run of its owner until the page has read it.
 #[derive(Debug)]
 pub struct RunRequest<O> {
     /// Who is asking, as the application's extractor made it.
