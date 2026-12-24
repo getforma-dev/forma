@@ -9,7 +9,7 @@ import { SseDecoder } from './sse.js';
 import { openRunSignal, type RunSignal } from './stop.js';
 import { createRunStore, safely, writeTo, type EventFamily, type RunFailure, type RunStatus, type RunStore, type Settlement } from './store.js';
 import { startTimeouts, type Timeouts } from './timeout.js';
-import { buildInput, openStream, placeMissing, readChunks, type RunRequest } from './transport.js';
+import { buildInput, openStream, readChunks, type RunRequest } from './transport.js';
 import { versionWarning } from './version.js';
 
 /**
@@ -117,8 +117,6 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
       if (event.type === 'RUN_STARTED') {
         const newer = versionWarning(event.protocolVersion);
         if (newer) writer.warn(newer);
-        // The request has begun to count, so what the page sent is now part of the conversation.
-        if (sent) writer.replaceConversation(placeMissing(store.conversation(), sent.messages));
         writer.startRun(sent);
         sent = ended = undefined;
         isReplay = event.runId !== runId;

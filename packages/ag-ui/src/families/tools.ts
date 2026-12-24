@@ -1,4 +1,5 @@
 import { MAX_DEPTH } from '../../../shared/check.js';
+import { callIn, isAnswerTo, withCall } from '../messages.js';
 import type { AssistantMessage, ContentPart, Message, ToolCall, ToolMessage } from '../generated/types.js';
 import { nestsDeeper, present } from '../json.js';
 import { checkItems } from '../sequence.js';
@@ -17,11 +18,10 @@ export interface ToolCallView extends ToolCall {
   readonly result?: ToolMessage;
 }
 
-/** A call of the last run. The call itself is in the conversation, on the assistant message `holder`. */
+/** A call of the last run. The call itself is in the conversation, on an assistant message. */
 interface RunCall {
   readonly id: string;
   readonly name: string;
-  readonly holder: string;
   readonly open: boolean;
   /** Nothing is left for the page to answer. */
   readonly settled: boolean;
@@ -41,36 +41,28 @@ interface ToolsState {
 const change = (calls: readonly RunCall[], id: string, changes: Partial<RunCall>): RunCall[] =>
   calls.map(call => (call.id === id ? { ...call, ...changes } : call));
 
-/** The call, if `message` is the assistant message that holds it. */
-const callIn = (message: Message | undefined, id: string): ToolCall | undefined =>
-  (message?.role === 'assistant' ? message.toolCalls?.find(call => call.id === id) : undefined);
-
 /** The message that holds the call, whichever run made it. */
 const holderOf = (conversation: Conversation, id: string): Message | undefined => conversation.all().find(message => callIn(message, id));
 
 /** The message that answers the call. */
-const answerTo = (conversation: Conversation, id: string): Message | undefined =>
-  conversation.all().find(message => message.role === 'tool' && message.toolCallId === id);
+const answerTo = (conversation: Conversation, id: string): Message | undefined => conversation.all().find(message => isAnswerTo(message, id));
 
 /** The end of a run closes its calls. That does not complete their arguments, so what there is of them is not to be used. */
 function closeAll(draft: Draft<ToolsState>): void {
   const { calls, views } = draft.state;
-  for (const { id, holder, open } of calls) {
-    const call = open && callIn(draft.conversation.get(holder), id);
+  for (const { id, open } of calls) {
+    const holder = open && holderOf(draft.conversation, id);
+    const call = holder && callIn(holder, id);
     if (call) views.set(call, { ...call, open: false, problem: 'the arguments were cut off' });
   }
   draft.state = { ...draft.state, calls: calls.map(call => ({ ...call, open: false })) };
 }
 
 /** Adds to the arguments of a call. Tells whether there is one to add to. */
-function extend(conversation: Conversation, holder: string, id: string, delta: string): boolean {
-  const message = conversation.get(holder);
-  const call = callIn(message, id);
-  if (message?.role !== 'assistant' || !call) return false;
-  const { name, arguments: before } = call.function;
-  const longer = { ...call, function: { name, arguments: before + delta } };
-  conversation.put({ ...message, toolCalls: message.toolCalls?.map(each => (each === call ? longer : each)) });
-  return true;
+function extend(conversation: Conversation, id: string, delta: string): boolean {
+  const message = withCall(conversation.all(), id, call => ({ ...call, function: { name: call.function.name, arguments: call.function.arguments + delta } }));
+  if (message) conversation.put(message);
+  return message !== undefined;
 }
 
 const unanswered = ({ finished, calls }: ToolsState): RunCall[] => (finished ? calls.filter(call => !call.settled) : []);
@@ -96,24 +88,23 @@ const TOOLS: EventFamily<ToolsState> = {
       case 'TOOL_CALL_START': {
         const { toolCallId: id, toolCallName, parentMessageId = id, subagentRunId } = event;
         const before = holderOf(conversation, id);
-        const { name } = callIn(before, id)?.function ?? { name: toolCallName };
+        const { name } = (before && callIn(before, id))?.function ?? { name: toolCallName };
         // A call without a parent, or whose parent is no assistant message, gets a message of its own.
         const message = before ?? assistantMessage(conversation, parentMessageId, subagentRunId) ?? assistantMessage(conversation, id, subagentRunId);
         if (message?.id !== parentMessageId || name !== toolCallName) draft.warn(before ? `reopened-otherwise:${id}` : `not-an-assistant-message:${parentMessageId}`);
         // A closed call may be opened again. It keeps its name and its place, and its arguments go on where they stopped.
-        if (message?.role === 'assistant' && !extend(conversation, message.id, id, '')) conversation.put({ ...message, toolCalls: [...message.toolCalls ?? [], { id, type: 'function', function: { name, arguments: '' } }] });
+        if (message?.role === 'assistant' && !extend(conversation, id, '')) conversation.put({ ...message, toolCalls: [...message.toolCalls ?? [], { id, type: 'function', function: { name, arguments: '' } }] });
         // A call that no message can hold is no part of the conversation, so nobody answers it.
         const settled = !message || answerTo(conversation, id) !== undefined;
         draft.state = {
           ...state,
-          calls: [...state.calls.filter(call => call.id !== id), { id, name, holder: message?.id ?? '', open: true, settled }],
+          calls: [...state.calls.filter(call => call.id !== id), { id, name, open: true, settled }],
         };
         return;
       }
       case 'TOOL_CALL_ARGS': {
         const { toolCallId: id, delta } = event;
-        const { holder = '' } = state.calls.find(call => call.id === id) ?? {};
-        if (!extend(conversation, holder, id, delta)) draft.warn(`tool-call-not-kept:${id}`);
+        if (!extend(conversation, id, delta)) draft.warn(`tool-call-not-kept:${id}`);
         return;
       }
       case 'TOOL_CALL_END':

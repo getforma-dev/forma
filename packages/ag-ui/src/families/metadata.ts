@@ -1,3 +1,4 @@
+import { withCall } from '../messages.js';
 import type { Message } from '../generated/types.js';
 import { adopt } from '../json-patch.js';
 import { keepWithin } from '../limits.js';
@@ -34,13 +35,9 @@ const METADATA: EventFamily<undefined> = {
       case 'TOOL_CALL_RESULT':
         target = onMessage(event.messageId, ({ role }) => role === 'tool');
         break;
-      // The call's own, not that of the message that holds it: one message may hold several calls.
+      // The call's own, not that of the message that holds it.
       case 'TOOL_CALL_START': case 'TOOL_CALL_ARGS': case 'TOOL_CALL_END':
-        for (const message of conversation.all()) {
-          if (message.role === 'assistant' && message.toolCalls?.some(call => call.id === event.toolCallId)) {
-            target = { ...message, toolCalls: message.toolCalls.map(call => (call.id === event.toolCallId ? merge(call) : call)) };
-          }
-        }
+        target = withCall(conversation.all(), event.toolCallId, merge);
         break;
       // Any other event builds nothing that lasts. Its metadata is its own, and `onEvent` has it.
       default: return;

@@ -1,31 +1,12 @@
 import { ReaderError } from './failure.js';
 import type { Message, RunAgentInput } from './generated/types.js';
 import type { Limits } from './limits.js';
+import { placeMissing } from './messages.js';
 import type { RunFailure } from './store.js';
 import { AG_UI_PROTOCOL_VERSION } from './version.js';
 
 /** What one request asks. The client adds the version it speaks. */
 export type RunRequest = Omit<RunAgentInput, 'protocolVersion'>;
-
-/** Puts a tool result after the message that holds its call and the results already there, and any other message at the end. */
-export function place(messages: Message[], message: Message): void {
-  let at = message.role === 'tool'
-    ? messages.findIndex(each => each.role === 'assistant' && each.toolCalls?.some(call => call.id === message.toolCallId)) + 1
-    : 0;
-  if (at === 0) at = messages.length;
-  else while (messages[at]?.role === 'tool') at++;
-  messages.splice(at, 0, message);
-}
-
-/** Places each message that `messages` does not hold yet, by its id. A call is answered once, so the result that is there stands. */
-export function placeMissing(messages: readonly Message[], added: readonly Message[]): Message[] {
-  const placed = [...messages];
-  for (const message of added) {
-    const isSame = (each: Message) => each.id === message.id || (each.role === 'tool' && message.role === 'tool' && each.toolCallId === message.toolCallId);
-    if (!placed.some(isSame)) place(placed, message);
-  }
-  return placed;
-}
 
 // The standard forbids sending an activity: it is what the page draws, not what was said.
 const isSent = (message: Message | null | undefined): boolean => message?.role !== 'activity';
