@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import { HttpAgent } from '@ag-ui/client';
 import Ajv2020 from 'ajv/dist/2020.js';
-import { activities, createAgUiClient, interrupts, resume, selectInterrupts, selectState, state, steps, text } from '../../packages/ag-ui/dist/index.js';
+import { activities, createAgUiClient, interrupts, resume, selectInterrupts, selectState, state, steps, text, tools } from '../../packages/ag-ui/dist/index.js';
 import { startServer } from './server.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
@@ -23,7 +23,7 @@ function assertValid(isValid, value) {
 }
 
 /** Every family our reader has. A ticket that adds one adds it here. */
-const families = () => [text(), steps(), activities(), state(), interrupts()];
+const families = () => [text(), steps(), activities(), state(), interrupts(), tools()];
 
 let server;
 before(async () => { server = await startServer(); });
@@ -119,15 +119,6 @@ const EXPECTED = {
 };
 const expected = scenario => ({ end: { type: 'success' }, messages: [], state: {}, interrupts: [], ...EXPECTED[scenario] });
 
-/**
- * Where our reader ends with other messages than the official client, and why. Each is checked to be exactly this,
- * so a line has to go when its reason does.
- */
-const DIFFERENCES = {
-  tool: { ticket: 'FORMA-470', why: 'our reader has no family for tool calls yet', messages: [said('message-1', 'Two changes went out today.')] },
-  'page-tool': { ticket: 'FORMA-470', why: 'our reader has no family for tool calls yet', messages: [] },
-};
-
 /** The interrupts as the server made them, with the report each is about in place of the whole. */
 function reportsOf(list, runId) {
   for (const interrupt of list) {
@@ -180,9 +171,7 @@ test('every scenario validates against the schema and is accepted by the officia
 test('our reader ends every scenario as the official client does, from the same bytes', async t => {
   for (const scenario of Object.keys(EXPECTED)) await t.test(scenario, async () => {
     const { official, ours } = await readBoth(scenario);
-    const { messages } = DIFFERENCES[scenario] ?? {};
-    assert.deepEqual(ours, { ...official, ...(messages && { messages }) });
-    if (messages) assert.notDeepEqual(messages, official.messages, 'nothing differs any more, so take the line out');
+    assert.deepEqual(ours, official);
   });
 });
 

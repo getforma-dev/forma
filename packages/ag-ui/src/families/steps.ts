@@ -1,5 +1,6 @@
 import type { Metadata, StepFinishedEvent, StepStartedEvent } from '../generated/types.js';
-import { checkAllClosed, checkItem } from '../sequence.js';
+import { present } from '../json.js';
+import { checkItems } from '../sequence.js';
 import type { EventFamily, RunStore } from '../store.js';
 
 /** One step of the current run. It stays open when the stream is cut, because its end never came. */
@@ -20,16 +21,14 @@ const STEPS: EventFamily<readonly Step[]> = {
   types: ['STEP_STARTED', 'STEP_FINISHED', 'RUN_FINISHED', 'RUN_ERROR'],
   init: () => [],
   check(event, state) {
-    const open = state.filter(step => step.open);
-    if (event.type === 'RUN_FINISHED') checkAllClosed(open.map(step => step.name), 'step');
-    else if (event.type === 'STEP_STARTED' || event.type === 'STEP_FINISHED') {
-      checkItem(event, `step ${event.stepName}`, open.some(step => isOf(step, event)), event.type === 'STEP_STARTED');
-    }
+    const item = 'stepName' in event ? event : undefined;
+    const open = state.filter(step => step.open && (!item || isOf(step, item)));
+    checkItems(event, 'step', open.map(step => step.name), 'STEP_STARTED', item?.stepName);
   },
   reduce(event, draft) {
     if (event.type === 'STEP_STARTED') {
       const { stepName: name, subagentRunId, metadata } = event;
-      draft.state = [...draft.state, { name, ...(subagentRunId !== undefined && { subagentRunId }), open: true, ...(metadata && { metadata }) }];
+      draft.state = [...draft.state, present({ name, subagentRunId, open: true, metadata })];
     } else if (event.type === 'STEP_FINISHED' || event.type === 'RUN_ERROR') {
       // The end of a run that failed closes every step.
       const closes = (step: Step) => step.open && (event.type === 'RUN_ERROR' || isOf(step, event));

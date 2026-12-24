@@ -1,14 +1,11 @@
 import type { State } from '../generated/types.js';
-import { applyPatch, equal, type DocumentSizes } from '../json-patch.js';
+import { adopt, applyPatch, type DocumentSizes } from '../json-patch.js';
 import type { EventFamily, RunStore } from '../store.js';
 
 interface SharedState {
   readonly value: State;
   readonly sizes: DocumentSizes;
 }
-
-/** One that says the same stays the same object, so what reads a part of it does not run again. */
-const adopt = (held: State, next: State): State => (equal(held, next) ? held : next);
 
 const STATE: EventFamily<SharedState> = {
   name: 'state',

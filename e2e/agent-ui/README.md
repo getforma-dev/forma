@@ -13,8 +13,7 @@ node --test e2e/agent-ui/*.test.mjs
 
 The root install comes first: it has the schema validator and the build tools. The example server needs Cargo.
 
-Our reader reads the bytes the official client read, and both have to end in the same state. The one
-difference is listed in `DIFFERENCES` with its reason: tool calls, until FORMA-470 adds their family.
+Our reader reads the bytes the official client read, and both have to end in the same state.
 
 ## The pin
 
