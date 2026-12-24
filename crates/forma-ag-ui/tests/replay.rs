@@ -25,9 +25,10 @@ fn types(events: &[Value]) -> Vec<&str> {
     names.collect()
 }
 
-/// The ids in the snapshot of the messages.
+/// The ids in the last snapshot of the messages.
 fn restated(events: &[Value]) -> Vec<&str> {
-    let snapshot = events.iter().find(|it| it["type"] == "MESSAGES_SNAPSHOT");
+    let mut events = events.iter().rev();
+    let snapshot = events.find(|it| it["type"] == "MESSAGES_SNAPSHOT");
     let messages = snapshot.expect("a snapshot")["messages"]
         .as_array()
         .unwrap();
@@ -310,15 +311,18 @@ async fn text_that_a_page_missed_comes_at_the_head_of_its_next_run() {
         assert_eq!(history(&input).len(), 3);
         if is_behind {
             assert_eq!(
-                types(&events)[..4],
+                types(&events)[..5],
                 [
                     "RUN_STARTED",
+                    "MESSAGES_SNAPSHOT",
                     "MESSAGES_SNAPSHOT",
                     "STATE_SNAPSHOT",
                     "TEXT_MESSAGE_START"
                 ],
                 "{copy:?}"
             );
+            // `q2` is on the page, and a snapshot moves nothing. So it goes, and comes back behind the answer.
+            assert_eq!(restated(&events[..2]), ["q1", "a1"]);
             assert_eq!(restated(&events), ["q1", "a1", "q2"]);
             assert_eq!(events[1]["messages"][1], whole[1]);
         } else {

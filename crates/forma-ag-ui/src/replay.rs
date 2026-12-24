@@ -64,7 +64,9 @@ pub(crate) fn only_on_the_page(sent: &[Message], thread: &Thread) -> Vec<Message
 /// says how many are missing. `own` are messages that only the page has.
 ///
 /// The ones in `brought` came with this request. If there is no room for them, no
-/// messages are sent: the page would lose what it has just shown.
+/// messages are sent: the page would lose what it has just shown. What a person just
+/// said stands on the page already, and a snapshot moves nothing. So one without
+/// their words comes first, and what the page missed gets its place before them.
 pub(crate) fn snapshots(thread: &Thread, own: Vec<Message>, brought: &[String]) -> Vec<Event> {
     let mut events = Vec::new();
     let mut apart: Vec<&ActivityMessage> = Vec::new();
@@ -115,15 +117,28 @@ pub(crate) fn snapshots(thread: &Thread, own: Vec<Message>, brought: &[String]) 
             place(&mut messages, id_of(message));
         }
         let left_out = thread.left_out() + entries.len() - kept.len();
+        let metadata = (left_out > 0).then(|| {
+            let note = json!({"version": VERSION, "leftOut": left_out});
+            [(FORMA.to_owned(), note)].into()
+        });
+        let mut send = |messages| {
+            events.push(Event::MessagesSnapshot(MessagesSnapshotEvent {
+                messages,
+                metadata: metadata.clone(),
+                ..Default::default()
+            }));
+        };
+        let is_just_said = |message: &Message| {
+            let is_brought = |id: &str| brought.iter().any(|it| it == id);
+            matches!(message, Message::User(_)) && id_of(message).is_some_and(is_brought)
+        };
+        // Words that only the page has never go off it, not for a moment.
+        if own.is_empty() && kept.iter().any(|message| is_just_said(message)) {
+            let before = messages.iter().filter(|message| !is_just_said(message));
+            send(before.cloned().collect());
+        }
         messages.extend(own);
-        events.push(Event::MessagesSnapshot(MessagesSnapshotEvent {
-            messages,
-            metadata: (left_out > 0).then(|| {
-                let note = json!({"version": VERSION, "leftOut": left_out});
-                [(FORMA.to_owned(), note)].into()
-            }),
-            ..Default::default()
-        }));
+        send(messages);
     } else {
         apart.extend(thread.activities());
     }
