@@ -90,6 +90,16 @@ A newer 1.x peer therefore still works when it adds kinds and properties and goe
 | Capabilities with an entry for a later version, or an unknown key beside the version entries | The same capabilities |
 | An unknown property in the entry for `1.0` | `read_renderer_capabilities` refuses it, as upstream's reader does. `ServedCatalogs::agree` still agrees on the same catalogs |
 
+The adapter gate is `npx playwright test conformance.spec.ts` in `packages/a2ui`, after `npm run build`. It draws in a real browser, so each case is a test of its own, and a last test compares the counts with the table above.
+
+| What stops it | Note |
+|---|---|
+| A case that fails | There is no pending list and no time that a case may wait |
+| A case with one value of its expectation changed that still passes | Each case runs again for one value of every kind that it expects, such as the label of a control after the second turn. It has to fail because the value was compared |
+| A case that upstream's file has and the profile does not, or the other way round | |
+| A count that differs from the table | |
+| A pass that checks little and is not in `weak-renderer.json`, or an entry there that is no such pass | For a renderer a pass checks little when the case only sends, and expects to see nothing but values that stand in the components as they were sent. There is one: `multi_catalog_mixed_surface_rendering` |
+
 ## The answer for a case
 
 A harness asks one question: what should happen with this case on this side?
@@ -162,7 +172,7 @@ While the packages are being built, a harness also needs to know what is merely 
 | Harness | Pending list |
 |---|---|
 | engine | `packages/a2ui/tests/conformance/pending.json` |
-| renderer | `packages/a2ui/tests/conformance/pending-renderer.json` |
+| renderer | None. It runs every case of its side, and each one has to pass |
 | validator | `crates/forma-a2ui/tests/conformance/pending.json` |
 | reader | `packages/ag-ui/tests/conformance/pending.json` |
 | producer | `crates/forma-ag-ui/tests/conformance/pending.json` |
@@ -213,6 +223,16 @@ How the renderer harness (`packages/a2ui/e2e/conformance.spec.ts`, `npm run test
 - The data of a deleted surface counts no subscriptions, whatever its view did. So `expectActiveSubscriptions` is also checked at the moment the surface tells its listeners that it ends.
 - A `validate` case that expects an error is about a binding, which the renderer reports when it draws it. Its code is `EXPRESSION_ERROR`, and the message says that it is the failure the case means.
 - A step that names no error and no action must cause none, and nothing may reach the page's `onError` or its console.
+- A person's input is the keyboard and the pointer. For a slider and for a date the harness sets the control and fires its events, because their keys differ between systems. Nothing writes to the data from outside.
+- The components of a catalog that a case brings are drawn as an application would: one line for each setting. The case compares each line with the setting.
+- `label` of a control is the text of the `<label>` that the browser ties to it.
+- The page is in the zone of Berlin. A date with a time and a zone names a moment, so the control must show that moment on the clock there. `2026-05-15T19:30:00Z` is shown as 21:30.
+- One accessibility case has `messages` and `steps`. Both run, each on a page of its own.
+- A whole conversation goes through `@getforma/ag-ui` and the bridge, as in the package's README. The test is the agent: it reads each request as it leaves the page, and answers with a text message and with one activity for each surface. A page that names the surface in its request gets a delta, and any other a snapshot ([`BRIDGE.md`](BRIDGE.md) 2.3 and 2.4).
+- What a turn sends back is read from the next request, whole: the action, the error reports, and the data of each surface that was created with `sendDataModel`. After the last turn the page asks once more, so nothing can wait unseen.
+- Every message to the agent is also held against `renderer_to_agent.json`, as upstream's guide asks. So a value that a case leaves open, such as the time of an action, is a right one.
+- In a conversation `targetNode` can be in a list. It is then the one in the first row.
+- `modelChunks`, `formats` and `source` are about the text that a model wrote, which is the agent's half of the case. They are the only keys that this harness names and does not use.
 
 How the validator harness (`crates/forma-a2ui/tests/conformance/`) reads them:
 
@@ -364,6 +384,32 @@ Paths are under `spec/1.0/`.
 | `conformance/streams` | 68 | none ×68 (read as 1.0) | One event stream each, and what a client must do with it | reader, FORMA-474: 54 / 7 / 7 |  |
 | `fixtures` | 219 | none ×219 (read as 1.0) | One JSON document per case against one definition of the schema, valid or invalid | reader, FORMA-465: 219 / 0 / 0<br>producer, FORMA-465: 219 / 0 / 0 |  |
 <!-- end: inventory-ag-ui -->
+
+## The Basic Catalog against upstream's document
+
+Our Basic Catalog and upstream's `catalogs/basic/v1/catalog.json` must take and refuse the same component instances. `packages/a2ui/tests/validation/basic-catalog.test.ts` asks both. For us the message processor answers, with the catalog that a page gets. For the document ajv does, with every rule in it, and it also judges each call of a function of the catalog.
+
+| Instances | Compared | Taken by the document |
+|---|---|---|
+| Every component in upstream's suites, whatever its case is about | 1,355 | 1,085 |
+| Every component of upstream's 43 examples | 577 | 577 |
+| Every component of our gallery | 823 | 823 |
+| Made at random from the document's schemas, with a fixed seed | 1,353 | 1,353 |
+| The same, each with one thing changed, five times | 6,765 | 765. The other 6,000 have a fault |
+
+An answer that differs fails the test, unless one of these reasons explains it. The test looks up each sentence in the vendored standard.
+
+| What differs | Who takes it | What decides |
+|---|---|---|
+| The older names `catalogId`, `metadata`, `accessibility` and `checks` on a component | The page | "renderers and Core SDKs still accept a legacy bare `catalogId`, `metadata`, `accessibility`, or `checks` on a v1.0 component" (`evolution_guide.md`) |
+| A `min` or `max` of a DateTimeInput that is a fixed text and not a date, a time or both as RFC 3339 writes them, such as `2026-01-31T09:30` | The page | "correctly parse ISO 8601 strings coming from the model into the input field" (the catalog's implementation guide). ISO 8601 has a time without an offset, and the document's `format` has none. A text that is no date at all is taken too, and the control then has no such limit |
+| A catalog that the page does not have | The document | "`createSurface` or `updateComponents` references an unregistered `catalogId`" is an error (`a2ui_protocol.md`). A catalog's document cannot know it |
+| `@index` outside a list | The document | "The `@index` function MUST ONLY be available when evaluating template items within a list rendering context" (`a2ui_protocol.md`) |
+| A `@path` that is no JSON Pointer | The document | "Data bindings in A2UI are defined using **JSON Pointers**" (`a2ui_protocol.md`) |
+| A `@path` or a `@call` in an object that cannot be bound | The document | "Unrecognized or misplaced `@`-prefixed reserved key in a component or `DynamicValue` object" is an error (`a2ui_protocol.md`) |
+| Calls nested more than 50 levels deep | The document | "Per-message JSON nesting depth limit (>50, depth 0 per message), which also bounds call nesting" (`a2ui_core.blueprint.md`) |
+
+Two other tests stand beside it. `tests/messages.test.ts` compares the generated tables alone with the schemas. `tests/validation/differential.test.ts` compares whole messages with upstream's own validator.
 
 ## Rules only a declined suite tests
 
