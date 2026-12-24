@@ -32,7 +32,7 @@ import { CliRefusal } from './codes.js';
 import { mcpDoor } from './release.js';
 import { projectText, quoteArg, stripUnsafe } from './render.js';
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
-import { hoistedNext, installedAbove, lockedVersions, majorMinor, nextLinesFor, olderVersion, ownPackageDir, projectMinor, staleInstall, STRICT_SEMVER, versionInText } from './versions.js';
+import { assertVersionsMatch, hoistedNext, installedAbove, lockedVersions, majorMinor, nextLinesFor, olderVersion, ownPackageDir, projectMinor, readVersions, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
 import { declaresPackage, DEV_LEFT_OUT, includeDev, notReadInfo, npmInstallVerb, npmLine, npxLine, readContained, readJsonFile } from './project.js';
 import { rangeAdmitsMinor } from './semver-range.js';
@@ -658,24 +658,23 @@ export const TOO_LARGE_DETAIL = 'larger than forma reads';
  */
 export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   const cliMinor = majorMinor(opts.cliVersion);
+  const npmDir = path.join(root, 'admin');
+  const project = { root, mode: 'stack' as const, npmDir };
   // The installed version decides (BB-018); the declared range only before npm ci (BB-056).
   const installed = installedCore(root);
-  if (installed !== null) {
+  if (installed === null) refuseDeclared(root, cliMinor);
+  else {
+    // The comparison of info and check, crates included, and its next lines (BB-246).
+    const report = readVersions(project, opts.cliVersion, opts.cwd, true);
     // Only a strict semver has a minor, as in readVersions; anything else is a
     // mismatch, shown through the one version helper (BB-043): quoted, capped.
-    const minor = projectMinor(installed);
-    if (minor !== cliMinor) {
-      // BB-200: a package-lock.json at this minor means the install is stale, as info and verify say.
-      const stale = cliMinor !== null && staleInstall({ root, mode: 'stack', npmDir: path.join(root, 'admin') }, [{ name: '@getforma/core', version: installed }], cliMinor);
-      throw new CliRefusal(
-        'CLI-001',
-        `admin/node_modules has @getforma/core ${versionInText(installed)}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`,
-        stale ? [stale.next] : nextLinesFor(minor, includeDev(path.join(root, 'admin'))),
-        { untrusted_fields: ['message'] },
-      );
+    if (projectMinor(installed) !== cliMinor) {
+      throw new CliRefusal('CLI-001', `admin/node_modules has @getforma/core ${versionInText(installed)}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`, report.next, {
+        untrusted_fields: ['message'],
+      });
     }
+    assertVersionsMatch(report);
   }
-  if (installed === null) refuseDeclared(root, cliMinor);
   // On purpose after the core gates: an installed core of another minor is CLI-001 even when this CLI is also older than the lock.
   refuseOlderCli(root, opts.cliVersion);
   const info = newerStampInfo(root, opts.cliVersion);
@@ -701,8 +700,6 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
     for (const { rel, entry } of clientConfigs(client)) changes.push(merged(rel, (existing) => mergeMcpJsonBytes(existing, rel, entry)));
   }
   const steps: string[] = [];
-  const npmDir = path.join(root, 'admin');
-  const project = { root, mode: 'stack' as const, npmDir };
   const next: string[] = [];
   // The client's skill copy is looked at whether or not --skill asks for one (BB-244).
   const dest = client === undefined ? null : SKILL_DIRS[client];

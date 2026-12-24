@@ -491,8 +491,10 @@ const LOCK_NOT_COMPARED = "Cargo.lock's crate versions were not compared: with a
  * Reads the installed versions and compares them with `cliVersion`. Refuses with
  * CLI-003 when @getforma/core or @getforma/build is not installed. Refusal
  * commands are runnable from cwd; callers without a launch folder use npmDir.
+ * With `partial`, an install that is not whole is no refusal: what is there is
+ * compared, and @getforma/core is (forma agents, BB-246).
  */
-export function readVersions(project: Project, cliVersion: string = ownVersion(), cwd: string = project.npmDir): VersionReport {
+export function readVersions(project: Project, cliVersion: string = ownVersion(), cwd: string = project.npmDir, partial = false): VersionReport {
   const where = project.mode === 'stack' ? 'admin/' : 'the app root';
   const versions: Partial<Versions> = { cli: cliVersion };
   // What each version said, for the match; `versions` holds them as shown.
@@ -524,7 +526,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   if (stackAround(project) !== null) info.push(INSIDE_STACK_INFO);
   const server = serverNear(project);
   if (server !== null) info.push(server.line);
-  const missing = REQUIRED.filter((name) => versions[name] === undefined);
+  const missing = partial ? [] : REQUIRED.filter((name) => versions[name] === undefined);
   if (missing.length > 0) {
     const dev = includeDev(project.npmDir);
     const why = dev && DEV_LEFT_OUT;
@@ -556,7 +558,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
       untrusted_fields: ['dir'],
     });
   }
-  const unfinished = unfinishedInstall(project.npmDir);
+  const unfinished = partial ? null : unfinishedInstall(project.npmDir);
   if (unfinished !== null) {
     const dev = includeDev(project.npmDir);
     const install = `npm ${npmInstallVerb(project.npmDir)}${dev}`;
