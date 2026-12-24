@@ -252,7 +252,7 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-19 | FORMA-466 | `crates/forma-ag-ui/tests/builder.rs` > "every_sequence_the_builder_allows_validates_against_the_official_schema" |
 | AS-20 | FORMA-556 | upstream `expressions.yaml` > `test_expr_error_max_depth_nested_interpolations` |
 | AS-20 | FORMA-478 | `packages/a2ui/tests/functions/regex-safety.test.ts` > "the pattern %s is refused before any match runs" |
-| AS-21 | FORMA-467 | `crates/forma-ag-ui/tests/tool_results.rs` > "a_result_for_a_call_this_server_did_not_issue_is_refused"; "a_repeated_result_is_refused"; "a_result_sent_again_is_a_retry_and_a_changed_one_is_refused"; "a_result_that_fails_its_schema_is_refused"; "a_later_run_cannot_answer_a_page_tool" |
+| AS-21 | FORMA-467 | `crates/forma-ag-ui/tests/tool_results.rs` > "a_result_for_a_call_this_server_did_not_issue_is_refused"; "a_repeated_result_is_refused"; "a_result_sent_again_is_a_retry_and_a_changed_one_is_refused"; "a_result_the_server_changed_is_a_retry_as_the_server_has_it"; "a_result_that_fails_its_schema_is_refused"; "a_later_run_cannot_answer_a_page_tool" |
 | AS-22 | FORMA-514 | `crates/forma-a2ui/tests/agent_kit.rs` > "text_from_the_page_never_enters_the_system_role" |
 | AS-23 | FORMA-466 | `crates/forma-ag-ui/tests/response_headers.rs` > "a_run_response_is_an_event_stream_with_no_store_and_nosniff" |
 | AS-24 | FORMA-467 | `crates/forma-ag-ui/tests/no_fetch.rs` > "a_url_media_source_is_passed_on_unfetched"; "the_dependency_graph_holds_no_http_client" |

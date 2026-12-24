@@ -13,7 +13,7 @@ use tokio::time::timeout;
 use crate::channel::{ChannelError, ChannelSink};
 use crate::limits::Lease;
 use crate::run::Sink;
-use crate::store::{StoreError, Thread, ThreadStore};
+use crate::store::{Entry, Origin, StoreError, Thread, ThreadStore};
 use crate::types::{
     AssistantMessage, DeveloperMessage, Event, FunctionCall, Message, RunErrorEvent,
     RunFinishedOutcome, SystemMessage, TextMessageRole, ToolCall, ToolCallResultEventContent,
@@ -65,7 +65,7 @@ pub enum ThreadSinkError {
         id: String,
     },
     /// The call is to a tool the page runs, and an earlier run made it. Only the
-    /// page answers it. End the run.
+    /// page answers it, once. End the run.
     PageToolAnswered {
         /// The id of the call.
         id: String,
@@ -295,7 +295,13 @@ impl Record {
         if let Event::ToolCallResult(event) = event {
             // The guard of the run knows the calls of this run only.
             let id = event.tool_call_id.clone();
-            if self.thread.waiting_tool(&id).is_some() {
+            let from_the_page = |entry: &Entry| {
+                entry.origin == Origin::Page
+                    && matches!(&entry.message, Message::Tool(result) if result.tool_call_id == id)
+            };
+            if self.thread.waiting_tool(&id).is_some()
+                || self.thread.entries().iter().any(from_the_page)
+            {
                 return Some(ThreadSinkError::PageToolAnswered { id });
             }
         }

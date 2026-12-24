@@ -4,7 +4,7 @@ mod support;
 
 use std::sync::Arc;
 
-use forma_ag_ui::types::Tool;
+use forma_ag_ui::types::{Message, Tool};
 use forma_ag_ui::{
     result_reads_as, DefaultTrustPolicy, MemoryThreadStore, Origin, RunEndpoint, RunError, Thread,
     ThreadSinkError, ThreadStore,
@@ -324,12 +324,29 @@ async fn a_failing_result_does_not_stand_in_the_way_of_a_question() {
         assert!(input.question().is_some() && input.results().is_empty());
         assert_eq!(kept(&store).await.waiting_tool(&one), Some("confirm"));
     }
-    // So does one whose message id is taken, or too long.
+    // Nor does it stand in the way of a retry of a result that was taken.
+    for expected in [1, 0] {
+        let mut page = page.clone();
+        page.push(good.clone());
+        let events = server.run("ada", &answer(&page)).await;
+        assert_eq!(dropped(&events), [format!("toolResult:{one}")]);
+        assert_eq!(server.last_input().results().len(), expected);
+    }
+    // One whose message id is taken, or too long, is dropped too.
     for id in ["u1".to_owned(), "x".repeat(257)] {
         let unfit = result(&id, &one, json!(YES));
         let question = words(&format!("after-{}", id.len()));
         let events = server.run("ada", &answer(&[unfit, question])).await;
         assert_eq!(dropped(&events), [format!("toolResult:{one}")]);
+    }
+    // Or the id of a question in the same request. The question is taken.
+    let same_id = result("u4", &one, json!(YES));
+    let page = [same_id, words("u4"), words("u4-again")];
+    let events = server.run("ada", &answer(&page)).await;
+    assert_eq!(dropped(&events), [format!("toolResult:{one}")]);
+    let thread = kept(&store).await;
+    for id in ["u4", "u4-again"] {
+        assert!(matches!(thread.message(id), Some(Message::User(_))), "{id}");
     }
     // The page can still answer, also in the request that repeats its mistake.
     let right = result("r3", &one, json!(YES));
@@ -379,6 +396,52 @@ async fn a_result_sent_again_is_a_retry_and_a_changed_one_is_refused() {
         let after = kept(&store).await;
         assert_eq!(after.entries().len(), before.entries().len() + 1);
     }
+}
+
+#[tokio::test]
+async fn a_result_the_server_changed_is_a_retry_as_the_server_has_it() {
+    let store = Arc::new(MemoryThreadStore::new());
+    // It keeps no answer as the person gave it.
+    let server = Server::new(endpoint(&store), |input, mut run| async move {
+        if input.question().is_some() {
+            for call in ["c1", "c2"] {
+                run.tool_call_start(call, "confirm").await.unwrap();
+                run.tool_call_args(call, "{}").await.unwrap();
+                run.tool_call_end(call).await.unwrap();
+            }
+        } else if input.results().iter().any(|result| result.id == "r1") {
+            let mut messages: Vec<_> = input.history().iter().map(|e| &e.message).collect();
+            let hidden = serde_json::from_value(result("r1", "c1", json!("[redacted]"))).unwrap();
+            for message in &mut messages {
+                if matches!(message, Message::Tool(result) if result.id == "r1") {
+                    *message = &hidden;
+                }
+            }
+            let snapshot = json!({"type": "MESSAGES_SNAPSHOT", "messages": messages});
+            run.emit(event(snapshot)).await.unwrap();
+        }
+        run.complete().await.unwrap();
+    });
+    let first = result("r1", "c1", json!(YES));
+    let question = with(ask("t", "Send it?"), json!({"tools": [tool("confirm")]}));
+    server.run("ada", &question).await;
+    server
+        .run("ada", &answer(std::slice::from_ref(&first)))
+        .await;
+
+    // What the server no longer has is not what it has.
+    let second = result("r2", "c2", json!(YES));
+    let response = server.post("ada", &answer(&[first, second.clone()])).await;
+    refused(response, 409, "TOOL_RESULT_REFUSED").await;
+
+    let hidden = result("r1", "c1", json!("[redacted]"));
+    server.run("ada", &answer(&[hidden, second])).await;
+    let input = server.last_input();
+    let ids: Vec<_> = input.results().iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, ["r2"]);
+    let seen = history(&input);
+    let results: Vec<_> = seen.iter().filter(|l| l.starts_with("tool:")).collect();
+    assert_eq!(results, ["tool:[redacted]", "tool:{\"yes\":true}"]);
 }
 
 #[tokio::test]
@@ -446,6 +509,23 @@ async fn a_later_run_cannot_answer_a_page_tool() {
     let thread = kept(&store).await;
     assert_eq!(thread.waiting_tool("c"), Some("confirm"));
     assert!(thread.message("made-up").is_none());
+
+    // Nor once the page has answered, in the run of that answer or a later one.
+    let yes = result("r", "c", json!(YES));
+    for request in [answer(&[yes]), ask("t", "Is it sent?")] {
+        let events = server.run("ada", &request).await;
+        let types: Vec<_> = events.iter().map(|event| &event["type"]).collect();
+        assert_eq!(types, ["RUN_STARTED", "RUN_ERROR"]);
+        let thread = kept(&store).await;
+        let results = thread
+            .entries()
+            .iter()
+            .filter_map(|entry| match &entry.message {
+                Message::Tool(result) => Some((result.id.as_str(), entry.origin)),
+                _ => None,
+            });
+        assert_eq!(results.collect::<Vec<_>>(), [("r", Origin::Page)]);
+    }
 }
 
 #[tokio::test]

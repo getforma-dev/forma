@@ -217,17 +217,24 @@ impl DefaultTrustPolicy {
         self
     }
 
-    /// Whether the page repeats the result the thread has from it.
+    /// Whether the page repeats the result the thread has from it: as the thread
+    /// has it, or in words the policy takes as the same.
     fn repeats(
         &self,
         result: ToolMessage,
-        known: &Message,
+        known: &ToolMessage,
         thread: &Thread,
         dropped: &mut Vec<Dropped>,
     ) -> bool {
+        let says_the_same =
+            |result: &ToolMessage| result.content == known.content && result.error == known.error;
+        // A snapshot may have changed it to something that fails the check.
+        if says_the_same(&result) {
+            return true;
+        }
         let tool = thread.call(&result.tool_call_id);
         tool.and_then(|call| self.admit_result(result, &call.function.name, dropped).ok())
-            .is_some_and(|result| Message::Tool(result) == *known)
+            .is_some_and(|result| says_the_same(&result))
     }
 
     fn admit_result(
@@ -283,8 +290,14 @@ impl TrustPolicy for DefaultTrustPolicy {
         let last = input.messages.len();
         let asks = last - ending(&input.messages, thread);
         let has_question = matches!(input.messages.last(), Some(Message::User(_)));
+        let words: BTreeSet<String> = input.messages[asks..]
+            .iter()
+            .filter(|message| matches!(message, Message::User(_)))
+            .filter_map(|message| id_of(message).map(str::to_owned))
+            .collect();
         let mut answered = BTreeSet::new();
         let mut refused = None;
+        let mut is_retry = false;
         for (index, message) in input.messages.into_iter().enumerate() {
             let at_the_end = index >= asks;
             let known = id_of(&message).and_then(|id| thread.entry(id));
@@ -300,22 +313,26 @@ impl TrustPolicy for DefaultTrustPolicy {
                 }
                 Message::Tool(result) => {
                     let call = result.tool_call_id.clone();
-                    if let Some(known) = known.filter(|known| {
-                        matches!(&known.message, Message::Tool(known) if known.tool_call_id == call)
-                    }) {
+                    let known = known.and_then(|known| match &known.message {
+                        Message::Tool(copy) if copy.tool_call_id == call => {
+                            Some((copy, known.origin))
+                        }
+                        _ => None,
+                    });
+                    if let Some((known, origin)) = known {
                         // The server's copy counts. A page that now says something
                         // else, and asks nothing else, has to know that.
-                        if at_the_end
-                            && known.origin == Origin::Page
-                            && !self.repeats(result, &known.message, thread, dropped)
-                        {
-                            return Err(Rejection::ToolResultRefused);
+                        if at_the_end && origin == Origin::Page {
+                            if !self.repeats(result, known, thread, dropped) {
+                                return Err(Rejection::ToolResultRefused);
+                            }
+                            is_retry = true;
                         }
                         continue;
                     }
                     let wanted = thread.waiting_tool(&call);
                     match wanted.filter(|_| !answered.contains(&call)) {
-                        Some(tool) => match free_id(&result.id, thread, &admitted.messages)
+                        Some(tool) => match free_id(&result.id, thread, &admitted.messages, &words)
                             .and_then(|()| self.admit_result(result, tool, dropped))
                         {
                             Ok(result) => {
@@ -340,8 +357,9 @@ impl TrustPolicy for DefaultTrustPolicy {
             }
         }
         if let Some(refusal) = refused {
-            // A late result stands behind its call, which is not the end.
-            if !has_question && admitted.messages.is_empty() {
+            // A late result stands behind its call, which is not the end. It
+            // refuses a request in which nothing else asks for a run.
+            if !has_question && !is_retry && admitted.messages.is_empty() {
                 return Err(refusal);
             }
         }
@@ -416,12 +434,19 @@ fn ending(messages: &[Message], thread: &Thread) -> usize {
     }
 }
 
-/// Whether a new message can have this id. [`Thread::begin`] insists on it.
-fn free_id(id: &str, thread: &Thread, new: &[Message]) -> Result<(), Rejection> {
+/// Whether a new result can have this id, next to the ids of the person's
+/// `words` in the request. [`Thread::begin`] insists on it.
+fn free_id(
+    id: &str,
+    thread: &Thread,
+    new: &[Message],
+    words: &BTreeSet<String>,
+) -> Result<(), Rejection> {
     if id.len() > MAX_ID {
         return Err(Rejection::TooComplex);
     }
-    if thread.message(id).is_some() || new.iter().any(|message| id_of(message) == Some(id)) {
+    let has_id = |message| id_of(message) == Some(id);
+    if thread.message(id).is_some() || new.iter().any(has_id) || words.contains(id) {
         return Err(Rejection::MessageIdUsed);
     }
     Ok(())
