@@ -45,6 +45,26 @@ it("an application's own words are on the form, and only there", async () => {
   expect([page.sentence(), page.host.querySelector('.a2ui-questions-text')?.getAttribute('lang')]).toEqual(['Assistent wartet.', 'de']);
 });
 
+it('every word but the question can be replaced, in each state of a form', async () => {
+  // Whatever the package asks its table for is a sign, so a letter on the page is one that is written elsewhere.
+  const messages = new Proxy({}, { get: (_, key) => (key === 'lang' ? undefined : `§${key === 'optional' ? '{label}' : String(key).length}${String(key).charCodeAt(0)}`) });
+  const page = openPage({ label: '§', messages });
+  const letters = (): string => page.host.textContent!.replace(/[^\p{L}]/gu, '');
+  await page.asks({ id: 'i', message: '1?', responseSchema: object({ '2': { type: 'string' }, '3': { type: 'boolean' }, '4': { type: 'array', items: { enum: [5, 6] } }, '7': { type: 'integer', maximum: 1 } }) }, { id: 'j', message: '8?', responseSchema: { type: 'null' } }, { id: 'k', message: '9?', expiresAt: '2020-01-01T00:00:00Z' });
+  expect([page.frames().length, page.host.textContent!.split('§').length > 15, letters()]).toEqual([3, true, '']);
+  page.type(3, 'x');
+  page.buttons(0)[0]!.click();
+  expect([page.note(3).startsWith('§'), letters()]).toEqual([true, '']);
+  page.type(3, '1');
+  page.buttons(0)[0]!.click();
+  // Its answer waits for the others.
+  expect([page.buttons(0).length, letters()]).toEqual([1, '']);
+  page.buttons(1)[0]!.click();
+  await vi.waitFor(() => expect(page.requests).toHaveLength(2));
+  await page.settle();
+  expect([page.frames().length, letters()]).toEqual([3, '']);
+});
+
 it('no id on the page is there twice beside a surface of the agent, whatever that one is called', async () => {
   const { MessageProcessor, mountSurface } = await import('../../src/index.js');
   const { basicCatalog } = await import('../../src/basic.js');

@@ -149,6 +149,56 @@ await run(); // the first paint
 | One client | One bridge, with its processor, serves one client. What a person typed goes back to the agent that made the surface, and to no other |
 | `inlineCatalogs` | Off. Turn it on only for an agent that you know takes catalogs from a page |
 
+## When the agent asks
+
+An agent that needs a yes, or a detail, ends its run with a question. `renderInterrupts` draws each one as a form, in a
+frame with your label, and sends the answers. Name `interrupts()` among the families of the client above, and add:
+
+```ts
+import { interrupts, resume, selectAnswerable } from '@getforma/ag-ui';
+import { mirror } from '@getforma/ag-ui/forma';
+import { renderInterrupts } from '@getforma/a2ui/ag-ui';
+
+renderInterrupts(mirror(client.store, selectAnswerable), document.querySelector('main')!, {
+  catalog: basicCatalog,
+  label: 'Reports assistant',
+  answer: entries => run({}, resume(client.store, entries)),
+});
+```
+
+The question is the agent's. The buttons and all other words are the package's, or yours through `messages`, so an agent
+cannot name the button that a person presses. No message of the agent reaches a form.
+
+| The interrupt | The form | What goes out |
+|---|---|---|
+| No `responseSchema` | The message, "Approve" and "Decline" | `resolved` without a payload, or `cancelled` |
+| A schema in the table below | The message, an input for each property, "Send" and "Decline" | `resolved` with an object that fits the schema, or `cancelled` |
+| Any other schema | The message, a sentence that more was asked for than can be shown, "Approve" and "Decline" | `resolved` **without a payload**, or `cancelled` |
+| Its time is over | The message, and "Continue without an answer" | `cancelled`. Nothing else may go out before it |
+
+A server that asks with a schema takes `resolved` without a payload for what it is: a yes to the message alone. If that is
+not enough, it does not do the thing, and says so. It checks each payload too, because a request need not come from a form.
+
+| In the schema | Input |
+|---|---|
+| The whole: `type: "object"` with at most 50 `properties`. Also `required`, `title`, `description`, `$schema`, and `additionalProperties` if it is `true` or `false` | The form |
+| `type: "string"`, with `minLength`, `maxLength` | A text field, with several lines if `maxLength` is over 200 or the default has lines |
+| `type: "string"` with `format`: `email`, `date` or `date-time` | A text field that takes an address, a date, a date with a time. A time goes out with the zone of the person's clock |
+| `type: "number"` or `"integer"`, with `minimum`, `maximum` | A number field |
+| `type: "boolean"` | Yes or No, and neither until the person picks one |
+| `enum` of texts, numbers, `true` and `false`, or `oneOf` with nothing but `const` and `title` in each. At most 50 | One of a list |
+| `type: "array"` whose `items` are such a list, with or without `uniqueItems` | Several of a list |
+| Each of them: `title`, `description`, `default` | The label, or else the name; a line below the input; what is there from the start. A default that does not fit is left out |
+
+- **Everything else is outside**, a keyword that is not known too, and one thing outside makes the whole schema so. That
+  holds for `pattern`, `anyOf`, `$ref`, `null`, an object in the object, a list of free text, a name or a text of more than 1,000
+  characters, and two names or two options that look the same.
+- What a person leaves empty is not in the payload. Do not put the default in its place: they may have taken it out.
+- Several questions are answered together, as the standard asks. Each has its own form, and an answer can be changed until
+  the last one has its own. More than 32 at once can only be declined.
+- After a run that failed the form stands again with what was entered. If another page was faster, the form goes and says so.
+- A form takes no press in its first half second, so the second click of a double click never answers the next question.
+
 ## When the page is loaded again, and Back and Forward
 
 The server has the thread with its surfaces. Keep the thread's id in the address, and put these lines in place of the first

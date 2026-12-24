@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D33, each with its reason.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D38, each with its reason.
 
 ## 1. Rules for builders
 
@@ -24,7 +24,8 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
         ▼
   @getforma/a2ui:   generated ◀── engine ◀── renderer ◀── basic
                                     ▲            ▲
-                                  bridge      adopt, inspector, testing
+                                  bridge      adopt, inspector, testing,
+                                              the forms of the bridge (D38)
 
   define ◀── build        in Node only: they write files that a page then imports
 ```
@@ -97,7 +98,7 @@ All paths are under `packages/ag-ui/src/`.
 | `families/tools.ts` | Tool calls from start, arguments, end and result | `tools`, `selectToolCalls`, `selectPendingToolCalls`, `ToolCallView`; `selectToolRecords` | FORMA-470; FORMA-518 adds the records |
 | `tools.ts` | The tools the page runs, the consent each one needs, and the record of both | `createToolRegistry`, `ToolRegistry`, `ToolRegistryOptions`, `ToolEffect`, `ConsentRequest`, `ToolRecord` | FORMA-470; FORMA-518 adds consent |
 | `parameters.ts` | A tool's `parameters` as a table for `check` | `readParameters` | FORMA-470 |
-| `families/interrupts.ts` | Pending interrupts and the resume entries; lets go of a question that another page answered | `interrupts`, `selectInterrupts`, `resume`, `PendingInterrupt` | FORMA-472, FORMA-474 |
+| `families/interrupts.ts` | Pending interrupts and the resume entries; lets go of a question that another page answered; what a form shows | `interrupts`, `selectInterrupts`, `selectAnswerable`, `resume`, `PendingInterrupt` | FORMA-472, FORMA-474, FORMA-517 |
 | `families/snapshots.ts`, `families/metadata.ts`, `families/usage.ts` | Three files: message snapshots reconciled by id; metadata, last write wins; token usage per provider and model | `snapshots`, `metadata`, `usage`, `selectUsage`, `RunUsage`, `TokenCounts` | FORMA-471 |
 | `forma.ts`, `testing.ts` | A tracked getter over the store; fixture replay | `mirror`; `replayFetch` | FORMA-473; FORMA-469 starts `testing.ts` and FORMA-526 completes it |
 
@@ -221,6 +222,7 @@ export interface RunUsage { readonly entries: readonly TokenUsage[]; readonly to
 // families/interrupts.ts
 export function interrupts(): EventFamily;                    // refuses a request that does not answer what is pending
 export function selectInterrupts(store: RunStore): readonly PendingInterrupt[];
+export function selectAnswerable(store: RunStore): readonly PendingInterrupt[];   // those, and after a run that had the answers broke off the same ones again
 export interface PendingInterrupt extends Interrupt { readonly expired: boolean }   // by the page's clock, when it is read
 export function resume(store: RunStore, entries: readonly ResumeEntry[]): Pick<RunRequest, 'messages' | 'resume'>;   // the app adds the ids
 
@@ -782,7 +784,7 @@ export interface PendingInfo { componentId: string; parentComponentType?: string
 export interface ErrorInfo { componentId: string; parentComponentType?: string; error: { type: 'unknown-type' | 'cyclic' | 'too-deep' | 'failed' | 'unresolved-reference'; componentType?: string } }
 
 // renderer/messages.ts
-export type MessageKey = 'label' | 'building' | 'failed' | 'incomplete' | 'video' | 'audio' | 'close' | 'dialog' | 'email' | 'unchecked';
+export type MessageKey = 'label' | 'building' | 'failed' | 'incomplete' | 'video' | 'audio' | 'close' | 'dialog' | 'email' | 'unchecked';   // and those of the forms (D38)
 export interface Messages extends Partial<Record<MessageKey, string>> { lang?: string; icons?: Record<string, string> }   // lang: of these words, if it is not the page's
 
 // renderer/status.ts — takes the bridge's statuses as a plain getter, so it imports nothing from the bridge
@@ -908,7 +910,8 @@ All paths are under `packages/a2ui/src/`.
 | `basic/basic.css` | One stylesheet: the `--a2ui-*` properties, logical properties, no inline style | FORMA-496 |
 | `bridge/index.ts` | `createSurfaceBridge`: follows the store, knows whose a surface is and whether it can be trusted, and keeps what waits for the next request | FORMA-484 |
 | `bridge/repaint.ts`, `bridge/carriage.ts` | What takes a live surface to the state of a new full paint; the field names of [BRIDGE.md](BRIDGE.md), read and written in one place | FORMA-484 |
-| `bridge/approval.ts` | An interrupt's response schema drawn as a form | FORMA-517 |
+| `bridge/approval.ts` | What the last run asked, as forms, and the answers on their way to the client: `renderInterrupts` | FORMA-517 |
+| `bridge/response-schema.ts` | Which response schemas become a form, its fields, and whether an entry fits | FORMA-517 |
 | `inspector/`, `testing/` | The development panel; the conformance helpers, `describeView` and the catalog loader from JSON Schema (`catalogFromDocument`) | FORMA-525; FORMA-476 and FORMA-486 start `testing/`, FORMA-526 completes it |
 
 **D16. One view per file, four tickets by set.** Each component is `basic/<Name>.tsx`: a compiled view, with its handlers and `inPage` functions. FORMA-486 wrote six of them, with only the settings that its cases need. The other twelve are `pending` for the generator, each with its ticket. A component ticket adds its own files and takes its lines out of `pending`, and touches nothing else, so the four can be built at once. [DEFINITION.md](DEFINITION.md) section 9 says how. FORMA-478 creates `basic/functions.ts`, and `basic/index.ts` joins its `functions`. Code that a view's handlers share goes beside it, in `basic/<name>-values.ts`: a name that differs from the view's only in case is refused, because macOS takes one for the other.
@@ -936,6 +939,35 @@ export interface SurfaceStatus { messageId: string; status: 'building' | 'retryi
 ```
 
 **D17. The bridge has no DOM.** Mounting moved from the proof's bridge to `renderSurfaces`, so the bridge works with the engine alone and a test of the carriage needs no browser. A status has a message id and no surface id, so `statuses()` lists activities, and `renderStatuses` draws them. The bridge holds the one fact the next request depends on: whether the screen can still be trusted to be what the server last painted ([BRIDGE.md](BRIDGE.md) 2.7). It subscribes to `MessageProcessor.onReport`: a report that `toWireError` would send ends the trust and joins the queue.
+
+```ts
+// bridge/approval.ts — imports renderer/ too, and types from @getforma/ag-ui
+export function renderInterrupts(questions: () => readonly PendingInterrupt[], host: Element, options: InterruptOptions): () => void;   // gives its own disposer
+export interface InterruptOptions {
+  catalog: Catalog<ComponentImplementation>;                              // the Basic Catalog. ./ag-ui does not import ./basic
+  answer(entries: ResumeEntry[]): Promise<RunResult | undefined>;         // client.run with resume(client.store, entries); undefined: no run was started
+  label?: string;                                                         // as in MountOptions, for the frame of each question
+  messages?: Messages;
+}
+```
+
+**D38. The form for a question is a surface that the package writes, and a plain yes has no payload.**
+
+| Question | Decision |
+|---|---|
+| Why a getter, and not the client | `./ag-ui` loads nothing of `@getforma/ag-ui` (D1), so it cannot name `selectInterrupts` or `resume` itself. `renderStatuses` takes a getter for the same reason, and `mirror(client.store, selectAnswerable)` is one. The application starts the run in `answer`, as every other run |
+| Whose words | `message`, else `reason`, then `title` and `description` of the schema are the agent's, and are texts in the surface. The buttons, the names of the frames, and each sentence about time, sending and errors are in `messages.ts`. The processor is the form's own, so no message of a run reaches it, and its DOM ids cannot be those of a surface of the agent. A question without a word that can be seen can only be declined |
+| What a plain yes sends | `status: "resolved"` and no `payload`. The standard has the status say whether the interrupt was answered, and the payload carry the answer that was asked for, and it lets the payload be absent. So this says that the person agreed to the message, and does not claim to be what the schema describes. The form says that more was asked for than it shows. `{}`, `true` or a guess at `approved` would claim more than the person saw |
+| What a no sends | `status: "cancelled"`. The standard has no other word for it, and what it means for the work is the server's business |
+| One thing outside makes the schema outside | A form that leaves a property out would send an answer that looks whole. A person who is asked for less than the server thinks has not agreed to what it thinks |
+| A yes or no is two options, and not a box | A box that nobody touched looks like a no that somebody gave |
+| What may be left empty | It is absent in the payload, not `""` or `null`. A single choice that may be left out has the option "No answer", because no radio button can be let go again |
+| Several questions | One frame for each, "question 1 of 3", so none hides another. An answer waits until all have one, and can be changed until then. Past 32, which is as many surfaces as an engine holds, there is one form that declines all of them: nobody agrees to what they cannot see |
+| A question that changed | The form is made anew, and nothing that was entered or pressed counts for it. Any form takes no press for half a second after it came, so a click that was meant for what stood there before is lost |
+| The time is over | By the page's clock at `expiresAt`, and again at each press. The fields go, and one button sends the cancellation, without which nothing else can go out. No run starts by itself. If only the server's clock says so, the sentence above the form does, and the person can decline |
+| The run fails | The form stands again with what was entered. If the server had the answer, the same one again is a retry, and another one is refused with `INTERRUPT_ANSWERED`. The form then goes and says that the question was answered |
+
+Cost if wrong: a server that reads only the payload takes a plain yes for a no, which is the safe side. It learns the difference from `status`. The subset grows by one entry in the tables of `response-schema.ts`, with a row in the test.
 
 **The application starts runs, not the bridge.** It subscribes to `onAction`, ignores a press while a run is open, and calls `client.run` with what `bridge.input({ action })` returns. `input` is a promise because the capabilities may load a catalog document.
 
@@ -1423,6 +1455,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | Text inputs | new | 1,700 | 1,840: TextField alone 720, DateTimeInput alone 1,390 |
 | The 14 functions | new | 1,200 | 3,478: `regex.ts` 1,439, `functions.ts` 999, `date.ts` 998 |
 | **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** | **3,238**. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |
+| The form for a question of the agent | new. Not in the plan | none | 4,246: the lifecycle 2,595, the schema 1,653. The words are 480 more, in the renderer's table. A page that does not name `renderInterrupts` has only the words |
 | **Reserve** | | **21,000**: 500 of the first plan, and the 20,500 by which the ceiling was raised on 2026-12-24. FORMA-499 divides it | |
 | **Total** | **38,506 and 13,309** | **68,500** | **46,047** |
 
@@ -1450,7 +1483,7 @@ Two rows are over by more than their group: the tools by 2,965, and the tree wit
 | FORMA-491: choice inputs | 2,200 |
 | FORMA-492: text inputs | 1,700 |
 | FORMA-495, FORMA-497: accessibility, focus, fallbacks, statuses. At most 800 of this line are built. FORMA-497 took 1,693: the page went from 55,250 to 56,943 | 2,500 |
-| FORMA-517, FORMA-522: approvals; reasoning and subagents | none |
+| FORMA-517, FORMA-522: approvals; reasoning and subagents. FORMA-517 took 4,127: the page went from 62,774 to 66,901 | none |
 | **Sum** | **11,700** |
 
 - By the plan's lines the page ends at 56,800 to 57,750 bytes, about 9,000 to 10,000 over the ceiling. What is left after the reserve is an eighth of these lines, so no ticket can be held to a share of it. Not even the smallest of the four sets fits.
@@ -1526,7 +1559,7 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-508 to FORMA-510 | `src/eval/` and `src/ssr.rs`, with the key and mark of section 5. `ssr.rs` reads keys, state and the two rules of `server.json`, and draws `inPage` values as their first value and a late function as nothing ([SSR.md](SSR.md) sections 2 and 3). It makes one `Budget` for each drawing, which every evaluation shares, and refuses a surface that spends it. `PageSurfaces` gains `serve`. FORMA-509 is in `forma-ir` | `validate.rs` |
 | FORMA-511 | `adopt.ts`, which hands the tree of `drawRoot` to core's strict adoption. Core adopts a tree whole or not at all: on a mismatch the surface is mounted over the server's HTML. It adds `SurfaceBridge.served`, and `Evaluation.computed` for the functions that wait until the page has taken over ([SSR.md](SSR.md) section 4) | The lists of `kernel.ts` |
 | FORMA-514, FORMA-516 | `src/agent/`, which takes a catalog's `instructions.md` as built-in text and adds the rules every catalog shares. It calls `Validator::check` for each message and `complete` at the end | `validate.rs` |
-| FORMA-517 | `bridge/approval.ts`, over `selectInterrupts` and the Basic Catalog. The approval state stays in `src/interrupt.rs`. Only `TrustedInput::answers()` approves, and each entry in it once | `families/interrupts.ts` |
+| FORMA-517 | `bridge/approval.ts`, over a getter of `PendingInterrupt` and a catalog that the application gives (D38). The approval state stays in `src/interrupt.rs`. Only `TrustedInput::answers()` approves, and each entry in it once | What `interrupts()` lets out |
 | FORMA-518 | Consent in `tools.ts`: each tool declares its effect, and one with side effects asks before it runs (AS-7) | How `families/tools.ts` reduces an event. It only closes the open questions when a request is built or a run starts, and shows the records |
 | FORMA-519 | `src/audit.rs`, called from `run.rs` and `trust.rs` at named points, with no message text in the default record | Event contents, the reader |
 | FORMA-520 | `src/replay.rs` over a `Thread`: snapshots at the head of a response (D31), which the page reads as ordinary snapshots | The `ThreadStore` trait, the reader |

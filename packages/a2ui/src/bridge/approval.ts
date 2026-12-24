@@ -98,8 +98,8 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
       if (!form && interrupts[0]?.responseSchema) texts.push(words('unseen'));
       presses = [form?.fields.length ? 'send' : 'approve', 'decline'];
       form?.fields.forEach(({ description, control }, index) => {
-        if (description) inputs.push({ id: `about${index}`, ...{ component: 'Text', variant: 'caption', text: description } });
         inputs.push({ id: `field${index}`, ...control, value: at(`/entered/${index}`), '@checks': [{ condition: at(`/checked/${index}`) }], ...(description && { '@accessibility': { description } }) } as { id: string });
+        if (description) inputs.push({ id: `about${index}`, ...{ component: 'Text', variant: 'caption', text: description } });
       });
     }
     const said = texts.map((text, index) => ({ id: `text${index}`, component: 'Text', text }));

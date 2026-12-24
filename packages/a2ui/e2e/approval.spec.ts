@@ -93,14 +93,14 @@ test('half a date is not left out without a word', async ({ page }) => {
   await expect.poll(() => last(page)).toEqual([{ interruptId: 'i', status: 'resolved', payload: {} }]);
 });
 
-test.describe(() => {
-test.use({ timezoneId: 'America/Los_Angeles' });
-test('a moment that a person picks goes out with the zone of their clock', async ({ page }) => {
-  await asks(page, { ...BOOKING, responseSchema: { type: 'object', required: ['at'], properties: { at: { type: 'string', format: 'date-time', title: 'At' } } } });
-  await page.locator('input[type=datetime-local]').fill('2027-06-12T09:30');
-  await page.getByRole('button', { name: 'Send' }).click();
-  await expect.poll(async () => JSON.stringify(await last(page))).toMatch(/"at":"2027-06-12T09:30:00-07:00"/);
-});
+test.describe('in Los Angeles', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' });
+  test('a moment that a person picks goes out with the zone of their clock', async ({ page }) => {
+    await asks(page, { ...BOOKING, responseSchema: { type: 'object', required: ['at'], properties: { at: { type: 'string', format: 'date-time', title: 'At' } } } });
+    await page.locator('input[type=datetime-local]').fill('2027-06-12T09:30');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect.poll(async () => JSON.stringify(await last(page))).toMatch(/"at":"2027-06-12T09:30:00-07:00"/);
+  });
 });
 
 test('a double click answers one question, and not the next one that comes in its place', async ({ page }) => {
