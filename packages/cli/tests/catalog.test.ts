@@ -5,10 +5,11 @@
 
 import { execFileSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { build as bundle, type BuildOptions } from 'esbuild';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { REPO_ROOT } from '../scripts/bundle-knowledge.mjs';
 import { buildDiagnostics } from '../../../scripts/diagnostics-json.mjs';
 import { run } from '../src/cli.js';
@@ -36,8 +37,18 @@ beforeAll(async () => {
   await install('build', '3.2.0', { catalogs: 'src/catalogs.ts' }, { external: ['esbuild'] });
   cpSync(path.join(REPO_ROOT, 'packages/cli/node_modules/esbuild'), path.join(packages, 'esbuild'), { recursive: true });
   cpSync(path.join(REPO_ROOT, 'packages/cli/node_modules/@esbuild'), path.join(packages, '@esbuild'), { recursive: true });
-});
+}, 120_000);
 afterAll(() => rmSync(packages, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+
+/**
+ * The folders whose esbuild a test may have started. It is a program in the app, and it runs until it is told to stop,
+ * which a shell command does by ending. Windows does not remove the file of a program that runs, so it is stopped
+ * before tempDir() removes the app: the hooks run last to first.
+ */
+const started: string[] = [];
+afterEach(async () => {
+  for (const admin of started.splice(0)) await (createRequire(path.join(admin, 'build.ts'))('esbuild') as { stop(): Promise<void> }).stop();
+});
 
 const id = (version: string, name = 'notes'): string => `https://example.com/catalogs/${name}/${version}/catalog.json`;
 const CATALOG = `import { bound, choice, defineCatalog, defineComponent, optional, string } from '@getforma/a2ui/define';
@@ -72,6 +83,7 @@ async function application({ released = true, git = true } = {}) {
   for (const [from, to] of [['a2ui', '@getforma/a2ui'], ['build', '@getforma/build'], ['esbuild', 'esbuild'], ['@esbuild', '@esbuild']]) {
     cpSync(path.join(packages, from), path.join(admin, 'node_modules', to), { recursive: true });
   }
+  started.push(admin);
   write(path.join(admin, 'build.ts'), buildTs(`catalogs: ['${NOTES}/catalog.ts'],`));
   write(path.join(admin, 'src/home/app.tsx'), 'export {};\n');
   write(path.join(folder, 'catalog.ts'), CATALOG);

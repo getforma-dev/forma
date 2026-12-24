@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D31, each with its reason.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D36, each with its reason.
 
 ## 1. Rules for builders
 
@@ -338,7 +338,8 @@ export interface ExecutionContext { validationConfig?: Partial<ValidationConfig>
 export class MessageProcessor<I = unknown> {
   constructor(options: ProcessorOptions<I>);
   processMessages(messages: unknown, context?: ExecutionContext): void;   // never throws. One call has a budget of work (4.4)
-  complete(surfaceId?: string): void;       // a completeness boundary: the end of a run
+  complete(surfaceId?: string): void;       // a completeness boundary: the end of a run. Reports what is missing, and settles
+  settle(surfaceId?: string): void;         // the end of a run that broke off: the page says what is missing, and the agent is told nothing (FORMA-497)
   readonly catalogs: readonly Catalog<I>[]; // preferred first
   fresh(): MessageProcessor<I>;             // empty, with the same catalogs and settings: what messages come to can be tried there
   report(report: A2uiReport): void;         // for whatever carries the messages; a surface has its own
@@ -360,6 +361,8 @@ export class SurfaceModel<I = unknown> {
   readonly dataModel: DataModel;            // get, set, subscribe, activeSubscriptions: as in the proof. version: another number after each write that changed something (FORMA-565)
   component(id: string): ComponentModel<I>; // the same object for the same id, before and after it arrives, up to the cap on ids
   componentIds(): string[];                 // the components that have arrived; not tracked
+  isUnresolved(id: string): boolean;        // tracked: the last run ended without this component, and it has not come since (FORMA-497)
+  isSettled(id: string): boolean;           // tracked: a run has ended since this component was last sent, so a value it lacks is missing and not late (FORMA-497)
   resolveCatalog(catalogId?: string): Catalog<I> | undefined;
   metadata(): Metadata | undefined;     // tracked
   dispatch(action: UserAction): void;
@@ -639,7 +642,7 @@ The other 14 standard functions are entries of the Basic Catalog (`basic/functio
 
 **Who gives a value its type.** A literal is checked when it arrives. What a binding or a call gives is not, so whoever hands it on converts it with `engine/coerce.ts`: `callFunction` calls `coerce` with the table for the arguments, and `renderer/compiled.ts` uses its `toText` and `toBoolean`. The renderer needs more than `coerce` gives: a cell of a bound list was never checked, so it is converted even where the catalog says plain text, and what does not fit is absent. The texts it hands on count against the 10,000,000 characters that one surface may draw. That is for the surface as a whole, because each row of a list or of a template may make a text of one and the same large object, and each row of a template reads it by itself. Text and booleans are converted as the standard says. A number is not: the standard functions read a decimal text as a number themselves.
 
-**`regex` does not match with the browser's `RegExp`.** The standard's safety check lets patterns through that make a backtracking engine run for years, such as `a?` sixty times and then `a` sixty times, or `.*a.*a.*a.*ab`. So `basic/regex.ts` parses the dialect, applies the check, and works out the match for all starting places at once, in time that grows with the pattern and the value. It asks `RegExp` only whether one character is in a class.
+**`regex` does not match with the browser's `RegExp`.** The standard's safety check, as it was until 2026-12-23, lets patterns through that make a backtracking engine run for years, such as `a?` sixty times and then `a` sixty times, or `.*a.*a.*a.*ab`. So `basic/regex.ts` parses the dialect, applies the check, and works out the match for all starting places at once, in time that grows with the pattern and the value. It asks `RegExp` only whether one character is in a class. The check is stricter since A2UI `c2e13e5a`, and refuses both examples. Ours is still the older one ([PROFILE.md](PROFILE.md), "Functions and expressions"). Such a pattern takes no longer here than any other, so nothing is unsafe, but a renderer that follows the newer text refuses it.
 
 **`formatDate` shows a date as it is written**, in the zone it is written in, as the standard's cases ask, and never in the browser's zone. When the application sets `timeZone`, a date that names a moment is shown in that zone. A date without a zone never moves.
 
@@ -719,8 +722,12 @@ All paths are under `packages/a2ui/src/renderer/`.
 | `values.ts` | Each declared type of [DEFINITION.md](DEFINITION.md) section 7: how a value is brought to it, and the row, the object and the list that a view keeps | FORMA-488 |
 | `gestures.ts` | The handlers of a view: whose event it is, `key`, `set`, `raise`, and the editing rule | FORMA-488 |
 | `double-click.ts` | Which click is the second one of a double click on the same action, and which actions it may not run twice | FORMA-491 |
-| `accessibility.ts`, `focus.ts` | The `@accessibility` settings, mapped in one place; focus that survives a repaint | FORMA-495 |
-| `fallbacks.ts`, `status.ts` | Pending and error fallbacks, and the table of built-in sentences; `renderStatuses`: the placeholder and the failure sentence of [BRIDGE.md](BRIDGE.md) 2.6 | FORMA-497 |
+| `accessibility.ts` | The `@accessibility` settings: `attributesOf`, one table for every component, and `keepAccessible`, which keeps it on the page | FORMA-495 |
+| `focus.ts` | `keepFocus`: the focus, the cursor and how far a box is scrolled, after a component was built again or the surface was painted again. `rest`: the focus on something that takes none by itself | FORMA-495 |
+| `announce.ts` | What a person hears of an agent that goes on working: `createVoice`, the one line in which the page speaks; `hasNew`; `calm`, for all that is live in a surface | FORMA-495 |
+| `fallbacks.ts` | What stands in for a component that is not drawn: the application's `pending` and `error`, or the room that the agent asked for (D32) | FORMA-497 |
+| `status.ts` | What a person is told of a whole surface: `renderStatuses`, the placeholder and the failure sentence of [BRIDGE.md](BRIDGE.md) 2.6; and the sentence below a surface of which a part is missing | FORMA-497 |
+| `messages.ts` | The table of everything that the package itself says to a person, in English, and the application's words in place of it | FORMA-497 |
 | `adopt.ts`, `describe.ts` | `hydrateSurfaces`, exported from `./adopt` only ([SSR.md](SSR.md) 4.2); `describeView`, exported from `./testing` only | FORMA-511; FORMA-486 |
 
 ```ts
@@ -732,6 +739,7 @@ export interface RenderContext {
   readonly surfaceId: string; readonly componentId: string; readonly scope: Scope;
   prop<T = unknown>(name: string, as?: (value: unknown, count: Count) => T): () => T | undefined;   // tracked: the resolved value, in the type `as` makes of it. An `as` that makes text gives its length to `count`, and one that reads a list its length and the rows it will draw. Called once for each property, and the getter is kept: never in a function that runs again
   has(name: string): () => boolean;
+  awaited(name: string): () => boolean;                // tracked: no value, and it may still come, because no run has ended since the component was last sent (FORMA-497)
   bind<T = unknown>(name: string, as?): WritableBinding<T>;   // the getter of `prop`, with a way to write
   checks(): () => readonly ValidationResult[];         // every failed result, in rule order. Without an answer: one error
   child(name: string, now?: () => unknown): Node;      // keeps one referenced component drawn. A setting, or a place in a list: tabs/0/child. `now`: what the row holds, for rows that move
@@ -739,13 +747,13 @@ export interface RenderContext {
   rows<T>(source: () => T): () => T;                   // the same rows, or what they are made from, for a `createList` of the component's own (D14, Owners)
   action(name: string): (event?: Event, how?: 'once') => void;   // call it inside the gesture's own handler. `once`: a double click is one press
   metadata(): () => Metadata | undefined;              // (FORMA-480)
+  readonly messages: Messages | undefined;             // the application's words, as given in MountOptions
   openDialog(dialog: HTMLDialogElement | null): void;  // over the rest of the surface, under the label. Never showModal(). In the handler of the person's gesture (FORMA-490)
   media(address: unknown): string | undefined;         // the address if AS-6 and `mediaOrigins` allow it
   text(value: unknown): string;                        // the text of any value. That of an object in the data is made once for all that show it, until the data changes (FORMA-565)
   domId(part?: string): string;                        // unique on the page: `idPrefix`, then the way from the root, or a number where that has more than 1,024 characters
   adopting(): boolean;                                 // tracked: true until the server's HTML is taken over. Always false without ./adopt (FORMA-511)
   report(report: Pick<A2uiReport, 'code' | 'level' | 'message' | 'path' | 'detail'>): void;   // the rest is filled in
-  focusTarget(element: HTMLElement): void;             // where focus returns; default: the first focusable (FORMA-495)
 }
 export type Count = (characters: number, values?: number, rows?: number) => void;   // what a value costs that will be drawn. Throws when the surface is full, or the drawing has looked at all it may
 export interface WritableBinding<T> {
@@ -763,18 +771,30 @@ export function renderSurfaces(
 ): { view(surfaceId: string): SurfaceView | undefined; dispose(): void };
 export interface SurfaceView { readonly element: HTMLElement; readonly instances: () => readonly Instance[]; dispose(): void }   // the frame; the tree, from the root, to read only
 export interface MountOptions {
-  label?: string;                                   // the application's name for the frame; no message can change it (AS-12). Default: Assistant
+  label?: string;                                   // the application's name for the frame; no message can change it (AS-12). Default: messages.label, which is Assistant
   mediaOrigins?: readonly string[];                 // origins, each with an optional path, which counts as in the page's policy; default: the page's own. A list replaces it (AS-11)
-  fallbacks?: Fallbacks;                            // upstream's shape: pending(info), error(info)
-  messages?: Partial<Record<MessageKey, string>>;   // the built-in sentences, to replace or translate
+  fallbacks?: Fallbacks;                            // upstream's shape: pending(info), error(info), each an element or nothing
+  messages?: Messages;                              // the built-in words, to replace or translate, all or some
   idPrefix?: string;                                // default: a2ui-<surfaceId>
 }
+
+// renderer/fallbacks.ts
+export interface Fallbacks {
+  pending?(info: PendingInfo): Element | null | undefined;
+  error?(info: ErrorInfo): Element | null | undefined;
+}
+export interface PendingInfo { componentId: string; parentComponentType?: string; lines?: number }   // lines: the agent's hint
+export interface ErrorInfo { componentId: string; parentComponentType?: string; error: { type: 'unknown-type' | 'cyclic' | 'too-deep' | 'failed' | 'unresolved-reference'; componentType?: string } }
+
+// renderer/messages.ts
+export type MessageKey = 'label' | 'building' | 'failed' | 'incomplete' | 'video' | 'audio' | 'close' | 'dialog' | 'email' | 'unchecked';
+export interface Messages extends Partial<Record<MessageKey, string>> { lang?: string; icons?: Record<string, string> }   // lang: of these words, if it is not the page's
 
 // renderer/status.ts — takes the bridge's statuses as a plain getter, so it imports nothing from the bridge
 export function renderStatuses(
   statuses: () => readonly { messageId: string; status: 'building' | 'retrying' | 'failed' }[],
   host: Element,
-  messages?: MountOptions['messages'],
+  messages?: Messages,
 ): () => void;                                      // returns its own disposer
 ```
 
@@ -792,35 +812,96 @@ The tree is made only of what core can describe while it takes over a server's H
 | **Children in rows** | A child, or a child list, in a row of a list setting has a position named after the row: `tabs/0/child`, and with a key `panels/summary/body`. So a row that moves takes its component along. When the row leaves, so does the position. `references` in `check.ts` finds these children too, so the rules of the tree hold for them |
 | **Child lists** | A list of ids is matched by id: a reorder moves nodes. An id listed twice is two instances |
 | **Templates** | One instance per row of the bound list, matched by index, with the scope `<path>/<index>`. A list that grows or shrinks changes only at its end. A null row keeps its place. A template that points at another list makes other rows |
-| **Key hint** | Optional, on the component that holds the template: `"@metadata": { "extensions": { "dev_getforma_key": { "version": 1, "path": "id" } } }` ([PROFILE.md](PROFILE.md), Forma's additions). `path` starts at the row, and `.` is the row itself. Rows are then matched by the text or number there, and a reorder moves nodes and makes none. A moved row keeps its instance, because its `Scope` reads `path` and `index` from a signal, and so does every list inside it. A row whose key is missing, longer than 200 characters or the key of another row too is matched by index, and the others are not touched by it. The hint only saves work, so a path that cannot be read counts as no hint and is no error |
+| **Key hint** | Optional, on the component that holds the template: `"@metadata": { "extensions": { "dev_getforma_key": { "version": 1, "path": "id" } } }` ([PROFILE.md](PROFILE.md), Forma's additions). `path` starts at the row, and `.` is the row itself. Rows are then matched by the text or number there, and a reorder moves nodes and makes none. A moved row keeps its instance, because its `Scope` reads `path` and `index` from a signal, and so does every list inside it. A row that has left keeps the place it had, and holds on to nothing. A row whose key is missing, longer than 200 characters or the key of another row too is matched by index, and the others are not touched by it. The hint only saves work, so a path that cannot be read counts as no hint and is no error |
 | **An open dialog** | Is moved out of its component to the end of the content box, and leaves a comment where it was. The component still owns it: it ends with the instance, and with the part of the view that drew it. `describeView` finds what is in it by the instance tree |
-| **What is not drawn** | A component that has not arrived, is of an unknown type, is inside itself for the same data, or is too deep has an instance and no row, so nothing stands on the page for it. It appears in place when it can, and nothing already drawn is rebuilt |
-| **Fallbacks** | `pending(info)` and `error(info)`, each returning a node or nothing. An instance with a fallback gets a row. The default draws nothing. A fallback never reports: the engine or the kernel already has |
+| **What is not drawn** | A component that has not arrived, is of an unknown type, is inside itself for the same data, or is too deep has an instance and no row, so nothing stands on the page for it. It appears in place when it can, and nothing already drawn is rebuilt. A person reads one sentence about it below the surface (D32) |
+| **Fallbacks** | `pending(info)` and `error(info)`, each returning one element or nothing. An instance with one gets a row, and lives and counts like the component that it stands for. The default draws nothing. A fallback never reports: the engine or the kernel already has. It returns a new element each time. One that throws, or returns something else or an element that it gave before or that stands on the page, is reported with `origin: 'host'`, stands for nothing, and leaves it to the sentence below the surface to tell the person |
 | **A component that throws** | In its body or in the first run of a binding: caught, and core disposes what was made. A comment `a2ui:failed:<id>` is its row, and `EXECUTION_ERROR` is reported. When the agent sends the component again it is drawn anew. In a later run of a binding: core tells the page's `onError`, and only that binding stops. No framework hook reaches the kernel then |
 | **Reports** | What goes wrong while drawing is reported in a microtask, when the drawing is done. Whoever listens may send a message at once, and core does not tell a list that is being drawn of a change |
 | **Order of writes** | A view has one queue, `View.commit`. An effect of the renderer never writes a list's signal itself: it adds the write, and the first one runs them all, one after the other. In core a write inside an effect runs the waiting effects inside that effect, so thousands of positions that each wrote for themselves would overflow the stack |
 | **Owners** | A view belongs to the root or effect it was mounted in, and one that `renderSurfaces` makes to nobody else. What is made for an instance belongs to the instance, in a root that no other effect owns: core would give it to the effect that its list happened to run in, and take it down when that effect runs again (FORMA-336). The position ends its instances when they leave and when it ends itself. A `createList` of a component's own reads its rows through `rows` |
 | **The cap on drawn components** | An instance counts from the moment it has a place, whether it is drawn, waits for its component or failed. It stops counting when it is about to leave, before its replacement is made. So a surface that never holds more than the cap is drawn whole. A position asks for no more references than could have a place, and of the rows of a list it leaves the first ones out: core makes its rows from the end. So a list that the page's own code or a person's typing made long costs no more than one that a message brought |
-| **What does not fit** | D31. A view counts its components, the characters of its text, the rows of the lists in its settings and its data subscriptions (`bounds.ts`). What would pass a cap is left out whole: a component with everything below it, or one setting of a component. It is tried again when something else has left the surface, and reported once for its component when the drawing is done and it is still left out. A try is one write in `View.commit`, so each list is drawn once for all its rows |
+| **What does not fit** | D36. A view counts its components, the characters of its text, the rows of the lists in its settings and its data subscriptions (`bounds.ts`). What would pass a cap is left out whole: a component with everything below it, or one setting of a component. It is tried again when something else has left the surface, and reported once for its component when the drawing is done and it is still left out. A try is one write in `View.commit`, so each list is drawn once for all its rows |
 | **The text of an object** | Made once for all that show the same object of the data, and again when `DataModel.version` has changed: data is written in place (`View.text`, `RenderContext.text`). A template of 9,998 rows that each showed one object of five million characters made that text 9,998 times |
+| **A position that closes** | In a `createShow`, before its component leaves. It ends its instances and lets go of the list it followed |
 | **Teardown** | The frame leaves first, in one piece. Then every instance ends and lets go of its data. `deleteSurface`, `SurfaceView.dispose()` and the end of the owner do the same, with `activeSubscriptions()` at 0 |
 | **Two surfaces on one page** | Everything hangs off a `MessageProcessor` or a `SurfaceView`. DOM ids come from `domId`. A page that draws one surface twice gives each its own `idPrefix` |
 | **A full paint** | `deleteSurface` and `createSurface` with one id in one call. `renderSurfaces` leaves a comment where the old frame stood until the turn is over, and puts the new one there |
-| **Focus** | A field that keeps its instance keeps focus, selection and text, also when its row moves. A box that is scrolled goes back to its start when its own row moves: core takes the row out and puts it back. The view looks after it in one place, `View.commit`, so it holds for a component's own lists too. When its instance is itself removed, `focus.ts` records which it was, and its selection (FORMA-495). After the batch, the same one gets focus on its `focusTarget`. `renderSurfaces` keeps the record across a full paint |
+| **Focus** | A field that keeps its instance keeps focus, selection and text, also when its row moves. The view looks after that in one place, `View.commit`, so it holds for a component's own lists too. Everything else is `focus.ts`, which watches the content box and needs nothing from the kernel but whose an element is (`View.owners`). See D33 |
 | **A field being edited** | While `editing(true)`, this setting of this component keeps its value for the view. The data has the new one at once, and so has every other reader of the path. The view gets it at `editing(false)`. What was written and reads other than the field, such as `1` for `1.`, waits until then too. The field alone is then written in any case, and `value` never passes through a value that nobody wrote. `gestures.ts` does both ([DEFINITION.md](DEFINITION.md) section 7) |
-| **Accessibility** | After `render`, `accessibility.ts` maps `@accessibility` onto the instance's element, or onto the element the component names. A component infers its default label from visible text |
+| **Accessibility** | After `render`, `accessibility.ts` puts `@accessibility` on the instance's element: `live` and `hidden`. `label` and `description` go on the element that the view marks with `data-control`, or else on the same one. A component takes its default name from the text that is seen: a label, a legend, the words on a button. See D33 |
 | **Actions** | The handler that `action(name)` returns resolves and dispatches synchronously. `isUserActivated` is `event.isTrusted === true`: a call with no event, or with a made-up one, is not a gesture. With `'once'` the second click of a double click runs nothing when the first one ran the same action, unless that is a function that needs no gesture ([DEFINITION.md](DEFINITION.md) section 9) |
 | **Workarounds** | Each carries a comment naming its ticket from FORMA-453, so that FORMA-541 can find it |
 
-**D31. What a row of a template multiplies is counted for the surface, and what does not fit is left out whole (FORMA-565).** A template draws one component for each row of a list, so whatever one row may ask for has a bound on the sum, or a message of a few hundred bytes asks for gigabytes. [SECURITY.md](SECURITY.md) section 6 has the list, each with its dearest message. Five choices are in it.
+**D32. While a surface arrives nothing speaks but the room that is kept, and what stays missing is said once, below the surface.** Upstream asks that a component that cannot be drawn takes no space, and a person must still learn that something is missing. Both hold when the sentence stands in the application's part of the frame, under the box that components are drawn in. One sentence stands for all that is missing: ten holes are no more news than one, and why is in the reports.
+
+| Moment | What is on the page |
+|---|---|
+| A child has not arrived, and the run is open | Nothing, and no space. If the component that names it has the placeholder hint, an empty box as high as the hint says. If the application has `pending`, what that returns |
+| The run is over: `complete()`, or `settle()` for one that broke off | The boxes and what `pending` gave are gone. The state is `unresolved-reference`, which goes to `error`. It stays so until the component arrives, also during the next run, so nothing flickers |
+| A Video or an AudioPlayer has no address yet | Nothing is said until a run has ended since the component was last sent, also when it was sent again as it was: a full paint of a surface that is on the page empties its data and fills it again. Then its own sentence: "This video is not available." It stands until the address is there or the agent sends another component. An address that the page refuses is said at once: it will not get better |
+| Something cannot be drawn, and the application has no `error` | "Part of this could not be shown.", or "This could not be shown." when the root is what is missing. Once for a surface, in a `role="status"`. It goes when nothing is missing any more |
+| The same, with `error` | What that returns, in place. The sentence is then the application's business, also when it returns null |
+| Another surface is being made, or failed | `renderStatuses`: one sentence and one box for all that are being made; after that one sentence if any failed. Failures of an earlier run stay in `statuses()` as long as their activity does, and a page that shows one line for the last question leaves out the entries that were there before it: an entry that did not change is the same object. That is also so for an activity that fails again with nothing in between, so such a page does not show the second failure. A surface that was refused and is there now has no entry ([BRIDGE.md](BRIDGE.md) 2.6) |
+
+- **The placeholder hint** is on the component that names the children, because a component that has not arrived cannot say anything: `"@metadata": { "extensions": { "dev_getforma_placeholder": { "version": 1, "lines": { "chart": 12, "note": 2 } } } }`. `lines` gives for a child's id how many lines of text it will be about as high as, at most 40. A child in a template has the room once for each row. What is no positive number keeps no room, and is no error. The hint counts when the child is first met, so it comes with the component that first names the child. One that is sent later keeps no room for a child that is already awaited.
+- **Measured:** 30 texts that come in a mixed order push what is already there by 346 lines together, by 136 with a hint that is wrong for half of them, and by 0 with a right one. In the order of the page nothing is pushed with or without.
+- **No status says that all is well.** Nobody here can know it: a component may be drawn and wrong.
+- **Nothing moves.** No part has an animation. A stylesheet that adds one puts it behind `prefers-reduced-motion`. The classes for it are `a2ui-placeholder` (in a surface and in a status), `a2ui-status` with `a2ui-status-text`, and `a2ui-surface-notice`. The one style set in code is the height of the box.
+- **Every word that the package says is in `messages.ts`**, and a test finds the next one that is not. An application replaces all or some. A name in braces, as in `{left} of {all}`, is where a value goes, so another language can put it in another order. A sentence that is still English is marked `lang="en"`, and the application's with `messages.lang` if it gives one. The sentence of the function `email`, and what stands at a field whose rule could not be worked out, are in the table too and have no mark: they stand where the agent's own sentences do. A date outside its limits is told in the browser's words, which are in the person's language already.
+- **A server draws none of this** ([SSR.md](SSR.md) section 2), so no fallback is asked for while the page takes over its HTML.
+
+Cost if wrong: a person is told below the surface and not at the hole. An application that wants it there has `error`.
+
+**D15. `describeView` is the renderer's test surface.** Upstream's adapter cases ask for the view tree, identity across updates and the count of live subscriptions. It reads the instance tree and holds it against the elements on the page, and it throws when the two differ. So a test cannot pass on what the kernel only believes.
+
+**D33. What a person hears, and where they are, is the renderer's business and not each component's.** An agent composes a screen that nobody has looked at, so each rule here holds for every arrangement, and for the components of an application too.
+
+| `@accessibility` | On the page |
+|---|---|
+| `label` | `aria-label` on the control, over everything that the view names it with. An element that can have no name, such as a `div` or a `span`, becomes a `group`, and a picture an `img`. What stands in a group is still read |
+| `description` | `aria-description` on the control. A browser that finds `aria-describedby` does not look at it, so that one goes, and the error or the advice of the field is read after the description |
+| `live` | `aria-live` on the component's element |
+| `hidden` | `aria-hidden` and `inert` on the component's element |
+
+`packages/a2ui/tests/fixtures/accessibility.json` has a row for each case, and rows for what an agent may send: an empty text, a number, the name of the frame. The page is tested against it, and so is a server ([SSR.md](SSR.md) section 2).
+
+| What an agent cannot do with it | How |
+|---|---|
+| Hide a control that can still be used | What is hidden is `inert`: nobody can use it, not only those who are not told of it. An open dialog closes when its Modal is hidden, or something around that, because it does not stand in it on the page |
+| Give a button a name that hides what it does | The standard says that a label MUST win over the words on a control: "Submit" with the label "Send Form" is "Send Form". So it wins. Where the words are not in the label, they are read right after it, as the start of the description: "Cancel, button, Delete everything". One letter or a sign, such as the "X" on a button that closes, is no word. A number is one. Whole words are compared, one after the other: "No" is not in "I know". The agent's own description does not count as saying them, because it can turn them around: "Save, button, Delete. Nothing to delete". It is the name of the button that counts, also when the label is on a text in it, and of every button around that text: the outer one of two is the first that the Tab key reaches. A text that the agent hid in a button is still seen, so it counts as well |
+| Take the name of the frame | A label that says the same as the application's label of the frame, whatever its case, its width and its signs, is no label. And nothing in a surface is a region |
+| Shout | All that is live in a surface is held back together: the regions of the agent, and the lines for the errors of the fields, whose sentences are the agent's too. The first change is heard, then what changed by the time it is quiet. That is about two announcements in five seconds, if the agent waits a second between its changes, and one in 30 seconds while it never does. One announcement has 1,000 characters at the most, and a region in another one is not said twice. The browser reads the first change by itself only if it brings no more text than that into one region. Otherwise all are silent at once and the page says it. Names of pictures and of controls in a region are not counted. An agent that moves the focus of a person, or takes it away, does not make its change theirs. All these numbers are for one surface: an agent with many can be heard once from each of them |
+
+| Focus | Decision |
+|---|---|
+| The same component comes again | It has the type and the id of the one that left, and is in the same row of the data, by its key if there is a key hint. The person is then in the same control of it, with the cursor and the selection. This holds for a change of its place, of what is around it, of its variant, and for a full paint by `renderSurfaces` |
+| It comes later | For five seconds the page waits for it, so a paint may arrive in parts. Not when the person has gone on |
+| It does not come | The focus rests on the nearest component around it that is still there, or on the frame, which says its label. Never on another control, which would take the next key that the person presses. That includes a control in the application's fallback for another component. The Tab key goes on from there |
+| It becomes hidden | The same. A person in a dialog that closes for this is at the frame |
+| Something else has the focus | It keeps it, wherever that is on the page. A surface that is deleted for good takes nobody anywhere |
+| An open dialog | Gives the focus back itself when it closes. After a full paint it is closed, and the focus rests on its Modal |
+| Tabs after a full paint | A full paint loses which tab was open, so the first one is. The person is still on the tab that they were on, and opens it with the Enter key |
+| Scrolling | A box or a text that a person scrolled is scrolled as far again, after a full paint and when its own row moves |
+
+| What is announced | How often |
+|---|---|
+| A component is there that was not there before: "Assistant: new content" | When nothing new came for a second, and not again for five. Once for all surfaces of one `renderSurfaces` call. Not for what a person opens themselves, not for new text in what is there, not for what comes into a live region that tells of it, and not for the surfaces that a page starts with. A live region tells of no picture, no button without words and no field that only `@accessibility` names, if it comes alone, and of nothing behind an open dialog, so those are announced like anything else |
+| A region that the agent calls live, and the error of a field that changes by itself | The browser reads the first change, or the page says it when it is more than one region or a long text. All of them are silent 0.15 seconds later, or as soon as something else changes, until nothing changed for a second. The page then says what came into them: each component that is new and each text that changed, in the order of the page, by the words that it has then, and never what stood there before. So in a long conversation a person hears the new messages, and nothing of a row that only moved. Of a text that begins as before for more than 100 characters it says the rest, with the whole of a word that it had stopped in. This holds for rich text too, which changes in place as it grows. A template list that drops or adds rows at the front needs the key hint for this: without it every text moves on by one row, so all of them have changed. A first change that something else followed within the 0.15 seconds is said again with it, because a reader may not have come to it |
+| The error of a field that a person uses | At once, whatever else is held back, and before it: when they leave the field with a key, a mouse or a finger, also for something outside the surface, or change what they picked. A reader that moves the focus without any of these is told as of a change by the agent ([DEFINITION.md](DEFINITION.md) section 9) |
+| How many options a filter leaves | 0.7 seconds after the last key. When the agent changes the options, not again for five seconds |
+
+- **Why the page speaks for a live region.** `aria-busy` is meant for this. But some readers never say what changed while it was there, and others hide the region meanwhile. A text that comes into a line which is there already is heard by all of them.
+- **A control without a name is a warning in development**, one second after it was drawn: a ChoicePicker, a Slider or a DateTimeInput without `label`, a Video without `@accessibility`, a Button without words.
+- **Cost if wrong:** the attributes are one table and the three files hang on two lines of the kernel. Whether each reader does what Chrome tells it is what [A11Y-CHECK.md](A11Y-CHECK.md) is for.
+
+**D36. What a row of a template multiplies is counted for the surface, and what does not fit is left out whole (FORMA-565).** A template draws one component for each row of a list, so whatever one row may ask for has a bound on the sum, or a message of a few hundred bytes asks for gigabytes. [SECURITY.md](SECURITY.md) section 6 has the list, each with its dearest message. Five choices are in it.
 
 - **A bound counts things or work, never time.** So every machine leaves the same things out. What is held is counted for the view and given back when its holder leaves. Work is counted for one drawing, which is one turn of the page. What computes again in it counts once, with what it took last.
 - **The unit is a setting, or a component with all below it.** A list is drawn with all its rows or none, and a setting whose bindings run into a limit is absent, never resolved in part: `Evaluation.failed` hands a `Full`, and any failure after the drawing has used up its work, on to end the whole value. A component is left out whole when it has no place.
 - **What was left out for room is tried again when something else leaves.** What a drawing left out for its work is not tried again by itself: the same work one turn later would be the work of a longer drawing. It comes back when its component or the data it had read changes, or with the other things that wait. A report waits for that try, so what was drawn too early in one drawing is not reported. The report puts the surface in doubt, so the next request asks for a full paint ([BRIDGE.md](BRIDGE.md) 2.7).
 - **The limit on paths and ids is where a surface is drawn, not where a message is checked.** `forma-a2ui` refuses a message whose path or id has more than 1,024 bytes. The engine takes one as long as a message: it reads a name once, and its tests hold that a message costs its size (`packages/a2ui/tests/validation/caps.test.ts`). What repeats a path for every row is drawing. So a binding or a template with a longer path reads nothing, a component with a longer id is not drawn, and both are reported. The page counts characters of a JavaScript string, which are never more than the bytes, so whatever the server lets through is drawn.
 - **What would multiply is made short where nobody reads it.** A DOM id tells instances apart and says nothing, so a way from the root of more than 1,024 characters is a number of the view. To count the ways as text left fields out for their names, and every component that writes a second id would have had to count it too. A server cannot know the number, so it does not serve such a surface ([SSR.md](SSR.md) section 3).
-
-**D15. `describeView` is the renderer's test surface.** Upstream's adapter cases ask for the view tree, identity across updates and the count of live subscriptions. It reads the instance tree and holds it against the elements on the page, and it throws when the two differ. So a test cannot pass on what the kernel only believes.
 
 ## 6. `basic/`, the bridge, the inspector and testing
 
@@ -832,6 +913,7 @@ All paths are under `packages/a2ui/src/`.
 | `basic/catalog.ts` | `fromDocument` with upstream's document: the entries of [DEFINITION.md](DEFINITION.md) section 9, and `pending`, the components with no view yet. Runs in Node only | FORMA-488; each component ticket shortens `pending` |
 | `basic/{Text,Image,Icon,Divider,Video,AudioPlayer}.tsx` | The display set | FORMA-488 writes Text; FORMA-489 |
 | `basic/media-values.ts`, `basic/icon-values.ts`, `basic/icons.ts` | Whether a picture, a film or a sound is there; where the drawing of an icon comes from, and when it says its name; the default icon set, loaded with the first icon | FORMA-489 |
+| `basic/words.ts` | How a view of the package gets its words from the table of `renderer/messages.ts` | FORMA-497 |
 | `basic/rich-text.ts`, `basic/markdown.ts` | `richText`, the optional Text that builds DOM nodes; a part of Markdown, read into a tree | FORMA-489 |
 | `basic/{Row,Column,List,Card,Tabs,Modal}.tsx` | The layout set | FORMA-488 writes the first four; FORMA-490 |
 | `basic/{Button,CheckBox,ChoicePicker,Slider}.tsx`, `basic/slider-values.ts`; `basic/{TextField,DateTimeInput}.tsx` | The choice set, and the numbers of a slider; the text set | FORMA-488 writes Button; FORMA-491; FORMA-492 |
@@ -852,7 +934,7 @@ export function createSurfaceBridge(processor: MessageProcessor, options?: Bridg
 export interface BridgeOptions { inlineCatalogs?: boolean }   // send the page's catalog documents too; default false (BRIDGE.md 3.3)
 export interface SurfaceBridge {
   hooks(store: RunStore): Pick<RunHooks, 'onRequest' | 'onEvent'>;   // pass to client.run, for each run: applies the messages of each surface activity as it arrives
-  settled(result: RunResult): void;      // call before input(), however the run ended; a finished run also calls processor.complete()
+  settled(result: RunResult): void;      // call before input(), however the run ended; it calls processor.complete() after a finished run, and settle() after any other
   input(request?: BridgeRequest): Promise<Pick<RunAgentInput, 'forwardedProps' | 'context'>>;   // what the next request carries for A2UI
   statuses(): readonly SurfaceStatus[];  // tracked: the activities that hold a status instead of a surface
   trusted(): boolean;                    // false: the next request asks for a full paint; and while a run is open
@@ -862,6 +944,7 @@ export interface SurfaceBridge {
 export interface BridgeRequest {
   action?: UserAction;           // from MessageProcessor.onAction
   paint?: boolean;                       // draw the state I send (BRIDGE.md 4.2)
+  replay?: boolean;                      // the thread as the server has it, and no run of the agent (BRIDGE.md 4.5)
   shows?: unknown;                       // the state the surface was drawn from, only when the request's `state` is another one
 }
 export interface SurfaceStatus { messageId: string; status: 'building' | 'retrying' | 'failed' }
@@ -877,10 +960,11 @@ export interface SurfaceStatus { messageId: string; status: 'building' | 'retryi
 |---|---|---|
 | `src/generated/` | The same types and check table as in the browser, with the checker: every event, `RunAgentInput`, messages, tools, interrupts, outcomes, usage | FORMA-465 |
 | `src/run.rs`, `src/sequence.rs` | `Run`, `RunIds`, `Sink`, `RunError`, `RUN_ABANDONED`; `Sequencer`, `SequenceError` | FORMA-466. FORMA-522 adds the order of reasoning and subagents to `sequence.rs`, which refuses both until then |
-| `src/patch.rs` | JSON Patch over the state and the activities the guard tracks. Private | FORMA-466 |
+| `src/patch.rs` | JSON Patch over the state and the activities the guard tracks, private. `count_values`: how many JSON values a page counts in one, as `countValues` in `packages/shared/json.ts` does | FORMA-466 |
 | `src/sse.rs`, `src/channel.rs` | `frame`, `KEEP_ALIVE`, `RESPONSE_HEADERS` (AS-23); `RunStream`, the SSE response of a run; `ChannelSink`, a bounded channel that is a `Sink`; `Canceller`; `ChannelError`. The channel is behind the `axum` feature | FORMA-466 |
 | `src/input.rs`, `src/limits.rs` | `parse_input`, `Rejection`; `Limits`: body size and time, messages read, rate, open runs; `RunBudget`, asked before a run starts (AS-14) | FORMA-467 |
-| `src/trust.rs`, `src/store.rs` | `TrustPolicy`, `DefaultTrustPolicy`, `Admitted`, `TrustedInput`, `Dropped`, `reads_as`, `result_reads_as`; `Thread`, `Entry`, `Origin`, `ThreadStore`, `Stored`, `StoreError`, `MemoryThreadStore` | FORMA-467; FORMA-520 adds replay, and the bounds and retention it needs, to the store |
+| `src/trust.rs`, `src/store.rs` | `TrustPolicy`, `DefaultTrustPolicy`, `Admitted`, `TrustedInput`, `Dropped`, `reads_as`, `result_reads_as`; `Thread`, `Entry`, `Origin`, `ThreadStore`, `Stored`, `StoreError`, `MemoryThreadStore` | FORMA-467; FORMA-520 adds the state, the activities and what a run keeps to `Thread` |
+| `src/replay.rs` | A thread as snapshots, and the request that asks for them. Private, behind the `axum` feature | FORMA-520 |
 | `src/record.rs` | `ThreadSink`, the sink of a run on a stored thread: what goes to the page also goes into the thread. Behind the `axum` feature | FORMA-467 |
 | `src/interrupt.rs`, `src/audit.rs` | The interrupt outcome and the check of a resuming request, which a `Thread` keeps and asks; `AuditSink` and the default that writes log lines | FORMA-472, and FORMA-474 joins it to the thread, FORMA-517 adds the approval state; FORMA-519 |
 | `src/axum.rs` | `RunRequest`, the extractor; `RunEndpoint`, what a route needs; `Owner`; the refusal of cross-site requests | FORMA-467 |
@@ -894,6 +978,8 @@ pub trait Sink {
     fn send(&mut self, event: &Event) -> impl Future<Output = Result<(), Self::Error>> + Send;
     /// The last events of a run that was dropped. It cannot wait.
     fn end(&mut self, last: Vec<Event>);
+    /// For `Run::keep`. Only a sink with a thread keeps anything.
+    fn keep(&mut self, name: &str, value: Value) {}
     /// The run was stopped on purpose, so a drop ends it as cancelled.
     fn is_cancelled(&self) -> bool { false }
 }
@@ -911,6 +997,7 @@ impl<S: Sink> Run<S> {
     pub fn continue_activity(&mut self, message_id: impl AsRef<str>, content: BTreeMap<String, Value>);   // the page has it from an earlier run
     pub fn set_usage(&mut self, usage: Vec<TokenUsage>) -> Result<(), SequenceError>;
     pub fn set_result(&mut self, result: Value);
+    pub fn keep(&mut self, name: &str, value: Value);                       // with the thread; never sent to the page; `null` forgets it
 }
 impl Sequencer {
     pub fn new(page_tools: &[String], state: Option<Value>) -> Result<Self, SequenceError>;
@@ -918,6 +1005,7 @@ impl Sequencer {
     pub fn continue_activity(&mut self, message_id: &str, content: BTreeMap<String, Value>);
 }
 pub fn frame(event: &Event) -> Result<Vec<u8>, serde_json::Error>;
+pub fn count_values(value: &Value) -> usize;                                 // as the page counts: a text is one more for every 16 characters
 
 /// What a thread waits on. Plain data with serde, one for each thread. Empty is the default.
 pub struct PendingInterrupts(/* private */);
@@ -943,10 +1031,17 @@ pub fn parse_input(body: &[u8], limits: &Limits) -> Result<RunAgentInput, Reject
 pub enum Rejection { /* one for each check, */ ByApplication { status: u16, code: &'static str, message: &'static str } }   // the last for a handler's own
 impl Thread {                                                            // besides its messages, runs and waiting calls
     pub fn interrupts(&self) -> &[Interrupt];                           // what its last run stopped to ask
+    pub fn state(&self) -> Option<&Value>;                              // as its last run left it
+    pub fn activities(&self) -> impl Iterator<Item = &ActivityMessage>; // what its runs left on the page, such as surfaces
+    pub fn kept(&self, name: &str) -> Option<&Value>;
 }
 impl TrustedInput {                                                      // besides the messages, the state and the rest
     pub fn answers(&self) -> &[Answer];                                  // each one once
     pub fn repeated_answers(&self) -> &[Answer];                         // an earlier request brought these too
+    pub fn answered_history(&self) -> Vec<Cow<'_, Message>>;             // for a model: a call without a result has one that says `NO_RESULT`
+    pub fn activities(&self) -> &[ActivityMessage];
+    pub fn kept(&self, name: &str) -> Option<&Value>;                    // from `Run::keep` of an earlier run
+    pub fn page_shows(&self, shown: &Value) -> bool;                     // the page has this server's last run, and drew from its state
 }
 pub trait TrustPolicy: Send + Sync {
     fn admit(&self, input: RunAgentInput, thread: &Thread) -> Result<Admitted, Rejection>;
@@ -1011,6 +1106,32 @@ Writing is `async`, because a page that stops reading has to slow the producer, 
 - **A handler gets answers only as the thread judged them**, each with the interrupt as the server kept it. A policy does not see the `resume` list.
 
 **D24. A run on a thread is a lease and a revision.** One process allows one open run for each owner and thread. `ThreadStore::save` compares the revision and writes in one step, so servers that share a store cannot overwrite each other either: the later one is refused, and its page is told with `THREAD_NOT_SAVED`. The same rule keeps a run from bringing back a thread that was deleted under it. The thread is saved twice in a run: with the person's message before it starts, and with the answer **before the page sees the end**, because a page that ran a tool sends its result at once. A save that has begun has a task of its own, so an ending that is dropped halfway neither stops it nor leaves its result unknown. A stopped run is saved as far as it came, and a run that cannot be saved ends with `THREAD_NOT_SAVED`, however it would have ended. The store saves a `Thread` whole, so it holds no rule but the comparison.
+
+**D31. A page gets its thread back as snapshots, when it asks or when it shows that it missed something.** AG-UI has no resumption, and asks a producer that restates history to do it with snapshots (`events/lifecycle.mdx`, "Several runs on one stream"). So a page needs no new reader, and the official client reads a replay too.
+
+| A page | Says | Gets |
+|---|---|---|
+| That was just opened | `forwardedProps.forma.replay`, and nothing else | The thread, in a run that calls no application code, asks no budget and saves nothing |
+| That lost a response, or is a second tab | Its messages, among which one is missing or cut short that was said after the oldest one it names | The thread at the head of its next run |
+| That sends none of the thread's messages | Nothing about what it holds | Its run alone. It may leave its history out on purpose |
+
+- **Why a request of its own.** The first request of a page would otherwise have to start the agent, and opening a page would cost a model call. A request without messages cannot stand for it: that is also a press on a surface, or a first paint.
+- **Why the head of a run too.** What a lost response said belongs before the next answer, and a page does not know what it missed. A page without tools keeps no calls, so only texts count there.
+- **Why all of its messages count, and not only what follows its own last words.** A page can miss a run of another tab, speak, and lose that response too. Its own words then stand behind what it missed. The cost: a page that leaves out something in the middle, or reads no `MESSAGES_SNAPSHOT`, is told the thread again in each run. A page may leave out what is oldest. What no snapshot could bring, because it does not fit, is not missed either.
+- **What comes, in this order**: `STATE_SNAPSHOT`, `MESSAGES_SNAPSHOT` with the activities at their places, and each activity that did not fit in with the messages. The state is first because the messages say whether a page is behind: one that lost the connection between the two would otherwise pass as up to date with its old state, and overwrite the thread's.
+- **Two snapshots of the messages, when the order needs it.** A snapshot moves nothing that the page holds, and puts what is new at the end. So if the page has a message that stands behind one it missed, a first snapshot holds only what comes before that message, and the second one all.
+- **The conversation is one event**, because each such snapshot is the whole of it, so it cannot come in parts. What does not fit into 1 MiB is left out from the oldest turn on, and `metadata.forma` says `{"version": 1, "leftOut": n}`, with what the thread itself let go. If the message that the request brought does not fit, no messages are sent: they would take it off the page.
+- **What only the page has stays there.** While a question is open the server takes no message. Such words are repeated at the end of the snapshot, or the page would lose them and never send them again. They have to be the last on the page, because only what a person says at the end of a request counts. So if the page missed something, they are off it between the two snapshots, and a connection that is lost just there takes them with it.
+- **The run of a page that is behind starts from the thread's state**, not from the older one in its request. Two tabs that take turns hold one list then, once both have something of the conversation. The price: what the page changed in its state by itself, and an Undo, do not count in that one request.
+- **A change of the state after a run's last words is not noticed as missed**, and neither is one in a run that says nothing. A page that has all the messages counts as up to date, so its older state replaces the thread's. The server cannot tell that from a page that changed its state itself. So a run changes the state first and speaks after it.
+- **Two tabs that both opened an empty thread do not.** The first words of the second one name no message of the thread, so nothing says that it is behind. Its empty state replaces the thread's: A says Milk, B says Tea, and the list is Tea, while the conversation still says that Milk is on it. B does not see what A said until it asks. The server cannot tell such a page from one that leaves its history out on purpose. A page can: if it opened an empty thread, it asks with `replay` once more before its first words.
+- **The answer ends as the thread's last run did**: with its open interrupts, as `cancelled` if that run stopped before its end, else as a success. A cancelled run is what makes the bridge ask for a full paint, and that is right here: the run may have stopped between the state and the surface. **One case is not told.** If the run after the cut one only asks a question, the replay ends with that interrupt, because the page could not answer it otherwise. The bridge then trusts a surface that may be older than the state. The server knows it and paints in full in the next run, so only the picture until then is old.
+- **A replay counts as an open run of its owner until its last event is handed to the connection**, and so does a run that only asks the open questions again. Neither costs a budget, and both can hold megabytes that wait for a slow page. The thread is not closed for that time. The cost: a connection that died with a large replay in it holds one of the four places until the server's TCP gives it up.
+- **What a page refuses is not kept.** A state over 100,000 values, counted as the page does, is refused in the run that sends it, so the developer hears of it. One that came with a request is not kept. When the state, or an activity over 1 MiB, was left out for its size, the thread counts as cut, and the page asks for a full paint. An activity that only had no room beside the others goes in silence, as old messages do.
+- A replay is refused with `THREAD_BUSY` while a run is open, as every request is. A page that is loaded again during a run gets what that run left, a moment later. A thread that is not there, or is somebody else's, gives an empty conversation and is not made by asking.
+- **Trimming goes by turns**: from what a person said to what was said before they spoke again. No answer stays without its question, and no result without its call. If the last turn alone is over a bound, its question stays and the oldest of what followed goes. Only the history of a run that is open can begin with an answer whose question went.
+- **A tool call that nobody answered** waits on, because a slow page may still bring its result, and `answered_history` tells the model that there is none. No later page runs it: the first may have done so. **An approval that nobody gave** is asked again by each page, until it is answered or cancelled. Once its time is over it can only be cancelled.
+- **What belongs to a conversation is kept in its thread.** `Run::keep` puts the application's own beside the messages. So deletion and expiry have one place, and a run that is still open cannot bring a part of it back.
 
 | Feature | Adds | Default |
 |---|---|---|
@@ -1151,6 +1272,8 @@ impl PageRequest {
 impl From<CapabilitiesError> for Rejection {}                                               // 422 `A2UI_CATALOG_MISMATCH`
 /// What a server keeps with each thread. Plain data with serde. Empty is the default.
 impl PageSurfaces {
+    pub fn of(input: &TrustedInput) -> Self;                                                // what the thread keeps, and the surfaces its page was shown
+    pub fn keep<S: Sink>(&self, run: &mut Run<S>);                                          // with the thread, before the update is sent
     pub fn show(&mut self, old: Option<&Surface>, new: &Surface) -> Result<SurfaceUpdate, Vec<Problem>>;
     pub fn remove(&mut self, surface_id: &str) -> SurfaceUpdate;
     pub fn issued(&mut self) -> &mut IssuedActions;
@@ -1161,9 +1284,11 @@ impl SurfaceUpdate {
 }
 ```
 
-**To decide what goes out and to send it are two steps.** `show` records what the new surface offers, and only `send` needs the run. The application saves its `PageSurfaces` in between. If the connection is lost while the update is sent, the page still shows the old surface, and a press that the new one does not offer is refused there. Had it been recorded after the event, the same button would have worked twice.
+**To decide what goes out and to send it are two steps.** `show` records what the new surface offers, and only `send` needs the run. The application keeps its `PageSurfaces` in between. If the connection is lost while the update is sent, the page still shows the old surface, and a press that the new one does not offer is refused there. Had it been recorded after the event, the same button would have worked twice.
 
-`PageSurfaces` in memory also holds the page in a `Validator`, from the first full paint on. As JSON it holds only what the surfaces offer. A server that reads it back sends changes it cannot check, until its next full paint.
+`PageSurfaces` in memory also holds the page in a `Validator`, and how many JSON values each activity may still gather ([BRIDGE.md](BRIDGE.md) 2.4). As JSON it holds only what the surfaces offer, and the number of messages since each full paint. `of` makes the page again from the activities of the thread, and counts the values in them. So after a replay the server knows what the page was given, and a change that such a page refuses does not go out. A server that keeps the JSON somewhere else sends changes it cannot check, until its next full paint, and counts from the 50,000 values that a page has at most when it asks for changes.
+
+**What a surface's activity gathers after a paint has two bounds: 256 messages, and the 50,000 values that a page has room for.** `show` then paints in full, which starts the activity anew. That bounds what a thread keeps of a surface, what a replay sends of it, and what every client holds. A surface whose full paint does not fit into one event is refused before anything is recorded.
 
 With the feature `agent`, in `forma_a2ui::agent`:
 
@@ -1281,7 +1406,7 @@ What `Validator` gives for a refused message:
 
 ## 9. Byte plan
 
-The ceiling is 48,000 bytes of JavaScript, gzip, for a page that loads both packages with all 18 components: every event family, `@getforma/ag-ui/forma`, `@getforma/a2ui`, `./basic` and `./ag-ui`. `@getforma/core` is not counted. The inspector, the testing entries, the stylesheet and `./adopt` are not in that page. FORMA-511 adds `./adopt` to the entries that the size gate leaves out of the total.
+The ceiling is 68,500 bytes of JavaScript, gzip, for a page that loads both packages with all 18 components: every event family, `@getforma/ag-ui/forma`, `@getforma/a2ui`, `./basic` and `./ag-ui`. `@getforma/core` is not counted. The inspector, the testing entries, the stylesheet and `./adopt` are not in that page. FORMA-511 adds `./adopt` to the entries that the size gate leaves out of the total.
 
 The starting point is the proof's code, bundled and minified with `@getforma/core` external. A bold row gives a group's minified and gzip bytes in the proof. The other rows give minified bytes per module. "Built" is what the page of the gate loses without the modules of the group or the row, on 2026-12-24, with six components that have only the settings FORMA-486 needed.
 
@@ -1304,7 +1429,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** | **6,862** |
 | Kernel, context, `media.ts`, child lists, mount | 5,946 | 4,000 | 4,031, with binding and checks, which are in `context.ts` |
 | `compiled.ts`, `values.ts`, `gestures.ts`, `parts.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600 | 2,729, with the handlers and the editing rule |
-| Accessibility, focus, fallbacks, statuses; and binding, checks and the editing rule | new | 2,500 | The first four are not built. The others are in the two rows above, and are at most 800 of them |
+| Accessibility, focus, fallbacks, statuses; and binding, checks and the editing rule | new | 2,500 | 5,054 with 18 components in the page: `accessibility.ts`, `focus.ts` and `announce.ts` are about 3,800 of it, and fallbacks, statuses and the words the rest. Binding, checks and the editing rule are in the two rows above, and are at most 800 of them |
 | **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** | **6,164** |
 | Tables for 18 components and 14 functions, and the catalog | new. 1,861 gzip as generated | 1,900 | 2,494 |
 | Display set | 1 of its 6 is in the proof | 2,200 | 2,975. Of those, 1,950 are `richText`, which only a page that names it has. Icon is 554, the three media components 360, Text and Divider 45. The default icons are 1,860 more, loaded with the first icon |
@@ -1313,8 +1438,8 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | Text inputs | new | 1,700 | 1,840: TextField alone 720, DateTimeInput alone 1,390 |
 | The 14 functions | new | 1,200 | 3,478: `regex.ts` 1,439, `functions.ts` 999, `date.ts` 998 |
 | **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** | **3,238**. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |
-| **Reserve** | | **500** | |
-| **Total** | **38,506 and 13,309** | **48,000** | **46,047** |
+| **Reserve** | | **21,000**: 500 of the first plan, and the 20,500 by which the ceiling was raised on 2026-12-24. FORMA-499 divides it | |
+| **Total** | **38,506 and 13,309** | **68,500** | **46,047** |
 
 - `node scripts/agent-ui-size-where.mjs` prints the "Built" column, groups and rows, and with `--modules` every module. A compressor shares what repeats, so the rows of a group do not add up to the group. The five groups add up to 45,317, 743 less than the page as the script cuts it, which is 13 bytes larger than the gate's. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
 - What a page loads later is not in its size. A catalog's document is a file of its own behind an `import()`.
@@ -1326,7 +1451,9 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 - Each component ticket reports its bytes per component (FORMA-489 to FORMA-492). FORMA-493 measures the whole page as soon as all 18 exist.
 - `./adopt` has an allowance of 2,000 bytes gzip and a ratchet of its own ([SSR.md](SSR.md) section 8). The final ceiling is set at FORMA-499.
 
-### 9.1 What the ceiling leaves
+### 9.1 What the ceiling of 48,000 left
+
+**On 2026-12-24 the ceiling was raised from 48,000 to 68,500 bytes**: option A of section 9.2, with room to spare. What follows was measured before, and is why.
 
 The ceiling leaves 1,953 bytes, and 1,453 after the reserve. Three groups are built, and all three are over their lines: `@getforma/ag-ui` by 1,457, the engine by 2,496 and the bridge by 1,238. In the renderer and `basic/`, which are not finished, four rows are over: the functions by 2,278, the compiled views by 1,129, the tables by 594 and the kernel by 31. That is 9,223 together.
 
@@ -1338,7 +1465,7 @@ Two rows are over by more than their group: the tools by 2,965, and the tree wit
 | FORMA-490: layout set | 3,100 |
 | FORMA-491: choice inputs | 2,200 |
 | FORMA-492: text inputs | 1,700 |
-| FORMA-495, FORMA-497: accessibility, focus, fallbacks, statuses. At most 800 of this line are built | 2,500 |
+| FORMA-495, FORMA-497: accessibility, focus, fallbacks, statuses. At most 800 of this line are built. FORMA-497 took 1,693: the page went from 55,250 to 56,943 | 2,500 |
 | FORMA-517, FORMA-522: approvals; reasoning and subagents | none |
 | **Sum** | **11,700** |
 
@@ -1368,14 +1495,14 @@ Two rows are over by more than their group: the tools by 2,965, and the tree wit
 | The person who uses the page, and one name the server looks for | 2 | 117 |
 | The developer of the page, for a call that is written wrongly | 20 | 280 |
 
-- **Reports.** 69 of upstream's 688 engine cases name the cause of a refusal only by words of its message ([CONFORMANCE.md](CONFORMANCE.md)). A production build without them would be another renderer than the one that is tested. The server gives a page's errors to the application in the page's own words (`PageRequest::errors`), and the agent corrects its next message from them. A code and a path do not say which component is missing, or what is wrong with a pattern.
+- **Reports.** 69 of upstream's 691 engine cases name the cause of a refusal only by words of its message ([CONFORMANCE.md](CONFORMANCE.md)). A production build without them would be another renderer than the one that is tested. The server gives a page's errors to the application in the page's own words (`PageRequest::errors`), and the agent corrects its next message from them. A code and a path do not say which component is missing, or what is wrong with a pattern.
 - **Failures of a run.** `kind`, `status`, `code`, `rule` and `limit` say what sort of failure it was. Only the message says which event, or which member of the request, was wrong, and in production there is no other place that does.
 - **Calls that are written wrongly.** They throw, in production too, and an error without words is no help in a log.
 - So a development build could take 280 bytes, or about 610 with the failures of a run, and they stay. No second build is needed to take them out: a warning that only the page's developer can act on, and that changes nothing in what the page does, goes behind `process.env.NODE_ENV !== 'production'` where it is used, because a bundler replaces that and drops the rest. The renderer has two: a value of the wrong type, and a field that is not bound. A new warning of that kind goes there too.
 
 ### 9.2 The options
 
-This is the options paper that FORMA-493 asks for when the ceiling is crossed. It is crossed by the plan, not yet by the page. The choice is made at FORMA-499 or before, and nothing here is decided. Prices are gzip bytes that the page of the gate loses, on 2026-12-24.
+This is the options paper that FORMA-493 asks for when the ceiling is crossed. **Decided on 2026-12-24: option A, a higher ceiling, at 68,500 bytes.** The numbers below are of the day before the decision. Prices are gzip bytes that the page of the gate loses.
 
 **Cuts that keep every feature.** The third and the fourth were built, measured and taken back. The others are measured by leaving the text out, so what replaces it is not counted.
 
@@ -1417,7 +1544,8 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-514, FORMA-516 | `src/agent/`, which takes a catalog's `instructions.md` as built-in text and adds the rules every catalog shares. It calls `Validator::check` for each message and `complete` at the end | `validate.rs` |
 | FORMA-517 | `bridge/approval.ts`, over `selectInterrupts` and the Basic Catalog. The approval state stays in `src/interrupt.rs`. Only `TrustedInput::answers()` approves, and each entry in it once | `families/interrupts.ts` |
 | FORMA-518 | Consent in `tools.ts`: each tool declares its effect, and one with side effects asks before it runs (AS-7) | How `families/tools.ts` reduces an event. It only closes the open questions when a request is built or a run starts, and shows the records |
-| FORMA-519, FORMA-520 | `src/audit.rs`, called from `run.rs` and `trust.rs` at named points, with no message text in the default record. `ThreadStore` gains replay: snapshots at the head of a response, which the page reads as ordinary snapshots | Event contents, the reader |
+| FORMA-519 | `src/audit.rs`, called from `run.rs` and `trust.rs` at named points, with no message text in the default record | Event contents, the reader |
+| FORMA-520 | `src/replay.rs` over a `Thread`: snapshots at the head of a response (D31), which the page reads as ordinary snapshots | The `ThreadStore` trait, the reader |
 | FORMA-522 | New files `families/reasoning.ts` and `families/subagents.ts`, and reasoning chunks in `chunks.ts` | The other families, `sequence.ts` |
 | FORMA-523, FORMA-525 | `callFunction` when `execute` is absent. The inspector reads `onReport`, `SurfaceView.instances` and the bridge | The engine |
 | FORMA-532 | Fuzz targets over the public parsers: `SseDecoder`, `applyPatch`, `processMessages`, `parse_input` and the expression parser | Hand-written package sources |

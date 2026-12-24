@@ -8,7 +8,7 @@ import { MAX_NODES, MAX_PATH } from '../engine/limits.js';
 import { formaExtension } from '../engine/metadata.js';
 import { dataPath, isDeep, isLong, readable, resolvePath } from '../engine/pointer.js';
 import type { Metadata } from '../generated/types.js';
-import type { Held, Reference, References, View } from './kernel.js';
+import type { Held, References, View } from './kernel.js';
 import { tracked } from './tracked.js';
 
 /** One component for each row of the list at `path`. */
@@ -62,26 +62,29 @@ export function childrenOf(view: View, instance: Held, now: () => unknown): Refe
     return { componentId: value.componentId, path, rows, places: placesOf(all.slice(0, rows), field, base) };
   }, sameList);
 
+  /** The scopes of the rows that are in the list. */
   const moving = new Map<string, MovingScope>();
   const scopeOf = (name: string): MovingScope => {
     const at = createComputed<Scope>(before => {
-      const { path, places } = list() as Partial<Template>;
+      // A row that has left does not follow the list any more: whoever still asks where it was would hold on to the list.
+      const { path, places } = moving.get(name) === scope ? list() as Partial<Template> : {} as Partial<Template>;
       const index = places?.get(name);
-      // A row that is about to leave stays where it was.
+      // Nor does one that is about to leave.
       if (path === undefined || index === undefined) return before ?? { path: name };
       const now = { path: below(path, index), index };
       return before?.path === now.path ? before : now;
     });
-    return { name, get path() { return at().path; }, get index() { return at().index as number; } };
+    const scope: MovingScope = { name, get path() { return at().path; }, get index() { return at().index as number; } };
+    return scope;
   };
 
-  return most => {
+  const references = (most: number) => {
     const value = list() ?? [];
+    for (const name of moving.keys()) if (!('componentId' in value && value.places?.has(name))) moving.delete(name);
     if ('componentId' in value) {
       const { componentId: id, path, rows, places } = value;
       // The row's place in the data is in its key, so a template that points at another list makes other rows.
       if (places === undefined) return Array.from({ length: Math.min(rows, most) }, (_, index) => ({ id, scope: { path: below(path, index), index }, suffix: `:${below(path, index)}` }));
-      for (const name of moving.keys()) if (!places.has(name)) moving.delete(name);
       return [...places.keys()].slice(0, most).map(name => {
         const scope = moving.get(name) ?? scopeOf(name);
         moving.set(name, scope);
@@ -89,13 +92,15 @@ export function childrenOf(view: View, instance: Held, now: () => unknown): Refe
       });
     }
     const seen = new Map<string, number>();
-    return value.flatMap(id => {
+    return value.slice(0, most).flatMap(id => {
       if (typeof id !== 'string') return [];
       const earlier = seen.get(id) ?? 0;
       seen.set(id, earlier + 1);
       return [{ id, scope, suffix: earlier > 0 ? `#${earlier}` : '' }];
-    }).slice(0, most);
+    });
   };
+  // The scopes follow nothing but the list, so they end with it.
+  return Object.assign(references, { release: list.release });
 }
 
 const below = (path: string, segment: string | number): string => `${path === '/' ? '' : path}/${segment}`;

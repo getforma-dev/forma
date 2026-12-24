@@ -3,7 +3,12 @@ import { createEffect, createRoot, createUnownedRoot, untrack } from '@getforma/
 import type { MessageProcessor } from '../engine/processor.js';
 import type { SurfaceModel } from '../engine/surface.js';
 import { CONTENT } from './dialog.js';
+import { calm, createVoice, hasNew, type Voice } from './announce.js';
+import { ID } from './element.js';
+import { keepFocus, type Kept } from './focus.js';
 import { createView, drawRoot, type Position } from './kernel.js';
+import { wordsFor } from './messages.js';
+import { watchAbsent } from './status.js';
 import type { ComponentImplementation, MountOptions } from './types.js';
 
 export interface SurfaceView {
@@ -19,11 +24,53 @@ export interface SurfaceView {
  * Draws a surface at the end of `host` and keeps it in step until it is disposed, the surface is deleted, or the root or
  * effect it was called in ends. Do not call it in a function child: what a later run of one makes has no owner (FORMA-558).
  */
-export function mountSurface(surface: SurfaceModel<ComponentImplementation>, host: Element, { label = 'Assistant', idPrefix = `a2ui-${surface.id}`, ...options }: MountOptions = {}): SurfaceView {
+export function mountSurface(surface: SurfaceModel<ComponentImplementation>, host: Element, options: MountOptions = {}): SurfaceView {
+  const { leave: _, ...view } = mount(surface, host, options, voiceFor(options));
+  return view;
+}
+
+const labelOf = ({ label, messages }: MountOptions): string => label ?? wordsFor('label', messages).text;
+const voiceFor = (options: MountOptions): Voice => createVoice(labelOf(options), options.messages);
+
+/** `leave` gives what the next drawing of the same surface needs, as `kept`. */
+function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { idPrefix = `a2ui-${surface.id}`, ...options }: MountOptions, voice: Voice, kept?: Kept): SurfaceView & { leave(): Kept } {
   return createRoot(end => untrack(() => {
-    const view = createView(surface, idPrefix, options);
+    const label = labelOf(options);
+    const view = createView(surface, idPrefix, { ...options, label });
     let gone = false;
     const { element, content } = frame(surface.id, label);
+    watchAbsent(view, element, options.messages);
+    const regions = calm(view, content, (...said) => voice.say(element, ...said));
+    const focus = keepFocus(view, element, kept);
+    /** What a person does is no news to them. */
+    let isTheirs = false;
+    /** Whether they press something, anywhere on the page. */
+    let isPressing = false;
+    /** The component that they use, or have just left. */
+    let used: Element | null = null;
+    const later = (): void => void setTimeout(() => {
+      isTheirs = isPressing = false;
+      used = null;
+    });
+    for (const type of ['click', 'change', 'input', 'keydown', 'pointerdown', 'focusout']) element.addEventListener(type, ({ target }) => {
+      // The focus also leaves what an agent takes away, moves or draws in another way, and that is nothing a person does.
+      if (type === 'focusout' && !isTheirs && !isPressing) return;
+      isTheirs ||= type !== 'focusout';
+      used = (target as Element).closest(`[${ID}]`);
+      later();
+    }, { capture: true });
+    const press = (): void => {
+      isPressing = true;
+      later();
+    };
+    // A finger takes the focus away with the second one, long after the first.
+    const presses = ['pointerdown', 'mousedown'];
+    for (const type of presses) document.addEventListener(type, press, { capture: true });
+    const changed = new MutationObserver(changes => {
+      focus.seen(changes);
+      regions.seen(changes, used);
+      if (!isTheirs && hasNew(view, changes)) voice.news(element);
+    });
     const dispose = (): void => {
       // What a person sees goes first, in one piece.
       element.remove();
@@ -35,11 +82,17 @@ export function mountSurface(surface: SurfaceModel<ComponentImplementation>, hos
       gone = true;
       element.remove();
       forget();
+      changed.disconnect();
+      regions.stop();
+      for (const type of presses) document.removeEventListener(type, press, { capture: true });
     });
     const { node, instances } = drawRoot(view);
     content.append(node);
-    if (!gone) host.append(element);
-    return { element, instances, dispose };
+    if (!gone) {
+      host.append(element);
+      changed.observe(content, { subtree: true, childList: true, characterData: true, characterDataOldValue: true, attributeFilter: ['inert'] });
+    }
+    return { element, instances, dispose, leave: focus.leave };
   }));
 }
 
@@ -53,21 +106,21 @@ export function renderSurfaces(
   options?: MountOptions,
 ): { view(surfaceId: string): SurfaceView | undefined; dispose(): void } {
   const views = new Map<string, { view: SurfaceView; forget(): void }>();
-  /** For each surface that was deleted in this turn, a comment where it stood. */
-  const places = new Map<string, Comment>();
+  /** For each surface that was deleted in this turn, a comment where it stood, and where the person was in it. */
+  const places = new Map<string, { readonly place: Comment; readonly kept: Kept | undefined }>();
+  const voice = voiceFor(options ?? {});
 
-  const draw = (surface: SurfaceModel<ComponentImplementation>): void => {
+  const draw = (surface: SurfaceModel<ComponentImplementation>, isNew = true): void => {
     const { id } = surface;
     const into = typeof host === 'function' ? host(id) : host;
     if (into === undefined) return;
-    let view: SurfaceView | undefined;
+    let view: ReturnType<typeof mount> | undefined;
     // Asked for before the view does it, so that this runs while the view still stands on the page.
     const forget = surface.onDisposed(() => {
       // A full paint deletes a surface and creates it again in one go, and it must come back in the same place.
-      // FORMA-495 remembers here which component had the focus.
       const place = document.createComment('');
       view?.element.before(place);
-      places.set(id, place);
+      places.set(id, { place, kept: view?.leave() });
       queueMicrotask(() => {
         place.remove();
         places.delete(id);
@@ -75,14 +128,15 @@ export function renderSurfaces(
       views.delete(id);
     });
     // Whoever sends the message must not own what it draws.
-    view = createUnownedRoot(() => mountSurface(surface, into, options));
+    const before = places.get(id);
+    view = createUnownedRoot(() => mount(surface, into, options ?? {}, voice, before?.kept));
     views.set(id, { view, forget });
-    const place = places.get(id);
-    if (place?.parentNode === into) place.replaceWith(view.element);
+    if (before?.place.parentNode === into) before.place.replaceWith(view.element);
+    if (isNew) voice.news(view.element);
   };
 
-  for (const id of processor.surfaceIds()) draw(processor.surface(id) as SurfaceModel<ComponentImplementation>);
-  const stop = processor.onSurfaceCreated(draw);
+  for (const id of processor.surfaceIds()) draw(processor.surface(id) as SurfaceModel<ComponentImplementation>, false);
+  const stop = processor.onSurfaceCreated(surface => draw(surface));
   const dispose = (): void => {
     stop();
     for (const { view, forget } of views.values()) {
@@ -90,7 +144,7 @@ export function renderSurfaces(
       view.dispose();
     }
     views.clear();
-    for (const place of places.values()) place.remove();
+    for (const { place } of places.values()) place.remove();
   };
   createEffect(() => dispose);
   return { view: id => views.get(id)?.view, dispose };

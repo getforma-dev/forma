@@ -7,15 +7,16 @@ use super::tool::TOOL;
 use crate::data::index;
 use crate::evaluator::MAX_PROBLEMS;
 use crate::pointer::{self, join};
+use crate::surface::MAX_EVENT;
 use crate::types::ErrorCode;
 use crate::Problem;
 
 /// The largest answer that is read, in bytes: a page takes no larger event.
-pub(super) const MAX_ANSWER: usize = 1_048_576;
+pub(super) const MAX_ANSWER: usize = MAX_EVENT;
 
 /// The largest message that is sent, in bytes. The rest of the event is for what stands around it, of
 /// which the surface's id is the longest part.
-pub(super) const MAX_MESSAGE: usize = MAX_ANSWER - 8_192;
+pub(super) const MAX_MESSAGE: usize = MAX_EVENT - 8_192;
 
 /// The member of a surface's data that is the application's.
 pub(super) const APP: &str = "app";

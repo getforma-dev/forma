@@ -268,11 +268,11 @@ describe('catalogs', () => {
 
 it('a surface route over its allowance fails and is named', async () => {
   const { root, dist, write, here } = application();
-  const letters = Array.from({ length: 80_000 }, (_, index) => createHash('md5').update(String(index)).digest('base64')[0]).join('');
+  const letters = Array.from({ length: 120_000 }, (_, index) => createHash('md5').update(String(index)).digest('base64')[0]).join('');
   write('node_modules/@getforma/a2ui/dist/index.js', `export * from './large.js'; ${readFileSync(join(installed, 'dist/index.js'), 'utf8')}`);
   write('node_modules/@getforma/a2ui/dist/large.js', `export const LARGE = ${JSON.stringify(letters)};`);
   write('src/notes.ts', 'import { LARGE } from "@getforma/a2ui"; import { catalog } from "../catalogs/notes/generated/page"; globalThis.catalog = [catalog, LARGE];');
-  await expect(build(here)).rejects.toThrow(/BUILD-819 a route is over its size ceiling .*: \/notes \(whole-page mount\) agent UI code [\d,]+ B against 48,000 B \(notes\.[0-9a-f]+\.js\), the largest parts \(estimated\) @getforma\/a2ui\/dist\/large\.js [\d,]{5,} B, @getforma\/a2ui\/dist\/index\.js \d+ B\. /);
+  await expect(build(here)).rejects.toThrow(/BUILD-819 a route is over its size ceiling .*: \/notes \(whole-page mount\) agent UI code [\d,]+ B against 68,500 B \(notes\.[0-9a-f]+\.js\), the largest parts \(estimated\) @getforma\/a2ui\/dist\/large\.js [\d,]{5,} B, @getforma\/a2ui\/dist\/index\.js \d+ B\. /);
   expect(existsSync(dist)).toBe(false);
   expect(existsSync(join(root, 'dist.size-report.json'))).toBe(true);
 });

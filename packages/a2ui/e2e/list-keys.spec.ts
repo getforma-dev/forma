@@ -71,7 +71,8 @@ test('what a person types in a row, the caret and the focus move with it, while 
   expect(await page.evaluate(() => globalThis.stage.surface.dataModel.get('/rows'))).toEqual([{ id: 'c', note: '' }, { id: 'a', note: '' }, { id: 'b', note: 'my own b note' }]);
   // The key is on another row too now. Nobody can say which one the person was in, so neither says that it is.
   await send([{ id: 'b', note: 'one' }, { id: 'b', note: 'two' }]);
-  expect(await page.evaluate(() => [document.activeElement === document.body, ...globalThis.stage.findAll('input').map(input => (input as HTMLInputElement).value)])).toEqual([true, 'one', 'two']);
+  // The focus is on what is around the rows, and on no field.
+  expect(await page.evaluate(() => [document.activeElement?.className, ...globalThis.stage.findAll('input').map(input => (input as HTMLInputElement).value)])).toEqual(['a2ui-surface', 'one', 'two']);
 });
 
 test('rows with keys that leave let go of their data and their elements, also one that was only pressed', async ({ page }) => {
@@ -97,4 +98,49 @@ test('rows with keys that leave let go of their data and their elements, also on
   await session.send('HeapProfiler.collectGarbage');
   // The last five are on the page.
   expect(await page.evaluate(() => globalThis.gone.filter(each => each.deref()).length)).toBe(5);
+});
+
+test('rows with keys are cut like the others when a surface holds twenty thousand components, and come back when there is room', async ({ page }) => {
+  const draw = (extra: object): Promise<unknown> => page.evaluate(async root => {
+    type Instances = ReturnType<ReturnType<typeof rig.draw>['view']['instances']>;
+    const held = (instances: Instances): number => instances.reduce((sum, { positions }) => [...positions.values()].reduce((sum, position) => sum + held(position()), sum + 1), 0);
+    // Each row has a list of its own, whose rows go where that row goes. Its component is never sent.
+    const rows = (count: number, inside: number, from = 0): object[] => Array.from({ length: count }, (_, n) => ({ id: from + n, tags: Array.from({ length: inside }, (_, tag) => ({ id: tag })) }));
+    const set = rig.draw({ dataModel: { rows: rows(99, 99) }, components: [root, { ...root, id: 'row', children: { path: 'tags', componentId: 'cell' } }] });
+    set.count.stop();
+    const steps: unknown[] = [];
+    const look = async (): Promise<void> => { await null; steps.push([held(set.view.instances()), set.findAll('.a2ui-list').length, set.codes()]); };
+    await look();
+    // The page's own code writes past what a message may.
+    for (const [count, inside] of [[250, 100], [0, 0], [25_000, 1], [99, 99]] as const) {
+      set.surface.dataModel.set('/rows', rows(count, inside));
+      await look();
+    }
+    // None of the rows is one that was there.
+    for (let time = 1; time <= 5; time += 1) set.surface.dataModel.set('/rows', rows(99, 99, time * 1000));
+    await look();
+    set.view.dispose();
+    return { steps, subscriptions: set.processor.activeSubscriptions() };
+  }, list(extra));
+  const cut = 'RECURSION_LIMIT_EXCEEDED cell';
+  const both = [cut, 'RECURSION_LIMIT_EXCEEDED row'];
+  const whole = 1 + 99 + 99 * 99;
+  // Of the ten thousand lists that are drawn one is the list around them, so of its ten thousand rows one is not.
+  for (const extra of [HINT, {}]) expect(await draw(extra)).toEqual({ steps: [
+    [whole, 100, []], [20_000, 251, [cut]], [1, 1, [cut]], [20_000, 10_000, both], [whole, 100, both], [whole, 100, both],
+  ], subscriptions: 0 });
+});
+
+test('five thousand rows that each show all five thousand again are cut before every list reads every key', async ({ page }) => {
+  const seen = await page.evaluate(async ([root, row]) => {
+    const set = rig.draw({ dataModel: { rows: [] }, components: [root, row] });
+    set.count.stop();
+    const start = performance.now();
+    set.surface.dataModel.set('/rows', Array.from({ length: 5000 }, (_, id) => ({ id })));
+    const time = performance.now() - start;
+    await null;
+    return { isQuick: time < 4000, lists: set.findAll('.a2ui-list').length, codes: set.codes() };
+  }, [list(HINT), { ...list(HINT), id: 'row', children: { path: '/rows', componentId: 'cell' } }] as const);
+  // It takes 0.2 s, and 9 s when each of them does.
+  expect(seen).toEqual({ isQuick: true, lists: 5001, codes: ['RECURSION_LIMIT_EXCEEDED cell'] });
 });

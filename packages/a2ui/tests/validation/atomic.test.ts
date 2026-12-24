@@ -17,7 +17,7 @@ const REFUSED: [name: string, message: unknown, code: string, path: string | und
   ['a parent that may not hold it', update(text('new'), box('root', 'a', 'grid', 'cell')), 'UNALLOWED_PARENT', '/components/1/children/2'],
   ['a type that its parent may not hold', update(text('new'), text('cell')), 'UNALLOWED_CHILD', '/components/1'],
   ['too deep a tree', update(text('new'), box('a', 'c0'), ...Array.from({ length: 50 }, (_, index) => box(`c${index}`, `c${index + 1}`))), 'RECURSION_LIMIT_EXCEEDED', undefined],
-  ['too large a tree', update(text('new'), box('root', 'a', 'grid', 'l1'), rowsOf('l1', 'l2', '/rows'), rowsOf('l2', 'l3', '/rows'), text('l3')), 'INTEGRITY_ERROR', '/components'],
+  ['too large a tree', update(text('new'), box('root', 'a', 'grid', 'l1'), rowsOf('l1', 'l2', '/rows'), rowsOf('l2', 'l3', '/rows'), text('l3')), 'RECURSION_LIMIT_EXCEEDED', '/components'],
   ['a reserved key', update(text('a', 'new'), text('x', { '@if': true })), 'INVALID_RESERVED_KEY', '/components/1/text/@if'],
   ['a path that is no path', update(text('a', 'new'), text('x', { '@path': '/a~2' })), 'VALIDATION_FAILED', '/components/1/text/@path'],
   ['a path to a prototype', update(text('a', 'new'), rowsOf('x', 'a', '/__proto__')), 'DATA_ERROR', '/components/1/children/path'],

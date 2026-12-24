@@ -2,6 +2,8 @@
 import type { Scope } from '../engine/dynamic.js';
 import type { A2uiReport } from '../engine/errors.js';
 import type { ValidationResult } from '../generated/types.js';
+import type { Fallbacks } from './fallbacks.js';
+import type { Messages } from './messages.js';
 
 /** What a page's catalogs hold for each component: `Catalog<ComponentImplementation>`. */
 export interface ComponentImplementation {
@@ -64,6 +66,11 @@ export interface RenderContext {
   prop<T = unknown>(name: string, as?: (value: unknown, count: Count) => T): () => T | undefined;
   /** A tracked getter: whether the agent sent the property at all. */
   has(name: string): () => boolean;
+  /**
+   * A tracked getter: whether the property has no value and one may still be on its way, because no run has ended since
+   * the component was last sent. A component that says of something that it is missing waits until this is false.
+   */
+  awaited(name: string): () => boolean;
   /** The same getter as `prop` gives, with a way to write. For a property that a person changes. */
   bind<T = unknown>(name: string, as?: (value: unknown, count: Count) => T): WritableBinding<T>;
   /**
@@ -113,6 +120,8 @@ export interface RenderContext {
    * goes into an attribute only through here.
    */
   media(address: unknown): string | undefined;
+  /** The words that the application gave in place of the package's own: `MountOptions.messages`. */
+  readonly messages: Messages | undefined;
   /**
    * The text of any value: nothing for null, compact JSON for an object or a list. Use it in an `as` that shows data of
    * any type: the text of an object in the data is made once for all the components that show it, until the data changes.
@@ -136,9 +145,13 @@ export interface RenderContext {
 export interface MountOptions {
   /**
    * What the application calls the place where an agent draws. It stands above the surface, where no message and no
-   * component can change or cover it. The default is "Assistant".
+   * component can change or cover it. The default is `messages.label`, which is "Assistant".
    */
   label?: string;
+  /** What stands in for a component that has not arrived or cannot be drawn. Without it: nothing, and one sentence below the surface. */
+  fallbacks?: Fallbacks;
+  /** The words that the package itself says to a person, in place of its English ones: all of them or some. */
+  messages?: Messages;
   /**
    * Where the media of a surface may come from: origins, such as `https://media.example`. With a path that ends in "/",
    * only what is below it. The default is the page's own origin. A list replaces the default. The page's own policy

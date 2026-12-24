@@ -6,6 +6,7 @@ import type { Catalog, ComponentEntry } from '../engine/catalog.js';
 import { isObject, own } from '../engine/json.js';
 import { dress, keepControls, keepPressable } from './element.js';
 import { listen } from './gestures.js';
+import type { Messages } from './messages.js';
 import type { CatalogParts, Has, Parts } from './parts.js';
 import type { ComponentImplementation, Count, RenderContext, WritableBinding } from './types.js';
 import { formsOf, kindsOf, type Get, type Kind, type Rule } from './values.js';
@@ -39,6 +40,12 @@ export interface Self {
 
 /** Behind the props of an instance, under a name that no setting can have. */
 const SELF = Symbol('self');
+
+/** The application's words, for a view that the package brings. Read it when the view is on the page, not while it is described. */
+export const messagesOf = (props: object): Messages | undefined => contextOf(props).messages;
+
+/** What an instance draws with, for a view that the package brings. */
+export const contextOf = (props: object): RenderContext => (props as { readonly [SELF]: Self })[SELF].context;
 
 function compiled(schema: Schema, parts: Parts<never>): ComponentImplementation {
   const { at, draw, on, inside = {}, state = {}, derive = {}, first = {}, later = {} } = parts;

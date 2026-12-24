@@ -131,7 +131,7 @@ async fn reply(
         });
     }
 
-    // 3. Your model decides what follows, from `input.history()` and what is settled.
+    // 3. Your model decides what follows, from `input.answered_history()` and what is settled.
     match your_model(&input, &settled).await {
         Next::Say(text) => run.text(id("answer"), text).await?,
         Next::Book(seats) if input.page_tools().iter().any(|tool| tool.name == "book") => {

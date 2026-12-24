@@ -10,7 +10,7 @@ export default fromDocument(document, {
     keys: { options: 'value' }, state: { filter: '' },
     derive: {
       // The data may name several options where one can be chosen. `spare` is each after the first: nothing is, until the page runs.
-      picked: inPage(''), 'options.named': keyIn('value'), 'options.spare': inPage(false),
+      group: inPage(''), picked: inPage(''), 'options.named': keyIn('value'), 'options.spare': inPage(false),
       'options.chosen': when('options.named', { true: when('options.spare', { true: false, false: true }), false: false }),
       'options.hidden': inPage(false),
       type: when('variant', { multipleSelection: 'checkbox', mutuallyExclusive: 'radio' }),

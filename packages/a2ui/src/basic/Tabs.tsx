@@ -4,7 +4,7 @@ import type { TabsDerive, TabsHandlers, TabsProps } from '../generated/basic-pro
 export function Tabs(props: TabsProps) {
   return (
     <div class="a2ui-tabs">
-      <div class="a2ui-tabs-list" role="tablist">
+      <div class="a2ui-tabs-list" role="tablist" data-control="">
         {createList(() => props.tabs, tab => tab.key, tab => (
           <button type="button" class="a2ui-tab" role="tab" id={() => tab.tab} data-key={() => tab.key} aria-controls={() => tab.panel} aria-selected={() => tab.state} tabIndex={() => tab.tabindex}>{() => tab.title}</button> as HTMLElement
         ))}

@@ -47,11 +47,11 @@ Numbers have two sources. *Spike*: the scratch code of FORMA-463, one surface of
 | State, `keyIn`, `when` | A state has its first value. The two rules are computed from `server.json`. So the first tab is open, and only its panel is in the tree (S, `tabs_switch_content`). A Modal is closed | S, F | |
 | An `inPage` value | Its `first` value. An Icon has no path and a DateTimeInput is empty until the page runs ([DEFINITION.md](DEFINITION.md) sections 8 and 9) | F | Those two appear late |
 | `weight` | `style="flex-grow: 2;"` on the instance's element, in the text a browser gives that style. Only for a number of at most six decimals that is not negative and has no exponent. Any other is left to the page | F | See below |
-| `@accessibility` | The attributes that `renderer/accessibility.ts` maps, from the same table | F | A second writer of one small table, held by G5 |
+| `@accessibility` | The attributes of the table in D33 of [ARCHITECTURE.md](ARCHITECTURE.md), held to the rows of `packages/a2ui/tests/fixtures/accessibility.json`: `rows` for the table, `sent` for what an agent may send. A text is trimmed, an empty one is none, and a number is its text. **A label that says the same as the frame's is not written**, whatever its case, its width and its signs, because the page does not take away what a server should not have written. `live` and `hidden` go on the component's element, `label` and `description` on the element with `data-control` in its own markup, if there is one. A server only adds attributes. Where a row takes one away, the page does it: then it also joins the error of a field to the description, and reads the words on a control that a label leaves out | F | A second writer of one small table, held by G5 |
 | DOM ids | `domId`: the prefix `a2ui-<surfaceId>`, then the way from the root, each part as `encodeURIComponent` writes it. A served surface always has that prefix. Where the way has more than 1,024 characters the page puts a number, which depends on the order of drawing, so `render` refuses such a surface | F | |
 | Checks | `invalid`, `error` and `hint`, as the page computes them at its first draw. What the page shows then of a field that fails `required`, the first HTML shows too | S for what a check is, F | |
 | Focus | None is set. Focus that a person gives a field before the page takes over stays, with its caret (measured) | C | |
-| Left out | Handlers. Fallbacks and status placeholders (FORMA-497), which are the application's code. Whatever a late function gives (section 3) | F | |
+| Left out | Handlers. Fallbacks and status placeholders (FORMA-497), which are the application's code. The package's own words, whose places are hidden or closed at first: the page writes them. Whatever a late function gives (section 3) | F | |
 | Not served at all | Markup from an agent, and components that an agent defines. A surface holds only components of a catalog that was loaded at startup. Untrusted markup has its own route: FORMA-239, FORMA-240 and FORMA-241. A response that is sent in parts, so that a surface could follow the page, is FORMA-226. Today a response is complete when it leaves (C) | C, F | |
 
 **`weight` is written, which changes the earlier plan.** The plan was that the server leaves it out. Then every Row with weights changes its proportions when the page takes over, and G5 could not say "the same DOM". Core takes an attribute on a served element that the page's tree does not describe (measured: 139 of 139 nodes kept, no write). It is a number and never an agent's string, so AS-12 holds. A page whose policy forbids style attributes ignores it, and sets the property when it takes over.
@@ -300,7 +300,7 @@ Measured on one surface: a Card, a Column, a List from a template (each row a Ro
 
 | Script | gzip | Allowance |
 |---|---|---|
-| `@getforma/a2ui/adopt`: the prototype, with 4.4 in it | 1,116 | **2,000**, with a ratchet of its own. Not in the 48,000 |
+| `@getforma/a2ui/adopt`: the prototype, with 4.4 in it | 1,116 | **2,000**, with a ratchet of its own. Not in the 68,500 |
 | Core's strict adoption, on a page that has no island | 14,198 | Core is not counted. A page with an island has it already |
 | `Evaluation.computed`, in `engine/` | under 100 | In the engine's line |
 

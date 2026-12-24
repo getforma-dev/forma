@@ -144,10 +144,10 @@ describe('the agent UI packages have an allowance of their own (FORMA-459)', () 
     expect(surface.forma.raw).toBeGreaterThanOrEqual(CORE_PAD);
     expect(surface.forma.raw).toBeLessThan(CORE_PAD + 200);
     expect(surface.forma.gzip + surface.agentUi!.gzip + surface.application.gzip).toBe(surface.gzip);
-    expect(surface.agentUi!.gzip).toBeLessThan(48_000);
-    expect(surface.ceilings).toEqual({ forma: 28_420, javascript: 76_800 + surface.agentUi!.gzip, agentUi: 48_000 });
-    expect(surface.budget!.metrics.agentUi).toMatchObject({ actual: surface.agentUi!.gzip, effective: { warning: 43_200, error: 48_000 }, severity: 'ok' });
-    expect(lines.join('\n')).toMatch(/\/about +whole-page mount +Forma [\d,]+ of 28,420 B +agent UI [\d,]+ of 48,000 B +JavaScript [\d,]+ of [\d,]+ B/);
+    expect(surface.agentUi!.gzip).toBeLessThan(68_500);
+    expect(surface.ceilings).toEqual({ forma: 28_420, javascript: 76_800 + surface.agentUi!.gzip, agentUi: 68_500 });
+    expect(surface.budget!.metrics.agentUi).toMatchObject({ actual: surface.agentUi!.gzip, effective: { warning: 61_650, error: 68_500 }, severity: 'ok' });
+    expect(lines.join('\n')).toMatch(/\/about +whole-page mount +Forma [\d,]+ of 28,420 B +agent UI [\d,]+ of 68,500 B +JavaScript [\d,]+ of [\d,]+ B/);
     expect(lines.join('\n')).toContain(` of ${(76_800 + surface.agentUi!.gzip).toLocaleString('en-US')} B`);
 
     // The other routes of the same application carry no trace of it.
@@ -157,28 +157,28 @@ describe('the agent UI packages have an allowance of their own (FORMA-459)', () 
   });
 
   it('passes at both ceilings and fails one byte over either, naming the figure', () => {
-    expect(AGENT_UI_CEILING_GZIP).toBe(48_000);
-    expect(agentRoute(48_000, 28_420, 0).exceeded).toEqual([]);
-    const agentUi = agentRoute(48_001, 28_420, 0);
+    expect(AGENT_UI_CEILING_GZIP).toBe(68_500);
+    expect(agentRoute(68_500, 28_420, 0).exceeded).toEqual([]);
+    const agentUi = agentRoute(68_501, 28_420, 0);
     expect(agentUi.exceeded).toEqual(['agentUi']);
-    expect(routeSizeFailure([agentUi])!.message).toContain('/chat (islands) agent UI code 48,001 B against 48,000 B (chat.abc12345.js)');
+    expect(routeSizeFailure([agentUi])!.message).toContain('/chat (islands) agent UI code 68,501 B against 68,500 B (chat.abc12345.js)');
     // Neither allowance can be spent on the other's code.
     const forma = agentRoute(1, 28_421, 0);
     expect(forma.exceeded).toEqual(['forma']);
     expect(routeSizeFailure([forma])!.message).toContain('Forma code 28,421 B against 28,420 B');
   });
 
-  it('adds the measured agent UI bytes, up to 48,000 B, to the JavaScript ceiling of every class that may ship any', () => {
-    expect(agentRoute(48_000, 0, 76_800).exceeded).toEqual([]);
-    expect(agentRoute(48_000, 0, 76_801).exceeded).toEqual(['javascript']);
-    // One byte of agent UI code makes room for one byte, not for 48,000 B of the application's own.
+  it('adds the measured agent UI bytes, up to 68,500 B, to the JavaScript ceiling of every class that may ship any', () => {
+    expect(agentRoute(68_500, 0, 76_800).exceeded).toEqual([]);
+    expect(agentRoute(68_500, 0, 76_801).exceeded).toEqual(['javascript']);
+    // One byte of agent UI code makes room for one byte, not for 68,500 B of the application's own.
     expect(agentRoute(1, 0, 76_800).exceeded).toEqual([]);
     expect(agentRoute(1, 0, 76_801).exceeded).toEqual(['javascript']);
     for (const [routeClass, canvas] of [['islands', false], ['islands', true], ['whole-page-mount', false], ['navigation-group', false]] as const) {
       const plain = routeCeilings(routeClass, canvas);
       expect(plain).not.toHaveProperty('agentUi');
-      for (const [measured, added] of [[0, 0], [20_000, 20_000], [48_000, 48_000], [48_001, 48_000]] as const) {
-        expect(routeCeilings(routeClass, canvas, measured)).toEqual({ forma: plain.forma, javascript: plain.javascript + added, agentUi: 48_000 });
+      for (const [measured, added] of [[0, 0], [20_000, 20_000], [68_500, 68_500], [68_501, 68_500]] as const) {
+        expect(routeCeilings(routeClass, canvas, measured)).toEqual({ forma: plain.forma, javascript: plain.javascript + added, agentUi: 68_500 });
       }
     }
     expect(routeCeilings('no-interactive-region', false, 1_000)).toEqual({ forma: 0, javascript: 0 });
@@ -187,9 +187,9 @@ describe('the agent UI packages have an allowance of their own (FORMA-459)', () 
 
   it('fails a build whose agent UI code is over the allowance', async () => {
     const { root, dist, config } = fixture();
-    standIn(root, '@getforma/a2ui', padding(80_000, 13));
+    standIn(root, '@getforma/a2ui', padding(120_000, 13));
     writeFileSync(join(root, 'src/about.ts'), 'import { PAD } from "@getforma/a2ui"; globalThis.surface = PAD;');
-    await expect(build(config)).rejects.toThrow(/BUILD-819 .*: \/about \(whole-page mount\) agent UI code [\d,]+ B against 48,000 B/);
+    await expect(build(config)).rejects.toThrow(/BUILD-819 .*: \/about \(whole-page mount\) agent UI code [\d,]+ B against 68,500 B/);
     expect(existsSync(dist)).toBe(false);
   });
 });

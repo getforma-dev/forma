@@ -26,6 +26,12 @@ export function isOwn({ surface }: View, { componentId, type, catalog }: Held): 
   return model.type() === type && model.catalog() === catalog;
 }
 
+/** A tracked getter, and how to end it before its instance does. */
+export interface Tracked<T> {
+  (): T | undefined;
+  release?: () => void;
+}
+
 /**
  * A getter for what `compute` makes of the instance's component and the data. It computes again when a property or a
  * path that it read last time changes, and wakes its readers unless the result is the `same`. What `compute` throws is
@@ -37,9 +43,10 @@ export function isOwn({ surface }: View, { componentId, type, catalog }: Held): 
  *
  * It holds its data subscriptions itself: a cleanup inside a computed would go to whatever reads it (FORMA-560).
  */
-export function tracked<T>(view: View, instance: Held, compute: (read: Read, budget: Budget) => T, same: (before: T | undefined, now: T | undefined) => boolean = unchanged): () => T | undefined {
+export function tracked<T>(view: View, instance: Held, compute: (read: Read, budget: Budget) => T, same: (before: T | undefined, now: T | undefined) => boolean = unchanged): Tracked<T> {
   const { bounds } = view;
   let held: Map<string, Subscription> | undefined;
+  let over = false;
   let version: ReturnType<typeof createSignal<number>> | undefined;
   /** Made for a getter that was left out. */
   let again: (() => void) | undefined;
@@ -48,7 +55,7 @@ export function tracked<T>(view: View, instance: Held, compute: (read: Read, bud
   let spent: { readonly of: Budget; readonly input: number; readonly values: number } | undefined;
   const cell = createComputed<{ readonly value: T | undefined }>(before => {
     version?.[0]();
-    if (instance.released || !isOwn(view, instance)) return before ?? { value: undefined };
+    if (over || instance.released || !isOwn(view, instance)) return before ?? { value: undefined };
     let reading: Map<string, Subscription> | undefined;
     const read: Read = path => {
       // Not kept: each row has a text of its own for it.
@@ -103,12 +110,17 @@ export function tracked<T>(view: View, instance: Held, compute: (read: Read, bud
     held = reading;
     return before !== undefined && same(before.value, value) ? before : { value };
   });
-  instance.releases.push(() => {
-    // The instance has left, and gave back what it counted for them.
+  const release = (): void => {
+    over = true;
+    instance.releases.delete(release);
+    // An instance that has left gave back what it counted for them.
     held?.forEach(subscription => subscription.unsubscribe());
     // A signal holds on to a computed until its last reader ends, and one that was read outside a binding never had a
     // reader. So it gets one, which ends at once.
     runWithOwner(null, () => createEffect(() => { cell(); }))();
-  });
-  return () => cell().value;
+  };
+  instance.releases.add(release);
+  const getter: Tracked<T> = () => cell().value;
+  getter.release = release;
+  return getter;
 }

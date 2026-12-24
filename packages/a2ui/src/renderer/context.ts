@@ -14,6 +14,7 @@ import { childOf, childrenOf } from './children.js';
 import { openDialog } from './dialog.js';
 import { DoubleClicks, happensElsewhere } from './double-click.js';
 import type { Held, References, View } from './kernel.js';
+import { wordsFor, type Messages } from './messages.js';
 import { tracked } from './tracked.js';
 import type { Count, RenderContext, WritableBinding } from './types.js';
 
@@ -28,7 +29,7 @@ export type Place = (view: View, parent: Held, property: string, references: Ref
 function wayOf(view: View, instance?: Held): string {
   if (instance === undefined) {
     if (view.way === undefined) {
-      const way = isLong(view.idPrefix) ? view.idPrefix : `${encodeURIComponent(view.idPrefix)}:`;
+      const way = isLong(view.idPrefix) ? view.idPrefix : `${step(view.idPrefix)}:`;
       // The next surface may have such a long id too, so this one is told apart by chance.
       view.way = isLong(way) ? `a2ui~${crypto.getRandomValues(new Uint32Array(3)).join('-')}:` : way;
     }
@@ -37,12 +38,15 @@ function wayOf(view: View, instance?: Held): string {
   if (instance.way === undefined) {
     const { parent, property, componentId, suffix } = instance;
     const around = wayOf(view, parent);
-    const way = `${around}${encodeURIComponent(property)}:${encodeURIComponent(componentId + suffix)}:`;
+    const way = `${around}${step(property)}:${step(componentId + suffix)}:`;
     // No way that is written out has a number there: what follows the start is the property that holds the root, which is "".
     instance.way = isLong(way) ? `${wayOf(view)}${view.numbered += 1}:` : way;
   }
   return instance.way;
 }
+
+/** One step of a DOM id. A path may hold half of a character, which cannot be encoded. */
+const step = (text: string): string => encodeURIComponent(text.replace(/\p{Surrogate}/gu, '\ufffd'));
 
 function asItIs<T>(value: unknown, count: Count): T {
   if (typeof value === 'string') count(value.length);
@@ -108,11 +112,23 @@ export class Context implements RenderContext {
   }
 
   checks(): () => readonly ValidationResult[] {
+    const { messages } = this;
     const results = this.counted((read, budget, count) => {
-      const { validationResults } = evaluateChecks(this.model.property('@checks'), this.evaluation(read, budget));
-      // A result is something to keep, whatever it says, and so is each member that the standard does not name.
-      for (const result of validationResults) count((result.message?.length ?? 0) + Math.max(1, Object.keys(result).length - 3));
-      return validationResults;
+      const evaluation = this.evaluation(read, budget);
+      /** The package's own sentences, each with what a person is told in its place. Why a rule could not be worked out is for the report. */
+      const ours = new Map([[wordsFor('email').text, wordsFor('email', messages).text]]);
+      const failed = (error: unknown): void => {
+        ours.set(reportOf(error).message, wordsFor('unchecked', messages).text);
+        evaluation.failed?.(error);
+      };
+      const { validationResults } = evaluateChecks(this.model.property('@checks'), { ...evaluation, failed });
+      return validationResults.map(result => {
+        const { message = '' } = result;
+        const said = ours.get(message);
+        // A result is something to keep, whatever it says, and so is each member that the standard does not name.
+        count((said ?? message).length + Math.max(1, Object.keys(result).length - 3));
+        return said === undefined ? result : { ...result, message: said };
+      });
     });
     // Without an answer nothing was checked, and that is no reason to let a person go on.
     return () => results() ?? UNCHECKED;
@@ -120,6 +136,11 @@ export class Context implements RenderContext {
 
   has(name: string): () => boolean {
     return tracked(this.view, this.instance, () => this.model.has(name)) as () => boolean;
+  }
+
+  awaited(name: string): () => boolean {
+    const isThere = this.prop(name, value => value !== undefined && value !== null);
+    return () => isThere() !== true && !this.view.surface.isSettled(this.componentId);
   }
 
   child(name: string, now = propertyAt(this.model, name)): Node {
@@ -157,11 +178,18 @@ export class Context implements RenderContext {
   }
 
   openDialog(dialog: HTMLDialogElement | null): void {
-    if (dialog !== null) openDialog(this.instance, dialog);
+    if (dialog === null) return;
+    // It leaves the component's element, and is still the component's.
+    this.view.owners.set(dialog, this.instance);
+    openDialog(this.instance, dialog);
   }
 
   media(address: unknown): string | undefined {
     return this.view.media(address);
+  }
+
+  get messages(): Messages | undefined {
+    return this.view.messages;
   }
 
   adopting(): boolean {
@@ -179,7 +207,7 @@ export class Context implements RenderContext {
   }
 
   domId(part = ''): string {
-    return wayOf(this.view, this.instance) + encodeURIComponent(part);
+    return wayOf(this.view, this.instance) + step(part);
   }
 
   /** A getter for a property. `held` may put another value in its place. */

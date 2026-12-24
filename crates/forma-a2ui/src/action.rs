@@ -20,10 +20,11 @@ const MAX_TAKEN: usize = 256;
 ///
 /// It is plain data for a thread store to keep, one for each thread, in memory or as JSON. An action that was
 /// offered on another thread is not in it, so it is refused. A new thread has the empty one, the default.
+/// A member that a later version of this crate adds is passed over, so a release can be taken back.
 ///
 /// Hold the thread's lock, or its row, from [`decode_action`] until the change is saved.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub struct IssuedActions {
     surfaces: BTreeMap<String, IssuedSurface>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -31,7 +32,7 @@ pub struct IssuedActions {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 struct IssuedSurface {
     send_data_model: bool,
     actions: Vec<IssuedAction>,
@@ -39,7 +40,7 @@ struct IssuedSurface {
 
 /// An action as a component offers it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 struct IssuedAction {
     component_id: String,
     component: String,
@@ -55,7 +56,7 @@ struct IssuedAction {
 
 /// One press of one button. A retry of it has the same time, and a new press another.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 struct Press {
     surface_id: String,
     component_id: String,

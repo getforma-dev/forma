@@ -28,6 +28,7 @@
  ],
  "conformance/core/message_processor_v1_0.yaml": [
   "test_composition_constraints_preserved_on_partial_parent_update",
+  "test_expanded_node_limit_at_limit",
   "test_permissive_mode_allows_dangling_references",
   "test_permissive_mode_allows_orphan_components",
   "test_v10_at_catalog_id_routes_when_target_declares_optional_custom_catalog_id",
