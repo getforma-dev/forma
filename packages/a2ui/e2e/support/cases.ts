@@ -37,7 +37,7 @@ async function step(page: Page, surfaceId: string, addresses: string[], act: () 
 
 // ---- render_surface
 
-const STEP_KEYS = ['op', 'messages', 'targetNode', 'userActivation', 'expectViewTree', 'expectDataModel', 'expectSameViewIdentity', 'expectNewViewIdentity', 'expectDisposedNodes',
+const STEP_KEYS = ['op', 'messages', 'targetNode', 'userActivation', 'inputValue', 'expectViewTree', 'expectDataModel', 'expectSameViewIdentity', 'expectNewViewIdentity', 'expectDisposedNodes',
   'expectActiveSubscriptions', 'expectSurfaceRemoved', 'expectErrors', 'expectActions', 'expectOutbound', 'expectThemeAbsent'];
 
 async function renderSurface(page: Page, testCase: Case, rules?: Rules): Promise<void> {
@@ -79,11 +79,18 @@ async function renderSurface(page: Page, testCase: Case, rules?: Rules): Promise
   }
 }
 
-async function perform(page: Page, { op, messages, targetNode, userActivation }: Fields, where: string): Promise<void> {
+async function perform(page: Page, { op, messages, targetNode, userActivation, inputValue }: Fields, where: string): Promise<void> {
   if (op === 'process_messages') return page.evaluate(messages => conformance.current!.send(messages), messages);
   if (op === 'unmount_surface') return page.evaluate(() => conformance.current!.unmount());
+  // What a person enters, by the component that takes it. FORMA-491 and FORMA-492 add theirs.
+  if (op === 'user_input') {
+    const target = page.locator(`[data-a2ui-id=${JSON.stringify(targetNode)}]`);
+    assert.equal(await target.getAttribute('class'), 'a2ui-tabs', `${where}: the harness cannot enter anything there yet`);
+    return target.getByRole('tab').nth(Number(inputValue)).click({ timeout: 2_000 });
+  }
   if (op === 'user_gesture' || op === 'programmatic_invoke') {
-    assert.equal(userActivation, op === 'user_gesture', `${where}: only a person's gesture is one`);
+    // A case may leave it out where nothing depends on it.
+    assert.equal(userActivation ?? op === 'user_gesture', op === 'user_gesture', `${where}: only a person's gesture is one`);
     const target = page.locator(`button[data-a2ui-id=${JSON.stringify(targetNode)}]`);
     return op === 'user_gesture' ? target.click({ timeout: 2_000 }) : target.evaluate(button => (button as HTMLElement).click(), undefined, { timeout: 2_000 });
   }

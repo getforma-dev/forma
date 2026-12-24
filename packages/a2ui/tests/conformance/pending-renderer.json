@@ -13,12 +13,6 @@
       "link_rendered_as_text_without_target"
     ]
   },
-  "FORMA-490": {
-    "conformance/core/adapter_conformance.yaml": [
-      "tabs_switch_content",
-      "modal_open_shows_content"
-    ]
-  },
   "FORMA-491": {
     "conformance/core/adapter_conformance.yaml": [
       "two_way_binding_control_write_updates_dependents",

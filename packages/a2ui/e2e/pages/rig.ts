@@ -80,8 +80,8 @@ function draw(body: Body, options?: MountOptions) {
 }
 
 /**
- * The nodes a server would send for what `view` shows: the same elements, with core's comments around each list and each
- * bound text, and the key on each row. `keyOf` gives the key of a row that a component's own list made.
+ * The nodes a server would send for what `view` shows: the same elements, with core's comments around each list, each
+ * part that comes and goes and each bound text, and the key on each row. `keyOf` gives the key of a row that a component's own list made.
  */
 function serve(view: SurfaceView, keyOf: (row: Element) => string | undefined): HTMLElement {
   const drawn = [...view.element.querySelectorAll('[data-a2ui-id]')];
@@ -95,7 +95,7 @@ function serve(view: SurfaceView, keyOf: (row: Element) => string | undefined): 
   };
   visit(view.instances());
   const copy = (node: Node): Node[] => {
-    if (node instanceof Comment) return [document.createComment(node.data === 'forma-list-start' ? 'f:l0' : '/f:l0')];
+    if (node instanceof Comment) return [document.createComment({ 'forma-list-start': 'f:l0', 'forma-show': 'f:s0', '/forma-show': '/f:s0' }[node.data] ?? '/f:l0')];
     if (node instanceof Text) return [document.createComment('f:t0'), document.createTextNode(node.data || '\u200b'), document.createComment('/f:t0')];
     const element = node.cloneNode() as Element;
     const key = keys.get(node as Element) ?? keyOf(node as Element);

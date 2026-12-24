@@ -22,7 +22,10 @@
 - A setting that a catalog document types as a `ComponentId`, and an action in a union, keep their meaning in a generated table. Before, a missing child or a cycle through such a setting was not found.
 - `catalogFromDocument` in `@getforma/a2ui/testing`: a catalog from its JSON Schema document.
 - The renderer, in `@getforma/a2ui`: `mountSurface` and `renderSurfaces` draw a surface inside a labelled frame and keep it in step, so that a change touches only what it is about. A component that throws leaves an empty place and is reported. One surface draws at most 10,000 components and 10,000,000 characters of text.
-- `basicCatalog` in `@getforma/a2ui/basic`, with Text, Row, Column, List, Card and Button in their simplest form, each with its `weight`. The other twelve are known and not drawn yet.
+- Row, Column, List and Card with every setting of the catalog, as attributes for a stylesheet. Tabs and Modal of the Basic Catalog, for the mouse, the keyboard and a screen reader. The dialog of a Modal stays inside its surface, under the label that says who drew it.
+- `openDialog` for a component of your own, in a handler or in a `RenderContext`. Use it in place of `showModal()`, which covers the label.
+- The key hint: `"dev_getforma_key": { "version": 1, "path": "id" }` in the metadata extensions of the component that holds a template. A row that moves then keeps its elements, the focus and what was typed in it. Without it rows are matched by position, as the standard has it.
+- `basicCatalog` in `@getforma/a2ui/basic`, with Text and Button in their simplest form, each with its `weight`. Those that are not drawn yet are known.
 - `describeView` in `@getforma/a2ui/testing`: the tree that a view shows.
 - Functions: `{"@call": ...}` in a property, in an argument, in a `${...}` template and as an action, each in the catalog it belongs to, with the caller rule, the gesture rule and one budget for a whole evaluation. `evaluateChecks` runs the `@checks` of a component, and `coerce` gives a resolved value the type its table asks for.
 - The 14 functions of the Basic Catalog. They format in the locale of the page. `openUrl` takes complete http and https addresses, runs only in a gesture, opens one window for a press, and asks `onOpenUrl` first. Neither a pattern of `regex` nor a large text can hang a page. They come with `basicCatalog`.
