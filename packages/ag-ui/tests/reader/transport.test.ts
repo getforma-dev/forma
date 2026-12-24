@@ -128,6 +128,13 @@ describe('what the page sent joins the conversation', () => {
     expect(client.store.conversation().map(({ id }) => id)).toEqual(['u', 'a', 'r1', 'u2', 'u3']);
   });
 
+  it('once for a response: a later run in it may have dropped the message', async () => {
+    const dropAll: EventFamily<undefined> = { name: 'drop', types: ['CUSTOM'], init: () => undefined, reduce: (_event, { conversation }) => conversation.replace([]) };
+    const client = createAgUiClient({ url: '/run', families: [dropAll], fetch: replayFetch([STARTED, { type: 'CUSTOM', name: 'drop', value: 1 }, FINISHED, STARTED, FINISHED]).fetch });
+    await client.run({ ...REQUEST, messages: [USER] });
+    expect(client.store.conversation()).toEqual([]);
+  });
+
   it.each<[string, unknown[]]>([['a stream that never starts a run', []], ['a run that fails before it begins', [{ type: 'RUN_ERROR', message: 'busy' }]]])(
     'a request that fails before that changes nothing: %s', async (_name, stream) => {
       const replay = replayFetch(stream, [STARTED, FINISHED]);

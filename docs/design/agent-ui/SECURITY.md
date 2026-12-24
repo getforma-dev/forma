@@ -212,7 +212,7 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-3 | FORMA-483 | `crates/forma-a2ui/tests/builder.rs` > "every_surface_the_builder_writes_passes_strict_validation" | planned |
 | AS-4 | FORMA-467 | `crates/forma-ag-ui/tests/trust_policy.rs` > "client_system_and_assistant_messages_never_reach_the_history"; "client_tools_outside_the_allow_list_are_dropped_and_named"; "client_state_that_fails_its_schema_is_refused"; "undeclared_context_and_forwarded_props_are_dropped" | planned |
 | AS-4 | FORMA-467 | `crates/forma-ag-ui/tests/thread_store.rs` > "a_thread_id_from_another_owner_reads_no_history" | planned |
-| AS-5 | FORMA-469 | `packages/ag-ui/tests/reader/caps.test.ts` > "cap %s: one over ends the run with %s, and exactly at the cap passes" (line, event, buffered, response bytes, events, silence, response time, JSON depth inside a state snapshot); "many small runs in one response do not reset the caps" | planned |
+| AS-5 | FORMA-469 | `packages/ag-ui/tests/reader/caps.test.ts` > "cap %s: one over ends the run with %s, and exactly at the cap passes" (line, event, buffered, response bytes, events, silence, response time, JSON depth inside a state snapshot); "many small runs in one response do not reset the caps" | proved |
 | AS-5 | FORMA-477 | upstream `validator_v1_0.yaml` > `test_v10_component_nesting_depth_at_limit`, `test_v10_component_nesting_depth_one_past_limit_error`; then `packages/a2ui/tests/validation/caps.test.ts` > "nested templates past 10,000 expanded nodes are refused before any node is built"; "the 10,001st component and the 33rd surface are refused" | planned |
 | AS-5 | FORMA-473 | `packages/ag-ui/tests/state/patch-caps.test.ts` > "a patch of 1,001 operations is refused whole"; "thirty copy operations that double %s stop at 100,000 values" (state, activity content) | planned |
 | AS-5 | FORMA-467 | `crates/forma-ag-ui/tests/limits.rs` > "a_body_one_byte_over_the_cap_gets_413_and_no_stream"; "a_conversation_longer_than_the_kept_history_is_served"; "json_nested_65_deep_is_refused_without_a_panic" | planned |
@@ -224,7 +224,7 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-8 | FORMA-466 | `crates/forma-ag-ui/tests/errors.rs` > "run_error_carries_a_code_and_a_fixed_sentence_never_the_source_error" | planned |
 | AS-8 | FORMA-476 | `packages/a2ui/tests/engine/error-report.test.ts` > "an error report names the path and never a value from the data model" | planned |
 | AS-9 | FORMA-534 | `packages/a2ui/e2e/policy.spec.ts` > "the gallery and a full run raise no policy violation in Chromium, Firefox and WebKit"; "the packages create no Trusted Types policy" | planned |
-| AS-9 | FORMA-469 | `packages/ag-ui/tests/reader/same-origin.test.ts` > "an endpoint on another origin is refused before any request" | planned |
+| AS-9 | FORMA-469 | `packages/ag-ui/tests/reader/same-origin.test.ts` > "an endpoint on another origin is refused before any request" | proved |
 | AS-10 | FORMA-483 | `crates/forma-a2ui/tests/action_decoder.rs` > "an_action_not_issued_for_the_surface_is_refused"; "an_action_issued_on_another_thread_is_refused"; "a_context_outside_the_declared_shape_is_refused" | planned |
 | AS-11 | FORMA-534 | `packages/a2ui/e2e/exfiltration.spec.ts` > "a surface with image, video and audio addresses on another origin sends no request there" | planned |
 | AS-11 | FORMA-489 | `packages/a2ui/tests/basic/media-address.test.ts` > "an address whose origin is not on the host's list is left absent" | planned |
@@ -244,8 +244,8 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-18 | FORMA-473 | `packages/ag-ui/tests/state/json-patch-prototype.test.ts` > "a patch path through %s is refused and Object.prototype is unchanged" | planned |
 | AS-18 | FORMA-477 | upstream `error_responses.yaml` > `test_error_response_update_data_model_prototype_pollution` | planned |
 | AS-18 | FORMA-476 | `packages/a2ui/tests/engine/prototype-keys.test.ts` > "a data path, component id or surface id named %s is refused and Object.prototype is unchanged" | planned |
-| AS-19 | FORMA-469 | `packages/ag-ui/tests/reader/truncation.test.ts` > "a stream that ends without its last event is reported as cut, never as finished" | planned |
-| AS-19 | FORMA-469 | `packages/ag-ui/tests/reader/order.test.ts` > "after RUN_FINISHED only RUN_ERROR or a new RUN_STARTED reaches application code" | planned |
+| AS-19 | FORMA-469 | `packages/ag-ui/tests/reader/truncation.test.ts` > "a stream that ends without its last event is reported as cut, never as finished" | proved |
+| AS-19 | FORMA-469 | `packages/ag-ui/tests/reader/order.test.ts` > "after RUN_FINISHED only RUN_ERROR or a new RUN_STARTED reaches application code" | proved |
 | AS-19 | FORMA-466 | `crates/forma-ag-ui/tests/builder.rs` > "every_sequence_the_builder_allows_validates_against_the_official_schema" | planned |
 | AS-20 | FORMA-478 | upstream `expressions.yaml` > `test_expr_error_max_depth_nested_interpolations`; then `packages/a2ui/tests/functions/regex-safety.test.ts` > "the pattern %s is refused before any match runs" | planned |
 | AS-21 | FORMA-467 | `crates/forma-ag-ui/tests/tool_results.rs` > "a_result_for_a_call_this_server_did_not_issue_is_refused"; "a_repeated_result_is_refused"; "a_result_that_fails_its_schema_is_refused" | planned |

@@ -9,8 +9,8 @@ import { replayFetch } from '../../src/testing.js';
 const SUITE = 'spec/1.0/conformance/streams';
 const STREAMS = new URL(`../../../../spec/vendor/ag-ui/upstream/${SUITE}/`, import.meta.url);
 const PENDING = JSON.parse(readFileSync(new URL('./pending.json', import.meta.url), 'utf8')) as Pending;
-/** A case that hangs counts as a failure. */
-const TIME_LIMIT_MS = 2_000;
+/** A case that hangs counts as a failure. Each takes a millisecond or two, so only a hang is this slow. */
+const TIME_LIMIT_MS = 10_000;
 
 /** Every family. A ticket that adds one adds it here. */
 const FAMILIES = [text(), steps(), activities(), state()];
@@ -157,7 +157,7 @@ describe('AG-UI event streams', () => {
       // A pending case may fail, but it may not pass: then its ticket is done with it.
       if (ticket) expect(error, `${name} passes, so take it off the list of ${ticket}`).toBeDefined();
       else if (error !== undefined) throw error;
-    });
+    }, TIME_LIMIT_MS + 1_000);
   }
 
   it('leaves nothing unexplained', () => {

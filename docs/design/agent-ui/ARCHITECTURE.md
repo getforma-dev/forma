@@ -77,21 +77,21 @@ All paths are under `packages/ag-ui/src/`.
 | `generated/schema.ts`, `generated/capabilities-schema.ts` | The check tables: events and the run request; an agent's capabilities | `AG_UI_SCHEMA` with the places `EVENT` and `RUN_AGENT_INPUT`; `AG_UI_CAPABILITIES_SCHEMA` | FORMA-465 |
 | `enforce.ts` | Measures the depth of the whole payload against `maxJsonDepth`, because `check` does not look inside an open value such as a state snapshot. Then runs `check(AG_UI_SCHEMA, EVENT, payload)` and decides: strip, drop or fail | `enforce`, `MalformedEventError` | FORMA-469 |
 | `chunks.ts` | Chunk expansion, with one open chunk stream per lane (the main run, and each subagent) | `createChunkExpander` | FORMA-470. FORMA-469 leaves its place in `client.ts`, and passes chunks on unreduced until then. FORMA-522 adds reasoning chunks |
-| `limits.ts`, `sse.ts` | The caps and their defaults; framing | `Limits`, `LimitError`, `SseDecoder` | FORMA-469 |
+| `limits.ts`, `sse.ts` | The caps and their defaults; framing, on bytes | `Limits`, `LimitError`, `resolveLimits`, `nestsDeeper`; `SseDecoder` | FORMA-469 |
 | `transport.ts`, `stop.ts`, `timeout.ts` | Three files: the request and its body; one abort signal for `stop()`, `dispose()` and `pagehide`; the silence and whole-run timers | | FORMA-469 |
-| `sequence.ts` | The run-level rules | `ProtocolViolation`, `SequenceRule` | FORMA-469 |
+| `sequence.ts` | The run-level rules, and the two checks that every family of open items shares | `ProtocolViolation`, `SequenceRule`, `checkItem`, `checkAllClosed` | FORMA-469 |
 | `store.ts` | The run store, the conversation, family state | `createRunStore`, `RunStore`, `EventFamily`, `Draft`, `Conversation` | FORMA-469 |
 | `client.ts` | Joins the stages and settles the run | `createAgUiClient`, `RunActiveError` | FORMA-469 |
-| `version.ts` | Declares 1.0 on the request | | FORMA-469; FORMA-471 adds the warning for a newer minor |
+| `version.ts` | Declares 1.0 on the request | `AG_UI_PROTOCOL_VERSION` | FORMA-469; FORMA-471 adds the warning for a newer minor |
 | `families/text.ts` | Text messages | `text`, `selectMessages` | FORMA-469 |
 | `families/steps.ts`, `families/activities.ts` | Steps; activity snapshots and deltas | `steps`, `selectSteps`, `activities`, `selectActivities` | FORMA-469 |
-| `json-patch.ts` | RFC 6902, refusing prototype keys | `applyPatch`, `checkPatch` | FORMA-469 lifts it; FORMA-473 completes it |
+| `json-patch.ts` | RFC 6902, refusing prototype keys, with the three caps on a patch. Enforcement has checked the shape of the operations | `applyPatch` | FORMA-469 lifts it; FORMA-473 completes it |
 | `families/state.ts` | State snapshots and deltas | `state`, `selectState` | FORMA-469 lifts it; FORMA-473 completes it |
 | `families/tools.ts` | Tool calls from start, arguments, end and result | `tools`, `selectToolCalls`, `selectPendingToolCalls` | FORMA-470 |
 | `tools.ts` | The tools the page runs | `createToolRegistry`, `ToolRegistry` | FORMA-470; FORMA-518 adds consent |
 | `families/interrupts.ts` | Pending interrupts and the resume entries | `interrupts`, `selectInterrupts`, `resume` | FORMA-472 |
 | `families/snapshots.ts`, `families/metadata.ts`, `families/usage.ts` | Three files: message snapshots reconciled by id; metadata, last write wins; token usage per provider and model | `snapshots`, `metadata`, `usage`, `selectUsage` | FORMA-471 |
-| `forma.ts`, `testing.ts` | A tracked getter over the store; fixture replay | `mirror` | FORMA-473; FORMA-469 starts `testing.ts` and FORMA-526 completes it |
+| `forma.ts`, `testing.ts` | A tracked getter over the store; fixture replay | `mirror`; `replayFetch` | FORMA-473; FORMA-469 starts `testing.ts` and FORMA-526 completes it |
 
 The schema calls the union of events `Event`, which is also the DOM's name. So the modules import it as `AgUiEvent`: `import type { Event as AgUiEvent } from './generated/types.js'`.
 
@@ -145,12 +145,18 @@ export interface EventFamily<S = unknown> {
   reset?(draft: Draft<S>, at: 'request' | 'run'): void;
   input?(state: S): Partial<RunAgentInput>;         // what this family offers for the next request
 }
-export interface Draft<S> { state: S; readonly conversation: Conversation; warn(code: string): void }
+export interface Draft<S> { state: S; readonly conversation: Conversation; readonly limits: Readonly<Limits>; warn(code: string): void }
 export interface Conversation {
   get(id: string): Message | undefined;
   put(message: Message): void;              // in place of the message with that id, else at the end
   replace(messages: readonly Message[]): void;
 }
+
+// sequence.ts — a family's `check` throws one; the message names the item
+export class ProtocolViolation extends Error { constructor(rule: SequenceRule, message: string) }
+export type SequenceRule = 'first-event' | 'event-after-close' | 'nested-run'
+  | 'already-open' | 'not-open' | 'open-at-finish'          // a message, a tool call or a step
+  | 'incomplete-chunk' | 'conflicting-chunk';               // thrown by chunks.ts
 
 // families/state.ts, families/tools.ts, tools.ts
 export function state(): EventFamily;                         // offers the run state as `state`
@@ -181,7 +187,10 @@ export function mirror<T>(store: RunStore, select: (store: RunStore) => T): () =
 - **What the page sent joins the conversation when the run starts.** No event is sure to carry the person's message or a page tool's result. So at the first `RUN_STARTED` of a response, `client.ts` puts each message of the request that the store's conversation does not hold into it, in request order, with a tool result placed as above. Only then does `results()` drop what it offered. So `conversation()` is the whole history, which the standard requires of `messages` (`basic/run-input.mdx`). A request that fails before that changes nothing, and the application sends the message again. FORMA-469 builds this. FORMA-470 proves it with tools: `packages/ag-ui/tests/tools/history.test.ts` > "the third request still carries the first user message and the page tool's result".
 - Several families may list one type. They run in the order the page gave.
 - The conversation belongs to the store, because the client, text, tools, activities and snapshots all write messages into it.
-- An enforced event that no family lists is handed to `onEvent` unreduced, with one warning per type. That is how the Later families (reasoning, subagents) pass through.
+- An enforced event that no family lists is handed to `onEvent` unreduced, with one warning per type. That is how the Later families (reasoning, subagents) pass through. A family whose `types` is `'all'` looks at every event and does not count as listing one. The run events, `RAW` and `CUSTOM` belong to no family and never warn.
+- A family lists `RUN_FINISHED` to check that nothing of its own is open, and `RUN_ERROR` to close what is. `reset` clears it at the next request or run.
+- A warning is a code and a place, for example `stripped:TEXT_MESSAGE_CONTENT/futureProp`, `dropped-event:FUTURE_EVENT` or `patch-not-applied:STATE_DELTA: /a does not resolve`. In a request the place begins with `request`.
+- The request is enforced like an event before it is sent. A run id that this client already sent on the same thread is refused as `malformed`, because the standard allows each one once (`basic/index.mdx`, "Identifiers"). So a second try needs a new `runId`.
 
 **D4. The run store is plain data with `subscribe`. Signals are one small file on top.** The base entry stays free of any import, so it works without Forma, and `mirror(store, select)` reads any family's selector without importing the family.
 

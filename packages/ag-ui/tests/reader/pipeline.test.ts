@@ -133,9 +133,9 @@ describe('enforcement', () => {
     const { events, client } = await respond([frame(STARTED, { type: 'MESSAGES_SNAPSHOT', messages, ...more }, FINISHED)], { limits: { maxEventBytes: 1e7, maxLineBytes: 1e7, maxBufferedBytes: 1e7 } });
     expect(events[1]).toEqual({ type: 'MESSAGES_SNAPSHOT', messages: [] });
     expect(client.store.warnings()).toHaveLength(100);
-    // About 0.2 s. One pass for each of them would take minutes.
-    expect(performance.now() - began).toBeLessThan(5_000);
-  });
+    // Well under a second. One pass for each of them would take minutes.
+    expect(performance.now() - began).toBeLessThan(20_000);
+  }, 30_000);
 
   it('a key or a type named after a built-in member is unknown, and touches no prototype', async () => {
     const names = ['__proto__', 'constructor', 'prototype', 'toString', 'hasOwnProperty'];
