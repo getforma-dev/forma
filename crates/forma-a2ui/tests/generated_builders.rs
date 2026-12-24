@@ -18,12 +18,17 @@ mod basic {
 mod names {
     include!("builders/names.rs");
 }
+/// A catalog in which nothing is required, so that no builder names what is missing.
+#[deny(warnings)]
+mod optional {
+    include!("builders/optional.rs");
+}
 mod reports {
     include!("builders/reports.rs");
 }
 
 /// Each catalog whose builders are in this repository.
-const KEPT: [(&str, &str); 3] = [
+const KEPT: [(&str, &str); 4] = [
     (
         "../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json",
         "examples/builders/basic.rs",
@@ -33,6 +38,7 @@ const KEPT: [(&str, &str); 3] = [
         "tests/builders/reports.rs",
     ),
     ("tests/builders/names.json", "tests/builders/names.rs"),
+    ("tests/builders/optional.json", "tests/builders/optional.rs"),
 ];
 
 fn file(path: &str) -> PathBuf {
@@ -467,9 +473,22 @@ fn names_that_rust_has_taken_reach_the_page_as_the_catalog_wrote_them() {
             "Default",
         ),
         (one(2, |it| it.add("root", names::Faq::new())), "FAQ"),
+        (one(2, |it| it.add("root", names::Vec_::new())), "Vec"),
+        (one(2, |it| it.add("root", names::Some_::new())), "Some"),
+        (one(2, |it| it.add("root", names::None_::new())), "None"),
     ] {
         assert_eq!(sent, json!({ "id": "root", "component": name }));
     }
+    let part = names::R::new().a("").b("")._3(names::R3_::A);
+    assert_eq!(one(2, |it| it.add("root", part))["_3"], "a");
+    let lists = names::Forms::new()
+        .ts([names::T_::Cold])
+        .ns(vec![names::N::Two]);
+    let sent = one(2, |it| it.add("root", lists));
+    assert_eq!(
+        (&sent["ts"], &sent["ns"]),
+        (&json!(["cold"]), &json!(["two"]))
+    );
     let many = Many::new()
         .a("")
         .b("")
@@ -551,6 +570,99 @@ fn a_setting_of_several_kinds_takes_each_of_them() {
     let kinds: (ShapeFill, ShapeSize, ShapePoints) =
         (R2_::R2.into(), 1.into(), DataPath::into(path("/p")));
     assert_eq!(sent(new().fill(kinds.0), "fill"), "r2");
+}
+
+#[test]
+fn an_object_has_every_member_that_its_catalog_gives_it() {
+    use names::{Both, Forms, FormsEither, FormsExtended, FormsOneObject, FormsOneObject2, T_};
+    let sent = |form: Forms, setting: &str| {
+        let whole = one(2, |it| it.add("root", form));
+        whole[setting].clone()
+    };
+    let new = Forms::new;
+    // A type that holds itself, with its members in `allOf`, and by another name.
+    let both = || {
+        let inner = Both::new().weight(2);
+        Both::new().weight(1).more([inner])
+    };
+    let nested = json!({ "weight": 1, "more": [{ "weight": 2 }] });
+    assert_eq!(sent(new().both(both()), "both"), nested);
+    assert_eq!(sent(new().also(both()), "also"), nested);
+    // Members beside a reference, and nothing new beside one.
+    assert_eq!(
+        sent(
+            new().extended(FormsExtended::new().weight(1).extra("x")),
+            "extended"
+        ),
+        json!({ "weight": 1, "extra": "x" })
+    );
+    assert_eq!(sent(new().narrowed(T_::Cold), "narrowed"), "cold");
+    // One object or the other, and one of which either member will do.
+    assert_eq!(
+        sent(new().one(FormsOneObject::new().a("x")), "one"),
+        json!({ "a": "x" })
+    );
+    assert_eq!(
+        sent(new().one(FormsOneObject2::new().b("x")), "one"),
+        json!({ "b": "x" })
+    );
+    assert_eq!(
+        sent(new().either(FormsEither::new().b("x")), "either"),
+        json!({ "b": "x" })
+    );
+    // No builder says that a member comes with another, so all of them can be written.
+    let varies = json!({ "kind": "x", "b": "y" });
+    assert_eq!(sent(new().varies(varies.clone()), "varies"), varies);
+}
+
+#[test]
+fn a_definition_that_is_named_again_and_again_is_read_once() {
+    // As deep as the loader allows, and 200 to the power of 6 ways through it.
+    for keyword in ["allOf", "oneOf"] {
+        let mut document = settings(json!({ "x": { "$ref": "#/$defs/D0" } }));
+        for at in 0..6 {
+            let next = json!({ "$ref": format!("#/$defs/D{}", at + 1) });
+            document["$defs"][format!("D{at}")] = json!({ keyword: vec![next; 200] });
+        }
+        document["$defs"]["D6"] =
+            json!({ "type": "object", "properties": { "a": { "type": "string" } } });
+        let code = builders(&document).expect("it loads");
+        assert!(code.contains("pub fn a(self"), "{keyword}");
+    }
+}
+
+#[test]
+fn a_borrowed_string_and_what_can_also_be_bound_fit_as_they_are() {
+    use forma_a2ui::typed::Call;
+    use names::{call, Forms};
+    let name = String::from("Ada");
+    let sent = one(0, |it| it.add("root", basic::Text::new().text(&name)));
+    assert_eq!(sent["text"], "Ada");
+    let event: Value = Event::new("e").context("n", &name).into();
+    assert_eq!(event["event"]["context"]["n"], "Ada");
+    let shape = names::Shape::new().fill(&name).anything(&name);
+    let sent = one(2, |it| it.add("root", shape));
+    assert_eq!(
+        (&sent["fill"], &sent["anything"]),
+        (&json!("Ada"), &json!("Ada"))
+    );
+
+    let told = Accessibility::new().label(&name);
+    let sent = one(2, |it| it.add("root", Forms::new().told(told)));
+    assert_eq!(sent["told"], json!({ "label": "Ada" }));
+    let called = Forms::new().called(Call::from(call::Now::new()));
+    let sent = one(2, |it| it.add("root", called));
+    assert_eq!(sent["called"], json!({ "@call": "now" }));
+}
+
+#[test]
+fn builders_with_nothing_required_have_no_warning() {
+    // That it compiles is the test: see the module.
+    let now: Value = forma_a2ui::typed::Call::from(optional::call::Now::new().zone("UTC")).into();
+    assert_eq!(
+        now,
+        json!({ "@call": "now", "catalogId": optional::CATALOG_ID, "args": { "zone": "UTC" } })
+    );
 }
 
 /// The smallest catalog with this component.
@@ -673,12 +785,14 @@ fn the_catalogs_sentences_are_text_and_never_code() {
         .collect();
     assert!(comments.contains(&" compile_error!(\"a catalog's text was compiled\");"));
     assert!(comments.contains(&" let indented = \"code\";"));
+    assert!(comments.contains(&" panic!(\"a catalog's text was run\");"));
     for comment in comments {
         // rustdoc compiles what is in a fence or indented by four.
         assert!(
             !comment.trim().starts_with("```") && !comment.starts_with("   "),
             "{comment}"
         );
+        assert!(!comment.trim().starts_with(['~', '#']), "{comment}");
         assert!(!comment.contains(['\u{202e}', '\r']), "{comment:?}");
     }
     assert!(code.contains(r"\[a link\]\[x\], \<b\>markup\</b\> and https\://example.com/a_b."));
@@ -700,7 +814,10 @@ fn the_catalogs_sentences_are_text_and_never_code() {
         json!({ "name": "\"); }\n} pub fn evil() {} // `", "context": {
             "a`\n} pub fn evil() {}": "\"); } pub fn evil() {}",
             "why\n} pub fn evil() {}": "x",
-            "most": 3_000_000_000_i64
+            "most": 3_000_000_000_i64,
+            // The default of a shared type, and one that is a list. `bare` has none.
+            "tone": "warm",
+            "tags": ["@path", "a"]
         } })
     );
 

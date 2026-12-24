@@ -54,6 +54,10 @@
 //!
 //! What a type cannot say is found by [`Surface::add`](crate::Surface::add), before anything is sent: a range, a
 //! format, a list that may not be empty, or a choice that is not between texts.
+//!
+//! Two forms have no builder and take any JSON: an object whose `oneOf` or `anyOf` adds members to those that it
+//! always has, and a type that holds itself and is not one object. A value there cannot hold a path or a call. Write
+//! a component that needs one with [`Surface::component`](crate::Surface::component).
 
 mod names;
 mod shape;
@@ -75,7 +79,8 @@ use shape::{Carried, Form, Kind, Module, Name, Setting, Shapes, Type};
 /// # Errors
 ///
 /// What [`Catalog::from_json`] refuses. A name that no Rust name can be made from, and two that would get the
-/// same one.
+/// same one. Two that differ only in how Unicode writes the same letters are not told apart here: the compiler refuses
+/// their file.
 pub fn builders(document: &Value) -> Result<String, CatalogError> {
     let catalog = Catalog::from_json(document)?;
     let shapes = Shapes::of(document, &catalog)?;
@@ -112,7 +117,7 @@ pub fn write_builders(document: impl AsRef<Path>, to: impl AsRef<Path>) -> io::R
 
 /// What generated names do that hand-written ones would not, and what an application leaves unused.
 const LINTS: &str =
-    "dead_code, unreachable_pub, clippy::enum_variant_names, clippy::new_without_default, \
+    "dead_code, unreachable_pub, unused_imports, clippy::enum_variant_names, clippy::new_without_default, \
                      clippy::should_implement_trait, clippy::type_complexity, clippy::wrong_self_convention";
 
 /// The file as it is written.
@@ -248,7 +253,9 @@ impl File {
     fn union(&mut self, each: &Type<'_>, kinds: &[Kind]) {
         let ident = &each.name.ident;
         let module = each.name.module;
-        self.comment(&[summary(each)]);
+        let call = "A call stands in `Call::from`, of `forma_a2ui::typed`.".to_owned();
+        let call = kinds.contains(&Kind::Call).then_some(call);
+        self.comment(&[summary(each), call.unwrap_or_default()]);
         self.line("#[derive(Debug, Clone)]");
         self.line(&format!("pub struct {ident}(a2ui::Value);"));
         self.line("");
@@ -267,7 +274,7 @@ impl File {
         };
         for kind in kinds.iter().filter(|it| !matches!(it, Kind::List(_))) {
             let from: &[&str] = match kind {
-                Kind::Text => &["&str", "String"],
+                Kind::Text => &["&str", "&String", "String"],
                 Kind::Integer if numbers => &[],
                 Kind::Integer => &WHOLE,
                 Kind::Number => &NUMBERS,
@@ -491,14 +498,20 @@ fn generic(parameters: &[String]) -> String {
     format!("<{}>", parameters.join(", "))
 }
 
-/// A text, a number or a truth value as an optional JSON value in Rust.
+/// A JSON value as an optional one in Rust.
 fn literal(value: &Value) -> String {
     let rust = match value {
         Value::String(text) => format!("{text:?}"),
         Value::Number(number) if number.is_i64() => format!("{number}_i64"),
         Value::Number(number) if number.is_u64() => format!("{number}_u64"),
         Value::Number(number) => format!("{number}_f64"),
-        other => other.to_string(),
+        Value::Bool(truth) => truth.to_string(),
+        other => {
+            let text = other.to_string();
+            return format!(
+                "{text:?}.parse().ok().map(|it: a2ui::Value| a2ui::Json::from(it).into())"
+            );
+        }
     };
     format!("Some(a2ui::Value::from({rust}))")
 }
@@ -527,8 +540,9 @@ fn about(setting: &Setting<'_>) -> String {
 }
 
 fn notes(setting: &Setting<'_>) -> String {
-    let default = setting.about.iter().find_map(|it| it.get("default"));
-    let default = default.map(|it| format!("When it is left out: {}.", code(&it.to_string())));
+    let default = setting
+        .default()
+        .map(|it| format!("When it is left out: {}.", code(&it.to_string())));
     let format = setting.about.first().and_then(|it| format_of(it));
     let format = format.map(|it| format!("Its format is {}.", code(it)));
     let required = setting.required.then(|| "Required.".to_owned());
@@ -596,6 +610,14 @@ fn places(about: &Value) -> String {
         Some(format!("{says}: {}.", names.join(", ")))
     });
     rules.collect::<Vec<_>>().join(" ")
+}
+
+// Its sentences hold blocks of code that fail when they run. rustdoc must find none.
+#[cfg(doctest)]
+extern crate self as forma_a2ui;
+#[cfg(doctest)]
+mod names_and_sentences {
+    include!("../tests/builders/names.rs");
 }
 
 /// What the types refuse. Each example is the first one with one thing wrong.

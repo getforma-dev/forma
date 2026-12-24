@@ -3,7 +3,7 @@
 #[allow(unused_imports, unreachable_pub)]
 pub use builders::*;
 
-#[allow(dead_code, unreachable_pub, clippy::enum_variant_names, clippy::new_without_default, clippy::should_implement_trait, clippy::type_complexity, clippy::wrong_self_convention)]
+#[allow(dead_code, unreachable_pub, unused_imports, clippy::enum_variant_names, clippy::new_without_default, clippy::should_implement_trait, clippy::type_complexity, clippy::wrong_self_convention)]
 #[rustfmt::skip]
 mod builders {
     use ::forma_a2ui::typed as a2ui;

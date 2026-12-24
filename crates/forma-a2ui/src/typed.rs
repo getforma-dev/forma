@@ -123,7 +123,7 @@ fn leave_out(value: &mut Value, own: &str) {
 ///
 /// | `T` | Values |
 /// |---|---|
-/// | `String` | `&str`, `String` |
+/// | `String` | `&str`, `String`, `&String` |
 /// | [`Number`], [`Integer`], `bool` | Rust's own |
 /// | [`List`] | A `Vec` or an array of what its items take |
 /// | [`Json`] | Any of them, and a `serde_json::Value` |
@@ -298,9 +298,32 @@ macro_rules! plain {
 }
 dynamic! { String: &str String }
 dynamic! { bool: bool }
+dynamic! { Children: Children }
+dynamic! { Action: Action }
+dynamic! { Check: Check }
+dynamic! { Accessibility: Accessibility }
 plain! { Integer: i8 i16 i32 i64 isize u8 u16 u32 u64 usize }
 plain! { Number: i8 i16 i32 i64 isize u8 u16 u32 u64 usize f64 }
 plain! { Json: i8 i16 i32 i64 isize u8 u16 u32 u64 usize f64 bool &str String }
+
+// The common case in a list of rows: `.text(&row.name)`.
+impl From<&String> for Dynamic<String> {
+    fn from(value: &String) -> Self {
+        value.as_str().into()
+    }
+}
+
+impl From<&String> for Json {
+    fn from(value: &String) -> Self {
+        value.as_str().into()
+    }
+}
+
+impl From<&String> for Dynamic<Json> {
+    fn from(value: &String) -> Self {
+        value.as_str().into()
+    }
+}
 
 /// A list of what `T` takes.
 #[derive(Debug, Clone)]

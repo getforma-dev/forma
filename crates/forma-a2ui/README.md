@@ -85,7 +85,7 @@ surface.add("root", SummaryTable::new()
 | `add` | Ends in `component`, so the same check holds what a type cannot say: a range, a format, an id that is there twice |
 | Two catalogs, or two versions of one | A module for each. `add` names the catalog of a component that is not of the surface's own |
 | A name that Rust has taken | `r#type`, `self_`. A name that cannot stand in Rust, or two that become the same, fail the build with their place in the document |
-| Without a build script | `cargo run -p forma-a2ui --features build --example write_builders -- catalog.json src/reports.rs`, and commit the file |
+| Without a build script | Call `write_builders("catalog.json", "src/reports.rs")` from a small binary of your own, and commit the file. In a checkout of this repository there is one: `cargo run -p forma-a2ui --features build --example write_builders -- catalog.json reports.rs` |
 
 [`examples/builders/basic.rs`](examples/builders/basic.rs) is the file for the Basic Catalog.
 

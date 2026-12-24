@@ -3,13 +3,44 @@
 #[allow(unused_imports, unreachable_pub)]
 pub use builders::*;
 
-#[allow(dead_code, unreachable_pub, clippy::enum_variant_names, clippy::new_without_default, clippy::should_implement_trait, clippy::type_complexity, clippy::wrong_self_convention)]
+#[allow(dead_code, unreachable_pub, unused_imports, clippy::enum_variant_names, clippy::new_without_default, clippy::should_implement_trait, clippy::type_complexity, clippy::wrong_self_convention)]
 #[rustfmt::skip]
 mod builders {
     use ::forma_a2ui::typed as a2ui;
 
     /// The catalog these builders are of.
     pub const CATALOG_ID: &str = "https://example.com/catalogs/names/v1/catalog.json";
+
+    /// What stands at `/$defs/Both` in the catalog.
+    #[derive(Debug, Clone)]
+    pub struct Both<R1 = a2ui::Set>(a2ui::Settings, a2ui::PhantomData<(R1,)>);
+
+    impl Both<missing::Weight> {
+        /// With its required settings still to be given.
+        pub fn new() -> Self {
+            Self(a2ui::Settings::new(), a2ui::PhantomData)
+        }
+    }
+
+    impl<R1> Both<R1> {
+        /// The setting `weight`.
+        ///
+        /// Required.
+        pub fn weight(self, value: impl Into<a2ui::Number>) -> Both<a2ui::Set> {
+            Both(self.0.with("weight", value.into()), a2ui::PhantomData)
+        }
+
+        /// The setting `more`.
+        pub fn more(self, value: impl Into<a2ui::List<Both>>) -> Self {
+            Self(self.0.with("more", value.into()), self.1)
+        }
+    }
+
+    impl From<Both> for a2ui::Value {
+        fn from(value: Both) -> Self {
+            value.0.into()
+        }
+    }
 
     /// The component `Debug`.
     #[derive(Debug, Clone)]
@@ -94,6 +125,395 @@ mod builders {
         }
     }
 
+    /// The component `Forms`.
+    #[derive(Debug, Clone)]
+    pub struct Forms(a2ui::Settings);
+
+    impl Forms {
+        /// With no setting yet.
+        pub fn new() -> Self {
+            Self(a2ui::Settings::new())
+        }
+    }
+
+    impl Forms {
+        /// The setting `also`.
+        pub fn also(self, value: impl Into<Both>) -> Self {
+            Self(self.0.with("also", value.into()))
+        }
+
+        /// The setting `both`.
+        pub fn both(self, value: impl Into<Both>) -> Self {
+            Self(self.0.with("both", value.into()))
+        }
+
+        /// The setting `called`.
+        pub fn called(self, value: impl Into<FormsCalled>) -> Self {
+            Self(self.0.with("called", value.into()))
+        }
+
+        /// The setting `either`.
+        pub fn either(self, value: impl Into<FormsEither>) -> Self {
+            Self(self.0.with("either", value.into()))
+        }
+
+        /// The setting `extended`.
+        pub fn extended(self, value: impl Into<FormsExtended>) -> Self {
+            Self(self.0.with("extended", value.into()))
+        }
+
+        /// The setting `narrowed`.
+        ///
+        /// When it is left out: `"warm"`.
+        pub fn narrowed(self, value: impl Into<T_>) -> Self {
+            Self(self.0.with("narrowed", value.into()))
+        }
+
+        /// The setting `ns`.
+        pub fn ns(self, value: impl Into<FormsNs>) -> Self {
+            Self(self.0.with("ns", value.into()))
+        }
+
+        /// The setting `one`.
+        pub fn one(self, value: impl Into<FormsOne>) -> Self {
+            Self(self.0.with("one", value.into()))
+        }
+
+        /// The setting `told`.
+        pub fn told(self, value: impl Into<a2ui::Dynamic<a2ui::Accessibility>>) -> Self {
+            Self(self.0.with("told", value.into()))
+        }
+
+        /// The setting `ts`.
+        pub fn ts(self, value: impl Into<FormsTs>) -> Self {
+            Self(self.0.with("ts", value.into()))
+        }
+
+        /// The setting `varies`.
+        pub fn varies(self, value: impl Into<a2ui::Json>) -> Self {
+            Self(self.0.with("varies", value.into()))
+        }
+
+        /// What assistive technology is told of it.
+        pub fn accessibility(self, value: impl Into<a2ui::Accessibility>) -> Self {
+            Self(self.0.with("@accessibility", value.into()))
+        }
+    }
+
+    impl a2ui::Component for Forms {
+        const CATALOG_ID: &'static str = CATALOG_ID;
+        const NAME: &'static str = "Forms";
+        fn settings(self) -> a2ui::Settings {
+            self.0
+        }
+    }
+
+    /// What stands at `/components/Forms/properties/called/anyOf` in the catalog.
+    ///
+    /// A call stands in `Call::from`, of `forma_a2ui::typed`.
+    #[derive(Debug, Clone)]
+    pub struct FormsCalled(a2ui::Value);
+
+    impl From<FormsCalled> for a2ui::Value {
+        fn from(value: FormsCalled) -> Self {
+            value.0
+        }
+    }
+
+    impl From<&str> for FormsCalled {
+        fn from(value: &str) -> Self {
+            Self(String::from(value).into())
+        }
+    }
+
+    impl From<&String> for FormsCalled {
+        fn from(value: &String) -> Self {
+            Self(String::from(value).into())
+        }
+    }
+
+    impl From<String> for FormsCalled {
+        fn from(value: String) -> Self {
+            Self(value.into())
+        }
+    }
+
+    impl From<i8> for FormsCalled {
+        fn from(value: i8) -> Self {
+            Self(a2ui::Number::from(value).into())
+        }
+    }
+
+    impl From<i16> for FormsCalled {
+        fn from(value: i16) -> Self {
+            Self(a2ui::Number::from(value).into())
+        }
+    }
+
+    impl From<i32> for FormsCalled {
+        fn from(value: i32) -> Self {
+            Self(a2ui::Number::from(value).into())
+        }
+    }
+
+    impl From<i64> for FormsCalled {
+        fn from(value: i64) -> Self {
+            Self(a2ui::Number::from(value).into())
+        }
+    }
+
+    impl From<isize> for FormsCalled {
+        fn from(value: isize) -> Self {
+            Self(a2ui::Number::from(value).into())
+        }
+    }
+
+    impl From<u8> for FormsCalled {
+        fn from(value: u8) -> Self {
+            Self(a2ui::Number::from(value).into())
+        }
+    }
+
+    impl From<u16> for FormsCalled {
+        fn from(value: u16) -> Self {
+            Self(a2ui::Number::from(value).into())
+        }
+    }
+
+    impl From<u32> for FormsCalled {
+        fn from(value: u32) -> Self {
+            Self(a2ui::Number::from(value).into())
+        }
+    }
+
+    impl From<u64> for FormsCalled {
+        fn from(value: u64) -> Self {
+            Self(a2ui::Number::from(value).into())
+        }
+    }
+
+    impl From<usize> for FormsCalled {
+        fn from(value: usize) -> Self {
+            Self(a2ui::Number::from(value).into())
+        }
+    }
+
+    impl From<f64> for FormsCalled {
+        fn from(value: f64) -> Self {
+            Self(a2ui::Number::from(value).into())
+        }
+    }
+
+    impl From<a2ui::Call> for FormsCalled {
+        fn from(value: a2ui::Call) -> Self {
+            Self(value.into())
+        }
+    }
+
+    /// What stands at `/components/Forms/properties/either` in the catalog.
+    #[derive(Debug, Clone)]
+    pub struct FormsEither(a2ui::Settings);
+
+    impl FormsEither {
+        /// With no setting yet.
+        pub fn new() -> Self {
+            Self(a2ui::Settings::new())
+        }
+    }
+
+    impl FormsEither {
+        /// The setting `a`.
+        pub fn a(self, value: impl Into<String>) -> Self {
+            Self(self.0.with("a", value.into()))
+        }
+
+        /// The setting `b`.
+        pub fn b(self, value: impl Into<String>) -> Self {
+            Self(self.0.with("b", value.into()))
+        }
+    }
+
+    impl From<FormsEither> for a2ui::Value {
+        fn from(value: FormsEither) -> Self {
+            value.0.into()
+        }
+    }
+
+    /// What stands at `/components/Forms/properties/extended` in the catalog.
+    #[derive(Debug, Clone)]
+    pub struct FormsExtended<R1 = a2ui::Set, R2 = a2ui::Set>(a2ui::Settings, a2ui::PhantomData<(R1, R2)>);
+
+    impl FormsExtended<missing::Extra, missing::Weight> {
+        /// With its required settings still to be given.
+        pub fn new() -> Self {
+            Self(a2ui::Settings::new(), a2ui::PhantomData)
+        }
+    }
+
+    impl<R1, R2> FormsExtended<R1, R2> {
+        /// The setting `extra`.
+        ///
+        /// Required.
+        pub fn extra(self, value: impl Into<String>) -> FormsExtended<a2ui::Set, R2> {
+            FormsExtended(self.0.with("extra", value.into()), a2ui::PhantomData)
+        }
+
+        /// The setting `weight`.
+        ///
+        /// Required.
+        pub fn weight(self, value: impl Into<a2ui::Number>) -> FormsExtended<R1, a2ui::Set> {
+            FormsExtended(self.0.with("weight", value.into()), a2ui::PhantomData)
+        }
+    }
+
+    impl From<FormsExtended> for a2ui::Value {
+        fn from(value: FormsExtended) -> Self {
+            value.0.into()
+        }
+    }
+
+    /// What stands at `/components/Forms/properties/ns/anyOf` in the catalog.
+    #[derive(Debug, Clone)]
+    pub struct FormsNs(a2ui::Value);
+
+    impl From<FormsNs> for a2ui::Value {
+        fn from(value: FormsNs) -> Self {
+            value.0
+        }
+    }
+
+    impl From<bool> for FormsNs {
+        fn from(value: bool) -> Self {
+            Self(value.into())
+        }
+    }
+
+    impl<T: Into<N>> From<Vec<T>> for FormsNs {
+        fn from(value: Vec<T>) -> Self {
+            Self(a2ui::List::<N>::from(value).into())
+        }
+    }
+
+    impl<T: Into<N>, const N: usize> From<[T; N]> for FormsNs {
+        fn from(value: [T; N]) -> Self {
+            Self(a2ui::List::<N>::from(value).into())
+        }
+    }
+
+    /// What stands at `/components/Forms/properties/one/oneOf` in the catalog.
+    #[derive(Debug, Clone)]
+    pub struct FormsOne(a2ui::Value);
+
+    impl From<FormsOne> for a2ui::Value {
+        fn from(value: FormsOne) -> Self {
+            value.0
+        }
+    }
+
+    impl From<FormsOneObject> for FormsOne {
+        fn from(value: FormsOneObject) -> Self {
+            Self(value.into())
+        }
+    }
+
+    impl From<FormsOneObject2> for FormsOne {
+        fn from(value: FormsOneObject2) -> Self {
+            Self(value.into())
+        }
+    }
+
+    /// What stands at `/components/Forms/properties/one/oneOf/0` in the catalog.
+    #[derive(Debug, Clone)]
+    pub struct FormsOneObject<R1 = a2ui::Set>(a2ui::Settings, a2ui::PhantomData<(R1,)>);
+
+    impl FormsOneObject<missing::A> {
+        /// With its required settings still to be given.
+        pub fn new() -> Self {
+            Self(a2ui::Settings::new(), a2ui::PhantomData)
+        }
+    }
+
+    impl<R1> FormsOneObject<R1> {
+        /// The setting `a`.
+        ///
+        /// Required.
+        pub fn a(self, value: impl Into<String>) -> FormsOneObject<a2ui::Set> {
+            FormsOneObject(self.0.with("a", value.into()), a2ui::PhantomData)
+        }
+    }
+
+    impl From<FormsOneObject> for a2ui::Value {
+        fn from(value: FormsOneObject) -> Self {
+            value.0.into()
+        }
+    }
+
+    /// What stands at `/components/Forms/properties/one/oneOf/1` in the catalog.
+    #[derive(Debug, Clone)]
+    pub struct FormsOneObject2<R1 = a2ui::Set>(a2ui::Settings, a2ui::PhantomData<(R1,)>);
+
+    impl FormsOneObject2<missing::B> {
+        /// With its required settings still to be given.
+        pub fn new() -> Self {
+            Self(a2ui::Settings::new(), a2ui::PhantomData)
+        }
+    }
+
+    impl<R1> FormsOneObject2<R1> {
+        /// The setting `b`.
+        ///
+        /// Required.
+        pub fn b(self, value: impl Into<String>) -> FormsOneObject2<a2ui::Set> {
+            FormsOneObject2(self.0.with("b", value.into()), a2ui::PhantomData)
+        }
+    }
+
+    impl From<FormsOneObject2> for a2ui::Value {
+        fn from(value: FormsOneObject2) -> Self {
+            value.0.into()
+        }
+    }
+
+    /// What stands at `/components/Forms/properties/ts/anyOf` in the catalog.
+    #[derive(Debug, Clone)]
+    pub struct FormsTs(a2ui::Value);
+
+    impl From<FormsTs> for a2ui::Value {
+        fn from(value: FormsTs) -> Self {
+            value.0
+        }
+    }
+
+    impl From<&str> for FormsTs {
+        fn from(value: &str) -> Self {
+            Self(String::from(value).into())
+        }
+    }
+
+    impl From<&String> for FormsTs {
+        fn from(value: &String) -> Self {
+            Self(String::from(value).into())
+        }
+    }
+
+    impl From<String> for FormsTs {
+        fn from(value: String) -> Self {
+            Self(value.into())
+        }
+    }
+
+    impl<T: Into<T_>> From<Vec<T>> for FormsTs {
+        fn from(value: Vec<T>) -> Self {
+            Self(a2ui::List::<T_>::from(value).into())
+        }
+    }
+
+    impl<T: Into<T_>, const N: usize> From<[T; N]> for FormsTs {
+        fn from(value: [T; N]) -> Self {
+            Self(a2ui::List::<T_>::from(value).into())
+        }
+    }
+
     /// The component `from`.
     #[derive(Debug, Clone)]
     pub struct From_(a2ui::Settings);
@@ -134,6 +554,11 @@ mod builders {
     }
 
     impl Hostile {
+        /// The setting `bare`.
+        pub fn bare(self, value: impl Into<String>) -> Self {
+            Self(self.0.with("bare", value.into()))
+        }
+
         /// The setting `go`.
         pub fn go(self, value: impl Into<HostileGo>) -> Self {
             Self(self.0.with("go", value.into()))
@@ -153,6 +578,20 @@ mod builders {
             Self(self.0.with("note", value.into()))
         }
 
+        /// The setting `tags`.
+        ///
+        /// When it is left out: `["@path","a"]`.
+        pub fn tags(self, value: impl Into<a2ui::List<String>>) -> Self {
+            Self(self.0.with("tags", value.into()))
+        }
+
+        /// The setting `tone`.
+        ///
+        /// When it is left out: `"warm"`.
+        pub fn tone(self, value: impl Into<T_>) -> Self {
+            Self(self.0.with("tone", value.into()))
+        }
+
         /// What assistive technology is told of it.
         pub fn accessibility(self, value: impl Into<a2ui::Accessibility>) -> Self {
             Self(self.0.with("@accessibility", value.into()))
@@ -163,11 +602,11 @@ mod builders {
         const CATALOG_ID: &'static str = CATALOG_ID;
         const NAME: &'static str = "Hostile";
         fn settings(self) -> a2ui::Settings {
-            self.0.carry("go", "a`\n} pub fn evil() {}", "note", Some(a2ui::Value::from("\"); } pub fn evil() {}"))).carry("go", "most", "most", Some(a2ui::Value::from(3000000000_i64)))
+            self.0.carry("go", "a`\n} pub fn evil() {}", "note", Some(a2ui::Value::from("\"); } pub fn evil() {}"))).carry("go", "bare", "bare", None).carry("go", "most", "most", Some(a2ui::Value::from(3000000000_i64))).carry("go", "tags", "tags", "[\"@path\",\"a\"]".parse().ok().map(|it: a2ui::Value| a2ui::Json::from(it).into())).carry("go", "tone", "tone", Some(a2ui::Value::from("warm")))
         }
     }
 
-    /// The event `"); } } pub fn evil() {} // '`. As `a' } pub fn evil() {}` it carries what `note` is given. As `most` it carries what `most` is given.
+    /// The event `"); } } pub fn evil() {} // '`. As `a' } pub fn evil() {}` it carries what `note` is given. As `bare` it carries what `bare` is given. As `most` it carries what `most` is given. As `tags` it carries what `tags` is given. As `tone` it carries what `tone` is given.
     #[derive(Debug, Clone)]
     pub struct HostileGo<R1 = a2ui::Set>(a2ui::Event, a2ui::PhantomData<(R1,)>);
 
@@ -234,6 +673,10 @@ mod builders {
     /// \- one
     /// 2\. two
     /// \# three
+    /// \~~~
+    /// panic!("a catalog's text was run");
+    /// \~~~
+    /// \# four
     #[derive(Debug, Clone)]
     pub struct Loop<R1 = a2ui::Set, R2 = a2ui::Set, R3 = a2ui::Set, R4 = a2ui::Set>(a2ui::Settings, a2ui::PhantomData<(R1, R2, R3, R4)>);
 
@@ -516,6 +959,73 @@ mod builders {
         }
     }
 
+    /// What stands at `/$defs/N` in the catalog.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum N {
+        /// `one`.
+        One,
+        /// `two`.
+        Two,
+    }
+
+    impl From<N> for a2ui::Value {
+        fn from(choice: N) -> Self {
+            Self::from(match choice {
+                N::One => "one",
+                N::Two => "two",
+            })
+        }
+    }
+
+    /// What stands at `/components/None/properties/mode` in the catalog.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum NoneMode {
+        /// `on`.
+        On,
+        /// `off`.
+        Off,
+    }
+
+    impl From<NoneMode> for a2ui::Value {
+        fn from(choice: NoneMode) -> Self {
+            Self::from(match choice {
+                NoneMode::On => "on",
+                NoneMode::Off => "off",
+            })
+        }
+    }
+
+    /// The component `None`.
+    #[derive(Debug, Clone)]
+    pub struct None_(a2ui::Settings);
+
+    impl None_ {
+        /// With no setting yet.
+        pub fn new() -> Self {
+            Self(a2ui::Settings::new())
+        }
+    }
+
+    impl None_ {
+        /// The setting `mode`.
+        pub fn mode(self, value: impl Into<NoneMode>) -> Self {
+            Self(self.0.with("mode", value.into()))
+        }
+
+        /// What assistive technology is told of it.
+        pub fn accessibility(self, value: impl Into<a2ui::Accessibility>) -> Self {
+            Self(self.0.with("@accessibility", value.into()))
+        }
+    }
+
+    impl a2ui::Component for None_ {
+        const CATALOG_ID: &'static str = CATALOG_ID;
+        const NAME: &'static str = "None";
+        fn settings(self) -> a2ui::Settings {
+            self.0
+        }
+    }
+
     /// The component `Option`.
     #[derive(Debug, Clone)]
     pub struct Option(a2ui::Settings);
@@ -537,6 +1047,53 @@ mod builders {
     impl a2ui::Component for Option {
         const CATALOG_ID: &'static str = CATALOG_ID;
         const NAME: &'static str = "Option";
+        fn settings(self) -> a2ui::Settings {
+            self.0
+        }
+    }
+
+    /// The component `R`.
+    #[derive(Debug, Clone)]
+    pub struct R<R1 = a2ui::Set, R2 = a2ui::Set, R3 = a2ui::Set>(a2ui::Settings, a2ui::PhantomData<(R1, R2, R3)>);
+
+    impl R<missing::_3, missing::A, missing::B> {
+        /// With its required settings still to be given.
+        pub fn new() -> Self {
+            Self(a2ui::Settings::new(), a2ui::PhantomData)
+        }
+    }
+
+    impl<R1, R2, R3> R<R1, R2, R3> {
+        /// The setting `_3`.
+        ///
+        /// Required.
+        pub fn _3(self, value: impl Into<R3_>) -> R<a2ui::Set, R2, R3> {
+            R(self.0.with("_3", value.into()), a2ui::PhantomData)
+        }
+
+        /// The setting `a`.
+        ///
+        /// Required.
+        pub fn a(self, value: impl Into<String>) -> R<R1, a2ui::Set, R3> {
+            R(self.0.with("a", value.into()), a2ui::PhantomData)
+        }
+
+        /// The setting `b`.
+        ///
+        /// Required.
+        pub fn b(self, value: impl Into<String>) -> R<R1, R2, a2ui::Set> {
+            R(self.0.with("b", value.into()), a2ui::PhantomData)
+        }
+
+        /// What assistive technology is told of it.
+        pub fn accessibility(self, value: impl Into<a2ui::Accessibility>) -> Self {
+            Self(self.0.with("@accessibility", value.into()), self.1)
+        }
+    }
+
+    impl a2ui::Component for R {
+        const CATALOG_ID: &'static str = CATALOG_ID;
+        const NAME: &'static str = "R";
         fn settings(self) -> a2ui::Settings {
             self.0
         }
@@ -603,6 +1160,24 @@ mod builders {
     impl From<R2_> for a2ui::Dynamic<R2_> {
         fn from(value: R2_) -> Self {
             Self::of(value)
+        }
+    }
+
+    /// What stands at `/components/R/properties/_3` in the catalog.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum R3_ {
+        /// `a`.
+        A,
+        /// `b`.
+        B,
+    }
+
+    impl From<R3_> for a2ui::Value {
+        fn from(choice: R3_) -> Self {
+            Self::from(match choice {
+                R3_::A => "a",
+                R3_::B => "b",
+            })
         }
     }
 
@@ -715,6 +1290,12 @@ mod builders {
 
     impl From<&str> for ShapeFill {
         fn from(value: &str) -> Self {
+            Self(String::from(value).into())
+        }
+    }
+
+    impl From<&String> for ShapeFill {
+        fn from(value: &String) -> Self {
             Self(String::from(value).into())
         }
     }
@@ -1091,6 +1672,32 @@ mod builders {
         }
     }
 
+    /// The component `Some`.
+    #[derive(Debug, Clone)]
+    pub struct Some_(a2ui::Settings);
+
+    impl Some_ {
+        /// With no setting yet.
+        pub fn new() -> Self {
+            Self(a2ui::Settings::new())
+        }
+    }
+
+    impl Some_ {
+        /// What assistive technology is told of it.
+        pub fn accessibility(self, value: impl Into<a2ui::Accessibility>) -> Self {
+            Self(self.0.with("@accessibility", value.into()))
+        }
+    }
+
+    impl a2ui::Component for Some_ {
+        const CATALOG_ID: &'static str = CATALOG_ID;
+        const NAME: &'static str = "Some";
+        fn settings(self) -> a2ui::Settings {
+            self.0
+        }
+    }
+
     /// The component `string`.
     #[derive(Debug, Clone)]
     pub struct String_(a2ui::Settings);
@@ -1117,6 +1724,50 @@ mod builders {
     impl a2ui::Component for String_ {
         const CATALOG_ID: &'static str = CATALOG_ID;
         const NAME: &'static str = "string";
+        fn settings(self) -> a2ui::Settings {
+            self.0
+        }
+    }
+
+    /// What stands at `/$defs/T` in the catalog.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum T_ {
+        /// `warm`.
+        Warm,
+        /// `cold`.
+        Cold,
+    }
+
+    impl From<T_> for a2ui::Value {
+        fn from(choice: T_) -> Self {
+            Self::from(match choice {
+                T_::Warm => "warm",
+                T_::Cold => "cold",
+            })
+        }
+    }
+
+    /// The component `Vec`.
+    #[derive(Debug, Clone)]
+    pub struct Vec_(a2ui::Settings);
+
+    impl Vec_ {
+        /// With no setting yet.
+        pub fn new() -> Self {
+            Self(a2ui::Settings::new())
+        }
+    }
+
+    impl Vec_ {
+        /// What assistive technology is told of it.
+        pub fn accessibility(self, value: impl Into<a2ui::Accessibility>) -> Self {
+            Self(self.0.with("@accessibility", value.into()))
+        }
+    }
+
+    impl a2ui::Component for Vec_ {
+        const CATALOG_ID: &'static str = CATALOG_ID;
+        const NAME: &'static str = "Vec";
         fn settings(self) -> a2ui::Settings {
             self.0
         }
@@ -1230,6 +1881,10 @@ mod builders {
         #[derive(Debug, Clone)]
         pub enum E {}
 
+        /// `extra`.
+        #[derive(Debug, Clone)]
+        pub enum Extra {}
+
         /// `f`.
         #[derive(Debug, Clone)]
         pub enum F {}
@@ -1293,6 +1948,10 @@ mod builders {
         /// `x`.
         #[derive(Debug, Clone)]
         pub enum X {}
+
+        /// `_3`.
+        #[derive(Debug, Clone)]
+        pub enum _3 {}
 
         /// `日本`.
         #[derive(Debug, Clone)]

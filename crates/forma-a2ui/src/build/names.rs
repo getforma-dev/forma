@@ -55,15 +55,28 @@ pub(super) fn camel(name: &str) -> Option<String> {
     started(whole)
 }
 
-/// The name of a type. Those that the file itself uses, for a parameter or from the prelude, get an underscore.
+/// The names that a generated file uses itself: from the prelude, and as the parameters of an `impl`. Those of a
+/// builder are `R1`, `R2` and so on.
+const USED: [&str; 7] = ["String", "Into", "From", "Vec", "Some", "None", "T"];
+
+/// The name of a type. One that the file itself uses gets an underscore.
 pub(super) fn type_name(name: &str) -> Option<String> {
-    let mut whole = camel(name)?;
-    let parameter = whole.strip_prefix('R');
+    camel(name).map(unused)
+}
+
+/// The name of a type for the part `part` of the type `whole`.
+pub(super) fn part_name(whole: &str, part: &str) -> String {
+    // The underscore of a name that is taken stands only at the end.
+    unused(whole.trim_end_matches('_').to_owned() + part.trim_matches('_'))
+}
+
+fn unused(mut name: String) -> String {
+    let parameter = name.strip_prefix('R');
     let parameter = parameter.is_some_and(|rest| rest.parse::<usize>().is_ok());
-    if parameter || ["String", "Into", "From"].contains(&whole.as_str()) {
-        whole.push('_');
+    if parameter || USED.contains(&name.as_str()) {
+        name.push('_');
     }
-    Some(whole)
+    name
 }
 
 /// Every keyword of the editions up to 2024.
@@ -95,7 +108,9 @@ pub(super) fn snake(name: &str, taken: &[&str]) -> Option<String> {
 /// `cargo test` would run a block of code that a catalog brought along.
 pub(super) fn prose(text: &str) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
-    for line in text.split(['\n', '\r']).map(str::trim) {
+    // What is written as a space at the start of a line would hide the marker behind it.
+    let blank = |c: char| c.is_whitespace() || invisible(c);
+    for line in text.split(['\n', '\r']).map(|it| it.trim_matches(blank)) {
         if !line.is_empty() || lines.last().is_some_and(|last| !last.is_empty()) {
             lines.push(escaped(line));
         }

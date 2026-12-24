@@ -1,5 +1,5 @@
 //! Writes the builders of a catalog to a file, for a project that keeps them in its repository. A build script does
-//! the same with the same function.
+//! the same with the same function. In a checkout of this repository:
 //!
 //! ```sh
 //! cargo run -p forma-a2ui --features build --example write_builders -- catalog.json src/catalog.rs

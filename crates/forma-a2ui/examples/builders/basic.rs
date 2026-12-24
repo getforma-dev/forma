@@ -3,7 +3,7 @@
 #[allow(unused_imports, unreachable_pub)]
 pub use builders::*;
 
-#[allow(dead_code, unreachable_pub, clippy::enum_variant_names, clippy::new_without_default, clippy::should_implement_trait, clippy::type_complexity, clippy::wrong_self_convention)]
+#[allow(dead_code, unreachable_pub, unused_imports, clippy::enum_variant_names, clippy::new_without_default, clippy::should_implement_trait, clippy::type_complexity, clippy::wrong_self_convention)]
 #[rustfmt::skip]
 mod builders {
     use ::forma_a2ui::typed as a2ui;
@@ -1822,6 +1822,8 @@ mod builders {
         }
 
         /// The string or array whose length to check.
+        ///
+        /// A call stands in `Call::from`, of `forma_a2ui::typed`.
         #[derive(Debug, Clone)]
         pub struct LengthValue(a2ui::Value);
 
@@ -1833,6 +1835,12 @@ mod builders {
 
         impl From<&str> for LengthValue {
             fn from(value: &str) -> Self {
+                Self(String::from(value).into())
+            }
+        }
+
+        impl From<&String> for LengthValue {
+            fn from(value: &String) -> Self {
                 Self(String::from(value).into())
             }
         }

@@ -4,7 +4,7 @@
   "components": {
     "Loop": {
       "type": "object",
-      "description": "A list with `code`, [a link][x], <b>markup</b> and https://example.com/a_b.\n\n    let indented = \"code\";\n\n```\ncompile_error!(\"a catalog's text was compiled\");\n```\n- one\n2. two\n# three",
+      "description": "A list with `code`, [a link][x], <b>markup</b> and https://example.com/a_b.\n\n    let indented = \"code\";\n\n```\ncompile_error!(\"a catalog's text was compiled\");\n```\n- one\n2. two\n# three\n\u0001~~~\npanic!(\"a catalog's text was run\");\n\u200e ~~~\n\u0001# four",
       "properties": {
         "component": { "const": "Loop" },
         "type": { "type": "string" },
@@ -35,6 +35,10 @@
     "Into": { "type": "object", "properties": { "component": { "const": "Into" } } },
     "from": { "type": "object", "properties": { "component": { "const": "from" } } },
     "R1": { "type": "object", "properties": { "component": { "const": "R1" }, "child": { "$ref": "common_types.json#/$defs/Child" }, "of": { "$ref": "#/$defs/R2" } }, "required": ["child", "of"] },
+    "Vec": { "type": "object", "properties": { "component": { "const": "Vec" } } },
+    "Some": { "type": "object", "properties": { "component": { "const": "Some" } } },
+    "None": { "type": "object", "properties": { "component": { "const": "None" }, "mode": { "enum": ["on", "off"] } } },
+    "R": { "type": "object", "properties": { "component": { "const": "R" }, "_3": { "enum": ["a", "b"] }, "a": { "type": "string" }, "b": { "type": "string" } }, "required": ["_3", "a", "b"] },
     "Debug": { "type": "object", "properties": { "component": { "const": "Debug" } } },
     "Option": { "type": "object", "properties": { "component": { "const": "Option" } } },
     "Default": { "type": "object", "properties": { "component": { "const": "Default" } } },
@@ -67,14 +71,37 @@
         "context": {
           "a`\n} pub fn evil() {}": { "setting": "note" },
           "why\n} pub fn evil() {}": { "type": "string" },
-          "most": { "setting": "most" }
+          "most": { "setting": "most" },
+          "tone": { "setting": "tone" },
+          "tags": { "setting": "tags" },
+          "bare": { "setting": "bare" }
         }
       } } } } },
       "properties": {
         "component": { "const": "Hostile" },
         "note": { "type": "string", "default": "\"); } pub fn evil() {}" },
         "most": { "type": "integer", "default": 3000000000 },
+        "tone": { "$ref": "#/$defs/T" },
+        "tags": { "type": "array", "items": { "type": "string" }, "default": ["@path", "a"] },
+        "bare": { "type": "string" },
         "go": { "$ref": "common_types.json#/$defs/Action" }
+      }
+    },
+    "Forms": {
+      "type": "object",
+      "properties": {
+        "component": { "const": "Forms" },
+        "both": { "$ref": "#/$defs/Both" },
+        "also": { "$ref": "#/$defs/Also" },
+        "extended": { "$ref": "#/$defs/Common", "properties": { "extra": { "type": "string" } }, "required": ["extra"] },
+        "narrowed": { "$ref": "#/$defs/T", "allOf": [{ "description": "One of them." }] },
+        "one": { "type": "object", "oneOf": [{ "type": "object", "properties": { "a": { "type": "string" } }, "required": ["a"], "additionalProperties": false }, { "type": "object", "properties": { "b": { "type": "string" } }, "required": ["b"], "additionalProperties": false }] },
+        "varies": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"], "anyOf": [{ "properties": { "a": { "type": "string" } }, "required": ["a"] }, { "properties": { "b": { "type": "string" } }, "required": ["b"] }] },
+        "either": { "type": "object", "properties": { "a": { "type": "string" }, "b": { "type": "string" } }, "anyOf": [{ "required": ["a"] }, { "required": ["b"] }] },
+        "ts": { "anyOf": [{ "type": "array", "items": { "$ref": "#/$defs/T" } }, { "type": "string" }] },
+        "ns": { "anyOf": [{ "type": "array", "items": { "$ref": "#/$defs/N" } }, { "type": "boolean" }] },
+        "called": { "anyOf": [{ "type": "string" }, { "type": "number" }, { "$ref": "common_types.json#/$defs/FunctionCall" }] },
+        "told": { "oneOf": [{ "$ref": "common_types.json#/$defs/AccessibilityAttributes" }, { "$ref": "common_types.json#/$defs/DataBinding" }, { "$ref": "common_types.json#/$defs/FunctionCall" }] }
       }
     },
     "Many": {
@@ -106,6 +133,10 @@
   },
   "$defs": {
     "R2": { "type": "string", "enum": ["r1", "r2"] },
+    "T": { "type": "string", "enum": ["warm", "cold"], "default": "warm" },
+    "N": { "type": "string", "enum": ["one", "two"] },
+    "Also": { "$ref": "#/$defs/Both" },
+    "Both": { "allOf": [{ "$ref": "#/$defs/Common" }, { "type": "object", "properties": { "more": { "type": "array", "items": { "$ref": "#/$defs/Also" } } } }] },
     "Common": { "type": "object", "properties": { "weight": { "type": "number" } }, "required": ["weight"] },
     "Menu": { "type": "object", "properties": { "text": { "type": "string" }, "more": { "type": "array", "items": { "$ref": "#/$defs/Menu" } } }, "required": ["text"] }
   }
