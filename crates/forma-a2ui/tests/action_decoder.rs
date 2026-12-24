@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use forma_a2ui::{decode_action, ActionError, Catalog, DecodedAction, IssuedActions, Surface};
+use forma_a2ui::{
+    decode_action, read_data_model, ActionError, Catalog, DecodedAction, IssuedActions, Surface,
+    ValidationConfig, Validator,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -222,6 +225,37 @@ fn only_what_a_surface_offers_now_counts() {
     let mut second = refund();
     second["surfaceId"] = json!("second");
     assert!(decode(&second, &issued).is_ok());
+}
+
+/// What a model wrote is held by a validator, message by message, and never as a `Surface`.
+#[test]
+fn a_surface_that_a_validator_holds_offers_what_it_draws() {
+    let mut page = Validator::new(catalogs().to_vec(), ValidationConfig::outgoing());
+    let button = |id: &str, name: &str| json!({ "id": id, "component": "Button", "action": event(name, json!({})) });
+    let root =
+        |children: &[&str]| json!({ "id": "root", "component": "Column", "children": children });
+    let update = |components: Value| json!({ "version": "1.0", "updateComponents": { "surfaceId": "s", "components": components } });
+    for message in [
+        json!({ "version": "1.0", "createSurface": { "surfaceId": "s", "catalogId": "own", "sendDataModel": true } }),
+        update(json!([root(&["old"]), button("old", "delete_all")])),
+        update(json!([root(&["new"]), button("new", "refresh")])),
+    ] {
+        assert_eq!(page.check(&message), Ok(()));
+    }
+    let mut issued = IssuedActions::default();
+    issued.issue_state("s", page.surface("s").expect("it is there"));
+    let press = |name: &str, component: &str| {
+        let mut action = action(name, component, &json!({}));
+        action["surfaceId"] = json!("s");
+        decode(&action, &issued).map(|action| action.name)
+    };
+    assert_eq!(press("refresh", "new"), Ok("refresh".to_owned()));
+    // It is still on the page, where nothing names it any more.
+    assert_eq!(press("delete_all", "old"), Err(ActionError::NotIssued));
+
+    // What a model wrote cannot ask for what a person typed (AS-15).
+    let returned = json!({ "version": "1.0", "surfaces": { "s": { "note": "typed" } } });
+    assert!(read_data_model(&returned, &issued).is_err());
 }
 
 #[test]

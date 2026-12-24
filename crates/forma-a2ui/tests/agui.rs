@@ -1,0 +1,731 @@
+//! The server's half of the bridge between A2UI and AG-UI, `docs/design/agent-ui/BRIDGE.md`.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
+
+use axum::body::{to_bytes, Body};
+use axum::extract::{FromRef, FromRequestParts, State};
+use axum::http::{request::Parts, Request, StatusCode};
+use axum::routing::post;
+use axum::Router;
+use forma_a2ui::agui::{allow_surfaces, Asks, PageRequest, PageSurfaces, SurfaceUpdate};
+use forma_a2ui::{
+    check_message, ActionError, CapabilitiesError, Catalog, Problem, Scope, ServedCatalogs,
+    Surface, ValidationConfig, Validator,
+};
+use forma_ag_ui::types::Event;
+use forma_ag_ui::{
+    DefaultTrustPolicy, MemoryThreadStore, Owner, Rejection, Run, RunEndpoint, RunError, RunIds,
+    RunRequest, RunStream, SequenceError, TrustedInput,
+};
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+#[path = "support/pairs.rs"]
+#[allow(unreachable_pub, dead_code)] // the example uses the rest of it
+mod pairs;
+
+/// The eight JSON objects of section 7, by their number.
+fn examples() -> Vec<Value> {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/design/agent-ui/BRIDGE.md"
+    );
+    let text = std::fs::read_to_string(path).expect("the contract is there");
+    let parts = text.split("**Example ").skip(1).enumerate();
+    let read = |(index, part): (usize, &str)| {
+        assert!(part.starts_with(&format!("{}.", index + 1)), "{part}");
+        let block = part
+            .split("```json")
+            .nth(1)
+            .and_then(|it| it.split("```").next());
+        serde_json::from_str(block.expect("a block")).expect("JSON")
+    };
+    parts.map(read).collect()
+}
+
+#[derive(Clone)]
+struct App {
+    endpoint: RunEndpoint,
+    served: Arc<ServedCatalogs>,
+    surfaces: PageSurfaces,
+    read: Arc<Mutex<Option<PageRequest>>>,
+}
+
+impl FromRef<App> for RunEndpoint {
+    fn from_ref(app: &App) -> Self {
+        app.endpoint.clone()
+    }
+}
+
+struct Ada;
+
+impl<S: Sync> FromRequestParts<S> for Ada {
+    type Rejection = StatusCode;
+
+    async fn from_request_parts(_: &mut Parts, _: &S) -> Result<Self, StatusCode> {
+        Ok(Self)
+    }
+}
+
+impl Owner for Ada {
+    fn owner_key(&self) -> String {
+        "ada".to_owned()
+    }
+}
+
+async fn agent(State(app): State<App>, request: RunRequest<Ada>) -> Result<RunStream, Rejection> {
+    let page = PageRequest::read(
+        request.input(),
+        &app.served,
+        &app.surfaces,
+        SystemTime::now(),
+    )?;
+    *app.read.lock().expect("the lock") = Some(page);
+    let work = |_: TrustedInput, run: Run<_>| async move {
+        run.complete().await.expect("it ends");
+    };
+    request.respond(work).await
+}
+
+/// One request through the endpoint, and what the bridge read of it, or the refusal.
+async fn sent(
+    request: &Value,
+    surfaces: &PageSurfaces,
+    served: ServedCatalogs,
+) -> Result<PageRequest, (u16, Value)> {
+    let policy = allow_surfaces(DefaultTrustPolicy::new().allow_state(|_| true));
+    let app = App {
+        endpoint: RunEndpoint::new(MemoryThreadStore::new())
+            .policy(policy)
+            .allow_requests_without_origin(),
+        served: Arc::new(served),
+        surfaces: surfaces.clone(),
+        read: Arc::default(),
+    };
+    let read = Arc::clone(&app.read);
+    let router = Router::new().route("/agent", post(agent)).with_state(app);
+    let request = Request::post("/agent")
+        .header("content-type", "application/json")
+        .body(Body::from(request.to_string()))
+        .expect("a request");
+    let response = router.oneshot(request).await.expect("an answer");
+    let status = response.status().as_u16();
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("a body");
+    if status != 200 {
+        return Err((status, serde_json::from_slice(&body).expect("JSON")));
+    }
+    assert!(
+        String::from_utf8_lossy(&body).contains("RUN_FINISHED"),
+        "the run goes on"
+    );
+    let page = read.lock().expect("the lock").take();
+    Ok(page.expect("the request was read"))
+}
+
+fn served() -> ServedCatalogs {
+    ServedCatalogs::new(vec![pairs::basic()])
+}
+
+async fn read(request: &Value, surfaces: &PageSurfaces) -> PageRequest {
+    let page = sent(request, surfaces, served()).await;
+    page.unwrap_or_else(|refusal| panic!("{refusal:?}"))
+}
+
+/// A request with these `forwardedProps`.
+fn asking(props: &Value) -> Value {
+    json!({ "threadId": "t1", "runId": "r1", "messages": [], "state": { "range": "today" }, "forwardedProps": props })
+}
+
+fn capabilities(ids: &[&str]) -> Value {
+    json!({ "1.0": { "supportedCatalogIds": ids } })
+}
+
+/// The surface of the first example.
+fn orders(total: &str) -> Surface {
+    let build = || -> Result<Surface, Vec<Problem>> {
+        let send = json!({ "name": "send_order", "context": { "note": { "@path": "/note" } } });
+        let mut surface = Surface::new("orders", &[pairs::basic()])?;
+        surface
+            .component(
+                "root",
+                "Column",
+                json!({ "children": ["total", "note", "send"] }),
+            )?
+            .component("total", "Text", json!({ "text": { "@path": "/total" } }))?
+            .component(
+                "note",
+                "TextField",
+                json!({ "label": "Note", "value": { "@path": "/note" } }),
+            )?
+            .component(
+                "send",
+                "Button",
+                json!({ "child": "send_label", "action": { "event": send } }),
+            )?
+            .component("send_label", "Text", json!({ "text": "Send" }))?
+            .data("/total", json!(total))?
+            .data("/note", json!(""))?
+            .send_data_model();
+        Ok(surface)
+    };
+    build().expect("the surface is right")
+}
+
+fn event(update: &SurfaceUpdate) -> Value {
+    json!(update.event().expect("something to send"))
+}
+
+/// A thread whose page has the surface of the first example.
+fn painted() -> PageSurfaces {
+    let mut surfaces = PageSurfaces::default();
+    let _ = surfaces
+        .show(None, &orders("3 orders"))
+        .expect("it can be painted");
+    surfaces
+}
+
+#[tokio::test]
+async fn the_examples_of_the_bridge_contract_are_read_and_written_as_shown() {
+    let examples = examples();
+    let [paint, change, status, press, report, undo, call, answer] = examples.as_slice() else {
+        panic!("{} examples", examples.len());
+    };
+    for sent in [paint, change, status, call] {
+        let event: Event = serde_json::from_value(sent.clone()).expect("an event of the standard");
+        assert_eq!(json!(event), *sent);
+    }
+
+    // 1 and 2: what this server writes.
+    let mut surfaces = PageSurfaces::default();
+    let old = orders("3 orders");
+    let update = surfaces.show(None, &old).expect("it can be painted");
+    assert_eq!(event(&update), *paint);
+    let update = surfaces.show(Some(&old), &orders("4 orders"));
+    assert_eq!(event(&update.expect("it can be changed")), *change);
+    // 3 comes from upstream's middleware, for the page. This server never sends one.
+
+    // 4: an action from a trusted page.
+    let page = read(press, &surfaces).await;
+    let Asks::Action(action) = &page.asks else {
+        panic!("{:?}", page.asks);
+    };
+    assert_eq!(
+        (action.name.as_str(), action.component_id.as_str()),
+        ("send_order", "send")
+    );
+    assert_eq!(
+        json!(action.context),
+        json!({ "note": "Leave at the desk" })
+    );
+    assert_eq!(page.catalogs[0].id(), pairs::basic().id());
+    // It names no state, so the surface was drawn from the state of the request.
+    assert_eq!(page.shown("orders"), Some(&json!({ "range": "today" })));
+    assert_eq!(page.shown("another"), None);
+    let data = json!(page.data.as_ref().expect("the data came back").surfaces);
+    assert_eq!(
+        data,
+        json!({ "orders": { "total": "4 orders", "note": "Leave at the desk" } })
+    );
+    assert!(
+        page.errors.is_empty() && page.ignored.is_empty(),
+        "{:?}",
+        page.ignored
+    );
+
+    // 5: a report, and no claim about the surface.
+    let page = read(report, &surfaces).await;
+    assert_eq!(page.asks, Asks::Question);
+    assert_eq!(
+        json!(page.errors),
+        json!([{ "code": "INTEGRITY_ERROR", "surfaceId": "orders", "message": "The surface does not exist." }])
+    );
+    assert_eq!(page.shown("orders"), None);
+
+    // 6: undo. The page shows another state than the one it wants.
+    let page = read(undo, &surfaces).await;
+    assert_eq!(page.asks, Asks::Paint);
+    assert_eq!(page.shown("orders"), Some(&json!({ "range": "week" })));
+
+    // 7 and 8 are reserved. The message is a right one, and the answer to it is passed over.
+    let catalogs = [pairs::basic()];
+    let scope = Scope::new(&catalogs, None);
+    assert_eq!(check_message(&call["value"]["messages"][0], &scope), []);
+    let page = read(answer, &surfaces).await;
+    assert_eq!(page.asks, Asks::Paint);
+    assert_eq!(
+        page.ignored,
+        ["message 0: function calls are not supported"]
+    );
+}
+
+#[tokio::test]
+async fn an_addition_of_another_version_is_passed_over_and_nothing_else_is() {
+    let surfaces = painted();
+    let forma = |version: Value| {
+        json!({ "forma": {
+            "surface": { "version": version, "surfaceId": "orders" },
+            "paint": { "version": version },
+            "a2ui": { "version": version, "a2uiRendererCapabilities": capabilities(&["urn:unknown"]) },
+        } })
+    };
+    for version in [json!(2), json!(0), json!("1"), json!(null)] {
+        let mut request = asking(&forma(version.clone()));
+        request["messages"] = json!([{ "id": "m1", "role": "user", "content": "Show this week" }]);
+        let page = read(&request, &surfaces).await;
+        // Without `surface` the page gets a full paint. Without `paint` the last message counts. Without `a2ui`
+        // the server draws with its own first catalog.
+        assert_eq!(page.shown("orders"), None, "{version}");
+        assert_eq!(page.asks, Asks::Question);
+        assert_eq!(page.catalogs[0].id(), pairs::basic().id());
+        assert_eq!(page.ignored.len(), 3, "{:?}", page.ignored);
+    }
+
+    // The version stands for one member. The others count, and so does the press, which has no version.
+    let mut mixed = forma(json!(1));
+    mixed["forma"]["surface"]["version"] = json!(2);
+    mixed["forma"]["a2ui"]["a2uiRendererCapabilities"] = capabilities(&[pairs::basic().id()]);
+    mixed["forma"]["future"] = json!({ "version": 1 });
+    let page = read(&asking(&mixed), &surfaces).await;
+    assert_eq!((page.shown("orders"), &page.asks), (None, &Asks::Paint));
+    assert_eq!(
+        page.ignored,
+        ["forma.surface: not of a version this server reads"]
+    );
+
+    for odd in [
+        json!("x"),
+        json!([]),
+        json!({ "surface": 1, "paint": [], "a2ui": "x" }),
+    ] {
+        let page = read(&asking(&json!({ "forma": odd })), &surfaces).await;
+        assert_eq!((page.shown("orders"), &page.asks), (None, &Asks::Paint));
+    }
+}
+
+#[tokio::test]
+async fn a_request_is_an_action_then_a_paint_then_a_question() {
+    let surfaces = painted();
+    let press = json!({ "userAction": { "name": "send_order", "surfaceId": "orders", "sourceComponentId": "send",
+        "timestamp": "2026-12-23T10:00:00Z", "context": { "note": "x" } } });
+    let paint = json!({ "paint": { "version": 1 } });
+    let mut request = asking(&json!({ "a2uiAction": press, "forma": paint }));
+    request["messages"] = json!([{ "id": "m1", "role": "user", "content": "Show this week" }]);
+    assert!(matches!(
+        read(&request, &surfaces).await.asks,
+        Asks::Action(_)
+    ));
+
+    // On a thread that never sent the surface the same press is not taken, and says why.
+    let page = read(&request, &PageSurfaces::default()).await;
+    assert_eq!(page.asks, Asks::Refused(ActionError::NotIssued));
+
+    for nothing in [json!({}), json!({ "userAction": null }), json!(null)] {
+        request["forwardedProps"]["a2uiAction"] = nothing;
+        assert_eq!(read(&request, &surfaces).await.asks, Asks::Paint);
+    }
+    request["forwardedProps"] = json!({});
+    assert_eq!(read(&request, &surfaces).await.asks, Asks::Question);
+    request["messages"] = json!([]);
+    assert_eq!(read(&request, &surfaces).await.asks, Asks::Paint);
+}
+
+#[tokio::test]
+async fn a_page_without_a_common_catalog_is_refused_before_the_stream() {
+    let surfaces = PageSurfaces::default();
+    let own = |ids: &[&str]| json!({ "version": 1, "a2uiRendererCapabilities": capabilities(ids) });
+    let described = |id: &str| {
+        let value = json!({ "catalogId": id, "protocolVersion": "1.0", "components": {} });
+        json!([{ "description": examples()[3]["context"][0]["description"], "value": value.to_string() }])
+    };
+    let refused = Err((422, "A2UI_CATALOG_MISMATCH"));
+    let basic = pairs::basic();
+    let ask = |a2ui: Option<Value>, context: Value| {
+        let mut request =
+            asking(&json!({ "forma": { "a2ui": a2ui.unwrap_or(json!({ "version": 1 })) } }));
+        request["context"] = context;
+        let surfaces = &surfaces;
+        async move {
+            let page = sent(&request, surfaces, served()).await;
+            page.map(|page| page.catalogs[0].id().to_owned())
+        }
+    };
+    let short = |got: &Result<String, (u16, Value)>| match got {
+        Ok(id) => {
+            assert_eq!(id, pairs::basic().id());
+            Ok(())
+        }
+        Err((status, body)) => {
+            assert!(!body["error"].as_str().unwrap_or_default().contains("urn:"));
+            assert_eq!(body["code"], "A2UI_CATALOG_MISMATCH");
+            Err((*status, "A2UI_CATALOG_MISMATCH"))
+        }
+    };
+
+    assert_eq!(
+        short(&ask(Some(own(&["urn:page", basic.id()])), json!([])).await),
+        Ok(())
+    );
+    assert_eq!(
+        short(&ask(Some(own(&["urn:page"])), json!([])).await),
+        refused
+    );
+    // Capabilities count before the entry that upstream's middleware reads.
+    assert_eq!(
+        short(&ask(Some(own(&["urn:page"])), described(basic.id())).await),
+        refused
+    );
+    assert_eq!(short(&ask(None, described("urn:page")).await), refused);
+    assert_eq!(short(&ask(None, described(basic.id())).await), Ok(()));
+    // A page that says nothing gets the server's first, and so does one whose entry nobody can read.
+    let unreadable =
+        json!([{ "description": examples()[3]["context"][0]["description"], "value": "{" }]);
+    for context in [json!([]), unreadable] {
+        assert_eq!(short(&ask(None, context).await), Ok(()));
+    }
+
+    // What `?` makes of it in a handler says nothing of what the page wrote.
+    let error: CapabilitiesError = served()
+        .agree(Some(&capabilities(&["urn:page"])), SystemTime::now())
+        .expect_err("nothing in common");
+    assert_eq!(Rejection::from(error).status(), 422);
+}
+
+#[tokio::test]
+async fn data_that_is_refused_is_dropped_and_the_run_goes_on() {
+    let surfaces = painted();
+    let returned = |of: &Value| {
+        let data = json!({ "version": "1.0", "surfaces": of });
+        asking(&json!({ "forma": { "a2ui": { "version": 1, "a2uiRendererDataModel": data } } }))
+    };
+    let page = read(
+        &returned(&json!({ "orders": { "note": "typed" } })),
+        &surfaces,
+    )
+    .await;
+    assert_eq!(
+        json!(page.data.expect("it is taken").surfaces),
+        json!({ "orders": { "note": "typed" } })
+    );
+
+    // After a cut run the page may still have a surface that is gone here.
+    let page = read(
+        &returned(&json!({ "orders": { "note": "typed" }, "gone": {} })),
+        &surfaces,
+    )
+    .await;
+    assert_eq!(
+        (page.data, page.ignored.len()),
+        (None, 1),
+        "{:?}",
+        page.ignored
+    );
+    assert!(page.ignored[0].contains("gone"));
+    assert_eq!(page.asks, Asks::Paint);
+}
+
+#[tokio::test]
+async fn only_error_reports_are_taken_from_the_messages_and_only_so_many() {
+    let surfaces = painted();
+    let error = |code: &str| json!({ "version": "1.0", "error": { "code": code, "surfaceId": "", "message": "m" } });
+    let press = json!({ "version": "1.0", "action": { "name": "send_order", "surfaceId": "orders",
+        "sourceComponentId": "send", "timestamp": "2026-12-23T10:00:00Z", "context": { "note": "x" } } });
+    let asked = |messages: Value| {
+        asking(&json!({ "forma": { "a2ui": { "version": 1, "messages": messages } } }))
+    };
+
+    let mixed = json!([error("A"), press, { "version": "0.9", "error": {} }, 7, error("B")]);
+    let page = read(&asked(mixed), &surfaces).await;
+    let codes: Vec<Value> = page
+        .errors
+        .iter()
+        .map(|error| json!(error)["code"].clone())
+        .collect();
+    assert_eq!(codes, ["A", "B"]);
+    assert_eq!(page.asks, Asks::Paint, "a press in the list does nothing");
+    assert_eq!(page.ignored.len(), 3, "{:?}", page.ignored);
+
+    let many: Value = (0..40).map(|_| error("A")).collect();
+    let page = read(&asked(many), &surfaces).await;
+    assert_eq!((page.errors.len(), page.ignored.len()), (32, 1));
+    let page = read(&asked(json!({ "messages": [] })), &surfaces).await;
+    assert_eq!((page.errors.len(), page.ignored.len()), (0, 1));
+}
+
+/// The list of messages that the activity holds after an event, as a client keeps it.
+fn follow(content: &mut Vec<Value>, event: &Value) {
+    if event["type"] == "ACTIVITY_SNAPSHOT" {
+        *content = event["content"]["a2ui_operations"]
+            .as_array()
+            .expect("a list")
+            .clone();
+        return;
+    }
+    assert_eq!(event["type"], "ACTIVITY_DELTA");
+    for operation in event["patch"].as_array().expect("a patch") {
+        assert_eq!(
+            (&operation["op"], &operation["path"]),
+            (&json!("add"), &json!("/a2ui_operations/-"))
+        );
+        content.push(operation["value"].clone());
+    }
+}
+
+fn page_of(catalogs: &[Arc<Catalog>]) -> Validator {
+    Validator::new(catalogs.to_vec(), ValidationConfig::strict())
+}
+
+/// What a page shows of a surface.
+fn drawn(page: &Validator, surface: &Surface) -> Value {
+    let paint = json!(surface.paint().expect("it can be painted"));
+    let body = &paint["createSurface"];
+    let state = page
+        .surface(body["surfaceId"].as_str().expect("an id"))
+        .expect("it is there");
+    let ids = body["components"].as_array().expect("components").iter();
+    let components: BTreeMap<&str, Option<&Value>> = ids
+        .map(|component| component["id"].as_str().expect("an id"))
+        .map(|id| (id, state.component(id)))
+        .collect();
+    json!({ "components": components, "data": state.data() })
+}
+
+/// The content draws the surface on its own, whatever was sent before: a client may replay it in a new renderer.
+#[test]
+fn the_log_of_an_activity_draws_the_last_surface_in_a_fresh_page() {
+    let (mut changes, mut paints) = (0, 0);
+    for seed in 0..40 {
+        let mut surfaces = PageSurfaces::default();
+        let mut content = Vec::new();
+        let mut before: Option<Surface> = None;
+        for (index, surface) in pairs::sequence(seed, 12).into_iter().enumerate() {
+            // Now and then the page is in doubt and asks for everything.
+            let old = before.as_ref().filter(|_| index % 5 != 4);
+            let update = surfaces.show(old, &surface).expect("it can be shown");
+            if let Some(event) = update.event().map(|event| json!(event)) {
+                *(if event["type"] == "ACTIVITY_DELTA" {
+                    &mut changes
+                } else {
+                    &mut paints
+                }) += 1;
+                follow(&mut content, &event);
+            }
+            let mut fresh = Validator::new(vec![pairs::basic()], ValidationConfig::outgoing());
+            for message in &content {
+                assert_eq!(fresh.check(message), Ok(()), "seed {seed}, surface {index}");
+            }
+            let mut painted = page_of(&[pairs::basic()]);
+            painted
+                .check(&json!(surface.paint().expect("it can be painted")))
+                .expect("a page takes it");
+            assert_eq!(
+                drawn(&fresh, &surface),
+                drawn(&painted, &surface),
+                "seed {seed}, surface {index}"
+            );
+            before = Some(surface);
+        }
+    }
+    assert!(
+        changes > 100 && paints > 80,
+        "{changes} changes, {paints} paints"
+    );
+}
+
+/// Boxes, texts, and a grid that takes nothing but cells.
+fn grid() -> Arc<Catalog> {
+    let children = json!({ "$ref": "common_types.json#/$defs/ChildList" });
+    let text = json!({ "$ref": "common_types.json#/$defs/DynamicString" });
+    let catalog = Catalog::from_json(&json!({
+        "protocolVersion": "1.0", "catalogId": "own", "components": {
+            "Box": { "type": "object", "properties": { "children": children } },
+            "Text": { "type": "object", "properties": { "text": text } },
+            "Grid": { "type": "object", "allowedChildren": ["Cell"], "properties": { "children": children } },
+            "Cell": { "type": "object" } }
+    }));
+    Arc::new(catalog.expect("the catalog loads"))
+}
+
+/// A surface that is long enough for a full paint to be no choice.
+fn screen(id: &str, children: &Value, more: &[(&str, &str, Value)]) -> Surface {
+    let mut surface = Surface::new(id, &[grid()]).expect("the id is right");
+    let long = ("p", "Text", json!({ "text": "x".repeat(900) }));
+    let root = ("root", "Box", json!({ "children": children }));
+    for (id, component, settings) in [&[root, long], more].concat() {
+        surface
+            .component(id, component, settings)
+            .expect("the component is right");
+    }
+    surface
+}
+
+/// The differ knows the surface before and none before that. What was left behind earlier is in the way of the third.
+fn three() -> [Surface; 3] {
+    let cells = [
+        ("g", "Grid", json!({ "children": ["c"] })),
+        ("c", "Cell", json!({})),
+    ];
+    [
+        screen("s", &json!(["g", "p"]), &cells),
+        screen("s", &json!(["p"]), &[]),
+        screen(
+            "s",
+            &json!(["c", "p"]),
+            &[("c", "Text", json!({ "text": "x" }))],
+        ),
+    ]
+}
+
+#[test]
+fn a_change_that_the_page_would_refuse_is_sent_as_a_full_paint() {
+    let kind = |update: &SurfaceUpdate| event(update)["type"].clone();
+    let [first, second, third] = three();
+    let mut surfaces = PageSurfaces::default();
+    assert_eq!(
+        kind(&surfaces.show(None, &first).expect("shown")),
+        "ACTIVITY_SNAPSHOT"
+    );
+    assert_eq!(
+        kind(&surfaces.show(Some(&first), &second).expect("shown")),
+        "ACTIVITY_DELTA"
+    );
+    // From here one server goes on with what it holds, and one with what it saved.
+    let mut saved: PageSurfaces =
+        serde_json::from_value(json!(surfaces)).expect("it is plain data");
+    let repaint = surfaces.show(Some(&second), &third).expect("shown");
+    assert_eq!(kind(&repaint), "ACTIVITY_SNAPSHOT");
+    let mut page = page_of(&[grid()]);
+    assert_eq!(
+        page.check(&event(&repaint)["content"]["a2ui_operations"][0]),
+        Ok(())
+    );
+    // After it the page is known again, so the next change is a change.
+    assert_eq!(
+        kind(&surfaces.show(Some(&third), &second).expect("shown")),
+        "ACTIVITY_DELTA"
+    );
+
+    // Without the page in memory the change goes out. The page then reports it and asks for a full paint.
+    assert_eq!(
+        kind(&saved.show(Some(&second), &third).expect("shown")),
+        "ACTIVITY_DELTA"
+    );
+}
+
+#[test]
+fn a_page_that_was_loaded_again_with_other_catalogs_can_always_be_painted() {
+    let mut surfaces = PageSurfaces::default();
+    for index in 0..40 {
+        // More than a page holds: they are those of a page that is gone.
+        let other = screen(&format!("s{index}"), &json!(["p"]), &[]);
+        assert!(surfaces
+            .show(None, &other)
+            .expect("shown")
+            .event()
+            .is_some());
+    }
+    let update = surfaces.show(None, &orders("3 orders")).expect("shown");
+    assert_eq!(event(&update), examples()[0]);
+    let update = surfaces.show(Some(&orders("3 orders")), &orders("4 orders"));
+    assert_eq!(event(&update.expect("shown")), examples()[1]);
+}
+
+#[tokio::test]
+async fn a_change_goes_out_in_a_later_run_and_nothing_goes_out_for_no_change() {
+    let start = || Run::start(Vec::new(), RunIds::new("t1", "r2"), &[], None);
+    let mut surfaces = painted();
+    let (old, new) = (orders("3 orders"), orders("4 orders"));
+
+    let mut run = start().await.expect("it starts");
+    let update = surfaces.show(Some(&old), &new).expect("shown");
+    update
+        .clone()
+        .send(&mut run)
+        .await
+        .expect("the page has the activity");
+    // Two in one run: the second changes what the first left.
+    let update_again = surfaces
+        .show(Some(&new), &orders("5 orders"))
+        .expect("shown");
+    update_again
+        .send(&mut run)
+        .await
+        .expect("the page has the activity");
+    let events = run.complete().await.expect("it ends");
+    let sent: Vec<Value> = events.iter().map(|event| json!(event)).collect();
+    assert_eq!(sent.len(), 4);
+    assert_eq!(sent[1], examples()[1]);
+    assert_eq!(
+        sent[2]["patch"][0]["value"]["updateDataModel"]["value"],
+        "5 orders"
+    );
+
+    // Only the bridge knows that the page has it: the run by itself refuses the change.
+    let mut run = start().await.expect("it starts");
+    let refused = run.emit(update.event().expect("a change").clone()).await;
+    assert!(
+        matches!(
+            refused,
+            Err(RunError::Sequence(SequenceError::NoActivity { .. }))
+        ),
+        "{refused:?}"
+    );
+
+    let update = surfaces.show(Some(&new), &new).expect("shown");
+    assert_eq!(update.event(), None);
+    update.send(&mut run).await.expect("nothing to send");
+    assert_eq!(run.complete().await.expect("it ends").len(), 2);
+}
+
+#[tokio::test]
+async fn what_a_removed_or_replaced_surface_offered_cannot_be_used() {
+    let mut surfaces = painted();
+    let press = &examples()[3];
+    assert!(matches!(read(press, &surfaces).await.asks, Asks::Action(_)));
+
+    let update = surfaces.remove("orders");
+    assert_eq!(
+        read(press, &surfaces).await.asks,
+        Asks::Refused(ActionError::NotIssued)
+    );
+    // It leaves nothing on a page that has the surface, and nothing on one that does not.
+    let content = event(&update)["content"]["a2ui_operations"].clone();
+    let mut page = page_of(&[pairs::basic()]);
+    for message in content.as_array().expect("a list") {
+        assert_eq!(page.check(message), Ok(()));
+    }
+    assert_eq!(page.surface_ids().count(), 0);
+
+    let mut done = Surface::new("orders", &[pairs::basic()]).expect("the id is right");
+    done.component("root", "Text", json!({ "text": "It is sent." }))
+        .expect("the component is right");
+    let mut surfaces = painted();
+    let _ = surfaces
+        .show(Some(&orders("3 orders")), &done)
+        .expect("shown");
+    assert_eq!(
+        read(press, &surfaces).await.asks,
+        Asks::Refused(ActionError::NotIssued)
+    );
+}
+
+#[test]
+fn a_surface_that_cannot_be_painted_changes_nothing() {
+    let mut surfaces = painted();
+    let before = json!(surfaces);
+    let mut broken = Surface::new("orders", &[pairs::basic()]).expect("the id is right");
+    broken
+        .component(
+            "root",
+            "Button",
+            json!({ "child": "gone", "action": { "event": { "name": "x" } } }),
+        )
+        .expect("one component is right");
+    for old in [None, Some(orders("3 orders"))] {
+        assert!(surfaces.show(old.as_ref(), &broken).is_err());
+    }
+    assert_eq!(json!(surfaces), before);
+}

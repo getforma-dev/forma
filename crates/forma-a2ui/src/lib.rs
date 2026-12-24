@@ -43,6 +43,8 @@
 #![forbid(unsafe_code)]
 
 mod action;
+#[cfg(feature = "agui")]
+pub mod agui;
 mod capabilities;
 mod catalog;
 mod check;

@@ -109,6 +109,11 @@ impl SurfaceState {
         self.data.value()
     }
 
+    /// What a page draws of it: each component with its id and its catalog.
+    pub(crate) fn drawn(&self) -> impl Iterator<Item = (String, &Value, &Arc<Catalog>)> {
+        self.tree.drawn()
+    }
+
     fn store(
         &mut self,
         components: Vec<(String, Placed)>,

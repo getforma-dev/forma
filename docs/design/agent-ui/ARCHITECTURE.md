@@ -825,12 +825,14 @@ impl<S: Sink> Run<S> {
     pub async fn cancel(self) -> Result<S, RunError<S::Error>>;
     pub async fn finish(self, outcome: RunFinishedOutcome) -> Result<S, RunError<S::Error>>;
     pub async fn fail(self, message: &'static str, code: &'static str) -> Result<S, RunError<S::Error>>;
+    pub fn continue_activity(&mut self, message_id: impl AsRef<str>, content: BTreeMap<String, Value>);   // the page has it from an earlier run
     pub fn set_usage(&mut self, usage: Vec<TokenUsage>) -> Result<(), SequenceError>;
     pub fn set_result(&mut self, result: Value);
 }
 impl Sequencer {
     pub fn new(page_tools: &[String], state: Option<Value>) -> Result<Self, SequenceError>;
     pub fn check(&mut self, event: &Event) -> Result<(), SequenceError>;
+    pub fn continue_activity(&mut self, message_id: &str, content: BTreeMap<String, Value>);
 }
 pub fn frame(event: &Event) -> Result<Vec<u8>, serde_json::Error>;
 
@@ -855,6 +857,7 @@ impl IntoResponse for RunStream {}
 impl Canceller { pub fn cancel(&self); pub fn is_cancelled(&self) -> bool; }
 
 pub fn parse_input(body: &[u8], limits: &Limits) -> Result<RunAgentInput, Rejection>;
+pub enum Rejection { /* one for each check, */ ByApplication { status: u16, code: &'static str, message: &'static str } }   // the last for a handler's own
 impl Thread {                                                            // besides its messages, runs and waiting calls
     pub fn interrupts(&self) -> &[Interrupt];                           // what its last run stopped to ask
 }
@@ -894,6 +897,7 @@ impl<O> RunRequest<O> {
 
 - `complete` and `cancel` close what is open, so the easy path cannot forget it. `complete` also lists the calls the page has to answer. `finish` takes any outcome and refuses it while something is open.
 - `start` asks for the page's tools and the admitted state, because a guard that does not know them cannot refuse a result for a page tool or a change without a baseline. The guard applies every patch to its own copy, and refuses one that does not apply.
+- **An activity outlives its run on the page, and the guard knows one run.** So it refuses a change of an activity that this run did not send, until `continue_activity` says that the page has it. Only the application can know that. The bridge of `forma-a2ui` says it when the page asked for changes ([BRIDGE.md](BRIDGE.md) 4.1).
 - **A dropped run still ends its stream**: as cancelled, with everything closed, if the sink says the run was stopped, and with `RUN_ERROR` and the code `RUN_ABANDONED` if not. A drop cannot wait, so the last events go to `Sink::end`, past the full channel. That makes `?`, a panic and a dropped future safe. A finish that still waits for room when the stop comes is sent as cancelled: the page never had the other one.
 - **A write that is dropped halfway keeps its event.** The guard has accepted it, so the run holds it and sends it before the next one. The caller does not offer it again. The run holds one event: while it waits, an event whose own write is dropped too was never judged, and is not taken.
 - `set_usage` refuses usage the schema does not describe, so usage can never stop the last event of a run.
@@ -945,7 +949,7 @@ The crate is not a second engine. It checks and builds what our own server sends
 | `src/topology.rs`, `src/data.rs` | The tree and the data of one surface, with the verdicts of `engine/topology.ts` and `engine/data-model.ts`. Private to the crate | FORMA-555 |
 | `src/surface.rs`, `src/diff.rs` | `Surface`: components with their actions, and data; `diff`, `Difference` (D21) | FORMA-483 |
 | `src/action.rs`, `src/returned_data.rs` | `read_message`; `IssuedActions`, `decode_action`, `DecodedAction`, `ActionError` (AS-10); `read_data_model` (AS-15) | FORMA-483 |
-| `src/agui.rs` | The carriage of [BRIDGE.md](BRIDGE.md), and the full-paint rule | FORMA-484 |
+| `src/agui.rs` | The carriage of [BRIDGE.md](BRIDGE.md): `PageRequest`, what a request says about the page's surfaces; `PageSurfaces` and `SurfaceUpdate`, what takes the page to the next one | FORMA-484 |
 | `src/eval/`, `src/ssr.rs` | Bindings and the standard functions, with the browser's answers; a checked surface as HTML | FORMA-508; FORMA-510 |
 | `src/agent/` | The tool definition, the instructions, the repair loop, `Provider` | FORMA-514; FORMA-516 adds `agent/stream.rs` |
 | `src/build.rs` | A catalog document to Rust builders | FORMA-502 |
@@ -1014,6 +1018,7 @@ pub fn diff(old: &Surface, new: &Surface) -> Result<Difference, Vec<Problem>>;  
 pub struct IssuedActions(/* private */);
 impl IssuedActions {
     pub fn issue(&mut self, surface: &Surface);                                             // with every surface that is sent
+    pub fn issue_state(&mut self, surface_id: &str, state: &SurfaceState);                  // one that a `Validator` holds, such as a model's
     pub fn withdraw(&mut self, surface_id: &str);
     pub fn take_once(&mut self, action: &DecodedAction) -> Result<(), ActionError>;         // for an action that must not run twice
 }
@@ -1025,6 +1030,33 @@ pub enum ActionError { Malformed(Vec<Problem>), NotIssued, Context { entry: Stri
 pub fn read_message(message: &Value) -> Result<RendererToAgentMessage, Vec<Problem>>;       // any message of a page
 pub fn read_data_model(returned: &Value, issued: &IssuedActions) -> Result<RendererDataModel, Vec<Problem>>;
 ```
+
+```rust
+// agui.rs, behind the feature `agui`
+pub fn allow_surfaces(policy: DefaultTrustPolicy) -> DefaultTrustPolicy;                     // the keys and the context entry of BRIDGE.md
+pub struct PageRequest { pub catalogs: Vec<Arc<Catalog>>, pub asks: Asks, pub data: Option<RendererDataModel>,
+                         pub errors: Vec<RendererError>, pub ignored: Vec<String> }
+pub enum Asks { Action(DecodedAction), Refused(ActionError), Question, Paint }               // in the order of BRIDGE.md 4.2
+impl PageRequest {
+    pub fn read(input: &TrustedInput, served: &ServedCatalogs, surfaces: &PageSurfaces, now: SystemTime) -> Result<Self, CapabilitiesError>;
+    pub fn shown(&self, surface_id: &str) -> Option<&Value>;                                // the state the page's copy was drawn from
+}
+impl From<CapabilitiesError> for Rejection {}                                               // 422 `A2UI_CATALOG_MISMATCH`
+/// What a server keeps with each thread. Plain data with serde. Empty is the default.
+impl PageSurfaces {
+    pub fn show(&mut self, old: Option<&Surface>, new: &Surface) -> Result<SurfaceUpdate, Vec<Problem>>;
+    pub fn remove(&mut self, surface_id: &str) -> SurfaceUpdate;
+    pub fn issued(&mut self) -> &mut IssuedActions;
+}
+impl SurfaceUpdate {
+    pub fn event(&self) -> Option<&Event>;                                                  // `None`: the page shows it already
+    pub async fn send<S: Sink>(self, run: &mut Run<S>) -> Result<(), RunError<S::Error>>;
+}
+```
+
+**To decide what goes out and to send it are two steps.** `show` records what the new surface offers, and only `send` needs the run. The application saves its `PageSurfaces` in between. If the connection is lost while the update is sent, the page still shows the old surface, and a press that the new one does not offer is refused there. Had it been recorded after the event, the same button would have worked twice.
+
+`PageSurfaces` in memory also holds the page in a `Validator`, from the first full paint on. As JSON it holds only what the surfaces offer. A server that reads it back sends changes it cannot check, until its next full paint.
 
 **D20. `ValidationConfig` has the names of the browser's in Rust, in snake case, and one more preset.** `ValidationConfig::outgoing()` is strict on every rule, and allows a tree that is not complete while a run is open. `complete` then judges it. It is the third column of the profile's rule table. `forma()` and `strict()` are the browser's. Four of the browser's fields have no use on a server and are left out: `allowUnknownElements` and `allowCycles` let through what only a page can draw a fallback for, `requireComplete` is the choice to call `complete`, and `maxDepth` is the cap. So `PERMISSIVE_VALIDATION` has no counterpart. The two validators are held to one verdict by a shared corpus in `spec/agent-ui/corpus/validation/` (FORMA-555), apart from the formats named below, and the two evaluators by `spec/agent-ui/corpus/expressions/` (FORMA-508).
 

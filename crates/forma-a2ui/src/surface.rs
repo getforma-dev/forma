@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::catalog::Catalog;
-use crate::check::{Problem, Scope};
+use crate::check::Problem;
 use crate::pointer;
 use crate::types::{AgentToRendererMessage, ErrorCode};
 use crate::validate::{SurfaceState, ValidationConfig, Validator};
@@ -180,6 +180,11 @@ impl Surface {
         &self.id
     }
 
+    #[cfg(feature = "agui")]
+    pub(crate) fn catalogs(&self) -> &[Arc<Catalog>] {
+        &self.catalogs
+    }
+
     pub(crate) fn catalog_id(&self) -> Option<&str> {
         self.catalogs.first().map(|catalog| catalog.id())
     }
@@ -201,16 +206,12 @@ impl Surface {
         self.state().map_or_else(|| json!({}), SurfaceState::data)
     }
 
-    pub(crate) fn scope(&self) -> Scope<'_> {
-        Scope::new(&self.catalogs, self.catalog_id())
-    }
-
     /// A page that shows it.
     pub(crate) fn page(&self) -> Validator {
         self.page.clone()
     }
 
-    fn state(&self) -> Option<&SurfaceState> {
+    pub(crate) fn state(&self) -> Option<&SurfaceState> {
         self.page.surface(&self.id)
     }
 }

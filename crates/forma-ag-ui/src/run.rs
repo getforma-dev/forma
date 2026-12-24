@@ -582,6 +582,21 @@ impl<S: Sink> Run<S> {
         .await
     }
 
+    /// Says that the page still has an activity from an earlier run of this thread,
+    /// so that [`activity_delta`](Self::activity_delta) may change it. Sends nothing.
+    ///
+    /// Activities stay on a page between runs, and only the application can know that
+    /// this page has one: it was there for the whole earlier run, or it says so in its
+    /// request. The run applies the changes to `content`, as far as they need it.
+    pub fn continue_activity(
+        &mut self,
+        message_id: impl AsRef<str>,
+        content: BTreeMap<String, Value>,
+    ) {
+        self.sequencer
+            .continue_activity(message_id.as_ref(), content);
+    }
+
     /// Changes the content of an activity.
     pub async fn activity_delta(
         &mut self,
