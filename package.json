@@ -5,12 +5,14 @@
   "workspaces": [
     "packages/core",
     "packages/router",
+    "packages/ag-ui",
+    "packages/a2ui",
     "packages/compiler",
     "packages/build",
     "packages/create-app"
   ],
   "scripts": {
-    "build": "npm run build -w packages/compiler && npm run build -w packages/build && npm run build -w packages/core && npm run build -w packages/router && npm run build -w packages/create-app",
+    "build": "npm run build -w packages/compiler && npm run build -w packages/build && npm run build -w packages/core && npm run build -w packages/router && npm run build -w packages/ag-ui && npm run build -w packages/a2ui && npm run build -w packages/create-app",
     "test": "npm test --workspaces",
     "emit:corpus": "npm run emit:corpus -w packages/compiler --",
     "test:e2e": "bash e2e/sync-fixtures.sh && bash e2e/ssr/build.sh && bash e2e/frame/build.sh && bash e2e/fixtures/apps/build.sh && bash e2e/skew/build.sh && npx playwright test",
