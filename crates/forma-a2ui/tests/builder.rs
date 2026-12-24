@@ -189,7 +189,6 @@ fn a_mistake_is_found_where_it_is_made_and_changes_nothing() {
     assert!(Surface::new("__proto__", &[pairs::basic()]).is_err());
 }
 
-/// The settings are the open part of a component. What the standard describes has one place.
 /// A page takes such a component, and then the person can never go on. Whoever writes the surface hears it.
 #[test]
 fn a_pattern_that_a_page_refuses_is_found_while_the_surface_is_built() {
@@ -225,6 +224,7 @@ fn a_pattern_that_a_page_refuses_is_found_while_the_surface_is_built() {
     assert_eq!(page.check(&create), Ok(()));
 }
 
+/// The settings are the open part of a component. What the standard describes has one place.
 #[test]
 fn a_described_name_in_the_settings_is_refused_and_not_written_twice() {
     let mut surface = Surface::new("s", &[pairs::basic()]).expect("the id is right");

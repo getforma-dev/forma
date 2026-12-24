@@ -896,7 +896,7 @@ test.describe('what the name, the stand-in and the voice of a row ask for again 
       String.prototype.replace = real as typeof String.prototype.replace;
       return [steps, set.host.querySelector('.a2ui-surface-news')?.textContent.length ?? 0, set.codes()];
     });
-    expect(seen).toEqual([[[1, true], [11, true]], expect.any(Number), []]);
+    expect(seen).toEqual([[[1, true], [11, true]], 1_000, []]);
   });
 
   test('what waits to be said: of the rows of a live list that are other rows thirty times before it is quiet, none that has left is kept', async ({ page }) => {

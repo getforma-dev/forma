@@ -72,7 +72,6 @@ const EDGES = [0, 1, 8, 9, 10, 11, 12, 13, 14, 32, 33, 48, 58, 65, 91, 95, 96, 9
 
 const LAST = 0x10ffff;
 
-// The numbers of the safety check. The first three are from the text, and the rest from upstream's own package.
 const MAX_CHOICES = 4096;
 const MAX_EMPTY_ROUNDS = 16;
 const MAX_SPAN = 64;
