@@ -1225,40 +1225,42 @@ What `Validator` gives for a refused message:
 
 The ceiling is 48,000 bytes of JavaScript, gzip, for a page that loads both packages with all 18 components: every event family, `@getforma/ag-ui/forma`, `@getforma/a2ui`, `./basic` and `./ag-ui`. `@getforma/core` is not counted. The inspector, the testing entries, the stylesheet and `./adopt` are not in that page. FORMA-511 adds `./adopt` to the entries that the size gate leaves out of the total.
 
-The starting point is the proof's code, bundled and minified with `@getforma/core` external. A bold row gives a group's minified and gzip bytes in the proof. The other rows give minified bytes per module. "Built" is what the page of the gate loses without the modules of the row, on 2026-12-24, with six components in their simplest form.
+The starting point is the proof's code, bundled and minified with `@getforma/core` external. A bold row gives a group's minified and gzip bytes in the proof. The other rows give minified bytes per module. "Built" is what the page of the gate loses without the modules of the group or the row, on 2026-12-24, with six components that have only the settings FORMA-486 needed.
 
 | Group | In the proof | Allowance, gzip | Built |
 |---|---|---|---|
-| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300** | **13,722**, with every family but reasoning and subagents |
-| Transport, stop, timeouts, framing, limits, client | 4,695 | 2,400 | 2,934 |
-| Enforcement, its table for every event type, and the checker | 4,222. The generated table with `check.ts` is 8,576, and 2,470 gzip | 2,600 | 2,673 |
-| Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700 | 1,640 |
-| `chunks.ts` | new | 600 | 638 |
-| `json-patch.ts` | 3,635 | 1,500 | 822 |
-| `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500 | 1,428 |
-| `tools()`, the registry, consent, `parameters.ts` | new | 1,000 | 3,960: `tools.ts` 1,340, of which consent and its record are 850; `families/tools.ts` 1,272; `parameters.ts` 615 |
-| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800** | **15,112** |
-| JSON, pointer, data model | 4,081 | 1,600 | 1,428 |
-| Surface, component model, processor, catalog, the older keys | 6,702 | 3,000 | 2,729 |
-| `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message table and the checker | new | 3,600 | 7,230: the tree of `topology.ts` 3,069, `check.ts` 2,457, the checker 775, the table 716 |
-| Dynamic values, expressions, `functions.ts`, actions, `coerce.ts`, `address.ts` | 1,988 | 3,400 | 2,992 |
-| Reports, capabilities, metadata | 304 | 1,200 | 551 |
-| **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** | **4,260** |
-| Kernel, context, child lists, mount | 5,946 | 4,000 | 3,450 |
-| Binding, checks, the editing rule, accessibility, focus, fallbacks | new | 2,500 | not built |
-| `compiled.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600 | 810, with types, live rows and the action of a press |
-| **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** | **5,755** |
-| Tables for 18 components and 14 functions, and the catalog | new. 1,861 gzip as generated | 1,900 | 2,150 |
-| Display set, with the default icons | 1 of its 6 is in the proof | 2,200 | 21, for Text in its simplest form |
-| Layout set | 4 of its 6 | 3,100 | 61, for four in their simplest form |
-| Choice inputs | 1 of its 4 | 2,200 | 22, for Button in its simplest form |
+| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300** | **13,757**, with every family but reasoning and subagents |
+| Transport, stop, timeouts, framing, limits, client | 4,695 | 2,400 | 2,942 |
+| Enforcement, its table for every event type, and the checker | 4,222. The generated table with `check.ts` is 8,576, and 2,470 gzip | 2,600 | 2,687 |
+| Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700 | 1,668 |
+| `chunks.ts` | new | 600 | 653 |
+| `json-patch.ts` | 3,635 | 1,500 | 839 |
+| `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500 | 1,438 |
+| `tools()`, the registry, consent, `parameters.ts` | new | 1,000 | 3,965: `tools.ts` 1,357, of which consent and its record are 850; `families/tools.ts` 1,294; `parameters.ts` 637 |
+| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800** | **15,296** |
+| JSON, pointer, data model | 4,081 | 1,600 | 1,508 |
+| Surface, component model, processor, catalog, the older keys | 6,702 | 3,000 | 2,826 |
+| `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message table and the checker | new | 3,600 | 7,251: the tree of `topology.ts` 3,103, `check.ts` 2,474, the checker 796, the table 755 |
+| Dynamic values, expressions, `functions.ts`, actions, `coerce.ts`, `address.ts` | 1,988 | 3,400 | 3,192 |
+| Reports, capabilities, metadata | 304 | 1,200 | 563 |
+| **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** | **6,862** |
+| Kernel, context, `media.ts`, child lists, mount | 5,946 | 4,000 | 4,031, with binding and checks, which are in `context.ts` |
+| `compiled.ts`, `values.ts`, `gestures.ts`, `parts.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600 | 2,729, with the handlers and the editing rule |
+| Accessibility, focus, fallbacks, statuses; and binding, checks and the editing rule | new | 2,500 | The first four are not built. The others are in the two rows above, and are at most 800 of them |
+| **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** | **6,164** |
+| Tables for 18 components and 14 functions, and the catalog | new. 1,861 gzip as generated | 1,900 | 2,494 |
+| Display set, with the default icons | 1 of its 6 is in the proof | 2,200 | 20, for Text |
+| Layout set | 4 of its 6 | 3,100 | 61, for four |
+| Choice inputs | 1 of its 4 | 2,200 | 43, for Button |
 | Text inputs | new | 1,700 | not built |
-| The 14 functions | new | 1,200 | 3,506: `regex.ts` 1,431, `functions.ts` 1,040, `date.ts` 1,013 |
-| **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** | **3,166**. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |
+| The 14 functions | new | 1,200 | 3,478: `regex.ts` 1,439, `functions.ts` 999, `date.ts` 998 |
+| **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** | **3,238**. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |
 | **Reserve** | | **500** | |
-| **Total** | **38,506 and 13,309** | **48,000** | **42,786** |
+| **Total** | **38,506 and 13,309** | **48,000** | **46,047** |
 
-- `node scripts/agent-ui-size-where.mjs` prints the "Built" column, and with `--modules` every module. A compressor shares what repeats between rows, so the rows of a group do not add up to the group, and the five groups come to 735 less than the page. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
+- `node scripts/agent-ui-size-where.mjs` prints the "Built" column, groups and rows, and with `--modules` every module. A compressor shares what repeats, so the rows of a group do not add up to the group. The five groups add up to 45,317, 743 less than the page as the script cuts it, which is 13 bytes larger than the gate's. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
+- What a page loads later is not in its size. A catalog's document is a file of its own behind an `import()`.
+- The members of `RenderContext` that FORMA-488 added cost every page that draws, whether it uses them or not. With what only they reach: `checks` 305, `media` 270 with the address rule, `bind` 240.
 - A page that names only `text()`, `steps()` and `activities()` has its own line: 9,800 bytes gzip for `@getforma/ag-ui`, the sum of the five rows it loads. The proof's consumer, which does that much with 14 event types and no chunks, is 6,393. FORMA-470's size test holds the line: `packages/ag-ui/tests/size.test.ts`. Built: 9,707, which leaves 93.
 - The gate is the one ceiling, plus a ratchet per entry: growth fails until the pull request accepts it with `--write` (FORMA-459). The lines above are for planning: a module may pass its line while its group holds.
 - A group takes from the reserve only with a note in the pull request that does it.
@@ -1267,48 +1269,76 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 
 ### 9.1 What the ceiling leaves
 
-The groups that are built are 7,456 over their lines: `@getforma/ag-ui` by 1,422, the engine by 2,312, the bridge by 1,166, the functions by 2,306 and the tables by 250. Inside them four rows are over by more: the tools by 2,960, the tree and the message check by 3,630, the functions and the bridge. Each of the four does what the plan did not know of yet: consent and its record (AS-7), the budgets of a call and of a surface ([SECURITY.md](SECURITY.md) section 6), a `regex` that cannot be made to run without end, dates in the application's time zone, and whose a surface is after a restated conversation.
+The ceiling leaves 1,953 bytes, and 1,453 after the reserve. Three groups are built, and all three are over their lines: `@getforma/ag-ui` by 1,457, the engine by 2,496 and the bridge by 1,238. In the renderer and `basic/`, which are not finished, four rows are over: the functions by 2,278, the compiled views by 1,129, the tables by 594 and the kernel by 31. That is 9,223 together.
 
-| Still to come | The plan's line | Its share of what the ceiling leaves |
-|---|---|---|
-| FORMA-488: `createCatalog`, values, gestures, the generated parts | 790, the rest of `compiled.ts` | 300 |
-| FORMA-489: display set, default icons | 2,200 | 830 |
-| FORMA-490: layout set | 3,100 | 1,170 |
-| FORMA-491: choice inputs | 2,200 | 830 |
-| FORMA-492: text inputs | 1,700 | 640 |
-| FORMA-491, FORMA-492, FORMA-495, FORMA-497: binding, checks, the editing rule, accessibility, focus, fallbacks, statuses | 2,500 | 940 |
-| FORMA-517, FORMA-522: approvals; reasoning and subagents | none | none |
-| **Sum** | **12,490** | **4,710** |
+Two rows are over by more than their group: the tools by 2,965, and the tree with the message check by 3,651. What costs most is what the plan did not know of yet: consent and its record (AS-7), the budgets of a call and of a surface ([SECURITY.md](SECURITY.md) section 6), a `regex` that cannot be made to run without end, dates in the application's time zone, whose a surface is after a restated conversation, and a field that keeps what a person is typing.
 
-- By the plan's lines the page ends at about 55,300 bytes, 7,300 over the ceiling. The ceiling leaves 5,214, and 4,714 after the reserve. The third column is each line times 0.38. It says what holding the ceiling would mean, and nobody expects a set of components to fit in it.
-- So the ceiling, the scope or one of the rows below has to give, and that is decided at FORMA-493 with the options of FORMA-499. Until then a ticket reports its bytes against the plan's line.
+| Still to come | The plan's line |
+|---|---|
+| FORMA-489: display set, default icons | 2,200 |
+| FORMA-490: layout set | 3,100 |
+| FORMA-491: choice inputs | 2,200 |
+| FORMA-492: text inputs | 1,700 |
+| FORMA-495, FORMA-497: accessibility, focus, fallbacks, statuses. At most 800 of this line are built | 2,500 |
+| FORMA-517, FORMA-522: approvals; reasoning and subagents | none |
+| **Sum** | **11,700** |
+
+- By the plan's lines the page ends at 56,800 to 57,750 bytes, about 9,000 to 10,000 over the ceiling. What is left after the reserve is an eighth of these lines, so no ticket can be held to a share of it. Not even the smallest of the four sets fits.
+- So the ceiling or the scope has to give. Section 9.2 has the options. Until one is chosen a ticket reports its bytes against the plan's line.
 - The size pass of FORMA-493 looked for 7,000 bytes in what is built, with no change in behaviour, and did not find them. What it measured:
 
 | Idea | Measured, gzip | Result |
 |---|---|---|
-| Sentences only in a development build | The page holds 174 sentences and parts of one, 2,501 bytes. Read by the page's developer alone: 17, 235 bytes | Stay. D29 |
-| One checker for both packages | `packages/shared/check.ts` is in the page twice: 775 for the second copy | Stays. Neither package may depend on the other, and neither has another dependency to put it in |
-| Another encoding of the generated tables | A constant that its union already chose: 117 in the event table, 97 in the calls. The members every event or component shares, as one mark: 54 and 164. All `q` and `c` marks: 156 | Stays. The names are what a table weighs, and each of these needs code in the checker for it |
+| Sentences only in a development build | The page holds 178 sentences and parts of one, 2,623 bytes. Read by the page's developer alone: 20, 280 bytes | Stay. D29 |
+| One checker for both packages | `packages/shared/` is in the page twice: 830 for the second copy, of which `check.ts` is 796 | Stays. Neither package may depend on the other, and neither has another dependency to put it in |
+| Another encoding of the generated tables | A constant that its union already chose: 118 in the event table, 97 in the calls. The members every event or component shares, as one mark: 57 and 150. All `q` and `c` marks: 147 | Stays. The names are what a table weighs, and each of these needs code in the checker for it |
 | A table for capabilities and for what the page sends | 0. Neither is in the page | Nothing to take |
-| Checks that repeat: `typeof`, `Array.isArray`, `Object.hasOwn`, `=== undefined` | 283, 116, 77 and 308 for every use in the page | Stay. Compressed, a use costs 1 to 4 bytes, and the call of a helper costs as much |
-| Shorter names, written by our build, for the properties that only our own code reads | 64. Of the page's 618 property names of three letters or more, 32 are neither the platform's, nor on the wire, nor in the public types | Nothing to take. A build can only tell the others apart by their types |
-| A simpler tree in `topology.ts` | 3,069 | Stays. Each part answers one rule. Without the sizes it keeps from message to message, a surface that comes in n messages costs n times its size, which the cost tests of FORMA-563 refuse |
-| The registry of `tools()`, the bridge, the functions | 3,960, 3,166 and 3,506 | Stay. No part was found that does nothing, or does twice what another does |
+| Checks that repeat: `typeof`, `Array.isArray`, `Object.hasOwn`, `=== undefined` | 294, 89, 70 and 345 for every use in the page | Stay. Compressed, a use costs 1 to 4 bytes, and the call of a helper costs as much |
+| Shorter names, written by our build, for the properties that only our own code reads | 71. 32 names are neither the platform's, nor on the wire, nor in the public types | Nothing to take. A build can only tell the others apart by their types |
+| A simpler tree in `topology.ts` | 3,103 | Stays. Each part answers one rule. Without the sizes it keeps from message to message, a surface that comes in n messages costs n times its size, which the cost tests of FORMA-563 refuse |
+| The registry of `tools()`, the bridge, the functions | 3,965, 3,238 and 3,478 | Stay. No part was found that does nothing, or does twice what another does |
 | An entry of its own for what few pages use | 0 against the ceiling, which counts every page entry | A page pays only for what it names already: the size test of FORMA-470 holds that for the tools |
 
-**D29. The sentences stay in the production build.** This section said before that sentences for a developer go in development-only code, and that the production message of a report is a short template. Measured, the page holds 174 sentences and parts of one, and most are read by somebody else:
+**D29. The sentences stay in the production build.** This section said before that the production message of a report is a short template. Measured, the page holds 178 sentences and parts of one, and most are read by somebody else than the page's developer:
 
 | Read by | Sentences | gzip |
 |---|---|---|
-| The agent and the listeners of `onReport`, as `A2uiReport.message` | 121 | 1,651 |
-| Whoever reads why a run failed, as `RunFailure.message` | 25 | 301 |
-| The agent, as the result of a tool call | 9 | 105 |
-| The person who uses the page, and one name the server looks for | 2 | 115 |
-| The developer of the page, for a call that is written wrongly | 17 | 235 |
+| The agent and the listeners of `onReport`, as `A2uiReport.message` | 122 | 1,727 |
+| Whoever reads why a run failed, as `RunFailure.message` | 25 | 311 |
+| The agent, as the result of a tool call | 9 | 107 |
+| The person who uses the page, and one name the server looks for | 2 | 117 |
+| The developer of the page, for a call that is written wrongly | 20 | 280 |
 
-- 69 of upstream's 688 engine cases name the cause of a refusal only by words of its message ([CONFORMANCE.md](CONFORMANCE.md)). A production build without them would be another renderer than the one that is tested.
-- The server gives a page's errors to the application in the page's own words (`PageRequest::errors`), and the agent corrects its next message from them. A code and a path do not say which component is missing, or what is wrong with a pattern.
-- What is left for a development build is 235 bytes. That does not pay for a second build of two packages, made as `@getforma/core` makes its own: a flag that the build replaces, `dist/dev`, and the `development` condition. When the inspector (FORMA-525) brings such a build, these 17 go into it, in that way.
+- **Reports.** 69 of upstream's 688 engine cases name the cause of a refusal only by words of its message ([CONFORMANCE.md](CONFORMANCE.md)). A production build without them would be another renderer than the one that is tested. The server gives a page's errors to the application in the page's own words (`PageRequest::errors`), and the agent corrects its next message from them. A code and a path do not say which component is missing, or what is wrong with a pattern.
+- **Failures of a run.** `kind`, `status`, `code`, `rule` and `limit` say what sort of failure it was. Only the message says which event, or which member of the request, was wrong, and in production there is no other place that does.
+- **Calls that are written wrongly.** They throw, in production too, and an error without words is no help in a log.
+- So a development build could take 280 bytes, or about 610 with the failures of a run, and they stay. No second build is needed to take them out: a warning that only the page's developer can act on, and that changes nothing in what the page does, goes behind `process.env.NODE_ENV !== 'production'` where it is used, because a bundler replaces that and drops the rest. The renderer has two: a value of the wrong type, and a field that is not bound. A new warning of that kind goes there too.
+
+### 9.2 The options
+
+This is the options paper that FORMA-493 asks for when the ceiling is crossed. It is crossed by the plan, not yet by the page. The choice is made at FORMA-499 or before, and nothing here is decided. Prices are gzip bytes that the page of the gate loses, on 2026-12-24.
+
+**Cuts that keep every feature.** The third and the fourth were built, measured and taken back. The others are measured by leaving the text out, so what replaces it is not counted.
+
+| Cut | Price | What a page loses |
+|---|---|---|
+| 1. A report says its code and its place, without a sentence | 1,727 | The agent and the application are not told what was wrong. 69 official cases pass only on a development build |
+| 2. One checker for both packages | 830 | The independence of section 2: `@getforma/a2ui` depends on `@getforma/ag-ui`, or both on a third package |
+| 3. Only the renderer holds the cap on drawn nodes | 816 | A surface that is too large is cut off at 10,000 nodes instead of refused whole, and page and server no longer give one verdict. AS-3 and [SECURITY.md](SECURITY.md) section 6 change |
+| 4. The browser's `RegExp` matches after the standard's safety check | 418 | The bound on time. Patterns that pass the check can hold the page without end (A21, AS-20) |
+| 5. The sentences of failed runs and of calls written wrongly, only in development | 611 | In production nobody can read which event or which argument was wrong |
+| **All five, measured together** | **4,330** | The page still ends at 52,500 to 53,400 |
+
+**All five together do not close the gap.** They are less than half of it, and each takes something that a page or its agent uses.
+
+| Option | What it gives | What is lost |
+|---|---|---|
+| A. A higher ceiling | About 58,500 holds the plan's lines and the reserve | The number that was approved with the plan. A page with everything downloads about 10,000 bytes more than was planned. No feature and no rule |
+| B. A narrower profile, without page tools, state with its changes, chunks and dates | 6,720, and 10,124 with the five cuts. The page then ends at 46,700 to 47,600, where the ceiling less the reserve is 47,500 | Page tools and consent; shared state; updates that send only what changed, which are JSON Patch; every server that streams in chunks; `formatDate`, and with it the whole Basic Catalog |
+| C. The ceiling counts a page that draws, and the rest has a second line | Such a page, with `text()`, `steps()`, `activities()`, the bridge and `basic/`, is 40,594 today, and 44,639 with the tools. With the plan's lines the first passes 48,000 too | The one number for everything. A page that uses all of it is no longer held by the gate |
+| D. Upstream's core behind our surface, or our renderer for server rendering only | Not measured here. FORMA-499 measures the official renderer like for like | The engine that these packages are, with its budgets, and the rule that they have no runtime dependency |
+
+- **Recommendation: A**, with the number set at FORMA-499 from the measured page. B takes features that the profile adopts, and still has no room. C moves the number without making a page smaller. The cuts can be taken one by one later, each with its own decision: 2 costs a user of the page nothing.
 
 ## 10. Seams for tickets that own no module above
 
