@@ -5,7 +5,7 @@ import { MessageProcessor, mountSurface, renderSurfaces, type A2uiReport, type S
 import { createView, drawRoot, type Instance, type Position } from '../../src/renderer/kernel.js';
 import type { ComponentImplementation } from '../../src/renderer/types.js';
 import { describeView, type ViewNode } from '../../src/testing.js';
-import { OWN_CATALOG_ID, ownCatalog, runs } from './components.js';
+import { hook, OWN_CATALOG_ID, ownCatalog, runs } from './components.js';
 
 /** What happened under a node since the last count. A node taken out and put back in is moved, neither made nor removed. */
 export interface Counts { created: number; removed: number; moved: number; texts: number; attributes: number }
@@ -124,6 +124,6 @@ core.onError((error, info) => errors.push(`${info?.source ?? ''}: ${error instan
 const violations: string[] = [];
 document.addEventListener('securitypolicyviolation', event => violations.push(event.violatedDirective));
 
-export const rig = { core, stage, draw, counter, messages, outline, describeView, mountSurface, renderSurfaces, serve, adopt, errors, violations, runs, basicCatalog, ownCatalog, OWN_CATALOG_ID };
+export const rig = { core, stage, draw, counter, messages, outline, describeView, mountSurface, renderSurfaces, serve, adopt, errors, violations, runs, hook, basicCatalog, ownCatalog, OWN_CATALOG_ID };
 export type Rig = typeof rig;
 Object.assign(globalThis, { rig });

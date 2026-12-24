@@ -52,13 +52,26 @@ test.describe('what a change touches', () => {
         { id: 'probe', component: 'Probe', text: { '@path': '/v' } }] });
       const [before, probe, after] = set.findAll('.a2ui-column > *');
       const drawn = Object.fromEntries(runs);
-      set.send(messages.components([{ id: 'root', component: 'Column', children: ['after', 'probe', 'before'] }]), messages.components([{ id: 'probe', component: 'Text', text: 'now a text' }]), messages.data('/v', 'w'));
+      // The data changes first, so the bindings of the old instance are the first to be woken.
+      set.send(messages.data('/v', 'w'), messages.components([{ id: 'probe', component: 'Text', text: 'now a text' }]), messages.components([{ id: 'root', component: 'Column', children: ['after', 'probe', 'before'] }]));
       const column = set.findAll('.a2ui-column > *');
       return { drawn, ran: Object.fromEntries(runs), counts: set.count(), same: [column[0] === after, column[2] === before], text: column[1]!.textContent, left: probe!.outerHTML, subscriptions: set.processor.activeSubscriptions() };
     });
     expect(seen.ran).toEqual(seen.drawn);
     expect(seen.counts).toEqual(dom({ created: 2, removed: 1, moved: 2 }));
     expect(seen).toMatchObject({ same: [true, true], text: 'now a text', left: '<output title="v" data-a2ui-id="probe"></output>', subscriptions: 0 });
+  });
+
+  test('a component that becomes another one draws none of its new children in the old place', async ({ page }) => {
+    const seen = await page.evaluate(() => {
+      const { messages, runs } = rig;
+      const set = rig.draw({ components: [{ id: 'root', component: 'Card', child: 'c' }, { id: 'c', component: 'Card', child: 'a' }, { id: 'a', component: 'Text', text: 'a' }, { id: 'b', component: 'Probe', text: 'b' }] });
+      runs.clear();
+      // The old child changes first, so the position inside the old component is the first to be woken.
+      set.send(messages.components([{ id: 'a', component: 'Probe', text: 'a' }]), messages.components([{ id: 'c', component: 'Button', child: 'b', action: { event: { name: 'go' } } }]));
+      return { runs: Object.fromEntries(runs), counts: set.count(), html: set.find('.a2ui-card').innerHTML.replaceAll(/<!--.*?-->/g, '') };
+    });
+    expect(seen).toEqual({ runs: { b: 1, 'b effect': 1 }, counts: dom({ created: 4, removed: 5 }), html: '<button type="button" class="a2ui-button" data-a2ui-id="c"><output title="b" data-a2ui-id="b"></output></button>' });
   });
 
   test('the same type from another catalog is another component', async ({ page }) => {
@@ -222,16 +235,40 @@ test.describe('what cannot be drawn', () => {
   test('whoever hears a report may answer at once, with a message or by taking the surface away', async ({ page }) => {
     const seen = await page.evaluate(async () => {
       const { messages } = rig;
-      const body = { dataModel: { t: 't' }, components: [{ id: 'root', component: 'Column', children: ['a'] }, { id: 'a', component: 'Text', text: { '@path': '/t' } }, { id: 'x', component: 'NotOfThisCatalog' }] };
+      // What cannot be drawn stands in a position that is itself being made.
+      const body = { dataModel: { t: 't' }, components: [{ id: 'root', component: 'Column', children: ['a'] }, { id: 'a', component: 'Text', text: { '@path': '/t' } }, { id: 'card', component: 'Card', child: 'x' }, { id: 'x', component: 'NotOfThisCatalog' }] };
       const [mended, removed] = [rig.draw(body), rig.draw(body)];
       mended.processor.onReport(() => mended.send(messages.components([{ id: 'x', component: 'Text', text: 'mended' }])));
       removed.processor.onReport(() => removed.view.dispose());
-      for (const set of [mended, removed]) set.send(messages.components([{ id: 'root', component: 'Column', children: ['x', 'a'] }]));
+      for (const set of [mended, removed]) set.send(messages.components([{ id: 'root', component: 'Column', children: ['card', 'a'] }]));
       await null;
       return [mended.host.textContent, removed.host.childNodes.length, removed.processor.activeSubscriptions()];
     });
     expect(seen).toEqual(['Assistantmendedt', 0, 0]);
   });
+});
+
+test('a component may take its own surface away while it is being drawn', async ({ page }) => {
+  const seen = await page.evaluate(() => {
+    const { hook, messages, mountSurface, renderSurfaces, stage } = rig;
+    const body = (children: string[]) => ({ dataModel: { t: 't' }, components: [{ id: 'root', component: 'Column', children }, { id: 'calls', component: 'Calls' }, { id: 'after', component: 'Text', text: { '@path': '/t' } }] });
+    const ends = { dispose: stage(), deleted: stage(), first: stage() };
+    // In a list that is drawn again, with something after it still to come.
+    for (const name of ['dispose', 'deleted'] as const) {
+      const set = ends[name];
+      set.send(messages.create(body([])));
+      const view = mountSurface(set.processor.surface('s')!, set.host);
+      hook.call = name === 'dispose' ? view.dispose : () => set.send(messages.remove());
+      set.send(messages.components([{ id: 'root', component: 'Column', children: ['calls', 'after'] }]));
+    }
+    // And while the surface is drawn for the first time.
+    renderSurfaces(ends.first.processor, ends.first.host);
+    hook.call = () => ends.first.send(messages.remove());
+    ends.first.send(messages.create(body(['calls', 'after'])));
+    hook.call = () => {};
+    return { ends: Object.values(ends).map(({ host, processor }) => [host.childNodes.length, processor.activeSubscriptions()]), reports: ends.first.codes(), errors: rig.errors };
+  });
+  expect(seen).toEqual({ ends: [[0, 0], [0, 0], [0, 0]], reports: [], errors: [] });
 });
 
 test('every value is brought to its declared type', async ({ page }) => {

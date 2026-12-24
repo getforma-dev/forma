@@ -42,6 +42,9 @@ export const runs = new Map<string, number>();
 const count = (id: string): void => { runs.set(id, (runs.get(id) ?? 0) + 1); };
 const broken = (where: string): never => { throw new Error(`secret detail: ${where}`); };
 
+/** What the component `Calls` does while it is made. */
+export const hook: { call: () => void } = { call: () => {} };
+
 const byHand: Record<string, ComponentImplementation> = {
   Probe: {
     render(context) {
@@ -58,6 +61,7 @@ const byHand: Record<string, ComponentImplementation> = {
       return h('i', null, h('b', null, 'made before it threw'), () => (value() === 'bad' ? broken('binding') : String(value())));
     },
   },
+  Calls: { render: () => { hook.call(); return h('i', null); } },
   ReturnsNothing: { render: () => null },
   ReturnsTwo: { render: () => [h('i', null), h('i', null)] },
   Handles: {
