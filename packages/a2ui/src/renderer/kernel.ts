@@ -16,8 +16,9 @@ import { MAX_NESTING, MAX_NODES } from '../engine/limits.js';
 import type { SurfaceModel } from '../engine/surface.js';
 import { Context, type Place } from './context.js';
 import { dress, ID } from './element.js';
+import { mediaFrom } from './media.js';
 import { isOwn } from './tracked.js';
-import type { ComponentImplementation } from './types.js';
+import type { ComponentImplementation, MountOptions } from './types.js';
 
 /** A component, as a child position names it. */
 export interface Reference {
@@ -31,7 +32,11 @@ export interface Reference {
 export type InstanceState = 'resolved' | 'pending' | 'unknown-type' | 'cyclic' | 'too-deep' | 'failed';
 
 /** The instances in one child position, in order. Tracked. */
-export type Position = () => readonly Instance[];
+export interface Position {
+  (): readonly Instance[];
+  /** The comment that stands before them on the page. */
+  readonly start?: Node | null;
+}
 
 /** One reference to a component and what became of it. A component in a template has an instance for each row. */
 export interface Instance {
@@ -44,7 +49,7 @@ export interface Instance {
   readonly state: InstanceState;
   /** Nothing in it follows the data any more: it has left the page, is about to, or has failed. */
   readonly released: boolean;
-  /** Its child positions by the property that fills them, in the order in which the component asked for them. */
+  /** Its child positions by the property that fills them, in the order in which the component asked for them. In a list whose rows move, that is not the order on the page. */
   readonly positions: ReadonlyMap<string, Position>;
 }
 
@@ -65,7 +70,7 @@ export interface Held extends Instance {
   released: boolean;
   /** How many characters of text its properties hold. */
   characters: number;
-  readonly positions: Map<string, () => readonly Held[]>;
+  readonly positions: Map<string, Position & (() => readonly Held[])>;
   /** What to run when it ends. */
   readonly releases: (() => void)[];
   /** Ends everything that was made for it. There once it is in a row. */
@@ -76,6 +81,8 @@ export interface Held extends Instance {
 export interface View {
   readonly surface: SurfaceModel<ComponentImplementation>;
   readonly idPrefix: string;
+  /** The comment before the root component. */
+  start?: Node | null | undefined;
   /** How many instances are on the page and stay there. */
   drawn: number;
   /** How many characters of text they hold. */
@@ -85,11 +92,15 @@ export interface View {
    * in one turn, so a short one cannot make thousands of rows each read a large text.
    */
   readonly budget: Budget;
+  /** The rule for an address of a picture, a sound or a film. */
+  readonly media: (address: unknown) => string | undefined;
+  /** Tracked: whether the surface is still what the server drew. */
+  readonly adopting: () => boolean;
   /**
    * Runs `write`, which writes a signal that a list follows. Every such write goes through here, one after the other
    * and each once. In core a write inside an effect runs the effects that wait inside that effect: thousands of
    * positions that each write for themselves overflow the stack, and what a list makes belongs to whichever effect
-   * it happened to run in.
+   * it happened to run in. The focus stays where a person has it, also when a list moves the row it is in.
    */
   commit(write: () => void): void;
   /**
@@ -99,14 +110,14 @@ export interface View {
   report(error: unknown, instance: Instance): void;
 }
 
-export function createView(surface: SurfaceModel<ComponentImplementation>, idPrefix: string): View {
+export function createView(surface: SurfaceModel<ComponentImplementation>, idPrefix: string, { mediaOrigins }: Pick<MountOptions, 'mediaOrigins'> = {}, adopting = (): boolean => false): View {
   const waiting = new Set<() => void>();
   let busy = false;
   let budget: Budget | undefined;
   const [turn, setTurn] = createSignal(0);
   createEffect(() => { turn(); });
-  return {
-    surface, idPrefix, drawn: 0, characters: 0,
+  const view: View = {
+    surface, idPrefix, drawn: 0, characters: 0, media: mediaFrom(mediaOrigins), adopting,
     get budget() {
       if (budget === undefined) {
         budget = newBudget();
@@ -118,6 +129,7 @@ export function createView(surface: SurfaceModel<ComponentImplementation>, idPre
       waiting.add(write);
       if (busy) return;
       busy = true;
+      const restoreFocus = view.start?.parentNode && focusIn(view.start.parentNode);
       try {
         runWithOwner(null, () => {
           // A write that nothing depends on, but it makes core run every effect that waits. So the positions among them
@@ -131,18 +143,23 @@ export function createView(surface: SurfaceModel<ComponentImplementation>, idPre
       } finally {
         busy = false;
       }
+      // Now that nothing waits: a page may answer the focus with a message.
+      restoreFocus?.();
     },
     report: (error, { componentId }) => queueMicrotask(() => surface.report(reportOf(error, componentId))),
   };
+  return view;
 }
 
 /** Draws a surface: keeps the component drawn that has the id of the root. */
 export function drawRoot(view: View): { node: Node; instances: Position } {
-  return drawPosition(view, undefined, '', () => [{ id: view.surface.rootId, scope: { path: '/' }, suffix: '' }]);
+  const drawn = drawPosition(view, undefined, '', () => [{ id: view.surface.rootId, scope: { path: '/' }, suffix: '' }]);
+  view.start = drawn.instances.start;
+  return drawn;
 }
 
 /** Keeps the components of one child position drawn: those that the `property` of the parent names. */
-function drawPosition(view: View, parent: Held | undefined, property: string, references: () => readonly Reference[]): { node: Node; instances: () => readonly Held[] } {
+function drawPosition(view: View, parent: Held | undefined, property: string, references: () => readonly Reference[]): { node: Node; instances: Position & (() => readonly Held[]) } {
   const [retries, setRetries] = createSignal(0);
   const retry = (): void => setRetries(count => count + 1);
   let round = -1;
@@ -155,6 +172,7 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
     return now.length === before.length && now.every((instance, index) => instance === before[index]) ? before : now;
   });
 
+  const position: { start?: Node | null } & typeof instances = instances;
   /** What the list shows, or will show after its next write. */
   let placed = instances();
   /** What it showed before and has yet to let go of. */
@@ -174,6 +192,9 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
     }
     placed = [];
     endGone();
+    // An element must not outlive its place here, and neither must the place that a row of a list had.
+    position.start = null;
+    if (property.includes('/') && parent?.positions.get(property) === position) parent.positions.delete(property);
   });
 
   const [rows, setRows] = createSignal(drawable(view, placed));
@@ -187,11 +208,8 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
       return drawn as HTMLElement;
     },
   );
-  const start = node.firstChild;
   const write = (): void => {
-    const restoreFocus = start?.parentNode && focusIn(start.parentNode);
     setRows(drawable(view, placed));
-    restoreFocus?.();
     endGone();
   };
   createEffect(on(instances, now => {
@@ -204,7 +222,8 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
     placed = now;
     view.commit(write);
   }));
-  return { node, instances };
+  position.start = node.firstChild;
+  return { node, instances: position };
 }
 
 /**
