@@ -7,6 +7,8 @@
 mod agreement;
 #[path = "conformance/answers.rs"]
 mod answers;
+#[path = "conformance/capabilities.rs"]
+mod capabilities;
 #[path = "conformance/catalogs.rs"]
 mod catalogs;
 #[path = "conformance/common_types.rs"]

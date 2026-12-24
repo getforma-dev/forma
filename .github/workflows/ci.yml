@@ -374,7 +374,7 @@ jobs:
       - run: cargo test --locked -p forma-server --all-features
       # Its response channel and the example server are behind a feature.
       - run: cargo test --locked -p forma-ag-ui --all-features
-      # The model kit is behind a feature.
+      # The bridge to it with its example server, and the model kit.
       - run: cargo test --locked -p forma-a2ui --all-features
       - run: cargo doc --locked --workspace --no-deps
 
@@ -474,6 +474,9 @@ jobs:
       - name: Check forma-ag-ui's axum feature at the declared MSRV
         if: matrix.crate == 'forma-ag-ui'
         run: cargo check -p forma-ag-ui --all-targets --all-features --locked
+      - name: Check forma-a2ui's agui feature at the declared MSRV
+        if: matrix.crate == 'forma-a2ui'
+        run: cargo check -p forma-a2ui --all-targets --all-features --locked
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable

@@ -355,9 +355,13 @@ dependencies = [
 name = "forma-a2ui"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "forma-ag-ui",
  "regex-lite",
  "serde",
  "serde_json",
+ "tokio",
+ "tower",
  "unicode-ident",
  "yaml-rust2",
 ]

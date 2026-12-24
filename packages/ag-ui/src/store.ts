@@ -104,6 +104,8 @@ interface WritableStore extends RunStore {
 
 /** Part of an agent's text can reach a warning, so a warning has a length. */
 const LONGEST_WARNING = 200;
+/** How the state family's warning about a change that did not apply begins. */
+const STATE_LOST = 'patch-not-applied:STATE_DELTA';
 
 /** These belong to no family. The client reads the run events, and the two others are the application's. */
 const FAMILYLESS: readonly EventType[] = ['RUN_STARTED', 'RUN_FINISHED', 'RUN_ERROR', 'RAW', 'CUSTOM'];
@@ -163,7 +165,10 @@ export function createRunStore(): RunStore {
     [WRITER](families, limits) {
       const warn = (code: string) => {
         const short = code.slice(0, LONGEST_WARNING);
-        if (warnings.length < limits.maxDiagnostics && !warnings.includes(short)) warnings.push(short);
+        if (warnings.includes(short)) return;
+        // The first of these goes past the cap: the page has another state than the agent now, and must hear of it.
+        const isLost = short.startsWith(STATE_LOST) && !warnings.some(warning => warning.startsWith(STATE_LOST));
+        if (warnings.length < limits.maxDiagnostics || isLost) warnings.push(short);
       };
       // A family's state changes only when it returns, so one that throws leaves it as it was.
       const update = (family: EventFamily, change: (draft: Draft<unknown>) => void) => {

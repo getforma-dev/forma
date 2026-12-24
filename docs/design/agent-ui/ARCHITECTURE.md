@@ -39,7 +39,7 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
 
 `define.ts` imports nothing. `build/` imports `define.ts` and holds the generator: the reader of a schema, the check table and the TypeScript writer. `scripts/agent-ui-codegen/` imports those three from it, so there is one generator. The vendored schemas it reads are bundled into the entry, so an application's build needs neither them nor the script. No page entry imports either of the two, and a test on the built files holds that (FORMA-488).
 
-`packages/shared/` is private source that both packages bundle, so it adds no dependency. It holds `check.ts`: `check(schema, at, value)` compares a JSON value with a table and returns a list of issues. It reports and never decides (FORMA-465). Whoever needs more than the issues passes `look`, which is shown each value with its node: the engine finds the children of a component that way.
+`packages/shared/` is private source that both packages bundle, so it adds no dependency. It holds `json.ts`, with `wellFormed` (JSON text without half a character, which many servers refuse), and `check.ts`: `check(schema, at, value)` compares a JSON value with a table and returns a list of issues. It reports and never decides (FORMA-465). Whoever needs more than the issues passes `look`, which is shown each value with its node: the engine finds the children of a component that way.
 
 **D1. The bridge imports types only.** A page that reads AG-UI without A2UI, or draws A2UI from another transport, loads one package. The bridge takes the client's store and events as arguments, so nothing but their types crosses.
 
@@ -337,6 +337,9 @@ export class MessageProcessor<I = unknown> {
   constructor(options: ProcessorOptions<I>);
   processMessages(messages: unknown, context?: ExecutionContext): void;   // never throws
   complete(surfaceId?: string): void;       // a completeness boundary: the end of a run
+  readonly catalogs: readonly Catalog<I>[]; // preferred first
+  fresh(): MessageProcessor<I>;             // empty, with the same catalogs and settings: what messages come to can be tried there
+  report(report: A2uiReport): void;         // for whatever carries the messages; a surface has its own
   surface(id: string): SurfaceModel<I> | undefined;   surfaceIds(): string[];
   onSurfaceCreated(listener: (surface: SurfaceModel<I>) => void): () => void;
   onSurfaceDeleted(listener: (surfaceId: string) => void): () => void;
@@ -768,7 +771,8 @@ All paths are under `packages/a2ui/src/`.
 | `basic/functions.ts` | The 14 standard functions of the catalog, as one record, `functions` | FORMA-478 |
 | `basic/regex.ts`, `basic/date.ts` | The patterns of `regex`: dialect, safety check, match; the patterns of `formatDate` | FORMA-478 |
 | `basic/basic.css` | One stylesheet: the `--a2ui-*` properties, logical properties, no inline style | FORMA-496 |
-| `bridge/index.ts`, `bridge/carriage.ts` | `createSurfaceBridge`; the field names of [BRIDGE.md](BRIDGE.md), read and written in one place | FORMA-484 |
+| `bridge/index.ts` | `createSurfaceBridge`: follows the store, knows whose a surface is and whether it can be trusted, and keeps what waits for the next request | FORMA-484 |
+| `bridge/repaint.ts`, `bridge/carriage.ts` | What takes a live surface to the state of a new full paint; the field names of [BRIDGE.md](BRIDGE.md), read and written in one place | FORMA-484 |
 | `bridge/approval.ts` | An interrupt's response schema drawn as a form | FORMA-517 |
 | `inspector/`, `testing/` | The development panel; the conformance helpers, `describeView` and the catalog loader from JSON Schema (`catalogFromDocument`) | FORMA-525; FORMA-476 and FORMA-486 start `testing/`, FORMA-526 completes it |
 
@@ -779,11 +783,11 @@ All paths are under `packages/a2ui/src/`.
 export function createSurfaceBridge(processor: MessageProcessor, options?: BridgeOptions): SurfaceBridge;
 export interface BridgeOptions { inlineCatalogs?: boolean }   // send the page's catalog documents too; default false (BRIDGE.md 3.3)
 export interface SurfaceBridge {
-  hooks(store: RunStore): RunHooks;      // pass to client.run: applies the messages of each surface activity as it arrives
-  settled(result: RunResult): void;      // call before input(); a finished run also calls processor.complete()
+  hooks(store: RunStore): Pick<RunHooks, 'onRequest' | 'onEvent'>;   // pass to client.run, for each run: applies the messages of each surface activity as it arrives
+  settled(result: RunResult): void;      // call before input(), however the run ended; a finished run also calls processor.complete()
   input(request?: BridgeRequest): Promise<Pick<RunAgentInput, 'forwardedProps' | 'context'>>;   // what the next request carries for A2UI
   statuses(): readonly SurfaceStatus[];  // tracked: the activities that hold a status instead of a surface
-  trusted(): boolean;                    // false: the next request asks for a full paint
+  trusted(): boolean;                    // false: the next request asks for a full paint; and while a run is open
   dispose(): void;
 }
 export interface BridgeRequest {
@@ -835,12 +839,14 @@ impl<S: Sink> Run<S> {
     pub async fn cancel(self) -> Result<S, RunError<S::Error>>;
     pub async fn finish(self, outcome: RunFinishedOutcome) -> Result<S, RunError<S::Error>>;
     pub async fn fail(self, message: &'static str, code: &'static str) -> Result<S, RunError<S::Error>>;
+    pub fn continue_activity(&mut self, message_id: impl AsRef<str>, content: BTreeMap<String, Value>);   // the page has it from an earlier run
     pub fn set_usage(&mut self, usage: Vec<TokenUsage>) -> Result<(), SequenceError>;
     pub fn set_result(&mut self, result: Value);
 }
 impl Sequencer {
     pub fn new(page_tools: &[String], state: Option<Value>) -> Result<Self, SequenceError>;
     pub fn check(&mut self, event: &Event) -> Result<(), SequenceError>;
+    pub fn continue_activity(&mut self, message_id: &str, content: BTreeMap<String, Value>);
 }
 pub fn frame(event: &Event) -> Result<Vec<u8>, serde_json::Error>;
 
@@ -865,6 +871,7 @@ impl IntoResponse for RunStream {}
 impl Canceller { pub fn cancel(&self); pub fn is_cancelled(&self) -> bool; }
 
 pub fn parse_input(body: &[u8], limits: &Limits) -> Result<RunAgentInput, Rejection>;
+pub enum Rejection { /* one for each check, */ ByApplication { status: u16, code: &'static str, message: &'static str } }   // the last for a handler's own
 impl Thread {                                                            // besides its messages, runs and waiting calls
     pub fn interrupts(&self) -> &[Interrupt];                           // what its last run stopped to ask
 }
@@ -904,6 +911,7 @@ impl<O> RunRequest<O> {
 
 - `complete` and `cancel` close what is open, so the easy path cannot forget it. `complete` also lists the calls the page has to answer. `finish` takes any outcome and refuses it while something is open.
 - `start` asks for the page's tools and the admitted state, because a guard that does not know them cannot refuse a result for a page tool or a change without a baseline. The guard applies every patch to its own copy, and refuses one that does not apply.
+- **An activity outlives its run on the page, and the guard knows one run.** So it refuses a change of an activity that this run did not send, until `continue_activity` says that the page has it. Only the application can know that. The bridge of `forma-a2ui` says it when the page asked for changes ([BRIDGE.md](BRIDGE.md) 4.1).
 - **A dropped run still ends its stream**: as cancelled, with everything closed, if the sink says the run was stopped, and with `RUN_ERROR` and the code `RUN_ABANDONED` if not. A drop cannot wait, so the last events go to `Sink::end`, past the full channel. That makes `?`, a panic and a dropped future safe. A finish that still waits for room when the stop comes is sent as cancelled: the page never had the other one.
 - **A write that is dropped halfway keeps its event.** The guard has accepted it, so the run holds it and sends it before the next one. The caller does not offer it again. The run holds one event: while it waits, an event whose own write is dropped too was never judged, and is not taken.
 - `set_usage` refuses usage the schema does not describe, so usage can never stop the last event of a run.
@@ -955,7 +963,7 @@ The crate is not a second engine. It checks and builds what our own server sends
 | `src/topology.rs`, `src/data.rs` | The tree and the data of one surface, with the verdicts of `engine/topology.ts` and `engine/data-model.ts`. Private to the crate | FORMA-555 |
 | `src/surface.rs`, `src/diff.rs` | `Surface`: components with their actions, and data; `diff`, `Difference` (D21) | FORMA-483 |
 | `src/action.rs`, `src/returned_data.rs` | `read_message`; `IssuedActions`, `decode_action`, `DecodedAction`, `ActionError` (AS-10); `read_data_model` (AS-15) | FORMA-483 |
-| `src/agui.rs` | The carriage of [BRIDGE.md](BRIDGE.md), and the full-paint rule | FORMA-484 |
+| `src/agui.rs` | The carriage of [BRIDGE.md](BRIDGE.md): `PageRequest`, what a request says about the page's surfaces; `PageSurfaces` and `SurfaceUpdate`, what takes the page to the next one | FORMA-484 |
 | `src/eval/`, `src/ssr.rs` | Bindings and the standard functions, with the browser's answers; a checked surface as HTML | FORMA-508; FORMA-510 |
 | `src/agent/` | The model kit. `rules.md` is the text that holds for every catalog; `tool.rs` the tool's schema; `model.rs` `Provider` and the messages; `draw.rs` `ModelKit`, `Drawing` and the loop; `answer.rs` what a model may send; `repair.rs` the report to it; `shape.rs` data without its values; `usage.rs` tokens; `recorded.rs` a provider for tests | FORMA-514; FORMA-516 adds `agent/stream.rs` |
 | `src/build.rs` | A catalog document to Rust builders | FORMA-502 |
@@ -987,7 +995,10 @@ impl ServedCatalogs {
     pub fn older(self, catalog: Arc<Catalog>, until: SystemTime) -> Self;       // only for a page that names it
     /// What both have, in the page's order: create a surface with the first. `None`, for a page that states nothing, gives the current ones.
     pub fn agree(&self, capabilities: Option<&Value>, now: SystemTime) -> Result<Vec<Arc<Catalog>>, CapabilitiesError>;
+    pub fn agent_capabilities(&self, now: SystemTime) -> AgentCapabilities;     // `"acceptsInlineCatalogs": false`
 }
+/// The `a2uiRendererCapabilities` in the metadata of a transport, as strict as upstream's reader. Never an inline catalog.
+pub fn read_renderer_capabilities(metadata: &Value) -> Result<Option<RendererCapabilities>, CapabilitiesError>;
 pub struct CapabilitiesError { pub code: ErrorCode, pub path: String, pub message: String }   // CATALOG_NOT_FOUND when nothing is in common
 
 /// The one report a page would send for a message with these problems.
@@ -1021,6 +1032,7 @@ pub fn diff(old: &Surface, new: &Surface) -> Result<Difference, Vec<Problem>>;  
 pub struct IssuedActions(/* private */);
 impl IssuedActions {
     pub fn issue(&mut self, surface: &Surface);                                             // with every surface that is sent
+    pub fn issue_state(&mut self, surface_id: &str, state: &SurfaceState, send_data_model: bool);   // one that a `Validator` holds, such as a model's
     pub fn withdraw(&mut self, surface_id: &str);
     pub fn take_once(&mut self, action: &DecodedAction) -> Result<(), ActionError>;         // for an action that must not run twice
 }
@@ -1032,6 +1044,34 @@ pub enum ActionError { Malformed(Vec<Problem>), NotIssued, Context { entry: Stri
 pub fn read_message(message: &Value) -> Result<RendererToAgentMessage, Vec<Problem>>;       // any message of a page
 pub fn read_data_model(returned: &Value, issued: &IssuedActions) -> Result<RendererDataModel, Vec<Problem>>;
 ```
+
+With the feature `agui`, in `forma_a2ui::agui`:
+
+```rust
+pub fn allow_surfaces(policy: DefaultTrustPolicy) -> DefaultTrustPolicy;                     // the keys and the context entry of BRIDGE.md
+pub struct PageRequest { pub catalogs: Vec<Arc<Catalog>>, pub asks: Asks, pub data: Option<RendererDataModel>,
+                         pub errors: Vec<RendererError>, pub ignored: Vec<String> }
+pub enum Asks { Action(DecodedAction), Refused(ActionError), Question, Paint }               // in the order of BRIDGE.md 4.2
+impl PageRequest {
+    pub fn read(input: &TrustedInput, served: &ServedCatalogs, surfaces: &PageSurfaces, now: SystemTime) -> Result<Self, CapabilitiesError>;
+    pub fn shown(&self, surface_id: &str) -> Option<&Value>;                                // the state the page's copy was drawn from
+}
+impl From<CapabilitiesError> for Rejection {}                                               // 422 `A2UI_CATALOG_MISMATCH`
+/// What a server keeps with each thread. Plain data with serde. Empty is the default.
+impl PageSurfaces {
+    pub fn show(&mut self, old: Option<&Surface>, new: &Surface) -> Result<SurfaceUpdate, Vec<Problem>>;
+    pub fn remove(&mut self, surface_id: &str) -> SurfaceUpdate;
+    pub fn issued(&mut self) -> &mut IssuedActions;
+}
+impl SurfaceUpdate {
+    pub fn event(&self) -> Option<&Event>;                                                  // `None`: the page shows it already
+    pub async fn send<S: Sink>(self, run: &mut Run<S>) -> Result<(), RunError<S::Error>>;
+}
+```
+
+**To decide what goes out and to send it are two steps.** `show` records what the new surface offers, and only `send` needs the run. The application saves its `PageSurfaces` in between. If the connection is lost while the update is sent, the page still shows the old surface, and a press that the new one does not offer is refused there. Had it been recorded after the event, the same button would have worked twice.
+
+`PageSurfaces` in memory also holds the page in a `Validator`, from the first full paint on. As JSON it holds only what the surfaces offer. A server that reads it back sends changes it cannot check, until its next full paint.
 
 With the feature `agent`, in `forma_a2ui::agent`:
 
@@ -1166,7 +1206,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | Choice inputs | 1 of its 4 | 2,200 |
 | Text inputs | new | 1,700 |
 | The 14 functions | new | 1,200 |
-| **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** |
+| **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000**. Built: 2,569. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |
 | **Reserve** | | **500** |
 | **Total** | **38,506 and 13,309** | **48,000** |
 

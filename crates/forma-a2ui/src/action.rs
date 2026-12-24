@@ -8,9 +8,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::catalog::Catalog;
-use crate::check::{actions, holds_binding, judge_answer, Problem};
+use crate::check::{actions, holds_binding, judge_answer, Problem, Scope};
 use crate::surface::{message, typed, Surface};
 use crate::types::{ActionMessage, RendererToAgentMessage};
+use crate::validate::SurfaceState;
 
 /// How many actions a thread remembers as taken.
 const MAX_TAKEN: usize = 256;
@@ -66,15 +67,23 @@ impl IssuedActions {
     /// Records what a surface offers now, in place of what it offered before. Call it with every surface that
     /// is sent, whether it goes as a full paint or as changes.
     pub fn issue(&mut self, surface: &Surface) {
-        let scope = surface.scope();
+        if let Some(state) = surface.state() {
+            self.offer(surface.id(), state, surface.returns_data());
+        }
+    }
+
+    /// The same for a surface that a [`Validator`](crate::Validator) holds, such as one that a model wrote.
+    ///
+    /// `send_data_model` says whether [`read_data_model`](crate::read_data_model) takes its data back. Only the
+    /// application's own code decides that. A message that says so may be a model's, so none is asked.
+    pub fn issue_state(&mut self, surface_id: &str, state: &SurfaceState, send_data_model: bool) {
+        self.offer(surface_id, state, send_data_model);
+    }
+
+    fn offer(&mut self, surface_id: &str, state: &SurfaceState, send_data_model: bool) {
         let mut offered = Vec::new();
-        for id in surface.component_ids() {
-            let Some(component) = surface.get(id) else {
-                continue;
-            };
-            let Some(catalog) = scope.catalog_of(component) else {
-                continue;
-            };
+        for (component_id, component, catalog) in state.drawn() {
+            let scope = Scope::new(std::slice::from_ref(catalog), Some(catalog.id()));
             for path in actions(component, &scope) {
                 let event = component.pointer(&path).and_then(|it| it.get("event"));
                 // The other kind of action is a function that runs in the page.
@@ -83,7 +92,7 @@ impl IssuedActions {
                 };
                 let context = event.and_then(|event| event.get("context")?.as_object());
                 offered.push(IssuedAction {
-                    component_id: id.clone(),
+                    component_id: component_id.clone(),
                     component: component["component"]
                         .as_str()
                         .unwrap_or_default()
@@ -97,10 +106,10 @@ impl IssuedActions {
             }
         }
         let issued = IssuedSurface {
-            send_data_model: surface.returns_data(),
+            send_data_model,
             actions: offered,
         };
-        self.surfaces.insert(surface.id().to_owned(), issued);
+        self.surfaces.insert(surface_id.to_owned(), issued);
     }
 
     /// Forgets a surface that was deleted: nothing on it can be used any more.

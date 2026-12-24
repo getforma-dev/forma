@@ -985,6 +985,31 @@ async fn an_activity_delta_without_its_snapshot_is_refused() {
     send(&mut run, [only_b, activity_delta("b", found)]).await;
 }
 
+/// Activities stay on the page between runs, and a run knows only what it was told.
+#[tokio::test]
+async fn a_run_may_change_an_activity_of_an_earlier_run_once_it_is_told_of_it() {
+    let held = |found: i64| BTreeMap::from([("found".to_owned(), json!(found))]);
+    let only_from = |was: i64, now: i64| {
+        let patch = json!([{"op": "test", "path": "/found", "value": was}, {"op": "replace", "path": "/found", "value": now}]);
+        activity_delta("a", patch)
+    };
+    let (mut run, page) = run().await;
+    run.continue_activity("a", held(1));
+    send(&mut run, [only_from(1, 2), only_from(2, 3)]).await;
+    // What this run has sent counts, also when it is told again.
+    run.continue_activity("a", held(1));
+    send(&mut run, [only_from(3, 4)]).await;
+    // It stands for this activity and no other, and the rules of a patch hold for it.
+    for wrong in [activity_delta("b", json!([])), only_from(1, 2)] {
+        assert!(run.emit(event(wrong.clone())).await.is_err(), "{wrong}");
+    }
+    run.complete().await.unwrap();
+    let sent = page.events();
+    let sent: Vec<&Value> = sent.iter().map(|event| &event["type"]).collect();
+    let delta = "ACTIVITY_DELTA";
+    assert_eq!(sent, ["RUN_STARTED", delta, delta, delta, "RUN_FINISHED"]);
+}
+
 #[tokio::test]
 async fn an_activity_patch_that_replaces_the_root_with_another_kind_of_value_is_refused() {
     for patch in [

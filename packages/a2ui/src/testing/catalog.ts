@@ -243,6 +243,7 @@ export function catalogFromDocument(document: unknown): Catalog {
     // Kept as the document gives it: a catalog for another version must be refused by the engine, not here.
     protocolVersion: String(protocolVersion).replace(/^v/, '') as '1.0',
     ...(isObject(metadata) && { metadata }),
+    document: () => Promise.resolve(document),
     components: entries(document.components, (name, definition): ComponentEntry => ({
       table: {
         schema,

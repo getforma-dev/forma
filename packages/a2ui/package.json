@@ -55,7 +55,13 @@
     "check:pack": "publint && attw --pack . --profile esm-only"
   },
   "peerDependencies": {
+    "@getforma/ag-ui": "^0.1.0",
     "@getforma/core": "^3.2.0"
+  },
+  "peerDependenciesMeta": {
+    "@getforma/ag-ui": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",

@@ -23,15 +23,32 @@ serde_json.workspace = true
 unicode-ident = "1"
 # A catalog's `pattern`, matched in linear time without backtracking. No dependency of its own, and `\d` and `\w` mean ASCII, as in ECMA-262.
 regex-lite = "0.1.9"
+# Only behind the `agui` feature.
+forma-ag-ui = { version = "=0.1.0", path = "../forma-ag-ui", optional = true }
 
 [features]
 default = []
+# Surfaces in the runs of forma-ag-ui.
+agui = ["dep:forma-ag-ui"]
 # The model kit: what a model is told, and the loop that checks its answer. It makes no network call.
 agent = []
 
 [dev-dependencies]
 # Reads upstream's suites as YAML 1.2: `on` and `yes` are strings. Pure Rust, builds on 1.85, and is maintained.
 yaml-rust2 = { version = "0.13.2", default-features = false }
+# The endpoint that the bridge's tests and its example server run in.
+forma-ag-ui = { version = "=0.1.0", path = "../forma-ag-ui", features = ["axum"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "1.37", features = ["macros", "net", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+
+[[test]]
+name = "agui"
+required-features = ["agui"]
+
+[[example]]
+name = "surface_server"
+required-features = ["agui"]
 
 [[test]]
 name = "agent_kit"

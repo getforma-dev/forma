@@ -63,6 +63,69 @@ with. What the server wrote out comes back as the server wrote it. **What it bou
 person may do it is for the application to decide. `read_data_model` reads the data a page returns, for surfaces built with
 `send_data_model` and no others.
 
+## In the runs of forma-ag-ui
+
+The feature `agui` carries surfaces in the runs of [`forma-ag-ui`](../forma-ag-ui/README.md). The page's half is
+`@getforma/a2ui/ag-ui`. [`examples/surface_server.rs`](examples/surface_server.rs) is a whole server: a shopping list with
+a field and a button, which these lines are from.
+
+```rust
+let policy = allow_surfaces(DefaultTrustPolicy::new().allow_state(reads_as::<Shopping>));
+```
+
+A handler reads what the page says before the run starts. `surfaces` is the `PageSurfaces` that you keep with each thread
+of each owner.
+
+```rust
+// An HTTP 422 when the page has none of these catalogs.
+let page = PageRequest::read(request.input(), &app.served, &surfaces, SystemTime::now())?;
+```
+
+The run finds out what the request is for, and what the page shows:
+
+```rust
+// What the page shows, when it asks for changes only. It can say anything, so this may find nothing.
+let shown = page.shown("shopping").and_then(read);
+let old = shown.and_then(|shown| screen(&page.catalogs, &shown, draft).ok());
+
+// What was taken away in a run that the page lost. This server takes nothing away, and yours may.
+for gone in surfaces.remove_again(page) {
+    gone.send(&mut run).await?;
+}
+```
+
+```rust
+match &page.asks {
+    Asks::Action(action) if action.name == "add" => {
+        bought = action.context.get("name").and_then(Value::as_str);
+        draft = "";
+    }
+    Asks::Question => bought = input.question().and_then(words),
+    // `Paint`, and `Refused`: the page gets the surface as it is.
+    _ => {}
+}
+```
+
+Then it takes the page to the next surface. That is a change if the page asked for one, and a full paint if not:
+
+```rust
+let new = screen(&page.catalogs, &shopping, draft).map_err(Failed::Surface)?;
+let update = surfaces.show(old.as_ref(), &new).map_err(Failed::Surface)?;
+keep(&surfaces); // before the page can press anything on it
+update.send(&mut run).await?;
+run.complete().await?;
+```
+
+| | |
+|---|---|
+| `screen` | One function from a state to a surface. The state of the request makes the new one, and the state that the page names makes the old one, so the server needs no copy of what it sent |
+| Save before you send | A page that loses the connection still shows the old surface. When the new one is saved first, a button that it does not have any more cannot be used twice |
+| `Asks::Refused` | Someone used what this thread does not offer now, as on an old page or after a restart. Do nothing of it, and draw the surface. After a restart the next press is taken. If the page shows a button of an earlier release, the next press is refused too and brings the whole new surface, and the one after it is taken |
+| `surfaces.remove`, `remove_again` | `remove` takes a surface off the page. A full paint of the others does not, so a removal that a lost connection swallowed has to be sent again. `remove_again` gives those at the start of each run, until the page says that it has everything |
+| What a person typed | `page.data`, for a surface built with `send_data_model`. Build both surfaces with it, and the text stays, also through a full paint |
+| `page.errors`, `page.ignored` | For your log: what the page could not draw, and what of the request was not taken. Neither fails the run |
+| Every other client | Gets full paints that are right on their own. Nothing is said only in Forma's additions |
+
 ## Agree on a catalog with a page
 
 ```rust

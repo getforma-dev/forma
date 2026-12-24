@@ -197,6 +197,16 @@ impl Tree {
         self.placed.keys().map(String::as_str)
     }
 
+    /// The components that the root reaches, by id: what a page draws. One that a later message left behind is not
+    /// among them.
+    pub(crate) fn drawn(&self) -> impl Iterator<Item = (String, &Value, &Arc<Catalog>)> {
+        let reached = self.reach(vec![ROOT.to_owned()], true).into_iter();
+        reached.filter_map(|id| {
+            let placed = self.placed.get(&id)?;
+            Some((id, &placed.component, &placed.catalog))
+        })
+    }
+
     /// Takes the components of one message in, or says why not and is as it was. No id comes twice.
     pub(crate) fn accept(
         &mut self,

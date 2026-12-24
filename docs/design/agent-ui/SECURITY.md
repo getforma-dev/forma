@@ -147,8 +147,10 @@ The engine's caps are fixed. The reader's and the server's are defaults that an 
 | JSON values in a request | 100,000 | `forma-ag-ui` | Chosen | A small value costs many times its text in memory. The same number as for state |
 | A thread, run or message id | 256 bytes | `forma-ag-ui` | Chosen | The store keeps ids. A UUID has 36. The page names the result of its tool `<call id>-result`, so the id of such a call has at most 249 bytes, and the run that makes a longer one is told |
 | Messages read from a request | The last 200 | `forma-ag-ui` | Chosen | A standard client sends the whole conversation, and history comes from the server's store (AS-4). Older messages are skipped, not refused, so the number of messages never closes a thread. Their size can: the body cap is on the whole request. A page with a long conversation sends only its latest messages |
-| Returned data model, all surfaces | 1,048,576 bytes, depth 50 | `forma-a2ui` | Chosen, upstream | It was sent in events no larger than this |
-| Error reports waiting on the page | 32 | Bridge | Bridge contract | The first 32 are kept |
+| Returned data model, all surfaces | 1,048,576 bytes, depth 50; on the page also 50,000 JSON values | `forma-a2ui`, and the bridge for the bytes and the values | Chosen, upstream | It was sent in events no larger than this. The page leaves a larger one out, because a request over the body cap or the cap on values would be refused until the person deletes the text or loads the page again. Half of the 100,000 values of a request leaves the other half for the state and the messages |
+| Removed surfaces that a thread remembers | 32 | `forma-a2ui` | Chosen | As many as a page holds. They are sent again to a page that does not say it has its last run whole ([BRIDGE.md](BRIDGE.md) 2.7) |
+| Error reports waiting on the page | 32 | Bridge, `forma-a2ui` | Bridge contract | The first 32 are kept, and the server reads no more |
+| One error report | 4,096 characters | Bridge | Chosen | It repeats ids that the agent chose. 32 long ones in every request would keep each request from getting through |
 | Presses that a thread remembers as taken | 256, and 64 bytes for a timestamp | `forma-a2ui` | Chosen | Only for actions the application lets run once. The oldest is forgotten. Sending it again is then a new press, which a page can always make |
 | Requests for one owner | 60 a minute | `forma-ag-ui` | Chosen | One a second, sustained, is more than a person does |
 | Runs open at once | 4 for one owner, 1 for one thread | `forma-ag-ui` | Chosen | The standard has no channel during a run, so two runs on a thread would race. Four allows a few tabs |
@@ -162,7 +164,7 @@ The engine's caps are fixed. The reader's and the server's are defaults that an 
 | Saving a stopped run | 10 s | `forma-ag-ui` | Chosen | A store that hangs does not keep the thread closed |
 | Idle thread, default store | 24 hours | `forma-ag-ui` | Chosen | The default store is memory. An application with a real store sets its own period |
 | Records of page tool calls | 200 | Reader (tool registry) | Chosen | As many as the messages kept for one thread. The arguments are shared with the call, not copied. A call that was dropped while it was asked about comes back with its answer |
-| Diagnostics kept by one run store | 100, one warning for each kind | Reader, engine | Chosen | A hostile stream cannot grow the log |
+| Diagnostics kept by one run store | 100, one warning for each kind | Reader, engine | Chosen | A hostile stream cannot grow the log. The first state change that did not apply is kept past the 100: the page may not go on as if it had the agent's state |
 | Events kept by the inspector | 1,000 | Inspector, development only | Chosen | A ring. Absent from production builds |
 | `forma.input.dropped` | One event a request, 32 names, names only | `forma-ag-ui` | Chosen | Tells a developer what was dropped without echoing the values |
 
