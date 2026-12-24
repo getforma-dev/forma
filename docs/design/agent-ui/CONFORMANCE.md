@@ -87,6 +87,7 @@ The column follows upstream's harness guide: an unmarked `validate` case is stri
 - Compare the error category, and the code, path and surface id where the case gives them. A `message` is upstream's wording: match it only where the case has no code or path that pins the cause.
 - Many cases name a catalog by a placeholder id (`basic`, `test-catalog-v10`, or the older address of the Basic Catalog). Unless the case expects a `CatalogError`, register the Basic Catalog under that id.
 - The renderer suites run in Chromium. FORMA-534 repeats them in three browsers.
+- The renderer harness sets `mediaOrigins` to the origins the case uses. The default is the page's own origin, which would leave the addresses of `media_components_bind_url_and_name` off the elements.
 - In an AG-UI stream, skip `expectOverrides`: it describes another client. `errorContains` and `warnings` hold the reference client's wording, so tie each to the rule it stands for and check the rule.
 - Print apart the passes that would hold for almost any implementation.
 

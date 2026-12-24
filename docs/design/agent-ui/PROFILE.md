@@ -126,7 +126,7 @@ The [Basic Catalog guide](../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/b
 | Version declaration | **Adopt** | All of them | A newer minor is survived with a warning | FORMA-471, FORMA-474 |
 | HTTP with SSE | **Adopt** | All of them | Same origin only | FORMA-466, FORMA-469 |
 | What a run request may carry | **Adapt** | All of them | History comes from the server's store. State, tools, context and forwarded properties are untrusted. | FORMA-467 |
-| Reader limits | **Adapt** | All of them | Caps on line, event and buffer sizes and on events per run | FORMA-469 |
+| Reader limits | **Adapt** | All of them | Caps on line, event and buffer sizes and on events per response | FORMA-469 |
 | Raw and custom events | **Adopt** | All of them | Passed through | FORMA-469 |
 | Reasoning, including the encrypted value | **Later** |  | Only a remote agent sends it, and none is named. Checked against the schema, then passed through unreduced. Reopens: The gateway (FORMA-521) or a named agent. | FORMA-522 |
 | Subagents | **Later** |  | Only a remote agent sends them, and none is named. Checked against the schema, then passed through unreduced. Reopens: The gateway (FORMA-521) or a named agent. | FORMA-522 |

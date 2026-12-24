@@ -3073,7 +3073,7 @@
       "title": "Reader limits",
       "status": "adapt",
       "use": "All of them",
-      "rule": "Caps on line, event and buffer sizes and on events per run",
+      "rule": "Caps on line, event and buffer sizes and on events per response",
       "ticket": [
         "FORMA-469"
       ],
