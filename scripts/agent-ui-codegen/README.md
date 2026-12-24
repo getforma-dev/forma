@@ -99,7 +99,7 @@ Three later changes to the table, each measured the same way:
 |---|---|---|
 | Required names as a count of the first properties, not a second list of names | 188 fewer | Yes |
 | A property that must equal one string holds the string, not a node | 139 fewer | Yes |
-| Bases looked up at run time instead of folded into each event | 31 fewer in the table, more in the interpreter | No |
+| Bases looked up at run time instead of folded into each event | 31 fewer in the table, before the interpreter code it would need | No |
 
 What a page loads now:
 

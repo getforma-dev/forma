@@ -242,7 +242,7 @@ export function readModel(document) {
     for (const keyword of ['additionalProperties', 'unevaluatedProperties']) {
       if (Object.hasOwn(schema, keyword) && typeof schema[keyword] !== 'boolean') fail(`${pointer}/${keyword}`, 'only true or false is read');
     }
-    if (schema.additionalProperties === false) fail(`${pointer}/additionalProperties`, 'a closed object is written with "unevaluatedProperties": false');
+    if (schema.additionalProperties === false) fail(`${pointer}/additionalProperties`, 'false is not read yet: the schemas read so far close an object with "unevaluatedProperties"');
     if (schema.unevaluatedProperties === true) fail(`${pointer}/unevaluatedProperties`, 'only false is read');
     const required = schema.required ?? [];
     if (!Array.isArray(required) || required.some(name => typeof name !== 'string')) fail(`${pointer}/required`, 'expected a list of names');
