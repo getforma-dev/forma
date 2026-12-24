@@ -1365,9 +1365,9 @@ BUILD-826 invalid size budget: sizeBudgets.routes["/typo"] is not a configured r
 
 ### BUILD-827 — Navigation group is not a closed native product
 
-**Why.** The navigation group has ambiguous owners, incompatible assets, unsupported output mode, conflicting island declarations, or executable imports outside its verified bootstrap.
+**Why.** The navigation group has ambiguous or isolated owners, incompatible assets, unsupported output mode, conflicting island declarations, or executable imports outside its verified bootstrap.
 
-**Fix.** Use distinct native owner entries, one initialization module, identical route CSS/fonts, literal bundled imports and a production build without watch or code splitting.
+**Fix.** Use distinct native owner entries that are not isolated, one initialization module, identical route CSS/fonts, literal bundled imports and a production build without watch or code splitting.
 
 **Build result.** Error: publication is refused.
 

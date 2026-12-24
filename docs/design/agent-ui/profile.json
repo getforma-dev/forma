@@ -125,7 +125,7 @@
       "cases": 79,
       "unlabelled": "1.0",
       "rules": "strict",
-      "reading": "On the engine only the cases that judge component instances run: the harness generates the validator from the case's catalog, as a build does.",
+      "reading": "On the engine only the cases that judge component instances run: the harness generates the validator from the case's catalog, as a build does. On the validator a document that names no version is read as 1.0, and `matchesBuiltinCatalog` compares the loaded document with the names in upstream's implementation guide, because the crate has no catalog built in.",
       "sides": {
         "engine": {
           "owner": "FORMA-477",
@@ -1741,7 +1741,7 @@
       "title": "The capabilities report, the returned data model and catalog agreement",
       "status": "adopt",
       "use": "A platform card",
-      "rule": "Catalogs are immutable and versioned by address",
+      "rule": "A catalog's id is an address that carries its version. A published catalog never changes: any other content, a better sentence included, gets a new id. A page lists the ids it was built with, preferred first. The server draws with the first one it also has, and keeps serving an older id for a window its application states. If it has none, the run fails with `CATALOG_NOT_FOUND`.",
       "ticket": [
         "FORMA-479",
         "FORMA-503"
@@ -2091,6 +2091,11 @@
             "test_v10_component_from_named_catalog_with_closed_schema_accepted",
             "test_v10_index_function_on_surface_without_default",
             "test_v10_component_with_non_string_catalog_id_errors",
+            "test_v10_component_catalog_override",
+            "test_v10_legacy_catalog_id_routes_by_default_catalog_schema",
+            "test_v10_legacy_catalog_id_routes_when_target_declares_non_string_catalog_id",
+            "test_v10_function_call_without_catalog_id_uses_surface_default",
+            "test_v10_calls_in_lists_naming_their_catalog",
             "test_v10_update_components_rejects_null_legacy_catalog_id",
             "test_v10_component_update_without_catalog_id_on_surface_without_default_errors",
             "test_batch_message_array_and_wrapper",

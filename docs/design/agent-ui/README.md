@@ -1,7 +1,7 @@
 # Agent UI: A2UI 1.0 and AG-UI 1.0 as a native part of the Forma Stack
 
 This is the design record for four optional packages: `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
-They are experimental and unpublished, on their own 0.x line ([repository layout](../../REPOSITORY-LAYOUT.md)). The coordinated release set is unchanged. In published code this work changes one thing: the size allowance in `@getforma/build`, with its BUILD-819 text in `@getforma/compiler`.
+They are experimental and unpublished, on their own 0.x line ([repository layout](../../REPOSITORY-LAYOUT.md)). The coordinated release set is unchanged. In published code this work changes `@getforma/build` (the size allowance, and the options `isolated` on an entry and `catalogs`), the texts of BUILD-819 and BUILD-827 in `@getforma/compiler`, and `forma check` in `@getforma/cli`, which reads `isolated`. A build that uses none of them writes what it wrote before.
 
 AG-UI is the event stream between an agent and a page, over HTTP and server-sent events. A2UI is the description of a screen that travels on it.
 With both, a Forma app can show a screen that an agent composed from the app's own components, and any agent or client that speaks the standards can connect to it.
@@ -10,6 +10,7 @@ With both, a Forma app can show a screen that an agent composed from the app's o
 |---|---|
 | This file | The charter, the four deliverables, one request step by step, the three trust boundaries, and the decisions AU-1 to AU-17 |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | The building contract: modules, exports, dependency directions, the byte plan |
+| [DEFINITION.md](DEFINITION.md) | How a component and a catalog are declared once, three ways compared, and everything that is generated from the declaration (FORMA-487) |
 | [PROFILE.md](PROFILE.md), [`profile.json`](profile.json) | What Forma does with each feature of the two standards, as a document and as data (FORMA-457) |
 | [CONFORMANCE.md](CONFORMANCE.md), [`conformance.json`](conformance.json) | Every upstream test suite, who runs it, and the answer for each case (FORMA-455) |
 | [BRIDGE.md](BRIDGE.md) | How every A2UI message travels inside AG-UI, in both directions (FORMA-461) |
@@ -59,7 +60,7 @@ So the proof is a starting shape, not a result. Gate G3 measures again, like for
 | Deliverable | What it is | Entries or features | Depends on |
 |---|---|---|---|
 | `@getforma/ag-ui` | The stream reader for the browser: pipeline, run store, event families | `.`, `./forma`, `./testing` | Nothing. Only `./forma` needs `@getforma/core` |
-| `@getforma/a2ui` | The engine and the renderer, with all 18 components of the Basic Catalog | `.`, `./engine`, `./basic`, `./ag-ui`, `./inspector`, `./testing`; later `./adopt` | `@getforma/core` as a peer |
+| `@getforma/a2ui` | The engine and the renderer, with all 18 components of the Basic Catalog | `.`, `./engine`, `./basic`, `./ag-ui`, `./define`, `./build`, `./inspector`, `./testing`; later `./adopt` | `@getforma/core` as a peer |
 | `forma-ag-ui` | The Rust producer, the request handling and the thread store | `axum` | serde |
 | `forma-a2ui` | Rust types, the catalog, validation before sending, the builder and differ, and later server rendering and the model kit | `agui`, `eval`, `ssr`, `agent`, `build` | serde; `forma-ir` behind `ssr` |
 

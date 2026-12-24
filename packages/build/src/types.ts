@@ -18,6 +18,15 @@ export interface BuildEntry {
   outfile: string;
   /** Disable SSR for this entry in an otherwise SSR-enabled application. */
   ssr?: boolean;
+  /**
+   * With `codeSplitting`, keep this entry out of the graph the others share:
+   * it is bundled on its own, with its own copy of everything it uses, so
+   * adding it changes no file another route loads. Its own `import()` calls
+   * stay separate chunks. Without `codeSplitting` every entry is already
+   * bundled so. An owner of a navigation group cannot be isolated
+   * (`BUILD-827`): a group is one script.
+   */
+  isolated?: boolean;
 }
 
 export interface CssEntry {
@@ -85,7 +94,8 @@ export interface BuildConfig {
   outputDir: string;
   /** 3.x migration bridge for 'formajs'; warns once per build() with importing files. Prefer '@getforma/core'. */
   formaAlias?: string;
-  /** Bundle one shared ESM graph, preserving import() as separately loaded chunks. */
+  /** Bundle one shared ESM graph, preserving import() as separately loaded chunks.
+   * An entry marked `isolated` stays out of it. */
   codeSplitting?: boolean;
   /** Opt in to compiler-owned templates for eligible inline createList rows.
    * Intended for frequently created lists: adds a helper and changes compiled
@@ -124,6 +134,21 @@ export interface BuildConfig {
    * anything is written.
    */
   previewFrame?: boolean;
+  /**
+   * The application's A2UI catalogs: the path of each `catalog.ts`, whose default
+   * export is a `defineCatalog(...)` or `fromDocument(...)` of `@getforma/a2ui/define`.
+   * Before it bundles, and again on each save in watch mode, the build writes the
+   * catalog's `generated/` folder beside the file, with the application's own
+   * `@getforma/a2ui` (experimental, and not on npm yet; `BUILD-809` when none is
+   * installed). The page it writes cannot be bundled until that package has
+   * `createCatalog`. Each
+   * document goes into the output at the path of its id:
+   * `https://example.com/catalogs/reports/v1/catalog.json` is
+   * `catalogs/reports/v1/catalog.json`, listed in the manifest's `assets`. So does
+   * each released document kept in `published/`. A catalog that is refused fails a
+   * production build before anything is bundled, and is printed in watch mode.
+   */
+  catalogs?: readonly string[];
   /** Directory containing .woff2 font files to copy */
   fontDir?: string;
   /** Enable SSR IR emission */

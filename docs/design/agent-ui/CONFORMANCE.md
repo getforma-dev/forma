@@ -37,7 +37,14 @@ This page lists every suite, how to run a case, and what each gate must print. [
 
 A gate also needs 0 failed, 0 unexplained and no pending case in its own suites. `conformance.json` names the gate of each suite.
 The validator has two gates, because catalog agreement (FORMA-503) is built after G2.
-G1 counts the event streams and the schema documents together. The [AG-UI table](#ag-ui-suites) has them apart.
+G1 counts the event streams and the schema documents together. The [AG-UI table](#ag-ui-suites) has them apart. It has a half for each language, and each prints its row:
+
+| Half | Command |
+|---|---|
+| reader | `(cd packages/ag-ui && npx vitest run tests/conformance/gate.test.ts)` |
+| producer | `cargo test -p forma-ag-ui --test gate` |
+
+Each half runs every case itself, reads the folders of upstream as well as the profile, and compares its counts with the table above. A failed case, one that did not run, one that upstream has and the profile does not, and any entry in a pending list each stop it, and a test plants one of each. The reader's half prints apart the passes that check little. It also reads all 68 streams as a newer producer would send them, with unknown events, unknown members and the members that the draft of 1.1 adds, and each must end as it does without them.
 
 ## The answer for a case
 
@@ -92,7 +99,7 @@ The column follows upstream's harness guide: an unmarked `validate` case is stri
 - Print apart the passes that would hold for almost any implementation.
 
 <!-- generated: readings -->
-- `conformance/core/catalog.yaml`: On the engine only the cases that judge component instances run: the harness generates the validator from the case's catalog, as a build does.
+- `conformance/core/catalog.yaml`: On the engine only the cases that judge component instances run: the harness generates the validator from the case's catalog, as a build does. On the validator a document that names no version is read as 1.0, and `matchesBuiltinCatalog` compares the loaded document with the names in upstream's implementation guide, because the crate has no catalog built in.
 - `conformance/core/error_responses.yaml`: One case names the 0.9 Basic Catalog, which is not vendored. The harness registers an empty catalog with that id and version.
 - `conformance/core/expressions.yaml`: The six `validate` cases go through `formatString`. Two of them expect the step to refuse a bad template: `test_expression_parser_syntax_error_unclosed_brace` and `test_expression_parser_max_depth_exceeded_error`. For these two the harness resolves every bound property after the step, and the first error report is the step's error ([ARCHITECTURE.md](ARCHITECTURE.md), section 4.6).
 - `conformance/core/functions.yaml`: In 1.0 the five check functions return an object with `valid`. An unlabelled case that expects true or false is compared with that member. One case names the 0.9 Basic Catalog: register an empty catalog with that id and version.
@@ -136,17 +143,37 @@ The harness runs every case the profile answers with `run`, pending ones too, an
 A pending case may crash or hang, so run each one with a time limit and count a crash as a failure.
 A list only shrinks. A ticket is done when its key is gone. A case that needs two tickets belongs to the one that is built last.
 
+How the engine harness (`packages/a2ui/tests/conformance/`) reads what the rules leave open:
+
+- A pass checks little when all the case expects is that valid input is taken as it was sent. `checksLittle` decides that from the case, not from a list, and the summary counts these passes apart. A later ticket may find one off its list already: it passes because nothing refuses it, and it must go on passing once something could.
+- A case that names only the category `ValidationError` is not satisfied by a surface that is missing or a tree that is too deep.
+- Four cases of `message_processor_v1_0.yaml` expect a call without a catalog to be refused, and give no path. There the report must point into the component, because a component without a catalog gives the same code.
+- A component that names a catalog by the older bare `catalogId` must be in that catalog after a step that refuses nothing, even where upstream expects only that the surface exists. A case that expects `catalogId` among the component's properties is about a schema that declares it, and is left alone.
+- A case of `functions.yaml` without a surface is about the function alone, and gives values that a message cannot hold as literals, such as a text where a number belongs. They arrive by a binding, as they do in a page. One case leaves out the bound that the schema of `numeric` asks for, and gets one.
+- `openUrl` runs in a gesture there, and the harness records what is opened and how.
+- `item_index_2` is row 2 of the repeated component `item_index`. The engine draws nothing, so the harness finds the row by the list whose template holds the component.
+- `validationResult` is the first entry of `validationResults`, compared by the members the case names.
+- `A2UI_CONFORMANCE_DETAILS=1` also prints why each pending case fails and which passes check little.
+
+How the validator harness (`crates/forma-a2ui/tests/conformance/`) reads them:
+
+- A `strict` step is one run: its messages go through `ValidationConfig::outgoing()`, and `complete` closes every surface after the last. A case with a `validationConfig` is judged after every message instead, by those rules laid over `ValidationConfig::strict()`.
+- `composition_constraints.yaml` refers to `#/$defs/ChildList`, which none of its catalogs has. The harness reads that as the one of `common_types.json`. The vendored file stays as it is.
+- A catalog of another protocol version cannot be loaded, so the server does not have it.
+- A surface's `sendDataModel` and `metadata` are not compared: they judge no message, so the validator does not hold them.
+- Where only upstream's wording names the cause, a table in the harness gives this crate's sentence for the same cause.
+
 A gate test judges only the suites of its own gate, with `{}` as the pending list. So G2 can pass while the validator's list still holds the key of FORMA-503.
 `node scripts/agent-ui-profile.mjs --pending engine` prints the list a new harness starts from.
 
 <!-- generated: tickets -->
 | Ticket | Side | Cases it makes pass |
 |---|---|---|
-| FORMA-476 | engine | 122 |
+| FORMA-476 | engine | 117 |
 | FORMA-477 | engine | 149 |
 | FORMA-478 | engine | 188 |
 | FORMA-479 | engine | 3 |
-| FORMA-480 | engine | 30 |
+| FORMA-480 | engine | 35 |
 | FORMA-554 | engine | 91 |
 | FORMA-556 | engine | 105 |
 | FORMA-486 | renderer | 12 |

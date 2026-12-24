@@ -36,7 +36,7 @@ Four rules hold the profile together.
 | Functions and expressions (the 15 standard functions) | **Adapt** | Approvals, the dashboard | Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes only a complete http or https address: see "Addresses". | FORMA-478, FORMA-556 |
 | Checks on inputs and their results | **Adopt** | Approvals |  | FORMA-478, FORMA-492 |
 | Message validation | **Adapt** | Everything we draw or send | Set rule by rule: see "Validation, rule by rule" | FORMA-477, FORMA-554, FORMA-482, FORMA-555 |
-| The capabilities report, the returned data model and catalog agreement | **Adopt** | A platform card | Catalogs are immutable and versioned by address | FORMA-479, FORMA-503 |
+| The capabilities report, the returned data model and catalog agreement | **Adopt** | A platform card | A catalog's id is an address that carries its version. A published catalog never changes: any other content, a better sentence included, gets a new id. A page lists the ids it was built with, preferred first. The server draws with the first one it also has, and keeps serving an older id for a window its application states. If it has none, the run fails with `CATALOG_NOT_FOUND`. | FORMA-479, FORMA-503 |
 | The page describes its catalogs to the agent in band | **Adopt** | A platform card, the dashboard with a model | Only the catalogs the page was built with | FORMA-479 |
 | A server accepts a catalog that a foreign renderer describes | **Decline** |  | Our server builds only from catalogs it was compiled with, so it never reads a catalog document from a request. Reopens: A named integration whose components our server cannot know in advance. |  |
 | Custom catalogs as JSON Schema | **Adopt** | The dashboard, a platform card | Declared once, generated | FORMA-482, FORMA-488 |
@@ -103,7 +103,8 @@ The [Basic Catalog guide](../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/b
 | `http://host` or `https://host` | Accepted | Accepted, under the page's policy |
 | A relative path on the same host | Refused | Accepted, under the page's policy |
 | `//host`, `https:host`, or an address with a user name | Refused | Refused |
-| Whitespace, a control or format character, or a backslash anywhere | Refused, never trimmed | Refused, never trimmed |
+| Whitespace, a control, format or other invisible character, or a backslash anywhere | Refused, never trimmed | Refused, never trimmed |
+| A complete address that a browser cannot read, such as `https://host:99999/` | Refused | Refused |
 | `mailto:` and `tel:` | Refused. The guide accepts them | Refused |
 | `data:` | Refused | Refused. The guide accepts most image, audio and video types |
 | Any other scheme | Refused | Refused |

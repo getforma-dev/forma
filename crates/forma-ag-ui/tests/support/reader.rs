@@ -1,0 +1,400 @@
+//! The rules of AG-UI 1.0 from the reader's side, written from the standard's
+//! text and not from the producer. It expands chunks first and then judges the
+//! explicit events, as `basic/processing.mdx` orders it. It works on JSON.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use forma_ag_ui::check::check;
+use forma_ag_ui::schema::{EVENT, SCHEMA};
+use serde_json::{json, Value};
+
+#[derive(Debug, Clone)]
+pub(crate) struct Reader {
+    page_tools: Vec<String>,
+    /// The standard ends a chunk stream at an explicit event "in the item's
+    /// lane". A content or end event may leave its owner out, and the text does
+    /// not say whose lane it is then in: the main run's, or also its opener's.
+    pub(crate) opener_lane_too: bool,
+    phase: &'static str,
+    ids: (Value, Value),
+    /// One chunk stream for each lane: its START event.
+    lanes: BTreeMap<String, Value>,
+    /// Open entities by `family/id`, with their START event.
+    open: BTreeMap<String, Value>,
+    /// Every START the page has seen, open or closed.
+    seen: BTreeMap<String, Value>,
+    calls: Vec<String>,
+    results: BTreeSet<String>,
+    state: Value,
+    activities: BTreeMap<String, (Value, Value)>,
+}
+
+fn text<'a>(event: &'a Value, name: &str) -> &'a str {
+    event[name].as_str().unwrap_or("")
+}
+
+impl Reader {
+    pub(crate) fn new(page_tools: &[&str], state: Value) -> Self {
+        Self {
+            page_tools: page_tools.iter().map(|tool| (*tool).to_owned()).collect(),
+            opener_lane_too: false,
+            phase: "before",
+            ids: (Value::Null, Value::Null),
+            lanes: BTreeMap::new(),
+            open: BTreeMap::new(),
+            seen: BTreeMap::new(),
+            calls: Vec::new(),
+            results: BTreeSet::new(),
+            state,
+            activities: BTreeMap::new(),
+        }
+    }
+
+    pub(crate) fn is_over(&self) -> bool {
+        matches!(self.phase, "finished" | "failed")
+    }
+
+    /// Reads one event off the wire. After an `Err` the stream is broken.
+    pub(crate) fn read(&mut self, event: &Value) -> Result<(), String> {
+        let issues = check(SCHEMA, EVENT, event);
+        if !issues.is_empty() {
+            return Err(format!("schema: {issues:?}"));
+        }
+        let kind = text(event, "type");
+        match kind {
+            "TEXT_MESSAGE_CHUNK" => self.chunk(event, "TEXT_MESSAGE", "messageId", "CONTENT"),
+            "TOOL_CALL_CHUNK" => self.chunk(event, "TOOL_CALL", "toolCallId", "ARGS"),
+            "RUN_STARTED" | "RUN_FINISHED" | "RUN_ERROR" | "MESSAGES_SNAPSHOT" => {
+                for lane in self.lanes.keys().cloned().collect::<Vec<_>>() {
+                    self.close_lane(&lane)?;
+                }
+                self.verify(event)
+            }
+            "RAW" | "ACTIVITY_SNAPSHOT" | "ACTIVITY_DELTA" => self.verify(event),
+            _ => {
+                self.close_lane(text(event, "subagentRunId"))?;
+                if self.opener_lane_too {
+                    let family = match kind {
+                        "TEXT_MESSAGE_CONTENT" | "TEXT_MESSAGE_END" => "text/messageId",
+                        "TOOL_CALL_ARGS" | "TOOL_CALL_END" => "call/toolCallId",
+                        _ => "/",
+                    };
+                    let (family, id) = family.split_once('/').unwrap();
+                    let start = self.open.get(&format!("{family}/{}", text(event, id)));
+                    let lane = start.map(|start| text(start, "subagentRunId").to_owned());
+                    if let Some(lane) = lane {
+                        self.close_lane(&lane)?;
+                    }
+                }
+                self.verify(event)
+            }
+        }
+    }
+
+    fn close_lane(&mut self, lane: &str) -> Result<(), String> {
+        let Some(start) = self.lanes.remove(lane) else {
+            return Ok(());
+        };
+        let (family, id) = match text(&start, "type") {
+            "TEXT_MESSAGE_START" => ("TEXT_MESSAGE", "messageId"),
+            _ => ("TOOL_CALL", "toolCallId"),
+        };
+        self.verify(&json!({"type": format!("{family}_END"), id: start[id]}))
+    }
+
+    fn chunk(
+        &mut self,
+        chunk: &Value,
+        family: &str,
+        id: &str,
+        content: &str,
+    ) -> Result<(), String> {
+        let start_type = format!("{family}_START");
+        let of_kind = |start: &Value| text(start, "type") == start_type;
+        let tag = text(chunk, "subagentRunId");
+        let lane = if chunk[id].is_string() {
+            let same = |(_, start): &(&String, &Value)| of_kind(start) && start[id] == chunk[id];
+            self.lanes.iter().find(same).map(|(lane, _)| lane.clone())
+        } else if self.lanes.get(tag).is_some_and(of_kind) {
+            Some(tag.to_owned())
+        } else if tag.is_empty() {
+            let mut streams = self.lanes.iter().filter(|(_, start)| of_kind(start));
+            let sole = streams.next().map(|(lane, _)| lane.clone());
+            if streams.next().is_some() {
+                return Err("an ambiguous chunk".into());
+            }
+            sole
+        } else {
+            None
+        };
+
+        let lane = if let Some(lane) = lane {
+            let start = &self.lanes[&lane];
+            if !tag.is_empty() && tag != lane {
+                return Err("a chunk with another owner".into());
+            }
+            for name in ["role", "name", "toolCallName", "parentMessageId"] {
+                if chunk[name].is_string() && chunk[name] != start[name] {
+                    return Err(format!("a chunk with another {name}"));
+                }
+            }
+            lane
+        } else {
+            if !chunk[id].is_string() || family == "TOOL_CALL" && !chunk["toolCallName"].is_string()
+            {
+                return Err("a first chunk without what opening needs".into());
+            }
+            self.close_lane(tag)?;
+            let mut start = chunk.clone();
+            start["type"] = json!(start_type);
+            start.as_object_mut().unwrap().remove("delta");
+            if family == "TEXT_MESSAGE" && start["role"].is_null() {
+                start["role"] = json!("assistant");
+            }
+            self.verify(&start)?;
+            self.lanes.insert(tag.to_owned(), start);
+            tag.to_owned()
+        };
+        if chunk["delta"].is_string() {
+            let opened = self.lanes[&lane][id].clone();
+            self.verify(&json!({"type": format!("{family}_{content}"), id: opened, "delta": chunk["delta"]}))?;
+        }
+        Ok(())
+    }
+
+    fn verify(&mut self, event: &Value) -> Result<(), String> {
+        let kind = text(event, "type");
+        match (self.phase, kind) {
+            ("before", "RUN_STARTED" | "RUN_ERROR")
+            | ("finished", "RUN_STARTED" | "RUN_ERROR")
+            | ("failed", "RUN_STARTED") => {}
+            ("running", "RUN_STARTED") => return Err("a nested run".into()),
+            ("running", _) => {}
+            (phase, _) => return Err(format!("{kind} while {phase}")),
+        }
+        let opened = |family: &str, id: &str| format!("{family}/{}", text(event, id));
+        let step = format!(
+            "step/{}/{}",
+            text(event, "subagentRunId"),
+            text(event, "stepName")
+        );
+        match kind {
+            "RUN_STARTED" => {
+                if event["protocolVersion"] != "1.0" {
+                    return Err("no version".into());
+                }
+                self.phase = "running";
+                self.ids = (event["threadId"].clone(), event["runId"].clone());
+                self.open.clear();
+                self.calls.clear();
+                self.results.clear();
+            }
+            "RUN_ERROR" => self.phase = "failed",
+            "RUN_FINISHED" => {
+                if self.ids != (event["threadId"].clone(), event["runId"].clone()) {
+                    return Err("another run's ids".into());
+                }
+                if let Some(left) = self.open.keys().next() {
+                    return Err(format!("{left} is open"));
+                }
+                self.outcome(&event["outcome"])?;
+                self.phase = "finished";
+            }
+            "STEP_STARTED" => self.start(step, event)?,
+            "STEP_FINISHED" => self.end(&step, event)?,
+            "TEXT_MESSAGE_START" => {
+                let carried = |(key, call): &(&String, &Value)| {
+                    key.starts_with("call/") && call["parentMessageId"] == event["messageId"]
+                };
+                let mut calls = self.seen.iter().filter(carried);
+                if calls.any(|(_, call)| call["subagentRunId"] != event["subagentRunId"]) {
+                    return Err("a message and its call have two owners".into());
+                }
+                self.start(opened("text", "messageId"), event)?;
+            }
+            "TEXT_MESSAGE_CONTENT" => self.continued(&opened("text", "messageId"), event)?,
+            "TEXT_MESSAGE_END" => self.end(&opened("text", "messageId"), event)?,
+            "TOOL_CALL_START" => {
+                let id = text(event, "toolCallId").to_owned();
+                if let Some(parent) = self.seen.get(&opened("text", "parentMessageId")) {
+                    if parent["subagentRunId"] != event["subagentRunId"] {
+                        return Err("a call and its message have two owners".into());
+                    }
+                }
+                self.start(opened("call", "toolCallId"), event)?;
+                if self.results.contains(&id) && self.is_page_call(&id) {
+                    return Err("a page tool with a result".into());
+                }
+                if !self.calls.contains(&id) {
+                    self.calls.push(id);
+                }
+            }
+            "TOOL_CALL_ARGS" => self.continued(&opened("call", "toolCallId"), event)?,
+            "TOOL_CALL_END" => self.end(&opened("call", "toolCallId"), event)?,
+            "TOOL_CALL_RESULT" => {
+                let id = text(event, "toolCallId").to_owned();
+                if self.calls.contains(&id) && self.is_page_call(&id) {
+                    return Err("a result for a page tool".into());
+                }
+                self.results.insert(id);
+            }
+            "STATE_SNAPSHOT" => self.state = event["snapshot"].clone(),
+            "STATE_DELTA" => self.state = patched(&self.state, &event["delta"])?,
+            "ACTIVITY_SNAPSHOT" => {
+                let id = text(event, "messageId").to_owned();
+                let owner = event["subagentRunId"].clone();
+                match self.activities.get(&id) {
+                    Some((known, _)) if event["replace"] == json!(false) => {
+                        if *known != owner {
+                            return Err("an activity with another owner".into());
+                        }
+                    }
+                    _ => {
+                        self.activities
+                            .insert(id, (owner, event["content"].clone()));
+                    }
+                }
+            }
+            "ACTIVITY_DELTA" => {
+                let known = self.activities.get_mut(text(event, "messageId"));
+                let (owner, content) = known.ok_or("no such activity")?;
+                if !event["subagentRunId"].is_null() && event["subagentRunId"] != *owner {
+                    return Err("an activity with another owner".into());
+                }
+                let next = patched(content, &event["patch"])?;
+                if !next.is_object() {
+                    return Err("an activity that is no object".into());
+                }
+                *content = next;
+            }
+            "MESSAGES_SNAPSHOT" => self.snapshot(event["messages"].as_array().unwrap())?,
+            "RAW" | "CUSTOM" => {}
+            other => return Err(format!("{other} is not a producer event")),
+        }
+        Ok(())
+    }
+
+    fn is_page_call(&self, id: &str) -> bool {
+        let name = text(&self.seen[&format!("call/{id}")], "toolCallName");
+        self.page_tools.iter().any(|tool| tool == name)
+    }
+
+    fn outcome(&self, outcome: &Value) -> Result<(), String> {
+        let unanswered = |id: &&String| !self.results.contains(*id);
+        let pending: Vec<_> = self.calls.iter().filter(unanswered).collect();
+        match text(outcome, "type") {
+            "success" if !outcome["pendingToolCallIds"].is_null() => {
+                if outcome["pendingToolCallIds"] != json!(pending) {
+                    return Err("a wrong pending list".into());
+                }
+            }
+            "interrupt" if pending.iter().any(|id| self.is_page_call(id)) => {
+                return Err("interrupted with a page tool pending".into());
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn start(&mut self, key: String, event: &Value) -> Result<(), String> {
+        if self.open.contains_key(&key) {
+            return Err(format!("{key} opened twice"));
+        }
+        if let Some(first) = self.seen.get(&key).filter(|_| !key.starts_with("step/")) {
+            let role = |event: &Value| event["role"].as_str().unwrap_or("assistant").to_owned();
+            let same = |name: &str| first[name] == event[name];
+            if role(first) != role(event)
+                || !["name", "subagentRunId", "toolCallName", "parentMessageId"]
+                    .iter()
+                    .all(|name| same(name))
+            {
+                return Err(format!("{key} reopened as something else"));
+            }
+        }
+        self.open.insert(key.clone(), event.clone());
+        self.seen.insert(key, event.clone());
+        Ok(())
+    }
+
+    fn continued(&self, key: &str, event: &Value) -> Result<(), String> {
+        let start = self.open.get(key).ok_or(format!("{key} is not open"))?;
+        if !event["subagentRunId"].is_null() && event["subagentRunId"] != start["subagentRunId"] {
+            return Err(format!("{key} has another owner"));
+        }
+        Ok(())
+    }
+
+    fn end(&mut self, key: &str, event: &Value) -> Result<(), String> {
+        self.continued(key, event)?;
+        self.open.remove(key);
+        Ok(())
+    }
+
+    fn snapshot(&mut self, messages: &[Value]) -> Result<(), String> {
+        if messages.iter().any(|message| message["role"] == "activity") {
+            self.activities.clear();
+        }
+        for message in messages {
+            let id = text(message, "id").to_owned();
+            let role = text(message, "role");
+            if role == "activity" {
+                let owner = message["subagentRunId"].clone();
+                self.activities
+                    .insert(id, (owner, message["content"].clone()));
+                continue;
+            }
+            self.activities.remove(&id);
+            let call = text(message, "toolCallId").to_owned();
+            if role == "tool" && self.calls.contains(&call) && self.is_page_call(&call) {
+                return Err("a made-up answer to a page tool".into());
+            }
+            let key = format!("text/{id}");
+            if role != "tool" && role != "reasoning" && !self.open.contains_key(&key) {
+                self.seen.insert(key, message.clone());
+            }
+            for call in message["toolCalls"].as_array().into_iter().flatten() {
+                let start = json!({
+                    "toolCallName": call["function"]["name"],
+                    "parentMessageId": id,
+                    "subagentRunId": message["subagentRunId"],
+                });
+                self.seen
+                    .entry(format!("call/{}", text(call, "id")))
+                    .or_insert(start);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The part of JSON Patch the tests send: members, whole values, and `-`.
+fn patched(document: &Value, patch: &Value) -> Result<Value, String> {
+    let mut next = document.clone();
+    for operation in patch.as_array().unwrap() {
+        let path = text(operation, "path");
+        let value = operation["value"].clone();
+        if path.is_empty() {
+            match text(operation, "op") {
+                "add" | "replace" => next = value,
+                op => return Err(format!("{op} at the root")),
+            }
+            continue;
+        }
+        let (parent, name) = path.rsplit_once('/').unwrap();
+        let parent = next.pointer_mut(parent).ok_or("no such parent")?;
+        if let (Some(list), "-") = (parent.as_array_mut(), name) {
+            list.push(value);
+            continue;
+        }
+        let object = parent.as_object_mut().ok_or("no such parent")?;
+        let known = object.contains_key(name);
+        match text(operation, "op") {
+            "add" => drop(object.insert(name.to_owned(), value)),
+            "replace" if known => drop(object.insert(name.to_owned(), value)),
+            "remove" if known => drop(object.remove(name)),
+            "test" if known && object[name] == value => {}
+            op => return Err(format!("{op} does not apply")),
+        }
+    }
+    Ok(next)
+}

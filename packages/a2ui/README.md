@@ -1,19 +1,31 @@
 # @getforma/a2ui
 
-Draws a screen an agent composed, by the A2UI 1.0 standard. A page draws only from
-the component catalogs it was built with, and writes what an agent sends as text.
+For a page that draws a screen an agent composed, by the A2UI 1.0 standard, only from
+the component catalogs it was built with. Today the engine works and nothing is drawn yet.
 
 **Experimental and unpublished.** This package is being built in the open on its
 own 0.x line. It is not part of the coordinated Forma release.
 
-| Entry | What it is |
-|---|---|
-| `@getforma/a2ui` | The engine and the renderer |
-| `@getforma/a2ui/engine` | The engine alone, without a DOM |
-| `@getforma/a2ui/basic` | The standard's 18 basic components |
-| `@getforma/a2ui/ag-ui` | A2UI carried by an AG-UI run |
-| `@getforma/a2ui/inspector` | A development panel. Not for production pages |
-| `@getforma/a2ui/testing` | Helpers for an application's tests |
+| Entry | What it is | Today |
+|---|---|---|
+| `@getforma/a2ui` | The engine and the renderer | The engine only |
+| `@getforma/a2ui/engine` | The engine alone, without a DOM | Works. It does not check a component against its catalog yet |
+| `@getforma/a2ui/basic` | The standard's 18 basic components | Types only |
+| `@getforma/a2ui/ag-ui` | A2UI carried by an AG-UI run | Empty |
+| `@getforma/a2ui/define` | The words a catalog of your own components is declared in. For a build, in Node | Works |
+| `@getforma/a2ui/build` | `writeCatalog`: the document, types, page, server notes and model instructions of a declared catalog. For a build, in Node | Works. The page it writes needs `createCatalog`, which is still to come |
+| `@getforma/a2ui/inspector` | A development panel. Not for production pages | Empty |
+| `@getforma/a2ui/testing` | Helpers for an application's tests | Works |
+
+## Versions of a catalog
+
+Pages are cached, so a catalog never changes once it is released. Its id carries its version, as in
+`https://example.com/catalogs/reports/v1/catalog.json`.
+
+1. When you release a catalog, copy `generated/catalog.json` to `published/v1.json` beside `catalog.ts`, and commit it.
+2. From then on `writeCatalog` refuses any other content under that id, a changed sentence included, and says what changed.
+3. For a change, give the catalog the id with `v2`. A page lists the ids it was built with, and the server picks one it also has. Another name or host is a change too.
+4. Keep `published/v1.json` for as long as your server accepts pages built with it.
 
 The Rust side is [`forma-a2ui`](../../crates/forma-a2ui/README.md).
 

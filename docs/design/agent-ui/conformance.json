@@ -1021,7 +1021,6 @@
        "test_v10_create_surface_inline_initialization",
        "test_v10_create_surface_optional_catalog_id",
        "test_v10_create_surface_with_metadata_extensions",
-       "test_v10_component_catalog_override",
        "test_v10_update_data_model_deletion",
        "test_multiple_update_types_error",
        "test_v10_rejects_v08_begin_rendering_action",
@@ -1038,7 +1037,6 @@
        "test_v10_call_to_undeclared_function_without_strict_mode_accepted",
        "test_v10_permissive_incremental_streaming_out_of_order_before_root",
        "test_v10_at_prefixed_envelope_coexists_with_custom_component_properties",
-       "test_v10_legacy_catalog_id_routes_by_default_catalog_schema",
        "test_v10_update_components_rejects_null_at_catalog_id"
       ]
      },
@@ -1062,23 +1060,25 @@
      {
       "answer": "run",
       "rules": "permissive",
+      "feature": "a2ui-transition-forms",
+      "ticket": "FORMA-480",
+      "cases": [
+       "test_v10_component_catalog_override",
+       "test_batch_message_array_and_wrapper",
+       "test_v10_update_components_mismatched_catalog_protocol_version_error",
+       "test_v10_legacy_catalog_id_routes_by_default_catalog_schema",
+       "test_v10_update_components_rejects_null_legacy_catalog_id"
+      ]
+     },
+     {
+      "answer": "run",
+      "rules": "permissive",
       "feature": "a2ui-catalog-agreement",
       "ticket": "FORMA-479",
       "cases": [
        "test_v10_get_renderer_capabilities",
        "test_v10_get_renderer_capabilities_inline_catalogs",
        "test_v10_get_renderer_data_model_includes_surface_without_default"
-      ]
-     },
-     {
-      "answer": "run",
-      "rules": "permissive",
-      "feature": "a2ui-transition-forms",
-      "ticket": "FORMA-480",
-      "cases": [
-       "test_batch_message_array_and_wrapper",
-       "test_v10_update_components_mismatched_catalog_protocol_version_error",
-       "test_v10_update_components_rejects_null_legacy_catalog_id"
       ]
      },
      {
@@ -1126,12 +1126,9 @@
        "test_v10_component_without_catalog_id_on_surface_without_default_errors",
        "test_v10_function_call_naming_catalog_with_valid_args",
        "test_v10_strict_function_call_to_schema_only_function_of_surface_catalog",
-       "test_v10_function_call_without_catalog_id_uses_surface_default",
        "test_v10_index_function_on_surface_with_default",
        "test_v10_nested_call_in_args_naming_its_catalog",
-       "test_v10_calls_in_lists_naming_their_catalog",
        "test_v10_component_without_catalog_id_errors_with_a_single_catalog",
-       "test_v10_legacy_catalog_id_routes_when_target_declares_non_string_catalog_id",
        "test_v10_at_catalog_id_routes_when_target_declares_optional_custom_catalog_id",
        "test_v10_at_metadata_with_omitted_optional_custom_metadata_property",
        "test_v10_custom_envelope_properties_on_flat_component_schema"
@@ -1146,9 +1143,12 @@
        "test_v10_components_naming_catalogs_on_surface_without_default",
        "test_v10_component_from_named_catalog_with_closed_schema_accepted",
        "test_v10_component_with_non_string_catalog_id_errors",
+       "test_v10_function_call_without_catalog_id_uses_surface_default",
        "test_v10_index_function_on_surface_without_default",
        "test_v10_component_update_without_catalog_id_on_surface_without_default_errors",
-       "test_v10_call_naming_catalog_of_other_protocol_version_errors"
+       "test_v10_calls_in_lists_naming_their_catalog",
+       "test_v10_call_naming_catalog_of_other_protocol_version_errors",
+       "test_v10_legacy_catalog_id_routes_when_target_declares_non_string_catalog_id"
       ]
      },
      {

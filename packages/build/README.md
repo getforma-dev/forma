@@ -135,6 +135,48 @@ With `ssr: true`, an entry can set `ssr: false` to keep only that route browser-
 Watch builds keep stable entry URLs, regenerate chunk mappings, and remove old
 successful-graph chunks after rebuilding instead of accumulating them on disk.
 
+### Keep one entry out of the shared graph
+
+In a split build every entry is in one graph, so a new page can move code out of
+the files that other, unedited pages load and into chunks they must now fetch.
+Mark the new entry `isolated: true` to keep it out:
+
+```ts
+await build({
+  app: "my-app",
+  codeSplitting: true,
+  entryPoints: [
+    { entry: "src/home.ts", outfile: "home.js" },
+    { entry: "src/board.ts", outfile: "board.js" },
+    { entry: "src/assistant.ts", outfile: "assistant.js", isolated: true },
+  ],
+  routes: {
+    "/": { js: ["home"], css: [] },
+    "/board": { js: ["board"], css: [] },
+    "/assistant": { js: ["assistant"], css: [] },
+  },
+  outputDir: "dist",
+});
+```
+
+| | An isolated entry |
+|---|---|
+| Other routes | Load the same scripts, byte for byte, as without it. Only the build's identity and the file names that hash it change, as they do after any edit, and the worker's table lists the new files |
+| Its own scripts | Hold a copy of everything it uses, `@getforma/core` included. Its `import()` calls stay separate chunks, named `assistant-chunk.<hash>.js`. No other route loads them |
+| Cost | The copy: a visitor of `/` and `/assistant` downloads the shared code twice |
+| Everything else | As any split entry: manifest, preloads, worker, identity, size gates, server rendering, licence comments, watch mode |
+| Without `codeSplitting` | No effect: every entry is already its own bundle |
+
+A module that both sides import runs once in each, so a page that lists an
+isolated entry beside another entry has two copies of core and of any shared
+state. Give an isolated entry its own route.
+
+**The limit.** Isolation works between navigation groups, not inside one. All the
+routes of a group are bundled into one script, so an isolated owner is refused
+with `BUILD-827`. Put the page outside the group to keep its code apart. A build
+with navigation groups cannot use `codeSplitting`, so a page outside a group is
+already its own bundle and needs no `isolated`.
+
 ### Verified on-demand asset caching
 
 Production builds default to `serviceWorker: 'on-demand'`. Installation downloads
@@ -449,7 +491,7 @@ policy; do not keep raising it until a build passes.
 
 | Step | What happens |
 |------|-------------|
-| **Validate** | Rejects an unknown `serviceWorker` value, an `app` name forma-server cannot take, a `previewFrame` that is not a boolean, two entries sharing an `outfile`, an `outfile` that is a path (or `forma-runtime.js`, in any case, with `previewFrame`), a route naming an asset no entry produces, a route missing its `js` or `css` list, or an `outputDir` that is itself a symbolic link or junction (`BUILD-824`, below), before touching `outputDir`; with `previewFrame`, finds the core the bundles import and reads and checks its frame runtime (`BUILD-805` to `BUILD-807`, and `BUILD-823` when it cannot be minified) |
+| **Validate** | Rejects an unknown `serviceWorker` value, an `app` name forma-server cannot take, a `previewFrame` that is not a boolean, two entries sharing an `outfile`, an `outfile` that is a path (or `forma-runtime.js`, in any case, with `previewFrame`), a route naming an asset no entry produces, a route missing its `js` or `css` list, an `isolated` that is not a boolean, or an `outputDir` that is itself a symbolic link or junction (`BUILD-824`, below), before touching `outputDir`; with `previewFrame`, finds the core the bundles import and reads and checks its frame runtime (`BUILD-805` to `BUILD-807`, and `BUILD-823` when it cannot be minified) |
 | **Frame runtime** | (Optional, `previewFrame: true`) Writes the `dist/formajs-frame.global.js` of the `@getforma/core` the bundles import, minified (core's file stays readable; watch mode copies it unchanged), as `forma-runtime.js`, hashed with the other assets and left uncompressed |
 | **Bundle** | esbuild bundles each entry point with JSX transform (`jsxFactory: "h"`) |
 | **CSS** | Runs Tailwind CLI or concatenates CSS files |
@@ -502,6 +544,7 @@ const config: BuildConfig = {
   // security: true,                  // This release fixes a vulnerability: retain nothing (or FORMA_SECURITY_RELEASE=1)
   previewFrame: false,                // true: write core's frame runtime, minified, as forma-runtime.js (forma-server's PageResponse::frame)
   clientTemplates: false,             // opt in for frequently created lists; requires compiler/core support, keeps all route size budgets
+  // catalogs: ["src/catalogs/reports/catalog.ts"], // A2UI catalogs to write and serve (experimental); see "A2UI catalogs"
   watch: false,                       // Rebuild on change; writes a dev manifest and, with ssr, each page's .ir
   budgetThreshold: 200_000,           // Warn at 200KB brotli per route
   formaAlias: "@getforma/core",       // What bare 'formajs' imports resolve to
@@ -519,6 +562,43 @@ do not repeat it. Erased TypeScript imports and re-exports are included. A
 `build()` call with no legacy imports is quiet, including its initial watch
 build. The alias still resolves as configured; omitting it does not make the
 unavailable bare package resolve.
+
+### A2UI catalogs (`catalogs`, experimental)
+
+A catalog lists the components an agent may draw with. An application declares
+one in a `catalog.ts` with `@getforma/a2ui/define`, and names the file here:
+
+```ts
+await build({
+  // ...
+  catalogs: ["src/catalogs/reports/catalog.ts"],
+});
+```
+
+| When | What happens |
+|---|---|
+| Before anything is bundled | The catalog's `generated/` folder is written beside the file: its document, types, page, server notes and text for a model. A file that is right is left alone |
+| In the output | The document is at the path its id names. `https://example.com/catalogs/reports/v1/catalog.json` is `dist/catalogs/reports/v1/catalog.json`, and is in the manifest's `assets` with its digest. So is each released document kept in `published/` beside the file |
+| On a save, in watch mode | The same again. A save that is refused is printed, and the files written last stay in use |
+| When a catalog is refused | The build fails with `file:line:column  what is wrong`, and the previous output stays |
+
+The files are written by the application's own `@getforma/a2ui`, which this
+package does not depend on. Without one the build stops with `BUILD-809`.
+`@getforma/a2ui` is not on npm yet: its
+[README](https://github.com/getforma-dev/forma/tree/main/packages/a2ui#readme)
+says where it stands. `generated/page.ts` cannot be bundled until that package
+has `createCatalog` (FORMA-488). The document, `server.json` and the
+instructions can be used now.
+A build without `catalogs` writes what it always did.
+
+With forma-server, one route serves the documents:
+
+```rust
+async fn catalog(uri: Uri, headers: HeaderMap) -> Response {
+    serve_asset::<Assets>(Path(uri.path().trim_start_matches('/').to_owned()), headers).await
+}
+let app = app.route("/catalogs/{*path}", get(catalog));
+```
 
 ### Retention: a tab opened before a deploy
 
@@ -575,6 +655,7 @@ dist/
 ├── home.m3n4o5p6.ir          # FMIR binary (if ssr: true)
 ├── forma-runtime.y5z6a7b8.js # Core's preview-frame runtime, minified and uncompressed (if previewFrame: true)
 ├── inter.woff2                # Copied fonts (never hashed)
+├── catalogs/reports/v1/catalog.json # An A2UI catalog, at the path of its id (if catalogs is set)
 ├── sw.js                      # Service worker (generated last, never hashed)
 └── manifest.json              # Asset manifest (generated last, never compressed)
 ```

@@ -82,7 +82,7 @@
  */
 import type { Metafile } from 'esbuild';
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { IDENTITY_BANNER_HEAD } from './identity.js';
 import type { RouteManifest } from './types.js';
@@ -560,11 +560,52 @@ export function formatSizeReport(report: SizeReport): string[] {
   return lines;
 }
 
+/** One bundled source file's bytes in what a route loads. */
+export interface RoutePart {
+  /** The file, after the name of its package: `@getforma/a2ui/dist/basic.js`. */
+  name: string;
+  metric: (typeof SIZE_METRICS)[number];
+  /** Its share of the gzip bytes of the files it is in, estimated as Forma's share is. */
+  gzip: number;
+}
+
+/** The source files in a route's scripts, the largest first. For a route that is over: what to look at. */
+export function routeParts(size: Pick<RouteSize, 'files'>, metafiles: readonly Metafile[], assets: Record<string, string>): RoutePart[] {
+  const packages = new Map<string, string | undefined>();
+  const parts = new Map<string, RoutePart>();
+  for (const [path, output] of metafiles.flatMap((metafile) => Object.entries(metafile.outputs))) {
+    const name = basename(path);
+    const file = size.files.find((each) => each.file === (assets[name] ?? name));
+    if (!file) continue;
+    for (const [input, { bytesInOutput }] of Object.entries(output.inputs)) {
+      const part = parts.get(input) ?? { name: partName(input, packages), metric: isAgentUiInput(input, packages) ? 'agentUi' : isFormaInput(input, packages) ? 'forma' : 'javascript', gzip: 0 };
+      part.gzip += (file.gzip * bytesInOutput) / Math.max(1, file.raw);
+      parts.set(input, part);
+    }
+  }
+  return [...parts.values()].sort((a, b) => b.gzip - a.gzip);
+}
+
+/** A dependency's file by its package, wherever it is installed; the application's own by its path. */
+function partName(input: string, packages: Map<string, string | undefined>): string {
+  const installed = input.lastIndexOf('node_modules/');
+  if (installed !== -1) return input.slice(installed + 'node_modules/'.length);
+  const name = packageNameOf(resolve(input), packages);
+  if (name === undefined || !(FORMA_PACKAGES.has(name) || AGENT_UI_PACKAGES.has(name))) return input;
+  let root = dirname(resolve(input));
+  while (!existsSync(join(root, 'package.json'))) root = dirname(root);
+  return `${name}/${relative(root, resolve(input)).split(sep).join('/')}`;
+}
+
+/** How many parts a failure names. */
+const PARTS_SHOWN = 3;
+
 /**
- * The failure for the routes over a ceiling, naming each with its class and
- * bytes, or undefined when every route is within its own.
+ * The failure for the routes over a ceiling, naming each with its class, its
+ * bytes and, where `partsOf` knows them, the largest parts of what is over, or
+ * undefined when every route is within its own.
  */
-export function routeSizeFailure(sizes: readonly RouteSize[]): Error | undefined {
+export function routeSizeFailure(sizes: readonly RouteSize[], partsOf: (size: RouteSize) => readonly RoutePart[] = () => []): Error | undefined {
   const over = sizes.filter((size) => size.budget ? size.budget.severity === 'error' : size.over);
   if (over.length === 0) return undefined;
   const listed = over
@@ -576,7 +617,10 @@ export function routeSizeFailure(sizes: readonly RouteSize[]): Error | undefined
       });
       // The worker is named where it is part of the figure: not Forma's code, but JavaScript the route ships.
       const files = [...size.files.map((file) => file.file), ...(exceeded.includes('javascript') && size.worker.gzip > 0 ? [WORKER_FILE] : [])];
-      return `${size.route} (${classOf(size)}) ${measures.join(' and ')} (${files.length > 0 ? files.join(', ') : 'no files'})`;
+      const parts = partsOf(size).filter((part) => exceeded.includes('javascript') || exceeded.includes(part.metric)).slice(0, PARTS_SHOWN)
+        .map((part) => `${part.name} ${bytes(Math.round(part.gzip))} B`);
+      return `${size.route} (${classOf(size)}) ${measures.join(' and ')} (${files.length > 0 ? files.join(', ') : 'no files'})`
+        + (parts.length > 0 ? `, the largest parts (estimated) ${parts.join(', ')}` : '');
     })
     .join('; ');
   return new Error(

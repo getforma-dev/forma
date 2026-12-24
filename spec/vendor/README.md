@@ -31,6 +31,8 @@ Each folder holds:
 6. **Generated code keeps the upstream license.** An npm package or crate that
    ships files generated from these sources also ships the license text and
    copyright notices of those sources, and each generated file names its source.
+   For one that has no place for that, JSON or a text a model reads, the
+   [generator's README](../../scripts/agent-ui-codegen/README.md) does.
    FORMA-537 checks the packed files before the first release.
 
 ## Commands
