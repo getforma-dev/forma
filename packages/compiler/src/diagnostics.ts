@@ -335,8 +335,8 @@ export const DIAGNOSTIC_CATALOGUE: readonly DiagnosticEntry[] = Object.freeze([
     "Use the versioned size policy documented in the build package README. Configuration is validated in development/watch mode too; watch does not measure unminified bytes against production budgets."),
 
   entry('BUILD-827', 'Navigation group is not a closed native product',
-    'The navigation group has ambiguous owners, incompatible assets, unsupported output mode, conflicting island declarations, or executable imports outside its verified bootstrap.',
-    'Use distinct native owner entries, one initialization module, identical route CSS/fonts, literal bundled imports and a production build without watch or code splitting.'),
+    'The navigation group has ambiguous or isolated owners, incompatible assets, unsupported output mode, conflicting island declarations, or executable imports outside its verified bootstrap.',
+    'Use distinct native owner entries that are not isolated, one initialization module, identical route CSS/fonts, literal bundled imports and a production build without watch or code splitting.'),
 
   // ── 9xx: the compiler's own deprecated entry points ──────────────────────
 ]);

@@ -46,7 +46,7 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { BUNDLE_FAILURE, missingEntry } from './compiler.js';
-import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
+import { BUILD_FILE_CAP, isolatedOwners, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
 import { versionInText } from './versions.js';
 import { isInsideRel, lintBoundInfo, notRegularEntryInfo, projectPath, projectText, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
@@ -905,6 +905,11 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   // BB-127: the build refuses this build.ts before it reads a page.
   for (const { outfile, line, column } of config.repeated ?? []) {
     add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: '', file: config.file, line, column, message: repeatedOutfile(outfile) });
+  }
+
+  // FORMA-501: the build refuses an isolated navigation owner, in these words.
+  for (const { page, line, column, message } of isolatedOwners(config)) {
+    add({ layer: 'lint', code: 'BUILD-827', strict: true, page, file: config.file, line, column, message });
   }
 
   // BB-169: a navigation group's client file, which the build bundles with the

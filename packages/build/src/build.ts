@@ -36,7 +36,7 @@ import { brotliCompressSync, gzipSync, constants } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { APP_NAME, serviceWorkerSource } from './service-worker.js';
-import { splitGraph, type SplitGraph } from './split-graph.js';
+import { mergeGraphs, splitGraph, type SplitGraph } from './split-graph.js';
 import { entryProducts, browserEntries, type EntryProduct, type EntryProducts } from './entry-products.js';
 import { createStagingDirectory, replaceDirectory, writeFileAtomic, publishOutputFiles, symlinkedOutputProblem } from './output.js';
 import { computeIdentity, DEV_IDENTITY, identityBanner, type IdentityFile } from './identity.js';
@@ -384,6 +384,14 @@ function validateConfig(config: BuildConfig): void {
     if (!entry.outfile.endsWith('.js')) {
       problems.push(
         `entryPoints: outfile '${entry.outfile}' must end in .js (routes and the SSR page name are derived from it)`,
+      );
+    }
+    // A JavaScript config is not type checked: a string here would read as on.
+    // Verified by: packages/build/tests/isolated-entry.test.ts > "refuses an isolated value that is not a boolean, before anything is written"
+    const isolated: unknown = entry.isolated;
+    if (isolated !== undefined && typeof isolated !== 'boolean') {
+      problems.push(
+        `entryPoints: isolated of '${entry.outfile}' is ${shown(isolated)}: use true to keep the entry out of the shared chunks, or leave it out`,
       );
     }
   }
@@ -813,10 +821,19 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       if (typeof formaSsrPlugin !== 'function') throw new Error('BUILD-809 installed compiler has no supported formaSsrPlugin');
     }
 
+    // `codeSplitting` bundles one graph for the entries that share chunks and
+    // one for each isolated entry (FORMA-501), so an isolated entry can move no
+    // code between the files the other routes load.
+    // Verified by: packages/build/tests/isolated-entry.test.ts > "adding an isolated entry leaves every other route byte-identical"
+    const sharedEntries = config.entryPoints.filter(entry => !entry.isolated);
+    const splitGraphs: BuildEntry[][] = config.codeSplitting
+      ? [sharedEntries, ...config.entryPoints.filter(entry => entry.isolated).map(entry => [entry])].filter(entries => entries.length > 0)
+      : [];
+
     // Only colliding explicit Browser roots need a second module identity.
     // Imports below the entry remain in the same graph, including core.
-    const nativeClients=new Set(config.ssr?config.entryPoints.filter(entry=>entry.ssr!==false).map(entry=>realpathSync(entry.entry)):[]);
-    const browserAliases=new Map(config.codeSplitting?config.entryPoints.filter(entry=>entry.ssr===false&&nativeClients.has(realpathSync(entry.entry)))
+    const nativeClients=new Set(config.ssr?sharedEntries.filter(entry=>entry.ssr!==false).map(entry=>realpathSync(entry.entry)):[]);
+    const browserAliases=new Map(config.codeSplitting?sharedEntries.filter(entry=>entry.ssr===false&&nativeClients.has(realpathSync(entry.entry)))
       .map(entry=>[entry.outfile,{path:`forma-browser-entry:${entry.outfile}`,entryPoint:entry.entry}]):[]);
     const graphEntries=new Map([...browserAliases].map(([outfile,alias])=>[outfile,alias.path]));
 
@@ -854,20 +871,21 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
           ? [...browserAliases.values()].filter(alias=>realpathSync(alias.entryPoint)===realpathSync(entry.entry)) : [],
         ...options,
       })) : [];
-    // One shared graph (`codeSplitting`), or one bundle per entry; both passes
-    // of a production build, and watch mode's split build, take their options
+    // One split graph (`codeSplitting`), or one bundle per entry; both passes
+    // of a production build, and watch mode's split builds, take their options
     // from these.
-    const splitOptionsFor = (options: Partial<esbuild.BuildOptions>, plugin: SsrPluginShared): esbuild.BuildOptions => ({
+    const splitOptionsFor = (entries: readonly BuildEntry[], options: Partial<esbuild.BuildOptions>, plugin: SsrPluginShared): esbuild.BuildOptions => ({
       ...options,
-      entryPoints: config.entryPoints.map(entry => ({ in: browserAliases.get(entry.outfile)?.path ?? entry.entry, out: basename(entry.outfile, '.js') })),
+      entryPoints: entries.map(entry => ({ in: browserAliases.get(entry.outfile)?.path ?? entry.entry, out: basename(entry.outfile, '.js') })),
       outdir: distDir,
       splitting: true,
       metafile: true,
       write: false,
       entryNames: '[name].[hash]',
-      chunkNames: 'chunk.[hash]',
+      // Named apart, so an isolated chunk whose bytes match a shared one is still its own file.
+      chunkNames: entries[0]?.isolated ? `${basename(entries[0].outfile, '.js')}-chunk.[hash]` : 'chunk.[hash]',
       assetNames: 'asset.[hash]',
-      plugins: [...(options.plugins ?? []), ...ssrPluginsFor(config.entryPoints, plugin), ...(config.clientTemplates ? [compiler!.formaClientPlugin()] : []), jsxNamespaceFallback()],
+      plugins: [...(options.plugins ?? []), ...ssrPluginsFor(entries, plugin), ...(config.clientTemplates ? [compiler!.formaClientPlugin()] : []), jsxNamespaceFallback()],
     });
     const entryOptionsFor = (entry: BuildEntry, options: Partial<esbuild.BuildOptions>, plugin: SsrPluginShared): esbuild.BuildOptions => ({
       ...options,
@@ -913,8 +931,8 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
           for (const file of outputs) files.push({ name: basename(file.path), bytes: file.contents });
         };
         await withoutIrChatter(async () => {
-          if (config.codeSplitting && config.entryPoints.length) {
-            take(classify(await esbuild.build(splitOptionsFor(quietBase, noDiagnostics)), config.entryPoints).outputs);
+          if (splitGraphs.length) {
+            for (const entries of splitGraphs) take(classify(await esbuild.build(splitOptionsFor(entries, quietBase, noDiagnostics)), entries).outputs);
           } else {
             const results = await Promise.all(ordinaryEntries.map(async entry =>
               classify(await esbuild.build(entryOptionsFor(entry, quietBase, noDiagnostics)), [entry]).outputs));
@@ -942,7 +960,6 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       }
     }
     const shared = sharedOptions(config, compatibility, identity);
-    const splitOptions = splitOptionsFor(shared, pluginShared);
 
     // ── Build entries ─────────────────────────────────────────────────
     if (config.watch) {
@@ -987,11 +1004,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
         const nextProducts = new Map([...acceptedProducts,...initialProducts]); nextProducts.set(key,candidates);
         const combinedProducts = new Map<string, EntryProduct>();
         for (const current of nextProducts.values()) for (const [name, product] of current) combinedProducts.set(name,product);
-        const combined:SplitGraph={assets:{},staticDependencies:{},files:new Set()};
-        for(const current of nextGraphs.values()){
-          Object.assign(combined.assets,current.assets);Object.assign(combined.staticDependencies,current.staticDependencies);
-          for(const file of current.files)combined.files.add(file);
-        }
+        const combined=mergeGraphs(nextGraphs.values());
         const outputs=classified.outputs.map(file=>{
           if(!file.path.endsWith('.ir'))return {path:file.path,contents:file.contents};
           const logical=basename(file.path),name=logical.slice(0,-3)+'.'+createHash('sha256').update(file.contents).digest('hex')+'.ir';
@@ -1047,9 +1060,9 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       let cycleStarted=performance.now();
       const clock:esbuild.Plugin={name:'forma-paired-clock',setup(builder){builder.onStart(()=>{cycleStarted=performance.now();});}};
 
-      if (config.codeSplitting && config.entryPoints.length) {
+      if (splitGraphs.length) for (const entries of splitGraphs) {
         const recovery=watchSourceRecovery();
-        const watchOptions=splitOptionsFor(shared,{...pluginShared,onSourcesChanged:()=>recovery.changed()});
+        const watchOptions=splitOptionsFor(entries,shared,{...pluginShared,onSourcesChanged:()=>recovery.changed()});
         let firstBuilt!:()=>void;const firstBuild=new Promise<void>(resolve=>{firstBuilt=resolve;});
         const ctx = recovery.attach(await esbuild.context({
           ...watchOptions,
@@ -1059,7 +1072,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
             setup(builder) {
               builder.onEnd(result => {
                 firstBuilt();
-                try { if (!result.errors.length && result.metafile) publishWatch(result,'split',config.entryPoints); }
+                try { if (!result.errors.length && result.metafile) publishWatch(result,entries===sharedEntries?'split':entries[0]!.outfile,entries); }
                 finally { rewriteWatchReport(); }
               });
             },
@@ -1120,17 +1133,21 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
     // their hashed names (FORMA-180 F3).
     const metafiles: esbuild.Metafile[] = [];
     const buildFailures: unknown[] = [];
-    if (config.codeSplitting && config.entryPoints.length) {
-      try {
-        const result = await esbuild.build(splitOptions);
-        const classified = classify(result, config.entryPoints);
-        publishOutputFiles(classified.outputs);
-        metafiles.push(classified.metafile);
-        graph = classified.nextGraph; products = classified.candidates;
-        for (const entry of config.entryPoints) {
-          if (config.serverInlined?.includes(entry.outfile)) cpSync(join(distDir, graph.assets[entry.outfile]), join(distDir, entry.outfile));
-        }
-      } catch (error) { buildFailures.push(error); }
+    if (splitGraphs.length) {
+      const built: SplitGraph[] = [];
+      for (const entries of splitGraphs) {
+        try {
+          const result = await esbuild.build(splitOptionsFor(entries, shared, pluginShared));
+          const classified = classify(result, entries);
+          publishOutputFiles(classified.outputs);
+          metafiles.push(classified.metafile);
+          built.push(classified.nextGraph); products = new Map([...products, ...classified.candidates]);
+          for (const entry of entries) {
+            if (config.serverInlined?.includes(entry.outfile)) cpSync(join(distDir, classified.nextGraph.assets[entry.outfile]), join(distDir, entry.outfile));
+          }
+        } catch (error) { buildFailures.push(error); }
+      }
+      graph = mergeGraphs(built);
     } else {
       const attempts = await Promise.allSettled(
         ordinaryEntries.map(async (entry) => {

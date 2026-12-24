@@ -135,6 +135,48 @@ With `ssr: true`, an entry can set `ssr: false` to keep only that route browser-
 Watch builds keep stable entry URLs, regenerate chunk mappings, and remove old
 successful-graph chunks after rebuilding instead of accumulating them on disk.
 
+### Keep one entry out of the shared graph
+
+In a split build every entry is in one graph, so a new page can move code out of
+the files that other, unedited pages load and into chunks they must now fetch.
+Mark the new entry `isolated: true` to keep it out:
+
+```ts
+await build({
+  app: "my-app",
+  codeSplitting: true,
+  entryPoints: [
+    { entry: "src/home.ts", outfile: "home.js" },
+    { entry: "src/board.ts", outfile: "board.js" },
+    { entry: "src/assistant.ts", outfile: "assistant.js", isolated: true },
+  ],
+  routes: {
+    "/": { js: ["home"], css: [] },
+    "/board": { js: ["board"], css: [] },
+    "/assistant": { js: ["assistant"], css: [] },
+  },
+  outputDir: "dist",
+});
+```
+
+| | An isolated entry |
+|---|---|
+| Other routes | Load the same scripts, byte for byte, as without it. Only the build's identity and the file names that hash it change, as they do after any edit, and the worker's table lists the new files |
+| Its own scripts | Hold a copy of everything it uses, `@getforma/core` included. Its `import()` calls stay separate chunks, named `assistant-chunk.<hash>.js`. No other route loads them |
+| Cost | The copy: a visitor of `/` and `/assistant` downloads the shared code twice |
+| Everything else | As any split entry: manifest, preloads, worker, identity, size gates, server rendering, licence comments, watch mode |
+| Without `codeSplitting` | No effect: every entry is already its own bundle |
+
+A module that both sides import runs once in each, so a page that lists an
+isolated entry beside another entry has two copies of core and of any shared
+state. Give an isolated entry its own route.
+
+**The limit.** Isolation works between navigation groups, not inside one. All the
+routes of a group are bundled into one script, so an isolated owner is refused
+with `BUILD-827`. Put the page outside the group to keep its code apart. A build
+with navigation groups cannot use `codeSplitting`, so a page outside a group is
+already its own bundle and needs no `isolated`.
+
 ### Verified on-demand asset caching
 
 Production builds default to `serviceWorker: 'on-demand'`. Installation downloads
@@ -449,7 +491,7 @@ policy; do not keep raising it until a build passes.
 
 | Step | What happens |
 |------|-------------|
-| **Validate** | Rejects an unknown `serviceWorker` value, an `app` name forma-server cannot take, a `previewFrame` that is not a boolean, two entries sharing an `outfile`, an `outfile` that is a path (or `forma-runtime.js`, in any case, with `previewFrame`), a route naming an asset no entry produces, a route missing its `js` or `css` list, or an `outputDir` that is itself a symbolic link or junction (`BUILD-824`, below), before touching `outputDir`; with `previewFrame`, finds the core the bundles import and reads and checks its frame runtime (`BUILD-805` to `BUILD-807`, and `BUILD-823` when it cannot be minified) |
+| **Validate** | Rejects an unknown `serviceWorker` value, an `app` name forma-server cannot take, a `previewFrame` that is not a boolean, two entries sharing an `outfile`, an `outfile` that is a path (or `forma-runtime.js`, in any case, with `previewFrame`), a route naming an asset no entry produces, a route missing its `js` or `css` list, an `isolated` that is not a boolean, or an `outputDir` that is itself a symbolic link or junction (`BUILD-824`, below), before touching `outputDir`; with `previewFrame`, finds the core the bundles import and reads and checks its frame runtime (`BUILD-805` to `BUILD-807`, and `BUILD-823` when it cannot be minified) |
 | **Frame runtime** | (Optional, `previewFrame: true`) Writes the `dist/formajs-frame.global.js` of the `@getforma/core` the bundles import, minified (core's file stays readable; watch mode copies it unchanged), as `forma-runtime.js`, hashed with the other assets and left uncompressed |
 | **Bundle** | esbuild bundles each entry point with JSX transform (`jsxFactory: "h"`) |
 | **CSS** | Runs Tailwind CLI or concatenates CSS files |

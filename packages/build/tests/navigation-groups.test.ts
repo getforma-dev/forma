@@ -132,3 +132,12 @@ it('holds a verified group to the core ceiling plus the fixed 12 KiB prospective
   writeFileSync(join(root,'client.ts'), `import {extra} from '@getforma/core';export default function initialize(group){globalThis.__navigationGroup=group;globalThis.extra=extra}`);
   await expect(build(config)).rejects.toThrow(/navigation group.*Forma code.*against 40,708/);
 });
+it('refuses an isolated owner, whose group is one script, and accepts an isolated page beside the group (FORMA-501)',async()=>{
+  const {root,config}=fixture();
+  const owner={...config,entryPoints:config.entryPoints.map(entry=>entry.outfile==='a.js'?{...entry,isolated:true}:entry)};
+  await expect(build(owner)).rejects.toThrow('BUILD-827 navigationGroups: owner a cannot be isolated: group app is bundled as one script');
+  expect(readdirSync(root)).not.toContain('dist');
+  const {manifest}=await build({...config,entryPoints:[...config.entryPoints,{entry:join(root,'b.ts'),outfile:'alone.js',isolated:true}],routes:{...config.routes,'/alone':{js:['alone'],css:[]}}});
+  expect(manifest.routes['/alone'].js).not.toEqual(manifest.routes['/a'].js);
+  expect(manifest.routes['/alone'].navigation).toBeUndefined();
+});
