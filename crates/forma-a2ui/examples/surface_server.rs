@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use axum::extract::{FromRef, FromRequestParts, State};
-use axum::http::request::Parts;
+use axum::http::{header::COOKIE, request::Parts, StatusCode};
 use axum::routing::post;
 use axum::Router;
 use forma_a2ui::agui::{allow_surfaces, Asks, PageRequest, PageSurfaces};
@@ -29,9 +29,10 @@ use serde_json::{json, Value};
 const CATALOG: &str =
     include_str!("../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json");
 
-/// The state of a run. The page keeps it and sends it with each request. A real list is in your database.
+/// The state of a run. The page keeps it and sends it with each request, at first as `{}`. A real list is in your
+/// database.
 #[derive(Clone, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 struct Shopping {
     items: Vec<String>,
 }
@@ -66,9 +67,13 @@ fn screen(
 
 async fn agent(
     State(app): State<App>,
-    request: RunRequest<Anyone>,
+    request: RunRequest<Visitor>,
 ) -> Result<RunStream, Rejection> {
-    let thread = request.input().thread_id().to_owned();
+    // A thread id alone says nothing: anyone can send it.
+    let thread = (
+        request.owner.owner_key(),
+        request.input().thread_id().to_owned(),
+    );
     let surfaces = app.surfaces.of(&thread);
     // An HTTP 422 when the page has none of these catalogs.
     let page = PageRequest::read(request.input(), &app.served, &surfaces, SystemTime::now())?;
@@ -178,34 +183,43 @@ impl FromRef<App> for RunEndpoint {
 
 /// What each thread's page has. The endpoint lets a thread have one run at a time, so nothing comes between.
 #[derive(Clone, Default)]
-struct Surfaces(Arc<Mutex<BTreeMap<String, PageSurfaces>>>);
+struct Surfaces(Arc<Mutex<BTreeMap<Thread, PageSurfaces>>>);
+
+/// The visitor, and the id of the thread.
+type Thread = (String, String);
 
 impl Surfaces {
-    fn of(&self, thread: &str) -> PageSurfaces {
+    fn of(&self, thread: &Thread) -> PageSurfaces {
         let all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         all.get(thread).cloned().unwrap_or_default()
     }
 
-    fn keep(&self, thread: &str, surfaces: &PageSurfaces) {
+    fn keep(&self, thread: &Thread, surfaces: &PageSurfaces) {
         let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        all.insert(thread.to_owned(), surfaces.clone());
+        all.insert(thread.clone(), surfaces.clone());
     }
 }
 
-/// Whoever knows the id of a list may use it. Your application has a sign-in here.
-struct Anyone;
+/// Stands in for your sign-in: it believes the name in the cookie `visitor`.
+struct Visitor(String);
 
-impl<S: Sync> FromRequestParts<S> for Anyone {
-    type Rejection = std::convert::Infallible;
+impl<S: Sync> FromRequestParts<S> for Visitor {
+    type Rejection = StatusCode;
 
-    async fn from_request_parts(_: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
-        Ok(Self)
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, StatusCode> {
+        let cookies = parts
+            .headers
+            .get(COOKIE)
+            .and_then(|text| text.to_str().ok());
+        let mut cookies = cookies.unwrap_or_default().split(';').map(str::trim);
+        let name = cookies.find_map(|cookie| cookie.strip_prefix("visitor="));
+        Ok(Self(name.ok_or(StatusCode::UNAUTHORIZED)?.to_owned()))
     }
 }
 
-impl Owner for Anyone {
+impl Owner for Visitor {
     fn owner_key(&self) -> String {
-        "anyone".to_owned()
+        self.0.clone()
     }
 }
 

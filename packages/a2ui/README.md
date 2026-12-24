@@ -17,6 +17,50 @@ own 0.x line. It is not part of the coordinated Forma release.
 | `@getforma/a2ui/inspector` | A development panel. Not for production pages |
 | `@getforma/a2ui/testing` | Helpers for an application's tests |
 
+## Carry it on AG-UI
+
+`createSurfaceBridge` joins the engine to a client of [`@getforma/ag-ui`](../ag-ui/README.md). It draws the surfaces that a
+run brings, and it writes what the next request says for A2UI. The server's half is the feature `agui` of
+[`forma-a2ui`](../../crates/forma-a2ui/README.md), and any agent behind upstream's A2UI middleware works too.
+
+```ts
+import { activities, createAgUiClient, snapshots, state, text, type RunRequest } from '@getforma/ag-ui';
+import { MessageProcessor } from '@getforma/a2ui/engine';
+import { createSurfaceBridge, type BridgeRequest } from '@getforma/a2ui/ag-ui';
+
+const threadId = crypto.randomUUID();
+const processor = new MessageProcessor({ catalogs: [catalog] });
+const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state()] });
+const bridge = createSurfaceBridge(processor);
+
+let isBusy = false;
+async function run(asks: BridgeRequest = {}, more: Partial<RunRequest> = {}) {
+  if (isBusy) return; // a press during a run is not sent, so show that the page is busy
+  isBusy = true;
+  try {
+    const request = { threadId, runId: crypto.randomUUID(), messages: client.store.conversation(), ...await bridge.input(asks), ...more };
+    const result = await client.run(request, bridge.hooks(client.store));
+    bridge.settled(result);
+    return result;
+  } finally {
+    isBusy = false;
+  }
+}
+
+processor.onAction(action => void run({ action }));
+await run(); // the first paint
+```
+
+| | |
+|---|---|
+| Changes only | While `trusted()`, the request says so, and a Forma server sends what changed. After a run that failed, was cut or was stopped the next one is a full paint. That costs what a person had typed, unless the surface returns its data |
+| `settled` | Call it with the result of every run, before the next `input()`. Without it the bridge trusts nothing |
+| Undo | `run({ paint: true, shows: now }, { state: earlier })`: draw the state I send, the page shows this other one |
+| A press that waits | Nothing waits but reports of what went wrong. They go out with the next request and start none |
+| `statuses()` | The activities that have a status in place of a surface: `building`, `retrying` or `failed`. Tracked. The words are yours |
+| One client | One bridge, with its processor, serves one client. What a person typed goes back to the agent that made the surface, and to no other |
+| `inlineCatalogs` | Off. Turn it on only for an agent that you know takes catalogs from a page |
+
 ## Versions of a catalog
 
 Pages are cached, so a catalog never changes once it is released. Its id carries its version, as in

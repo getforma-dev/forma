@@ -729,3 +729,26 @@ fn a_surface_that_cannot_be_painted_changes_nothing() {
     }
     assert_eq!(json!(surfaces), before);
 }
+
+/// The lines of the README are from the example, which `e2e/agent-ui/surfaces.test.mjs` runs.
+#[test]
+fn the_readme_shows_the_example_server() {
+    let read = |name: &str| {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
+        std::fs::read_to_string(path).expect("the file is there")
+    };
+    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let example = words(&read("examples/surface_server.rs"));
+    let readme = read("README.md");
+    let section = readme.split("## In the runs of forma-ag-ui").nth(1);
+    let section = section.and_then(|it| it.split("\n## ").next()).expect("a section");
+    let blocks: Vec<&str> = section
+        .split("```rust\n")
+        .skip(1)
+        .filter_map(|part| part.split("```").next())
+        .collect();
+    assert_eq!(blocks.len(), 5);
+    for block in blocks {
+        assert!(example.contains(&words(block)), "not in the example:\n{block}");
+    }
+}
