@@ -34,8 +34,8 @@ describe('token usage', () => {
 
   it('adds up two entries of one provider and model, and keeps apart what only looks alike', async () => {
     const entry = (provider: string | undefined, model: string | undefined, totalTokens: number): TokenUsage => ({ ...(provider !== undefined && { provider }), ...(model !== undefined && { model }), totalTokens });
-    expect(await read(finished(entry('a', 'm', 1), entry('b', 'm', 2), entry('a', 'm', 4), entry(undefined, 'm', 8), entry('a,m', undefined, 16)))).toEqual({
-      entries: [entry('a', 'm', 5), entry('b', 'm', 2), entry(undefined, 'm', 8), entry('a,m', undefined, 16)], total: { totalTokens: 31 },
+    expect(await read(finished(entry('a', 'm', 1), entry('b', 'm', 2), entry('a', 'm', 4), entry(undefined, 'm', 8), entry('a,b', 'c', 16), entry('a', 'b,c', 32)))).toEqual({
+      entries: [entry('a', 'm', 5), entry('b', 'm', 2), entry(undefined, 'm', 8), entry('a,b', 'c', 16), entry('a', 'b,c', 32)], total: { totalTokens: 63 },
     });
   });
 

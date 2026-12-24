@@ -12,7 +12,8 @@ describe('the version a producer declares', () => {
     expect(await warningsFor(undefined)).toEqual([]);
   });
 
-  it.each(['1.0', '0.9', '0.12'])('%s, ours or older, passes in silence', async version => {
+  // Compared as numbers: as text, 1.00 would come after 1.0.
+  it.each(['1.0', '1.00', '0.9', '0.12'])('%s, ours or older, passes in silence', async version => {
     expect(await warningsFor(version)).toEqual([]);
   });
 
