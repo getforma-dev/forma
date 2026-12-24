@@ -307,8 +307,9 @@ export function findProject(cwd: string): Project {
   const below = tsOnlyAdmin(start);
   const bare = chain.find(isStackRoot);
   if (bare !== undefined && below === null) return stack(bare);
-  // BB-161: a package.json that does not parse may be the app's. It may be a link to any file, so none of its text is shown.
-  for (const dir of chain) {
+  // BB-161: a package.json that does not parse may be the app's, in admin/ too; one further up is not, with an app in admin/ (#317).
+  // It may be a link to any file, so none of its text is shown.
+  for (const dir of below !== null ? [start] : [...chain, path.join(start, 'admin')]) {
     const read = readJsonFile(path.join(dir, 'package.json'));
     if (read.ok || read.why !== 'not-json') continue;
     const file = path.relative(start, path.join(dir, 'package.json')).split(path.sep).join('/');

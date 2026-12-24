@@ -91,6 +91,27 @@ describe('project discovery', () => {
     for (const dir of [noCore, linked]) expect(refusal(() => findProject(dir)).next).toEqual([CREATE_APP_LINE]);
   });
 
+  it("an admin/package.json that does not parse may be the app's: it is named before a new app is (#317, BB-161)", () => {
+    const root = tempDir();
+    makeTsOnly(path.join(root, 'admin'));
+    write(path.join(root, 'admin', 'package.json'), '{\n  "name": "web",\n  "dependencies": { "@getforma/core": "3.2.0" },\n}\n');
+    for (const find of [findProject, (dir: string) => findStack(dir, 'forma agents')]) {
+      const err = refusal(() => find(root));
+      expect([err.code, err.message]).toEqual(['CLI-003', 'No Forma app found here: admin/package.json is not valid JSON (line 4 column 1)']);
+      expect(err.next).toEqual(['Fix admin/package.json, then run the command again', CREATE_APP_LINE]);
+    }
+  });
+
+  it('a package.json further up that does not parse does not hide the app in admin/; this folder\'s own does (#317, BB-161)', () => {
+    const up = tempDir();
+    const root = path.join(up, 'site');
+    makeTsOnly(path.join(root, 'admin'));
+    write(path.join(up, 'package.json'), '{,}');
+    expect(refusal(() => findProject(root)).message).toBe('No Forma app found here, but admin/ is a TypeScript-only one (no Cargo.toml beside it)');
+    write(path.join(root, 'package.json'), '{,}');
+    expect(refusal(() => findProject(root)).message).toMatch(/^No Forma app found here: package\.json is not valid JSON/);
+  });
+
   it('a command that needs a Stack app says so there, and does not send the reader into admin/', () => {
     const root = tempDir();
     makeTsOnly(path.join(root, 'admin'));
@@ -102,6 +123,16 @@ describe('project discovery', () => {
     const stack = makeStack(tempDir());
     makeTsOnly(path.join(stack, 'tools', 'admin'));
     expect(findStack(path.join(stack, 'tools'), 'forma agents').root).toBe(stack);
+  });
+
+  it('with no TypeScript-only app in admin/, a command that needs a Stack app claims none (#317)', () => {
+    const noCore = tempDir();
+    write(path.join(noCore, 'admin', 'package.json'), JSON.stringify({ name: 'admin' }));
+    for (const dir of [tempDir(), noCore]) {
+      const err = refusal(() => findStack(dir, 'forma agents'));
+      expect([err.code, err.message]).toEqual(['CLI-003', 'No Forma app found here: no Cargo.toml beside admin/package.json, and no package.json that depends on @getforma/core']);
+      expect(err.next).toEqual([CREATE_APP_LINE]);
+    }
   });
 });
 

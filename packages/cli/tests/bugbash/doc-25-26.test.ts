@@ -22,6 +22,11 @@ describe('DOC-25: the native-router row names BUILD-827', () => {
     const done = read('../../templates/agents-block.md').split('## 4. Done rule')[1]?.split('## 5.')[0] ?? '';
     expect(done).toMatch(/MCP `check`[^.]*is not done/);
   });
+
+  // #319: verify full exits 0 on a page with a type error.
+  it.each(['../../templates/agents-block.md', '../../skills/forma-stack/SKILL.md'])('%s: done needs a clean check too', (rel) => {
+    expect(read(rel).replace(/\s+/g, ' ')).toContain('A clean `forma check`, or MCP `check`, is not done. Done needs one too: verify does not run TypeScript.');
+  });
 });
 
 describe('DOC-26: what verify full sends a navigation route', () => {

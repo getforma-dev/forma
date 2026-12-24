@@ -422,9 +422,9 @@ Verified by `src/dom/__tests__/browser-only.test.ts` > "called as a component, r
 
 TypeScript accepts the component as a JSX tag when the one you wrapped returns an
 HTML element, a fragment or `null`, and it checks the same props. A component
-that returns anything else, such as a string, `undefined` or an SVG element that a
-chart library made, can be registered, but rendering it as a tag reports `TS2786`.
-Put such a result in a `<div>`, or return `null` for nothing.
+that returns anything else, such as a string, `undefined`, a portal or an SVG
+element that a chart library made, can be registered, but rendering it as a tag
+reports `TS2786`. Put such a result in a `<div>`, or return `null` for nothing.
 
 **Availability.** These types are new on `main`. The published 3.2.0 package
 builds and runs the example above, but TypeScript reports `TS2786` at

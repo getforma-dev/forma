@@ -182,15 +182,27 @@ describe('mcp: refusals carry their code and next line', () => {
       expect(expectRefusal(await call(await connect(inner), 'info'), 'CLI-003').next).toEqual([`${SHELL} info`]);
     });
 
-    it('when the folder above is a TypeScript-only app too: no tool answers for that one', async () => {
-      const root = nested(makeTsOnly(tempDir()));
-      const client = await connect(root);
+    it('below another TypeScript-only app too', async () => {
+      const inner = nested(path.join(makeTsOnly(tempDir()), 'packages', 'site'));
+      const client = await connect(inner);
       expect(expectRefusal(await call(client, 'info'), 'CLI-003').next).toEqual([`${SHELL} info`]);
       expect(expectRefusal(await call(client, 'check'), 'CLI-003').next).toEqual([`${SHELL} check`]);
-      expect((await call(client, 'docs')).isError).not.toBe(true);
-      // Nor for a TypeScript-only root whose admin/ is no app.
-      const alone = expectRefusal(await call(await connect(makeTsOnly(tempDir())), 'check'), 'CLI-003');
-      expect(alone.message).toContain("this server's root is not a Forma Stack app");
+      // An admin/ that holds only the CLI is no app.
+      const cliOnly = path.join(makeTsOnly(tempDir()), 'packages', 'site');
+      write(path.join(cliOnly, 'admin', 'package.json'), JSON.stringify({ devDependencies: { '@getforma/cli': '3.2.3' } }));
+      expect(expectRefusal(await call(await connect(cliOnly), 'info'), 'CLI-003').message).toContain("this server's root is not a Forma Stack app");
+    });
+
+    it('a root that is a TypeScript-only app itself is still served, whatever its admin/ holds', async () => {
+      // The launch path needs an admin/ with the CLI in it: a folder for that alone, or another app.
+      const alone = makeTsOnly(tempDir());
+      write(path.join(alone, 'admin', 'package.json'), JSON.stringify({ devDependencies: { '@getforma/cli': '3.2.3' } }));
+      for (const root of [alone, nested(makeTsOnly(tempDir()))]) {
+        const client = await connect(root);
+        expect(sc(await call(client, 'info'))).toMatchObject({ schema: 'forma-info/1', root, mode: 'ts-only' });
+        expect((await call(client, 'check')).isError).not.toBe(true);
+        expect(expectRefusal(await call(client, 'scaffold', { kind: 'page', name: 'repairs', route: '/repairs' }), 'CLI-003').next).toEqual([STACK_APP_LINE]);
+      }
     });
 
     it('--docs-only keeps its own refusal', async () => {
@@ -309,7 +321,7 @@ describe('mcp: the root comes from the bin (D37)', () => {
         message: expect.stringMatching(/^forma mcp serves only a Forma Stack app \(Cargo\.toml beside admin\/package\.json\); install @getforma\/cli in the app's admin\/ and launch it from the app root \(the bin is at .*\)$/),
         next: [
           'node admin/node_modules/@getforma/cli/bin/forma.js mcp',
-          'In a TypeScript-only app, use your shell instead: npx --offline --no-install @getforma/cli check',
+          'For a TypeScript-only app, run this in the folder that holds its package.json: npx --offline --no-install @getforma/cli check',
         ],
       }));
     }

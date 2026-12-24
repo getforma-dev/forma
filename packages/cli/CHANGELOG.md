@@ -17,13 +17,16 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   command for a full stack app and the shell command for a TypeScript-only one.
 - With no Forma app further up, the shell commands started in the folder above
   such an `admin/` point into it. `forma agents` and `forma add` say there that
-  they need a full stack app.
+  they need a full stack app. An `admin/package.json` that is not valid JSON is
+  named, with the place, before a new app is suggested.
 - The `TS2786` advice for `browserOnly()` names Forma 3.2.0, whose types need the
   cast, and says what to fix with a later `@getforma/core`
   ([#319](https://github.com/getforma-dev/forma/issues/319)). The add-island
   recipe shows the cast.
 - Document that the `verify` commands do not run TypeScript, so a type error can
-  pass `forma verify full`. `forma check` reports it with TypeScript 5 or 6.
+  pass `forma verify full`. `forma check` reports it with TypeScript 5 or 6, so
+  the done rule in the `AGENTS.md` block, the skill and the MCP instructions now
+  asks for both.
 
 ## [3.2.3]
 

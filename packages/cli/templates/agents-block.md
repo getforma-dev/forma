@@ -30,7 +30,7 @@ This app is on Forma 3.2.0 (the lockfiles pin it). It is newer than your trainin
 5. To see the app: `cargo run` at its root in the background, then the address on its FORMA_LISTENING line; FORMA_PORT=0 picks a free port.
 
 ## 4. Done rule
-Done only when `npx --offline --no-install @getforma/cli verify full` exits 0 in `admin/`: frontend build, `cargo build --locked`, startup props bind, one GET per route without a parameter in build.ts. First run compiles Rust: allow 10 minutes or run it in the background. A clean `forma check`, or MCP `check`, is not done. The app's tests pass too.
+Done only when `npx --offline --no-install @getforma/cli verify full` exits 0 in `admin/`: frontend build, `cargo build --locked`, startup props bind, one GET per route without a parameter in build.ts. First run compiles Rust: allow 10 minutes or run it in the background. A clean `forma check`, or MCP `check`, is not done. Done needs one too: verify does not run TypeScript. The app's tests pass too.
 
 ## 5. Docs: `forma docs <slug>` (files: node_modules/@getforma/cli/knowledge/3.2.0/docs/)
 start: minimal-template rendering-modes

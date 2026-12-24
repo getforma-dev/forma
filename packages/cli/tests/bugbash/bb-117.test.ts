@@ -41,13 +41,14 @@ declare namespace JSX {
   interface IntrinsicElements { [name: string]: unknown }
 }
 `;
-// The same names after 3.2.0 (#319): JSX takes a browserOnly component where it takes the one inside it.
-const BROWSER_ONLY_320 = 'export function browserOnly<P extends object>(component: (props: P) => unknown): BrowserOnlyComponent<P>;';
+// The same names after 3.2.0 (#319), as core's src/dom/browser-only.ts declares them.
 const LATER_CORE_TYPES = CORE_TYPES
-  .replace('interface BrowserOnlyComponent<P> {', 'interface BrowserOnlyComponent<P, R = unknown> {')
-  .replace('(props: P): unknown;', '(props: P): R;')
-  .replace('(el: HTMLElement, props: Record<string, unknown> | null): unknown;', '(el: HTMLElement, props: Record<string, unknown> | null): R;')
-  .replace(BROWSER_ONLY_320, `export function browserOnly<P extends object, R extends HTMLElement | DocumentFragment | null>(component: (props: P) => R): BrowserOnlyComponent<P, R extends HTMLElement ? R | null : HTMLElement | DocumentFragment | null>;
+  .replace(/interface BrowserOnlyComponent<P> \{[^}]*\}/, `type Rendered = HTMLElement | DocumentFragment | null;
+  type BrowserOnlyComponent<P, R = unknown> = {
+    (props: P): R;
+    <E extends HTMLElement>(el: E, props: Record<string, unknown> | null): R;
+  };`)
+  .replace(/export function browserOnly.*/, `export function browserOnly<P extends object>(component: (props: P) => Rendered): BrowserOnlyComponent<P, Rendered>;
   export function browserOnly<P extends object>(component: (props: P) => {} | null | undefined | void): BrowserOnlyComponent<P>;`);
 const TSCONFIG = JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', strict: true, jsx: 'preserve', lib: ['ES2022', 'DOM'], types: [] }, include: ['src'] });
 

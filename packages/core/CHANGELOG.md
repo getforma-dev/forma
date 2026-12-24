@@ -22,9 +22,10 @@ All notable changes to this project will be documented in this file.
   an HTML element, a fragment or `null`. Props are checked as before, and a
   component that returns anything else is still refused. The cast that 3.2.0
   needed, `browserOnly(Impl) as (props: Props) => HTMLElement`, still compiles.
-  Only the type declarations change. Calling the component directly now gives
-  `HTMLElement | DocumentFragment | null` instead of `unknown`, so TypeScript
-  refuses code that casts that result to a type it cannot be, such as `string`.
+  Only the type declarations change. Calling such a component directly now gives
+  `HTMLElement | DocumentFragment | null` instead of `unknown`, so a cast of that
+  result to an unrelated type, such as `string` or `SVGSVGElement`, has to go
+  through `unknown`: `Chart(props) as unknown as SVGSVGElement`.
 
 ## [3.2.0] - 2026-10-27
 
