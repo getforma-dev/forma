@@ -157,8 +157,8 @@ function choice<V extends string>(...values: V[]): Node<V>;  function listOf<T>(
 function object(fields: Record<string, Field>): Node;                  // closed: no other field is allowed
 function rows<F>(key: TextFieldOf<F> | '@index', fields: F): Node;     // a list of objects. Adds "No two rows share it." to the key's sentence.
                                                                        // '@index': rows with no key, each given its position as `key`
-function named<T>(name: string, holds: Node<T>, sentence: string): Named<T>;   // `$defs/<name>`, for a type used twice
-function bound<T>(holds: Node<T>): Node<T>;                            // the value, `{"@path"}` or `{"@call"}`
+function named<T>(name: string, holds: Node<T>, sentence: string): Named<T>;   // `$defs/<name>`, for a type used twice. A capital first
+function bound<T>(holds: Node<T>): Node<T>;                            // the value, `{"@path"}` or `{"@call"}`. An object needs one required field
 function optional<T>(holds: Node<T>, fallback?: T): Node<T>;           // a setting is required unless this is said. No default with `bound`
 function action(event: string, context?: Record<string, SettingName | Field>): Node;
 function keyIn(name): Rule;  function when(name, cases): Rule;  function inPage(first: string | number | boolean): Rule;
@@ -166,22 +166,24 @@ interface Drawing {                                                    // privat
   keys?: Record<ListName, FieldName | '@index'>;                       // `rows` gives these; `fromDocument` needs them written
   state?: Record<string, string | number | boolean>;                   // what a person changes that is not data, with its first value
   derive?: Record<string, Rule>;                                       // 'name' for the component, 'list.name' for each row
-  browserOnly?: true;                                                  // the file exports a ComponentImplementation, not a view
+  browserOnly?: true;                                                  // the file exports a ComponentImplementation, not a view. No state, no derive
 }
 function defineComponent(declared: { description: string; props: Record<string, Field>; checks?: true;
   allowedParents?: string[]; allowedChildren?: string[] } & Omit<Drawing, 'keys'>): Component;
 function defineCatalog(declared: { catalogId: string; title: string; description: string; instructions?: string;
   components: Record<string, Component> }): DeclaredCatalog;           // a component's name is its key here
 function fromDocument(document: object, drawing: Record<string, Drawing>, options?: { pending?: Record<string, Ticket> }): DeclaredCatalog;
-// @getforma/a2ui/build: Node only. Returns the paths that changed, or with `check` would. Throws CatalogError { file?, line?, column? }
+// @getforma/a2ui/build: Node only. Returns the paths that changed, or with `check` would, from `folder`. Throws CatalogError { file?, line?, column? }
 function writeCatalog(declared: DeclaredCatalog, folder: string, options?: { check?: boolean }): string[];
+function emitCatalog(declared: DeclaredCatalog, folder: string): Map<string, string>;   // the same files as text
 // @getforma/a2ui: what a generated page.ts calls. `root` runs once for each instance
 function createCatalog(parts: CatalogParts): Catalog<ComponentImplementation>;
 interface CatalogParts { id: string; schema: Schema; components: Record<string, Parts | Placed>;
   document: () => Promise<unknown>; functions?: Record<string, FunctionEntry>; root?: (element: Element, context: RenderContext) => void }
 interface Placed { at: number; allowedParents?: string[]; allowedChildren?: string[]; impl?: ComponentImplementation }   // no `impl`: checked, and drawn as the fallback
 interface Parts<P> extends Omit<Placed, 'impl'> { draw: (props: P) => unknown; on?: Handlers<P, never, never>;
-  keys?: Record<string, string>; defaults?: Partial<P>; state?: Partial<P>;                    // names as in `Drawing`
+  keys?: Record<string, string>; defaults?: Record<string, Value>; state?: Record<string, Value>;   // names as in `Drawing`: 'rows.tone' is a field of each row
+  inside?: Record<string, string>;                                     // a setting that is one field of another's object form: { svgPath: 'name' }
   derive?: Record<string, (props: P, row: never) => string | number | boolean | undefined>;    // `keyIn` and `when`, as expressions
   first?: Record<string, string | number | boolean>; later?: object }                          // `inPage`: the first values, and the view file's `derive`
 function component<P>(parts: Parts<P>): Parts<P>;                      // checks a view against its generated type; no code of its own
@@ -197,7 +199,9 @@ const basicCatalog: Catalog<ComponentImplementation>;                  // create
 - Names are the document's own words: `catalogId`, `description`, `allowedParents`. What the vocabulary cannot say, such as a range, is said in the sentence, or the document is written by hand and given to `fromDocument`.
 - `json` is any value. Neither a view nor a model can know its shape, so only a `browserOnly` component may use it. It exists for catalogs already in use: the reference dashboard's nine components, written this way, gave the document it has today, apart from key order and the action entries.
 - A default is for a setting that is not `bound`: `optional(bound(string), 'x')` and `bound(optional(string, 'x'))` both throw. The data may hold nothing yet, and a blank says so. The sentence can say what is shown then.
+- A default is given where a type is used, not in the type: `optional(Tone, 'plain')`. `named(..., optional(..., 'plain'), ...)` throws, and so does a default for the items of a list.
 - A `child`, `children` or `action` inside `bound` throws. They are written in the component, never in the data.
+- An `action` inside `object`, `rows` or `listOf` throws. A view raises a setting of the component, so a button on each row writes the row's key to a bound setting and raises one action beside the list.
 
 ## 6. What is generated, and where it goes
 
@@ -212,7 +216,7 @@ All of it goes to `generated/` beside `catalog.ts` and is **committed**. So a re
 | `instructions.md` | This catalog's part of the text for a model: the types it uses, a signature per component, and its own `instructions` | The `agent` feature, as text built into the server. It adds the rules that hold for every catalog (FORMA-514) |
 
 One compiled module per view, for the server, comes from the application's build and is not committed (FORMA-500, FORMA-510).
-For the Basic Catalog the same files are `packages/a2ui/src/generated/basic-{types,props,page,schema}.ts`, `basic-server.json` and `basic-instructions.md`, written by `scripts/agent-ui-codegen`. Its document stays upstream's file.
+For the Basic Catalog the same files are `packages/a2ui/src/generated/basic-{types,props,page,schema}.ts`, `basic-server.json` and `basic-instructions.md`. `scripts/agent-ui-codegen/index.mjs` writes the types and the table, `basic.mjs` beside it the other four. Its document stays upstream's file.
 
 A model reads a signature per component. Nested fields stand one on a line with their sentences, and types, formats, allowed values, defaults and required marks all survive. A format comes with an example: `A fixed value is written as date-time "2026-01-31T09:30:00Z"`. An action comes with its whole event: `Write "select" as {"event": {"name": "select_row", "context": {"row": {"@path": <the path "selected" is bound to>}}}}`.
 
@@ -223,7 +227,7 @@ A view is markup and bindings in the compiler's admitted subset ([subset.md](../
 | Declared | The view gets | Absent, or of another type |
 |---|---|---|
 | Text, a date or a time | A string, by the standard's conversion (`a2ui_core.blueprint.md`, "Type Coercion Standards") | absent |
-| `media` | The address, if `RenderContext.media` allows it | absent |
+| `media` | The address, if `RenderContext.media` allows it | its default, else absent |
 | `number`, `integer` | A finite number. Text that is a number counts | absent |
 | `choice` | One of its values | its default, else absent |
 | `boolean` | By the standard's table | `false` |
@@ -233,6 +237,7 @@ A view is markup and bindings in the compiler's admitted subset ([subset.md](../
 | `checks: true` | `invalid`: a rule of severity `error` failed. `error`: the message of the first one. `hint`: the message of the first failed `warning` or `info` | `false`, empty and empty |
 | Always | `domId`, unique in the page | |
 
+- **An address is marked wherever it stands**: bound or not, shared, in a list, in a row. The mark is `w: 'media'` in the page's table, on the row of the text itself, or on the row of the union when it is declared as `bound(media)`. The adapter reads it there. Because the page may refuse any address, the type says `?` for one that the agent must send too.
 - **Nothing is made up.** A missing figure is a blank, never 0, and an unknown word is never the first choice. The generated type says `?` wherever that can happen. In development, a value that is there and does not fit is reported once per component and setting, as a warning with its path.
 - **An attribute that may be absent needs a cast.** `value={() => props.value}` fails `tsc` when the type says `?`, because `@getforma/core` does not type an absent value there, though it draws one as no attribute. Until it does (FORMA-541), write `value={() => props.value as string}`, and the same for `placeholder`, `src`, `href`, `title`, `min` and `max`. The compiler accepts the cast and refuses `?? ''`. Text, `data-*` and `aria-*` need none.
 - **Only an error makes a control invalid**, and only that disables it. A warning or an info leaves it enabled and shows as `hint`. A plain `false` is an error. For a rule whose condition is a call, the rule's message wins over the result's. For one bound to data, the result's wins (`a2ui_protocol.md`, "`DynamicBoolean` and `CheckRule` Coercion").
@@ -282,6 +287,7 @@ Upstream's vendored file is their only declaration. When it changes, the generat
 ## 10. What happens on a mistake
 
 From one mistake at a time in the prototype. "Generator" means `writeCatalog`, and so the build and the check. Its line and column are those of the call that was wrong, such as `keyIn('selectd')`: each call keeps its own stack. A build that bundles `catalog.ts` before running it must turn source maps on.
+A message starts with that place, `catalog.ts:9:18: `, and then with the component's name where the generator knows it, `SummaryTable: `. The table leaves both out. `packages/a2ui/tests/build/refusals.test.ts` has every message in full.
 
 | Mistake | Found by | Says |
 |---|---|---|
@@ -289,8 +295,16 @@ From one mistake at a time in the prototype. "Generator" means `writeCatalog`, a
 | A handler writes a setting that is not bound, writes the wrong type, or raises what is not an action | Editor | `Argument of type '"selct"' is not assignable to parameter of type '"select"'` |
 | A setting has no sentence | Editor; generator | `"asOf" has no sentence for the model` |
 | The key is no field; a default is not one of the values; a rule names no setting | Editor; generator | `catalog.ts:9:18: rows: the key "key" is not a required text field. There is id, label, total, change` |
+| An action in a row, an object or a list | Generator | `an action is a setting of the component, not of a row, an object or a list. Declare it beside them, and let the pressed row write a bound setting first` |
+| A default in a shared type, or for the items of a list | Generator | `a default belongs to a setting or a field, not to a shared type or to the items of a list. ...` |
+| A default that does not fit its setting, in a document from elsewhere | Generator | `the default "zz" of "size" is not a value that it takes` |
 | A default on a bound setting, in either order | Generator | `a bound setting takes no default: the data may hold nothing yet. Say in its sentence what is shown then` |
 | A setting, a state or a derived value is named `id`, `component` or `domId`, or `invalid`, `error` or `hint` where there are checks; starts with `@`; or is used twice | Generator | `"id" is a name every component already has. Choose another` |
+| A setting, a field or a state has a dot in its name | Generator | `"rows.title" has a dot in it, which stands between a list and a field of its rows. Choose another name` |
+| A setting or a field is named with a whole number | Generator | `"1" cannot be the name of a setting or a field: such a key has a meaning of its own in JavaScript. Choose another` |
+| A shared type has a name that `types.ts` uses, such as `Handlers` or `<Name>Props` | Generator | `"Handlers" cannot be the name of a shared type: the generated types could not have it beside their own. Choose another` |
+| A document marks something other than a text as an address | Generator | `catalog.json#/components/Note/properties/a/x-a2ui-url-context: is only read on a text, or beside a "$ref" to one` |
+| A type holds itself, such as a menu in a menu, and a view is to draw it | Generator | `"menu.next" is of the shared type "Menu" and inside it, so it has no end and a view cannot draw it. ...` |
 | A rule names no list, or misses a value; an action's context names no setting | Generator | `derive["type"] has no case for "mutuallyExclusive", which "variant" can be` |
 | A parent or child that is no component | Generator | `allowedParents names "Colum", which is not a component of this catalog or of the Basic Catalog` |
 | No view, or no function for an `inPage` value | Generator | `there is no Other.tsx beside the declaration that exports Other` |

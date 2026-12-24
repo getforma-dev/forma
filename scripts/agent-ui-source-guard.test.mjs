@@ -113,6 +113,36 @@ test('the production bundle of every page entry is free of the same constructs, 
   }
 });
 
+/** The files of a built package that a page downloads when it imports `entry`. What it loads later stays out. */
+function loadedFrom(entry, metafile) {
+  const seen = new Set();
+  const visit = file => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    for (const { path, kind, external } of metafile.inputs[file].imports) if (!external && kind !== 'dynamic-import') visit(path);
+  };
+  visit(entry);
+  return seen;
+}
+
+test('no page entry loads the vocabulary or the generator, and a page that asks for the generator does not bundle', async () => {
+  const directory = resolve(ROOT, 'packages/a2ui');
+  const { metafile } = await build({ entryPoints: ['dist/*.js'], absWorkingDir: directory, outdir: 'out', bundle: true, write: false, metafile: true, format: 'esm', platform: 'node', packages: 'external', logLevel: 'silent' });
+  const filesOf = specifier => loadedFrom(`dist/${specifier.split('/')[2] ?? 'index'}.js`, metafile);
+  const entries = publicEntries().filter(({ specifier }) => specifier.startsWith('@getforma/a2ui'));
+  const forNode = new Set(entries.filter(({ node }) => node).flatMap(({ specifier }) => [...filesOf(specifier)]));
+  assert.deepEqual(entries.filter(({ node }) => node).map(({ specifier }) => specifier), ['@getforma/a2ui/define', '@getforma/a2ui/build']);
+  assert(forNode.has('dist/define.js') && forNode.has('dist/build.js') && forNode.size >= 3, 'the graph must be read');
+  const pages = entries.filter(({ page }) => page).map(({ specifier }) => specifier);
+  assert(pages.length >= 4);
+  for (const specifier of pages) {
+    assert.deepEqual([...filesOf(specifier)].filter(file => forNode.has(file)), [], specifier);
+    // A sentence of the vocabulary, one of the generator, and a word of the vendored schemas.
+    assert.doesNotMatch(Buffer.from((await bundle(`export * from ${JSON.stringify(specifier)};`)).code).toString(), /has no sentence for the model|beside the declaration|A JSON Pointer path to a value/, specifier);
+  }
+  await assert.rejects(bundle('export * from "@getforma/a2ui/build";'), /Could not resolve "node:(fs|crypto|path)"/);
+});
+
 test("@getforma/ag-ui's base entry reaches nothing outside its package, in code or in types", async () => {
   const directory = resolve(ROOT, 'packages/ag-ui');
   assert.deepEqual(await outsideImports('dist/index.js', directory), []);

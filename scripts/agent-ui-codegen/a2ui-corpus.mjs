@@ -24,8 +24,8 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { A2UI } from './a2ui.mjs';
 import { REPOSITORY } from './index.mjs';
-import { leaveOut } from './model.mjs';
-import { placeName } from './typescript.mjs';
+import { leaveOut } from '../../packages/a2ui/src/build/model.ts';
+import { placeName } from '../../packages/a2ui/src/build/typescript.ts';
 
 const UPSTREAM = join(REPOSITORY, A2UI.vendor, 'upstream');
 const CORPUS = 'spec/derived/a2ui-corpus.json';

@@ -6,12 +6,15 @@ A new upstream schema is then a regeneration, not a rewrite.
 ```bash
 node scripts/agent-ui-codegen/index.mjs            # write the generated files
 node scripts/agent-ui-codegen/index.mjs --check    # exit 1 if any would change
+node scripts/agent-ui-codegen/basic.mjs            # write the Basic Catalog's parts. --check works here too
 node scripts/agent-ui-codegen/a2ui-corpus.mjs      # write the A2UI test corpus. --check works here too
-node --test scripts/agent-ui-codegen.test.mjs scripts/agent-ui-codegen-a2ui.test.mjs
+node --test scripts/agent-ui-codegen*.test.mjs
 ```
 
 The generator is plain Node with no dependency. The files it writes are committed.
-Each starts with a header that names this command and the pinned upstream commit.
+Each starts with a header that names this command and the pinned upstream commit, except the two of `basic.mjs` that are JSON and Markdown.
+
+Its reader, its tables and its TypeScript writer stand in `packages/a2ui/src/build/`, because an application's build runs them too: `writeCatalog` of `@getforma/a2ui/build`. This folder has what only this repository needs: the list of schemas, the AG-UI side and Rust.
 
 ## What it writes
 
@@ -35,11 +38,12 @@ From the A2UI 1.0 schemas and the Basic Catalog under `spec/vendor/a2ui/upstream
 |---|---|
 | `packages/a2ui/src/generated/types.ts` | Types for the messages in both directions, the common types, the capabilities, the catalog document and the 14 error codes |
 | `packages/a2ui/src/generated/basic-types.ts` | Types for the Basic Catalog's 18 components and 14 functions, as aliases and not interfaces, so that each can stand where a message asks for an open `Component` |
-| `packages/a2ui/src/generated/schema.ts` | The check table for messages to the renderer, and for the common types any catalog is made of |
+| `packages/a2ui/src/generated/schema.ts` | The check table for messages to the renderer, and for the common types any catalog is made of. `A2UI_SCHEMA_ID` names its rows, so a catalog that was generated over others is refused |
 | `packages/a2ui/src/generated/renderer-to-agent-schema.ts` | The rows for messages to the agent |
 | `packages/a2ui/src/generated/capabilities-schema.ts` | The rows for the capabilities and the catalog document |
 | `packages/a2ui/src/generated/basic-schema.ts` | The rows for the Basic Catalog, and `BASIC_FUNCTIONS`: the place of each function's call, what it returns, and whether it needs a user's gesture. Only `@getforma/a2ui/basic` may import it |
 | `crates/forma-a2ui/src/generated/`, `tests/generated/` | As for AG-UI. No Basic Catalog: a component is open data (see [The Rust types](#the-rust-types)) |
+| `packages/a2ui/src/generated/basic-props.ts`, `basic-page.ts`, `basic-server.json`, `basic-instructions.md` | Written by `basic.mjs` from `packages/a2ui/src/basic/catalog.ts`: what the components' views draw with, the parts of the page, the notes for the server, and the text for a model |
 | `spec/derived/a2ui-corpus.json` | Written by `a2ui-corpus.mjs`, for the Rust tests: the valid messages of the conformance suites, and one broken value for each rule of the raw schemas |
 
 Three files are written by hand and read the tables:
@@ -49,15 +53,17 @@ Three files are written by hand and read the tables:
 
 | Step | File | What it does |
 |---|---|---|
-| Read | `model.mjs` | Turns the schema into a small model: objects with their bases, unions, enumerations, arrays, leaf types |
-| Table | `checks.mjs` | Flattens the model into one table of check nodes for a list of root definitions |
-| TypeScript | `typescript.mjs` | Writes the types and the table in its short form |
+| Read | `model.ts` | Turns the schema into a small model: objects with their bases, unions, enumerations, arrays, leaf types |
+| Table | `checks.ts` | Flattens the model into one table of check nodes for a list of root definitions |
+| TypeScript | `typescript.ts` | Writes the types and the table in its short form |
 | Rust | `rust.mjs` | Writes the serde types and the table as a `static` |
-| Sources | `index.mjs`, `a2ui.mjs` | List the schemas, the roots and the output folders |
+| Sources | `index.mjs`, `a2ui.mjs`; `standard.ts` | List the schemas, the roots and the output folders; what any A2UI catalog is read with |
+
+The files that end in `.ts` are in `packages/a2ui/src/build/`. DEFINITION.md in `docs/design/agent-ui/` has the rest of that folder.
 
 ### Nothing is ignored without a decision
 
-`model.mjs` reads a fixed list of keywords and knows a fixed list of annotations.
+`model.ts` reads a fixed list of keywords and knows a fixed list of annotations.
 Any other keyword stops the run with the JSON Pointer to it, for example:
 
 ```text
@@ -95,7 +101,7 @@ A2UI composes its schemas in more ways. They are read only for a source that say
 | `propertyNames`, `patternProperties` | A pattern for the names of an object that describes none |
 | `not` on a string or a name | The pattern of everything else |
 
-`a2ui.mjs` also holds three lists. A pointer in one of them that no longer leads anywhere stops the run.
+`standard.ts` holds two lists for every catalog, and `a2ui.mjs` adds to them and holds a third. A pointer in one of them that no longer leads anywhere stops the run.
 So does an `unread` constraint that no longer says what it said when it was left out.
 
 | List | What for |
@@ -137,9 +143,10 @@ An engine walks a component's settings without knowing the component. The checke
 | `r: 'children'` | A list of ids, or a template `{componentId, path}` |
 | `r: 'action'` | An event for the agent, or a function call |
 | `r: 'checks'` | The list of check rules |
-| `w: 'media'` | Beside `r: 'value'`: the text is a URL in this context, from the standard's `x-a2ui-url-context` |
+| `w: 'media'` | On a text, or beside `r: 'value'`: the text is a URL in this context, from the standard's `x-a2ui-url-context` |
 
 A setting with no mark is plain data. Marks can sit deeper: the `child` of a tab is under `tabs`, then `i`, then `p`.
+An address can also sit below `r: 'value'`, in the fields of rows that are bound. So whoever hands values to a view reads the literal member of that union to its end.
 
 ### Why tables and not generated functions
 
@@ -220,5 +227,5 @@ There is no regular expression engine. Each pattern in a schema needs a matcher 
 
 1. Add an entry to `SOURCES` in `index.mjs`.
 2. Run the generator. It stops at the first keyword or shape it does not read, with a pointer.
-3. For each: add it to `model.mjs`, to the table in `checks.mjs`, to both checkers and to the emitters. Or list it as an annotation if it constrains nothing.
+3. For each: add it to `model.ts`, to the table in `checks.ts`, to both checkers and to the emitters. Or list it as an annotation if it constrains nothing.
 4. Add fixtures that fail without the change.
