@@ -24,9 +24,6 @@
       "Slider with invalid steps property (string)",
       "Slider with invalid steps property (less than 1)"
     ],
-    "specification/v1_0/test/cases/contact_form_example_test.json": [
-      "Contact Form Example: Update Data Model"
-    ],
     "specification/v1_0/test/cases/dynamic_value_validation.json": [
       "DynamicValue: Invalid DataBinding with extra properties",
       "DynamicValue: Invalid FunctionCall with extra properties",
@@ -316,6 +313,9 @@
       "test_v10_inline_catalog_id_and_metadata_standard_only_beside_inline_id",
       "test_batch_message_array_and_wrapper",
       "test_v10_update_components_mismatched_catalog_protocol_version_error",
+      "test_v10_component_catalog_override",
+      "test_v10_legacy_catalog_id_routes_by_default_catalog_schema",
+      "test_v10_legacy_catalog_id_routes_when_target_declares_non_string_catalog_id",
       "test_v10_update_components_rejects_null_legacy_catalog_id",
       "test_v10_components_naming_catalogs_on_surface_without_default",
       "test_v10_component_from_named_catalog_with_closed_schema_accepted",

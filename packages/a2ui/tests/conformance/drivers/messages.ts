@@ -4,7 +4,7 @@ import type { Rules } from '../../../../../scripts/agent-ui-profile.mjs';
 import { MessageProcessor, resolveDynamic, type A2uiReport, type ProcessorOptions } from '../../../src/engine.js';
 import { catalogFromDocument } from '../../../src/testing.js';
 import { basicCatalog, catalogAt, catalogsFor } from '../catalogs.js';
-import { assertError, assertSurfaces, evaluationOf, REFUSES_THE_CALL } from '../expectations.js';
+import { assertError, assertRoutes, assertSurfaces, evaluationOf, REFUSES_THE_CALL, ROUTES_BY_THE_OLDER_KEY } from '../expectations.js';
 import { requirePreset, settingsFor } from '../settings.js';
 import { isFields, LABELS, onlyKeys, readUpstreamJson, type Case, type Fields } from '../suites.js';
 
@@ -47,6 +47,7 @@ export function processMessages(testCase: Case, rules?: Rules): void {
       if (REFUSES_THE_CALL.has(testCase.name)) assert.match(reports[0]?.path ?? '', /^\/components\/\d+\/./, `${where}: the call is refused, not the component`);
     } else assert.deepEqual(reports.filter(({ level }) => level === 'error'), [], `${where}: no error was expected`);
     if (call.expect !== undefined) assertSurfaces(call.expect, processor, where);
+    if (ROUTES_BY_THE_OLDER_KEY.has(testCase.name)) assertRoutes(call.messages, processor, where);
   }
   processor.dispose();
 }
@@ -61,7 +62,8 @@ export function schemaCase(testCase: Case, rules?: Rules): void {
   const { data } = testCase;
   assert(isFields(data));
   let message = data;
-  if (isFields(data.updateComponents)) processor.processMessages({ version: '1.0', createSurface: { surfaceId: data.updateComponents.surfaceId, catalogId: catalog.id } });
+  const update = data.updateComponents ?? data.updateDataModel;
+  if (isFields(update)) processor.processMessages({ version: '1.0', createSurface: { surfaceId: update.surfaceId, catalogId: catalog.id } });
   // The schema of the file says what the components are, so a surface that names no catalog has this one.
   else if (testCase.catalog !== undefined) message = { ...data, createSurface: { catalogId: catalog.id, ...(data.createSurface as Fields) } };
   assert.deepEqual(reports, [], 'the surface is there');

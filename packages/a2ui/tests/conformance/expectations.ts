@@ -24,6 +24,32 @@ export const REFUSES_THE_CALL: ReadonlySet<string> = new Set([
   'test_v10_call_without_catalog_id_on_surface_without_default_errors_without_strict_mode',
 ]);
 
+/**
+ * Cases about the older bare `catalogId` of a component. What upstream expects of them is there wherever the component
+ * went, so the catalog it went to is checked as well.
+ */
+export const ROUTES_BY_THE_OLDER_KEY: ReadonlySet<string> = new Set([
+  'test_v10_component_catalog_override',
+  'test_v10_legacy_catalog_id_routes_by_default_catalog_schema',
+  'test_v10_legacy_catalog_id_routes_when_target_declares_non_string_catalog_id',
+]);
+
+/** Each component that names a catalog by the older key belongs to that catalog, and does not keep the key as a property. */
+export function assertRoutes(messages: unknown, processor: MessageProcessor, where: string): void {
+  let routed = 0;
+  for (const { updateComponents } of messages as Fields[]) {
+    if (!isFields(updateComponents)) continue;
+    for (const { id, catalogId } of updateComponents.components as Fields[]) {
+      if (catalogId === undefined) continue;
+      routed += 1;
+      const component = processor.surface(String(updateComponents.surfaceId))?.component(String(id));
+      assert.equal(component?.catalog()?.id, catalogId, `${where}: the catalog of component ${String(id)}`);
+      assert.equal(component?.has('catalogId'), false, `${where}: component ${String(id)} keeps catalogId as a property`);
+    }
+  }
+  assert(routed > 0, `${where}: no component names a catalog by the older key`);
+}
+
 export function codesFor(category: unknown): ReportCode[] {
   const codes = CATEGORIES[String(category)];
   assert(codes, `the harness knows no error category ${JSON.stringify(category)}`);

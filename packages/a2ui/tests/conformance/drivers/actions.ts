@@ -27,7 +27,7 @@ export function dispatchAction(testCase: Case): void {
     }));
     if (action) surface.dispatch(action);
   } catch (error) {
-    surface.report(reportOf(error));
+    surface.report(reportOf(error, String(sourceComponentId)));
   }
 
   if (expectError === undefined) assert.deepEqual(reports, [], 'no error was expected');

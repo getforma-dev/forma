@@ -45,6 +45,23 @@ describe('an event', () => {
     expect(resolveAction(action, 'foreign', evaluationOf(surface))).toMatchObject({ catalogId: other.id });
   });
 
+  it('goes without its sentence when the data has null there, or nothing', () => {
+    const { surface } = startSurface({ dataModel: { note: null } });
+    for (const path of ['/note', '/missing']) {
+      const action = resolveAction({ event: { name: 'go', userMessage: { '@path': path } } }, 'b', evaluationOf(surface));
+      expect(action).toMatchObject({ name: 'go' });
+      expect(action).not.toHaveProperty('userMessage');
+    }
+  });
+
+  it('resolves its context in order and then its sentence, so the first failure is the one that is told', () => {
+    const { surface } = started();
+    const failing = (name: string): unknown => ({ '@call': name });
+    const event = { name: 'go', userMessage: failing('sentence'), context: { a: failing('first'), b: failing('second') } };
+    expect(() => resolveAction({ event }, 'b', evaluationOf(surface))).toThrow(/"first"/);
+    expect(() => resolveAction({ event: { ...event, context: {} } }, 'b', evaluationOf(surface))).toThrow(/"sentence"/);
+  });
+
   it.each([
     [undefined, 'INVALID_ACTION'], ['go', 'INVALID_ACTION'], [{}, 'INVALID_ACTION'], [{ name: 'x' }, 'INVALID_ACTION'], [{ event: 'x' }, 'INVALID_ACTION'], [{ event: { name: 5 } }, 'INVALID_ACTION'],
     [{ event: { name: 'x', context: ['a'] } }, 'INVALID_ACTION'], [{ event: { name: 'x', userMessage: { '@path': '/rows' } } }, 'INVALID_ACTION'],

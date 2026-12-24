@@ -129,7 +129,7 @@ The engine's caps are fixed. The reader's and the server's are defaults that an 
 | `regex` pattern and value | 256 and 4,096 code points | Engine | Upstream | `a2ui_protocol.md`, "`regex` safety check" |
 | List index in a data path | 10,000 | Engine | Upstream | `data_model.yaml` accepts 10,000 and refuses 10,001 |
 | Expanded nodes in one surface | 10,000 | Engine | Upstream's renderer | Upstream's reference renderer uses 10,000; FORMA-554 confirms that against its source. The vendored text and suites do not fix it, so our own test does |
-| Components held in one surface | 10,000 | Engine | Chosen | A component that is never drawn still costs memory. Same number as expanded nodes |
+| Components held in one surface | 10,000 | Engine | Chosen | A component that is never drawn still costs memory, and so does a child id that is named and never sent: both count. Same number as expanded nodes |
 | Live surfaces in one engine | 32 | Engine | Chosen | The reference dashboard has 1. Stops a thread that creates surfaces and never deletes them |
 | Operations in one patch | 1,000 | Reader | Chosen | The largest measured change has 2. Past 1,000 a snapshot is cheaper |
 | Size of state, or of one activity's content, after a patch | 100,000 JSON values | Reader | Chosen | Stops `copy` doubling (A7). At about ten bytes a value it is one event's worth |

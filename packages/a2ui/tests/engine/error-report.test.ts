@@ -1,8 +1,9 @@
+import { createEffect, createRoot, createSignal } from '@getforma/core';
 import { describe, expect, it } from 'vitest';
 import { A2UI_RENDERER_TO_AGENT_SCHEMA, RENDERER_ERROR } from '../../src/generated/renderer-to-agent-schema.js';
 import { A2uiError, reportOf, resolveDynamic, toWireError, type A2uiReport, type ReportCode } from '../../src/engine.js';
 import { check } from '../../../shared/check.js';
-import { components, create, data, evaluationOf, remove, start, startSurface } from './support.js';
+import { bind, components, create, data, evaluationOf, remove, start, startSurface } from './support.js';
 
 const SECRET = 'account 4711';
 
@@ -75,6 +76,31 @@ describe('a surface', () => {
     fail(undefined, 'DATA_ERROR');
     fail(undefined, 'DATA_ERROR');
     expect(said()).toHaveLength(2);
+  });
+
+  it('reports a binding that fails on every change once, with its component', () => {
+    const { processor, surface, model, reports } = startSurface({ dataModel: { n: 0 }, components: [{ id: 'a', component: 'Text' }] });
+    const binding = bind(model, read => {
+      read('/n');
+      return resolveDynamic([{ '@path': '/a~2' }, { '@path': '/n' }], evaluationOf(surface, { read, failed: error => surface.report(reportOf(error, 'a')) }));
+    });
+    for (let n = 1; n <= 20; n += 1) processor.processMessages(data('/n', n));
+    expect([binding.runs, binding.value]).toEqual([21, [null, 20]]);
+    expect(reports).toEqual([{ code: 'DATA_ERROR', level: 'error', origin: 'message', message: expect.any(String), surfaceId: 's', path: '/a~2', componentId: 'a' }]);
+    expect(reportOf(new Error('x'), 'a')).toMatchObject({ code: 'EXECUTION_ERROR', componentId: 'a' });
+    expect(reportOf(new A2uiError('DATA_ERROR', 'x', { componentId: 'inner' }), 'a')).toMatchObject({ componentId: 'inner' });
+    expect(reportOf(new Error('x'))).not.toHaveProperty('componentId');
+    binding.dispose();
+  });
+
+  it('does not make the effect that reports depend on what a listener reads', () => {
+    const { processor, surface } = startSurface();
+    const [shown, setShown] = createSignal(0);
+    processor.onReport(() => { shown(); });
+    let runs = 0;
+    createRoot(() => createEffect(() => { runs += 1; surface.report(reportOf(new A2uiError('DATA_ERROR', 'x'))); }));
+    setShown(1);
+    expect(runs).toBe(1);
   });
 });
 

@@ -235,7 +235,7 @@ All paths are under `packages/a2ui/src/`.
 ```ts
 // engine/processor.ts
 export interface ProcessorOptions<I = unknown> {
-  catalogs: readonly Catalog<I>[];          // in order of preference
+  catalogs: readonly Catalog<I>[];          // in order of preference; of two with one id the first counts
   validation?: ValidationConfig;            // default FORMA_VALIDATION
   locale?: string; timeZone?: string; now?(): Date;   // default locale: the document's language
   onOpenUrl?(url: string): boolean;         // asked before `openUrl` opens a checked address; false refuses it
@@ -261,7 +261,7 @@ export class SurfaceModel<I = unknown> {
   readonly catalogId: string | undefined;   readonly sendDataModel: boolean;  // catalogId is the surface default
   readonly environment: Environment;        // from ProcessorOptions, the same object for every surface
   readonly dataModel: DataModel;            // get, set, subscribe, activeSubscriptions: as in the proof
-  component(id: string): ComponentModel<I>; // the same object for the same id, before and after it arrives
+  component(id: string): ComponentModel<I>; // the same object for the same id, before and after it arrives, up to the cap on ids
   componentIds(): string[];                 // the components that have arrived; not tracked
   resolveCatalog(catalogId?: string): Catalog<I> | undefined;
   metadata(): Metadata | undefined;     // tracked
@@ -287,7 +287,7 @@ export interface ComponentModel<I = unknown> {
 
 **D7. The unit is the message. Each one is checked against a candidate, then committed.**
 
-1. **Read.** One message, a list, or a `{messages: [...]}` wrapper becomes a list. Each message is checked against `A2UI_SCHEMA`, at `AGENT_TO_RENDERER_MESSAGE`.
+1. **Read.** One message, a list, or a `{messages: [...]}` wrapper becomes a list. Each message is copied, and the copy is checked against `A2UI_SCHEMA`, at `AGENT_TO_RENDERER_MESSAGE`.
 2. **Candidate.** For the surface the message names, the processor builds what the surface would become: the incoming components laid over the stored ones, and for `createSurface` the inline data. Nothing the page can see is written. A `Candidate` holds the incoming components with their catalogs and looks a stored one up by id. It copies nothing, so many small messages cost time in proportion to their number.
 3. **Check.** `check.ts` checks each incoming component and each nested call against its own catalog. `topology.ts` checks the candidate graph. The caps are counted here. A problem ends the message.
 4. **Commit.** Only now is state written. A commit cannot fail on what the message holds.
@@ -339,6 +339,7 @@ export const STRICT_VALIDATION: ValidationConfig;      // upstream's STRICT_VALI
 - The rules in the row marked fixed have no field: no preset and no upstream case turns them off.
 - The table follows [PROFILE.md](PROFILE.md), "Validation, rule by rule". If the two differ, the profile wins and this table is corrected.
 - A conformance case takes its rules from [`conformance.json`](conformance.json) ([CONFORMANCE.md](CONFORMANCE.md), "Rules for a case with no mark"): its `strictMode`, else its suite's column. An unmarked `validate` case is strict. `strict` runs `STRICT_VALIDATION`, `permissive` runs `PERMISSIVE_VALIDATION`, and `streaming` runs `STRICT_VALIDATION` with a missing child, an unreachable component and a missing root allowed. A `validationConfig` on a case or a step is laid over `STRICT_VALIDATION`, through `ExecutionContext`.
+- The cap on components counts ids: those that were sent and those that a reader asked for, because a child that never arrives is held too. `SurfaceModel.component` gives an object past the cap that is not kept, with one warning, and a message that brings an id past it is refused.
 - The engine's caps are constants, not options ([SECURITY.md](SECURITY.md) section 6): components and expanded nodes in a surface, list index, live surfaces, expression nesting, text and parts, the `regex` bounds. Each is checked on the candidate, before memory grows.
 
 ### 4.6 The catalog object and the one checker
@@ -399,6 +400,7 @@ export interface Evaluation {
   readonly isUserActivated: boolean;         // true only inside an action's handler, for a trusted event
   readonly inAction: boolean;                // only then may a function write data
   budget: { steps: number; depth: number };
+  readonly failed?: ((error: unknown) => void) | undefined;   // takes the failure of one binding; without it a failure is thrown
 }
 export function newBudget(): Evaluation['budget'];                          // full, from engine/limits.ts
 
@@ -438,6 +440,17 @@ The other 14 standard functions are entries of the Basic Catalog (`basic/functio
 
 A failure is always a report at level error. The binding that asked becomes `null` and the other bindings keep resolving. A failed action stops (`a2ui_protocol.md`, "Failure Propagation & Recovery Rules").
 
+A property may hold many bindings, such as the labels of `ChoicePicker.options`, and `resolveDynamic` walks them all. So the evaluation says what a failure does:
+
+| `Evaluation.failed` | Who | A binding that fails |
+|---|---|---|
+| Given | A property that is drawn. The renderer passes `error => surface.report(reportOf(error, componentId))` | Is handed to `failed` and stands for `null`. Every other binding of the property resolves |
+| Absent | An action, and everything inside a call | Throws |
+
+A call and its arguments are one binding: `resolveDynamic` takes `failed` away before it looks inside one, so `callFunction` always gets an evaluation that throws.
+
+A read gives the data model's own value, never a copy. `Json` is deeply readonly, so the compiler refuses most changes to it. It cannot refuse them after `Array.isArray`, which types the value as `any[]`: sort a copy.
+
 **D11. A function returns a value, not a stream, and runs synchronously.** None of the standard functions needs more, and a plain value is what lets the server's evaluator (FORMA-508) give the same answers.
 
 **D12. Reads stay fine-grained because every evaluation reads data through the `Read` it is given.** The renderer passes a `Read` that subscribes to each path as it is read and lets go of a path the next evaluation does not read. `FunctionContext.data.get` is that same `Read`, so a read deep inside nested calls is tracked too. A write tells the subscriptions at the written path, at its ancestors, and at each descendant whose value changed, and it visits no other subscription. So one data change runs only the bindings that read it.
@@ -458,7 +471,8 @@ export interface A2uiReport {
   detail?: unknown;             // local only: the thrown value, for the inspector
 }
 export function toWireError(report: A2uiReport): RendererError | undefined;
-export function reportOf(error: unknown): Omit<A2uiReport, 'surfaceId'>;   // for whoever catches: surface.report(reportOf(error))
+// for whoever catches: surface.report(reportOf(error, componentId)). An error that names a component keeps its own
+export function reportOf(error: unknown, componentId?: string): Omit<A2uiReport, 'surfaceId'>;
 ```
 
 | Report | `level`, `origin` | Sent to the agent |
@@ -472,7 +486,7 @@ export function reportOf(error: unknown): Omit<A2uiReport, 'surfaceId'>;   // fo
 
 - Everything goes to the listeners of `MessageProcessor.onReport`. The renderer and the functions report through `SurfaceModel.report`, which reaches the same sink.
 - `toWireError` is the one rule for what is sent: `level` is error and `origin` is not host. The bridge queues what it returns for the next request ([BRIDGE.md](BRIDGE.md) 3.3).
-- A surface reports one `(componentId, code)` pair once, until that component is sent again. A processor gives one warning once, and at most 100 in all.
+- A surface reports one `(componentId, code)` pair once, until that component is sent again. Errors from a value or from the data name no component, so whoever catches one passes the id to `reportOf`. A processor gives one warning once, and at most 100 in all.
 - A cycle refused by validation reports `RECURSION_LIMIT_EXCEEDED`, as upstream's case `test_batch_atomic_rollback_on_candidate_topology_cycle` expects. The drawn fallback reports `CYCLIC_REFERENCE`.
 
 ## 5. `@getforma/a2ui`: the renderer kernel

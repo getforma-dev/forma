@@ -149,11 +149,11 @@ A gate test judges only the suites of its own gate, with `{}` as the pending lis
 <!-- generated: tickets -->
 | Ticket | Side | Cases it makes pass |
 |---|---|---|
-| FORMA-476 | engine | 122 |
+| FORMA-476 | engine | 119 |
 | FORMA-477 | engine | 149 |
 | FORMA-478 | engine | 188 |
 | FORMA-479 | engine | 3 |
-| FORMA-480 | engine | 30 |
+| FORMA-480 | engine | 33 |
 | FORMA-554 | engine | 91 |
 | FORMA-556 | engine | 105 |
 | FORMA-486 | renderer | 12 |

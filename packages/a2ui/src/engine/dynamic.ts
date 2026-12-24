@@ -28,6 +28,11 @@ export interface Evaluation {
   /** Only in an action may a function write data. */
   readonly inAction: boolean;
   budget: { steps: number; depth: number };
+  /**
+   * Takes the failure of one binding, which then stands for null while the others keep resolving. A call and its
+   * arguments are one binding. Without it a failure is thrown, as an action needs it.
+   */
+  readonly failed?: ((error: unknown) => void) | undefined;
 }
 
 /** What one evaluation may spend: calls and template parts in all, and levels of nesting. */
@@ -39,21 +44,33 @@ export const newBudget = (): Evaluation['budget'] => ({ steps: MAX_EXPRESSION_PA
  * - Any other object, and any list, is resolved member by member. A key that starts with "@@" loses one "@".
  * - Everything else is itself.
  *
- * Throws A2uiError.
+ * Throws A2uiError, unless the evaluation has `failed`.
  */
 export function resolveDynamic(value: unknown, evaluation: Evaluation): unknown {
   if (Array.isArray(value)) return value.map(item => resolveDynamic(item, evaluation));
   if (!isObject(value)) return value;
+  if (Object.hasOwn(value, '@path') || Object.hasOwn(value, '@call')) return resolveBinding(value, evaluation);
+  return Object.fromEntries(Object.entries(value).map(([key, member]) => [key.startsWith('@@') ? key.slice(1) : key, resolveDynamic(member, evaluation)]));
+}
+
+function resolveBinding(value: Record<string, unknown>, evaluation: Evaluation): unknown {
+  const { failed } = evaluation;
+  if (failed !== undefined) {
+    try {
+      // What is inside this binding throws up to here.
+      return resolveBinding(value, { ...evaluation, failed: undefined });
+    } catch (error) {
+      failed(error);
+      return null;
+    }
+  }
   if (Object.hasOwn(value, '@path')) {
     const path = value['@path'];
     if (typeof path !== 'string') throw new A2uiError('EXPRESSION_ERROR', 'The @path of a data binding must be a string.');
     return evaluation.read(resolvePath(path, evaluation.scope.path));
   }
-  if (Object.hasOwn(value, '@call')) {
-    if (value['@call'] === '@index') return rowNumber(value.args, evaluation);
-    throw new A2uiError('EXPRESSION_ERROR', `Cannot call ${JSON.stringify(value['@call'])}: this renderer has no such function.`);
-  }
-  return Object.fromEntries(Object.entries(value).map(([key, member]) => [key.startsWith('@@') ? key.slice(1) : key, resolveDynamic(member, evaluation)]));
+  if (value['@call'] === '@index') return rowNumber(value.args, evaluation);
+  throw new A2uiError('EXPRESSION_ERROR', `Cannot call ${JSON.stringify(value['@call'])}: this renderer has no such function.`);
 }
 
 /** `@index`, the one system function: the number of the row around the value, plus an offset. */

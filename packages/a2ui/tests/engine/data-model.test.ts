@@ -47,10 +47,12 @@ describe('the data model', () => {
     expect(model.get('/')).toEqual({ user: { name: 'Ada' }, list: ['a', null, 'c'] });
 
     // Nothing is there, so nothing is made on the way and nobody is told. Nor is a null deleted twice.
-    for (const path of ['/gone/deep/er', '/user/token', '/list/1', '/list/9']) model.set(path, null);
+    // The standard asks only whether the whole path leads to a value: a list has none under a name, nor a text below itself.
+    for (const path of ['/gone/deep/er', '/user/token', '/list/1', '/list/9', '/list/x', '/list/x/y', '/list/01', '/list/-', '/user/name/z']) model.set(path, null);
     expect(told).toEqual([]);
     expect(model.get('/')).toEqual({ user: { name: 'Ada' }, list: ['a', null, 'c'] });
-    expect(codeOf(() => model.set('/list/x', null))).toBe('DATA_ERROR');
+    // A path that may not be written at all is still refused.
+    expect(['/list/~2', '/list/__proto__'].map(path => codeOf(() => model.set(path, null)))).toEqual(['DATA_ERROR', 'DATA_ERROR']);
   });
 
   // The proof's minor: a null at the root cleared more than the data.
@@ -107,6 +109,19 @@ describe('the data model', () => {
     expect(model.activeSubscriptions).toBe(0);
   });
 
+  it('keeps nothing of a path that nobody watches any more', () => {
+    const model = new DataModel();
+    const watched = (): number => (model as unknown as { watches: { children: Map<string, unknown> } }).watches.children.size;
+    const held = ['/a/b/c', '/a/b', '/d'].map(path => model.subscribe(path, () => {}));
+    expect(watched()).toBe(2);
+    held[1]!.unsubscribe();
+    expect(watched()).toBe(2);
+    held[0]!.unsubscribe();
+    expect(watched()).toBe(1);
+    held[2]!.unsubscribe();
+    expect(watched()).toBe(0);
+  });
+
   it('does not call a subscriber that another one just released', () => {
     const model = new DataModel({ a: 1 });
     const seen: string[] = [];
@@ -128,6 +143,25 @@ describe('the data model', () => {
     early.unsubscribe();
     late.unsubscribe();
     expect(model.activeSubscriptions).toBe(0);
+  });
+
+  it('tells nobody else when a subscriber disposes it in the middle of a write', () => {
+    for (const path of ['/', '/a']) {
+      const model = new DataModel({ a: 1 });
+      const seen: string[] = [];
+      model.subscribe(path, () => { seen.push('first'); model.dispose(); });
+      for (const late of [path, '/a']) model.subscribe(late, () => seen.push('late'));
+      model.set('/a', 2);
+      expect([seen, model.get('/a')], path).toEqual([['first'], 2]);
+    }
+  });
+
+  it('lets go of every subscriber on dispose, those of the root too', () => {
+    const model = new DataModel({ a: 1 });
+    for (const path of ['/', '/a']) model.subscribe(path, () => {});
+    model.dispose();
+    const { watches } = model as unknown as { watches: { children: Map<string, unknown>; listeners: { size: number } } };
+    expect([watches.children.size, watches.listeners.size]).toEqual([0, 0]);
   });
 
   it('tells every subscriber before it hands on what one of them threw', () => {

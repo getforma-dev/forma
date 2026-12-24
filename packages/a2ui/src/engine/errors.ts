@@ -39,13 +39,17 @@ export class A2uiError extends Error {
   }
 }
 
-/** The report for something thrown while the engine or the renderer worked. Text that is not our own stays in `detail`. */
-export function reportOf(error: unknown): Omit<A2uiReport, 'surfaceId'> {
-  if (!(error instanceof A2uiError)) {
-    return { code: 'EXECUTION_ERROR', level: 'error', origin: 'renderer', message: 'A component or a function threw.', detail: error };
-  }
-  const { code, message, path, componentId } = error;
-  return { code, level: 'error', origin: 'message', message, ...(path !== undefined && { path }), ...(componentId !== undefined && { componentId }) };
+/**
+ * The report for something thrown while the engine or the renderer worked for `componentId`. An error that names a
+ * component keeps its own. Text that is not our own stays in `detail`.
+ */
+export function reportOf(error: unknown, componentId?: string): Omit<A2uiReport, 'surfaceId'> {
+  const known = error instanceof A2uiError;
+  const id = (known ? error.componentId : undefined) ?? componentId;
+  const component = id !== undefined && { componentId: id };
+  if (!known) return { code: 'EXECUTION_ERROR', level: 'error', origin: 'renderer', message: 'A component or a function threw.', ...component, detail: error };
+  const { code, message, path } = error;
+  return { code, level: 'error', origin: 'message', message, ...(path !== undefined && { path }), ...component };
 }
 
 /** One sentence for what the checker found at `path`. It names the place and never the value there. */

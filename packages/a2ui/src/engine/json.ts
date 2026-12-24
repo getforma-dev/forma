@@ -1,6 +1,7 @@
 // JSON values: reading, copying, comparing and measuring them. Keys are always read as own keys.
 
-export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+/** Deeply readonly, because a read gives the model's own value: whoever wants to sort a list sorts a copy. */
+export type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
 
 export function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);

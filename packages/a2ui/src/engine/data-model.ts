@@ -87,7 +87,7 @@ export class DataModel {
     const segments = parsePointer(path);
     const before = readAt(this.root, segments);
     if (value === undefined || value === null) {
-      if (!this.remove(segments, before, path)) return;
+      if (!this.remove(segments, before)) return;
     } else {
       this.check(value, segments, path);
       if (jsonEquals(before, value)) return;
@@ -100,7 +100,8 @@ export class DataModel {
   subscribe(path: string, onChange: (value: Json | undefined) => void): Subscription {
     const segments = parsePointer(path);
     const read = (): Json | undefined => readAt(this.root, segments);
-    if (this.disposed) return { get value() { return read(); }, unsubscribe() {} };
+    // Data never nests deeper than the cap, so there is nothing to wait for below it, however long the path is.
+    if (this.disposed || segments.length > MAX_NESTING) return { get value() { return read(); }, unsubscribe() {} };
 
     let watch = this.watches;
     for (const segment of segments) {
@@ -108,7 +109,8 @@ export class DataModel {
       if (child === undefined) watch.children.set(segment, child = watchAt([...watch.path, segment], watch));
       watch = child;
     }
-    const stop = watch.listeners.add(onChange);
+    // One write may have a subscriber that ends the model and others after it.
+    const stop = watch.listeners.add(value => { if (!this.disposed) onChange(value); });
     this.live += 1;
     let active = true;
     return {
@@ -134,6 +136,7 @@ export class DataModel {
   dispose(): void {
     this.disposed = true;
     this.live = 0;
+    this.watches.listeners.close();
     this.watches.children.clear();
   }
 
@@ -173,22 +176,18 @@ export class DataModel {
   }
 
   /** Whether there was anything to remove. */
-  private remove(segments: readonly string[], before: Json | undefined, path: string): boolean {
+  private remove(segments: readonly string[], before: Json | undefined): boolean {
+    // The test is on the value at the whole path. Why nothing is there, or whether anything could be, does not matter.
+    if (before === undefined) return false;
     const last = segments.at(-1);
     if (last === undefined) {
       this.root = {};
       return !jsonEquals(before, {});
     }
-    let parent: Json | undefined = this.root;
-    for (const [depth, segment] of segments.entries()) {
-      // A list has no named members, so a name in its place is a mistake and not something absent.
-      if (Array.isArray(parent)) listIndex(segment, path);
-      if (depth < segments.length - 1) parent = memberOf(parent, segment);
-    }
-    if (before === undefined) return false;
-    if (Array.isArray(parent)) parent[Number(last)] = null;
-    else delete (parent as { [key: string]: Json })[last];
-    return before !== null || !Array.isArray(parent);
+    const parent = readAt(this.root, segments.slice(0, -1)) as Container;
+    if (!Array.isArray(parent)) return delete parent[last];
+    parent[Number(last)] = null;
+    return before !== null;
   }
 
   /** Tells who watches a place that changed from `before` to `after`. */
@@ -211,7 +210,6 @@ export class DataModel {
 
     const failures: unknown[] = [];
     for (const { path, listeners } of changed) {
-      if (this.disposed) break;
       if (listeners.size > 0) listeners.emit(error => failures.push(error), readAt(this.root, path));
     }
     failures.forEach(this.listenerFailed);

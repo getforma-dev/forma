@@ -38,6 +38,42 @@ describe('a message', () => {
   });
 });
 
+describe('a message that the caller still holds', () => {
+  it('is copied: what the caller changes afterwards reaches nothing', () => {
+    const { processor } = start();
+    const sent = { version: '1.0', createSurface: {
+      surfaceId: 's', catalogId: CATALOG.id, metadata: { extensions: { com_example: 1 } }, dataModel: { rows: [{ n: 1 }] }, components: [{ id: 'a', component: 'Text', style: { color: 'red' } }],
+    } };
+    processor.processMessages(sent);
+    const { metadata, dataModel, components: [first] } = sent.createSurface;
+    metadata.extensions.com_example = dataModel.rows[0]!.n = 2;
+    first!.style.color = 'blue';
+    const surface = processor.surface('s')!;
+    expect([surface.metadata(), surface.dataModel.get('/'), surface.component('a').property('style')]).toEqual([{ extensions: { com_example: 1 } }, { rows: [{ n: 1 }] }, { color: 'red' }]);
+  });
+
+  it('is read once after it is measured, so what was checked is what is stored', () => {
+    // Whichever read turns, the id that is stored is one that the check saw.
+    for (let turn = 1; turn <= 8; turn += 1) {
+      const { processor, surface, codes } = startSurface();
+      let reads = 0;
+      processor.processMessages(components({ component: 'Text', get id() { reads += 1; return reads < turn ? 'ok' : '__proto__'; } }));
+      expect(reads).toBe(2);
+      expect([surface.componentIds(), codes().length], `turn ${turn}`).toEqual(turn > 2 ? [['ok'], 0] : [[], 1]);
+    }
+  });
+
+  it('may throw when it is read, and the rest of the call runs', () => {
+    const { processor, reports } = start();
+    const boom = (): never => { throw new Error('boom'); };
+    const list: unknown[] = [{ version: '1.0', get createSurface() { return boom(); } }, null, create('after')];
+    Object.defineProperty(list, 1, { get: boom });
+    expect(() => processor.processMessages(list)).not.toThrow();
+    expect(reports.map(({ code, surfaceId }) => [code, surfaceId])).toEqual([['EXECUTION_ERROR', ''], ['EXECUTION_ERROR', '']]);
+    expect(processor.surfaceIds()).toEqual(['after']);
+  });
+});
+
 describe('a message is applied whole or not at all', () => {
   it('stores no component of a message with a bad one, and keeps what was there', () => {
     const { processor, surface, reports } = startSurface({ components: [text('root', 'first')] });
@@ -79,6 +115,18 @@ describe('a message is applied whole or not at all', () => {
     processor.processMessages([components(text('a', '1')), data('/n', 1), components(text('a', '2')), data('/n', 2)]);
     expect(seen).toEqual([[undefined, 0], ['2', 2]]);
   });
+});
+
+it('an effect that sends messages does not run again for what the listeners read', () => {
+  const { processor } = start();
+  processor.onSurfaceCreated(surface => { surface.component('a').property('text'); });
+  let runs = 0;
+  createRoot(() => createEffect(() => {
+    runs += 1;
+    processor.processMessages(create('s', { components: [text('a', 'first')] }));
+  }));
+  processor.processMessages(components(text('a', 'second')));
+  expect([runs, processor.surface('s')!.component('a').property('text')]).toEqual([1, 'second']);
 });
 
 describe('a surface', () => {
@@ -188,6 +236,11 @@ describe('the processor', () => {
     const now = new Date(0);
     const { environment } = startSurface({}, { locale: 'fr', timeZone: 'Europe/Paris', now: () => now, onOpenUrl: () => false }).surface;
     expect([environment.locale, environment.timeZone, environment.now(), environment.onOpenUrl?.('x')]).toEqual(['fr', 'Europe/Paris', now, false]);
+  });
+
+  it('takes the first of two catalogs with one id', () => {
+    const second: Catalog = { ...CATALOG };
+    expect(startSurface({}, { catalogs: [CATALOG, second] }).surface.resolveCatalog()).toBe(CATALOG);
   });
 
   it('keeps two processors apart', () => {

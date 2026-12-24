@@ -23,7 +23,9 @@ export function resolveAction(action: unknown, componentId: string, evaluation: 
   if (!isObject(event) || typeof event.name !== 'string') throw invalid('must have an event with a name');
   const { name, context = {} } = event;
   if (!isObject(context)) throw invalid('must have an object for its context');
-  const userMessage = resolveDynamic(event.userMessage, evaluation);
+  // The standard's order: the context first, then the sentence. A sentence that is null is absent.
+  const resolved = Object.fromEntries(Object.entries(context).map(([key, value]) => [key, resolveDynamic(value, evaluation)]));
+  const userMessage = resolveDynamic(event.userMessage, evaluation) ?? undefined;
   if (userMessage !== undefined && typeof userMessage !== 'string') throw invalid('must have text for its userMessage');
 
   const catalogId = surface.component(componentId).catalog()?.id;
@@ -35,6 +37,6 @@ export function resolveAction(action: unknown, componentId: string, evaluation: 
     ...(catalogId !== undefined && catalogId !== surface.catalogId && { catalogId }),
     timestamp: surface.environment.now().toISOString(),
     // Copied without the members that are undefined.
-    context: copyJson(Object.fromEntries(Object.entries(context).map(([key, value]) => [key, resolveDynamic(value, evaluation)]))) as Record<string, unknown>,
+    context: copyJson(resolved) as Record<string, unknown>,
   };
 }

@@ -6,14 +6,14 @@ import type { AgentToRendererMessage, Component, CreateSurface, UpdateComponents
 import type { Catalog } from './catalog.js';
 import { DataModel } from './data-model.js';
 import { A2uiError, describeIssue, reportOf, type A2uiReport } from './errors.js';
-import { isObject, isPrototypeKey, nestsDeeper, type Json } from './json.js';
+import { copyJson, isObject, isPrototypeKey, nestsDeeper, type Json } from './json.js';
 import { MAX_COMPONENTS, MAX_NESTING, MAX_SURFACES, MAX_WARNINGS } from './limits.js';
 import { Listeners } from './listeners.js';
 import { isPointer } from './pointer.js';
 import { SurfaceModel, type Candidate, type Environment, type SurfaceControl } from './surface.js';
 
 export interface ProcessorOptions<I = unknown> {
-  /** Every catalog a surface may use, in order of preference. The list never changes. */
+  /** Every catalog a surface may use, in order of preference: of two with one id the first counts. The list never changes. */
   catalogs: readonly Catalog<I>[];
   /** The default is the language of the document. */
   locale?: string;
@@ -37,7 +37,9 @@ export class MessageProcessor<out I = unknown> {
   private disposed = false;
 
   constructor({ catalogs, locale = pageLanguage(), timeZone, now, onOpenUrl }: ProcessorOptions<I>) {
-    this.catalogs = new Map(catalogs.map(catalog => [catalog.id, catalog]));
+    const byId = new Map<string, Catalog<I>>();
+    for (const catalog of catalogs) if (!byId.has(catalog.id)) byId.set(catalog.id, catalog);
+    this.catalogs = byId;
     this.environment = { locale, timeZone, now: () => now?.() ?? new Date(), ...(onOpenUrl && { onOpenUrl }) };
   }
 
@@ -48,10 +50,16 @@ export class MessageProcessor<out I = unknown> {
    */
   processMessages(messages: unknown): void {
     batch(() => untrack(() => {
-      for (const message of Array.isArray(messages) ? messages : [messages]) {
+      const list: readonly unknown[] = Array.isArray(messages) ? messages : [messages];
+      for (let index = 0; index < list.length; index += 1) {
         if (this.disposed) return;
+        let message: unknown;
         try {
-          this.apply(message);
+          message = list[index];
+          if (nestsDeeper(message, MAX_NESTING)) throw new A2uiError('RECURSION_LIMIT_EXCEEDED', `Global recursion limit exceeded: a message may nest ${MAX_NESTING} levels deep.`);
+          // The caller's object may be live. From here on it is not read again, so what was checked is what is stored.
+          message = copyJson(message);
+          this.apply(readMessage(message));
         } catch (error) {
           this.report({ ...reportOf(error), surfaceId: surfaceIdOf(message) });
         }
@@ -102,9 +110,7 @@ export class MessageProcessor<out I = unknown> {
     for (const listeners of [this.created, this.deleted, this.reports, this.actions]) listeners.close();
   }
 
-  private apply(message: unknown): void {
-    if (nestsDeeper(message, MAX_NESTING)) throw new A2uiError('RECURSION_LIMIT_EXCEEDED', `Global recursion limit exceeded: a message may nest ${MAX_NESTING} levels deep.`);
-    const sent = readMessage(message);
+  private apply(sent: AgentToRendererMessage): void {
     if ('createSurface' in sent) this.createSurface(sent.createSurface);
     else if ('updateComponents' in sent) this.updateComponents(sent.updateComponents);
     else if ('updateDataModel' in sent) this.updateDataModel(sent.updateDataModel);
@@ -176,13 +182,11 @@ export class MessageProcessor<out I = unknown> {
   }
 
   /** The check phase: every rule about the candidate as a whole. A rule throws, and nothing was written yet. */
-  private check({ surfaceId, incoming, stored, storedCount }: Candidate<I>): void {
-    const added = new Set<string>();
+  private check({ surfaceId, incoming, idCount }: Candidate<I>): void {
     incoming.forEach(({ component: { id } }, index) => {
       if (isPrototypeKey(id)) throw new A2uiError('VALIDATION_FAILED', `components/${index}/id is not valid.`, { path: `/components/${index}/id` });
-      if (stored(id) === undefined) added.add(id);
     });
-    if (storedCount + added.size > MAX_COMPONENTS) throw new A2uiError('INTEGRITY_ERROR', `Surface ${surfaceId} would hold more than ${MAX_COMPONENTS} components.`, { path: '/components' });
+    if (idCount > MAX_COMPONENTS) throw new A2uiError('INTEGRITY_ERROR', `Surface ${surfaceId} would hold more than ${MAX_COMPONENTS} components.`, { path: '/components' });
   }
 
   private report(report: A2uiReport): void {
@@ -192,7 +196,8 @@ export class MessageProcessor<out I = unknown> {
       this.warnings.add(kind);
     }
     // A listener that also throws on the report of its own failure is not told again.
-    this.reports.emit(error => { if (report.origin !== 'host') this.hostFailed(report.surfaceId, error); }, report);
+    // A report can come out of an effect, which must not depend on what a listener reads.
+    untrack(() => this.reports.emit(error => { if (report.origin !== 'host') this.hostFailed(report.surfaceId, error); }, report));
   }
 
   /** A callback of the application threw. That is no fault of the message, and what was applied stays. */
@@ -225,9 +230,13 @@ function readMessage(message: unknown): AgentToRendererMessage {
 
 /** The surface a message is about, or "" when it names none, or more than one. */
 function surfaceIdOf(message: unknown): string {
-  if (!isObject(message)) return '';
-  const ids = Object.values(message).flatMap(body => (isObject(body) && typeof body.surfaceId === 'string' ? [body.surfaceId] : []));
-  return ids.length === 1 ? ids[0] as string : '';
+  try {
+    const ids = isObject(message) ? Object.values(message).flatMap(body => (isObject(body) && typeof body.surfaceId === 'string' ? [body.surfaceId] : [])) : [];
+    return ids.length === 1 ? ids[0] as string : '';
+  } catch {
+    // A live object of the caller, whose copy failed for the same reason.
+    return '';
+  }
 }
 
 /** Read without the DOM's types: the engine also runs where there is no document. */

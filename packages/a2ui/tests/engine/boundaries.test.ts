@@ -60,6 +60,19 @@ function withoutDom(extra?: string): string[] {
     .filter(({ file }) => file?.fileName.startsWith(ENGINE)).map(({ messageText }) => ts.flattenDiagnosticMessageText(messageText, ' '));
 }
 
+it('the compiler refuses to change a value that a read gave', () => {
+  const read = "import { DataModel } from './data-model.js'; import type { Json } from './json.js'; const model = new DataModel(); const value = model.get('/l');";
+  const wrong = {
+    'as a list': `${read} if (value !== undefined && value !== null && typeof value === 'object' && 'sort' in value) (value as readonly Json[]).sort();`,
+    'handed on as a list': `${read} export const list: Json[] | undefined = value as readonly Json[] | undefined;`,
+    'as an object': `${read} (value as Extract<Json, { readonly [key: string]: Json }>).x = 1;`,
+    'as a subscriber': `${read} model.subscribe('/l', changed => { const list: Json[] | undefined = changed as Exclude<typeof changed, null | string | number | boolean | { readonly [key: string]: Json }>; list?.sort(); });`,
+  };
+  for (const [name, code] of Object.entries(wrong)) expect(withoutDom(code).join(), name).toMatch(/readonly|only permits reading/);
+  // What is written may be the caller's own, mutable list.
+  expect(withoutDom(`${read} const mine: number[] = [3, 1]; model.set('/l', mine); mine.sort();`)).toEqual([]);
+}, 60_000);
+
 it('engine/ compiles where there is no DOM', () => {
   expect(withoutDom()).toEqual([]);
   expect(withoutDom('export const node = document.createElement("p");').join()).toContain("'document'");

@@ -38,6 +38,29 @@ describe('a dynamic value', () => {
     expect(() => resolve({ '@call': '@index' }, {})).toThrow(/inside a collection template/);
   });
 
+  describe('that fails', () => {
+    const options = [{ label: { '@path': '/title' }, value: 'y' }, { label: { '@path': '/bad~2' }, value: 'n' }, { label: { '@call': 'nothing' }, value: { '@path': 'id' } }];
+
+    it('is null where the evaluation takes failures, and every other binding of the value keeps resolving', () => {
+      const failures: unknown[] = [];
+      const more = { scope: { path: '/rows/2', index: 2 }, failed: (error: unknown) => failures.push(error) };
+      expect(resolve(options, more)).toEqual([{ label: 'T', value: 'y' }, { label: null, value: 'n' }, { label: null, value: 'r2' }]);
+      expect(failures).toEqual([expect.objectContaining({ code: 'DATA_ERROR' }), expect.objectContaining({ code: 'EXPRESSION_ERROR' })]);
+    });
+
+    it('fails as a whole call when one of its arguments does', () => {
+      const failures: unknown[] = [];
+      const more = { scope: { path: '/rows/2', index: 2 }, failed: (error: unknown) => failures.push(error) };
+      expect(resolve({ at: { '@call': '@index', args: { offset: { '@path': '/bad~2' } } } }, more)).toEqual({ at: null });
+      // Not a second one for an offset that is null.
+      expect(failures).toEqual([expect.objectContaining({ code: 'DATA_ERROR' })]);
+    });
+
+    it('is thrown where the evaluation takes none', () => {
+      expect(() => resolve(options)).toThrow(expect.objectContaining({ code: 'DATA_ERROR' }));
+    });
+  });
+
   it('keeps a key named __proto__ an ordinary key', () => {
     const value = resolve(JSON.parse('{"__proto__": {"polluted": {"@path": "id"}}}')) as object;
     expect([Object.getPrototypeOf(value), Object.entries(value)]).toEqual([Object.prototype, [['__proto__', { polluted: 'r2' }]]]);

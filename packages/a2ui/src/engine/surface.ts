@@ -4,7 +4,8 @@ import type { Component, Metadata, UserAction } from '../generated/types.js';
 import type { Catalog } from './catalog.js';
 import type { DataModel } from './data-model.js';
 import type { A2uiReport, ReportCode } from './errors.js';
-import { copyJson, jsonEquals, own } from './json.js';
+import { jsonEquals, own } from './json.js';
+import { MAX_COMPONENTS } from './limits.js';
 import { Listeners } from './listeners.js';
 
 /** What the page is, for everything that runs in a surface. One object for every surface of a processor. */
@@ -43,8 +44,8 @@ export interface Candidate<I = unknown> {
   readonly incoming: readonly ResolvedComponent<I>[];
   /** What the surface holds now under an id. */
   stored(id: string): ResolvedComponent<I> | undefined;
-  /** How many components the surface holds now. */
-  readonly storedCount: number;
+  /** How many ids the surface would hold: those that were sent, and those that a reader waits for. */
+  readonly idCount: number;
 }
 
 /** What the processor gives a surface it makes. */
@@ -65,7 +66,7 @@ export interface SurfaceHost<I> {
 export interface SurfaceControl<I> {
   readonly surface: SurfaceModel<I>;
   candidate(incoming: readonly ResolvedComponent<I>[]): Candidate<I>;
-  /** Replaces the component of that id whole. Call it in a batch: a reader must not see half a component. */
+  /** Replaces the component of that id whole, and keeps the object it is given. Call it in a batch: a reader must not see half a component. */
   store(resolved: ResolvedComponent<I>): void;
   /** Tells the onDisposed listeners, then ends the data model. */
   dispose(): void;
@@ -121,7 +122,7 @@ class StoredComponent<I> implements ComponentModel<I> {
   store({ component, catalog }: ResolvedComponent<I>): void {
     if (catalog === this.current?.catalog && jsonEquals(this.current.component, component)) return;
     // A property that did not change keeps its old value, so its signal is set to what it holds and wakes nobody.
-    const members = Object.entries(copyJson(component) as Component).map(([name, value]) => {
+    const members = Object.entries(component).map(([name, value]) => {
       const before = this.sent(name);
       return [name, jsonEquals(before, value) ? before : value];
     });
@@ -147,9 +148,8 @@ export class SurfaceModel<out I = unknown> {
   readonly dataModel: DataModel;
 
   private readonly host: SurfaceHost<I>;
-  /** Every id that was read or sent. */
+  /** Every id that was read or sent, up to MAX_COMPONENTS. Nothing leaves it: an effect may still hold a signal of any of them. */
   private readonly models = new Map<string, StoredComponent<I>>();
-  private storedCount = 0;
   /** The codes already reported for a component, until it is sent again. */
   private readonly reported = new Map<string, Set<ReportCode>>();
   private readonly disposedListeners = new Listeners<[]>();
@@ -169,15 +169,23 @@ export class SurfaceModel<out I = unknown> {
     const surface = new SurfaceModel<I>(host);
     return {
       surface,
-      candidate: incoming => ({ surfaceId: surface.id, incoming, stored: id => surface.models.get(id)?.current, storedCount: surface.storedCount }),
+      candidate: incoming => ({
+        surfaceId: surface.id, incoming, stored: id => surface.models.get(id)?.current,
+        idCount: surface.models.size + new Set(incoming.map(({ component }) => component.id).filter(id => !surface.models.has(id))).size,
+      }),
       store: resolved => surface.store(resolved),
       dispose: () => surface.dispose(),
     };
   }
 
-  /** The same object for the same id, before and after the component arrives. */
+  /**
+   * The same object for the same id, before and after the component arrives. An id that is one too many for the surface
+   * gives an object that is not kept and stays empty: no component of that id can arrive any more.
+   */
   component(id: string): ComponentModel<I> {
-    return this.model(id);
+    if (this.models.has(id) || this.models.size < MAX_COMPONENTS) return this.model(id);
+    this.report({ code: 'INTEGRITY_ERROR', level: 'warning', origin: 'message', message: `Surface ${this.id} names more than ${MAX_COMPONENTS} components. The others are left out.` });
+    return new StoredComponent<I>(id);
   }
 
   /** The ids of the components that have arrived, in the order in which they were first asked for or sent. */
@@ -211,7 +219,10 @@ export class SurfaceModel<out I = unknown> {
     this.host.report({ ...report, surfaceId: this.id });
   }
 
-  /** Calls `listener` once, when the surface is deleted or its processor is disposed. A later listener is never called. */
+  /**
+   * Calls `listener` once, when the surface is deleted or its processor is disposed. A later listener is never called.
+   * Make no surface of the same id in it: `onSurfaceDeleted` is told of this one only afterwards. Do that there.
+   */
   onDisposed(listener: () => void): () => void {
     return this.disposedListeners.add(listener);
   }
@@ -224,7 +235,6 @@ export class SurfaceModel<out I = unknown> {
 
   private store(resolved: ResolvedComponent<I>): void {
     const model = this.model(resolved.component.id);
-    if (model.current === undefined) this.storedCount += 1;
     model.store(resolved);
     this.reported.delete(model.id);
   }

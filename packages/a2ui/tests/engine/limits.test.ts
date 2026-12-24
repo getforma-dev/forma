@@ -70,6 +70,43 @@ describe('a cap is refused one past its number, and nothing is stored', () => {
     expect([codes().at(-1), processor.surfaceIds()]).toEqual([['INTEGRITY_ERROR', 't'], ['s']]);
   });
 
+  it('for the ids of a surface that are only read: past it they are given out and not kept', () => {
+    const { processor, surface, reports } = startSurface({ components: [{ id: 'root', component: 'Column' }] });
+    const kept = surface.component('waits');
+    for (let index = 0; index < limits.MAX_COMPONENTS + 500; index += 1) surface.component(`missing${index}`).type();
+    expect((surface as unknown as { models: Map<string, unknown> }).models.size).toBe(limits.MAX_COMPONENTS);
+    expect(reports).toEqual([{ code: 'INTEGRITY_ERROR', level: 'warning', origin: 'message', message: expect.stringContaining('names more than 10000 components'), surfaceId: 's' }]);
+    const extra = surface.component('extra');
+    expect([extra.id, extra.type(), surface.component('extra') === extra, surface.component('waits') === kept]).toEqual(['extra', undefined, false, true]);
+    // What a reader already waits for still arrives. A new id is refused, so the object above never misses it.
+    processor.processMessages([components({ id: 'waits', component: 'Text' }), components({ id: 'extra', component: 'Text' })]);
+    expect([kept.type(), extra.type(), surface.componentIds()]).toEqual(['Text', undefined, ['root', 'waits']]);
+    expect(reports.slice(1).map(({ code, level, path }) => [code, level, path])).toEqual([['INTEGRITY_ERROR', 'error', '/components']]);
+  });
+
+  it('for a list index, also where a null or nothing is in the place of the list', () => {
+    for (const a of [null, undefined, []]) {
+      const model = new DataModel(a === undefined ? {} : { a });
+      const before = structuredClone(model.get('/'));
+      expect(() => model.set(`/a/${limits.MAX_LIST_INDEX + 1}`, 1)).toThrow(expect.objectContaining({ code: 'DATA_ERROR' }));
+      expect(model.get('/')).toEqual(before);
+      model.set(`/a/${limits.MAX_LIST_INDEX}`, 1);
+      expect(model.get('/a')).toHaveLength(limits.MAX_LIST_INDEX + 1);
+    }
+  });
+
+  it('for the length of a path that is watched', () => {
+    const model = new DataModel();
+    const seen: unknown[] = [];
+    const deepest = '/p'.repeat(limits.MAX_NESTING);
+    model.subscribe(deepest, value => seen.push(value));
+    const beyond = model.subscribe('/p'.repeat(limits.MAX_NESTING + 1), () => seen.push('beyond'));
+    expect([model.activeSubscriptions, beyond.value]).toEqual([1, undefined]);
+    beyond.unsubscribe();
+    model.set(deepest, 1);
+    expect([seen, model.activeSubscriptions]).toEqual([[1], 1]);
+  });
+
   it('for the live surfaces of a processor', () => {
     const { processor, codes } = start();
     processor.processMessages(Array.from({ length: limits.MAX_SURFACES + 1 }, (_, index) => create(`s${index}`)));
