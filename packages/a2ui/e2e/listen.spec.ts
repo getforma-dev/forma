@@ -13,6 +13,8 @@ test('each step of the manual check finds what it names', async ({ page }) => {
   expect(await toldOf(page, '[data-a2ui-id=name] input')).toMatchObject({ name: 'Your name', description: 'As it is in your passport. Enter your name.' });
   expect(await toldOf(page, '[data-a2ui-id=send]')).toMatchObject({ name: 'Send', description: 'Accept the terms first.' });
   expect((await audit(page)).violations).toEqual([]);
+  // With the stylesheet as it is published: what a person hears is what an application ships, and what they see too.
+  expect(await page.locator('.a2ui-surface').evaluate(frame => { const { borderTopStyle, borderTopWidth } = getComputedStyle(frame); return [borderTopStyle, borderTopWidth]; })).toEqual(['solid', '1px']);
 
   await page.getByRole('searchbox', { name: 'City' }).fill('ber');
   await page.clock.runFor(1_000);
