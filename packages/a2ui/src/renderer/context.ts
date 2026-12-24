@@ -88,7 +88,7 @@ export class Context implements RenderContext {
     const results = this.counted((read, count) => {
       const { validationResults } = evaluateChecks(this.model.property('@checks'), this.evaluation(read));
       // A result is something to keep, whatever it says.
-      for (const { message = '' } of validationResults) count(message.length + 1, 0);
+      for (const { message = '' } of validationResults) count(message.length + 1);
       return validationResults;
     });
     // Without an answer nothing was checked, and that is no reason to let a person go on.
@@ -186,28 +186,38 @@ export class Context implements RenderContext {
   private counted<T>(compute: (read: Read, count: Count, again: () => void) => T): () => T | undefined {
     const { view, instance } = this;
     const { bounds } = view;
-    let [characters, rows] = [0, 0];
-    /** Gives back what the last run counted. An instance that has left gave everything back by itself. */
-    const drop = (texts = true, lists = true): void => {
-      if (instance.released) return;
-      if (texts) bounds.take('characters', -characters, instance.holds);
-      if (lists) bounds.take('rows', -rows, instance.holds);
-      if (texts) characters = 0;
-      if (lists) rows = 0;
+    let characters = 0;
+    let rows = 0;
+    // Most settings hold a short text and no list, in thousands of rows: nothing here is done for a count of nothing.
+    /** Gives back the texts that the last run counted. An instance that has left gave everything back by itself. */
+    const again = (): void => {
+      if (characters !== 0 && !instance.released) bounds.take('characters', -characters, instance.holds);
+      characters = 0;
     };
-    const count: Count = (more, values = 1, lists = 0) => {
-      // What is looked at is work of this drawing, whether it is kept or not.
-      spend(view.budget, 'values', values);
-      bounds.take('characters', more, instance.holds);
-      characters += more;
-      bounds.take('rows', lists, instance.holds);
-      rows += lists;
+    const drop = (): void => {
+      again();
+      if (rows !== 0 && !instance.released) bounds.take('rows', -rows, instance.holds);
+      rows = 0;
+    };
+    const count: Count = (more, values = 0, lists = 0) => {
+      // What is looked at is work of this drawing, whether it is kept or not. One value alone is not counted: there are
+      // no more of those than settings.
+      if (values !== 0) spend(view.budget, 'values', values);
+      if (more !== 0) {
+        bounds.take('characters', more, instance.holds);
+        characters += more;
+      }
+      if (lists !== 0) {
+        bounds.take('rows', lists, instance.holds);
+        rows += lists;
+      }
     };
     return tracked(view, instance, read => {
-      const [before, lists] = [characters, rows];
+      const before = characters;
+      const lists = rows;
       drop();
       try {
-        return compute(read, count, () => drop(true, false));
+        return compute(read, count, again);
       } catch (error) {
         // What is refused is not drawn, so it takes no room from the others.
         drop();

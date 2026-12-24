@@ -186,25 +186,30 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
     round += 1;
     const known = before.length > 0 ? new Map(before.map(instance => [instance.key, instance])) : undefined;
     // No more than could have a place if all that are here went away, and one more to tell that something is left out.
-    const named = references(bounds.room('nodes') + before.length + 1).flatMap(reference => {
-      if (!isLong(reference.id)) return { reference, ...described(view, reference, known) };
-      // Every row would repeat the id: in its key, on its element, and in each DOM id below.
-      view.report(new A2uiError('RECURSION_LIMIT_EXCEEDED', `A component whose id has more than ${MAX_PATH} characters is not drawn.`), { componentId: reference.id });
-      return [];
-    });
-    // An instance stops counting when it is about to leave, before the one in its place is made.
-    const staying = new Set(named.map(({ kept }) => kept));
-    for (const instance of before) if (!staying.has(instance)) leave(view, instance);
+    const all = references(bounds.room('nodes') + before.length + 1);
+    /** The key of each reference, where there is something that it may stand for already. A first drawing has nothing to compare, and a long id is never put into a key. */
+    const keys = known && all.map(reference => (isLong(reference.id) ? '' : keyOf(view, reference)));
+    if (known !== undefined) {
+      // An instance stops counting when it is about to leave, before the one in its place is made.
+      const staying = new Set(keys);
+      for (const instance of before) if (instance.mended || !staying.has(instance.key)) leave(view, instance);
+    }
     // From the end, as core makes its rows. So of the rows of a list the first are the ones without a place.
     const now: Held[] = [];
     let out: Reference | undefined;
-    for (let index = named.length - 1; index >= 0; index -= 1) {
-      const { reference, kept, ...about } = named[index] as typeof named[number];
-      if (kept !== undefined) now.push(kept);
-      else if (bounds.room('nodes') > 0) now.push(instanceOf(view, parent, property, reference, about, round));
+    let long: Reference | undefined;
+    for (let index = all.length - 1; index >= 0; index -= 1) {
+      const reference = all[index] as Reference;
+      const key = keys?.[index];
+      const instance = key === undefined ? undefined : known?.get(key);
+      // Every row would repeat a long id: in its key, on its element, and in each DOM id below.
+      if (isLong(reference.id)) long = reference;
+      else if (instance !== undefined && !instance.mended) now.push(instance);
+      else if (bounds.room('nodes') > 0) now.push(instanceOf(view, parent, property, reference, key ?? keyOf(view, reference), round));
       else out = reference;
     }
     now.reverse();
+    if (long !== undefined) view.report(new A2uiError('RECURSION_LIMIT_EXCEEDED', `A component whose id has more than ${MAX_PATH} characters is not drawn.`), { componentId: long.id });
     if (out !== undefined) {
       bounds.wait(retry);
       view.report(bounds.full('nodes'), { componentId: out.id });
@@ -294,18 +299,18 @@ function drawable(view: View, instances: readonly Held[]): readonly Held[] {
   });
 }
 
-/** What a reference would draw now, and the instance that stands for it already, unless something else must be drawn. */
-function described({ surface }: View, { id, suffix }: Reference, known: ReadonlyMap<string, Held> | undefined): Pick<Held, 'key' | 'type' | 'catalog'> & { kept: Held | undefined } {
+/** What says which component a reference draws now: its type, where that is from, its id, and in a template its row. */
+function keyOf({ surface }: View, { id, suffix }: Reference): string {
   const model = surface.component(id);
-  const type = model.type();
   const catalog = model.catalog();
-  const key = `${type ?? ''}${catalog === undefined || catalog.id === surface.catalogId ? '' : `@${catalog.id}`}:${id}${suffix}`;
-  const before = known?.get(key);
-  return { key, type, catalog, kept: before === undefined || before.mended ? undefined : before };
+  return `${model.type() ?? ''}${catalog === undefined || catalog.id === surface.catalogId ? '' : `@${catalog.id}`}:${id}${suffix}`;
 }
 
 /** A new instance in its place, which counts as one node of the surface from here on. */
-function instanceOf({ bounds }: View, parent: Held | undefined, property: string, { id, scope, suffix }: Reference, { key, type, catalog }: Pick<Held, 'key' | 'type' | 'catalog'>, round: number): Held {
+function instanceOf({ surface, bounds }: View, parent: Held | undefined, property: string, { id, scope, suffix }: Reference, key: string, round: number): Held {
+  const model = surface.component(id);
+  const type = model.type();
+  const catalog = model.catalog();
   const holds = noHolds();
   bounds.take('nodes', 1, holds);
   const depth = parent === undefined ? 0 : parent.depth + 1;

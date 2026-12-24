@@ -3,16 +3,13 @@
 import { A2uiError } from '../engine/errors.js';
 import { MAX_NODES, MAX_ROWS, MAX_SUBSCRIPTIONS, MAX_TEXT } from '../engine/limits.js';
 
-/** The most of each thing, and what a report calls it. */
-const CAPS = {
-  nodes: [MAX_NODES, 'components'],
-  characters: [MAX_TEXT, 'characters of text'],
-  rows: [MAX_ROWS, 'rows in the lists of its components'],
-  subscriptions: [MAX_SUBSCRIPTIONS, 'places in the data to read'],
-} as const;
+/** The most of each thing. */
+const MOST = { nodes: MAX_NODES, characters: MAX_TEXT, rows: MAX_ROWS, subscriptions: MAX_SUBSCRIPTIONS };
+/** What a report calls each. */
+const NAMES = { nodes: 'components', characters: 'characters of text', rows: 'rows in the lists of its components', subscriptions: 'places in the data to read' };
 
 /** What is counted: components in their places, characters of text, rows of the lists in settings, and data subscriptions. */
-export type Counted = keyof typeof CAPS;
+export type Counted = keyof typeof MOST;
 export type Holds = Record<Counted, number>;
 
 export const noHolds = (): Holds => ({ nodes: 0, characters: 0, rows: 0, subscriptions: 0 });
@@ -33,24 +30,28 @@ export class Bounds {
 
   /** How many more fit. */
   room(what: Counted): number {
-    return CAPS[what][0] - this.holds[what];
+    return MOST[what] - this.holds[what];
   }
 
-  /** Counts `amount` more for `holder`, or fewer. Throws `Full`, and counts nothing, when that is more than fit. */
+  /** Counts `amount` more for `holder`, or fewer. Throws `Full`, and counts nothing, when that is more than fit. Every text of every row comes through here. */
   take(what: Counted, amount: number, holder: Holds): void {
-    if (amount > this.room(what)) throw this.full(what);
-    this.holds[what] += amount;
+    const held = this.holds[what] + amount;
+    if (held > MOST[what] && amount > 0) throw this.full(what);
+    this.holds[what] = held;
     holder[what] += amount;
   }
 
   /** Gives back what `holder` has while it follows the data: everything but its own place among the components. */
   release(holder: Holds): void {
-    for (const what of ['characters', 'rows', 'subscriptions'] as const) this.take(what, -holder[what], holder);
+    const { holds } = this;
+    holds.characters -= holder.characters;
+    holds.rows -= holder.rows;
+    holds.subscriptions -= holder.subscriptions;
+    holder.characters = holder.rows = holder.subscriptions = 0;
   }
 
   full(what: Counted): Full {
-    const [most, name] = CAPS[what];
-    return new Full('RECURSION_LIMIT_EXCEEDED', `Surface "${this.surfaceId}" has more than ${most} ${name}. What does not fit is left out.`);
+    return new Full('RECURSION_LIMIT_EXCEEDED', `Surface "${this.surfaceId}" has more than ${MOST[what]} ${NAMES[what]}. What does not fit is left out.`);
   }
 
   /** Notes that something was left out. `again` is called once, when there may be room for it. For what is gone by then it must do nothing. */

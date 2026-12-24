@@ -112,7 +112,8 @@ function resolveBinding(value: Record<string, unknown>, evaluation: Evaluation):
     if (typeof result === 'string' && !Object.hasOwn(value, '@path')) evaluation.made?.(result.length);
     return result;
   }
-  spend(evaluation.budget, 'values', 1);
+  // Asked without a call, because every binding of every row comes through here.
+  if ((evaluation.budget.values -= 1) < 0) spend(evaluation.budget, 'values', 0);
   if (Object.hasOwn(value, '@path')) {
     const path = value['@path'];
     if (typeof path !== 'string') throw new A2uiError('EXPRESSION_ERROR', 'The @path of a data binding must be a string.');

@@ -17,9 +17,9 @@ export interface ComponentImplementation {
 }
 
 /**
- * Hears what a value costs that will be drawn: the length of each text, how many `values` were looked at to make it if
- * that is more than the one, and how many `rows` a list of the component's own will draw. It throws when the surface
- * holds too much already, or when this drawing has looked at all that it may. Call it before the work is done.
+ * Hears what a value costs that will be drawn: the length of each text, how many `values` were looked at to make it
+ * where that is a list or an object, and how many `rows` a list of the component's own will draw. It throws when the
+ * surface holds too much already, or when this drawing has looked at all that it may. Call it before the work is done.
  */
 export type Count = (characters: number, values?: number, rows?: number) => void;
 
