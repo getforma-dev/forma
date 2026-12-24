@@ -4,7 +4,7 @@ import type { Rules } from '../../../../../scripts/agent-ui-profile.mjs';
 import { MessageProcessor, resolveDynamic, type A2uiReport, type ProcessorOptions } from '../../../src/engine.js';
 import { catalogFromDocument } from '../../../src/testing.js';
 import { basicCatalog, catalogAt, catalogsFor } from '../catalogs.js';
-import { assertError, assertRoutes, assertSurfaces, evaluationOf, REFUSES_THE_CALL, ROUTES_BY_THE_OLDER_KEY } from '../expectations.js';
+import { assertError, assertRoutes, assertSurfaces, evaluationOf, REFUSES_THE_CALL } from '../expectations.js';
 import { requirePreset, settingsFor } from '../settings.js';
 import { isFields, LABELS, onlyKeys, readUpstreamJson, type Case, type Fields } from '../suites.js';
 
@@ -45,9 +45,11 @@ export function processMessages(testCase: Case, rules?: Rules): void {
     if (call.expectError !== undefined) {
       assertError(call.expectError, reports, where);
       if (REFUSES_THE_CALL.has(testCase.name)) assert.match(reports[0]?.path ?? '', /^\/components\/\d+\/./, `${where}: the call is refused, not the component`);
-    } else assert.deepEqual(reports.filter(({ level }) => level === 'error'), [], `${where}: no error was expected`);
+    } else {
+      assert.deepEqual(reports.filter(({ level }) => level === 'error'), [], `${where}: no error was expected`);
+      assertRoutes(call.messages ?? call.payload, call.expect, processor, where);
+    }
     if (call.expect !== undefined) assertSurfaces(call.expect, processor, where);
-    if (ROUTES_BY_THE_OLDER_KEY.has(testCase.name)) assertRoutes(call.messages, processor, where);
   }
   processor.dispose();
 }

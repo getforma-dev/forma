@@ -25,29 +25,25 @@ export const REFUSES_THE_CALL: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Cases about the older bare `catalogId` of a component. What upstream expects of them is there wherever the component
- * went, so the catalog it went to is checked as well.
+ * A component that names a catalog by the older bare `catalogId` belongs to that catalog, and does not keep the key as a
+ * property. What upstream expects is there wherever the component went, so every step that refuses nothing is checked.
+ * Where the case expects the component to have a `catalogId`, its schema declares one, and the key names no catalog.
  */
-export const ROUTES_BY_THE_OLDER_KEY: ReadonlySet<string> = new Set([
-  'test_v10_component_catalog_override',
-  'test_v10_legacy_catalog_id_routes_by_default_catalog_schema',
-  'test_v10_legacy_catalog_id_routes_when_target_declares_non_string_catalog_id',
-]);
-
-/** Each component that names a catalog by the older key belongs to that catalog, and does not keep the key as a property. */
-export function assertRoutes(messages: unknown, processor: MessageProcessor, where: string): void {
-  let routed = 0;
-  for (const { updateComponents } of messages as Fields[]) {
-    if (!isFields(updateComponents)) continue;
-    for (const { id, catalogId } of updateComponents.components as Fields[]) {
-      if (catalogId === undefined) continue;
-      routed += 1;
-      const component = processor.surface(String(updateComponents.surfaceId))?.component(String(id));
+export function assertRoutes(messages: unknown, expect: unknown, processor: Pick<MessageProcessor, 'surface'>, where: string): void {
+  const surfaces = isFields(expect) && isFields(expect.surfaces) ? expect.surfaces : {};
+  for (const message of [messages].flat()) {
+    const body = isFields(message) ? message.updateComponents ?? message.createSurface : undefined;
+    if (!isFields(body) || !Array.isArray(body.components)) continue;
+    const surfaceId = String(body.surfaceId);
+    const expected = Object.entries((surfaces[surfaceId] as Fields | undefined)?.components ?? {}) as [string, Fields][];
+    for (const { id, catalogId } of body.components as Fields[]) {
+      // A list names its components by their id, an object by its key.
+      if (catalogId === undefined || expected.some(([key, properties]) => (properties.id ?? key) === id && 'catalogId' in properties)) continue;
+      const component = processor.surface(surfaceId)?.component(String(id));
       assert.equal(component?.catalog()?.id, catalogId, `${where}: the catalog of component ${String(id)}`);
       assert.equal(component?.has('catalogId'), false, `${where}: component ${String(id)} keeps catalogId as a property`);
     }
   }
-  assert(routed > 0, `${where}: no component names a catalog by the older key`);
 }
 
 export function codesFor(category: unknown): ReportCode[] {

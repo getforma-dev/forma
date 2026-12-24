@@ -316,6 +316,8 @@
       "test_v10_component_catalog_override",
       "test_v10_legacy_catalog_id_routes_by_default_catalog_schema",
       "test_v10_legacy_catalog_id_routes_when_target_declares_non_string_catalog_id",
+      "test_v10_function_call_without_catalog_id_uses_surface_default",
+      "test_v10_calls_in_lists_naming_their_catalog",
       "test_v10_update_components_rejects_null_legacy_catalog_id",
       "test_v10_components_naming_catalogs_on_surface_without_default",
       "test_v10_component_from_named_catalog_with_closed_schema_accepted",

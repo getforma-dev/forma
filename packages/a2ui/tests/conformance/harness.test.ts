@@ -2,9 +2,9 @@
 // The harness itself: each way it can turn red does.
 import { describe, expect, it } from 'vitest';
 import { answerFor, firstPending, judgeRun, suitesFor } from '../../../../scripts/agent-ui-profile.mjs';
-import type { A2uiReport } from '../../src/engine.js';
+import type { A2uiReport, MessageProcessor } from '../../src/engine.js';
 import { DRIVERS } from './drivers/index.js';
-import { assertError } from './expectations.js';
+import { assertError, assertRoutes } from './expectations.js';
 import { checksLittle, runCase, runSuites } from './harness.js';
 import { engineSuites, parseSuite, type Case } from './suites.js';
 
@@ -82,6 +82,22 @@ describe('an expected error', () => {
     expect(() => assertError({ category: 'OddError' }, [report()], 'x')).toThrow(/no error category/);
     expect(() => assertError({ category: 'ValidationError', hint: 'x' }, [report()], 'x')).toThrow(/does not know "hint"/);
   });
+});
+
+it('checks the catalog of a component that names one by the older key, unless the case expects the key as a property', () => {
+  const components = [{ id: 'root', component: 'Badge', catalogId: 'custom' }];
+  const stored = (catalogId: string, kept = false) => ({ surface: () => ({ component: () => ({ catalog: () => ({ id: catalogId }), has: () => kept }) }) }) as unknown as MessageProcessor;
+  const surfaces = (expected: unknown) => ({ surfaces: { s: { exists: true, components: expected } } });
+  for (const message of [{ updateComponents: { surfaceId: 's', components } }, { createSurface: { surfaceId: 's', components } }]) {
+    for (const expected of [undefined, surfaces(undefined), surfaces({ root: { component: 'Badge' } }), surfaces([{ id: 'other', catalogId: 'custom' }])]) {
+      expect(() => assertRoutes([message], expected, stored('custom'), 'x')).not.toThrow();
+      expect(() => assertRoutes([message], expected, stored('basic'), 'x')).toThrow(/the catalog of component root/);
+      expect(() => assertRoutes(message, expected, stored('custom', true), 'x')).toThrow(/keeps catalogId as a property/);
+    }
+    for (const expected of [{ root: { catalogId: 'custom' } }, [{ id: 'root', catalogId: 'custom' }]]) {
+      expect(() => assertRoutes([message], surfaces(expected), stored('basic', true), 'x')).not.toThrow();
+    }
+  }
 });
 
 describe('the run', () => {

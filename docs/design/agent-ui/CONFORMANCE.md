@@ -141,6 +141,7 @@ How the engine harness (`packages/a2ui/tests/conformance/`) reads what the rules
 - A pass checks little when all the case expects is that valid input is taken as it was sent. `checksLittle` decides that from the case, not from a list, and the summary counts these passes apart. A later ticket may find one off its list already: it passes because nothing refuses it, and it must go on passing once something could.
 - A case that names only the category `ValidationError` is not satisfied by a surface that is missing or a tree that is too deep.
 - Four cases of `message_processor_v1_0.yaml` expect a call without a catalog to be refused, and give no path. There the report must point into the component, because a component without a catalog gives the same code.
+- A component that names a catalog by the older bare `catalogId` must be in that catalog after a step that refuses nothing, even where upstream expects only that the surface exists. A case that expects `catalogId` among the component's properties is about a schema that declares it, and is left alone.
 - `A2UI_CONFORMANCE_DETAILS=1` also prints why each pending case fails and which passes check little.
 
 A gate test judges only the suites of its own gate, with `{}` as the pending list. So G2 can pass while the validator's list still holds the key of FORMA-503.
@@ -149,11 +150,11 @@ A gate test judges only the suites of its own gate, with `{}` as the pending lis
 <!-- generated: tickets -->
 | Ticket | Side | Cases it makes pass |
 |---|---|---|
-| FORMA-476 | engine | 119 |
+| FORMA-476 | engine | 117 |
 | FORMA-477 | engine | 149 |
 | FORMA-478 | engine | 188 |
 | FORMA-479 | engine | 3 |
-| FORMA-480 | engine | 33 |
+| FORMA-480 | engine | 35 |
 | FORMA-554 | engine | 91 |
 | FORMA-556 | engine | 105 |
 | FORMA-486 | renderer | 12 |

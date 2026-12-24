@@ -23,15 +23,15 @@ export function resolveAction(action: unknown, componentId: string, evaluation: 
   if (!isObject(event) || typeof event.name !== 'string') throw invalid('must have an event with a name');
   const { name, context = {} } = event;
   if (!isObject(context)) throw invalid('must have an object for its context');
-  // The standard's order: the context first, then the sentence. A sentence that is null is absent.
+  // The standard's order: the context first, then the sentence. A sentence that is null or empty is left out.
   const resolved = Object.fromEntries(Object.entries(context).map(([key, value]) => [key, resolveDynamic(value, evaluation)]));
-  const userMessage = resolveDynamic(event.userMessage, evaluation) ?? undefined;
-  if (userMessage !== undefined && typeof userMessage !== 'string') throw invalid('must have text for its userMessage');
+  const userMessage = resolveDynamic(event.userMessage, evaluation) ?? '';
+  if (typeof userMessage !== 'string') throw invalid('must have text for its userMessage');
 
   const catalogId = surface.component(componentId).catalog()?.id;
   return {
     name,
-    ...(userMessage !== undefined && { userMessage }),
+    ...(userMessage && { userMessage }),
     surfaceId: surface.id,
     sourceComponentId: componentId,
     ...(catalogId !== undefined && catalogId !== surface.catalogId && { catalogId }),

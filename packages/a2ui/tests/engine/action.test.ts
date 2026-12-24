@@ -45,10 +45,10 @@ describe('an event', () => {
     expect(resolveAction(action, 'foreign', evaluationOf(surface))).toMatchObject({ catalogId: other.id });
   });
 
-  it('goes without its sentence when the data has null there, or nothing', () => {
-    const { surface } = startSurface({ dataModel: { note: null } });
-    for (const path of ['/note', '/missing']) {
-      const action = resolveAction({ event: { name: 'go', userMessage: { '@path': path } } }, 'b', evaluationOf(surface));
+  it('goes without its sentence when that is null, nothing or empty', () => {
+    const { surface } = startSurface({ dataModel: { note: null, empty: '' } });
+    for (const userMessage of [{ '@path': '/note' }, { '@path': '/missing' }, { '@path': '/empty' }, '']) {
+      const action = resolveAction({ event: { name: 'go', userMessage } }, 'b', evaluationOf(surface));
       expect(action).toMatchObject({ name: 'go' });
       expect(action).not.toHaveProperty('userMessage');
     }
