@@ -616,6 +616,21 @@ fn a_change_that_the_page_would_refuse_is_sent_as_a_full_paint() {
 }
 
 #[test]
+fn a_full_paint_of_one_surface_leaves_what_is_known_of_another() {
+    let two = |id: &str, more: &str| {
+        let text = ("c", "Text", json!({ "text": more }));
+        screen(id, &json!(["p", "c"]), &[text])
+    };
+    let mut surfaces = PageSurfaces::default();
+    for id in ["one", "two", "one"] {
+        let update = surfaces.show(None, &two(id, "old")).expect("shown");
+        assert_eq!(event(&update)["type"], "ACTIVITY_SNAPSHOT");
+    }
+    let update = surfaces.show(Some(&two("two", "old")), &two("two", "new"));
+    assert_eq!(event(&update.expect("shown"))["type"], "ACTIVITY_DELTA");
+}
+
+#[test]
 fn a_page_that_was_loaded_again_with_other_catalogs_can_always_be_painted() {
     let mut surfaces = PageSurfaces::default();
     for index in 0..40 {
@@ -741,7 +756,9 @@ fn the_readme_shows_the_example_server() {
     let example = words(&read("examples/surface_server.rs"));
     let readme = read("README.md");
     let section = readme.split("## In the runs of forma-ag-ui").nth(1);
-    let section = section.and_then(|it| it.split("\n## ").next()).expect("a section");
+    let section = section
+        .and_then(|it| it.split("\n## ").next())
+        .expect("a section");
     let blocks: Vec<&str> = section
         .split("```rust\n")
         .skip(1)
@@ -749,6 +766,9 @@ fn the_readme_shows_the_example_server() {
         .collect();
     assert_eq!(blocks.len(), 5);
     for block in blocks {
-        assert!(example.contains(&words(block)), "not in the example:\n{block}");
+        assert!(
+            example.contains(&words(block)),
+            "not in the example:\n{block}"
+        );
     }
 }
