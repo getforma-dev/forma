@@ -91,7 +91,9 @@ test('one authoritative catalogue covers the full serial and concurrent schedule
   const catalogue = readFileSync(resolve(ROOT, 'scripts/check-stages.sh'), 'utf8');
   for (const command of ['node --test scripts/release-integrity.test.mjs', 'npm run test:browser -w packages/build',
     'node packages/core/scripts/qualify-expression-mutation.mjs', 'node packages/core/e2e/hostile-widgets/run.mjs',
-    'node scripts/run-router-native-proof.mjs --engines chromium --skip-package-build'])
+    'node scripts/run-router-native-proof.mjs --engines chromium --skip-package-build',
+    'npm run typecheck -w packages/ag-ui -w packages/a2ui', 'npm run check:pack -w packages/ag-ui -w packages/a2ui',
+    'node scripts/agent-ui-size.mjs', 'node --test scripts/agent-ui-*.test.mjs'])
     assert.equal(catalogue.split(command).length - 1, 1, command);
   assert(!readFileSync(resolve(ROOT, 'scripts/check-scheduler-lanes.sh'), 'utf8').includes('npm test'), 'lane must use shared bodies');
   const workspaces = JSON.parse(readFileSync(resolve(ROOT, 'package.json'))).workspaces;

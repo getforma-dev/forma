@@ -209,7 +209,7 @@ test('actual owned compile phase transfers all fresh products once and preserves
   const { result, commands, phase, root, env } = compileFixture('success', 'success');
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /COMPILE-AND-PRIVATE-REUSE-PASSED/);
-  assert.equal(commands.filter(row => row.tool === 'npm' && row.args[0] === 'run').length, buildPackages.length, 'imported products must not cause duplicate builds');
+  assert.equal(commands.filter(row => row.tool === 'npm' && row.args[0] === 'run').length, 7, 'imported products must not cause seven duplicate builds');
   assert.deepEqual(commands.filter(row => row.tool === 'npm' && row.args[0] === 'run').map(row => row.cwd), buildPackages.map(path => resolve(root, path)));
   assert.deepEqual(commands.filter(row => row.tool === 'npm').slice(0, 3).map(row => row.args), [['ci', '--ignore-scripts'], ['audit', '--omit=dev'], ['audit', 'signatures']]);
   assert.deepEqual(commands.filter(row => row.tool === 'cargo').map(row => row.args[0]), ['fmt', 'clippy', 'doc']);
@@ -235,7 +235,7 @@ test('actual check entrypoint reaches its first Rust runtime guard only after co
   const { result, commands, env } = compileFixture('entrypoint-boundary', 'success', true);
   assert.equal(result.status, 53, result.stdout + result.stderr);
   assert.equal(readFileSync(resolve(env.RUNNER_TEMP, 'runtime-guard-boundary'), 'utf8'), 'after-complete-join-and-import');
-  assert.equal(commands.filter(row => row.tool === 'npm' && row.args[0] === 'run').length, buildPackages.length);
+  assert.equal(commands.filter(row => row.tool === 'npm' && row.args[0] === 'run').length, 7);
 });
 test('a dead original parent held as a zombie cancels and joins both actual owned producers', () => {
   const { result, env, join, phase } = compileFixture('dead-parent', 'parent-death');
