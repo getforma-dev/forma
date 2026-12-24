@@ -24,9 +24,22 @@ unicode-ident = "1"
 # A catalog's `pattern`, matched in linear time without backtracking. No dependency of its own, and `\d` and `\w` mean ASCII, as in ECMA-262.
 regex-lite = "0.1.9"
 
+[features]
+default = []
+# The model kit: what a model is told, and the loop that checks its answer. It makes no network call.
+agent = []
+
 [dev-dependencies]
 # Reads upstream's suites as YAML 1.2: `on` and `yes` are strings. Pure Rust, builds on 1.85, and is maintained.
 yaml-rust2 = { version = "0.13.2", default-features = false }
+
+[[test]]
+name = "agent_kit"
+required-features = ["agent"]
+
+[[test]]
+name = "agent_replay"
+required-features = ["agent"]
 
 [lints]
 workspace = true
