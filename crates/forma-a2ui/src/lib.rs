@@ -4,6 +4,9 @@
 //! of a surface with such catalogs, every reason a page would refuse it. A [`Validator`] holds the
 //! surfaces of a page, and also sees what takes more than one message to see.
 //!
+//! A [`Surface`] is built from components and data and becomes a message. [`diff`] says what to send when it
+//! changes, and [`decode_action`] reads what a person did on it.
+//!
 //! ```
 //! use std::sync::Arc;
 //!
@@ -38,22 +41,30 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod action;
 mod catalog;
 mod check;
 mod data;
+mod diff;
 mod evaluator;
 mod generated;
 pub mod pointer;
+mod returned_data;
+mod surface;
 mod topology;
 mod validate;
 
+pub use action::{decode_action, read_message, ActionError, DecodedAction, IssuedActions};
 pub use catalog::{Catalog, CatalogError, ComponentEntry, FunctionEntry};
 pub use check::{
     check_call, check_component, check_message, nested_calls, read_older_keys, references,
     refusal_of, Problem, Scope,
 };
+pub use diff::{diff, Difference};
 pub use evaluator::Reference;
 pub use generated::{check as table, schema, types};
+pub use returned_data::read_data_model;
+pub use surface::Surface;
 pub use validate::{SurfaceState, ValidationConfig, Validator};
 
 /// The protocol version this crate implements and declares.

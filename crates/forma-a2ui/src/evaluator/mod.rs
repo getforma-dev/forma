@@ -17,8 +17,9 @@ use std::fmt;
 use serde_json::{Map, Value};
 
 use crate::generated::check::{self as table, JsonType, Kind};
-use crate::generated::schema::{CHILD, CHILD_LIST, SCHEMA};
+use crate::generated::schema::{ACTION, CHILD, CHILD_LIST, SCHEMA};
 use crate::pointer;
+pub(crate) use format::is_date_time;
 use format::Format;
 use pattern::Pattern;
 
@@ -325,6 +326,8 @@ pub(crate) struct Finding {
 pub(crate) struct Outcome {
     pub(crate) issues: Vec<Finding>,
     pub(crate) references: Vec<Reference>,
+    /// The JSON Pointer to each action.
+    pub(crate) actions: Vec<String>,
 }
 
 /// The work left for a check, `None` when it asked for more. A schema can ask for far more of it
@@ -367,6 +370,7 @@ impl Schemas {
             path: Vec::new(),
             open: 0,
             references: Vec::new(),
+            actions: Vec::new(),
         };
         let mut issues = Issues::default();
         let described = run.visit(at, value, &mut issues);
@@ -383,6 +387,7 @@ impl Schemas {
         Outcome {
             issues: written.collect(),
             references: run.references,
+            actions: run.actions,
         }
     }
 }
@@ -394,6 +399,7 @@ struct Run<'a, 's> {
     path: Vec<Segment<'a>>,
     open: usize,
     references: Vec<Reference>,
+    actions: Vec<String>,
 }
 
 impl<'a> Run<'a, '_> {
@@ -630,13 +636,23 @@ impl<'a> Run<'a, '_> {
         }
     }
 
+    /// How much was found so far, for [`Run::let_go`] when a schema that was tried does not fit.
+    fn held(&self) -> (usize, usize) {
+        (self.references.len(), self.actions.len())
+    }
+
+    fn let_go(&mut self, (references, actions): (usize, usize)) {
+        self.references.truncate(references);
+        self.actions.truncate(actions);
+    }
+
     /// What the schema describes of a value that passes it.
     fn passes(&mut self, at: usize, value: &'a Value) -> Option<Described<'a>> {
-        let held = self.references.len();
+        let held = self.held();
         let mut issues = Issues::default();
         let described = self.visit(at, value, &mut issues);
         if issues.found {
-            self.references.truncate(held);
+            self.let_go(held);
             return None;
         }
         Some(described)
@@ -656,7 +672,7 @@ impl<'a> Run<'a, '_> {
         let mut nearest = Issues::default();
         let (mut passed, mut admitted, mut fitting) = (0, 0, 0);
         for member in members {
-            let held = self.references.len();
+            let held = self.held();
             let mut own = Issues::default();
             let found = self.visit(*member, value, &mut own);
             if !own.found {
@@ -664,7 +680,7 @@ impl<'a> Run<'a, '_> {
                 described.join(found);
                 continue;
             }
-            self.references.truncate(held);
+            self.let_go(held);
             if passed > 0 || !self.admits(*member).admit(value) {
                 continue;
             }
@@ -762,6 +778,12 @@ impl<'a> Run<'a, '_> {
     fn refer(&mut self, at: usize, value: &Value) {
         let path = || written(&self.path);
         match value {
+            _ if at == ACTION => {
+                let path = path();
+                if self.steps.spend(path.len() / BYTES_A_STEP) {
+                    self.actions.push(path);
+                }
+            }
             _ if at == CHILD => self.add(path(), value, None),
             Value::Array(ids) if at == CHILD_LIST => {
                 let list = path();
