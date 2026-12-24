@@ -1,11 +1,11 @@
 // The one reader of the generated tables: what is wrong with a message, and which children a component names.
-import { check, MAX_PATHS, type Issue, type Schema, type SchemaNode } from '../../../shared/check.js';
+import { check, MAX_PATHS, type Issue, type Look, type Schema } from '../../../shared/check.js';
 import { A2UI_SCHEMA, AGENT_TO_RENDERER_MESSAGE, COMPONENT_ID, DATA_BINDING, EXTENSIONS, FUNCTION_CALL } from '../generated/schema.js';
 import type { Component } from '../generated/types.js';
 import type { Catalog, ComponentTable, FunctionEntry, FunctionTable } from './catalog.js';
 import { A2uiError, describeIssue, type ReportCode } from './errors.js';
 import { asKey, isObject, isPrototypeKey, own } from './json.js';
-import { isPointer, parsePointer } from './pointer.js';
+import { formatPointer, isPointer, parsePointer } from './pointer.js';
 import type { ValidationConfig } from './validation.js';
 
 /** One thing that is wrong with a message. */
@@ -29,8 +29,8 @@ export interface CheckScope {
 
 /** A child that a component names. */
 export interface Reference {
-  /** From the component, such as `/children/0`. */
-  readonly path: string;
+  /** From the component, such as `children` and 0. */
+  readonly way: readonly (string | number)[];
   /** As a key: see asKey. */
   readonly componentId: string;
   /** The child is drawn once for each row of the list at this data path. */
@@ -46,7 +46,9 @@ const ENOUGH = 100;
 const isName = (name: string): boolean => check(A2UI_SCHEMA, COMPONENT_ID, name).length === 0;
 /** An id for a sentence. What is no text was found by the table, and to make a text of it could throw. */
 const idOf = (value: unknown): string => (typeof value === 'string' ? value : '');
-const join = (path: string, key: string | number): string => `${path}/${String(key).replace(/~/g, '~0').replace(/\//g, '~1')}`;
+const join = (path: string, key: string): string => path + formatPointer([key]);
+/** The pointer for a way into a value. */
+export const pointerTo = (way: readonly (string | number)[]): string => way.reduce<string>((path, key) => join(path, String(key)), '');
 
 /**
  * Everything wrong with one message, apart from what takes the tree of its surface to see: that is topology.ts. Every
@@ -80,8 +82,8 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
     const key = `${path} ${rule}`;
     if (!found.has(key)) found.set(key, { code, message, path, ...(typeof id === 'string' && { componentId: id }), ...(rule && { rule }) });
   };
-  const run = (schema: Schema, at: number, value: unknown, path: string): void => {
-    for (const issue of check(schema, at, value, ENOUGH)) {
+  const run: Judge['run'] = (schema, at, value, path, look) => {
+    for (const issue of check(schema, at, value, ENOUGH, look)) {
       if (full()) return;
       add(path + issue.path, describeIssue(issue, path + issue.path), codeOf(issue));
     }
@@ -98,13 +100,13 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
   if (surface === undefined) return [...found.values()];
 
   const judge: Judge = { surfaceId: idOf(surfaceId), catalog: (id = idOf(surface.catalogId)) => scope.catalog(id), say: add, run };
-  const checkPath = (value: unknown, path: string): void => {
+  const checkPath = (value: unknown, path: () => string): void => {
     if (typeof value !== 'string') return;
     try {
       parsePointer(value);
     } catch (error) {
-      if (/~(?![01])/.test(value)) add(path, `Invalid path syntax: "${value}".`);
-      else add(path, (error as A2uiError).message, 'DATA_ERROR');
+      if (/~(?![01])/.test(value)) add(path(), `Invalid path syntax: "${value}".`);
+      else add(path(), (error as A2uiError).message, 'DATA_ERROR');
     }
   };
   /** Calls, bindings and reserved keys, wherever they are in a component's settings. At the top are the settings themselves. */
@@ -117,7 +119,7 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
     }
     else if (!top && Object.hasOwn(value, '@path')) {
       run(A2UI_SCHEMA, DATA_BINDING, value, path);
-      checkPath(value['@path'], `${path}/@path`);
+      checkPath(value['@path'], () => `${path}/@path`);
     }
     for (const [key, member] of Object.entries(value)) {
       if (full()) return;
@@ -141,9 +143,8 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
       if (!isName(type)) add(`${path}/component`, `Component type '${type}' is not a Unicode identifier.`);
       else if (entry === undefined) add(`${path}/component`, `Unknown component type '${type}': catalog ${catalog.id} does not have it.`, undefined, 'allowUnknownElements');
       else {
-        run(entry.table.schema, entry.table.at, component, path);
-        checkBindings(entry.table.schema, entry.table.at, component, path, `Component "${idOf(id)}"`, add);
-        for (const { path: at, template } of references(entry.table, component as Component)) if (template !== undefined) checkPath(template, `${path}${at.replace(/componentId$/, 'path')}`);
+        runTable(entry.table, component, path, `Component "${idOf(id)}"`, judge);
+        for (const { way, template } of references(entry.table, component as Component)) if (template !== undefined) checkPath(template, () => `${path}${pointerTo(way.slice(0, -1))}/path`);
       }
     }
     checkDynamic(settings, path, true);
@@ -156,19 +157,18 @@ function codeOf({ kind, path }: Issue): ReportCode {
   return /\/@(?!@)[^/]*$/.test(path) && (kind === 'unknown' || (kind === 'pattern' && !path.endsWith('/@call'))) ? 'INVALID_RESERVED_KEY' : 'VALIDATION_FAILED';
 }
 
-/** A message in another version, or one that is not exactly one operation. */
-function envelopeProblem(message: object, { path, kind, expected, ...rest }: Issue): Problem {
-  const problem = (message: string, path?: string, rule?: Problem['rule']): Problem => ({ code: 'VALIDATION_FAILED', message, ...(path !== undefined && { path }), ...(rule && { rule }) });
-  if (path === '/version') {
-    const { version } = message as { version?: unknown };
-    return problem(kind === 'missing' ? 'Missing required version field.' : `Unsupported protocol version${typeof version === 'string' ? ` '${version}'` : ''}.`, path);
-  }
-  if (kind === 'conflict') return problem(`Message contains multiple conflicting update actions: ${[expected].flat().join(', ')}.`);
+/** A message in another version, or one that is not exactly one operation. The last two kinds have no place in it. */
+function envelopeProblem(message: object, issue: Issue): Problem {
+  const { path, kind, expected } = issue;
+  const code = 'VALIDATION_FAILED';
+  if (kind === 'conflict') return { code, message: `Message contains multiple conflicting update actions: ${[expected].flat().join(', ')}.` };
   if (kind === 'variant') {
     const unknown = Object.keys(message).find(key => key !== 'version');
-    return unknown === undefined ? problem('The message holds no action.') : problem(`action '${unknown}' is not supported in protocol version 1.0.`, undefined, 'allowUnknownMessages');
+    return unknown === undefined ? { code, message: 'The message holds no action.' } : { code, message: `action '${unknown}' is not supported in protocol version 1.0.`, rule: 'allowUnknownMessages' };
   }
-  return problem(describeIssue({ path, kind, expected, ...rest }, path), path);
+  if (path !== '/version') return { code, message: describeIssue(issue, path), path };
+  const { version } = message as { version?: unknown };
+  return { code, message: kind === 'missing' ? 'Missing required version field.' : `Unsupported protocol version${typeof version === 'string' ? ` '${version}'` : ''}.`, path };
 }
 
 /** The error a message is refused with under these settings: one for a message, whatever is wrong with it. Undefined when it passes. */
@@ -197,56 +197,18 @@ export function indexCallIn(value: unknown): string | undefined {
   return undefined;
 }
 
-/** Shows `look` each part of a value that a table describes, with its node, and what is inside the part if `look` gives false. Of a union, the member that the check chose. */
-function walk(schema: Schema, at: number | string | undefined, value: unknown, path: string, look: (node: SchemaNode, value: unknown, path: string) => boolean): void {
-  const visit = (at: number | string | undefined, value: unknown, path: string): void => {
-    const node = typeof at === 'number' ? schema[at] : undefined;
-    if (node === undefined || look(node, value, path)) return;
-    const isList = Array.isArray(value);
-    if (node.u) visit(node.u.find(member => schema[member]?.t === (isList ? 'array' : typeof value)), value, path);
-    else if (isList) value.forEach((item, index) => visit(node.i, item, join(path, index)));
-    else if (isObject(value)) {
-      if (node.m) {
-        const chosen = node.d === undefined ? Object.keys(node.m).find(name => Object.hasOwn(value, name)) : value[node.d];
-        visit((typeof chosen === 'string' ? own(node.m, chosen) : undefined) ?? node.e, value, path);
-      } else for (const [name, member] of Object.entries(value)) visit(own(node.p ?? {}, name) ?? node.a, member, join(path, name));
-    }
-  };
-  visit(at, value, path);
-}
-
 /** The children that a component names, in order. This is the only place that knows which settings hold children. */
-export function references(table: ComponentTable, component: Component): Reference[] {
+export function references({ schema, at }: ComponentTable, component: Component): Reference[] {
   const found: Reference[] = [];
-  const add = (path: string, id: unknown, template?: string): void => {
-    if (typeof id === 'string') found.push({ path, componentId: asKey(id), ...(template !== undefined && { template }) });
-  };
-  walk(table.schema, table.at, component, '', ({ r }, value, path) => {
-    if (r === 'child') add(path, value);
-    else if (r === 'children') {
-      if (Array.isArray(value)) value.forEach((id, index) => add(`${path}/${index}`, id));
-      else if (isObject(value) && typeof value.path === 'string') add(`${path}/componentId`, value.componentId, value.path);
-    }
-    return r !== undefined;
+  check(schema, at, component, undefined, ({ r }, value, way) => {
+    const add = (id: unknown, last: readonly (string | number)[], template?: string): void => {
+      if (typeof id === 'string') found.push({ way: [...way, ...last], componentId: asKey(id), ...(template !== undefined && { template }) });
+    };
+    if (r === 'child') add(value, []);
+    else if (r === 'children' && Array.isArray(value)) value.forEach((id, index) => add(id, [index]));
+    else if (r === 'children' && isObject(value) && typeof value.path === 'string') add(value.componentId, ['componentId'], value.path);
   });
   return found;
-}
-
-/**
- * Finds a binding that stands where the table asks for an object of another kind. An open object lets a `@path` or a
- * `@call` through as one more name, and then the settings that were checked would give way to data that was not.
- */
-function checkBindings(schema: Schema, at: number | string | undefined, value: unknown, path: string, what: string, say: Judge['say']): void {
-  walk(schema, at, value, path, (node, part, place) => {
-    if (!isObject(part) || !isBinding(part)) return false;
-    // The node of a value that may be bound. Of any other the member has to be found first.
-    if (node.u || node.m) return node.r === 'value';
-    const asksForObject = node.p || node.c || node.a !== undefined || node.t === 'object';
-    if (asksForObject && !isBinding(node.p ?? {})) {
-      say(`${place}/${Object.hasOwn(part, '@path') ? '@path' : '@call'}`, `${what} has a binding where its schema has none: ${place.slice(1)}`, 'INVALID_RESERVED_KEY');
-    }
-    return true;
-  });
 }
 
 /** How a call or a component is judged. A message goes on and collects what is wrong, and a call that runs stops at the first. */
@@ -256,7 +218,29 @@ export interface Judge {
   catalog(id: string | undefined): Catalog | undefined;
   say(path: string, message: string, code?: ReportCode, rule?: Problem['rule']): void;
   /** Says what `check` finds. */
-  run(schema: Schema, at: number, value: unknown, path: string): void;
+  run(schema: Schema, at: number, value: unknown, path: string, look?: Look): void;
+}
+
+/**
+ * Checks a component or a call by its own table. That table cannot refuse a `@path` or a `@call` where it asks for an
+ * open object of settings: it lets the key through as one more name, and then the settings that were checked would give
+ * way to data that was not. So such a binding is looked for.
+ */
+function runTable({ schema, at }: FunctionTable, value: unknown, path: string, what: string, { say, run }: Judge): void {
+  const hidden: (string | number)[][] = [];
+  /** The last value that may be bound. The nodes after the one that says so read it again. */
+  let free: unknown;
+  run(schema, at, value, path, (node, part, way) => {
+    if (node.r === 'value') free = part;
+    if (part === free || !isObject(part) || !isBinding(part) || hidden.length >= ENOUGH) return;
+    // Of a union, the member that was chosen is still to come.
+    const asksForObject = !node.u && !node.m && (node.p || node.c || node.a !== undefined || node.t === 'object');
+    if (asksForObject && !isBinding(node.p ?? {})) hidden.push([...way, Object.hasOwn(part, '@path') ? '@path' : '@call']);
+  });
+  for (const way of hidden) {
+    const place = path + pointerTo(way.slice(0, -1));
+    say(`${place}/${way.at(-1)}`, `${what} has a binding where its schema has none: ${place.slice(1)}`, 'INVALID_RESERVED_KEY');
+  }
 }
 
 /** The catalog of a component or a call: the one it names, else the default. There is no other fallback. */
@@ -291,8 +275,7 @@ export function checkCall(call: { readonly '@call'?: unknown; readonly args?: un
   if (entry === undefined) say(path, `${what} is not in catalog ${catalog.id}.`, undefined, 'allowUnknownElements');
   else if (entry.allowedCallers === 'agentOnly') say(path, `${what} cannot be called by renderer: it is agentOnly.`);
   else {
-    run(entry.table.schema, entry.table.at, call, path);
-    checkBindings(entry.table.schema, own(entry.table.schema[entry.table.at]?.p ?? {}, 'args'), args, `${path}/args`, what, say);
+    runTable(entry.table, call, path, what, judge);
     return { catalog, entry };
   }
   return undefined;

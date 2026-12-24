@@ -33,8 +33,8 @@ export function callFunction(call: FunctionCall, evaluation: Evaluation): unknow
     surfaceId: surface.id,
     catalog: (id = templateCatalogId) => surface.resolveCatalog(id),
     say: (_, message, code) => { throw new A2uiError(code === 'CATALOG_NOT_FOUND' ? 'CATALOG_ERROR' : 'EXPRESSION_ERROR', message); },
-    run: (schema, at, value, path) => {
-      const issue = check(schema, at, value).find(({ kind }) => kind !== 'unknown');
+    run: (schema, at, value, path, look) => {
+      const issue = check(schema, at, value, undefined, look).find(({ kind }) => kind !== 'unknown');
       if (issue !== undefined) throw failure(`has a wrong argument: ${describeIssue(issue, path + issue.path)}`);
     },
   });

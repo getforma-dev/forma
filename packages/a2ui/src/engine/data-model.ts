@@ -50,7 +50,7 @@ function store(container: Container, segment: string, value: Json): void {
 
 export class DataModel {
   #root: Json;
-  readonly #watches = watchAt([]);
+  private readonly watches = watchAt([]);
   readonly #listenerFailed: (error: unknown) => void;
   #live = 0;
   #disposed = false;
@@ -107,7 +107,7 @@ export class DataModel {
     // Data never nests deeper than the cap, so there is nothing to wait for below it, however long the path is.
     if (this.#disposed || segments.length > MAX_NESTING) return { get value() { return read(); }, unsubscribe() {} };
 
-    let watch = this.#watches;
+    let watch = this.watches;
     for (const segment of segments) {
       let child = watch.children.get(segment);
       if (child === undefined) watch.children.set(segment, child = watchAt([...watch.path, segment], watch));
@@ -140,8 +140,8 @@ export class DataModel {
   dispose(): void {
     this.#disposed = true;
     this.#live = 0;
-    this.#watches.listeners.close();
-    this.#watches.children.clear();
+    this.watches.listeners.close();
+    this.watches.children.clear();
   }
 
   /** Refuses a value that may not be stored at `segments`. */
@@ -204,7 +204,7 @@ export class DataModel {
         if (!jsonEquals(was, is)) below(child, was, is);
       }
     };
-    let watch: Watch | undefined = this.#watches;
+    let watch: Watch | undefined = this.watches;
     for (const segment of segments) {
       changed.push(watch);
       watch = watch.children.get(segment);

@@ -1,6 +1,6 @@
 // The tree of a surface, as ids: what names what, how deep it is and how much it draws. A message is laid over it, judged, and taken out again if it is refused.
 import type { ComponentTable } from './catalog.js';
-import type { Reference } from './check.js';
+import { pointerTo, type Reference } from './check.js';
 import { indexOf, readAt } from './data-model.js';
 import { A2uiError, type ReportCode } from './errors.js';
 import { asKey, isObject, type Json } from './json.js';
@@ -88,7 +88,7 @@ const tooDeep = (id: string): string => `Global recursion limit exceeded: the co
 const noRow = (id: string): string => `@index function can only be evaluated inside a collection template iteration scope. Component '${id}' can be reached outside one.`;
 const unreachable = (id: string): string => `Component '${id}' is not reachable from '${ROOT}'.`;
 const dangling = (id: string, references: readonly Reference[]): string => `Dangling reference: component '${id}' references non-existent component ${
-  references.slice(0, 10).map(({ componentId, path }) => `'${componentId}' in field '${path.slice(1).replace(/\/(\d+)/g, '[$1]').replace(/\//g, '.')}'`).join(', ')}.`;
+  references.slice(0, 10).map(({ componentId, way }) => `'${componentId}' in field '${way.map((key, index) => (typeof key === 'number' ? `[${key}]` : index === 0 ? key : `.${key}`)).join('')}'`).join(', ')}.`;
 
 /** Whether two versions of a component name the same children. Where they name them does not matter, and may be long. */
 const sameChildren = (a: readonly Reference[], b: readonly Reference[]): boolean =>
@@ -160,7 +160,7 @@ export function componentTree(data: () => Json | undefined): ComponentTree {
     if (code === undefined) return;
     // The standard names the child's own place for the first code, and its place in the parent for the second.
     const here = placeOf(child.id);
-    const inParent = placeOf(parent.id, parent.references.find(({ componentId }) => componentId === child.id)?.path);
+    const inParent = placeOf(parent.id, pointerTo(parent.references.find(({ componentId }) => componentId === child.id)?.way ?? []));
     refuse(code, `Component '${child.id}' (${child.type}) may not be inside '${parent.id}' (${parent.type}).`, child.id, code === 'UNALLOWED_PARENT' ? here ?? inParent : inParent ?? here);
   };
 
@@ -283,7 +283,7 @@ export function componentTree(data: () => Json | undefined): ComponentTree {
       // One that this message names, if there is one.
       const names = ({ references }: Placed): Reference[] => references.filter(({ componentId }) => missing.has(componentId));
       const holder = incoming.find(component => names(component).length > 0) ?? placed.get([...parentsOf(absent)][0]?.[0] ?? '');
-      if (holder !== undefined) refuse('INTEGRITY_ERROR', dangling(holder.id, names(holder)), holder.id, placeOf(holder.id, names(holder)[0]?.path));
+      if (holder !== undefined) refuse('INTEGRITY_ERROR', dangling(holder.id, names(holder)), holder.id, placeOf(holder.id, pointerTo(names(holder)[0]?.way ?? [])));
     }
 
     const measured = measure(changed.map(({ id }) => id), config, sizes);

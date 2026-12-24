@@ -152,7 +152,7 @@ export class SurfaceModel<out I = unknown> {
   readonly #host: SurfaceHost<I>;
   readonly #tree: ComponentTree;
   /** Every id that was read, sent or named by a component, up to MAX_COMPONENTS. Nothing leaves it: an effect may still hold a signal of any of them. */
-  readonly #models = new Map<string, StoredComponent<I>>();
+  private readonly models = new Map<string, StoredComponent<I>>();
   /** The codes already reported for a component, until it is sent again. */
   readonly #reported = new Map<string, Set<ReportCode>>();
   readonly #disposedListeners = new Listeners<[]>();
@@ -188,14 +188,14 @@ export class SurfaceModel<out I = unknown> {
    * gives an object that is not kept and stays empty: no component of that id can arrive any more.
    */
   component(id: string): ComponentModel<I> {
-    if (this.#models.has(id) || this.#models.size < MAX_COMPONENTS) return this.#model(id);
+    if (this.models.has(id) || this.models.size < MAX_COMPONENTS) return this.#model(id);
     this.report({ code: 'INTEGRITY_ERROR', level: 'warning', origin: 'message', message: `Surface ${this.id} names more than ${MAX_COMPONENTS} components. The others are left out.` });
     return new StoredComponent<I>(id);
   }
 
   /** The ids of the components that have arrived, in the order in which they were first asked for or sent. */
   componentIds(): string[] {
-    return [...this.#models.values()].filter(model => model.current !== undefined).map(model => model.id);
+    return [...this.models.values()].filter(model => model.current !== undefined).map(model => model.id);
   }
 
   /** The catalog of that id, or the surface's default when none is given. Undefined when the page does not have it. */
@@ -233,10 +233,10 @@ export class SurfaceModel<out I = unknown> {
   }
 
   #model(id: string): StoredComponent<I> {
-    let model = this.#models.get(id);
+    let model = this.models.get(id);
     if (model === undefined) {
       model = new StoredComponent<I>(asKey(id));
-      this.#models.set(model.id, model);
+      this.models.set(model.id, model);
     }
     return model;
   }
@@ -249,8 +249,8 @@ export class SurfaceModel<out I = unknown> {
     });
     // A child that is named costs memory too, whether it comes or not.
     const ids = new Set(placed.flatMap(({ id, references }) => [id, ...references.map(({ componentId }) => componentId)]));
-    let count = this.#models.size;
-    for (const id of ids) if (!this.#models.has(id)) count += 1;
+    let count = this.models.size;
+    for (const id of ids) if (!this.models.has(id)) count += 1;
     if (count > MAX_COMPONENTS) throw new A2uiError('INTEGRITY_ERROR', `Surface ${this.id} would hold more than ${MAX_COMPONENTS} components.`, { path: '/components' });
     this.#tree.accept(placed, config);
 
