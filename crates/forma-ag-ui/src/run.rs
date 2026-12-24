@@ -7,7 +7,7 @@ use std::future::Future;
 
 use serde_json::Value;
 
-use crate::sequence::{SequenceError, Sequencer};
+use crate::sequence::{described, SequenceError, Sequencer};
 use crate::types::{
     ActivityDeltaEvent, ActivitySnapshotEvent, CustomEvent, Event, JsonPatch, RunErrorEvent,
     RunFinishedCancelledOutcome, RunFinishedEvent, RunFinishedOutcome, RunFinishedSuccessOutcome,
@@ -354,11 +354,22 @@ impl<S: Sink> Drop for Run<S> {
         };
         let mut last: Vec<Event> = self.unsent.take().into_iter().collect();
         if !self.sequencer.is_over() {
-            if sink.is_cancelled() {
+            let stopped = sink.is_cancelled();
+            if stopped {
                 last.extend(self.sequencer.closings());
-                last.push(self.finished(cancelled()));
-            } else {
-                last.push(abandoned(self.usage.take()));
+            }
+            // The usage goes with the first try. If the schema refuses it, the
+            // second one ends the run without it.
+            for _ in 0..2 {
+                let end = if stopped {
+                    self.finished(cancelled())
+                } else {
+                    abandoned(self.usage.take())
+                };
+                if described(&end).is_ok() {
+                    last.push(end);
+                    break;
+                }
             }
         }
         if !last.is_empty() {

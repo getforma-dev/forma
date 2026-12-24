@@ -758,7 +758,7 @@ impl Item {
 }
 
 /// The event as JSON, if the schema describes all of it.
-fn described(event: &Event) -> Result<Value, SequenceError> {
+pub(crate) fn described(event: &Event) -> Result<Value, SequenceError> {
     write_json(event, io::sink()).map_err(|_| SequenceError::TooDeep)?;
     let value = serde_json::to_value(event).map_err(|_| unknown(""))?;
     match check(SCHEMA, EVENT, &value).into_iter().next() {

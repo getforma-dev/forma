@@ -661,6 +661,27 @@ async fn a_run_that_is_dropped_still_ends_its_stream() {
 }
 
 #[tokio::test]
+async fn usage_the_schema_refuses_does_not_reach_the_last_event_of_a_dropped_run() {
+    for (stopped, end) in [(false, "RUN_ERROR"), (true, "RUN_FINISHED")] {
+        let (mut run, page) = run().await;
+        send(&mut run, [text_start("m")]).await;
+        run.set_usage(vec![forma_ag_ui::types::TokenUsage {
+            input_tokens: Some(u64::MAX),
+            ..Default::default()
+        }]);
+        if stopped {
+            page.stop();
+        }
+        drop(run);
+        let mut reader = Reader::new(&["confirm"], json!({"n": 1}));
+        for event in page.events() {
+            assert_eq!(reader.read(&event), Ok(()), "{event}");
+        }
+        assert_eq!(page.types().last().unwrap(), end);
+    }
+}
+
+#[tokio::test]
 async fn a_write_that_is_dropped_halfway_loses_nothing_and_breaks_nothing() {
     let (mut run, page) = run().await;
     page.hold(true);
