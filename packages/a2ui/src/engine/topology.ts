@@ -3,7 +3,7 @@ import type { ComponentTable } from './catalog.js';
 import type { Reference } from './check.js';
 import { indexOf, readAt } from './data-model.js';
 import { A2uiError, type ReportCode } from './errors.js';
-import { isObject, type Json } from './json.js';
+import { asKey, isObject, type Json } from './json.js';
 import { MAX_LIST_INDEX, MAX_NESTING, MAX_NODES, MAX_WARNINGS } from './limits.js';
 import { dataPath, type DataPath } from './pointer.js';
 import type { ValidationConfig } from './validation.js';
@@ -23,6 +23,7 @@ export function listOf({ template }: Reference): DataPath | undefined {
 
 /** What the tree has to know of a component. */
 export interface Placed {
+  /** As a key: see asKey. */
   readonly id: string;
   readonly type: string;
   /** Undefined for a type that its catalog does not have. */
@@ -339,10 +340,9 @@ export function componentTree(data: () => Json | undefined): ComponentTree {
       const brought = segments.reduce((longest, segment) => Math.max(longest, lengthFor(segment)), longestList(value));
       if (brought === 0) return;
       const longer = Math.max(longest, brought);
-      // As keys, because two names that are keys are not compared letter by letter. This is asked for every row.
-      const names = segments.map(segment => ({ [segment]: true }));
+      const names = segments.map(asKey);
       const rows = (at: readonly string[]): number => {
-        const parted = names.findIndex((name, index) => index >= at.length || !Object.hasOwn(name, at[index] as string));
+        const parted = names.findIndex((name, index) => name !== at[index]);
         // At or below the place that is written, the new value counts.
         if (parted === -1) return rowsOf(readAt(value, at.slice(segments.length)));
         const there = readAt(data(), at);

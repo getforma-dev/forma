@@ -215,6 +215,13 @@ describe('a message costs its size, not its size times its names', () => {
     const { user, system } = process.cpuUsage(from);
     expect((user + system) / 1_000).toBeLessThan(3_000);
   };
+  /** A long name that no other case has: JavaScript is quick with a text that was a key once, so one case must not help the next. */
+  const longName = (() => {
+    let next = 0;
+    return (length = 400_000): string => String.fromCharCode(0x3b1 + next++).repeat(length);
+  })();
+  /** As it comes over the wire: no text in it was ever a key. */
+  const wire = <T>(message: T): T => JSON.parse(JSON.stringify(message)) as T;
   const LONG = 'k'.repeat(400_000);
   const DIGITS = '1'.repeat(400_000);
   const unknown = list(4_000, { '@call': 'nope' });
@@ -265,13 +272,43 @@ describe('a message costs its size, not its size times its names', () => {
 
   it.each([['the same', 'a'], ['another by one letter', 'b']])('with a long name written, where a template inside a list reads %s', (_name, letter) => {
     const { errors, send } = page();
-    const long = (letter: string): string => `/${LONG.repeat(9)}${letter}${LONG}`;
+    const name = longName();
+    const long = (letter: string): string => `/${name.repeat(9)}${letter}${name}`;
     send(create([rowsOf('root', 'p', '/rows'), rowsOf('p', 'x', long('a')), text('x')], { dataModel: { rows: list(4_900), other: list(4_900) } }));
     quickly(() => { for (let write = 0; write < 10; write += 1) send(data(long(letter), [write])); });
     expect(errors()).toEqual([]);
     // Its rows count exactly when the template reads them.
     send(data(long(letter), [1, 2, 3]));
     expect(errors()).toEqual(letter === 'a' ? [['INTEGRITY_ERROR', '/value', 's']] : []);
+  });
+
+  // JavaScript hashes a text of up to 16,383 characters whole, and takes a longer one by its length.
+  it.each([[16_000, 'no key like it'], [16_000, 'a key that ends in another letter'], [400_000, 'a key that ends in another letter']])('with a name of %i characters looked up in every row, and %s in the data', (length, neighbour) => {
+    const { errors, send } = page();
+    const name = longName(length);
+    send(wire(create([rowsOf('root', 'p', '/rows'), rowsOf('p', 'x', `${name}a`), text('x')], { dataModel: { rows: list(4_900, {}), ...(neighbour !== 'no key like it' && { [`${name}b`]: 1 }) } })));
+    quickly(() => { for (let write = 0; write < 100; write += 1) send(data('/k', [write])); });
+    expect(errors()).toEqual([]);
+    send(data(`/rows/0/${name}a`, list(5_000)));
+    expect(errors()).toEqual([['INTEGRITY_ERROR', '/value', 's']]);
+  });
+
+  it('with components of long ids that are drawn in every row', () => {
+    const { processor, errors, send } = page();
+    const id = longName();
+    send(wire(create([rowsOf('root', id, '/rows'), rowsOf(id, `${id}x`, '/none'), text(`${id}x`)], { dataModel: { rows: list(4_900) } })));
+    quickly(() => { for (let write = 0; write < 100; write += 1) send(data('/k', [write])); });
+    expect([errors(), processor.surface('s')!.component(id).type()]).toEqual([[], 'Box']);
+  });
+
+  it('with a component of a long id that has many children', () => {
+    const { errors, send } = page();
+    const id = longName(1_000_000);
+    const children = Array.from({ length: 9_000 }, (_, index) => `c${index}`);
+    send(wire(create([box(id, ...children)])));
+    const messages = wire(Array.from({ length: 16 }, (_, index) => update(index % 2 === 0 ? box(id) : box(id, ...children))));
+    quickly(() => send(...messages));
+    expect(errors()).toEqual([]);
   });
 
   it('with a child that never comes, named many times inside a list', () => {

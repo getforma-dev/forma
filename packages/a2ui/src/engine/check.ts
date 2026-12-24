@@ -4,7 +4,7 @@ import { A2UI_SCHEMA, AGENT_TO_RENDERER_MESSAGE, COMPONENT_ID, DATA_BINDING, EXT
 import type { Component } from '../generated/types.js';
 import type { Catalog, ComponentTable } from './catalog.js';
 import { A2uiError, describeIssue, type ReportCode } from './errors.js';
-import { isObject, isPrototypeKey, own } from './json.js';
+import { asKey, isObject, isPrototypeKey, own } from './json.js';
 import { isPointer, parsePointer } from './pointer.js';
 import type { ValidationConfig } from './validation.js';
 
@@ -31,6 +31,7 @@ export interface CheckScope {
 export interface Reference {
   /** From the component, such as `/children/0`. */
   readonly path: string;
+  /** As a key: see asKey. */
   readonly componentId: string;
   /** The child is drawn once for each row of the list at this data path. */
   readonly template?: string;
@@ -219,14 +220,14 @@ export function references({ schema, at }: ComponentTable, component: Component)
     const node = typeof at === 'number' ? schema[at] : undefined;
     if (node === undefined || node.r === 'value' || node.r === 'action' || node.r === 'checks') return;
     if (typeof value === 'string') {
-      if (node.r === 'child') found.push({ path, componentId: value });
+      if (node.r === 'child') found.push({ path, componentId: asKey(value) });
     } else if (Array.isArray(value)) {
-      if (node.r === 'children') value.forEach((id, index) => { if (typeof id === 'string') found.push({ path: `${path}/${index}`, componentId: id }); });
+      if (node.r === 'children') value.forEach((id, index) => { if (typeof id === 'string') found.push({ path: `${path}/${index}`, componentId: asKey(id) }); });
       else value.forEach((item, index) => visit(node.i, item, `${path}/${index}`));
     } else if (isObject(value)) {
       const { componentId, path: template } = value;
       if (node.r === 'children') {
-        if (typeof componentId === 'string' && typeof template === 'string') found.push({ path: `${path}/componentId`, componentId, template });
+        if (typeof componentId === 'string' && typeof template === 'string') found.push({ path: `${path}/componentId`, componentId: asKey(componentId), template });
       } else if (node.m) {
         const chosen = node.d === undefined ? Object.keys(node.m).find(key => Object.hasOwn(value, key)) : value[node.d];
         visit(own(node.m, String(chosen)) ?? node.e, value, path);

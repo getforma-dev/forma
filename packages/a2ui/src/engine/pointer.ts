@@ -1,6 +1,6 @@
 // JSON Pointer (RFC 6901) for data paths, with the standard's relative paths.
 import { A2uiError } from './errors.js';
-import { isPrototypeKey } from './json.js';
+import { asKey, isPrototypeKey } from './json.js';
 
 /** Whether a message may name `path` as an absolute place in the data: "" or "/...", with every "~" part of "~0" or "~1". */
 export function isPointer(path: string): boolean {
@@ -29,12 +29,16 @@ export function formatPointer(segments: readonly string[]): string {
 export interface DataPath {
   /** Whether it continues the scope. */
   readonly relative: boolean;
+  /** Each as a key: see asKey. */
   readonly segments: readonly string[];
 }
 
+const isRelative = (path: string): boolean => !path.startsWith('/');
+const segmentsOf = (path: string): string[] => (path === '.' ? [] : parsePointer(path));
+
 /** Throws like parsePointer. */
 export function dataPath(path: string): DataPath {
-  return { relative: !path.startsWith('/'), segments: path === '.' ? [] : parsePointer(path) };
+  return { relative: isRelative(path), segments: segmentsOf(path).map(asKey) };
 }
 
 /**
@@ -42,6 +46,5 @@ export function dataPath(path: string): DataPath {
  * are the scope itself, and any other path continues the scope. Throws like parsePointer.
  */
 export function resolvePath(path: string, scopePath: string): string {
-  const { relative, segments } = dataPath(path);
-  return formatPointer(relative ? [...parsePointer(scopePath), ...segments] : segments);
+  return formatPointer([...(isRelative(path) ? parsePointer(scopePath) : []), ...segmentsOf(path)]);
 }

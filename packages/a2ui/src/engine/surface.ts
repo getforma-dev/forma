@@ -5,7 +5,7 @@ import type { Catalog } from './catalog.js';
 import { indexCallIn, references } from './check.js';
 import type { DataModel } from './data-model.js';
 import { A2uiError, type A2uiReport, type ReportCode } from './errors.js';
-import { jsonEquals, own, type Json } from './json.js';
+import { asKey, jsonEquals, own, type Json } from './json.js';
 import { MAX_COMPONENTS } from './limits.js';
 import { Listeners } from './listeners.js';
 import { parsePointer } from './pointer.js';
@@ -232,7 +232,10 @@ export class SurfaceModel<out I = unknown> {
 
   private model(id: string): StoredComponent<I> {
     let model = this.models.get(id);
-    if (model === undefined) this.models.set(id, model = new StoredComponent<I>(id));
+    if (model === undefined) {
+      model = new StoredComponent<I>(asKey(id));
+      this.models.set(model.id, model);
+    }
     return model;
   }
 
@@ -240,7 +243,7 @@ export class SurfaceModel<out I = unknown> {
     const placed = incoming.map(({ component, catalog }): Placed => {
       const { id, component: type, '@metadata': _, ...settings } = component;
       const table = own(catalog.components, type)?.table;
-      return { id, type, table, references: table === undefined ? [] : references(table, component).map(reference => ({ ...reference, list: listOf(reference) })), indexCall: indexCallIn(settings) };
+      return { id: asKey(id), type, table, references: table === undefined ? [] : references(table, component).map(reference => ({ ...reference, list: listOf(reference) })), indexCall: indexCallIn(settings) };
     });
     // A child that is named costs memory too, whether it comes or not.
     const ids = new Set(placed.flatMap(({ id, references }) => [id, ...references.map(({ componentId }) => componentId)]));
