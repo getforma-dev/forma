@@ -249,6 +249,30 @@ describe('what an agent cannot do with it', () => {
     expect([settingsOf({ label: 'Assist' }, 'Assistant').label, settingsOf({ label: '...' }, '!').label, settingsOf({ label: '...' }, 'Assistant').label]).toEqual(['Assist', '...', '...']);
   });
 
+  it('a long run of marks is cut before a name is written plainly, and does not make the name of the frame another one', () => {
+    const plainly = vi.spyOn(String.prototype, 'normalize');
+    const longest = (): number => Math.max(...plainly.mock.contexts.flatMap(text => String(text).match(/[\p{M}\uff9e\uff9f]+/gu) ?? []).map(run => run.length));
+    // None of them makes another letter of a "t". The last one is no mark before it is written plainly.
+    for (const marks of ['\u0300\u0316', '\u034f\ufe0f', '\u0316\uff9e']) {
+      const run = marks.repeat(5_000);
+      plainly.mockClear();
+      // What is kept is kept as it came.
+      expect([run, `Assist${run}ed`, `Assist${run}ant${run}`].map(label => settingsOf({ label }, 'Assistant').label === label)).toEqual([true, true, false]);
+      expect(settingsOf({ label: `Assist${run}ant${run}` }, 'Assistant').label === undefined).toBe(true);
+      expect(longest()).toBe(30);
+    }
+    plainly.mockRestore();
+    // Each mark is looked at once, so many short runs cost about what one long run does, and not thirty times that.
+    const time = (label: string): number => Math.min(...Array.from({ length: 5 }, () => {
+      const start = performance.now();
+      for (let row = 0; row < 20; row += 1) settingsOf({ label }, 'Assistant');
+      return performance.now() - start;
+    }));
+    expect(time(`${'\u0301\u0323'.repeat(15)}.`.repeat(320)) / time('\u0301\u0323'.repeat(5_000))).toBeLessThan(9);
+    // As many as a language has are all read.
+    expect([settingsOf({ label: 'カ\uff9eイト\uff9e' }, 'ガイド').label, settingsOf({ label: 'カイト' }, 'ガイド').label]).toEqual([undefined, 'カイト']);
+  });
+
   it('what opens a dialog says the words that stand on it, for as long as it is a button', async () => {
     const { find, send } = draw([{ id: 'root', component: 'Modal', trigger: 'w', content: 'c' }, text('c', 'c')]);
     const trigger = find('.a2ui-modal-trigger');

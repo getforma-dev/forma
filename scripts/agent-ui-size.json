@@ -2,7 +2,7 @@
   "@getforma/ag-ui": {"raw": 38995, "gzip": 14489, "brotli": 13063},
   "@getforma/ag-ui/forma": {"raw": 375, "gzip": 271, "brotli": 224},
   "@getforma/ag-ui/testing": {"raw": 349, "gzip": 270, "brotli": 219},
-  "@getforma/a2ui": {"raw": 86504, "gzip": 33452, "brotli": 30100},
+  "@getforma/a2ui": {"raw": 86584, "gzip": 33502, "brotli": 30165},
   "@getforma/a2ui/engine": {"raw": 40460, "gzip": 15704, "brotli": 14175},
   "@getforma/a2ui/basic": {"raw": 50962, "gzip": 19764, "brotli": 17726},
   "@getforma/a2ui/ag-ui": {"raw": 7726, "gzip": 3483, "brotli": 3107},

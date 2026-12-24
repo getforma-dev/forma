@@ -52,13 +52,20 @@ export function attributesOf({ label, description, live, hidden }: Settings, tag
 
 const plain = (text: string): string => text.normalize('NFKC').toLowerCase();
 /**
+ * To normalize puts a run of marks in order, which takes the square of its length: of a hundred thousand, three seconds.
+ * No language has more than thirty (UAX 15, stream-safe text), so of a name what is behind them is not looked at. The
+ * two signs are marks once they are written plainly. It takes a short run too, or it would look at each mark of one up to
+ * thirty times.
+ */
+const MARKS = /([\p{M}\uff9e\uff9f]{1,30})[\p{M}\uff9e\uff9f]*/gu;
+/**
  * Whether two names have the same letters and digits, and any. It reads on only while they agree, because every row may
  * have a long name of its own, and one character may stand for eighteen.
  */
 function isAlike(text: string, name: string): boolean {
   const wanted = plain(name).replace(/[^\p{L}\p{N}]/gu, '');
   let at = 0;
-  if (wanted !== '') for (const [sign] of plain(text).matchAll(/[\p{L}\p{N}]/gu)) {
+  if (wanted !== '') for (const [sign] of plain(text.replace(MARKS, '$1')).matchAll(/[\p{L}\p{N}]/gu)) {
     if (!wanted.startsWith(sign, at)) return false;
     at += sign.length;
   }
@@ -196,7 +203,7 @@ function settle(view: View, instance: Held, context: Context, element: Element):
     const isButton = on.matches(BUTTON);
     const shown = label === undefined && !isButton ? '' : shownOn(on, UNSEEN);
     const name = (label ?? (had('aria-label') || wordsIn(on, undefined, nameOf, { more: READ }))).slice(0, READ);
-    const words = WORD.test(shown) && !says(name, shown) ? shown.slice(0, SAID) : undefined;
+    const words = shown !== '' && WORD.test(shown) && !says(name, shown) ? shown.slice(0, SAID) : undefined;
     // The error of a field stays a part of what is said of it.
     const notes = description === undefined && words === undefined ? [] : (had('aria-describedby') ?? '').split(' ').flatMap(id => {
       const note = id && element.querySelector(`#${CSS.escape(id)}`);

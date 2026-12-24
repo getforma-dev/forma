@@ -734,6 +734,34 @@ test.describe('what the name, the stand-in and the voice of a row ask for again 
     expect(seen).toEqual([ROWS, true, []]);
   });
 
+  test('a name of marks that are out of order: 900 rows with one of 10,000 are all named, and no more than thirty in a row are put in order', async ({ page }) => {
+    const seen = await page.evaluate(async () => {
+      const { messages } = rig;
+      const set = rig.stage();
+      set.count.stop();
+      // Twenty kilobytes, and forty seconds for a drawing that puts them all in order.
+      const create = { catalogId: rig.basicCatalog.id, dataModel: { w: '\u0301\u0323'.repeat(5_000), rows: Array.from({ length: 900 }, () => 0) }, components: [
+        { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'Text', text: 't', '@accessibility': { label: { '@path': '/w' } } }] };
+      set.send(messages.create(create));
+      const real = String.prototype.normalize;
+      let longest = 0;
+      String.prototype.normalize = function (this: string, form?: string) {
+        longest = Math.max(longest, ...(this.match(/\p{M}+/gu) ?? []).map(run => run.length));
+        return real.call(this, form);
+      };
+      const view = rig.mountSurface(set.processor.surface('s')!, set.host, { label: 'Assistant' });
+      const turn = () => new Promise(resolve => setTimeout(resolve));
+      await turn();
+      const drawn = longest;
+      longest = 0;
+      set.send(messages.data('/w', '\u0301\u0323'.repeat(4_999)));
+      await turn();
+      String.prototype.normalize = real;
+      return [[...view.element.querySelectorAll('.a2ui-text')].filter(row => row.getAttribute('aria-label')?.length === 9_998).length, drawn, longest, set.codes()];
+    });
+    expect(seen).toEqual([900, 30, 30, []]);
+  });
+
   test('the names in a button: forty buttons around ten names of 900,000 characters each read a thousand of them', async ({ page }) => {
     const seen = await page.evaluate(async () => {
       const { messages } = rig;
