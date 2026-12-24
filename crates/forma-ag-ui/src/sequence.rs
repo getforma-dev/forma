@@ -391,8 +391,9 @@ impl Sequencer {
             | Event::ReasoningEncryptedValue(_)
             | Event::SubagentStarted(_)
             | Event::SubagentFinished(_)
-            | Event::SubagentError(_)
-            | Event::Unknown(_) => return Err(SequenceError::Unsupported),
+            | Event::SubagentError(_) => return Err(SequenceError::Unsupported),
+            // It passed the schema, so it hides a type that has rules.
+            Event::Unknown(_) => return Err(unknown("/type")),
         }
         // The reader ends an agent's chunks at that agent's next explicit event.
         self.chunks.remove(&owner);
@@ -758,10 +759,6 @@ impl Item {
 
 /// The event as JSON, if the schema describes all of it.
 fn described(event: &Event) -> Result<Value, SequenceError> {
-    // An `Unknown` could hold a known type, and pass the schema unread by the rules.
-    if matches!(event, Event::Unknown(_)) {
-        return Err(unknown("/type"));
-    }
     write_json(event, io::sink()).map_err(|_| SequenceError::TooDeep)?;
     let value = serde_json::to_value(event).map_err(|_| unknown(""))?;
     match check(SCHEMA, EVENT, &value).into_iter().next() {

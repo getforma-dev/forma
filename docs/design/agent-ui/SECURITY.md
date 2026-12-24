@@ -221,7 +221,7 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-6 | FORMA-489 | `packages/a2ui/tests/basic/media-address.test.ts` > "Image, Video and AudioPlayer leave the address absent for %s" | planned |
 | AS-7 | FORMA-518 | `packages/ag-ui/tests/tools/consent.test.ts` > "a tool with side effects does not run until the consent callback answers yes"; "only application code can grant a remembered scope"; "state or text from the stream cannot mark a call approved" | planned |
 | AS-7 | FORMA-517 | `crates/forma-ag-ui/tests/interrupts.rs` > "a_resume_for_an_interrupt_this_server_did_not_issue_is_refused"; "an_approval_is_accepted_once"; "the_server_runs_what_it_stored_not_what_came_back" | planned |
-| AS-8 | FORMA-466 | `crates/forma-ag-ui/tests/errors.rs` > "run_error_carries_a_code_and_a_fixed_sentence_never_the_source_error" | planned |
+| AS-8 | FORMA-466 | `crates/forma-ag-ui/tests/errors.rs` > "run_error_carries_a_code_and_a_fixed_sentence_never_the_source_error" | proved |
 | AS-8 | FORMA-476 | `packages/a2ui/tests/engine/error-report.test.ts` > "an error report names the path and never a value from the data model" | planned |
 | AS-9 | FORMA-534 | `packages/a2ui/e2e/policy.spec.ts` > "the gallery and a full run raise no policy violation in Chromium, Firefox and WebKit"; "the packages create no Trusted Types policy" | planned |
 | AS-9 | FORMA-469 | `packages/ag-ui/tests/reader/same-origin.test.ts` > "an endpoint on another origin is refused before any request" | planned |
@@ -233,7 +233,7 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-12 | FORMA-517 | `packages/a2ui/tests/approvals/frame.test.ts` > "an approval form is drawn inside the application's frame" | planned |
 | AS-13 | FORMA-467 | `crates/forma-ag-ui/tests/cross_site.rs` > "a_text_plain_form_post_is_refused_before_the_body_is_read"; "a_post_from_another_origin_is_refused"; "a_post_with_neither_origin_nor_fetch_metadata_is_refused_by_default"; "no_cors_header_is_sent" | planned |
 | AS-14 | FORMA-467 | `crates/forma-ag-ui/tests/limits.rs` > "the_61st_request_in_a_minute_for_one_owner_gets_429_and_no_stream"; "a_fifth_open_run_for_one_owner_is_refused"; "a_second_run_on_a_thread_with_an_open_run_is_refused"; "a_budget_hook_that_says_no_stops_the_run_before_any_model_call" | planned |
-| AS-14 | FORMA-466 | `crates/forma-ag-ui/tests/backpressure.rs` > "a_reader_that_stops_reading_is_cancelled_and_memory_stays_bounded" | planned |
+| AS-14 | FORMA-466 | `crates/forma-ag-ui/tests/backpressure.rs` > "a_reader_that_stops_reading_is_cancelled_and_memory_stays_bounded" | proved |
 | AS-15 | FORMA-479 | `packages/a2ui/tests/engine/send-data-model.test.ts` > "a request carries a data model only for a surface created with sendDataModel, and only that surface's" | planned |
 | AS-15 | FORMA-514 | `crates/forma-a2ui/tests/agent_kit.rs` > "model_output_cannot_turn_on_send_data_model" | planned |
 | AS-15 | FORMA-479 | `crates/forma-a2ui/tests/returned_data_model.rs` > "a_returned_data_model_over_the_cap_or_for_an_unknown_surface_is_refused" | planned |
@@ -246,11 +246,11 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-18 | FORMA-476 | `packages/a2ui/tests/engine/prototype-keys.test.ts` > "a data path, component id or surface id named %s is refused and Object.prototype is unchanged" | planned |
 | AS-19 | FORMA-469 | `packages/ag-ui/tests/reader/truncation.test.ts` > "a stream that ends without its last event is reported as cut, never as finished" | planned |
 | AS-19 | FORMA-469 | `packages/ag-ui/tests/reader/order.test.ts` > "after RUN_FINISHED only RUN_ERROR or a new RUN_STARTED reaches application code" | planned |
-| AS-19 | FORMA-466 | `crates/forma-ag-ui/tests/builder.rs` > "every_sequence_the_builder_allows_validates_against_the_official_schema" | planned |
+| AS-19 | FORMA-466 | `crates/forma-ag-ui/tests/builder.rs` > "every_sequence_the_builder_allows_validates_against_the_official_schema" | proved |
 | AS-20 | FORMA-478 | upstream `expressions.yaml` > `test_expr_error_max_depth_nested_interpolations`; then `packages/a2ui/tests/functions/regex-safety.test.ts` > "the pattern %s is refused before any match runs" | planned |
 | AS-21 | FORMA-467 | `crates/forma-ag-ui/tests/tool_results.rs` > "a_result_for_a_call_this_server_did_not_issue_is_refused"; "a_repeated_result_is_refused"; "a_result_that_fails_its_schema_is_refused" | planned |
 | AS-22 | FORMA-514 | `crates/forma-a2ui/tests/agent_kit.rs` > "text_from_the_page_never_enters_the_system_role" | planned |
-| AS-23 | FORMA-466 | `crates/forma-ag-ui/tests/response_headers.rs` > "a_run_response_is_an_event_stream_with_no_store_and_nosniff" | planned |
+| AS-23 | FORMA-466 | `crates/forma-ag-ui/tests/response_headers.rs` > "a_run_response_is_an_event_stream_with_no_store_and_nosniff" | proved |
 | AS-24 | FORMA-467 | `crates/forma-ag-ui/tests/no_fetch.rs` > "a_url_media_source_is_passed_on_unfetched"; "the_dependency_graph_holds_no_http_client" | planned |
 | AS-25 | FORMA-521 | `crates/forma-ag-ui/tests/gateway.rs` > "a_request_cannot_name_a_remote_host"; "a_remote_payload_outside_the_host_catalog_is_refused" (written by the gateway's build ticket) | planned |
 | AS-26 | FORMA-454 | `scripts/agent-ui-vendor.test.mjs` > "one changed byte in a vendored file is reported"; "no package manifest is vendored, so nothing can be installed from the folder" | exists |

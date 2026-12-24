@@ -160,7 +160,10 @@ async fn an_event_type_or_outcome_the_schema_does_not_describe_is_refused() {
     // A known type inside `Unknown` would pass the schema and miss the rules.
     let hidden = Event::Unknown(serde_json::from_value(text_start("m")).unwrap());
     let (mut run, page) = support::run().await;
-    assert!(matches!(run.emit(hidden).await, Err(RunError::Sequence(_))));
+    match run.emit(hidden).await {
+        Err(RunError::Sequence(error)) => described("/type", error),
+        other => panic!("not refused: {other:?}"),
+    }
     assert_eq!(page.types(), ["RUN_STARTED"]);
 
     // The same member twice in one object: readers differ on which one counts.

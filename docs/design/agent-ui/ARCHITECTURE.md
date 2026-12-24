@@ -591,29 +591,53 @@ export interface SurfaceStatus { messageId: string; status: 'building' | 'retryi
 | File | One job | Owner |
 |---|---|---|
 | `src/generated/` | The same types and check table as in the browser, with the checker: every event, `RunAgentInput`, messages, tools, interrupts, outcomes, usage | FORMA-465 |
-| `src/run.rs`, `src/sequence.rs` | `Run`, `Sink`, `RunError`; `Sequencer`, `SequenceError` | FORMA-466 |
-| `src/sse.rs`, `src/channel.rs` | `frame`, `KEEP_ALIVE`, `RESPONSE_HEADERS` (AS-23); `ChannelSink`, a bounded channel that is a `Sink`, behind the `axum` feature | FORMA-466 |
+| `src/run.rs`, `src/sequence.rs` | `Run`, `RunIds`, `Sink`, `RunError`, `RUN_ABANDONED`; `Sequencer`, `SequenceError` | FORMA-466. FORMA-522 adds the order of reasoning and subagents to `sequence.rs`, which refuses both until then |
+| `src/patch.rs` | JSON Patch over the state and the activities the guard tracks. Private | FORMA-466 |
+| `src/sse.rs`, `src/channel.rs` | `frame`, `KEEP_ALIVE`, `RESPONSE_HEADERS` (AS-23); `RunStream`, the SSE response of a run; `ChannelSink`, a bounded channel that is a `Sink`; `Canceller`; `ChannelError`. The channel is behind the `axum` feature | FORMA-466 |
 | `src/input.rs`, `src/limits.rs` | `parse_input`, `Rejection`; body size, messages read, rate, open runs, and `RunBudget`, asked before a run starts (AS-14) | FORMA-467 |
 | `src/trust.rs`, `src/store.rs` | `TrustPolicy`, `DefaultTrustPolicy`, `TrustedInput`, `Dropped`; `ThreadStore`, `MemoryThreadStore` | FORMA-467; FORMA-520 adds replay, bounds and retention to the store |
 | `src/interrupt.rs`, `src/audit.rs` | The interrupt outcome and the check of a resuming request; `AuditSink` and the default that writes log lines | FORMA-472, and FORMA-517 adds the approval state; FORMA-519 |
-| `src/axum.rs`, `examples/run_server.rs` | The extractor, the SSE response, the refusal of cross-site requests; the server the verification lane starts | FORMA-467; FORMA-468 |
+| `src/axum.rs` | The extractor, the refusal of cross-site requests | FORMA-467 |
+| `examples/run_server.rs` | The server the verification lane starts, with one route for each way a run can go | FORMA-466. FORMA-468 adds the scenarios it needs |
 
 ```rust
 pub trait Sink {
     type Error;
     /// Resolves when the sink has taken the event. A full channel makes it wait.
-    fn send(&mut self, event: Event) -> impl Future<Output = Result<(), Self::Error>> + Send;
+    /// An event is not taken if this fails or is dropped. The run offers it again.
+    fn send(&mut self, event: &Event) -> impl Future<Output = Result<(), Self::Error>> + Send;
+    /// The last events of a run that was dropped. It cannot wait.
+    fn end(&mut self, last: Vec<Event>);
+    /// The run was stopped on purpose, so a drop ends it as cancelled.
+    fn is_cancelled(&self) -> bool { false }
 }
 
-/// An open run. Made only by `start`. Ended only by `finish` or `fail`, which consume it.
+/// An open run. Made only by `start`. Ended by the four methods that consume it, or by its drop.
 pub struct Run<S: Sink> { /* private */ }
 impl<S: Sink> Run<S> {
-    pub async fn start(sink: S, ids: RunIds, page_tools: &[String]) -> Result<Self, RunError<S::Error>>;
+    pub async fn start(sink: S, ids: RunIds, page_tools: &[String], state: Option<Value>) -> Result<Self, RunError<S::Error>>;
     pub async fn emit(&mut self, event: Event) -> Result<(), RunError<S::Error>>;
+    pub async fn complete(self) -> Result<S, RunError<S::Error>>;
+    pub async fn cancel(self) -> Result<S, RunError<S::Error>>;
     pub async fn finish(self, outcome: RunFinishedOutcome) -> Result<S, RunError<S::Error>>;
-    pub async fn fail(self, message: &'static str, code: Option<&'static str>) -> Result<S, RunError<S::Error>>;
+    pub async fn fail(self, message: &'static str, code: &'static str) -> Result<S, RunError<S::Error>>;
+    pub fn set_usage(&mut self, usage: Vec<TokenUsage>);
+    pub fn set_result(&mut self, result: Value);
 }
-impl Sequencer { pub fn check(&mut self, event: &Event) -> Result<(), SequenceError>; }
+impl Sequencer {
+    pub fn new(page_tools: &[String], state: Option<Value>) -> Result<Self, SequenceError>;
+    pub fn check(&mut self, event: &Event) -> Result<(), SequenceError>;
+}
+pub fn frame(event: &Event) -> Result<Vec<u8>, serde_json::Error>;
+
+// Behind the `axum` feature.
+impl RunStream {
+    pub fn spawn<W, F>(work: W) -> Self
+    where W: FnOnce(ChannelSink) -> F + Send + 'static, F: Future<Output = ()> + Send + 'static;
+    pub fn canceller(&self) -> Canceller;
+}
+impl IntoResponse for RunStream {}
+impl Canceller { pub fn cancel(&self); pub fn is_cancelled(&self) -> bool; }
 
 pub fn parse_input(body: &[u8], limits: &Limits) -> Result<RunAgentInput, Rejection>;
 pub trait TrustPolicy { fn admit(&self, input: RunAgentInput, thread: &Thread) -> Admitted; }
@@ -621,9 +645,15 @@ pub trait RunBudget { fn allow(&self, owner: &str, thread: &str) -> impl Future<
 pub struct Admitted { pub input: TrustedInput, pub dropped: Vec<Dropped> }
 ```
 
-**D18. The types carry the life of a run. A guard carries the rest.** `start` is the only way to write `RUN_STARTED`, and `finish` and `fail` take the run by value, so nothing can follow them. `emit` refuses the three run events and passes every other event through the `Sequencer`: what opens must close, nothing is open at the finish, and a tool the page runs gets no result. Those rules cannot be types, because the standard lets several messages and tool calls be open at once. A refused event is an `Err`, never a panic. Typed helpers such as `text_start` only build an event and call `emit`.
+**D18. The types carry the life of a run. A guard carries the rest.** `start` is the only way to write `RUN_STARTED`, and the endings take the run by value, so nothing can follow them. `emit` refuses the three run events and passes every other event through the `Sequencer`: what opens must close, nothing is open at the finish, and a tool the page runs gets no result. Those rules cannot be types, because the standard lets several messages and tool calls be open at once. A refused event is an `Err`, never a panic, and the run goes on without it. Typed helpers such as `text_start` only build an event and call `emit`.
 
-Writing is `async`, because a page that stops reading has to slow the producer, and a synchronous `send` on a full channel can only fail or block a thread. `ChannelSink` waits for room, and after 30 seconds returns an error that ends the run (`SECURITY.md` section 6). `Vec<Event>` is the sink for tests: its future is always ready, so the default features need no async runtime. `fail` takes only `'static` text, so the text of a source error does not compile (AS-8).
+- `complete` and `cancel` close what is open, so the easy path cannot forget it. `complete` also lists the calls the page has to answer. `finish` takes any outcome and refuses it while something is open.
+- `start` asks for the page's tools and the admitted state, because a guard that does not know them cannot refuse a result for a page tool or a change without a baseline. The guard applies every patch to its own copy, and refuses one that does not apply.
+- **A dropped run still ends its stream**: as cancelled, with everything closed, if the sink says the run was stopped, and with `RUN_ERROR` and the code `RUN_ABANDONED` if not. A drop cannot wait, so the last events go to `Sink::end`, past the full channel. That makes `?`, a panic and a dropped future safe.
+- **A write that is dropped halfway loses nothing.** The guard has accepted the event, so the run keeps it and sends it before the next one.
+- The guard is stricter than the standard where a stream could be read in two ways. The list is in the documentation of `Sequencer`. Reasoning and the subagent lifecycle are refused until FORMA-522.
+
+Writing is `async`, because a page that stops reading has to slow the producer, and a synchronous `send` on a full channel can only fail or block a thread. `ChannelSink` waits for room, and after 30 seconds it cancels the run (`SECURITY.md` section 6). `RunStream::spawn` gives the work its own task, because a response body that nobody reads is not polled and could not see the time pass. It drops the work when the page goes away, when it stalls and when a `Canceller` says so, also while the work waits for something else. It sends the keep-alive comment. `Vec<Event>` is the sink for tests: its future is always ready, so the default features need no async runtime. `fail` takes a code and a sentence, both `'static`, so the text of a source error does not compile (AS-8).
 
 **D19. `TrustedInput` is a different type from `RunAgentInput`.** Code that plans a run can only be handed what the policy admitted, with its history from the `ThreadStore` (AS-4). What the policy dropped becomes one `forma.input.dropped` custom event.
 
