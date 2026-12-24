@@ -708,12 +708,13 @@ All paths are under `packages/a2ui/src/renderer/`.
 | `media.ts` | The rule for an address of a picture, a sound or a film: `checkAddress` and the page's `mediaOrigins` | FORMA-488 |
 | `tracked.ts` | `tracked`: the reads of D12. The one way an instance reads its component and the data | FORMA-486 |
 | `children.ts` | Which components stand in a child position: the one a property names, a list of ids, a template | FORMA-486; FORMA-490 adds the key hint |
-| `element.ts` | `dress`: adds attributes to the element a component returned, and hands the element out once it is there. `keepSliders`: a slider stays on its value when its range changes | FORMA-486; FORMA-488 |
+| `element.ts` | `dress`: adds attributes to the element a component returned, and hands the element out once it is there. `keepControls`: a slider stays on its value when its range changes, and checkboxes and radio buttons stay as chosen when one kind becomes the other | FORMA-486; FORMA-488; FORMA-491 |
 | `mount.ts` | `mountSurface`, `renderSurfaces`, and the labelled frame around each surface (AS-12) | FORMA-486 |
 | `parts.ts` | `CatalogParts`, `Parts`, `Placed`, `Handlers`, `Gesture`: what a generated page is made of, as types; and `component`, which has no code of its own | FORMA-488 |
 | `compiled.ts` | `createCatalog`, and the adapter between a compiled view and a `RenderContext`: props by name, state, the values that are worked out, checks | FORMA-486 started it; FORMA-488 |
 | `values.ts` | Each declared type of [DEFINITION.md](DEFINITION.md) section 7: how a value is brought to it, and the row, the object and the list that a view keeps | FORMA-488 |
 | `gestures.ts` | The handlers of a view: whose event it is, `key`, `set`, `raise`, and the editing rule | FORMA-488 |
+| `double-click.ts` | Which click is the second one of a double click on the same action, and which actions it may not run twice | FORMA-491 |
 | `accessibility.ts`, `focus.ts` | The `@accessibility` settings, mapped in one place; focus that survives a repaint | FORMA-495 |
 | `fallbacks.ts`, `status.ts` | Pending and error fallbacks, and the table of built-in sentences; `renderStatuses`: the placeholder and the failure sentence of [BRIDGE.md](BRIDGE.md) 2.6 | FORMA-497 |
 | `adopt.ts`, `describe.ts` | `hydrateSurface`, exported from `./adopt` only; `describeView`, exported from `./testing` only | FORMA-511; FORMA-486 |
@@ -732,7 +733,7 @@ export interface RenderContext {
   child(name: string, now?: () => unknown): Node;      // keeps one referenced component drawn. A setting, or a place in a list: tabs/0/child. `now`: what the row holds, for rows that move
   children(name: string, now?: () => unknown): Node;   // keeps a child list drawn
   rows<T>(source: () => T): () => T;                   // the same rows, or what they are made from, for a `createList` of the component's own (D14, Owners)
-  action(name: string): (event?: Event) => void;       // call it inside the gesture's own handler
+  action(name: string): (event?: Event, how?: 'once') => void;   // call it inside the gesture's own handler. `once`: a double click is one press
   metadata(): () => Metadata | undefined;              // (FORMA-480)
   media(address: unknown): string | undefined;         // the address if AS-6 and `mediaOrigins` allow it
   domId(part?: string): string;                        // unique on the page: `idPrefix`, then the way from the root
@@ -798,7 +799,7 @@ The tree is made only of what core can describe while it takes over a server's H
 | **Focus** | A field that keeps its instance keeps focus, selection and text, also when its row moves. A box that is scrolled goes back to its start when its own row moves: core takes the row out and puts it back. The view looks after it in one place, `View.commit`, so it holds for a component's own lists too. When its instance is itself removed, `focus.ts` records which it was, and its selection (FORMA-495). After the batch, the same one gets focus on its `focusTarget`. `renderSurfaces` keeps the record across a full paint |
 | **A field being edited** | While `editing(true)`, this setting of this component keeps its value for the view. The data has the new one at once, and so has every other reader of the path. The view gets it at `editing(false)`. What was written and reads other than the field, such as `1` for `1.`, waits until then too. The field alone is then written in any case, and `value` never passes through a value that nobody wrote. `gestures.ts` does both ([DEFINITION.md](DEFINITION.md) section 7) |
 | **Accessibility** | After `render`, `accessibility.ts` maps `@accessibility` onto the instance's element, or onto the element the component names. A component infers its default label from visible text |
-| **Actions** | The handler that `action(name)` returns resolves and dispatches synchronously. `isUserActivated` is `event.isTrusted === true`: a call with no event, or with a made-up one, is not a gesture |
+| **Actions** | The handler that `action(name)` returns resolves and dispatches synchronously. `isUserActivated` is `event.isTrusted === true`: a call with no event, or with a made-up one, is not a gesture. With `'once'` the second click of a double click runs nothing when the first one ran the same action, unless that is a function that needs no gesture ([DEFINITION.md](DEFINITION.md) section 9) |
 | **Workarounds** | Each carries a comment naming its ticket from FORMA-453, so that FORMA-541 can find it |
 
 **D15. `describeView` is the renderer's test surface.** Upstream's adapter cases ask for the view tree, identity across updates and the count of live subscriptions. It reads the instance tree and holds it against the elements on the page, and it throws when the two differ. So a test cannot pass on what the kernel only believes.

@@ -87,8 +87,11 @@ export interface RenderContext {
   /**
    * A handler that runs the action a property holds: at once, and never throwing. Give it to an element, or call it in
    * the handler of the person's gesture, with the event. It does nothing when the agent left the property out.
+   *
+   * With `'once'`, a double click that would send one event twice, or run one function twice that needs a person's
+   * gesture, does it once. Any other function runs for each click.
    */
-  action(name: string): (event?: Event) => void;
+  action(name: string): (event?: Event, how?: 'once') => void;
   /**
    * The address, if the page may load a picture, a sound or a film from it: see `MountOptions.mediaOrigins`. An address
    * goes into an attribute only through here.

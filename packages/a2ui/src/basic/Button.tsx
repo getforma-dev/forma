@@ -16,9 +16,9 @@ export function Button(props: ButtonProps) {
 }
 export const on: ButtonHandlers = {
   click({ event, props, raise }) {
-    const { target, currentTarget, detail } = event as MouseEvent;
-    // A control inside the button has the press for itself, and the clicks of a double click are one press.
-    if (!props.invalid && detail < 2 && (target as Element).closest('a, audio, button, input, label, select, textarea, video') === currentTarget) raise('action');
+    const { target, currentTarget } = event;
+    // A control inside the button has the press for itself.
+    if (!props.invalid && (target as Element).closest('a, audio, button, input, label, select, textarea, video') === currentTarget) raise('action', 'once');
   },
   keydown({ event }) {
     // A browser presses a button again and again while Enter is held down.

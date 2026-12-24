@@ -11,6 +11,7 @@ import { resolvePath } from '../engine/pointer.js';
 import type { ComponentModel } from '../engine/surface.js';
 import type { ValidationResult } from '../generated/types.js';
 import { childOf, childrenOf } from './children.js';
+import { DoubleClicks, happensElsewhere } from './double-click.js';
 import type { Held, Reference, View } from './kernel.js';
 import { tracked } from './tracked.js';
 import type { Count, RenderContext, WritableBinding } from './types.js';
@@ -28,6 +29,7 @@ export class Context implements RenderContext {
   readonly componentId: string;
   readonly scope: Scope;
   private readonly model: ComponentModel;
+  private readonly clicks = new DoubleClicks();
 
   constructor(private readonly view: View, private readonly instance: Held, private readonly place: Place) {
     this.surfaceId = view.surface.id;
@@ -108,16 +110,19 @@ export class Context implements RenderContext {
     return rows;
   }
 
-  action(name: string): (event?: Event) => void {
+  action(name: string): (event?: Event, how?: 'once') => void {
     const { view: { surface }, instance, model, componentId, scope } = this;
     // Resolved and dispatched before it returns, so that whatever it opens still counts as the person's own doing.
-    return event => untrack(() => {
+    return (event, how) => untrack(() => {
       try {
         const property = model.property(name);
         if (instance.released || property === undefined) return;
+        const isOnce = how === 'once' && happensElsewhere(property, surface);
+        if (isOnce && this.clicks.repeats(event, property)) return;
         const isUserActivated = event?.isTrusted === true;
         const action = resolveAction(property, componentId, { surface, scope, read: path => surface.dataModel.get(path), isUserActivated, inAction: true, budget: newBudget() });
         if (action !== undefined) surface.dispatch(action);
+        if (isOnce) this.clicks.ran(event, property);
       } catch (error) {
         surface.report(reportOf(error, componentId));
       }

@@ -74,6 +74,31 @@
       "filter": ""
     },
     "derive": {
+      "picked": {
+        "inPage": ""
+      },
+      "options.named": {
+        "keyIn": "value"
+      },
+      "options.spare": {
+        "inPage": false
+      },
+      "options.chosen": {
+        "when": "options.named",
+        "cases": {
+          "true": {
+            "when": "options.spare",
+            "cases": {
+              "true": false,
+              "false": true
+            }
+          },
+          "false": false
+        }
+      },
+      "options.hidden": {
+        "inPage": false
+      },
       "type": {
         "when": "variant",
         "cases": {
@@ -87,12 +112,6 @@
           "multipleSelection": "group",
           "mutuallyExclusive": "radiogroup"
         }
-      },
-      "options.chosen": {
-        "keyIn": "value"
-      },
-      "options.hidden": {
-        "inPage": false
       }
     }
   },
@@ -100,6 +119,12 @@
     "derive": {
       "step": {
         "inPage": "any"
+      },
+      "empty": {
+        "inPage": false
+      },
+      "said": {
+        "inPage": ""
       }
     }
   },

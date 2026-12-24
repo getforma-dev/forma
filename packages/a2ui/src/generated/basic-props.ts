@@ -196,7 +196,7 @@ export interface ChoicePickerProps {
   /** A hint for how the choice picker should be displayed and behave. */
   variant: 'multipleSelection' | 'mutuallyExclusive';
   /** The list of available options to choose from. */
-  options: { label?: string; value: string; chosen: boolean; hidden: boolean }[];
+  options: { label?: string; value: string; named: boolean; spare: boolean; chosen: boolean; hidden: boolean }[];
   /** The list of currently selected values. */
   value: string[];
   /** The display style of the component. */
@@ -206,6 +206,8 @@ export interface ChoicePickerProps {
   weight?: number;
   /** State of the page. */
   filter: string;
+  /** Worked out from the others. */
+  picked: string;
   /** Worked out from the others. */
   type: 'checkbox' | 'radio';
   /** Worked out from the others. */
@@ -217,6 +219,8 @@ export interface ChoicePickerProps {
 }
 export type ChoicePickerHandlers = Handlers<ChoicePickerProps, { label: string; value: string[]; filter: string }, never>;
 export interface ChoicePickerDerive {
+  picked: (props: ChoicePickerProps) => string;
+  'options.spare': (props: ChoicePickerProps, row: ChoicePickerProps['options'][number]) => boolean;
   'options.hidden': (props: ChoicePickerProps, row: ChoicePickerProps['options'][number]) => boolean;
 }
 
@@ -234,6 +238,10 @@ export interface SliderProps {
   weight?: number;
   /** Worked out from the others. */
   step: string;
+  /** Worked out from the others. */
+  empty: boolean;
+  /** Worked out from the others. */
+  said: string;
   invalid: boolean;
   error: string;
   hint: string;
@@ -242,6 +250,8 @@ export interface SliderProps {
 export type SliderHandlers = Handlers<SliderProps, { label: string; value: number }, never>;
 export interface SliderDerive {
   step: (props: SliderProps) => string;
+  empty: (props: SliderProps) => boolean;
+  said: (props: SliderProps) => string;
 }
 
 export interface DateTimeInputProps {

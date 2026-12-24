@@ -4,7 +4,7 @@ import { createComputed, createSignal, untrack } from '@getforma/core';
 import type { Schema, SchemaNode } from '../../../shared/check.js';
 import type { Catalog, ComponentEntry } from '../engine/catalog.js';
 import { isObject, own } from '../engine/json.js';
-import { dress, keepSliders } from './element.js';
+import { dress, keepControls } from './element.js';
 import { listen } from './gestures.js';
 import type { CatalogParts, Parts } from './parts.js';
 import type { ComponentImplementation, Count, RenderContext, WritableBinding } from './types.js';
@@ -116,8 +116,8 @@ function compiled(schema: Schema, parts: Parts<never>): ComponentImplementation 
     give('hint', self => createComputed(() => failed(self, false)?.message ?? ''));
   }
 
-  /** A number that a person changes may be on a slider. */
-  const slides = on !== undefined && Object.keys(settings).some(name => nodeOf(name)?.r === 'value' && formsOf(schema, settings[name] as number).some(form => /^(?:number|integer)$/.test(schema[form]?.t ?? '')));
+  /** A number that a person changes may be on a slider, and a list of what they choose on radio buttons. */
+  const keeps = on !== undefined && Object.keys(settings).some(name => nodeOf(name)?.r === 'value' && formsOf(schema, settings[name] as number).some(form => /^(?:number|integer|array)$/.test(schema[form]?.t ?? '')));
   return {
     render(context) {
       const props = Object.create(prototype) as Self['props'];
@@ -127,7 +127,7 @@ function compiled(schema: Schema, parts: Parts<never>): ComponentImplementation 
       const element = draw(props as never);
       return on === undefined ? element : dress(element, {}, element => {
         listen(on, self)(element);
-        if (slides) keepSliders(element);
+        if (keeps) keepControls(element);
       });
     },
   };

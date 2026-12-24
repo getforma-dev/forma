@@ -58,6 +58,11 @@ test('its rule is said with the box and beside it, and goes when the box is chec
   await page.getByRole('checkbox').click();
   expect(await spoken(page, 'checkbox', 'I agree')).toMatchObject({ description: '', states: { invalid: 'false', checked: 'true' } });
   await expect(page.getByRole('alert')).toHaveText('');
+  // A warning is said too. It makes nothing invalid, and alarms nobody.
+  await data(page, '/agreed', { valid: false, severity: 'warning', message: 'You agreed before.' });
+  expect(await spoken(page, 'checkbox', 'I agree')).toMatchObject({ description: 'You agreed before.', states: { invalid: 'false' } });
+  await expect(page.getByText('You agreed before.')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('');
 });
 
 test('a value that is bound to nothing stays with the person, and nothing is written', async ({ page }) => {

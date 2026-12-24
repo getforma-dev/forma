@@ -27,11 +27,16 @@ export function dress(node: unknown, attributes: Readonly<Record<string, string>
 }
 
 /**
- * Keeps each slider inside an element at the number it was given last. A browser moves a slider that is outside its
- * range, and nothing moves it back when the range changes: core writes the number again only when it is another one.
+ * Keeps the controls inside an element as they were given last, where the browser changes one because of something else
+ * and core writes only what is new. It moves a slider into its range, and nothing moves it back when the range changes.
+ * And of two chosen checkboxes that become radio buttons it lets one go, which is not always the one that the view does.
  */
-export function keepSliders(element: Element): void {
+export function keepControls(element: Element): void {
   new MutationObserver(changes => {
-    for (const { target } of changes) if (target instanceof HTMLInputElement && target.type === 'range') target.value = target.getAttribute('value') ?? '';
-  }).observe(element, { subtree: true, attributeFilter: ['min', 'max', 'step'] });
+    for (const { target } of changes) {
+      if (!(target instanceof HTMLInputElement)) continue;
+      if (target.type === 'range') target.value = target.getAttribute('value') ?? '';
+      if (target.type === 'radio' || target.type === 'checkbox') target.checked = target.hasAttribute('checked');
+    }
+  }).observe(element, { subtree: true, attributeFilter: ['min', 'max', 'step', 'type'] });
 }

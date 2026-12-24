@@ -103,7 +103,37 @@ test('a number outside the range, none, and a range without a length: the data s
 test('its rule is said with the slider and beside it', async ({ page }) => {
   await start(page, { '@checks': [{ condition: at('/ok'), message: 'Too loud.' }] }, 80);
   expect(await spoken(page, 'slider', 'Level')).toMatchObject({ value: 80, description: 'Too loud.', states: { invalid: 'true', valuemin: 0, valuemax: 100 } });
+  // A warning is said too. It makes nothing invalid, and alarms nobody.
+  await data(page, '/ok', { valid: false, severity: 'warning', message: 'The neighbours sleep.' });
+  expect(await spoken(page, 'slider', 'Level')).toMatchObject({ description: 'The neighbours sleep.', states: { invalid: 'false' } });
+  await expect(page.getByText('The neighbours sleep.')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('');
   await data(page, '/ok', true);
   expect(await spoken(page, 'slider', 'Level')).toMatchObject({ description: '', states: { invalid: 'false' } });
   await expect(page.getByRole('alert')).toHaveText('');
+});
+
+test('without a number it says so, to a stylesheet and to a reader, and a press where it stands writes that number', async ({ page }) => {
+  await start(page, { steps: 10 }, null);
+  await watch(page, '/level');
+  const [level, target] = [page.locator('.a2ui-slider'), page.getByRole('slider', { name: 'Level' })];
+  // What a reader says in place of the number. Chrome's own tree gives the number there, whatever stands in the attribute.
+  const said = async (): Promise<unknown> => [await level.getAttribute('data-empty'), await target.getAttribute('aria-valuetext'), await page.locator('.a2ui-slider-value').textContent()];
+  expect(await said()).toEqual(['true', '\u2013', '']);
+  // A press on the label gives it the focus, and is no choice of a number.
+  await page.locator('.a2ui-slider label span').click();
+  await expect(target).toBeFocused();
+  expect(await written(page)).toEqual([]);
+  await target.click();
+  expect([await written(page), await said()]).toEqual([[50], [null, '50', '50']]);
+  // With a number, a press there writes nothing again, and one elsewhere writes once.
+  await target.click();
+  expect(await written(page)).toEqual([]);
+  await data(page, '/level', null);
+  expect(await said()).toEqual(['true', '\u2013', '']);
+  expect(await written(page)).toEqual([null]);
+  const move = await hold(page);
+  await page.mouse.up();
+  await move(0);
+  expect(await written(page)).toEqual([0]);
 });

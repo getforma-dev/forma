@@ -69,11 +69,12 @@ export const parts: CatalogParts = {
       defaults: { variant: 'mutuallyExclusive', displayStyle: 'checkbox' },
       state: { filter: '' },
       derive: {
+        'options.named': (props, row: ChoicePickerProps['options'][number]) => props.value.some(each => each === row.value),
+        'options.chosen': (props, row: ChoicePickerProps['options'][number]) => row.named ? (row.spare ? false : true) : false,
         type: props => props.variant === 'multipleSelection' ? 'checkbox' : 'radio',
         role: props => props.variant === 'multipleSelection' ? 'group' : 'radiogroup',
-        'options.chosen': (props, row: ChoicePickerProps['options'][number]) => props.value.some(each => each === row.value),
       },
-      first: { 'options.hidden': false },
+      first: { picked: '', 'options.spare': false, 'options.hidden': false },
       later: choicePickerDerive,
     }),
     Slider: /* @__PURE__ */ component<SliderProps>({
@@ -81,7 +82,7 @@ export const parts: CatalogParts = {
       draw: Slider,
       on: sliderOn,
       defaults: { min: 0 },
-      first: { step: 'any' },
+      first: { step: 'any', empty: false, said: '' },
       later: sliderDerive,
     }),
     DateTimeInput: { at: DATE_TIME_INPUT_COMPONENT },

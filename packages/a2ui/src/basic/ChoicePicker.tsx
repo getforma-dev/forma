@@ -22,6 +22,11 @@ export function ChoicePicker(props: ChoicePickerProps) {
   );
 }
 export const derive: ChoicePickerDerive = {
+  picked({ options, value }) {
+    const keys = new Set(options.map(option => option.value));
+    return value.find(key => keys.has(key)) ?? '';
+  },
+  'options.spare': (props, option) => props.variant === 'mutuallyExclusive' && option.value !== props.picked,
   // Without the field nobody could take the filter away again.
   'options.hidden': (props, option) => props.filterable && !(option.label ?? '').toLowerCase().includes(props.filter.toLowerCase()),
 };

@@ -47,7 +47,7 @@ export function listen(on: Handlers<never, never, never>, { context, props, bind
         untrack(() => runWithOwner(null, () => handle({
           event, props, key,
           set: (name, value) => write(event, name, value),
-          raise: name => context.action(name)(event),
+          raise: (name, how) => context.action(name)(event, how),
         })));
       }, type === 'close');
     }

@@ -18,8 +18,8 @@ export interface Gesture<P, Written, Raised extends string> {
    * gives.
    */
   set<K extends keyof Written>(name: K, value: Written[K]): void;
-  /** Runs the action that the agent put in this setting. */
-  raise(name: Raised): void;
+  /** Runs the action that the agent put in this setting. With `'once'`, a double click is one press: see `RenderContext.action`. */
+  raise(name: Raised, how?: 'once'): void;
 }
 /** What a view's file exports as `on`. */
 export type Handlers<P, Written, Raised extends string> = { readonly [E in 'click' | 'change' | 'input' | 'keydown' | 'close']?: (gesture: Gesture<P, Written, Raised>) => void };

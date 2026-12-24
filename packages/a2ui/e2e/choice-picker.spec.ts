@@ -48,6 +48,38 @@ test('one of a list: a group of radio buttons with one stop for the Tab key, and
   expect([await model(page), await reports(page)]).toEqual([{ fruit: ['plum'] }, []]);
 });
 
+test('several values where one can be chosen: the first that is an option is shown, and what the data says next is shown too', async ({ page }) => {
+  await draw(page, [picker()], { fruit: ['quince', 'apple', 'pear'] });
+  const steps = [await seen(page)];
+  for (const fruit of [['apple'], ['pear', 'apple'], ['pear'], ['apple', 'plum'], []]) {
+    await data(page, '/fruit', fruit);
+    steps.push(await seen(page));
+  }
+  expect(steps).toEqual([['APPLE*', 'PEAR', 'PLUM'], ['APPLE*', 'PEAR', 'PLUM'], ['APPLE', 'PEAR*', 'PLUM'], ['APPLE', 'PEAR*', 'PLUM'], ['APPLE*', 'PEAR', 'PLUM'], ['APPLE', 'PEAR', 'PLUM']]);
+  // An option that comes takes the place of a later value.
+  await data(page, '/fruit', ['fig', 'pear']);
+  await send(page, picker({ options: options('apple', 'pear', 'fig') }));
+  expect(await seen(page)).toEqual(['APPLE', 'PEAR', 'FIG*']);
+  // The data is the agent's until a person chooses.
+  expect(await model(page)).toEqual({ fruit: ['fig', 'pear'] });
+  await page.getByText('PEAR').click();
+  expect([await model(page), await seen(page)]).toEqual([{ fruit: ['pear'] }, ['APPLE', 'PEAR*', 'FIG']]);
+});
+
+test('a picker of several becomes one of one and back: each time it shows what the data holds, and the focus stays', async ({ page }) => {
+  await draw(page, [several()], { fruit: ['apple', 'plum'] });
+  await page.getByLabel('PEAR').focus();
+  const steps: unknown[] = [];
+  for (const next of [picker(), several(), picker(), several()]) {
+    await send(page, next);
+    steps.push(await seen(page));
+  }
+  const [one, both] = [['APPLE*', 'PEAR', 'PLUM'], ['APPLE*', 'PEAR', 'PLUM*']];
+  expect(steps).toEqual([one, both, one, both]);
+  await expect(page.getByLabel('PEAR')).toBeFocused();
+  expect(await model(page)).toEqual({ fruit: ['apple', 'plum'] });
+});
+
 test('several of a list: each press adds or takes away one, also one that the data names twice, and what is no option stays', async ({ page }) => {
   await draw(page, [several()], { fruit: ['quince', 'pear', 'pear', null, 7] });
   await watch(page, '/fruit');
@@ -117,6 +149,11 @@ test('its look is a word of the catalog, and its rule is said with the group', a
   await expect(page.locator('fieldset')).toHaveAttribute('data-style', 'chips');
   expect(await spoken(page, 'radiogroup', 'Fruit')).toMatchObject({ description: 'Choose one more.', states: { invalid: 'true' } });
   await expect(page.getByRole('alert')).toHaveText('Choose one more.');
+  // A warning is said too. It makes nothing invalid, and alarms nobody.
+  await data(page, '/enough', { valid: false, severity: 'warning', message: 'Plums are late.' });
+  expect(await spoken(page, 'radiogroup', 'Fruit')).toMatchObject({ description: 'Plums are late.', states: { invalid: 'false' } });
+  await expect(page.getByText('Plums are late.')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('');
   await send(page, picker());
   await expect(page.locator('fieldset')).toHaveAttribute('data-style', 'checkbox');
   expect(await spoken(page, 'radiogroup', 'Fruit')).toMatchObject({ description: '', states: { invalid: 'false' } });
