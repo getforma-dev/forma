@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { COMPONENTS, SURFACES, contrasts, openGallery, pageOf, refused, reports } from './support/gallery.js';
+import { COMPONENTS, SURFACES, contrasts, openGallery, pageOf, refused, reports, send } from './support/gallery.js';
 
 interface Entry { id: string; group: string; page: string; state: string; direction?: string; opened?: boolean }
 const { entries } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../gallery/gallery.json'), 'utf8')) as { entries: Entry[] };
@@ -386,6 +386,66 @@ test('in a narrow surface no button beside a weight is out of sight, and an icon
   expect(row[2]!.x).toBeGreaterThanOrEqual(row[1]!.right);
 });
 
+test('a text without a weight wraps beside its icon, and does not leave it for a line of its own', async ({ page }) => {
+  const words = 'A long text that goes on for a good while and then some more of it. '.repeat(3);
+  const components = (field: boolean, text = words): object[] => [
+    { id: 'root', component: 'Row', children: ['icon', 'text', ...(field ? ['field'] : []), 'button'] }, { id: 'icon', component: 'Icon', name: 'check' }, { id: 'text', component: 'Text', text },
+    { id: 'field', component: 'TextField', label: 'Name', value: '', weight: 1 }, { id: 'button', component: 'Button', child: 'label', action: { event: { name: 'open' } }, ...(field ? {} : { weight: 1 }) }, { id: 'label', component: 'Text', text: 'Open' },
+  ];
+  const drawn = async (width: number, field = false) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openGallery(page, 'row', 'view=surface');
+    await send(page, 'row-default', components(field));
+    await expect(page.locator('#row-default .a2ui-surface-content > .a2ui-row > *')).toHaveCount(field ? 4 : 3);
+    expect(await page.locator('#row-default .a2ui-row').evaluate(row => row.scrollWidth - row.clientWidth)).toBe(0);
+    return boxes(page, 'row-default', '.a2ui-row');
+  };
+  // Where there is room for all of them it is one line, and the text has what the button does not need.
+  const wide = await drawn(900);
+  expect(new Set(wide.map(({ y }) => Math.round(y))).size).toBe(1);
+  expect(wide[1]!.width).toBeGreaterThan(wide[2]!.width * 4);
+  // A short one has its own length, and the button the rest.
+  await send(page, 'row-default', components(false, 'Two words'));
+  await expect(page.locator('#row-default .a2ui-row > .a2ui-text')).toHaveText('Two words');
+  const short = await boxes(page, 'row-default', '.a2ui-row');
+  expect(short[1]!.width).toBeLessThan(128);
+  expect(short[2]!.width).toBeGreaterThan(short[1]!.width * 4);
+  // In a narrow surface the button goes to the next line, and the text is still beside its icon, not squeezed to a word.
+  const narrow = await drawn(358);
+  expect(narrow[1]!.x).toBeGreaterThanOrEqual(narrow[0]!.right);
+  expect(Math.round(narrow[1]!.y)).toBe(Math.round(narrow[0]!.y));
+  expect(narrow[1]!.width).toBeGreaterThanOrEqual(128);
+  expect(narrow[2]!.y).toBeGreaterThanOrEqual(narrow[1]!.bottom);
+  // The text does not take the room of a field: a person sees what they type.
+  const field = await drawn(900, true);
+  expect(new Set(field.map(({ y }) => Math.round(y))).size).toBe(1);
+  expect(field[2]!.width).toBeGreaterThanOrEqual(128);
+});
+
+test('a picture or an icon in a Card keeps its shape beside a higher Card', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 900 });
+  await openGallery(page, 'row', 'view=surface');
+  const image = (variant?: string): object => ({ component: 'Image', url: '/media/picture-600x400-200.svg', ...(variant === undefined ? {} : { variant }) });
+  const kinds: [string, object, ratio: number][] = [['avatar', image('avatar'), 1], ['icon', image('icon'), 1], ['smallFeature', image('smallFeature'), 1], ['no variant', image(), 1.5], ['Icon', { component: 'Icon', name: 'check' }, 1]];
+  for (const [kind, child, ratio] of kinds) {
+    await send(page, 'row-default', [
+      { id: 'root', component: 'Row', children: ['a', 'b'] }, { id: 'a', component: 'Card', child: 'a_c', weight: 1 }, { id: 'a_c', ...child },
+      { id: 'b', component: 'Card', child: 'b_c', weight: 1 }, { id: 'b_c', component: 'Text', text: 'A long text that goes on for a good while. '.repeat(20) },
+    ]);
+    const card = page.locator('#row-default .a2ui-card').first();
+    await expect(card.locator('> *')).toHaveClass(kind === 'Icon' ? 'a2ui-icon' : 'a2ui-image');
+    // Measured once the picture is there and says its own size.
+    await expect.poll(async () => { const { width, height } = (await card.locator('> *').boundingBox())!; return Math.abs(width / height - ratio); }, { message: kind }).toBeLessThan(0.02);
+    // The card is a good deal higher than what is in it, or this says nothing.
+    expect((await card.boundingBox())!.height, kind).toBeGreaterThan((await card.locator('> *').boundingBox())!.height + 60);
+  }
+  // A box in it is as high as the card.
+  await send(page, 'row-default', [{ id: 'a_c', component: 'Column', children: ['t'] }, { id: 't', component: 'Text', text: 'One' }]);
+  await expect(page.locator('#row-default .a2ui-card').first().locator('> *')).toHaveClass('a2ui-column');
+  const [outer, inner] = await page.locator('#row-default .a2ui-card').first().evaluate(card => [card.getBoundingClientRect().height, card.children[0]!.getBoundingClientRect().height]);
+  expect(outer! - inner!).toBeLessThan(40);
+});
+
 test('whatever stands in a Row, nothing in it is narrower than its longest word', async ({ page }) => {
   await page.setViewportSize({ width: 358, height: 900 });
   await openGallery(page, 'row', 'view=sheet');
@@ -407,8 +467,7 @@ test('whatever stands in a Row, nothing in it is narrower than its longest word'
     for (const weight of [undefined, 1]) {
       const children = ['a', 'b', 'c'];
       const components = [{ id: 'root', component: 'Row', children }, ...children.flatMap(id => { const [first, ...others] = make(id); return [{ ...first, ...(weight === undefined ? {} : { weight }) }, ...others]; })];
-      await page.evaluate(components => (globalThis as unknown as { gallery: { shown: Map<string, { send(message: object): void }> } }).gallery.shown.get('row-default')!
-        .send({ version: '1.0', updateComponents: { surfaceId: 'row-default', components } }), components);
+      await send(page, 'row-default', components);
       await expect(page.locator('#row-default .a2ui-surface-content > .a2ui-row > *')).toHaveCount(3);
       expect(await page.locator('#row-default .a2ui-surface-content').textContent(), kind).toContain('Satisfied customers');
       expect((await brokenWords(page)).filter(word => word.startsWith('row-default')), `${kind}, weight ${weight}`).toEqual([]);

@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { contrasts, openGallery, refused } from './support/gallery.js';
+import { contrasts, openGallery, refused, send } from './support/gallery.js';
 
 test.use({ viewport: { width: 1280, height: 900 }, locale: 'en-US', timezoneId: 'UTC' });
 
@@ -17,9 +17,6 @@ const RESET = `*, ::before, ::after { box-sizing: border-box; margin: 0; padding
 /** Answers with the page's own stylesheet, and with `before` in front of the sheet, as in a file that was joined. */
 const served = (own: string, before = '') => (pathname: string): { type: string; body: string } | undefined =>
   pathname === '/gallery.css' ? { type: 'text/css', body: own } : pathname === '/basic.css' && before ? { type: 'text/css', body: before + SHEET } : undefined;
-/** Draws other components in place of those of an entry, as an agent would. */
-const send = (page: Page, surfaceId: string, components: object[]): Promise<void> => page.evaluate(({ surfaceId, components }) =>
-  (globalThis as unknown as { gallery: { shown: Map<string, { send(message: object): void }> } }).gallery.shown.get(surfaceId)!.send({ version: '1.0', updateComponents: { surfaceId, components } }), { surfaceId, components });
 const style = (page: Page, selector: string, ...names: string[]): Promise<string[]> =>
   page.locator(selector).first().evaluate((element, names) => names.map(name => getComputedStyle(element).getPropertyValue(name)), names);
 /** A colour as the browser paints it, so two ways to write one colour compare equal. */
@@ -82,36 +79,48 @@ test('a rule of the application wins without !important, and nothing outside a s
   expect(withSheet).toHaveLength(11);
 });
 
-test('a reset in a layer leaves a surface whole, in each order that the README names', async ({ page }) => {
-  const look = async (): Promise<unknown[]> => {
-    await openGallery(page, 'form');
-    return drawn();
+test('a page with a reset leaves a surface whole when its stylesheet is built as the README says', async ({ page }) => {
+  // The files of the README by the name in their first line, and the lists of input that the build is given.
+  const files = new Map([...README.matchAll(/^```css\n\/\* (\S+) \*\/\n([\s\S]*?)^```$/gm)].map(match => [match[1]!, match[2]!]));
+  const inputs = [...README.matchAll(/^cssEntries: \[\{ input: \[(.*?)\]/gm)].map(match => [...match[1]!.matchAll(/'([^']+)'/g)].map(name => name[1]!));
+  expect([...files.keys()]).toEqual(['src/styles/layers.css', 'src/styles/app.css', 'src/styles/dashboard.css']);
+  expect(inputs).toHaveLength(2);
+  const own = '.a2ui-button { font-weight: 700; }';
+  const into = (css: string, layer: string, rules: string): string => {
+    expect(css).toContain(`@layer ${layer} {`);
+    return css.replace(`@layer ${layer} {`, `@layer ${layer} { ${rules}`);
   };
+  const app = into(into(files.get('src/styles/app.css')!, 'reset', RESET), 'app', own);
+  // The Forma build joins the files as they are.
+  const joined = (names: string[]): string => names.map(name => name === 'src/styles/app.css' ? app : name.endsWith('/dist/basic.css') ? SHEET : files.get(name)!).join('\n');
+  // Tailwind puts a file in the place of its `@import`. Its own begins with the order of its layers, and has the reset in `base`.
+  const imports: Record<string, string> = { tailwindcss: `@layer theme, base, components, utilities; @layer base { ${RESET} }`, '@getforma/a2ui/basic.css': SHEET };
+  const tailwind = `${files.get('src/styles/dashboard.css')!.replace(/^@import "(.*)";$/gm, (_, name: string) => imports[name]!)}\n@layer components { ${own} }`;
+
+  // The font of the gallery's page, so that only the reset differs.
+  const font = 'body { font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; } :root { color-scheme: light dark; }';
+  const open = (name: string, sheet: string): Promise<unknown> =>
+    openGallery(page, name, '', pathname => pathname === '/basic.css' ? { type: 'text/css', body: sheet } : pathname === '/gallery.css' ? { type: 'text/css', body: font } : undefined);
   const drawn = async (): Promise<unknown[]> => [
     await style(page, '.a2ui-surface', 'border-top-width'), await style(page, '.a2ui-surface-content', 'padding-left'), await style(page, '.a2ui-surface-label', 'padding-left'),
     await style(page, '.a2ui-text-field input', 'border-top-width', 'background-color', 'padding-left', 'border-top-left-radius'),
     await style(page, '.a2ui-button[data-variant=borderless]', 'padding-left', 'min-height'), await style(page, '.a2ui-text > h2', 'font-size', 'font-weight'),
   ];
-  const whole = await look();
+  await openGallery(page, 'form');
+  const whole = await drawn();
   expect(whole.slice(0, 2)).toEqual([['1px'], ['16px']]);
-  const orders = [...README.matchAll(/^\| .*?`(@layer [\w, ]+;)` \|$/gm)].map(match => match[1]!);
-  expect(orders).toEqual(['@layer reset, a2ui, app;', '@layer theme, base, a2ui, components, utilities;']);
-  // The font of the gallery's page, so that only the reset differs.
-  const font = 'body { font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; } :root { color-scheme: light dark; }';
-  for (const order of orders) {
-    const [reset, own] = order.includes('base') ? ['base', 'components'] : ['reset', 'app'];
-    const page_ = `${font} @layer ${reset} { ${RESET} } @layer ${own} { .a2ui-button { letter-spacing: 1px; } }`;
-    await openGallery(page, 'form', '', served(page_, order));
-    expect(await drawn(), order).toEqual(whole);
+  for (const [kind, sheet] of [['Forma build', joined(inputs[1]!)], ['Tailwind', tailwind]] as const) {
+    await open('form', sheet);
+    expect(await drawn(), kind).toEqual(whole);
     // The page's own layer after it wins.
-    expect(await style(page, '.a2ui-button', 'letter-spacing')).toEqual(['1px']);
+    expect(await style(page, '.a2ui-button', 'font-weight'), kind).toEqual(['700']);
     // A list in a text has its marks.
-    await openGallery(page, 'text', '', served(page_, order));
-    expect(await style(page, '#text-markdown .a2ui-text ul', 'list-style-type')).toEqual(['disc']);
-    // The order is what does it: with the sheet first, the reset takes the edge of the frame.
-    await openGallery(page, 'form', '', served(page_, `@layer a2ui, ${reset}, ${own};`));
-    expect(await style(page, '.a2ui-surface', 'border-top-width')).toEqual(['0px']);
+    await open('text', sheet);
+    expect(await style(page, '#text-markdown .a2ui-text ul', 'list-style-type'), kind).toEqual(['disc']);
   }
+  // The file with the order is what does it: with the list for a page without a reset, the frame loses its edge.
+  await open('form', joined(inputs[0]!));
+  expect(await style(page, '.a2ui-surface', 'border-top-width')).toEqual(['0px']);
 });
 
 test('an open dialog ends inside its frame, also on a page that counts the padding in every height', async ({ page }) => {

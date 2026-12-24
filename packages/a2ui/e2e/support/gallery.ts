@@ -49,6 +49,10 @@ export async function openGallery(page: Page, name: string, settings = '', answe
   return { problems };
 }
 
+/** Draws other components in place of those of an entry, as an agent would. */
+export const send = (page: Page, surfaceId: string, components: object[]): Promise<void> => page.evaluate(({ surfaceId, components }) =>
+  (globalThis as unknown as { gallery: { shown: Map<string, { send(message: object): void }> } }).gallery.shown.get(surfaceId)!.send({ version: '1.0', updateComponents: { surfaceId, components } }), { surfaceId, components });
+
 /** What the policy refused on the page, as `directive address`. */
 export const refused = (page: Page): Promise<string[]> => page.evaluate(() => (globalThis as unknown as { refused: string[] }).refused);
 

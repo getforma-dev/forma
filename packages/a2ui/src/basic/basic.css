@@ -365,7 +365,21 @@
      * words and signs, which is a line of a table. And only with a weight: without one a text would leave its icon as soon
      * as it is longer than the line, where it can wrap beside it.
      */
-    .a2ui-row:has(> [style*="flex-grow"]):has(> :not(.a2ui-text, .a2ui-icon, .a2ui-divider)) { flex-wrap: wrap; }
+    .a2ui-row:has(> [style*="flex-grow"]):has(> :not(.a2ui-text, .a2ui-icon, .a2ui-divider)) {
+      flex-wrap: wrap;
+
+      /*
+       * A browser breaks the line by the size that a child starts from, and for a text that is its whole length on one
+       * line. So a text starts from less, a few words, and takes the room it needs before any weight does. It wraps beside
+       * its icon, and does not leave it for a line of its own.
+       */
+      > .a2ui-text:not([style*="flex-grow"]) {
+        flex: 9999 1 8rem;
+        max-inline-size: max-content;
+      }
+      /* Room to see what is typed, whatever else wants the line. */
+      > .a2ui-text-field { min-inline-size: min(8rem, 100%); }
+    }
 
     /*
      * A box around one thing is a column. So what is in it is as wide as the box, and a row in it scrolls, and the box still
@@ -383,8 +397,8 @@
       background: var(--_a2ui-surface);
       color: var(--_a2ui-on-surface);
 
-      /* As high as the card too, if the card is stretched. */
-      > * { flex-grow: 1; }
+      /* As high as the card too, if the card is stretched. Not a picture or an icon, which would lose its shape. */
+      > :not(img, svg) { flex-grow: 1; }
     }
 
     .a2ui-divider {

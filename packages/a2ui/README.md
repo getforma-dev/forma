@@ -52,7 +52,7 @@ A page from `forma-server` allows pictures of its own origin, and no sound or fi
 ## How it looks
 
 Link `@getforma/a2ui/basic.css` once. Without it everything is there and usable, and nothing is arranged. With the Forma
-build, name it after a reset and before your own stylesheet:
+build, name it before your own stylesheet:
 
 ```ts
 cssEntries: [{ input: ['node_modules/@getforma/a2ui/dist/basic.css', 'src/styles/app.css'], outfile: 'app.css' }],
@@ -61,14 +61,41 @@ cssEntries: [{ input: ['node_modules/@getforma/a2ui/dist/basic.css', 'src/styles
 A page from `forma-server` loads it with no change to its policy. It is one cascade layer, `a2ui`, so any rule of yours
 that is in no layer wins, without `!important`. No rule in it matches anything outside a surface.
 
-A reset has to come before it, or fields and buttons lose their edges, and the frame too. If your page has one, or uses
-layers, let the first stylesheet begin with the order of them all:
+**If your page has a reset**, such as `* { padding: 0; border: 0 }`, more is needed. In no layer it wins over the whole
+sheet, and fields, buttons and the frame lose their edges. Put it in a layer, and say the order of the layers before
+anything else. The first line that names a layer gives it its place, so that line has a file of its own, in front:
 
-| Your page | Its first line |
-|---|---|
-| Has layers of its own | `@layer reset, a2ui, app;` |
-| Uses Tailwind 4, as the `dashboard` template does | `@layer theme, base, a2ui, components, utilities;` |
-| Has a reset in no layer, such as `* { padding: 0; border: 0 }` | The same as the first, and the reset moved into its layer: `@import url(reset.css) layer(reset);`. In no layer it wins over the whole sheet |
+```ts
+cssEntries: [{ input: ['src/styles/layers.css', 'node_modules/@getforma/a2ui/dist/basic.css', 'src/styles/app.css'], outfile: 'app.css' }],
+```
+
+```css
+/* src/styles/layers.css */
+@layer reset, a2ui, app;
+```
+
+```css
+/* src/styles/app.css */
+@layer reset {
+  * { margin: 0; padding: 0; border: 0 solid; }
+}
+@layer app {
+  /* Your own rules, here or in no layer. */
+}
+```
+
+The build joins the files as they are and follows no `@import`, so the reset itself has to be in one of them. A page
+that links its stylesheets itself can link `layers.css` first, and there `@import url(reset.css) layer(reset);` works too.
+
+**With Tailwind 4**, as in the `dashboard` template, the build reads one file. Keep `tailwind: true` and the one input,
+and begin that file so:
+
+```css
+/* src/styles/dashboard.css */
+@layer theme, base, a2ui, components, utilities;
+@import "tailwindcss";
+@import "@getforma/a2ui/basic.css";
+```
 
 A surface takes its font, its size and its line height from your page. Its colours, space and lines come from the custom
 properties of the standard's web renderers, which you set on `:root` or on anything around a surface:
@@ -98,8 +125,11 @@ Some pages use `--accent`, `--border` or `--muted` for something else: a length,
 `--accent` are in shadcn/ui. A caption or a borderless button would then be too faint to read. Set
 `--a2ui-color-primary`, `--a2ui-color-border` and `--a2ui-color-muted`, which are read first.
 
-In a Row nothing is narrower than its longest word. When a Row is too narrow for that and one of its children has a
-`weight`, the last children go to the next line. A Row without a weight, or of only words and icons, scrolls sideways.
+In a Row nothing is narrower than its longest word. When one of its children has a `weight` and they do not all fit side
+by side, the last ones go to the next line. A child with a weight counts there with its longest word, and a text without
+one with `8rem`, or its length if it is shorter. Anything else without a weight, such as a Column or a Card, counts with
+its full width, each text in it on one line: give it a weight if it holds a long text. A Row without a weight, or of only
+words, icons and dividers, scrolls sideways.
 
 `npm run gallery -w packages/a2ui` in this repository shows every component in each state, light, dark and from right to
 left.
