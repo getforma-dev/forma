@@ -1,14 +1,20 @@
 // The one way an instance reads its component and the data, so that a change wakes only what read it (D12).
 import { createComputed, createEffect, createSignal, runWithOwner } from '@getforma/core';
 import type { Subscription } from '../engine/data-model.js';
-import type { Read } from '../engine/dynamic.js';
-import { A2uiError } from '../engine/errors.js';
+import { newBudget, type Budget, type Read } from '../engine/dynamic.js';
+import { A2uiError, reportOf } from '../engine/errors.js';
 import { MAX_PATH } from '../engine/limits.js';
 import { readable } from '../engine/pointer.js';
 import type { Held, View } from './kernel.js';
 
 /** Only a value that cannot change in place can say that nothing changed: data is written in place. */
 const unchanged = (before: unknown, now: unknown): boolean => Object.is(before, now) && (now === null || typeof now !== 'object');
+
+/**
+ * What a subscription counts for. The data model keeps its path, and something for each part of it, and in each row of a
+ * list both may be the row's own. So one by a deep or a long path is several.
+ */
+const weightOf = (path: string): number => 1 + ((path.split('/').length - 1) >> 3) + (path.length >> 7);
 
 /**
  * Whether the component still is what the instance was drawn for. When its type changes, the bindings of the instance
@@ -23,16 +29,22 @@ export function isOwn({ surface }: View, { componentId, type, catalog }: Held): 
  * A getter for what `compute` makes of the instance's component and the data. It computes again when a property or a
  * path that it read last time changes, and wakes its readers unless the result is the `same`. What `compute` throws is
  * reported, and the value is then undefined. When that was a limit of the surface, it computes again once something else
- * has left the surface.
+ * has left the surface, and it is reported if that did not help.
+ *
+ * What `compute` spends of the `budget` it is given is the drawing's. When it runs again in the same drawing it first
+ * gives back what it spent before: so many small writes to one long list do not add up.
  *
  * It holds its data subscriptions itself: a cleanup inside a computed would go to whatever reads it (FORMA-560).
  */
-export function tracked<T>(view: View, instance: Held, compute: (read: Read) => T, same: (before: T | undefined, now: T | undefined) => boolean = unchanged): () => T | undefined {
+export function tracked<T>(view: View, instance: Held, compute: (read: Read, budget: Budget) => T, same: (before: T | undefined, now: T | undefined) => boolean = unchanged): () => T | undefined {
   const { bounds } = view;
   let held: Map<string, Subscription> | undefined;
   let version: ReturnType<typeof createSignal<number>> | undefined;
   /** Made for a getter that was left out. */
   let again: (() => void) | undefined;
+  /** The limit that the last run met. */
+  let short: unknown;
+  let spent: { readonly of: Budget; readonly input: number; readonly values: number } | undefined;
   const cell = createComputed<{ readonly value: T | undefined }>(before => {
     version?.[0]();
     if (instance.released || !isOwn(view, instance)) return before ?? { value: undefined };
@@ -47,29 +59,44 @@ export function tracked<T>(view: View, instance: Held, compute: (read: Read) => 
       if (subscription === undefined) {
         subscription = held?.get(path);
         if (subscription === undefined) {
-          bounds.take('subscriptions', 1, instance.holds);
+          bounds.take('subscriptions', weightOf(path), instance.holds);
           subscription = view.surface.dataModel.subscribe(path, () => changed(count => count + 1));
         }
         (reading ??= new Map()).set(path, subscription);
       }
       return subscription.value;
     };
+    const { budget } = view;
+    if (spent?.of === budget) {
+      budget.input += spent.input;
+      budget.values += spent.values;
+    }
+    const { input, values } = budget;
+    // Its own, because another getter may compute while this one does.
+    const own = newBudget(input, values);
     let value: T | undefined;
+    short = undefined;
     try {
-      value = compute(read);
+      value = compute(read, own);
     } catch (error) {
       if (error instanceof A2uiError && error.code === 'RECURSION_LIMIT_EXCEEDED') {
         // Read here, so that this run is one that the signal wakes.
         (version ??= createSignal(0))[0]();
         bounds.wait(again ??= () => version?.[1](count => count + 1));
-      }
-      view.report(error, instance);
+        short = error;
+        bounds.after(() => { if (short !== undefined) view.surface.report(reportOf(short, instance.componentId)); });
+      } else view.report(error, instance);
+    }
+    spent = own.input === input && own.values === values ? undefined : { of: budget, input: input - own.input, values: values - own.values };
+    if (spent !== undefined) {
+      budget.input -= spent.input;
+      budget.values -= spent.values;
     }
     const had = instance.holds.subscriptions;
     held?.forEach((subscription, path) => {
       if (reading?.has(path)) return;
       subscription.unsubscribe();
-      bounds.take('subscriptions', -1, instance.holds);
+      bounds.take('subscriptions', -weightOf(path), instance.holds);
     });
     if (instance.holds.subscriptions < had) bounds.freed();
     held = reading;

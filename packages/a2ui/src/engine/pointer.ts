@@ -1,7 +1,7 @@
 // JSON Pointer (RFC 6901) for data paths, with the standard's relative paths.
 import { A2uiError } from './errors.js';
 import { asKey, isPrototypeKey } from './json.js';
-import { MAX_PATH } from './limits.js';
+import { MAX_NESTING, MAX_PATH } from './limits.js';
 
 /**
  * Whether a path, or an id, is longer than what is drawn may have. A message may hold a longer one, because it is read
@@ -15,6 +15,10 @@ export function readable(path: string): string {
   return path;
 }
 
+const DEEP = new RegExp(`^/*(?:[^/]+/+){${MAX_NESTING}}[^/]`);
+/** Whether a path has more parts than data has levels. Nothing can be there, so do not take it apart: each row of a list would do it again. */
+export const isDeep = (path: string): boolean => DEEP.test(path);
+
 /** Whether a message may name `path` as an absolute place in the data: "" or "/...", with every "~" part of "~0" or "~1". */
 export function isPointer(path: string): boolean {
   return /^(\/([^~]|~[01])*)?$/s.test(path);
@@ -27,7 +31,7 @@ export function isPointer(path: string): boolean {
 export function parsePointer(path: string): string[] {
   if (/~(?![01])/.test(path)) throw new A2uiError('DATA_ERROR', `Malformed path "${path}": "~" must be followed by 0 or 1.`, { path });
   // ~1 is decoded before ~0, so that "~01" is "~1" and not "/".
-  const segments = path.split('/').filter(raw => raw !== '').map(raw => raw.replace(/~1/g, '/').replace(/~0/g, '~'));
+  const segments = (path.match(/[^/]+/g) ?? []).map(raw => raw.replace(/~1/g, '/').replace(/~0/g, '~'));
   const refused = segments.find(isPrototypeKey);
   if (refused !== undefined) throw new A2uiError('DATA_ERROR', `Forbidden path segment "${refused}" in "${path}".`, { path });
   return segments;

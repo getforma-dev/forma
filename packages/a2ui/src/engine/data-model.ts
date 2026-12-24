@@ -1,4 +1,5 @@
 // A surface's data: a plain JSON tree with subscriptions by path.
+import { batch } from '@getforma/core';
 import { A2uiError } from './errors.js';
 import { copyJson, hasPrototypeKey, isObject, jsonEquals, nestsDeeper, own, type Json } from './json.js';
 import { MAX_LIST_INDEX, MAX_NESTING, type Work } from './limits.js';
@@ -224,10 +225,13 @@ export class DataModel {
     if (watch !== undefined) below(watch, before, after);
 
     const failures: unknown[] = [];
-    for (const { path, listeners } of changed) {
-      this.#work.done += listeners.size;
-      if (listeners.size > 0) listeners.emit(error => failures.push(error), readAt(this.#root, path));
-    }
+    // One write is one change: what reads many of the places in it computes once, and not for each of them.
+    batch(() => {
+      for (const { path, listeners } of changed) {
+        this.#work.done += listeners.size;
+        if (listeners.size > 0) listeners.emit(error => failures.push(error), readAt(this.#root, path));
+      }
+    });
     failures.forEach(this.#listenerFailed);
   }
 }

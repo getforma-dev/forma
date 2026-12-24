@@ -14,7 +14,7 @@ export type Holds = Record<Counted, number>;
 
 export const noHolds = (): Holds => ({ nodes: 0, characters: 0, rows: 0, subscriptions: 0 });
 
-/** The surface holds as much as it may. It ends a setting or a component as a whole: nothing is drawn in part. */
+/** The surface holds as much as it may. It ends a setting as a whole: nothing is drawn in part. */
 export class Full extends A2uiError {}
 
 /** The counts of one view. */
@@ -22,6 +22,8 @@ export class Bounds {
   readonly holds = noHolds();
   /** Each tries again what was left out. */
   private readonly waiting = new Set<() => void>();
+  /** What to run after the next try. */
+  private later: (() => void)[] = [];
   /** A try is asked for, or under way. */
   private busy = false;
 
@@ -74,7 +76,21 @@ export class Bounds {
         this.commit(() => { for (const again of all) again(); });
       } finally {
         this.busy = false;
+        const { later } = this;
+        this.later = [];
+        for (const run of later) run();
       }
+    });
+  }
+
+  /**
+   * Runs `say` once the drawing is done, and after what waits was tried where something has left. So what found no room
+   * only because it was drawn before that left is not reported.
+   */
+  after(say: () => void): void {
+    queueMicrotask(() => {
+      if (this.busy) this.later.push(say);
+      else say();
     });
   }
 }

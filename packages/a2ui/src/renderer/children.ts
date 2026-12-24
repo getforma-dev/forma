@@ -6,7 +6,7 @@ import { spend } from '../engine/functions.js';
 import { isObject, type Json } from '../engine/json.js';
 import { MAX_NODES, MAX_PATH } from '../engine/limits.js';
 import { formaExtension } from '../engine/metadata.js';
-import { dataPath, isLong, readable, resolvePath } from '../engine/pointer.js';
+import { dataPath, isDeep, isLong, readable, resolvePath } from '../engine/pointer.js';
 import type { Metadata } from '../generated/types.js';
 import type { Held, Reference, References, View } from './kernel.js';
 import { tracked } from './tracked.js';
@@ -41,11 +41,12 @@ export function childOf({ scope }: Held, now: () => unknown): References {
 export function childrenOf(view: View, instance: Held, now: () => unknown): References {
   const { scope } = instance;
   // A change inside a row does not change which rows there are.
-  const list = tracked<readonly unknown[] | Template>(view, instance, read => {
+  const list = tracked<readonly unknown[] | Template>(view, instance, (read, budget) => {
     const value = now();
     if (Array.isArray(value)) return value;
     if (!isObject(value) || typeof value.componentId !== 'string' || typeof value.path !== 'string') return [];
-    const path = readable(resolvePath(readable(value.path), scope.path));
+    if (isDeep(readable(value.path))) return [];
+    const path = readable(resolvePath(value.path, scope.path));
     const data = read(path);
     const all = Array.isArray(data) ? data : [];
     const [rows, field, around] = [Math.min(all.length, MAX_NODES), keyField(view, instance), nameOf(scope)];
@@ -57,7 +58,7 @@ export function childrenOf(view: View, instance: Held, now: () => unknown): Refe
     const base = resolvePath(value.path, around ?? scope.path);
     if (isLong(base)) return { componentId: value.componentId, path, rows };
     // Each row is looked at, in every list that reads this one.
-    spend(view.budget, 'values', rows);
+    spend(budget, 'values', rows);
     return { componentId: value.componentId, path, rows, places: placesOf(all.slice(0, rows), field, base) };
   }, sameList);
 

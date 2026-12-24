@@ -1,12 +1,12 @@
 // What one instance draws with.
 import { createEffect, createSignal, on, untrack } from '@getforma/core';
 import { resolveAction } from '../engine/action.js';
-import { newBudget, resolveDynamic, type Evaluation, type Read, type Scope } from '../engine/dynamic.js';
+import { newBudget, resolveDynamic, type Budget, type Evaluation, type Read, type Scope } from '../engine/dynamic.js';
 import { A2uiError, reportOf } from '../engine/errors.js';
 import { evaluateChecks, spend } from '../engine/functions.js';
 import { readAt } from '../engine/data-model.js';
 import { copyJson, isObject, type Json } from '../engine/json.js';
-import { resolvePath } from '../engine/pointer.js';
+import { isLong, resolvePath } from '../engine/pointer.js';
 import type { ComponentModel } from '../engine/surface.js';
 import type { ValidationResult } from '../generated/types.js';
 import { Full } from './bounds.js';
@@ -20,6 +20,30 @@ import type { Count, RenderContext, WritableBinding } from './types.js';
 /** Keeps the components it is given drawn. The kernel's own, handed in because the kernel makes the contexts. */
 export type Place = (view: View, parent: Held, property: string, references: References) => Node;
 
+/**
+ * What the DOM ids of an instance start with, or those of the view: the way from the root, because one component may
+ * stand in several places, for the same row too. The way repeats the id and the row of everything around the instance,
+ * so one that would get long is a number of the view instead, and what is inside goes on from there.
+ */
+function wayOf(view: View, instance?: Held): string {
+  if (instance === undefined) {
+    if (view.way === undefined) {
+      const way = isLong(view.idPrefix) ? view.idPrefix : `${encodeURIComponent(view.idPrefix)}:`;
+      // The next surface may have such a long id too, so this one is told apart by chance.
+      view.way = isLong(way) ? `a2ui~${crypto.getRandomValues(new Uint32Array(3)).join('-')}:` : way;
+    }
+    return view.way;
+  }
+  if (instance.way === undefined) {
+    const { parent, property, componentId, suffix } = instance;
+    const around = wayOf(view, parent);
+    const way = `${around}${encodeURIComponent(property)}:${encodeURIComponent(componentId + suffix)}:`;
+    // No way that is written out has a number there: what follows the start is the property that holds the root, which is "".
+    instance.way = isLong(way) ? `${wayOf(view)}${view.numbered += 1}:` : way;
+  }
+  return instance.way;
+}
+
 function asItIs<T>(value: unknown, count: Count): T {
   if (typeof value === 'string') count(value.length);
   return value as T;
@@ -31,8 +55,6 @@ export class Context implements RenderContext {
   readonly scope: Scope;
   private readonly model: ComponentModel;
   private readonly clicks = new DoubleClicks();
-  /** The start of every DOM id of the instance. */
-  private way: string | undefined;
 
   constructor(private readonly view: View, private readonly instance: Held, private readonly place: Place) {
     this.surfaceId = view.surface.id;
@@ -50,7 +72,8 @@ export class Context implements RenderContext {
     const [held, hold] = createSignal<{ readonly value: unknown } | undefined>(undefined);
     /** Whether something was written that `held` does not show. */
     let behind = false;
-    const inData = (): unknown => untrack(() => this.resolve(model.property(name), path => surface.dataModel.get(path), () => {}));
+    // With a budget of its own: what a person has just typed may have used up that of the drawing, and a handler must not throw.
+    const inData = (): unknown => untrack(() => this.resolve(model.property(name), path => surface.dataModel.get(path), newBudget(), () => {}));
     /** What the view gets for a value of the data. */
     const shown = (value: unknown): unknown => untrack(() => as(value, () => {}));
     return {
@@ -85,10 +108,10 @@ export class Context implements RenderContext {
   }
 
   checks(): () => readonly ValidationResult[] {
-    const results = this.counted((read, count) => {
-      const { validationResults } = evaluateChecks(this.model.property('@checks'), this.evaluation(read));
-      // A result is something to keep, whatever it says.
-      for (const { message = '' } of validationResults) count(message.length + 1);
+    const results = this.counted((read, budget, count) => {
+      const { validationResults } = evaluateChecks(this.model.property('@checks'), this.evaluation(read, budget));
+      // A result is something to keep, whatever it says, and so is each member that the standard does not name.
+      for (const result of validationResults) count((result.message?.length ?? 0) + Math.max(1, Object.keys(result).length - 3));
       return validationResults;
     });
     // Without an answer nothing was checked, and that is no reason to let a person go on.
@@ -156,24 +179,14 @@ export class Context implements RenderContext {
   }
 
   domId(part = ''): string {
-    if (this.way === undefined) {
-      const { view, instance } = this;
-      // The way from the root, because one component may stand in several places, for the same row too.
-      const steps: string[] = [];
-      for (let at: Held | undefined = instance; at !== undefined; at = at.parent) steps.unshift(at.property, at.componentId + at.suffix);
-      const way = `${[view.idPrefix, ...steps].map(encodeURIComponent).join(':')}:`;
-      // It repeats every id and every row above the instance, so it is text that the surface holds like any other.
-      view.bounds.take('characters', way.length, instance.holds);
-      this.way = way;
-    }
-    return this.way + encodeURIComponent(part);
+    return wayOf(this.view, this.instance) + encodeURIComponent(part);
   }
 
   /** A getter for a property. `held` may put another value in its place. */
   private property<T>(name: string, as: (value: unknown, count: Count) => T, held?: () => { readonly value: unknown } | undefined): () => T | undefined {
-    return this.counted((read, count, again) => {
+    return this.counted((read, budget, count, again) => {
       // What the calls in it make counts while they make it. Then only what is handed on does.
-      const { value } = held?.() ?? { value: this.resolve(this.model.property(name), read, count) };
+      const { value } = held?.() ?? { value: this.resolve(this.model.property(name), read, budget, count) };
       again();
       return as(value, count);
     });
@@ -183,11 +196,13 @@ export class Context implements RenderContext {
    * A getter whose texts and rows count against what the surface holds for as long as they are its value. `again` starts
    * the count of the texts anew. What does not fit is left out whole, and holds nothing.
    */
-  private counted<T>(compute: (read: Read, count: Count, again: () => void) => T): () => T | undefined {
+  private counted<T>(compute: (read: Read, budget: Budget, count: Count, again: () => void) => T): () => T | undefined {
     const { view, instance } = this;
     const { bounds } = view;
     let characters = 0;
     let rows = 0;
+    /** Of the run under way. */
+    let budget: Budget;
     // Most settings hold a short text and no list, in thousands of rows: nothing here is done for a count of nothing.
     /** Gives back the texts that the last run counted. An instance that has left gave everything back by itself. */
     const again = (): void => {
@@ -202,7 +217,7 @@ export class Context implements RenderContext {
     const count: Count = (more, values = 0, lists = 0) => {
       // What is looked at is work of this drawing, whether it is kept or not. One value alone is not counted: there are
       // no more of those than settings.
-      if (values !== 0) spend(view.budget, 'values', values);
+      if (values !== 0) spend(budget, 'values', values);
       if (more !== 0) {
         bounds.take('characters', more, instance.holds);
         characters += more;
@@ -212,12 +227,13 @@ export class Context implements RenderContext {
         rows += lists;
       }
     };
-    return tracked(view, instance, read => {
+    return tracked(view, instance, (read, own) => {
+      budget = own;
       const before = characters;
       const lists = rows;
       drop();
       try {
-        return compute(read, count, again);
+        return compute(read, budget, count, again);
       } catch (error) {
         // What is refused is not drawn, so it takes no room from the others.
         drop();
@@ -228,18 +244,18 @@ export class Context implements RenderContext {
     });
   }
 
-  private resolve(value: unknown, read: Read, made: Count): unknown {
-    return typeof value === 'object' ? resolveDynamic(value, { ...this.evaluation(read), made }) : value;
+  private resolve(value: unknown, read: Read, budget: Budget, made: Count): unknown {
+    return typeof value === 'object' ? resolveDynamic(value, { ...this.evaluation(read, budget), made }) : value;
   }
 
-  private evaluation(read: Read): Evaluation {
+  private evaluation(read: Read, budget: Budget): Evaluation {
     const { view, instance, scope } = this;
     return {
-      surface: view.surface, scope, read, isUserActivated: false, inAction: false, budget: view.budget,
+      surface: view.surface, scope, read, isUserActivated: false, inAction: false, budget,
       failed(error) {
         // One binding that fails stands for nothing, and the others go on. But when the surface is full, or this drawing
         // has done all the work that it may, the setting is left out as a whole: half of it would say something else.
-        if (error instanceof Full || view.budget.input < 0 || view.budget.values < 0) throw error;
+        if (error instanceof Full || budget.input < 0 || budget.values < 0) throw error;
         view.report(error, instance);
       },
     };

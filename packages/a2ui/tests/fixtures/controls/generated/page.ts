@@ -98,7 +98,7 @@ export const parts: CatalogParts = {
       keys: { sections: '@index' },
       state: { open: '0' },
       derive: {
-        'sections.selected': (props, row: SectionsProps['sections'][number]) => row.key === (props.sections.some(each => each.key === props.open) ? props.open : '0'),
+        'sections.selected': (props, row: SectionsProps['sections'][number], has) => row.key === (has(props.sections, props.open, 'key') ? props.open : '0'),
       },
     }),
     Panels: /* @__PURE__ */ component<PanelsProps>({
@@ -123,7 +123,7 @@ export const parts: CatalogParts = {
       keys: { lines: 'id', 'lines.steps': '@index' },
       defaults: { unit: 'kg', tone: 'plain', open: true, 'lines.tone': 'plain', 'lines.by.tone': 'good' },
       derive: {
-        'lines.tagged': (props, row: SheetProps['lines'][number]) => props.tags.some(each => each === row.id),
+        'lines.tagged': (props, row: SheetProps['lines'][number], has) => has(props.tags, row.id),
         'lines.shade': (props, row: SheetProps['lines'][number]) => row.tone === 'good' ? 1 : row.tone === 'bad' ? 2 : 0,
       },
       first: { 'lines.long': false },

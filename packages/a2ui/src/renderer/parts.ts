@@ -29,6 +29,11 @@ export interface Gesture<P, Written, Raised extends string> {
 /** What a view's file exports as `on`. */
 export type Handlers<P, Written, Raised extends string> = { readonly [E in 'click' | 'change' | 'input' | 'focusout' | 'keydown' | 'close']?: (gesture: Gesture<P, Written, Raised>) => void };
 
+/**
+ * Whether a text is in a list, or for a list of rows in the field that tells them apart. Every row asks the same list, so
+ * it is read once and not once for each row.
+ */
+export type Has = <T>(list: readonly T[], value: unknown, field?: keyof T) => boolean;
 /** A component's place in the table, and what may be around it. Without `impl` it is checked, and drawn as the fallback. */
 export interface Placed {
   readonly at: number;
@@ -47,7 +52,7 @@ export interface Parts<P> extends Omit<Placed, 'impl'> {
   /** A setting that is one field of another's object form, by that other's name. */
   readonly inside?: Readonly<Record<string, string>>;
   readonly state?: Readonly<Record<string, Value>>;
-  readonly derive?: Readonly<Record<string, (props: P, row: never) => Value | undefined>>;
+  readonly derive?: Readonly<Record<string, (props: P, row: never, has: Has) => Value | undefined>>;
   /** What each function of `later` stands for until the page runs. */
   readonly first?: Readonly<Record<string, Value>>;
   /** What the view's file exports as `derive`. */

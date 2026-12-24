@@ -5,7 +5,7 @@ import { A2uiError } from './errors.js';
 import { callFunction, spend } from './functions.js';
 import { isObject, type Json } from './json.js';
 import { MAX_EXPRESSION_INPUT, MAX_EXPRESSION_LENGTH, MAX_EXPRESSION_NESTING, MAX_EXPRESSION_OUTPUT, MAX_EXPRESSION_PARTS, MAX_VALUES } from './limits.js';
-import { readable, resolvePath } from './pointer.js';
+import { isDeep, readable, resolvePath } from './pointer.js';
 import type { SurfaceModel } from './surface.js';
 
 /** Where a value is resolved. Read it each time and never copy it out: a row that moves changes it in place. */
@@ -31,7 +31,7 @@ export interface Budget {
   output: number;
   /** Characters of the texts that functions work on. The bindings of one value, and the rules of one component, share it. */
   input: number;
-  /** Values to look at, shared like `input`: 1 for each that is resolved, brought to a type or judged as a rule, and 10 for a step of work on a pattern. */
+  /** Values to look at, shared like `input`: 1 for each that is resolved, brought to a type or judged as a rule, 10 for a step of work on a pattern, and 50 for something that `once` makes. */
   values: number;
 }
 
@@ -118,7 +118,7 @@ function resolveBinding(value: Record<string, unknown>, evaluation: Evaluation):
     const path = value['@path'];
     if (typeof path !== 'string') throw new A2uiError('EXPRESSION_ERROR', 'The @path of a data binding must be a string.');
     // Each row of a template would write the whole path anew, as long as it is.
-    return evaluation.read(resolvePath(readable(path), evaluation.scope.path));
+    return isDeep(readable(path)) ? undefined : evaluation.read(resolvePath(path, evaluation.scope.path));
   }
   if (value['@call'] === '@index') return rowNumber(value.args, evaluation);
   return callFunction(value as unknown as FunctionCall, evaluation);

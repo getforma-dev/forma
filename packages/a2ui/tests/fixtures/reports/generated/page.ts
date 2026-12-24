@@ -45,7 +45,7 @@ export const parts: CatalogParts = {
       state: { search: '' },
       derive: {
         kind: props => props.mode === 'one' ? 'radio' : 'checkbox',
-        'periods.picked': (props, row: PeriodPickerProps['periods'][number]) => props.chosen.some(each => each === row.name),
+        'periods.picked': (props, row: PeriodPickerProps['periods'][number], has) => has(props.chosen, row.name),
         'periods.mark': (props, row: PeriodPickerProps['periods'][number]) => row.picked ? 'on' : 'off',
       },
       first: { 'periods.hidden': false },

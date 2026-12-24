@@ -11,6 +11,8 @@ import { resolvePath } from './pointer.js';
 
 /** How many things a surface keeps for its functions. A page needs a few; an agent that asks for more only makes it slower. */
 const MAX_KEPT = 100;
+/** What making one of them counts for, in values: an Intl formatter takes as long as some ten. An agent that names 200 currencies in turn has each made again. */
+const MAKING = 50;
 
 /** Takes work from a budget. Throws RECURSION_LIMIT_EXCEEDED when that is used up. */
 export function spend(budget: Budget, what: keyof Budget, amount: number): void {
@@ -92,6 +94,7 @@ export function callFunction(call: FunctionCall, evaluation: Evaluation): unknow
         // A key is the function's own: another function may use the same one, or build one from an agent's text.
         const place = `${catalog.id} ${call['@call']} ${key}`;
         if (!kept.has(place)) {
+          spend(budget, 'values', MAKING);
           const made = make();
           if (kept.size >= MAX_KEPT) kept.clear();
           kept.set(place, made);
@@ -145,6 +148,9 @@ function failedCheck({ condition, message }: Record<string, unknown>, evaluation
   const found = typeof result.message === 'string' ? result.message : undefined;
   // A rule speaks for the function it calls. Data at a path speaks for itself.
   const text = isObject(condition) && Object.hasOwn(condition, '@call') ? said ?? found : found ?? said;
+  // Data may be an object of any size, and every row of a template makes a copy of it. The four members that the standard
+  // names are part of the rule.
+  spend(evaluation.budget, 'values', Math.max(0, Object.keys(result).length - 4));
   const { message: _, ...rest } = result;
   return { ...rest, valid: false, ...(text !== undefined && { message: text }), severity: rest.severity === 'warning' || rest.severity === 'info' ? rest.severity : 'error' };
 }

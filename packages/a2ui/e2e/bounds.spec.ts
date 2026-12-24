@@ -62,6 +62,31 @@ test.describe('what every row of a template asks for again has a bound on the su
     expect(later - judged).toBeLessThanOrEqual(250);
   });
 
+  test('the members of a check result: of 9,998 rows that each copy one of 5,000, one drawing makes 200, and what is kept counts as text', async ({ page }) => {
+    const seen = await page.evaluate(async rows => {
+      const { messages } = rig;
+      const result = (members: number): object => ({ valid: false, ...Object.fromEntries(Array.from({ length: members - 1 }, (_, index) => [`k${index}`, 0])) });
+      const row = { id: 'row', component: 'CheckBox', label: 'l', value: false, '@checks': [{ condition: { '@path': '/result' }, message: 'm' }] };
+      const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { result: result(5000), rows: Array.from({ length: rows }, () => 0) }, components: [{ id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, row] });
+      await null;
+      const judged = (): number => set.findAll('.a2ui-error').filter(({ textContent }) => textContent === 'm').length;
+      const steps: unknown[] = [set.findAll('input').length, judged(), set.codes()];
+      set.view.dispose();
+
+      // One drawing is not the end: what is kept takes room from the texts of the surface, for as long as it is kept.
+      const full = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { result: result(5000), long: 'x'.repeat(9_996_000) }, components: [{ id: 'root', component: 'Column', children: ['text', 'row'] }, { id: 'text', component: 'Text', text: { '@path': '/long' } }, row] });
+      await null;
+      const said = (): string => full.findAll('.a2ui-error')[0]!.textContent!;
+      steps.push([said(), full.findAll('input')[0]!.getAttribute('aria-invalid'), full.codes()]);
+      full.send(messages.data('/result', result(3000)));
+      await null;
+      steps.push(said());
+      return steps;
+    }, ROWS);
+    // The rule, its binding, and 5,000 members less the four that the standard names.
+    expect(seen).toEqual([ROWS, Math.floor(1_000_000 / 4998), ['RECURSION_LIMIT_EXCEEDED row'], ['', 'true', ['RECURSION_LIMIT_EXCEEDED row']], 'm']);
+  });
+
   test('work on patterns: of 9,998 rows that each hold one long text against a broad pattern, one drawing judges about a hundred', async ({ page }) => {
     const seen = await page.evaluate(async rows => {
       // A hundred classes, each asked about 4,096 characters: four fifths of what one rule may spend on a pattern.
@@ -116,12 +141,60 @@ test.describe('what every row of a template asks for again has a bound on the su
     expect(seen).toEqual([ROWS, 99, 100_000, ['RECURSION_LIMIT_EXCEEDED row'], 0, 50, 50_001, 0]);
   });
 
-  test('the text of one large object: 9,998 rows that show it make it once for all, and once more when it changes', async ({ page }) => {
-    const seen = await page.evaluate(async rows => {
+  test('deep and long places in the data: what each row keeps for its own path counts, so 21 KB do not fill two gigabytes', async ({ page }) => {
+    const seen = await page.evaluate(async () => {
+      const { messages } = rig;
+      const steps: unknown[] = [];
+      for (const path of [(index: number) => `${index}${'/a'.repeat(46)}`, (index: number) => `${index}`.padStart(1000, 'a')]) {
+        const rows = (count: number): number[] => Array.from({ length: count }, () => 0);
+        const value = { '@call': 'and', args: { values: Array.from({ length: 10 }, (_, index) => ({ '@path': path(index) })) } };
+        const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { rows: rows(9990) }, components: [{ id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'CheckBox', label: 'l', value }] });
+        await null;
+        steps.push([set.findAll('input').length, set.processor.activeSubscriptions(), set.codes()]);
+        // What a row had is given back whole, so as many have room again.
+        set.send(messages.data('/rows', rows(5)));
+        await null;
+        steps.push(set.processor.activeSubscriptions());
+        set.send(messages.data('/rows', rows(9990)));
+        await null;
+        steps.push(set.processor.activeSubscriptions());
+        set.view.dispose();
+      }
+      return steps;
+    });
+    // The list listens to one place. A path of 49 parts counts as seven, and one of more than 1,000 characters as eight.
+    const [deep, long] = [1 + Math.floor(99_999 / 7), 1 + Math.floor(99_999 / 8)];
+    expect(seen).toEqual([[9990, deep, ['RECURSION_LIMIT_EXCEEDED row']], 51, deep, [9990, long, ['RECURSION_LIMIT_EXCEEDED row']], 51, long]);
+  });
+
+  test('a choice of 10,000 options whose value is a list of 200,000 texts, and 9,000 tabs of which the last one opens', async ({ page }) => {
+    const seen = await page.evaluate(async () => {
+      const { messages } = rig;
+      const options = Array.from({ length: 10_000 }, (_, index) => ({ label: '', value: `o${index}` }));
+      const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { v: Array.from({ length: 200_000 }, () => '') }, components: [{ id: 'root', component: 'ChoicePicker', label: 'Pick', variant: 'multipleSelection', options, value: { '@path': '/v' } }] });
+      await null;
+      const checked = (): string[] => (set.findAll('input') as HTMLInputElement[]).filter(box => box.checked).map(box => box.dataset.key!);
+      const steps: unknown[] = [set.findAll('input').length, checked()];
+      set.send(messages.data('/v/3', 'o9999'));
+      steps.push(checked(), set.codes());
+      set.view.dispose();
+
+      const tabs = rig.show({ catalogId: rig.basicCatalog.id, components: [{ id: 'root', component: 'Tabs', tabs: Array.from({ length: 9000 }, (_, index) => ({ title: `${index}`, child: 't' })) }, { id: 't', component: 'Text', text: 't' }] });
+      await null;
+      tabs.findAll('[role=tab]')[8999]!.click();
+      steps.push(tabs.findAll('[aria-selected=true]').map(({ textContent }) => textContent), tabs.findAll('[role=tabpanel]').length);
+      return steps;
+    });
+    // To hold each option against each value would be two billion comparisons, for each of the two drawings.
+    expect(seen).toEqual([10_000, [], ['o9999'], [], ['8999'], 1]);
+  });
+
+  for (const catalog of ['basicCatalog', 'replaced'] as const) test(`the text of one large object: 9,998 rows that show it make it once for all, and once more when it changes (${catalog === 'replaced' ? 'rich text' : 'plain text'})`, async ({ page }) => {
+    const seen = await page.evaluate(async ({ rows, catalog }) => {
       const { messages } = rig;
       const set = rig.stage();
       set.count.stop();
-      set.send(messages.create({ catalogId: rig.basicCatalog.id, dataModel: { rows: Array.from({ length: rows }, () => 0), big: {} }, components: [
+      set.send(messages.create({ catalogId: rig[catalog].id, dataModel: { rows: Array.from({ length: rows }, () => 0), big: {} }, components: [
         { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'Text', text: { '@path': '/big' } }] }));
       // More than half of what a surface may draw, so that only one row has room for it. It comes in six messages.
       for (let part = 0; part < 6; part += 1) set.send(messages.data(`/big/p${part}`, 'x'.repeat(850_000)));
@@ -129,7 +202,8 @@ test.describe('what every row of a template asks for again has a bound on the su
       const { stringify } = JSON;
       JSON.stringify = (...given: Parameters<typeof stringify>): string => {
         const text = stringify(...given);
-        if (text.length > 1_000_000) made += 1;
+        // Not the text itself, which the rich one compares with the text before.
+        if (typeof given[0] === 'object' && text.length > 1_000_000) made += 1;
         return text;
       };
       rig.mountSurface(set.processor.surface('s')!, set.host);
@@ -141,7 +215,7 @@ test.describe('what every row of a template asks for again has a bound on the su
       steps.push(shown(), made);
       JSON.stringify = stringify;
       return steps;
-    }, ROWS);
+    }, { rows: ROWS, catalog });
     expect(seen).toEqual([ROWS, 1, 1, ['RECURSION_LIMIT_EXCEEDED row'], 1, 2]);
   });
 
@@ -205,10 +279,28 @@ test.describe('a path and an id are repeated by every row, and one of more than 
     expect(seen).toEqual([['fits', 'fits'], [['RECURSION_LIMIT_EXCEEDED', true]], 2]);
   });
 
-  test('DOM ids repeat the way from the root: 21 lists inside each other, with ids of a thousand characters, draw the fields whose ids fit', async ({ page }) => {
+  test('a path with more parts than data has levels is not listened to, for a value or for a list, and what stands beside it is drawn', async ({ page }) => {
+    const seen = await page.evaluate(async () => {
+      const deep = `/${'a/'.repeat(510)}`;
+      const set = rig.stage();
+      set.send(rig.messages.create({ catalogId: rig.basicCatalog.id, dataModel: { t: 'short', rows: Array.from({ length: 100 }, () => 0) }, components: [
+        { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'Row', children: ['deep', 'list', 'short'] },
+        { id: 'deep', component: 'Text', text: { '@path': deep } }, { id: 'list', component: 'List', children: { path: deep, componentId: 'short' } }, { id: 'short', component: 'Text', text: { '@path': '/t' } }] }));
+      const { dataModel } = set.processor.surface('s')!;
+      const asked: string[] = [];
+      const subscribe = dataModel.subscribe.bind(dataModel);
+      dataModel.subscribe = (path, ...rest) => { asked.push(path); return subscribe(path, ...rest); };
+      rig.mountSurface(set.processor.surface('s')!, set.host);
+      await null;
+      return [[...set.host.querySelectorAll('.a2ui-text')].filter(({ textContent }) => textContent === 'short').length, asked.length, [...new Set(asked)].toSorted(), set.codes()];
+    });
+    expect(seen).toEqual([100, 101, ['/rows', '/t'], []]);
+  });
+
+  test('DOM ids repeat the way from the root, and one that would get long is a number: 21 lists inside each other, with ids of a thousand characters, draw all of 9,000 fields', async ({ page }) => {
     const seen = await page.evaluate(async () => {
       const { messages } = rig;
-      const id = (level: number): string => `${level}`.padStart(1000, 'c');
+      const id = (level: number): string => `${level}`.padStart(1000, '\u6f22');
       const levels = 20;
       const data = (fields: number): object => Array.from({ length: levels }).reduce<object>(inner => ({ k: [inner] }), { k: Array.from({ length: fields }, () => 0) });
       const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: data(9000), components: [
@@ -216,17 +308,63 @@ test.describe('a path and an id are repeated by every row, and one of more than 
         { id: id(levels + 1), component: 'CheckBox', label: 'l', value: false }] });
       await null;
       const fields = (): HTMLElement[] => set.findAll('.a2ui-checkbox');
-      const characters = (): number => fields().reduce((sum, field) => sum + field.querySelector('.a2ui-notes')!.id.length, 0);
+      const ids = (): string[] => fields().map(field => field.querySelector('.a2ui-notes')!.id);
       /** A field is whole: its notes have the id that its box names. */
-      const whole = (): boolean => fields().every(field => field.querySelector('.a2ui-notes')!.id === field.querySelector('input')!.getAttribute('aria-describedby') && field.querySelector('.a2ui-notes')!.id.length > 20_000);
-      const steps: unknown[] = [fields().length > 100, fields().length < 500, characters() <= 10_000_000, whole(), set.reports.map(({ code, componentId }) => [code, componentId === id(levels + 1)])];
-      // With fewer rows there is room for the ids of all.
-      set.send(messages.data('/k', (data(50) as { k: unknown }).k));
+      const whole = (): boolean => fields().every(field => field.querySelector('.a2ui-notes')!.id === field.querySelector('input')!.getAttribute('aria-describedby'));
+      const before = ids();
+      const steps: unknown[] = [before.length, new Set(before).size, Math.max(...before.map(({ length }) => length)) <= 1024, whole(), set.codes()];
+      // A row that stays keeps its id.
+      const place = `/k${'/0/k'.repeat(levels)}`;
+      set.send(messages.data(place, Array.from({ length: 50 }, () => 0)));
       await null;
-      steps.push(fields().length, whole());
+      steps.push(ids().length, ids().every((each, index) => each === before[index]), whole());
       return steps;
     });
-    expect(seen).toEqual([true, true, true, true, [['RECURSION_LIMIT_EXCEEDED', true]], 50, true]);
+    expect(seen).toEqual([9000, 9000, true, true, [], 50, true, true]);
+  });
+
+  test('DOM ids of tabs: 9,000 tabs below 45 components with ids of a thousand characters each have their own two, and a panel names its tab', async ({ page }) => {
+    const seen = await page.evaluate(async () => {
+      const id = (level: number): string => (level === 0 ? 'root' : `${level}`.padStart(1000, '\u6f22'));
+      const levels = 45;
+      const set = rig.show({ catalogId: rig.basicCatalog.id, components: [
+        ...Array.from({ length: levels }, (_, level) => ({ id: id(level), component: 'Column', children: [id(level + 1)] })),
+        { id: id(levels), component: 'Tabs', tabs: Array.from({ length: 9000 }, () => ({ title: '', child: 't' })) }, { id: 't', component: 'Text', text: 'x' }] });
+      await null;
+      const tabs = set.findAll('[role=tab]');
+      const ids = tabs.flatMap(tab => [tab.id, tab.getAttribute('aria-controls')!]);
+      const [panel] = set.findAll('[role=tabpanel]');
+      return [tabs.length, new Set(ids).size, ids.join('').length < 10_000_000, panel!.id === ids[1], panel!.getAttribute('aria-labelledby') === ids[0], set.codes()];
+    });
+    expect(seen).toEqual([9000, 18_000, true, true, true, []]);
+  });
+
+  test('a DOM id is the way from the root up to 1,024 characters, as a server writes it, and a number from there on', async ({ page }) => {
+    const seen = await page.evaluate(async () => {
+      const { messages } = rig;
+      // "a2ui-s::root:children:" and the last ":" are 23 characters. A character of three bytes is written as nine.
+      const [fits, over, wide] = ['f'.repeat(1001), 'o'.repeat(1002), '\u6f22'.repeat(112)];
+      const box = { component: 'CheckBox', label: 'l', value: false };
+      const set = rig.show({ catalogId: rig.basicCatalog.id, components: [{ id: 'root', component: 'Column', children: [fits, over, wide, 'row'] }, { id: fits, ...box }, { id: over, ...box }, { id: wide, ...box }, { id: 'row', component: 'Row', children: ['in'] }, { id: 'in', ...box }] });
+      await null;
+      const ids = set.findAll('.a2ui-notes').map(notes => notes.id);
+      const steps: unknown[] = [ids[0] === `a2ui-s::root:children:${fits}:`, ids.slice(1).map(id => (id.length < 60 ? id : id.length)).toSorted()];
+
+      // A surface with a long id has a short start of its own, and no two surfaces have the same.
+      const starts = ['a', 'b'].map(name => {
+        const surfaceId = name.repeat(900_000);
+        const long = rig.stage();
+        long.count.stop();
+        long.send(messages.create({ catalogId: rig.basicCatalog.id, dataModel: { rows: Array.from({ length: 5000 }, () => 0) }, components: [{ id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', ...box }] }, surfaceId));
+        rig.mountSurface(long.processor.surface(surfaceId)!, long.host);
+        const all = [...long.host.querySelectorAll('.a2ui-notes')].map(({ id }) => id);
+        steps.push([new Set(all).size, Math.max(...all.map(({ length }) => length)) < 200]);
+        return all[0]!.split(':')[0];
+      });
+      steps.push(starts[0] !== starts[1]);
+      return steps;
+    });
+    expect(seen).toEqual([true, ['a2ui-s:1:', 'a2ui-s:2:', 'a2ui-s::root:children:row:children:in:'], [5000, true], [5000, true], true]);
   });
 
   test('the names of rows that move go on from each other, and one that got too long is given up for the place in the data', async ({ page }) => {
@@ -271,6 +409,99 @@ test.describe('what the page writes itself has the same bounds as what a message
     // The root, the field and the lists are 4,992 of the ten thousand. When the long list is short again, each list draws its row.
     expect(seen).toEqual([10_000, 10_000, 5008, true, ['RECURSION_LIMIT_EXCEEDED row'], 'a', 4990, 4992 + 4990]);
   });
+});
+
+test('lists with a key hint over one long list: each looks at every row, so of 200 lists of 10,000 rows one drawing does 100, and all are drawn when the list is short', async ({ page }) => {
+  const seen = await page.evaluate(async () => {
+    const { messages } = rig;
+    const lists = Array.from({ length: 200 }, (_, index) => `l${index}`);
+    const hint = { '@metadata': { extensions: { dev_getforma_key: { version: 1, path: 'id' } } } };
+    const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { list: [] }, components: [
+      { id: 'root', component: 'Column', children: ['field', ...lists] }, { id: 'field', component: 'TextField', label: 'Name', value: { '@path': '/list/9999/id' } },
+      ...lists.map(id => ({ id, component: 'List', children: { path: '/list', componentId: 'row' }, ...hint })), { id: 'row', component: 'Text', text: 'r' }] });
+    await null;
+    const field = set.findAll('input')[0] as HTMLInputElement;
+    field.focus();
+    field.value = 'a';
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    await null;
+    const left = set.reports.filter(({ componentId }) => lists.includes(componentId!)).length;
+    const steps: unknown[] = [left, set.findAll('[data-a2ui-id]').length];
+    set.send(messages.data('/list', [{ id: 'a' }]));
+    await null;
+    steps.push(set.findAll('.a2ui-text').length);
+    return steps;
+  });
+  // A hundred of them look at the million. What the person typed is still written, and no handler throws.
+  expect(seen).toEqual([100, 10_000, 200]);
+});
+
+test('what moves from one place to another in one write is drawn, and nothing is reported: components, long texts and the rows of a table', async ({ page }) => {
+  const seen = await page.evaluate(async () => {
+    const { messages } = rig;
+    const catalogId = rig.basicCatalog.id;
+    const steps: unknown[] = [];
+    // What grows is drawn before what shrinks, and after it.
+    for (const order of [['a', 'b'], ['b', 'a']]) {
+      const root = { id: 'root', component: 'Column', children: order };
+      const moved = async (components: (id: string) => object, full: unknown, empty: unknown, selector: string): Promise<void> => {
+        const set = rig.show({ catalogId, dataModel: { a: full, b: empty }, components: [root, components('a'), components('b'), { id: 'row', component: 'Text', text: 'r' }] } as never);
+        await null;
+        set.surface.dataModel.set('/', { a: empty, b: full } as never);
+        await null;
+        const now = set.findAll(selector).filter(({ textContent, tagName }) => tagName === 'INPUT' || textContent !== '').length;
+        const codes = set.codes();
+        // Both at once are too much, and that is reported.
+        set.surface.dataModel.set('/a', full as never);
+        await null;
+        steps.push([now, codes, set.codes().length]);
+        set.view.dispose();
+      };
+      await moved(id => ({ id, component: 'List', children: { path: `/${id}`, componentId: 'row' } }), Array.from({ length: 9000 }, () => 0), [], '.a2ui-text');
+      await moved(id => ({ id, component: 'Text', text: { '@path': `/${id}` } }), 'x'.repeat(6_000_000), '', '.a2ui-text');
+    }
+    // The rows of a list in a setting.
+    const table = (id: string): object => ({ id, component: 'SummaryTable', title: 'T', rows: { '@path': `/${id}` } });
+    const full = Array.from({ length: 6000 }, (_, index) => ({ id: `r${index}`, label: 'l', total: 1 }));
+    for (const order of [['a', 'b'], ['b', 'a']]) {
+      const set = rig.show({ catalogId: rig.figures.id, dataModel: { a: full, b: [] }, components: [{ id: 'root', component: 'Column', children: order }, table('a'), table('b')] });
+      await null;
+      set.send(messages.data('/', { a: [], b: full }));
+      await null;
+      steps.push([set.findAll('tbody tr').length, set.codes()]);
+    }
+    return steps;
+  });
+  const both = [[9000, [], 1], [1, [], 1]];
+  expect(seen).toEqual([...both, ...both, [6000, []], [6000, []]]);
+});
+
+test('a table of 1,000 rows takes 200 single writes in one turn, and a long text is read by a function as often: the elements stay, and nothing is reported', async ({ page }) => {
+  const seen = await page.evaluate(async () => {
+    const { messages } = rig;
+    const rows = Array.from({ length: 1000 }, (_, index) => ({ id: `r${index}`, label: `Row ${index}`, total: index, tone: 'good', change: { percent: 1, direction: 'up' } }));
+    const steps: unknown[] = [];
+    // Each write is a drawing's worth of work by itself, whether an agent sends it or the page writes it.
+    for (const byMessage of [true, false]) {
+      const value = { '@call': 'and', args: { values: [{ '@call': 'required', args: { value: { '@call': 'formatString', args: { value: '${/long}' } } } }, { '@path': '/on' }] } };
+      const set = rig.show({ catalogId: rig.figures.id, dataModel: { rows, long: 'x'.repeat(90_000), on: false }, components: [{ id: 'root', component: 'Column', children: ['table', 'box'] }, { id: 'table', component: 'SummaryTable', title: 'Sales', rows: { '@path': '/rows' } }, { id: 'box', component: 'CheckBox', label: 'l', value }] });
+      await null;
+      const before = set.findAll('tbody tr');
+      let shown = 0;
+      for (let index = 0; index < 200; index += 1) {
+        for (const [path, next] of [[`/rows/${index}/total`, 5000 + index], ['/on', index % 2 === 0]] as const) {
+          if (byMessage) set.send(messages.data(path, next));
+          else set.surface.dataModel.set(path, next);
+        }
+        if (set.findAll('tbody tr').length === 1000 && (set.findAll('input')[0] as HTMLInputElement).checked === (index % 2 === 0)) shown += 1;
+      }
+      await null;
+      const after = set.findAll('tbody tr');
+      steps.push([shown, before.length === after.length && after.every((row, index) => row === before[index]), after[199]!.children[1]!.textContent, set.codes()]);
+    }
+    return steps;
+  });
+  expect(seen).toEqual([[200, true, '5199', []], [200, true, '5199', []]]);
 });
 
 test('rows that found no place are drawn when others leave, though nothing changed for them', async ({ page }) => {

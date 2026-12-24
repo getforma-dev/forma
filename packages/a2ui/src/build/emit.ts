@@ -69,7 +69,7 @@ export function emitPage({ id, components }: ReadCatalog, { header, runtime, typ
     const inside = Object.fromEntries(settings.flatMap(each => (each.inside === undefined ? [] : [[each.name, each.inside]])));
     const first = Object.fromEntries(derived.flatMap(each => (each.first === undefined ? [] : [[each.target, each.first]])));
     const rules = derived.flatMap(({ target, list, expression }) => (expression === undefined ? [] : [
-      `        ${key(target)}: ${list === undefined ? 'props' : `(props, row: ${name}Props[${literal(list)}][number])`} => ${expression},\n`,
+      `        ${key(target)}: ${list === undefined ? 'props' : `(props, row: ${name}Props[${literal(list)}][number]${/\bhas\(/.test(expression) ? ', has' : ''})`} => ${expression},\n`,
     ]));
     const some = (field: string, record: Readonly<Record<string, string | number | boolean>>): string[] => (Object.keys(record).length > 0 ? [`${field}: ${entries(record)}`] : []);
     const lines = [

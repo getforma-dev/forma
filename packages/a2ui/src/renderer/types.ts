@@ -120,7 +120,8 @@ export interface RenderContext {
   text(value: unknown): string;
   /**
    * An id for an element of this instance. No other instance on the page gets the same one. It holds the id of every
-   * component around the instance, so its length counts as text of the surface. Throws when there is no room for it.
+   * component around the instance, or a number where that would be more than 1,024 characters. An id that you make of it
+   * for each row of a list is as long again, and there may be 10,000 rows.
    */
   domId(part?: string): string;
   /**

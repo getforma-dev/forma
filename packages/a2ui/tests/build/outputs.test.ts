@@ -9,6 +9,7 @@ import {
 } from '../../src/define.ts';
 import { A2UI_SCHEMA, A2UI_SCHEMA_ID } from '../../src/generated/schema.js';
 import { extendSchema, type CatalogParts, type Parts } from '../../src/index.js';
+import type { Has } from '../../src/renderer/parts.js';
 import controls from '../fixtures/controls/catalog.ts';
 import reports from '../fixtures/reports/catalog.ts';
 import { bundlePage, GENERATED, loadPage } from './page.ts';
@@ -74,7 +75,9 @@ it('a check names what is out of date and writes nothing', () => {
   }
 });
 
-type Rules = Readonly<Record<string, (props: object, row?: object) => unknown>>;
+type Rules = Readonly<Record<string, (props: object, row?: object, has?: Has) => unknown>>;
+/** What a page hands to a rule, in its plainest form. */
+const has: Has = (list, value, field) => list.some(each => (field === undefined ? each : each[field]) === value);
 
 it('the page holds each rule as an expression that gives the declared answer', async () => {
   const { parts } = await loadPage();
@@ -83,7 +86,7 @@ it('the page holds each rule as an expression that gives the declared answer', a
   const [current, rules] = [(table as Rules)['rows.current'], picker as Rules];
   expect([current?.({ selected: 'a' }, { id: 'a' }), current?.({ selected: 'a' }, { id: 'b' }), current?.({}, { id: 'a' })]).toEqual([true, false, false]);
   expect([rules.kind?.({ mode: 'one' }), rules.kind?.({ mode: 'several' })]).toEqual(['radio', 'checkbox']);
-  expect([rules['periods.picked']?.({ chosen: ['May', 'June'] }, { name: 'June' }), rules['periods.picked']?.({ chosen: [] }, { name: 'June' })]).toEqual([true, false]);
+  expect([rules['periods.picked']?.({ chosen: ['May', 'June'] }, { name: 'June' }, has), rules['periods.picked']?.({ chosen: [] }, { name: 'June' }, has)]).toEqual([true, false]);
   expect([rules['periods.mark']?.({}, { picked: true }), rules['periods.mark']?.({}, { picked: false })]).toEqual(['on', 'off']);
   expect({ first, state, defaults, keys }).toEqual({ first: { 'periods.hidden': false }, state: { search: '' }, defaults: { mode: 'one', most: 3, searchable: true }, keys: { periods: 'name' } });
   expect((later as Rules)['periods.hidden']?.({ search: 'MA' }, { name: 'May' })).toBe(false);
@@ -216,7 +219,7 @@ it('a state that names no row counts as its first value, and a rule over what ca
   }));
   const rules = (page.components.Sample as Parts<never>).derive as Rules;
   const steps = [{ id: 'a' }, { id: 'b' }];
-  const current = (open: string): unknown[] => steps.map(step => rules['steps.current']?.({ open, steps }, step));
+  const current = (open: string): unknown[] => steps.map(step => rules['steps.current']?.({ open, steps }, step, has));
   expect([current('a'), current('b'), current('gone')]).toEqual([[true, false], [false, true], [true, false]]);
   expect([rules.width?.({ size: 'small' }), rules.width?.({ size: 'large' }), rules.width?.({})]).toEqual([1, 2, undefined]);
   expect(text('types.ts')).toContain('  width?: number;\n');

@@ -71,6 +71,25 @@ describe('what was left out', () => {
     expect(tries).toBe(2);
   });
 
+  it('is reported after the try, and at once when nothing has left', async () => {
+    const counts = bounds();
+    const order: string[] = [];
+    counts.after(() => order.push('nothing left'));
+    await null;
+    expect(order).toEqual(['nothing left']);
+    // What asks comes before what leaves here, and after it in the second round.
+    for (const ask of [true, false]) {
+      counts.wait(() => order.push('tried'));
+      if (ask) counts.after(() => order.push('said'));
+      counts.freed();
+      if (!ask) counts.after(() => order.push('said'));
+      await null;
+      expect(order.splice(0).slice(-2)).toEqual(['tried', 'said']);
+    }
+    await turn();
+    expect(order).toEqual([]);
+  });
+
   it('is tried inside the one queue of the view, so that a list is written once for all its rows', async () => {
     const order: string[] = [];
     const counts = new Bounds('s', write => { order.push('queue opens'); write(); order.push('queue ends'); });

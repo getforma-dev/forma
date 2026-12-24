@@ -80,7 +80,7 @@ export const parts: CatalogParts = {
       keys: { tabs: '@index' },
       state: { open: '0' },
       derive: {
-        'tabs.selected': (props, row: TabsProps['tabs'][number]) => row.key === (props.tabs.some(each => each.key === props.open) ? props.open : '0'),
+        'tabs.selected': (props, row: TabsProps['tabs'][number], has) => row.key === (has(props.tabs, props.open, 'key') ? props.open : '0'),
         'tabs.state': (props, row: TabsProps['tabs'][number]) => row.selected ? 'true' : 'false',
         'tabs.tabindex': (props, row: TabsProps['tabs'][number]) => row.selected ? 0 : -1,
       },
@@ -131,7 +131,7 @@ export const parts: CatalogParts = {
       defaults: { variant: 'mutuallyExclusive', displayStyle: 'checkbox' },
       state: { filter: '' },
       derive: {
-        'options.named': (props, row: ChoicePickerProps['options'][number]) => props.value.some(each => each === row.value),
+        'options.named': (props, row: ChoicePickerProps['options'][number], has) => has(props.value, row.value),
         'options.chosen': (props, row: ChoicePickerProps['options'][number]) => row.named ? (row.spare ? false : true) : false,
         type: props => props.variant === 'multipleSelection' ? 'checkbox' : 'radio',
         role: props => props.variant === 'multipleSelection' ? 'group' : 'radiogroup',

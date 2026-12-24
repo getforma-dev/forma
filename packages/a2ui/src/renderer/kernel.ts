@@ -16,7 +16,7 @@ import { own } from '../engine/json.js';
 import { isLong } from '../engine/pointer.js';
 import { MAX_NESTING, MAX_PATH } from '../engine/limits.js';
 import type { SurfaceModel } from '../engine/surface.js';
-import { Bounds, Full, noHolds, type Holds } from './bounds.js';
+import { Bounds, noHolds, type Holds } from './bounds.js';
 import { Context, type Place } from './context.js';
 import { dress, ID } from './element.js';
 import { mediaFrom } from './media.js';
@@ -77,6 +77,8 @@ export interface Held extends Instance {
   /** What it takes of each thing that a surface may hold so much of. Its own place is the one node. */
   readonly holds: Holds;
   readonly positions: Map<string, Position & (() => readonly Held[])>;
+  /** The start of every DOM id in it, made when one is asked for. */
+  way?: string;
   /** What to run when it ends. */
   readonly releases: (() => void)[];
   /** Ends everything that was made for it. There while it is in a row. */
@@ -87,6 +89,10 @@ export interface Held extends Instance {
 export interface View {
   readonly surface: SurfaceModel<ComponentImplementation>;
   readonly idPrefix: string;
+  /** What every DOM id starts with, made of the prefix when one is asked for. */
+  way?: string;
+  /** How many instances have a number in their DOM ids. */
+  numbered: number;
   /** The comment before the root component. */
   start?: Node | null | undefined;
   /** How much the instances hold that are in their places and stay there, and what waits for room. */
@@ -125,7 +131,7 @@ export function createView(surface: SurfaceModel<ComponentImplementation>, idPre
   const [turn, setTurn] = createSignal(0);
   createEffect(() => { turn(); });
   const view: View = {
-    surface, idPrefix, bounds: new Bounds(surface.id, write => view.commit(write)), media: mediaFrom(mediaOrigins), adopting,
+    surface, idPrefix, numbered: 0, bounds: new Bounds(surface.id, write => view.commit(write)), media: mediaFrom(mediaOrigins), adopting,
     text(value) {
       if (value === null || typeof value !== 'object') return toText(value);
       // Data is changed in place, so a text is good for as long as nothing was written.
@@ -180,6 +186,8 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
   const [retries, setRetries] = createSignal(0);
   const retry = (): void => setRetries(count => count + 1);
   let round = -1;
+  /** One that has no place. */
+  let out: Reference | undefined;
   const instances = createComputed<readonly Held[]>((before = []) => {
     if (parent !== undefined && (parent.released || !isOwn(view, parent))) return before;
     retries();
@@ -196,7 +204,7 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
     }
     // From the end, as core makes its rows. So of the rows of a list the first are the ones without a place.
     const now: Held[] = [];
-    let out: Reference | undefined;
+    out = undefined;
     let long: Reference | undefined;
     for (let index = all.length - 1; index >= 0; index -= 1) {
       const reference = all[index] as Reference;
@@ -212,7 +220,7 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
     if (long !== undefined) view.report(new A2uiError('RECURSION_LIMIT_EXCEEDED', `A component whose id has more than ${MAX_PATH} characters is not drawn.`), { componentId: long.id });
     if (out !== undefined) {
       bounds.wait(retry);
-      view.report(bounds.full('nodes'), { componentId: out.id });
+      bounds.after(() => { if (out !== undefined) view.surface.report(reportOf(bounds.full('nodes'), out.id)); });
     }
     return now.length === before.length && now.every((instance, index) => instance === before[index]) ? before : now;
   });
@@ -377,13 +385,11 @@ function draw(view: View, instance: Held, retry: () => void): Node {
     instance.state = 'failed';
     instance.released = true;
     view.report(error, instance);
-    // The report asks the agent for a better component. When it comes, the instance is drawn anew, and so it is when
-    // what it had no room for has left.
+    // The report asks the agent for a better component. When it comes, the instance is drawn anew.
     const mend = (): void => {
       instance.mended = true;
       retry();
     };
-    if (error instanceof Full) view.bounds.wait(mend);
     createUnownedRoot(end => {
       instance.end = end;
       createEffect(on(() => surface.component(componentId).definition(), mend, { defer: true }));
