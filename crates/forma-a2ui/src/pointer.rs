@@ -53,6 +53,20 @@ pub(crate) fn check_binding(path: &str) -> Result<(), PointerError> {
     segments(path).map(drop)
 }
 
+/// The place a binding means inside the item of a list. One that starts with `/` stands alone, and `""` and
+/// `.` are the item itself. A malformed one, which no checked message holds, means the item too.
+pub(crate) fn resolve(path: &str, scope: &[String]) -> Vec<String> {
+    let mut place = if path.starts_with('/') {
+        Vec::new()
+    } else {
+        scope.to_vec()
+    };
+    if path != "." {
+        place.extend(segments(path).unwrap_or_default());
+    }
+    place
+}
+
 fn segments(text: &str) -> Result<Vec<String>, PointerError> {
     text.split('/')
         .filter(|segment| !segment.is_empty())
@@ -177,6 +191,17 @@ mod tests {
             check_binding("a/__proto__"),
             Err(PointerError::PrototypeKey)
         );
+    }
+
+    #[test]
+    fn a_binding_means_a_place_inside_its_item() {
+        let item = ["rows".to_owned(), "1".to_owned()];
+        let place = |path| resolve(path, &item).join("|");
+        assert_eq!(place("/a~1b/c"), "a/b|c");
+        assert_eq!(place("/"), "");
+        assert_eq!(place("cells/2"), "rows|1|cells|2");
+        assert_eq!(place(""), "rows|1");
+        assert_eq!(place("."), "rows|1");
     }
 
     #[test]

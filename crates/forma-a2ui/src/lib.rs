@@ -39,17 +39,21 @@
 
 mod catalog;
 mod check;
+mod data;
 mod evaluator;
 mod generated;
 pub mod pointer;
+mod topology;
+mod validate;
 
 pub use catalog::{Catalog, CatalogError, ComponentEntry, FunctionEntry};
 pub use check::{
-    check_call, check_component, check_message, nested_calls, read_older_keys, references, Problem,
-    Scope,
+    check_call, check_component, check_message, nested_calls, read_older_keys, references,
+    refusal_of, Problem, Scope,
 };
 pub use evaluator::Reference;
 pub use generated::{check as table, schema, types};
+pub use validate::{SurfaceState, ValidationConfig, Validator};
 
 /// The protocol version this crate implements and declares.
 pub const PROTOCOL_VERSION: &str = "1.0";
