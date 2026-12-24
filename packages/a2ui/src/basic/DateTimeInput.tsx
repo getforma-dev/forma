@@ -1,6 +1,6 @@
 import { h } from '@getforma/core';
 import type { DateTimeInputDerive, DateTimeInputHandlers, DateTimeInputProps } from '../generated/basic-props';
-import { fromControl, isOutside, rangeSentence, toControl } from './date-time-values';
+import { fromControl, isOutside, limitOf, rangeSentence, toControl } from './date-time-values';
 import { follow, judged } from './typed-values';
 
 export function DateTimeInput(props: DateTimeInputProps) {
@@ -23,9 +23,9 @@ const range = (props: DateTimeInputProps): string => (outside(props) ? rangeSent
 export const derive: DateTimeInputDerive = {
   ...judged,
   shown: ({ value = '', type }) => toControl(value, type),
-  earliest: ({ min = '', type }) => toControl(min, type),
+  earliest: props => limitOf(props, 'min', props.type),
   // A browser lets a year have six digits, unless the limit has four.
-  latest: ({ max = '', type }) => toControl(max, type, '23:59') || toControl('9999-12-31', type, '23:59'),
+  latest: props => limitOf(props, 'max', props.type, '23:59') || toControl('9999-12-31', props.type, '23:59'),
   wrong: props => judged.wrong(props) || outside(props),
   problem: props => judged.problem(props) || (props.stage === 'mending' ? '' : range(props)),
   quiet: props => judged.quiet(props) || (props.stage === 'mending' ? range(props) : ''),

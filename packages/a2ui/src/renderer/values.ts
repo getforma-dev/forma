@@ -54,7 +54,7 @@ const NONE: readonly never[] = /* @__PURE__ */ Object.freeze([]);
 const settled = <T>(before: readonly T[], now: readonly T[]): readonly T[] => (now.length === before.length && now.every((each, index) => each === before[index]) ? before : now);
 
 /** Says in development, once for a component and a setting, that a value is there and was left out. */
-function misfit(reading: Reading, path: string, needs: () => string): void {
+export function misfit(reading: Pick<Reading, 'context'>, path: string, needs: () => string): void {
   if (process.env.NODE_ENV !== 'production') {
     const { context } = reading;
     context.report({ code: 'DATA_ERROR', level: 'warning', path: `/${path.replaceAll('.', '/')}`, message: `Component "${context.componentId}": "${path}" needs ${needs()}, and got something else. The component is drawn without it.` });

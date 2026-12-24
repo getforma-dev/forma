@@ -108,3 +108,27 @@ describe('a DateTimeInput', () => {
     }
   });
 });
+
+it('a limit of a DateTimeInput that is no date is told once and is none, and one that only says nothing here is no mistake', async () => {
+  const { find, change, reports } = drawDate({ min: 'soon', max: { '@path': '/max' } }, { max: '2026-13-45' });
+  await Promise.resolve();
+  const said = (name: string): object => expect.objectContaining({ code: 'DATA_ERROR', level: 'warning', componentId: 'root', path: `/${name}`, message: `Component "root": "${name}" needs a date, a time or both, by ISO 8601, and got something else. The component is drawn without it.` });
+  expect(reports.splice(0)).toEqual([said('min'), said('max')]);
+  // As if it had not been sent.
+  expect([find('input').getAttribute('min') || null, find('input').getAttribute('max')]).toEqual([null, '9999-12-31']);
+  for (const min of ['later', '2026-01-31', '2026-01-31T09:30:00Z', '09:30', '', '9999-12-31T23:59:59-12:00']) change({ min });
+  await Promise.resolve();
+  expect(reports).toEqual([]);
+});
+
+function drawDate(more: object, dataModel: object) {
+  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [basicCatalog] });
+  const reports: unknown[] = [];
+  processor.onReport(report => reports.push(report));
+  const host = document.body.appendChild(document.createElement('main'));
+  renderSurfaces(processor, host);
+  const root = { id: 'root', component: 'DateTimeInput', label: 'Day', value: '', enableDate: true };
+  const send = (operation: string, body: object): void => processor.processMessages({ version: '1.0', [operation]: { surfaceId: 's', ...body } });
+  send('createSurface', { catalogId: basicCatalog.id, dataModel, components: [{ ...root, ...more }] });
+  return { reports, find: (selector: string): HTMLInputElement => host.querySelector(selector)!, change: (now: object): void => send('updateComponents', { components: [{ ...root, ...more, ...now }] }) };
+}
