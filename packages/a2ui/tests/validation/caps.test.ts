@@ -21,7 +21,7 @@ it('nested templates past 10,000 expanded nodes are refused before any node is b
   const from = performance.now();
   send(create(nested, { dataModel: rows(22) }));
   expect(performance.now() - from).toBeLessThan(1_000);
-  expect([errors(), created, processor.surfaceIds()]).toEqual([[['INTEGRITY_ERROR', '/components', 's']], [], []]);
+  expect([errors(), created, processor.surfaceIds()]).toEqual([[['RECURSION_LIMIT_EXCEEDED', '/components', 's']], [], []]);
   // 1 + 21 + 441 + 9,261 nodes are not too many.
   send(create(nested, { dataModel: rows(21) }));
   expect([errors().length, created]).toEqual([1, ['s']]);
@@ -113,7 +113,7 @@ describe('the nodes that a surface draws', () => {
     // 2^13 - 1 nodes fit, 2^14 - 1 do not, and 1,000^49 would never be counted one by one.
     send(create(doubling(12)), create(doubling(13), {}, 't'), create(doubling(49, 1_000), {}, 'u'));
     expect(performance.now() - from).toBeLessThan(1_000);
-    expect([errors().map(([code, , id]) => [code, id]), processor.surfaceIds()]).toEqual([[['INTEGRITY_ERROR', 't'], ['INTEGRITY_ERROR', 'u']], ['s']]);
+    expect([errors().map(([code, , id]) => [code, id]), processor.surfaceIds()]).toEqual([[['RECURSION_LIMIT_EXCEEDED', 't'], ['RECURSION_LIMIT_EXCEEDED', 'u']], ['s']]);
   });
 
   it('are capped when the rows come later, however they are written', () => {
@@ -131,7 +131,7 @@ describe('the nodes that a surface draws', () => {
       expect(errors()).toEqual([]);
       const before = structuredClone(processor.surface('s')!.dataModel.get('/'));
       send(refused);
-      expect(errors()).toEqual([['INTEGRITY_ERROR', '/value', 's']]);
+      expect(errors()).toEqual([['RECURSION_LIMIT_EXCEEDED', '/value', 's']]);
       expect(processor.surface('s')!.dataModel.get('/')).toEqual(before);
       send(data('/rows', [1]), data('/other', list(5_000)), update(box('cell', 'x'), text('x')));
       expect(errors()).toHaveLength(1);
@@ -145,7 +145,7 @@ describe('the nodes that a surface draws', () => {
     send(data('/points', list(9_999)), data('/map/9000', 1), update(rowsOf('root', 'cell', '/map')));
     expect(errors()).toEqual([]);
     send(update(rowsOf('root', 'cell', '/points')));
-    expect(errors()).toEqual([['INTEGRITY_ERROR', '/components', 's']]);
+    expect(errors()).toEqual([['RECURSION_LIMIT_EXCEEDED', '/components', 's']]);
   });
 
   it('are not the rows of an object whose key is a number with zeros before it', () => {
@@ -153,7 +153,7 @@ describe('the nodes that a surface draws', () => {
     send(create([rowsOf('root', 'cell', '/rows'), box('cell', 'x', 'y'), text('x'), text('y')]), data('/rows/09000', 1));
     expect([errors(), processor.surface('s')!.dataModel.get('/rows')]).toEqual([[], { '09000': 1 }]);
     send(data('/', {}), data('/rows/9000', 1));
-    expect(errors()).toEqual([['INTEGRITY_ERROR', '/value', 's']]);
+    expect(errors()).toEqual([['RECURSION_LIMIT_EXCEEDED', '/value', 's']]);
   });
 
   it('are capped with one row in each list, also where the data has none', () => {
@@ -161,7 +161,7 @@ describe('the nodes that a surface draws', () => {
     // Each list brings 2 + 4,000 nodes with one row, and one node without.
     const tree = (...lists: string[]) => [box('root', ...lists), ...lists.map(id => rowsOf(id, 'big', '/none')), { id: 'big', component: 'Box', children: list(4_000, 'x') } as Sent, text('x')];
     send(create(tree('a', 'b')), create(tree('a', 'b', 'c'), {}, 't'));
-    expect([errors(), processor.surfaceIds()]).toEqual([[['INTEGRITY_ERROR', '/components/0', 't']], ['s']]);
+    expect([errors(), processor.surfaceIds()]).toEqual([[['RECURSION_LIMIT_EXCEEDED', '/components/0', 't']], ['s']]);
   });
 
   it('are capped in a cycle too, where only a setting lets one in', () => {
@@ -170,7 +170,7 @@ describe('the nodes that a surface draws', () => {
     send(create([box('root', 'a', 'l'), box('a', 'root', 'a'), rowsOf('l', 'cell', '/rows'), box('cell', 'a')], { dataModel: { rows: list(100) } }));
     expect(errors()).toEqual([]);
     send(data('/rows', list(9_000)), update(rowsOf('cell', 'a', '/rows')));
-    expect(errors()).toEqual([['INTEGRITY_ERROR', '/value', 's'], ['INTEGRITY_ERROR', '/components', 's']]);
+    expect(errors()).toEqual([['RECURSION_LIMIT_EXCEEDED', '/value', 's'], ['RECURSION_LIMIT_EXCEEDED', '/components', 's']]);
     // Without the ring it is an ordinary surface again.
     send(update(text('a')), update(box('a', 'b'), text('b')));
     processor.processMessages(update(text('b')), { validationConfig: STRICT_VALIDATION });
@@ -184,7 +184,7 @@ describe('a place that the renderer keeps', () => {
     const pending = (count: number) => [rowsOf('root', 'p', '/rows'), { id: 'p', component: 'Box', children: list(count, 'm') } as Sent];
     // 1 + 100 * (1 + 99) nodes are one too many, whether `m` is there or not.
     send(create(pending(99), { dataModel: { rows: list(100) } }));
-    expect(errors()).toEqual([['INTEGRITY_ERROR', '/components', 's']]);
+    expect(errors()).toEqual([['RECURSION_LIMIT_EXCEEDED', '/components', 's']]);
     send(create(pending(98), { dataModel: { rows: list(100) } }), update(text('m')), update(text('m', 'again')));
     expect([errors().length, processor.surface('s')!.component('m').property('text')]).toEqual([1, 'again']);
   });
@@ -195,7 +195,7 @@ describe('a place that the renderer keeps', () => {
     send(create([box('root', ...list(6_000, 'm') as string[])]), update(text('m')), update(box('m')), update(text('m')));
     expect(errors()).toEqual([]);
     send(update(box('m', 'late')));
-    expect(errors()).toEqual([['INTEGRITY_ERROR', '/components', 's']]);
+    expect(errors()).toEqual([['RECURSION_LIMIT_EXCEEDED', '/components', 's']]);
   });
 
   it('is none for the depth of the tree', () => {
@@ -213,7 +213,7 @@ describe('a place that the renderer keeps', () => {
     send(create(tree, { dataModel: { rows: list(4_999) } }));
     expect(errors()).toEqual([]);
     send(data('/rows', list(5_000)));
-    expect(errors()).toEqual([['INTEGRITY_ERROR', '/value', 's']]);
+    expect(errors()).toEqual([['RECURSION_LIMIT_EXCEEDED', '/value', 's']]);
   });
 });
 
@@ -270,7 +270,7 @@ describe('a message costs its size, not its size times its names', () => {
     expect(errors()).toEqual([]);
     // Its rows still count.
     if (path === LONG) send(data('/rows/0', { [LONG]: list(9_000) }));
-    if (path === LONG) expect(errors()).toEqual([['INTEGRITY_ERROR', '/value', 's']]);
+    if (path === LONG) expect(errors()).toEqual([['RECURSION_LIMIT_EXCEEDED', '/value', 's']]);
   });
 
   it('with a long place written, in a list that is drawn for every row of another', () => {
@@ -289,7 +289,7 @@ describe('a message costs its size, not its size times its names', () => {
     expect(errors()).toEqual([]);
     // Its rows count exactly when the template reads them.
     send(data(long(letter), [1, 2, 3]));
-    expect(errors()).toEqual(letter === 'a' ? [['INTEGRITY_ERROR', '/value', 's']] : []);
+    expect(errors()).toEqual(letter === 'a' ? [['RECURSION_LIMIT_EXCEEDED', '/value', 's']] : []);
   });
 
   // JavaScript hashes a text of up to 16,383 characters whole, and takes a longer one by its length.
@@ -300,7 +300,7 @@ describe('a message costs its size, not its size times its names', () => {
     quickly(() => { for (let write = 0; write < 100; write += 1) send(data('/k', [write])); });
     expect(errors()).toEqual([]);
     send(data(`/rows/0/${name}a`, list(5_000)));
-    expect(errors()).toEqual([['INTEGRITY_ERROR', '/value', 's']]);
+    expect(errors()).toEqual([['RECURSION_LIMIT_EXCEEDED', '/value', 's']]);
   });
 
   it('with components of long ids that are drawn in every row', () => {
@@ -347,6 +347,6 @@ describe('a message costs its size, not its size times its names', () => {
   it('with a child that never comes, named many times inside a list', () => {
     const { processor, errors, send } = page();
     quickly(() => send(create([rowsOf('root', 'p', '/rows'), { id: 'p', component: 'Box', children: list(100_000, 'm') } as Sent], { dataModel: { rows: list(1_000) } })));
-    expect([errors(), processor.surfaceIds()]).toEqual([[['INTEGRITY_ERROR', '/components/1', 's']], []]);
+    expect([errors(), processor.surfaceIds()]).toEqual([[['RECURSION_LIMIT_EXCEEDED', '/components/1', 's']], []]);
   });
 });

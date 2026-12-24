@@ -9,7 +9,9 @@
  *
  * Usage:
  *   node scripts/agent-ui-vendor.mjs
- *   node scripts/agent-ui-vendor.mjs --write <name> --from <local clone>
+ *   node scripts/agent-ui-vendor.mjs --write <name> --from <local clone> [--at <commit>]
+ *
+ * `--at` moves the pin: it writes the commit and its date into PROVENANCE.json first.
  *
  * Verified by: scripts/agent-ui-vendor.test.mjs > "one changed byte in a vendored file is reported"
  */
@@ -75,23 +77,40 @@ export function verifySource(name, root = VENDOR_ROOT) {
   return problems;
 }
 
-/** Copy the pinned commit's included files out of a local clone and rewrite the manifest. */
-export function writeSource(name, clone, root = VENDOR_ROOT) {
-  const provenance = readProvenance(name, root);
-  const git = (...args) => execFileSync('git', ['-C', clone, ...args], { maxBuffer: 64 * 1024 * 1024 });
-  const paths = git('ls-tree', '-r', '-z', '--name-only', provenance.commit).toString('utf8')
-    .split('\0').filter(Boolean).filter(path => isVendored(path, provenance)).sort(byPath);
-  if (paths.length === 0) throw new Error(`${name}: ${provenance.commit} has none of the included paths`);
+/** Whether a path stays in the folder it is joined to. Git takes a tree whose entries are named `..`. */
+export const isInside = path => !path.includes('\\') && path.split('/').every(part => !['', '.', '..', '.git'].includes(part.toLowerCase()));
+
+/** Write the copied files, a Map from upstream path to bytes, in place of those that are there, and the manifest. */
+export function writeFiles(name, files, root = VENDOR_ROOT) {
+  const outside = [...files.keys()].find(path => !isInside(path));
+  if (outside !== undefined) throw new Error(`${name}: ${JSON.stringify(outside)} is not a path inside the folder`);
   const upstream = join(root, name, UPSTREAM);
   rmSync(upstream, { recursive: true, force: true });
-  const lines = paths.map(path => {
-    const bytes = git('cat-file', 'blob', `${provenance.commit}:${path}`);
+  const lines = [...files].sort(([a], [b]) => byPath(a, b)).map(([path, bytes]) => {
     const target = join(upstream, ...path.split('/'));
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, bytes);
     return `${sha256(bytes)}  ${UPSTREAM}/${path}\n`;
   });
   writeFileSync(join(root, name, MANIFEST), lines.join(''));
+}
+
+/** Name another commit as the pinned one. The files are copied after that. */
+export function movePin(name, { commit, committed, retrieved = new Date().toISOString().slice(0, 10) }, root = VENDOR_ROOT) {
+  const provenance = { ...readProvenance(name, root), commit, committed, retrieved };
+  writeFileSync(join(root, name, 'PROVENANCE.json'), `${JSON.stringify(provenance, null, 2)}\n`);
+}
+
+const gitIn = clone => (...args) => execFileSync('git', ['-C', clone, ...args], { maxBuffer: 64 * 1024 * 1024 });
+
+/** Copy the pinned commit's included files out of a local clone and rewrite the manifest. */
+export function writeSource(name, clone, root = VENDOR_ROOT) {
+  const provenance = readProvenance(name, root);
+  const git = gitIn(clone);
+  const paths = git('ls-tree', '-r', '-z', '--name-only', provenance.commit).toString('utf8')
+    .split('\0').filter(Boolean).filter(path => isVendored(path, provenance));
+  if (paths.length === 0) throw new Error(`${name}: ${provenance.commit} has none of the included paths`);
+  writeFiles(name, new Map(paths.map(path => [path, git('cat-file', 'blob', `${provenance.commit}:${path}`)])), root);
   return paths.length;
 }
 
@@ -100,7 +119,11 @@ function main(argv) {
   const name = at('--write');
   if (argv.includes('--write')) {
     const clone = at('--from');
-    if (!SOURCES.includes(name) || !clone) throw new Error(`usage: agent-ui-vendor.mjs --write <${SOURCES.join('|')}> --from <local clone>`);
+    const commit = at('--at');
+    if (!SOURCES.includes(name) || !clone || (argv.includes('--at') && !/^[0-9a-f]{40}$/.test(commit ?? ''))) {
+      throw new Error(`usage: agent-ui-vendor.mjs --write <${SOURCES.join('|')}> --from <local clone> [--at <full commit id>]`);
+    }
+    if (commit) movePin(name, { commit, committed: gitIn(resolve(clone))('log', '-1', '--format=%cI', commit).toString('utf8').trim() });
     console.log(`${name}: copied ${writeSource(name, resolve(clone))} files at ${readProvenance(name).commit}`);
   }
   const problems = SOURCES.flatMap(source => verifySource(source));

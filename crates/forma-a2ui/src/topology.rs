@@ -818,7 +818,7 @@ fn too_deep(places: &Places, id: &str) -> Fault {
 
 fn too_many(id: &str, path: String) -> Fault {
     Fault {
-        code: ErrorCode::IntegrityError,
+        code: ErrorCode::RecursionLimitExceeded,
         component_id: Some(id.to_owned()),
         path,
         says: format!("The surface would draw more than {MAX_NODES} nodes."),

@@ -4,6 +4,6 @@
   "type": "module",
   "description": "The official AG-UI client, which reads what our producer sends. A development tool: scripts/agent-ui-packages.json lists the pin, and the weekly upstream report follows it.",
   "dependencies": {
-    "@ag-ui/client": "1.0.5"
+    "@ag-ui/client": "1.0.7"
   }
 }
