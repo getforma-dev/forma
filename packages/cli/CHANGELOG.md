@@ -13,6 +13,8 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `forma mcp` started from an `npx` or global copy, in an app without the CLI,
   gives the line that installs it and then the line that starts the server.
   Before, `CLI-015` gave only the second, which ran a file that was not there.
+- `forma new` answers `CLI-003` with a repair command when a package that it
+  needs is missing from the CLI's own install. It ended in an internal error.
 
 ## [3.2.4]
 

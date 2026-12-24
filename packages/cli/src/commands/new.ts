@@ -134,6 +134,15 @@ function pinnedBin(): string {
   return realpathSync.native(path.resolve(path.dirname(pkgFile), rel));
 }
 
+/** Node's error for a module that is not there, with the file that asked for it: the one that imports it, or the first of its require stack. */
+const MODULE_NOT_FOUND = /^Error(?: \[ERR_MODULE_NOT_FOUND\])?: Cannot find (?:package|module) .*(?:\nRequire stack:\n.*)?/m;
+
+/** Whether create-app ended because its own install lacks a module (BB-248): the error names a file of the node_modules that holds its `bin`. */
+function lacksModule(stderr: string, bin: string): boolean {
+  const modules = /^.*?[\\/]node_modules[\\/]/.exec(bin)?.[0];
+  return modules !== undefined && MODULE_NOT_FOUND.exec(stderr)?.[0].includes(modules) === true;
+}
+
 interface CreateAppRun {
   status: number | null;
   signal: NodeJS.Signals | null;
@@ -161,7 +170,8 @@ function runCreateApp(bin: string, name: string, template: string, cwd: string):
     let stderr = '';
     child.stdout?.on('data', () => {});
     child.stderr?.on('data', (chunk: Buffer) => {
-      stderr = (stderr + chunk.toString('utf8')).slice(-4000);
+      // Room for a long require stack: what is missing is said above it (BB-248).
+      stderr = (stderr + chunk.toString('utf8')).slice(-64_000);
     });
     let timedOut = false;
     const killTree = () => {
@@ -288,9 +298,10 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
       if (isPermissionError(err)) throw cannotCreate(name, (err as NodeJS.ErrnoException).code ?? 'EACCES');
       throw err;
     }
+    const bin = createAppBin();
     let ran: CreateAppRun;
     try {
-      ran = await runCreateApp(createAppBin(), name, template, cwd);
+      ran = await runCreateApp(bin, name, template, cwd);
     } catch (err) {
       // create-app could not be started at all. A working folder that went
       // after the checks above (BB-031's race) is the environment, in the
@@ -313,6 +324,7 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
       );
     }
     if (ran.status !== 0) {
+      if (lacksModule(ran.stderr, bin)) throw brokenInstall();
       // create-app's own permission failure (a folder made read-only after the
       // check, a read-only mount): CLI-019, never a stray stderr line (D61).
       const errno = /\b(EACCES|EPERM|EROFS)\b/.exec(ran.stderr)?.[1];
