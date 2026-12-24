@@ -243,14 +243,16 @@ A view is markup and bindings in the compiler's admitted subset ([subset.md](../
 - **A page says where media may come from.** `mountSurface` and `renderSurfaces` take `mediaOrigins`. The default is the page's own origin, and a list takes its place, so name your own origin in it too. An entry may have a path, and it means what it means in the page's policy: `https://media.example/shop/` is all below it. `props.source` is the address as it was written, or absent.
 - **An address is marked wherever it stands**: bound or not, shared, in a list, in a row. The mark is `w: 'media'` in the page's table, on the row of the text itself, or on the row of the union when it is declared as `bound(media)`. The adapter reads it there. Because the page may refuse any address, the type says `?` for one that the agent must send too.
 - **Nothing is made up.** A missing figure is a blank, never 0, and an unknown word is never the first choice. The generated type says `?` wherever that can happen. In development, a value that is there and does not fit is reported once per component and setting, as a warning (`DATA_ERROR`) with its path: `/rows/total` for a field of the rows. It goes to `onReport`, never to the agent.
-- **An attribute that may be absent needs a cast.** `value={() => props.value}` fails `tsc` when the type says `?`, because `@getforma/core` does not type an absent value there, though it draws one as no attribute. Until it does (FORMA-541), write `value={() => props.value as string}`, and the same for `placeholder`, `src`, `href`, `title`, `min` and `max`. The compiler accepts the cast and refuses `?? ''`. Text, `data-*` and `aria-*` need none.
+- **An attribute that may be absent needs a cast.** `value={() => props.value}` fails `tsc` when the type says `?`, because `@getforma/core` does not type an absent value there, though it draws one as no attribute. Until it does (FORMA-541), write `value={() => props.value as string}`, and the same for `placeholder`, `src`, `href`, `title`, `min` and `max`. The compiler accepts the cast and refuses `?? ''`. Text, `data-*` and `aria-*` need none. Three more are typed too narrowly: `poster` takes no function, so write `poster={(() => props.posterUrl) as unknown as string}`. `controls` is not known on `<audio>`, so write that element as `h('audio', { controls: true, src: () => props.url as string })`. The attribute `tabindex` is written `tabIndex`.
 - **Only an error makes a control invalid**, and only that disables it. A warning or an info leaves it enabled and shows as `hint`. A plain `false` is an error. For a rule whose condition is a call, the rule's message wins over the result's. For one bound to data, the result's wins (`a2ui_protocol.md`, "`DynamicBoolean` and `CheckRule` Coercion").
 - **A server holds a value to its format before it is sent.** The page's table checks `uri` only, so it never refuses a date that a server let through. A date-time may leave out its zone: a date field writes it that way.
 - **Handlers run in the browser only.** The adapter listens on the instance's own element. An event from a nested component reaches its parents too, and `key` is the nearest `data-key` in the component's own markup, so an option inside a tab cannot switch the tab. `set` takes a bound setting or a state, and `raise` a setting that holds an action. Both are `RenderContext.bind` and `RenderContext.action` underneath. A handler runs under no owner, because what it opens must outlive it.
-- **`set` writes where the agent bound the setting, at once.** A setting with a fixed value, with a call or left out has no place to write to: nothing happens, what the person did stays in the control, and development says so. The same goes for a component that has left. A path that cannot be written is reported as `DATA_ERROR`. Rows can be written back as they were given: `set('rows', props.rows.filter(...))` writes the declared fields and nothing that was worked out. Nothing else writes: not a drawing, not a value that comes in.
+- **`set` writes where the agent bound the setting, at once.** A setting with a fixed value, with a call or left out has no place to write to: nothing happens, what the person did stays in the control, and development says so. The same goes for a component that has left. A path that cannot be written is reported as `DATA_ERROR`. Nothing else writes: not a drawing, not a value that comes in.
+- **Do not write a list of rows.** `set('rows', props.rows.filter(...))` replaces the agent's list with what the view was given of it. An address that this page refuses, a field that is not declared and a row without a key are then gone from the data, and a boolean that was left out is `false`. While a person types, it also writes back the other rows as they were. For a field in each row, take a child template (`children`) with a field component bound to a relative path: each cell then has a binding of its own. A list of plain values, such as the chosen keys, is written whole and loses nothing but entries that do not fit.
 - **`close` is the exception.** A `<dialog>` fires it, for Escape too, and it does not bubble. The adapter listens for it in the capture phase and gives it only to the component whose own markup fired it, so closing a modal inside a modal leaves the outer one open.
-- **Typing is never overwritten.** When a handler of an `input` event calls `set` on a bound setting and the field has the focus, the adapter calls `editing(true)` on that binding, and `editing(false)` when the focus leaves that field. An update that arrives between the two waits, for this setting of this component only, and the last one is shown when the person leaves. Losing the window, or a row that moves, is not leaving. A view does nothing for it, but a field a person types in must write from `input`, not from `change`.
-- **A number may be typed.** While a person types, a number setting does not follow a text that says more than the number: `"1."` on its way to `"1.5"`. The data has the number at each key, and nothing where there is none, because `set` empties the path for `NaN`. So `set('amount', parseFloat(field.value))` is all that a handler needs, or `field.valueAsNumber` with `type="number"`. `Number('')` is 0, which nobody typed.
+- **Typing is never overwritten.** When a handler of an `input` event calls `set` on a bound setting and the field has the focus, the adapter calls `editing(true)` on that binding, and `editing(false)` when the focus leaves that field. An update that arrives between the two waits, for this setting of this component only. When the person leaves, the field shows what the data holds, and nothing where that is nothing the view can have. Losing the window, or a row that moves, is not leaving. A view does nothing for it, but a field a person types in must write from `input`, not from `change`.
+- **A handler may write less than was typed**: `"1."` on its way to `"1.5"`, a text without the blanks around it, a date in another form. The data has what was written at each key. The view follows only what reads exactly like the field, and shows the rest when the person leaves. A boolean follows at once, and so does a state. A number needs no more than `set('amount', parseFloat(field.value))`, or `field.valueAsNumber` with `type="number"`: `set` empties the path for `NaN`. `Number('')` is 0, which nobody typed.
+- **What is picked and not typed is never held**: a slider, a checkbox, a radio button, a colour, a file, a `<select>`. It follows the data also while it has the focus.
 
 ## 8. Derived values, state, actions, parents and keys
 
@@ -264,6 +266,9 @@ A view is markup and bindings in the compiler's admitted subset ([subset.md](../
 | Parents and children | `allowedParents`, `allowedChildren`: names from this catalog, the Basic Catalog, or `Surface` | Checked by `topology.ts` | Checked by `validate.rs` |
 | The key of a list | `rows(key, ...)`, or `keys` for a document from elsewhere. `'@index'` in either when rows have none: each row then has its position as `key` | The key of `createList` | The same |
 
+- **`keyIn` reads a text or a list of texts**, because the key of a row is a text. For a rating whose value is a number, declare `inPage(false)` and compare in the function. `when` reads a choice or a boolean: a setting, a state, or in a list a field of the row and an earlier derived value of it. `invalid` is none of these.
+- **A function in `derive` must give a value whatever is absent.** One that throws is reported as a warning (`DATA_ERROR`) with the component and the rule, and the value is then `first`, until something that it read changes.
+- **It may see half a message.** A list may arrive after the settings of the same message, so for a moment a setting can name a key that no row has yet: `props.lines.find(...)?.text ?? ''`. The function then runs again with both.
 - **There are two rules and there will be no third without a new decision.** A value that needs more is `inPage`, or belongs in the data. So no derived value is ever written in Rust by hand. The price is that an `inPage` value is right only once the page runs.
 - **An action carries only what the agent wrote.** The standard defines the context as the agent's own entries, resolved. So a component writes the value to a bound setting first, and the agent binds the context to the same path. The document says which, in the component's `metadata.extensions`: `"dev_getforma_actions": { "version": 1, "actions": { "select": { "event": "select_row", "context": { "row": { "setting": "selected" } } } } }`. A context entry is that, or the JSON Schema of a value the agent fills. FORMA-502 can write the binding itself from it.
 - Keys, state and derived values stay out of the document. A published catalog never changes, and how a page draws must be free to.
@@ -274,13 +279,14 @@ Upstream's vendored file is their only declaration. When it changes, the generat
 
 | Component | Its entry in `basic/catalog.ts`, beside upstream's document |
 |---|---|
-| Text, Image, Video, AudioPlayer, Row, Column, List, Card, Divider, Button, CheckBox | none |
+| Text, Video, AudioPlayer, Row, Column, List, Card, Divider, Button, CheckBox | none |
+| Image | `alt`: `inPage('')`, from `description`, which may be absent. An image without the attribute is read out by its address. FORMA-489 adds it |
 | ChoicePicker | section 4 |
-| Tabs | `keys: { tabs: '@index' }`, `state: { open: '0' }`. `tabs.selected` is `keyIn('open')`; `tabs.state` and `tabs.tabindex` are `when('tabs.selected', ...)` |
+| Tabs | `keys: { tabs: '@index' }`, `state: { open: '0' }`. `tabs.selected` is `keyIn('open')`; `tabs.state` and `tabs.tabindex` are `when('tabs.selected', ...)`. `tabs.tab` and `tabs.panel`, the ids with which a tab and its panel name each other: `inPage('')`, from `domId` and `key` |
 | Modal | `state: { open: false }` |
 | TextField | `type` and `multiline`: `when('variant', ...)` |
 | DateTimeInput | `type`: `when('enableDate', ...)` over `when('enableTime', ...)`. `shown`, `earliest` and `latest`: `inPage('')`, from `value`, `min` and `max` |
-| Slider | `step`: `inPage('any')`, from `min`, `max` and `steps` |
+| Slider | `step`: `inPage('any')`, from `min`, `max` and `steps`. A browser moves a slider into its range. The adapter puts it back on its value when `min`, `max` or `step` change, so the view does nothing for it |
 | Icon | `path`: `inPage('')`, from the default icon set. `name` can be a word or an object with `svgPath`, and the view gets both as `name` and `svgPath` |
 
 - **Only what is open is in the tree**, as upstream's `tabs_switch_content` and `modal_open_shows_content` require. Tabs draws a panel in `createShow(() => tab.selected, ...)`, and Modal its dialog and content in `createShow(() => props.open, ...)`. What a closed panel held in state is gone. What it held in the data is not.
@@ -295,18 +301,18 @@ Upstream's vendored file is their only declaration. When it changes, the generat
 The adapter does the rest of section 7, so a component is one file, one line less in a list and its tests. For `Image`:
 
 1. **Write `packages/a2ui/src/basic/Image.tsx`.** It exports `Image(props: ImageProps)`, which returns one element with the class `a2ui-image`. If it needs them, also `on: ImageHandlers` and `derive: ImageDerive`. The types are in `../generated/basic-props`, imported without `.js`.
-2. **Take its line out of `pending`** in `basic/catalog.ts`. Its keys, states and rules are there already (the table above).
+2. **Take its line out of `pending`** in `basic/catalog.ts`. Its keys, states and rules are there already (the table above). A view that needs another value may add a rule to its own entry there.
 3. **Run `node scripts/agent-ui-codegen/basic.mjs`** and commit `generated/basic-page.ts`. When it conflicts in a merge, run it again. Never edit it.
 4. **Test it**, and take its cases out of `packages/a2ui/tests/conformance/pending-renderer.json`.
 
 | | |
 |---|---|
-| May import | `h`, `createList` and `createShow` from `@getforma/core`; types from `../generated/basic-props`; for its handlers and `derive`, plain functions in `basic/<name>.ts` |
+| May import | `h`, `createList` and `createShow` from `@getforma/core`; types from `../generated/basic-props`; for its handlers and `derive`, plain functions in `basic/<name>-values.ts`. Never `basic/<name>.ts`: where file names are compared without their case, as on macOS, `Icon.js` then finds `icon.ts` in place of `Icon.tsx`. The generator refuses it |
 | May not import | `engine/`, `renderer/`, another component. A view has no context: what it needs is in `props`, `set` and `raise` |
 | Leave alone | `renderer/`, `basic/index.ts`, `generated/`. When the adapter cannot do something, say so in this document first: three others build on it |
 | Is tested for you | It compiles for a server, and a view outside the subset fails: `tests/basic/components.test.ts`. `basicCatalog` draws it |
 | Test yourself | Values and markup in `tests/basic/<name>.test.ts`; what a person does in `e2e/<name>.spec.ts`, with `rig.draw({ components: [...] })`. `e2e/controls.spec.ts` has a field, tabs, a dialog and a picture to copy from. A new kind of step in upstream's cases goes into `e2e/support/cases.ts` |
-| Run | `npx tsc --noEmit -p packages/a2ui`, `npm test -w packages/a2ui`, `npm run build -w packages/a2ui`, `npm run test:browser -w packages/a2ui`, `node scripts/agent-ui-size.mjs` |
+| Run | `npx tsc --noEmit -p packages/a2ui`, `npm test -w packages/a2ui`, `npm run build -w packages/a2ui`, `npm run test:browser -w packages/a2ui`, `node scripts/agent-ui-size.mjs --write`. The last one writes the new size of the entry to `scripts/agent-ui-size.json`, which only `--write` lets grow. When that file conflicts in a merge, run it again |
 
 What goes wrong first:
 
@@ -316,6 +322,7 @@ What goes wrong first:
 - `key` is the nearest `data-key` of your own markup. An event of a component inside yours arrives too, with your key around it or none, so ask for the key before you act.
 - `event.currentTarget` is your element, and `set` has drawn when it returns: `set('open', true)`, then `showModal()`.
 - An address that is not allowed is absent, and `src` then is no attribute.
+- There is one id, `props.domId`, and a text joined to it does not compile. A field manages with it: put the input inside its label, and the hint and the error in one element with the id, for `aria-describedby`. Any further id comes from an `inPage` rule, as in Tabs.
 
 ## 10. What happens on a mistake
 
@@ -326,6 +333,7 @@ A message starts with that place, `catalog.ts:9:18: `, and then with the compone
 |---|---|---|
 | A setting or a row's field misspelt in a view, or renamed in the declaration only | Editor; server compiler | `Property 'titel' does not exist on type 'SummaryTableProps'. Did you mean 'title'?` |
 | A handler writes a setting that is not bound, writes the wrong type, or raises what is not an action | Editor | `Argument of type '"selct"' is not assignable to parameter of type '"select"'` |
+| A file beside a view has its name but for the case or the ending | Generator | `periodPicker.ts and PeriodPicker.tsx differ only in case or ending, so on some computers one is taken for the other. ...` |
 | A setting has no sentence | Editor; generator | `"asOf" has no sentence for the model` |
 | The key is no field; a default is not one of the values; a rule names no setting | Editor; generator | `catalog.ts:9:18: rows: the key "key" is not a required text field. There is id, label, total, change` |
 | An action in a row, an object or a list | Generator | `an action is a setting of the component, not of a row, an object or a list. Declare it beside them, and let the pressed row write a bound setting first` |
@@ -355,7 +363,7 @@ A message starts with that place, `catalog.ts:9:18: `, and then with the compone
 
 ## 11. What ships in the page, and without the Forma build
 
-**In the page:** the views and handlers, the rows of the check table, keys, defaults and rules (710 bytes gzip for all of SummaryTable), and once the adapter in `renderer/compiled.ts` and beside it (2,570). A page with one component of its own, with two settings, is 20,300 bytes gzip in all, of which 17,460 are the engine and the renderer. A catalog that is imported and not used adds nothing.
+**In the page:** the views and handlers, the rows of the check table, keys, defaults and rules (710 bytes gzip for all of SummaryTable), and once the adapter in `renderer/compiled.ts` and beside it (2,900). A page with one component of its own, with two settings, is 20,720 bytes gzip in all, of which 17,550 are the engine and the renderer. A catalog that is imported and not used adds nothing.
 **Only in development:** the sentences about a value that does not fit. They stand behind `process.env.NODE_ENV`, which every bundler replaces.
 **Not in the page:** `catalog.ts`, `define.ts`, `build/`, every sentence, type and event name, `server.json` and `instructions.md`. `catalog.json` is a chunk of its own, loaded only when a page sends its catalog in band.
 

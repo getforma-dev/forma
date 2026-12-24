@@ -31,6 +31,7 @@ export default fromDocument(document, {
       'tabs.selected': keyIn('open'),
       'tabs.state': when('tabs.selected', { true: 'true', false: 'false' }),
       'tabs.tabindex': when('tabs.selected', { true: 0, false: -1 }),
+      'tabs.tab': inPage(''), 'tabs.panel': inPage(''),
     },
   },
   TextField: {

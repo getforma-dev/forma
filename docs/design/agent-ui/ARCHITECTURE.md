@@ -646,6 +646,7 @@ export function reportOf(error: unknown, componentId?: string): Omit<A2uiReport,
 | A fallback was drawn (`UNKNOWN_COMPONENT_TYPE`, `CYCLIC_REFERENCE`) | error, message | Yes |
 | A component or a function of the page threw (`EXECUTION_ERROR`) | error, renderer | Yes, without the thrown text |
 | An unknown message kind or property was ignored | warning, message | No |
+| A function in the `derive` of a view threw | warning, message | No |
 | A callback of the application threw | error, host | No |
 
 - Everything goes to the listeners of `MessageProcessor.onReport`. The renderer and the functions report through `SurfaceModel.report`, which reaches the same sink.
@@ -666,7 +667,7 @@ All paths are under `packages/a2ui/src/renderer/`.
 | `media.ts` | The rule for an address of a picture, a sound or a film: `checkAddress` and the page's `mediaOrigins` | FORMA-488 |
 | `tracked.ts` | `tracked`: the reads of D12. The one way an instance reads its component and the data | FORMA-486 |
 | `children.ts` | Which components stand in a child position: the one a property names, a list of ids, a template | FORMA-486; FORMA-490 adds the key hint |
-| `element.ts` | `dress`: adds attributes to the element a component returned, and hands the element out once it is there | FORMA-486 |
+| `element.ts` | `dress`: adds attributes to the element a component returned, and hands the element out once it is there. `keepSliders`: a slider stays on its value when its range changes | FORMA-486; FORMA-488 |
 | `mount.ts` | `mountSurface`, `renderSurfaces`, and the labelled frame around each surface (AS-12) | FORMA-486 |
 | `parts.ts` | `CatalogParts`, `Parts`, `Placed`, `Handlers`, `Gesture`: what a generated page is made of, as types; and `component`, which has no code of its own | FORMA-488 |
 | `compiled.ts` | `createCatalog`, and the adapter between a compiled view and a `RenderContext`: props by name, state, the values that are worked out, checks | FORMA-486 started it; FORMA-488 |
@@ -695,13 +696,13 @@ export interface RenderContext {
   media(address: unknown): string | undefined;         // the address if AS-6 and `mediaOrigins` allow it
   domId(part?: string): string;                        // unique on the page: `idPrefix`, then the way from the root
   adopting(): boolean;                                 // tracked: true until the server's HTML is taken over. Always false without ./adopt (FORMA-511)
-  report(report: Pick<A2uiReport, 'code' | 'level' | 'message' | 'path'>): void;   // the rest is filled in
+  report(report: Pick<A2uiReport, 'code' | 'level' | 'message' | 'path' | 'detail'>): void;   // the rest is filled in
   focusTarget(element: HTMLElement): void;             // where focus returns; default: the first focusable (FORMA-495)
 }
 export interface WritableBinding<T> {
   value(): T | undefined;                              // tracked
   set(value: T): boolean;                              // writes the bound path. False without one, for a path that refuses, and once the component has left
-  editing(on: boolean): void;                          // true: `value` stays as it is now, whatever arrives. Again after a `set`: as it is then. false: it follows the data
+  editing(on: boolean, text?: string): void;           // true: `value` stays as it is now, whatever arrives. Again after a `set`: as it is then, unless that reads other than `text`. false: it follows the data
 }
 
 // renderer/mount.ts
@@ -754,7 +755,7 @@ The tree is made only of what core can describe while it takes over a server's H
 | **Two surfaces on one page** | Everything hangs off a `MessageProcessor` or a `SurfaceView`. DOM ids come from `domId`. A page that draws one surface twice gives each its own `idPrefix` |
 | **A full paint** | `deleteSurface` and `createSurface` with one id in one call. `renderSurfaces` leaves a comment where the old frame stood until the turn is over, and puts the new one there |
 | **Focus** | A field that keeps its instance keeps focus, selection and text, also when its row moves. A box that is scrolled goes back to its start when its own row moves: core takes the row out and puts it back. The view looks after it in one place, `View.commit`, so it holds for a component's own lists too. When its instance is itself removed, `focus.ts` records which it was, and its selection (FORMA-495). After the batch, the same one gets focus on its `focusTarget`. `renderSurfaces` keeps the record across a full paint |
-| **A field being edited** | While `editing(true)`, this setting of this component keeps its value for the view. The data has the new one at once, and so has every other reader of the path. The view gets it at `editing(false)`. `gestures.ts` calls both ([DEFINITION.md](DEFINITION.md) section 7) |
+| **A field being edited** | While `editing(true)`, this setting of this component keeps its value for the view. The data has the new one at once, and so has every other reader of the path. The view gets it at `editing(false)`. What was written and reads other than the field, such as `1` for `1.`, waits until then too, and the field is then written in any case. `gestures.ts` calls both ([DEFINITION.md](DEFINITION.md) section 7) |
 | **Accessibility** | After `render`, `accessibility.ts` maps `@accessibility` onto the instance's element, or onto the element the component names. A component infers its default label from visible text |
 | **Actions** | The handler that `action(name)` returns resolves and dispatches synchronously. `isUserActivated` is `event.isTrusted === true`: a call with no event, or with a made-up one, is not a gesture |
 | **Workarounds** | Each carries a comment naming its ticket from FORMA-453, so that FORMA-541 can find it |
@@ -779,7 +780,7 @@ All paths are under `packages/a2ui/src/`.
 | `bridge/approval.ts` | An interrupt's response schema drawn as a form | FORMA-517 |
 | `inspector/`, `testing/` | The development panel; the conformance helpers, `describeView` and the catalog loader from JSON Schema (`catalogFromDocument`) | FORMA-525; FORMA-476 and FORMA-486 start `testing/`, FORMA-526 completes it |
 
-**D16. One view per file, four tickets by set.** Each component is `basic/<Name>.tsx`: a compiled view, with its handlers and `inPage` functions. FORMA-486 wrote six of them, with only the settings that its cases need. The other twelve are `pending` for the generator, each with its ticket. A component ticket adds its own files and takes its lines out of `pending`, and touches nothing else, so the four can be built at once. [DEFINITION.md](DEFINITION.md) section 9 says how. FORMA-478 creates `basic/functions.ts`, and `basic/index.ts` joins its `functions`. Code that a view's handlers share goes beside it, in `basic/<name>.ts`.
+**D16. One view per file, four tickets by set.** Each component is `basic/<Name>.tsx`: a compiled view, with its handlers and `inPage` functions. FORMA-486 wrote six of them, with only the settings that its cases need. The other twelve are `pending` for the generator, each with its ticket. A component ticket adds its own files and takes its lines out of `pending`, and touches nothing else, so the four can be built at once. [DEFINITION.md](DEFINITION.md) section 9 says how. FORMA-478 creates `basic/functions.ts`, and `basic/index.ts` joins its `functions`. Code that a view's handlers share goes beside it, in `basic/<name>-values.ts`: a name that differs from the view's only in case is refused, because macOS takes one for the other.
 
 ```ts
 // bridge/index.ts — imports engine/, and types from @getforma/ag-ui
@@ -1128,7 +1129,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** |
 | Kernel, context, child lists, mount | 5,946 | 4,000 |
 | Binding, checks, the editing rule, accessibility, focus, fallbacks | new | 2,500 |
-| `compiled.ts`, `values.ts`, `gestures.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600. Built: 2,570, of which 400 for the handlers and the editing rule. Beside it the members of `RenderContext` add 1,000 to every page that draws, whether it uses them or not: `checks` 305, `media` 270 with the address rule, `bind` 150 |
+| `compiled.ts`, `values.ts`, `gestures.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600. Built: 2,900, with the handlers, the editing rule and what keeps a slider in place. Beside it the members of `RenderContext` add 1,100 to every page that draws, whether it uses them or not: `checks` 305, `media` 270 with the address rule, `bind` 240 |
 | **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** |
 | Tables for 18 components and 14 functions | new. 1,861 gzip as generated | 1,900 |
 | Display set, with the default icons | 1 of its 6 is in the proof | 2,200 |
