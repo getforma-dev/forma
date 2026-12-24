@@ -27,7 +27,7 @@ export function keepPublished(document: Json, folder: string, at: Trace): void {
   const released = published.get(version);
   if (released === undefined) return;
   let next = version;
-  do next = next.replace(/\d+$/, last => String(Number(last) + 1)); while (published.has(next));
+  do next = next.replace(/\d+$/, last => `${BigInt(last) + 1n}`); while (published.has(next));
   const free = `${id.slice(0, found.at)}${next}${id.slice(found.at + version.length)}`;
   if (released.catalogId !== id) throw new CatalogError(`${FOLDER}/${version}.json already holds "${String(released.catalogId)}", and a released document is never replaced. Give this catalog a version that no file there has: "${free}"`, at);
 

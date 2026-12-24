@@ -77,6 +77,10 @@ it('how a file is laid out is no change, and the next version is one that no fil
   writeCatalog(catalog('v2'), folder);
   publish('v2');
   expect(refusal(() => writeCatalog(catalog('v1', { Memo: note() }), folder)).message).toContain(`the id "${id('v3')}"`);
+  // A timestamp with milliseconds is past the whole numbers that a double can count.
+  writeCatalog(catalog('v20261224120000001'), folder);
+  publish('v20261224120000001');
+  expect(refusal(() => writeCatalog(catalog('v20261224120000001', { Memo: note() }), folder)).message).toContain(`the id "${id('v20261224120000002')}"`);
   // A document may list less than it holds, so its lists count too.
   write('published/v2.json', JSON.stringify({ ...document, $id: id('v2'), catalogId: id('v2'), $defs: { anyComponent: { oneOf: [] }, anyFunction: { not: {} } } }));
   expect(refusal(() => writeCatalog(catalog('v2'), folder)).message).toContain('Since published/v2.json, anyComponent');
