@@ -24,6 +24,7 @@ git clone https://github.com/getforma-dev/forma.git && cd forma
 git checkout <commit>
 npm ci --ignore-scripts
 npm run build
+mkdir -p <application>/vendor
 npm pack --pack-destination <application>/vendor -w packages/ag-ui
 cd <application>
 npm install ./vendor/getforma-ag-ui-0.1.0.tgz
