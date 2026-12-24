@@ -195,13 +195,13 @@ export class MessageProcessor<out I = unknown> {
   /** The components of one message that checkMessage let through. */
   private store(control: SurfaceControl<I>, components: readonly Component[], config: ValidationConfig): void {
     const seen = new Set<string>();
-    control.store(components.map((component, index) => {
+    control.store(components.flatMap((component, index) => {
       const { id, '@catalogId': named } = component;
       if (seen.has(id)) throw new A2uiError('INTEGRITY_ERROR', `Duplicate component ID: '${id}'.`, { path: `/components/${index}/id`, componentId: id });
       seen.add(id);
+      // checkMessage found it.
       const catalog = control.surface.resolveCatalog(named);
-      if (catalog === undefined) throw new A2uiError('CATALOG_NOT_FOUND', `Component "${id}" has no catalog.`, { path: `/components/${index}`, componentId: id });
-      return { component, catalog };
+      return catalog === undefined ? [] : [{ component, catalog }];
     }), config);
   }
 

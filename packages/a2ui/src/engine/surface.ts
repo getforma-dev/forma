@@ -9,7 +9,7 @@ import { jsonEquals, own, type Json } from './json.js';
 import { MAX_COMPONENTS } from './limits.js';
 import { Listeners } from './listeners.js';
 import { parsePointer } from './pointer.js';
-import { ComponentTree, type Placed } from './topology.js';
+import { componentTree, type ComponentTree, type Placed } from './topology.js';
 import type { ValidationConfig } from './validation.js';
 
 /** What the page is, for everything that runs in a surface. One object for every surface of a processor. */
@@ -66,7 +66,7 @@ export interface SurfaceControl<I> {
   store(incoming: readonly ResolvedComponent<I>[], config: ValidationConfig): void;
   /** Writes to the data. Throws before anything has changed if it may not. */
   write(path: string, value: Json | undefined): void;
-  /** What is still open at the end of a run: see ComponentTree. */
+  /** What a run left open: see ComponentTree. */
   unresolved: ComponentTree['unresolved'];
   /** Tells the onDisposed listeners, then ends the data model. */
   dispose(): void;
@@ -163,7 +163,7 @@ export class SurfaceModel<out I = unknown> {
     this.sendDataModel = host.sendDataModel;
     this.environment = host.environment;
     this.dataModel = host.dataModel;
-    this.tree = new ComponentTree(host.dataModel.get('/'), path => host.dataModel.get(path));
+    this.tree = componentTree(host.dataModel.get('/'), path => host.dataModel.get(path));
   }
 
   /** For the message processor only. */
@@ -176,7 +176,7 @@ export class SurfaceModel<out I = unknown> {
         surface.tree.acceptData(parsePointer(path), value);
         surface.dataModel.set(path, value);
       },
-      unresolved: () => surface.tree.unresolved(),
+      unresolved: surface.tree.unresolved,
       dispose: () => surface.dispose(),
     };
   }

@@ -31,7 +31,7 @@ describe('a message', () => {
     expect(reports.map(({ code, level, path, surfaceId }) => [code, level, path, surfaceId])).toEqual([['VALIDATION_FAILED', 'warning', '/newer', 's'], ['VALIDATION_FAILED', 'warning', '/also', 's']]);
   });
 
-  it('of a function call is passed over, with a warning for each', () => {
+  it('of a function call is passed over with one warning', () => {
     const { processor, reports } = startSurface();
     const call = { version: '1.0', callRendererFunction: { surfaceId: 's', functionCallId: '1', callFunction: { '@call': 'f', catalogId: 'c' } } };
     processor.processMessages([call, call]);

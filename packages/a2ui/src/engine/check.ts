@@ -39,6 +39,7 @@ export interface Reference {
 /** Problems that no setting lets through, before the rest of a message is left unread. One is enough to refuse it. */
 const ENOUGH = 100;
 
+const isName = (name: string): boolean => check(A2UI_SCHEMA, COMPONENT_ID, name).length === 0;
 const join = (path: string, key: string | number): string => `${path}/${String(key).replace(/~/g, '~0').replace(/\//g, '~1')}`;
 
 /**
@@ -78,22 +79,12 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
   if (typeof surfaceId === 'string' && isPrototypeKey(surfaceId)) add('/surfaceId', 'surfaceId is not valid.');
   if (operation === 'updateDataModel' && typeof body.path === 'string' && !isPointer(body.path)) add('/path', `Invalid path syntax: "${body.path}".`);
 
-  let defaultId: unknown;
-  if (operation === 'createSurface') {
-    defaultId = body.catalogId;
-    if (typeof defaultId === 'string' && !scope.catalog(defaultId)) {
-      add('/catalogId', `Catalog not found: ${defaultId}.`, 'CATALOG_NOT_FOUND');
-      return [...found.values()];
-    }
-  } else {
-    const surface = scope.surface(String(surfaceId));
-    if (surface === undefined) return [...found.values()];
-    defaultId = surface.catalogId;
-  }
+  const surface = operation === 'createSurface' ? body as { catalogId?: unknown } : scope.surface(String(surfaceId));
+  if (surface === undefined) return [...found.values()];
 
   /** The catalog of a component or a call: the one it names, else the surface's default. There is no other fallback. */
   const catalogOf = (named: unknown, what: string, path: string): Catalog | undefined => {
-    const id = named ?? defaultId;
+    const id = named === undefined ? surface.catalogId : named;
     const catalog = typeof id === 'string' ? scope.catalog(id) : undefined;
     // A name that is no text was found by the table.
     if (catalog === undefined && (named === undefined || typeof named === 'string')) {
@@ -115,8 +106,9 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
     const { '@call': name, args = {}, catalogId } = call;
     // The one system function belongs to no catalog, and the table above holds it.
     if (typeof name !== 'string' || name.startsWith('@')) return;
-    run(A2UI_SCHEMA, COMPONENT_ID, name, `${path}/@call`);
     run(A2UI_SCHEMA, EXTENSIONS, args, `${path}/args`);
+    // A name that no catalog could have is wrong with any settings.
+    if (!isName(name)) return add(`${path}/@call`, `Function name '${name}' is not a Unicode identifier.`);
     const catalog = catalogOf(catalogId, `function call "${name}"`, path);
     if (catalog === undefined) return;
     const entry = own(catalog.functions, name);
@@ -124,23 +116,24 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
     else if (entry.allowedCallers === 'agentOnly') add(path, `Function '${name}' is agentOnly: the page may not call it.`);
     else run(entry.table.schema, entry.table.at, call, path);
   };
-  /** Calls, bindings and reserved keys, wherever they are in a component's settings. */
-  const checkDynamic = (value: unknown, path: string): void => {
+  /** Calls, bindings and reserved keys, wherever they are in a component's settings. At the top are the settings themselves. */
+  const checkDynamic = (value: unknown, path: string, top = false): void => {
     if (Array.isArray(value)) return value.forEach((item, index) => checkDynamic(item, `${path}/${index}`));
     if (!isObject(value)) return;
-    const isCall = Object.hasOwn(value, '@call');
-    if (isCall) checkCall(value, path);
-    else if (Object.hasOwn(value, '@path')) {
+    if (!top && Object.hasOwn(value, '@call')) checkCall(value, path);
+    else if (!top && Object.hasOwn(value, '@path')) {
       run(A2UI_SCHEMA, DATA_BINDING, value, path);
       checkPath(value['@path'], `${path}/@path`);
     }
     for (const [key, member] of Object.entries(value)) {
       const place = join(path, key);
-      if (/^@(?!@|call$|path$)/.test(key)) add(place, `${place.slice(1)} is a reserved key. Write "@${key}" for data.`, 'INVALID_RESERVED_KEY');
+      if (/^@(?!@)/.test(key) && !(top ? /^@(accessibility|checks)$/ : /^@(call|path)$/).test(key)) add(place, `${place.slice(1)} is a reserved key. Write "@${key}" for data.`, 'INVALID_RESERVED_KEY');
       checkDynamic(member, place);
     }
   };
 
+  // Without its default catalog nothing more can be said of the components.
+  if (operation === 'createSurface' && body.catalogId !== undefined && !catalogOf(body.catalogId, `surface "${surfaceId}"`, '/catalogId')) return [...found.values()];
   if (Array.isArray(components)) components.forEach((component: unknown, index) => {
     if (!isObject(component) || refused > ENOUGH) return;
     const path = `/components/${index}`;
@@ -150,15 +143,14 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
     const catalog = catalogOf(named, `component "${id}"`, path);
     if (catalog !== undefined) {
       const entry = own(catalog.components, type);
-      // A name that no catalog could have is wrong with any settings.
-      if (check(A2UI_SCHEMA, COMPONENT_ID, type).length > 0) add(`${path}/component`, `Component type '${type}' is not a Unicode identifier.`);
+      if (!isName(type)) add(`${path}/component`, `Component type '${type}' is not a Unicode identifier.`);
       else if (entry === undefined) add(`${path}/component`, `Unknown component type '${type}': catalog ${catalog.id} does not have it.`, undefined, 'allowUnknownElements');
       else {
         run(entry.table.schema, entry.table.at, component, path);
         for (const { path: at, template } of references(entry.table, component as Component)) checkPath(template, `${path}${at.replace(/componentId$/, 'path')}`);
       }
     }
-    for (const [key, value] of Object.entries(settings)) checkDynamic(value, join(path, key));
+    checkDynamic(settings, path, true);
   });
   return [...found.values()];
 }
