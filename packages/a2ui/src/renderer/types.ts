@@ -8,7 +8,8 @@ export interface ComponentImplementation {
    * instance, and nothing it reads by itself is tracked: what changes later reaches the element through the getters of
    * the context, read inside the functions the element is given.
    *
-   * Use only what a server can draw too: elements, `createList`, and functions that return text or an attribute's value.
+   * Use only what a server can draw too: elements, `createShow`, `createList`, and functions that return text or an
+   * attribute's value.
    */
   render(context: RenderContext): unknown;
 }
@@ -26,7 +27,11 @@ export interface RenderContext {
   prop<T = unknown>(name: string, as?: (value: unknown) => T): () => T | undefined;
   /** A tracked getter: whether the agent sent the property at all. */
   has(name: string): () => boolean;
-  /** Keeps the one component that a property names drawn. Place it as a child of an element. */
+  /**
+   * Keeps the one component that a property names drawn. Place it as a child of an element. For a part that comes and
+   * goes, call this and `children` in the branch of a `createShow`, never in a function child: what a later run of one
+   * makes has no owner, and its data subscriptions outlive the view (FORMA-558).
+   */
   child(name: string): Node;
   /** Keeps a child list drawn: ids in order, or a template with one instance for each row of a list in the data. */
   children(name: string): Node;
