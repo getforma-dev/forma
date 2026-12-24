@@ -117,7 +117,7 @@ impl SurfaceState {
     }
 
     fn write(&mut self, body: &Value) -> Result<(), Fault> {
-        let path = body.get("path").and_then(Value::as_str).unwrap_or_default();
+        let path = data_path(body);
         let value = body.get("value");
         let refused = |code, says| Fault {
             code,
@@ -127,7 +127,7 @@ impl SurfaceState {
         };
         let segments = pointer::parse(path)
             .map_err(|error| refused(ErrorCode::DataError, format!("{path} {error}")))?;
-        self.tree.accept_data(&segments, value, &self.data)?;
+        let longest = self.tree.check_rows(&segments, value, &self.data)?;
         let written = self.data.set(&segments, value);
         written.map_err(|error| match error {
             Refused::TooDeep => refused(
@@ -138,7 +138,9 @@ impl SurfaceState {
                 ErrorCode::DataError,
                 format!("Cannot set path {path:?}: it {says}."),
             ),
-        })
+        })?;
+        self.tree.data_written(longest);
+        Ok(())
     }
 }
 
@@ -333,6 +335,11 @@ fn placed(
     Ok(all)
 }
 
+/// Where an `updateDataModel` writes. Without a path it is the root.
+fn data_path(body: &Value) -> &str {
+    body.get("path").and_then(Value::as_str).unwrap_or("/")
+}
+
 /// The paths of a stateless check, where the page's engine gives another place for the same problem.
 fn as_the_page_says(problems: Vec<Problem>, kind: &str, body: &Value) -> Vec<Problem> {
     // Of a message in another version, or with no one operation, nothing else can be said.
@@ -348,7 +355,7 @@ fn as_the_page_says(problems: Vec<Problem>, kind: &str, body: &Value) -> Vec<Pro
             inside.then(|| place.to_owned())
         }
         // A fault of the data has a path in the data.
-        (ErrorCode::DataError, "updateDataModel") => Some(body.get("path")?.as_str()?.to_owned()),
+        (ErrorCode::DataError, "updateDataModel") => Some(data_path(body).to_owned()),
         (ErrorCode::DataError, "createSurface") if problem.path.starts_with("/dataModel") => {
             Some("/".to_owned())
         }

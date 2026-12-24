@@ -33,6 +33,8 @@ const COMPONENT_ENVELOPE: [&str; 5] = [
     "@accessibility",
     "@metadata",
 ];
+/// The keys with one `@` that a component may have. Whether it takes checks, its catalog says.
+const COMPONENT_KEYS: [&str; 4] = ["@catalogId", "@accessibility", "@metadata", "@checks"];
 const CALL_ENVELOPE: [&str; 3] = ["@call", "catalogId", "args"];
 const MESSAGE_KINDS: [&str; 6] = [
     "createSurface",
@@ -193,6 +195,7 @@ pub(crate) fn judge(message: &Value, scope: Option<Scope<'_>>, newer: Newer) -> 
     let (kind, body) = operation(message).unzip();
     let body = body.unwrap_or(&Value::Null);
     let mut found = Found::about(body);
+    found.surface_id = surface_of(message).unwrap_or_default();
     if let Some(limit) = past_limit(message, MAX_DEPTH) {
         found.add_limit(of_body(&limit.path, kind), &limit);
         return found.into();
@@ -219,7 +222,10 @@ pub(crate) fn judge(message: &Value, scope: Option<Scope<'_>>, newer: Newer) -> 
     found.id(body.get("surfaceId"), "/surfaceId");
     let path = body.get("path").and_then(Value::as_str);
     if let ("updateDataModel", Some(Err(error))) = (kind, path.map(pointer::parse)) {
-        found.add_pointer("/path".to_owned(), error);
+        // What a path may name is a matter of the data, and without a surface there is none.
+        if error == PointerError::Syntax || scope.is_some() {
+            found.add_pointer("/path".to_owned(), error);
+        }
     }
     let Some(scope) = scope else {
         return found.into();
@@ -241,6 +247,14 @@ pub(crate) fn judge(message: &Value, scope: Option<Scope<'_>>, newer: Newer) -> 
         _ => {}
     }
     found.into()
+}
+
+/// The surface a message is for, when it names one and only one.
+fn surface_of(message: &Value) -> Option<String> {
+    let bodies = message.as_object()?.values();
+    let mut ids = bodies.filter_map(|body| body.get("surfaceId").filter(|id| id.is_string()));
+    let id = ids.next();
+    short(id).filter(|_| ids.next().is_none())
 }
 
 /// Whether a message without an operation of this version names something else.
@@ -610,7 +624,12 @@ impl<'a> Found<'a> {
     ) -> Vec<Reference> {
         self.id(component.get("id"), &format!("{prefix}/id"));
         let references = self.settings(component, prefix, catalogs);
-        self.dynamic(component, prefix, catalogs);
+        if let Value::Object(object) = component {
+            self.reserved(object, prefix, &COMPONENT_KEYS);
+            for (name, value) in object.iter().filter(|(name, _)| *name != "@metadata") {
+                self.dynamic(value, &join(prefix, name), catalogs);
+            }
+        }
         references
     }
 
@@ -662,8 +681,8 @@ impl<'a> Found<'a> {
         references
     }
 
-    /// Holds every call, binding and reserved key inside a value to the rules it can be judged by before it
-    /// runs. The value itself is a component or a call, whose own keys have been judged.
+    /// Holds every call, binding and reserved key in a value, itself included, to the rules it can be
+    /// judged by before it runs.
     fn dynamic(&mut self, value: &Value, prefix: &str, catalogs: Catalogs<'_>) {
         walk(value, &mut String::new(), &mut |path, object, whole| {
             if self.done() {
@@ -672,7 +691,7 @@ impl<'a> Found<'a> {
             let place = || format!("{prefix}{path}");
             if object.contains_key("@call") {
                 self.call(object, whole, &place(), catalogs);
-            } else if object.contains_key("@path") && !path.is_empty() {
+            } else if object.contains_key("@path") {
                 let place = place();
                 // Where the catalog has said that a binding is wrong, its members add nothing.
                 if !self.problems.iter().any(|problem| problem.path == place) {
@@ -684,18 +703,19 @@ impl<'a> Found<'a> {
                     self.add_pointer(format!("{prefix}{path}/@path"), error);
                 }
             }
-            let reserved = |name: &&String| {
-                name.starts_with('@')
-                    && !name.starts_with("@@")
-                    && !["@call", "@path"].contains(&name.as_str())
-            };
-            if !path.is_empty() {
-                for name in object.keys().filter(reserved) {
-                    let says = format!("is a reserved key. Write \"@{name}\" for data");
-                    self.add(ErrorCode::InvalidReservedKey, join(&place(), name), says);
-                }
-            }
+            self.reserved(object, &place(), &["@call", "@path"]);
         });
+    }
+
+    /// Refuses the keys that start with one `@` and are not the standard's own for this place.
+    fn reserved(&mut self, object: &Map<String, Value>, place: &str, known: &[&str]) {
+        for name in object.keys() {
+            let kept = name.starts_with('@') && !name.starts_with("@@");
+            if kept && !known.contains(&name.as_str()) {
+                let says = format!("is a reserved key. Write \"@{name}\" for data");
+                self.add(ErrorCode::InvalidReservedKey, join(place, name), says);
+            }
+        }
     }
 
     fn call(
@@ -726,7 +746,8 @@ impl<'a> Found<'a> {
             if !is_identifier(argument) {
                 let says = "is not a Unicode identifier (UAX #31)";
                 let path = join(&format!("{prefix}/args"), argument);
-                self.add(ErrorCode::ValidationFailed, path, says);
+                // `@call` has its place in a call, so it is only a name that does not fit here.
+                self.add(code_of(&path, argument != "@call"), path, says);
             }
         }
         let named = call.get("catalogId");

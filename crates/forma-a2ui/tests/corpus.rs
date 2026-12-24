@@ -65,11 +65,15 @@ fn verdict(result: Result<(), Vec<Problem>>, expected: &Value) -> Value {
     verdict
 }
 
-/// What our own server is told. The tree may be incomplete, as with Forma's settings, and nothing unknown
-/// is let through, as with the strict ones.
+/// What our own server is told: what a Forma page refuses, and what this version does not know. That the
+/// tree is incomplete is no refusal while the run is open.
 fn outgoing(forma: &Value, strict: &Value) -> Value {
-    let incomplete = forma.is_null() && strict["code"] == "INTEGRITY_ERROR";
-    if incomplete { forma } else { strict }.clone()
+    let incomplete = strict["code"] == "INTEGRITY_ERROR";
+    if forma.is_null() && !incomplete {
+        strict.clone()
+    } else {
+        forma.clone()
+    }
 }
 
 #[test]

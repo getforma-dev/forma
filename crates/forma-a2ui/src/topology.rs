@@ -186,13 +186,16 @@ impl Tree {
             };
             order.push((id, was));
         }
-        match self.judge(&order, &changed, &places, data, config) {
-            Ok(measured) => self.sizes.extend(measured),
-            Err(fault) => {
-                for (id, was) in order {
-                    self.put(&id, was);
+        // The tree was right before, so it is as long as nothing in it changed.
+        if !changed.is_empty() {
+            match self.judge(&order, &changed, &places, data, config) {
+                Ok(measured) => self.sizes.extend(measured),
+                Err(fault) => {
+                    for (id, was) in order {
+                        self.put(&id, was);
+                    }
+                    return Err(fault);
                 }
-                return Err(fault);
             }
         }
 
@@ -214,20 +217,21 @@ impl Tree {
         Ok(())
     }
 
-    /// Whether the rows that a write to the data brings could make the surface draw too much.
-    pub(crate) fn accept_data(
-        &mut self,
+    /// Refuses a write to the data whose rows could make the surface draw too much. Gives back the length
+    /// of the longest list there is after it, for [`Tree::data_written`].
+    pub(crate) fn check_rows(
+        &self,
         segments: &[String],
         value: Option<&Value>,
         data: &Data,
-    ) -> Result<(), Fault> {
+    ) -> Result<usize, Fault> {
         // A write past the end of a list makes it longer. One that brings no row cannot make the surface draw more.
         let brought = segments
             .iter()
             .map(|name| length_for(name))
             .fold(value.map_or(0, longest_list), usize::max);
         if brought == 0 {
-            return Ok(());
+            return Ok(self.longest);
         }
         let longest = self.longest.max(brought);
         let rows = |at: &[String]| {
@@ -260,8 +264,11 @@ impl Tree {
         if let Err(id) = count.drawn() {
             return Err(too_many(&id, "/value".to_owned()));
         }
+        Ok(longest)
+    }
+
+    pub(crate) fn data_written(&mut self, longest: usize) {
         self.longest = longest;
-        Ok(())
     }
 
     /// What a run left open: no root, children that did not come, and the components sent since the last
@@ -284,13 +291,15 @@ impl Tree {
             .filter_map(|id| self.parents.get(id))
             .flat_map(BTreeMap::keys)
             .collect();
-        for id in holders {
+        for id in &holders {
             found.push(open(id, dangling(id, &self.missing_from(id))));
         }
         // Without a root nothing is reached, and that was said.
         if rooted && !self.loose.is_empty() {
             let reached = self.reach(vec![ROOT.to_owned()], true);
-            let lost = sent.iter().filter(|id| !reached.contains(*id));
+            // One report for a component is enough.
+            let lost = sent.difference(&reached);
+            let lost = lost.filter(|id| !holders.contains(id));
             found.extend(lost.map(|id| open(id, unreachable(id))));
         }
         found.truncate(MAX_PROBLEMS);
@@ -416,11 +425,9 @@ impl Tree {
             rows: &|at| data.rows(at),
             longest: self.longest,
         };
-        if !changed.is_empty() {
-            count
-                .drawn()
-                .map_err(|id| too_many(&id, "/components".to_owned()))?;
-        }
+        count
+            .drawn()
+            .map_err(|id| too_many(&id, "/components".to_owned()))?;
 
         // `@index` is the number of a row, so a component that calls it may be reached only through a template.
         let root = count.size(ROOT).and_then(|size| size.counts.first());
@@ -439,8 +446,8 @@ impl Tree {
         }
 
         if !config.allow_orphan_components && self.placed.contains_key(ROOT) {
-            let own = incoming.iter().map(|(id, _)| id);
-            let lost = own.filter(|id| self.loose.contains(*id)).next();
+            let mut own = incoming.iter().map(|(id, _)| id);
+            let lost = own.find(|id| self.loose.contains(*id));
             if let Some(id) = lost.or_else(|| self.loose.first()) {
                 return Err(refused(
                     ErrorCode::IntegrityError,
@@ -506,27 +513,23 @@ impl Tree {
         places: &Places,
         all: bool,
     ) -> Result<HashMap<String, Size>, Fault> {
-        let again: HashSet<&str> = if all {
-            self.placed.keys().map(String::as_str).collect()
-        } else {
-            changed.iter().map(String::as_str).collect()
-        };
+        let mut ids: Vec<&str> = changed.iter().map(String::as_str).collect();
+        if all {
+            // In a fixed order, so that one mistake always gets one report.
+            ids = self.placed.keys().map(String::as_str).collect();
+            ids.sort_unstable();
+        }
         let mut way = Way {
             tree: self,
             places,
             order: Vec::new(),
             open: HashMap::new(),
         };
-        if all {
-            for id in self.placed.keys() {
-                way.climb(id, 0)?;
-            }
-        } else {
-            for id in changed {
-                way.climb(id, 0)?;
-            }
+        for id in &ids {
+            way.climb(id, 0)?;
         }
 
+        let again: HashSet<&str> = ids.into_iter().collect();
         let mut measured: HashMap<String, Size> = HashMap::new();
         // What its children add to a component that did not change itself.
         let mut gained: HashMap<&str, Size> = HashMap::new();

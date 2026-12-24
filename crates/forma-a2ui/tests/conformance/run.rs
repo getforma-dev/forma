@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::suites::Case;
-use crate::{catalogs, common_types, messages};
+use crate::{catalogs, common_types, messages, surfaces};
 
 /// How much a pass says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +32,8 @@ fn driver(case: &Case) -> Result<Driver, String> {
     match (schema, action) {
         (None, Some("from_json")) => Ok(catalogs::from_json),
         (None, Some("validate_common_type")) => Ok(common_types::validate),
+        (None, Some("validate" | "process_messages")) => Ok(surfaces::messages),
+        (None, Some("renderer_state_turns")) => Ok(surfaces::turns),
         (Some("catalog_definition.json"), None) => Ok(catalogs::definition),
         (Some("agent_to_renderer.json"), None) => Ok(messages::judge),
         _ => Err(format!("no driver for {action:?} and {schema:?}")),
