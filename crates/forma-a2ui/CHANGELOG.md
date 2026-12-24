@@ -11,3 +11,5 @@
 - `Validator`: holds each surface of a page and checks every message against it before it is sent, with `ValidationConfig` and `complete` for the end of a run. `refusal_of` makes one report of several problems.
 - A reserved key and a malformed binding are also refused in a component's plain data, as in the browser.
 - The conformance harness for the validator's side: 369 of upstream's cases pass, and the pending list names the rest.
+- The conformance harness for the validator's side: 190 of upstream's cases pass, and the pending list names the rest.
+- `ServedCatalogs`: the catalogs that a page and a server have in common, in the page's order. An older version is served until a moment the application states. Nothing in common is `CATALOG_NOT_FOUND`. Upstream's 13 cases on agreeing about catalogs pass.

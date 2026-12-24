@@ -544,6 +544,7 @@ const config: BuildConfig = {
   // security: true,                  // This release fixes a vulnerability: retain nothing (or FORMA_SECURITY_RELEASE=1)
   previewFrame: false,                // true: write core's frame runtime, minified, as forma-runtime.js (forma-server's PageResponse::frame)
   clientTemplates: false,             // opt in for frequently created lists; requires compiler/core support, keeps all route size budgets
+  // catalogs: ["src/catalogs/reports/catalog.ts"], // A2UI catalogs to write and serve (experimental); see "A2UI catalogs"
   watch: false,                       // Rebuild on change; writes a dev manifest and, with ssr, each page's .ir
   budgetThreshold: 200_000,           // Warn at 200KB brotli per route
   formaAlias: "@getforma/core",       // What bare 'formajs' imports resolve to
@@ -561,6 +562,38 @@ do not repeat it. Erased TypeScript imports and re-exports are included. A
 `build()` call with no legacy imports is quiet, including its initial watch
 build. The alias still resolves as configured; omitting it does not make the
 unavailable bare package resolve.
+
+### A2UI catalogs (`catalogs`, experimental)
+
+A catalog lists the components an agent may draw with. An application declares
+one in a `catalog.ts` with `@getforma/a2ui/define`, and names the file here:
+
+```ts
+await build({
+  // ...
+  catalogs: ["src/catalogs/reports/catalog.ts"],
+});
+```
+
+| When | What happens |
+|---|---|
+| Before anything is bundled | The catalog's `generated/` folder is written beside the file: its document, types, page, server notes and text for a model. A file that is right is left alone |
+| In the output | The document is at the path its id names. `https://example.com/catalogs/reports/v1/catalog.json` is `dist/catalogs/reports/v1/catalog.json`, and is in the manifest's `assets` with its digest. So is each released document kept in `published/` beside the file |
+| On a save, in watch mode | The same again. A save that is refused is printed, and the files written last stay in use |
+| When a catalog is refused | The build fails with `file:line:column  what is wrong`, and the previous output stays |
+
+The files are written by the application's own `@getforma/a2ui`, which this
+package does not depend on. Without one the build stops with `BUILD-809`.
+A build without `catalogs` writes what it always did.
+
+With forma-server, one route serves the documents:
+
+```rust
+async fn catalog(uri: Uri, headers: HeaderMap) -> Response {
+    serve_asset::<Assets>(Path(uri.path().trim_start_matches('/').to_owned()), headers).await
+}
+let app = app.route("/catalogs/{*path}", get(catalog));
+```
 
 ### Retention: a tab opened before a deploy
 
@@ -617,6 +650,7 @@ dist/
 ├── home.m3n4o5p6.ir          # FMIR binary (if ssr: true)
 ├── forma-runtime.y5z6a7b8.js # Core's preview-frame runtime, minified and uncompressed (if previewFrame: true)
 ├── inter.woff2                # Copied fonts (never hashed)
+├── catalogs/reports/v1/catalog.json # An A2UI catalog, at the path of its id (if catalogs is set)
 ├── sw.js                      # Service worker (generated last, never hashed)
 └── manifest.json              # Asset manifest (generated last, never compressed)
 ```

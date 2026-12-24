@@ -32,6 +32,16 @@ Each surface stands in a frame with your label, which no message can change or c
 What a component throws in a binding after its first run reaches only `onError` of
 `@getforma/core`, and a production build prints nothing about it. Register that handler.
 
+## Versions of a catalog
+
+Pages are cached, so a catalog never changes once it is released. Its id carries its version, as in
+`https://example.com/catalogs/reports/v1/catalog.json`.
+
+1. When you release a catalog, copy `generated/catalog.json` to `published/v1.json` beside `catalog.ts`, and commit it.
+2. From then on `writeCatalog` refuses any other content under that id, a changed sentence included, and says what changed.
+3. For a change, give the catalog the id with `v2`. A page lists the ids it was built with, and the server picks one it also has. Another name or host is a change too.
+4. Keep `published/v1.json` for as long as your server accepts pages built with it.
+
 The Rust side is [`forma-a2ui`](../../crates/forma-a2ui/README.md).
 
 ## Use it before the first release
