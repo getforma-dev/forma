@@ -88,10 +88,12 @@ pub struct Component<'a> {
     /// What tells this row from the others of its child position. Two
     /// components of one position with the same key are refused.
     pub key: &'a str,
-    /// Attributes for the component's root element, after its own. Each goes
+    /// Attributes for the component's root element, written after its static
+    /// ones and its key, and before those that it binds to a value. Each goes
     /// through the walker's attribute writer: a name that is no attribute
     /// name, an event handler and a dangerous address are left out. An empty
-    /// value writes the bare name.
+    /// value writes the bare name. A name that the element has already is
+    /// written a second time, and a browser keeps the first.
     pub attributes: &'a [(&'a str, &'a str)],
     /// The slots that are child positions. Where the module writes one of
     /// them as text, the walk asks the caller instead ([`text_slots`] finds
@@ -100,7 +102,8 @@ pub struct Component<'a> {
     pub child_slots: &'a [u16],
     /// A mark and attributes for the element that carries it: the first
     /// element of the component's own markup with a static attribute of that
-    /// name. A component that has no such element gets none of them.
+    /// name, which may be its root. They are written as `attributes` are, and
+    /// after them. A component that has no such element gets none of them.
     pub marked: Option<(&'a str, &'a [(&'a str, &'a str)])>,
 }
 
@@ -310,8 +313,10 @@ impl Children<'_> {
         }) {
             return Err(IrError::OutputLimitExceeded { limit });
         }
+        let added = marked.map_or(&[][..], |(_, added)| added);
         if attributes
             .iter()
+            .chain(added)
             .any(|(name, _)| name.eq_ignore_ascii_case("data-forma-key"))
         {
             return Err(refuse(ListKeyReason::AuthoredKey));

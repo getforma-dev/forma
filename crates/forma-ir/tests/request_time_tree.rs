@@ -450,10 +450,10 @@ const SHOW: u16 = 4;
 #[test]
 fn a_component_inside_a_row_leaves_the_rows_of_the_component_around_it_as_they_were() {
     // The inner component writes the same slots as the outer one, from its
-    // own rows, and five lists nest: more than one module may nest.
+    // own rows, and five lists nest: one more than a module may nest.
     let tabs = view("tabs");
     let output = walk_children(ArrangementLimits::default(), |root| {
-        tabs_in_tabs(&tabs, 3, root)
+        tabs_in_tabs(&tabs, 5, root)
     })
     .expect("tabs in tabs");
     let tablist = concat!(
@@ -464,12 +464,58 @@ fn a_component_inside_a_row_leaves_the_rows_of_the_component_around_it_as_they_w
     );
     // Each level writes both of its rows, the second after the first has
     // drawn everything inside it.
-    assert_eq!(output.html.matches(tablist).count(), 3);
+    assert_eq!(output.html.matches(tablist).count(), 5);
     let closed = format!(r#"<div data-forma-key="b"><!--f:s{SHOW}--><!--/f:s{SHOW}--></div>"#);
-    assert_eq!(output.html.matches(&closed).count(), 3);
+    assert_eq!(output.html.matches(&closed).count(), 5);
     let tail = format!("{closed}<!--/f:l0--></div><!--/f:l0--></div><!--/f:s{SHOW}--></div>");
-    assert_eq!(output.html.matches(&tail).count(), 2);
-    assert_eq!(output.counts.list_iterations, 3 * 5);
+    assert_eq!(output.html.matches(&tail).count(), 4);
+    assert_eq!(output.counts.list_iterations, 5 * 5);
+}
+
+#[test]
+fn the_mark_gives_its_attributes_to_the_first_element_that_has_it_and_to_no_other() {
+    // `<div><i data-control></i><b data-control></b></div>`, `<p></p>` and
+    // `<p data-control></p>`.
+    let strings = ["div", "i", "b", "p", "data-control", ""];
+    let module = |ops: Vec<u8>| {
+        IrModule::parse(&build_minimal_ir(&strings, &[], &ops, &[])).expect("a module")
+    };
+    let marked = |tag| [encode_open_tag(tag, &[(4, 5)]), encode_close_tag(tag)].concat();
+    let twice = module(
+        [
+            encode_open_tag(0, &[]),
+            marked(1),
+            marked(2),
+            encode_close_tag(0),
+        ]
+        .concat(),
+    );
+    let never = module([encode_open_tag(3, &[]), encode_close_tag(3)].concat());
+    let on_the_root = module(marked(3));
+    let added: &[(&str, &str)] = &[("aria-label", "Name"), ("onclick", "alert(1)")];
+    let output = walk_children(ArrangementLimits::default(), |root| {
+        for (component, key) in [(&twice, "a"), (&never, "b"), (&on_the_root, "c")] {
+            let id = [("data-id", key)];
+            let mut placed = Component::new(component, SlotData::new(0), key);
+            placed.attributes = &id;
+            placed.marked = Some(("data-control", added));
+            root.component(placed, &mut nothing)?;
+        }
+        Ok(())
+    })
+    .expect("three components");
+    assert_eq!(
+        output.html,
+        concat!(
+            "<!--f:l0-->",
+            r#"<div data-forma-key="a" data-id="a"><i data-control aria-label="Name"></i><b data-control></b></div>"#,
+            r#"<p data-forma-key="b" data-id="b"></p>"#,
+            r#"<p data-control data-forma-key="c" data-id="c" aria-label="Name"></p>"#,
+            "<!--/f:l0-->"
+        )
+    );
+    // Through the walker's attribute writer, as what goes on the root.
+    assert!(!output.html.contains("onclick"));
 }
 
 #[test]
@@ -738,8 +784,9 @@ fn the_deepest_arrangement_fits_a_small_stack() {
 /// A spawned thread, and a worker of an async runtime, has 2 MiB unless it is
 /// given more. The deepest arrangement leaves a quarter of that to its caller
 /// in an unoptimized build, whose frames are many times larger (measured:
-/// 1,187 KiB), and seven eighths in an optimized one (measured: 103 KiB). The
-/// deepest page takes 996 KiB and 55 KiB.
+/// 1,201 KiB), and seven eighths in an optimized one (measured: 113 KiB). The
+/// deepest page, 64 conditionals one inside the other, takes 993 KiB and
+/// 33 KiB.
 const STACK: usize = if cfg!(debug_assertions) {
     1536 * 1024
 } else {
@@ -790,6 +837,17 @@ fn the_key_is_the_walkers_to_write() {
     });
     assert_eq!(
         refused(authored),
+        child_refusal(0, ListKeyReason::AuthoredKey)
+    );
+    // Nor on the element with a mark, which may be a row of the component's
+    // own list.
+    let on_the_mark = walk_children(ArrangementLimits::default(), |root| {
+        let mut one = label(&leaf, "k", "x");
+        one.marked = Some(("class", &[("data-forma-key", "mine")]));
+        root.component(one, &mut nothing)
+    });
+    assert_eq!(
+        refused(on_the_mark),
         child_refusal(0, ListKeyReason::AuthoredKey)
     );
 

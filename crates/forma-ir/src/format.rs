@@ -468,8 +468,9 @@ pub enum IrError {
     },
     /// A component that a caller placed in a child position is not one keyed
     /// row: it repeats the key of an earlier component of the same position,
-    /// or it did not render exactly one balanced root element to carry its
-    /// key. No partial arrangement is returned.
+    /// it brings a `data-forma-key` of its own, or it did not render exactly
+    /// one balanced root element to carry its key. No partial arrangement is
+    /// returned.
     InvalidChild {
         /// Zero-based place of the component in its child position.
         row: usize,
