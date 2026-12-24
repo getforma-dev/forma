@@ -37,7 +37,7 @@ async function step(page: Page, surfaceId: string, addresses: string[], act: () 
 
 // ---- render_surface
 
-const STEP_KEYS = ['op', 'messages', 'targetNode', 'userActivation', 'expectViewTree', 'expectDataModel', 'expectSameViewIdentity', 'expectNewViewIdentity', 'expectDisposedNodes',
+const STEP_KEYS = ['op', 'messages', 'targetNode', 'userActivation', 'inputValue', 'expectViewTree', 'expectDataModel', 'expectSameViewIdentity', 'expectNewViewIdentity', 'expectDisposedNodes',
   'expectActiveSubscriptions', 'expectSurfaceRemoved', 'expectErrors', 'expectActions', 'expectOutbound', 'expectThemeAbsent'];
 
 async function renderSurface(page: Page, testCase: Case, rules?: Rules): Promise<void> {
@@ -54,7 +54,7 @@ async function renderSurface(page: Page, testCase: Case, rules?: Rules): Promise
     const where = `step ${index} (${String(expected.op)})`;
     onlyKeys(expected, STEP_KEYS, where);
     const [same, fresh] = [expected.expectSameViewIdentity, expected.expectNewViewIdentity].map(addresses => list(addresses).map(String)) as [string[], string[]];
-    const outcome = await step(page, surfaceId, [...same, ...fresh], () => perform(page, expected, where));
+    const outcome = await step(page, surfaceId, [...same, ...fresh], () => perform(page, surfaceId, expected, where));
 
     if (expected.expectViewTree !== undefined) assertView(expected.expectViewTree, outcome.views[surfaceId], undefined, `${where}: root`);
     if (expected.expectDataModel !== undefined) assert.deepEqual(outcome.data[surfaceId], expected.expectDataModel, `${where}: the data`);
@@ -79,7 +79,7 @@ async function renderSurface(page: Page, testCase: Case, rules?: Rules): Promise
   }
 }
 
-async function perform(page: Page, { op, messages, targetNode, userActivation }: Fields, where: string): Promise<void> {
+async function perform(page: Page, surfaceId: string, { op, messages, targetNode, userActivation, inputValue }: Fields, where: string): Promise<void> {
   if (op === 'process_messages') return page.evaluate(messages => conformance.current!.send(messages), messages);
   if (op === 'unmount_surface') return page.evaluate(() => conformance.current!.unmount());
   if (op === 'user_gesture' || op === 'programmatic_invoke') {
@@ -87,7 +87,37 @@ async function perform(page: Page, { op, messages, targetNode, userActivation }:
     const target = page.locator(`button[data-a2ui-id=${JSON.stringify(targetNode)}]`);
     return op === 'user_gesture' ? target.click({ timeout: 2_000 }) : target.evaluate(button => (button as HTMLElement).click(), undefined, { timeout: 2_000 });
   }
+  if (op === 'user_input') return enter(page, surfaceId, String(targetNode), inputValue);
   throw new Error(`${where}: the harness cannot do this yet`);
+}
+
+/** Enters a value the way a person does, in the control that the component drew. A press lands on the words beside a box, which is where many people aim. */
+async function enter(page: Page, surfaceId: string, targetNode: string, value: unknown): Promise<void> {
+  const type = await page.evaluate(([surfaceId, targetNode]) => conformance.current!.typeOf(surfaceId, targetNode), [surfaceId, targetNode] as const);
+  const target = page.locator(`[data-a2ui-id=${JSON.stringify(targetNode)}]`);
+  const field = target.locator('input, textarea').first();
+  const limit = { timeout: 2_000 };
+  if (type === 'TextField') {
+    await field.fill('', limit);
+    return field.pressSequentially(String(value), limit);
+  }
+  if (type === 'CheckBox') return await field.isChecked(limit) === value ? undefined : target.getByText(/./).first().click(limit);
+  if (type === 'ChoicePicker') {
+    const options = target.locator('label:has(input[data-key])');
+    // Of radio buttons only the wanted one can be pressed, so the options that must go are pressed only where they are boxes.
+    for (const option of await options.all()) {
+      const input = option.locator('input');
+      const [key, kind, checked] = await input.evaluate(element => [element.getAttribute('data-key'), (element as HTMLInputElement).type, (element as HTMLInputElement).checked] as const);
+      const wanted = list(value).includes(key);
+      if (checked !== wanted && (wanted || kind === 'checkbox')) await option.click(limit);
+    }
+    return;
+  }
+  if (type === 'Slider') return field.fill(String(value), limit);
+  // A browser writes no seconds that are zero, and Playwright compares with what the browser wrote.
+  if (type === 'DateTimeInput') return field.fill(String(value).replace(/(T\d\d:\d\d):00$/, '$1'), limit);
+  if (type === 'Tabs') return target.getByRole('tab').nth(Number(value)).click(limit);
+  throw new Error(`${targetNode} is a ${type}, which takes no input`);
 }
 
 function assertView(expected: unknown, actual: Outline | null | undefined, parent: Outline | undefined, at: string): void {
@@ -96,6 +126,7 @@ function assertView(expected: unknown, actual: Outline | null | undefined, paren
   assert.deepEqual([actual.id, actual.state], [expected.id, expected.state ?? 'resolved'], `${at}: id and state`);
   if (expected.type !== undefined) assert.equal(actual.type, expected.type, `${at}: type`);
   if (expected.text !== undefined) assert.equal(actual.text, expected.text, `${at}: text`);
+  assertControl(expected, actual, at);
   if (expected.occupiesLayout !== undefined) {
     assert.equal(expected.occupiesLayout, false, `${at}: a case says it only of what is not drawn`);
     // Around it are only the elements of the children that are drawn.
@@ -105,7 +136,26 @@ function assertView(expected: unknown, actual: Outline | null | undefined, paren
   assert.equal(drawn.length, children.length, `${at}: children, found ${JSON.stringify(drawn.map(({ id }) => id))}`);
   children.forEach((child, index) => assertView(child, drawn[index], actual, `${at}/children/${index}`));
   // Last, so that a node which is wrong fails for that and not for what the harness cannot read.
-  onlyKeys(expected, ['id', 'type', 'state', 'text', 'occupiesLayout', 'children'], at);
+  onlyKeys(expected, ['id', 'type', 'state', 'text', 'value', 'isValid', 'validationErrors', 'validationResults', 'hints', 'occupiesLayout', 'children'], at);
+}
+
+/**
+ * What an input shows. A failed rule is judged by its sentence and by where that stands: an error beside an invalid
+ * control, a warning or an info as a hint. The `code` of a result is on no page, and the engine's cases judge it.
+ */
+function assertControl(expected: Fields, { control }: Outline, at: string): void {
+  if (expected.value !== undefined) assert.deepEqual(control?.value, expected.value, `${at}: value`);
+  if (expected.isValid !== undefined) assert.equal(control?.isValid, expected.isValid, `${at}: isValid`);
+  if (expected.validationErrors !== undefined) assert.deepEqual(control?.errors, expected.validationErrors, `${at}: validationErrors`);
+  if (expected.hints !== undefined) assert.deepEqual(control?.hints, expected.hints, `${at}: hints`);
+  for (const result of list(expected.validationResults)) {
+    assert(isFields(result), `${at}: a result is an object`);
+    onlyKeys(result, ['valid', 'code', 'message', 'severity'], `${at}: validationResults`);
+    const isError = (result.severity ?? 'error') === 'error';
+    const [shown, other] = isError ? [control?.errors, control?.hints] : [control?.hints, control?.errors];
+    const sentence = String(result.message);
+    assert.deepEqual([shown?.includes(sentence), other?.includes(sentence)], [result.valid !== true, false], `${at}: "${sentence}" as ${isError ? 'an error' : 'a hint'}`);
+  }
 }
 
 /** As many as expected, in order, each with the members that the case names. A message is matched by a part of it. */
