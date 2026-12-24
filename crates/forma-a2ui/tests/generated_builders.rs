@@ -146,6 +146,28 @@ fn a_build_script_writes_only_what_changed() {
     fs::remove_dir_all(&folder).expect("it goes");
 }
 
+/// It compiles, because a pattern is a text. A page would take it, and nobody could pass the rule.
+#[test]
+fn a_pattern_that_no_page_runs_does_not_get_into_a_surface() {
+    use basic::{call, TextField};
+    let field = |pattern: &str| {
+        let rule = call::Regex::new().pattern(pattern).value(path("/a"));
+        TextField::new()
+            .label("A")
+            .value(path("/a"))
+            .checks([Check::new(rule)])
+    };
+    let mut surface = Surface::new("s", &[catalog(0)]).expect("the id is right");
+    let refused = surface.add("root", field("(a+)+"));
+    let problems = refused.expect_err("no page runs it");
+    assert_eq!(problems[0].code, ErrorCode::ExpressionError);
+    assert_eq!(problems.len(), 1);
+    surface
+        .add("root", field("^a+$"))
+        .expect("the pattern is right");
+    assert!(surface.paint().is_ok());
+}
+
 #[test]
 fn a_surface_of_builders_is_the_one_written_by_hand() -> Result<(), Vec<Problem>> {
     use basic::{call, Button, Column, DateTimeInput, List, Slider, Text, TextField, TextVariant};

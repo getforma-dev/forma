@@ -7,6 +7,10 @@
 
 use std::fmt;
 
+use serde_json::Value;
+
+use crate::check::nested_calls;
+
 /// The longest pattern, in code points.
 const MAX_PATTERN: usize = 256;
 /// The longest value that a page matches, in code points. The estimate is for one of this length.
@@ -145,6 +149,20 @@ pub fn check_pattern(pattern: &str) -> Result<(), PatternRefusal> {
         over.then_some(lone),
     ];
     found.into_iter().flatten().next().map_or(Ok(()), Err)
+}
+
+/// The patterns in the `regex` calls of a component that a page refuses, each with its JSON Pointer
+/// from the component. The page takes the component, and then the rule with the call never passes.
+pub(crate) fn refused_in(component: &Value) -> Vec<(String, PatternRefusal)> {
+    let calls = nested_calls(component).into_iter();
+    calls
+        .filter(|(_, call)| call["@call"] == "regex")
+        .filter_map(|(path, call)| {
+            let pattern = call.pointer("/args/pattern")?.as_str()?;
+            let refusal = check_pattern(pattern).err()?;
+            Some((format!("{path}/args/pattern"), refusal))
+        })
+        .collect()
 }
 
 /// Characters, as ranges in order that do not touch.

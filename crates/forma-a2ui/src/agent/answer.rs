@@ -4,13 +4,13 @@ use serde_json::{Map, Value};
 
 use super::model::Reply;
 use super::tool::TOOL;
-use crate::check::nested_calls;
 use crate::data::index;
 use crate::evaluator::MAX_PROBLEMS;
 use crate::pointer::{self, join};
+use crate::regex::refused_in;
 use crate::surface::MAX_EVENT;
 use crate::types::ErrorCode;
-use crate::{check_pattern, Problem};
+use crate::Problem;
 
 /// The largest answer that is read, in bytes: a page takes no larger event.
 pub(super) const MAX_ANSWER: usize = MAX_EVENT;
@@ -163,14 +163,10 @@ pub(super) fn refused_patterns(message: &Value, surface_id: &str) -> Vec<Problem
     let mut found = Found::new(surface_id);
     for (index, component) in components(message) {
         let id = component.get("id").and_then(Value::as_str);
-        for (path, call) in nested_calls(component) {
-            let pattern = call.pointer("/args/pattern").and_then(Value::as_str);
-            let pattern = pattern.filter(|_| call["@call"] == "regex");
-            if let Some(Err(refusal)) = pattern.map(check_pattern) {
-                let path = format!("/components/{index}{path}/args/pattern");
-                let says = format!("A page refuses this pattern. {refusal}.");
-                found.add_as(ErrorCode::ExpressionError, path, id, says);
-            }
+        for (path, refusal) in refused_in(component) {
+            let path = format!("/components/{index}{path}");
+            let says = format!("A page refuses this pattern. {refusal}.");
+            found.add_as(ErrorCode::ExpressionError, path, id, says);
         }
     }
     found.problems
