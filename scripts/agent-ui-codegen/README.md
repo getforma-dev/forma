@@ -12,7 +12,7 @@ node --test scripts/agent-ui-codegen*.test.mjs
 ```
 
 The generator is plain Node with no dependency. The files it writes are committed.
-Each starts with a header that names this command and the pinned upstream commit, except the two of `basic.mjs` that are JSON and Markdown.
+Each starts with a header that names this command and the pinned upstream commit, except the two of `basic.mjs` that are JSON and a text for a model. `basic-server.json` and `basic-instructions.md` come from `catalogs/basic/v1/catalog.json` in `spec/vendor/a2ui/upstream/` (Apache-2.0), at the commit in `spec/vendor/a2ui/PROVENANCE.json`.
 
 Its reader, its tables and its TypeScript writer stand in `packages/a2ui/src/build/`, because an application's build runs them too: `writeCatalog` of `@getforma/a2ui/build`. This folder has what only this repository needs: the list of schemas, the AG-UI side and Rust.
 

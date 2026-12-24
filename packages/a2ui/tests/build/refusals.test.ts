@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { CatalogError, fromDocument, inPage, keyIn, when, type Drawing } from '../../src/define.ts';
 import { emitCatalog } from '../../src/build/index.ts';
-import { declare, readJson, REPORTS, UPSTREAM, type Edit } from './support.ts';
+import { declare, readJson, REPORTS, slashed, UPSTREAM, type Edit } from './support.ts';
 
 const CATALOG = 'catalog.ts';
 const change = (from: string, to: string): Edit => [CATALOG, from, to];
@@ -95,7 +95,7 @@ it('each mistake is refused at the call that was wrong, in these words, and writ
       const line = before.split('\n').length;
       const column = before.length - before.lastIndexOf('\n');
       const { error } = results[index] ?? {};
-      expect(error, name).toMatchObject({ name: 'CatalogError', message: `catalog.ts:${line}:${column}: ${says}`, file: join(folder, CATALOG), line, column });
+      expect(error, name).toMatchObject({ name: 'CatalogError', message: `catalog.ts:${line}:${column}: ${says}`, file: slashed(join(folder, CATALOG)), line, column });
       expect(readFileSync(join(folder, 'generated/catalog.json'), 'utf8'), name).toBe(readFileSync(join(REPORTS, 'generated/catalog.json'), 'utf8'));
     }
   });

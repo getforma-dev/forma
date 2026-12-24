@@ -29,7 +29,7 @@ export interface Budget {
   text: number;
   /** Characters for templates to write. */
   output: number;
-  /** Characters of the texts that functions work on. The bindings of one value share it, each rule of a check too. */
+  /** Characters of the texts that functions work on. The bindings of one value, and the rules of one component, share it. */
   input: number;
 }
 
@@ -47,7 +47,7 @@ export interface Evaluation {
   readonly budget: Budget;
   /**
    * Takes the failure of one binding, which then stands for null while the others keep resolving. A call and its
-   * arguments are one binding (`oneOfMany`). Without it a failure is thrown, as an action needs it.
+   * arguments are one binding, with a budget of its own but for `input`. Without it a failure is thrown, as an action needs it.
    */
   readonly failed?: ((error: unknown) => void) | undefined;
   /**
@@ -57,16 +57,15 @@ export interface Evaluation {
   readonly made?: (characters: number) => void;
 }
 
-export const newBudget = (): Budget => ({ steps: MAX_EXPRESSION_PARTS, depth: MAX_EXPRESSION_NESTING, text: MAX_EXPRESSION_LENGTH, output: MAX_EXPRESSION_OUTPUT, input: MAX_EXPRESSION_INPUT });
+/** A full budget, or one for a part of an evaluation that shares its `input` with the others. */
+export const newBudget = (input = MAX_EXPRESSION_INPUT): Budget => ({ steps: MAX_EXPRESSION_PARTS, depth: MAX_EXPRESSION_NESTING, text: MAX_EXPRESSION_LENGTH, output: MAX_EXPRESSION_OUTPUT, input });
 
-/**
- * Resolves one binding of many, with a budget of its own for all but `input`. That one is shared: a template draws one
- * binding in thousands of rows, and each of them may read the same large text.
- */
-export function oneOfMany<T>(evaluation: Evaluation, resolve: (one: Evaluation) => T): T {
-  const budget = { ...newBudget(), input: evaluation.budget.input };
+/** Runs one part of an evaluation with a budget of its own. Only the input is the evaluation's, because reading a long text again and again is what takes time. */
+export function withOwnBudget<T>(evaluation: Evaluation, run: (part: Evaluation) => T): T {
+  const budget = newBudget(evaluation.budget.input);
   try {
-    return resolve({ ...evaluation, failed: undefined, budget });
+    // What fails inside throws up to here.
+    return run({ ...evaluation, failed: undefined, budget });
   } finally {
     evaluation.budget.input = budget.input;
   }
@@ -92,8 +91,7 @@ function resolveBinding(value: Record<string, unknown>, evaluation: Evaluation):
   if (failed !== undefined) {
     let result: unknown;
     try {
-      // What is inside this binding throws up to here.
-      result = oneOfMany(evaluation, one => resolveBinding(value, one));
+      result = withOwnBudget(evaluation, part => resolveBinding(value, part));
     } catch (error) {
       failed(error);
       return null;

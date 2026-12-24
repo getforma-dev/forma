@@ -27,5 +27,8 @@ export const MAX_EXPRESSION_INPUT = 10_000_000;
 /** Code points in the pattern and in the value that `regex` takes. */
 export const MAX_REGEX_PATTERN = 256;
 export const MAX_REGEX_VALUE = 4_096;
+/** What the context and the sentence of one action may hold, as JSON: half of what a request to the server may. */
+export const MAX_ACTION_VALUES = 50_000;
+export const MAX_ACTION_BYTES = 1_048_576;
 /** Warnings one processor gives. The same warning is given once. */
 export const MAX_WARNINGS = 100;

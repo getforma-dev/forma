@@ -4,7 +4,7 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CatalogError, type DeclaredCatalog, type Drawing, type Json, type Trace } from '../define.ts';
+import { CatalogError, type DeclaredCatalog, type Drawing, type JsonSchema, type Trace } from '../define.ts';
 import { evaluate, isAbsent, names, ruleData, type Given, type GivenField, type RowsOf, type Source, type Worked } from './derive.ts';
 import { firstSentence, readModel, SchemaError, type Literal, type Model, type ObjectType, type Property, type RawSchema, type Type } from './model.ts';
 import { ANNOTATIONS, BASIC_COMPONENTS, CATALOG_FILE, COMPONENTS_SECTION, DOCUMENTS, FORMATS, NAMES } from './standard.ts';
@@ -25,7 +25,7 @@ export interface ReadComponent {
   readonly exports: { readonly on: boolean; readonly derive: boolean };
   readonly keys: NonNullable<Drawing['keys']>;
   /** The notes as data, for the server. */
-  readonly drawing: Json;
+  readonly drawing: JsonSchema;
   readonly allowedParents?: readonly string[] | undefined; readonly allowedChildren?: readonly string[] | undefined;
 }
 export interface ReadCatalog { readonly id: string; readonly document: CatalogDocument; readonly model: Model; readonly components: readonly ReadComponent[] }
@@ -39,7 +39,7 @@ const RESERVED = ['id', 'component', ...Object.keys(EVERY)];
 const WRITTEN = ['Props', 'Handlers', 'Derive'];
 const USED = ['Handlers', 'Record', 'NonNullable'];
 
-const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isObject = (value: unknown): value is JsonSchema => typeof value === 'object' && value !== null && !Array.isArray(value);
 const own = <T>(record: Readonly<Record<string, T>>, name: string): T | undefined => (Object.hasOwn(record, name) ? record[name] : undefined);
 
 /**

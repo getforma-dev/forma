@@ -7,7 +7,8 @@ import { replayFetch } from '../src/testing.js';
 import { FINISHED, STARTED, message } from './support.js';
 import { answers, call } from './tools/page.js';
 
-const path = (file: string): string => fileURLToPath(new URL(file, import.meta.url));
+/** With forward slashes, as the compiler names every file, on Windows too. */
+const path = (file: string): string => fileURLToPath(new URL(file, import.meta.url)).replaceAll('\\', '/');
 const snippets = [...readFileSync(path('../README.md'), 'utf8').matchAll(/^```ts\n(.*?)^```$/gms)].map(([, code]) => code ?? '');
 
 /** What the page around a snippet has. A snippet that makes one of these itself hides it. */

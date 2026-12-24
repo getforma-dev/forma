@@ -307,13 +307,13 @@ async fn error(mut run: Run<ChannelSink>) -> Written {
     Ok(())
 }
 
-/// Waits in the middle of a message for the stop button, and gives up after a
-/// second. Either way the message is closed and the run ends as cancelled.
+/// Waits in the middle of a message for the stop button, and gives up after five
+/// seconds. Either way the message is closed and the run ends as cancelled.
 async fn cancel(mut run: Run<ChannelSink>) -> Written {
     run.step_start("answering").await?;
     run.text_start("message-1").await?;
     run.text_content("message-1", "Two changes").await?;
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
     run.cancel().await?;
     Ok(())
 }

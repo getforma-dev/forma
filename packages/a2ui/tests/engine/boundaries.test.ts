@@ -1,10 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import ts from 'typescript';
 import { expect, it } from 'vitest';
 
-const ENGINE = resolve(__dirname, '../../src/engine');
-const files = readdirSync(ENGINE).filter(file => file.endsWith('.ts')).map(file => join(ENGINE, file));
+// With forward slashes, as the compiler names every file, on Windows too.
+const ENGINE = resolve(__dirname, '../../src/engine').replaceAll('\\', '/');
+const files = readdirSync(ENGINE).filter(file => file.endsWith('.ts')).map(file => `${ENGINE}/${file}`);
 /** What the engine may take from the framework: signals and their owners, and nothing that draws. */
 const REACTIVE = new Set(['batch', 'createComputed', 'createEffect', 'createMemo', 'createRoot', 'createSignal', 'onCleanup', 'untrack']);
 
@@ -50,7 +51,7 @@ function withoutDom(extra?: string): string[] {
     strict: true, noUncheckedIndexedAccess: true, skipLibCheck: true, noEmit: true,
   };
   const host = ts.createCompilerHost(options);
-  const probe = join(ENGINE, 'probe.ts');
+  const probe = `${ENGINE}/probe.ts`;
   const { getSourceFile, fileExists } = host;
   if (extra !== undefined) {
     host.getSourceFile = (name, ...rest) => (name === probe ? ts.createSourceFile(name, extra, ts.ScriptTarget.ES2022) : getSourceFile.call(host, name, ...rest));

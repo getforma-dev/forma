@@ -2,9 +2,9 @@
 import { check } from '../../../shared/check.js';
 import type { FunctionCall, ValidationResult } from '../generated/types.js';
 import type { FunctionContext } from './catalog.js';
-import { checkCall } from './check.js';
+import { checkCall, isBinding } from './check.js';
 import { coerce, toBoolean } from './coerce.js';
-import { oneOfMany, resolveDynamic, type Budget, type Evaluation } from './dynamic.js';
+import { resolveDynamic, withOwnBudget, type Budget, type Evaluation } from './dynamic.js';
 import { A2uiError, describeIssue, reportOf } from './errors.js';
 import { isObject } from './json.js';
 import { resolvePath } from './pointer.js';
@@ -17,6 +17,9 @@ export function spend(budget: Budget, what: keyof Budget, amount: number): void 
   budget[what] -= amount;
   if (budget[what] < 0) throw new A2uiError('RECURSION_LIMIT_EXCEEDED', `One evaluation may not use more ${what}: its limit is reached.`);
 }
+
+/** Whether a value, as it is written, takes anything from somewhere else. */
+const holdsBinding = (value: unknown): boolean => value !== null && typeof value === 'object' && ((isObject(value) && isBinding(value)) || Object.values(value).some(holdsBinding));
 
 /**
  * What the function returns. It runs in the catalog the call names, else, in a template, in that of the `formatString`
@@ -51,16 +54,35 @@ export function callFunction(call: FunctionCall, evaluation: Evaluation): unknow
     const resolved = coerce(entry.table, { args: resolveDynamic(call.args ?? {}, evaluation) }, characters => spend(budget, 'input', characters)).args as Record<string, unknown>;
     const { dataModel, kept } = surface;
     const place = (path: string): string => resolvePath(path, evaluation.scope.path);
+    let hasTaken = holdsBinding(call.args);
+    /** What is made from the data may be what a person typed, and an error is sent to the agent. So its words stay on the page. */
+    const withoutItsWords = <T>(sentence: string, run: () => T): T => {
+      try {
+        return run();
+      } catch (error) {
+        if (hasTaken && error instanceof A2uiError) throw new A2uiError(error.code, sentence, { cause: error });
+        throw error;
+      }
+    };
+    const PATH_FAILED = 'A path that a function made from the data failed.';
     const context: FunctionContext = {
       ...surface.environment,
       data: {
-        get: path => evaluation.read(place(path)),
+        get(path) {
+          const value = withoutItsWords(PATH_FAILED, () => evaluation.read(place(path)));
+          hasTaken = true;
+          return value;
+        },
         set(path, value) {
           if (!evaluation.inAction) throw failure('may write data only in an action.');
-          dataModel.set(place(path), value);
+          withoutItsWords(PATH_FAILED, () => dataModel.set(place(path), value));
         },
       },
-      resolve: part => resolveDynamic(part, { ...evaluation, templateCatalogId: catalog.id }),
+      resolve(part) {
+        const value = withoutItsWords('A part of a template failed.', () => resolveDynamic(part, { ...evaluation, templateCatalogId: catalog.id }));
+        hasTaken ||= holdsBinding(part);
+        return value;
+      },
       spend: (what, amount) => spend(budget, what, amount),
       once<T>(key: string, make: () => T): T {
         // A key is the function's own: another function may use the same one, or build one from an agent's text.
@@ -91,7 +113,7 @@ export interface CheckResults {
 
 /**
  * Runs the check rules of a component. A rule whose condition cannot be resolved has failed, and its failure goes to
- * `evaluation.failed` when that is there. Each rule is one binding of many (`oneOfMany`).
+ * `evaluation.failed` when that is there. Each rule has a budget of its own, but for the input, which all of them share.
  */
 export function evaluateChecks(rules: unknown, evaluation: Evaluation): CheckResults {
   const validationResults = (Array.isArray(rules) ? rules : []).flatMap((rule: unknown) => failedCheck(isObject(rule) ? rule : {}, evaluation) ?? []);
@@ -104,7 +126,7 @@ function failedCheck({ condition, message }: Record<string, unknown>, evaluation
   const said = typeof message === 'string' ? message : undefined;
   let value: unknown;
   try {
-    value = oneOfMany(evaluation, one => resolveDynamic(condition, one));
+    value = withOwnBudget(evaluation, part => resolveDynamic(condition, part));
   } catch (error) {
     evaluation.failed?.(error);
     return { valid: false, message: said ?? reportOf(error).message, severity: 'error' };

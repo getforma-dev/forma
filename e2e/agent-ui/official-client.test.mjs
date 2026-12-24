@@ -117,17 +117,15 @@ function readBoth(scenario) {
   const read = async () => {
     const runId = `${scenario}-1`;
     let stopped;
-    // The stop button, pressed once the message has begun. Without it the scenario stops itself after a second.
+    // The stop button, pressed once the message has begun. Without it the scenario stops itself after five seconds.
     const press = chunk => {
       if (scenario === 'cancel' && Buffer.from(chunk).includes('TEXT_MESSAGE_CONTENT')) stopped ??= send(`/stop/${runId}`, { method: 'POST' });
     };
     const wire = recorder(press);
-    const begun = performance.now();
     const official = await readOfficially(new HttpAgent({ url: `${server.origin}/run/${scenario}`, threadId: scenario, fetch: wire.fetch }), { runId });
-    const took = performance.now() - begun;
     const again = replay(wire.chunks);
     const ours = await readOurselves(ourClient(again.fetch), ourRequest(scenario, runId));
-    return { wire, again, took, stopped: await stopped, official: short(official, runId), ours: short(ours, runId) };
+    return { wire, again, stopped: await stopped, official: short(official, runId), ours: short(ours, runId) };
   };
   if (!readings.has(scenario)) readings.set(scenario, read());
   return readings.get(scenario);
@@ -164,9 +162,10 @@ test('every scenario completes on one request and one response', async t => {
 });
 
 test('the stop button is what cancels the run', async () => {
-  const { stopped, took } = await readBoth('cancel');
+  const { stopped, official } = await readBoth('cancel');
+  // The server says so only of a run that is open. One that has ended by itself is a 404.
   assert.equal(stopped.status, 204);
-  assert(took < 900, `the run stopped itself after ${took} ms`);
+  assert.equal(official.end.type, 'cancelled');
 });
 
 test('a broken stream fails the schema, the official client and our reader', async t => {

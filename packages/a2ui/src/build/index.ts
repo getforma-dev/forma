@@ -1,7 +1,7 @@
 /** Writes what a page, a server and a model need from a declared catalog. For a build, in Node. */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { DeclaredCatalog, Json } from '../define.ts';
+import type { DeclaredCatalog, JsonSchema } from '../define.ts';
 import { buildChecks, tableId } from './checks.ts';
 import { emitPage, emitProps, emitServer } from './emit.ts';
 import { emitInstructions } from './instructions.ts';
@@ -44,7 +44,7 @@ export function emitCatalog(declared: DeclaredCatalog, folder: string): Map<stri
  */
 export function writeCatalog(declared: DeclaredCatalog, folder: string, { check = false }: { readonly check?: boolean } = {}): string[] {
   const files = emitCatalog(declared, folder);
-  keepPublished(JSON.parse(files.get(DOCUMENT) ?? '{}') as Json, folder, declared.at.catalog);
+  keepPublished(JSON.parse(files.get(DOCUMENT) ?? '{}') as JsonSchema, folder, declared.at.catalog);
   const changed = [...files].filter(([path, text]) => textOf(join(folder, path)) !== text);
   if (!check) for (const [path, text] of changed) {
     mkdirSync(dirname(join(folder, path)), { recursive: true });

@@ -83,10 +83,10 @@ export function formatDate(value: unknown, pattern: string, { locale, timeZone, 
     return number === undefined ? undefined
       : once(`digits ${width}`, () => new Intl.NumberFormat(locale, { minimumIntegerDigits: width, useGrouping: false })).format(letter === 'y' && width === 2 ? number % 100 : number);
   };
-  return pattern.replace(FIELD, (text, quoted: string | undefined, letter: string | undefined) => {
+  return pattern.replace(FIELD, (text, quoted: string | undefined, letter: string | undefined, at: number) => {
     if (quoted !== undefined) return quoted.replace(/''/g, "'") || "'";
     const written = letter === undefined ? text : field(letter, text.length);
-    if (written === undefined) throw new A2uiError('EXPRESSION_ERROR', `The format of a date has no field "${text.slice(0, 5)}". Put text in single quotes.`);
+    if (written === undefined) throw new A2uiError('EXPRESSION_ERROR', `The format of a date has no field that starts at character ${at}. Put text in single quotes.`);
     return written;
   });
 }

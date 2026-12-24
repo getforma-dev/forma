@@ -11,6 +11,7 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 use crate::channel::{ChannelError, ChannelSink};
+use crate::input::MAX_ID;
 use crate::limits::Lease;
 use crate::run::Sink;
 use crate::store::{Entry, Origin, StoreError, Thread, ThreadStore};
@@ -22,6 +23,10 @@ use crate::types::{
 
 /// How long a run that was stopped waits for the store before it lets go of the thread.
 const SAVE_TIME: Duration = Duration::from_secs(10);
+
+/// The longest id a call to a page tool can have. The page names the result
+/// `<id>-result`, and a message id longer than [`MAX_ID`] is refused.
+const MAX_PAGE_CALL_ID: usize = MAX_ID - "-result".len();
 
 /// The [`Sink`] behind [`RunRequest::respond`](crate::RunRequest::respond). It
 /// sends each event to the page and writes the messages down.
@@ -74,6 +79,13 @@ pub enum ThreadSinkError {
         /// The id of the call.
         id: String,
     },
+    /// The call is to a tool the page runs, and its id is longer than 249 bytes.
+    /// The page would run the tool, and its result would be refused, because the
+    /// page names the result after the call. End the run, and give calls shorter ids.
+    CallIdTooLong {
+        /// The tool.
+        tool: String,
+    },
     /// The thread could not be saved, or it was deleted while the run was open.
     NotSaved(StoreError),
     /// The run is over.
@@ -88,6 +100,10 @@ impl fmt::Display for ThreadSinkError {
             Self::PageToolAnswered { id } => {
                 write!(f, "the page runs the tool of call `{id}`, and answers it")
             }
+            Self::CallIdTooLong { tool } => write!(
+                f,
+                "the page runs `{tool}`, and the id of a call to it has at most {MAX_PAGE_CALL_ID} bytes"
+            ),
             Self::NotSaved(error) => write!(f, "the thread was not saved: {error}"),
             Self::Over => f.write_str("the run is over, and one request is one run"),
         }
@@ -318,6 +334,19 @@ impl Record {
                 || self.thread.entries().iter().any(from_the_page)
             {
                 return Some(ThreadSinkError::PageToolAnswered { id });
+            }
+        }
+        let page_call = match event {
+            Event::ToolCallStart(event) => Some((&event.tool_call_id, &event.tool_call_name)),
+            Event::ToolCallChunk(event) => event
+                .tool_call_id
+                .as_ref()
+                .zip(event.tool_call_name.as_ref()),
+            _ => None,
+        };
+        if let Some((id, tool)) = page_call {
+            if id.len() > MAX_PAGE_CALL_ID && self.page_tools.contains(tool) {
+                return Some(ThreadSinkError::CallIdTooLong { tool: tool.clone() });
             }
         }
         // An id is used once.

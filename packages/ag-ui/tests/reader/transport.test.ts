@@ -91,6 +91,25 @@ describe('the request', () => {
     expect(client.store.conversation()).toEqual([]);
   });
 
+  it('half of a character that a cut left behind goes out as U+FFFD, wherever it stands, and the rest as it was', async () => {
+    // What a server with a strict JSON parser would refuse, with every request that carries it.
+    const [half, other] = ['\u{1F600}'.slice(0, 1), '\u{1F600}'.slice(1)];
+    const texts = [`cut ${half}`, `${other} cut`, `${other}${half}`, 'whole \u{1F600}', 'the text \\ud83d', '\\\\ud83d', '"\n\u0000\ufffd'];
+    const source = server();
+    source.send(frame(STARTED, FINISHED));
+    source.end();
+    const request = {
+      ...REQUEST, messages: texts.map((content, index) => ({ id: `u${index}`, role: 'user' as const, content })),
+      resume: [{ interruptId: 'i', status: 'resolved' as const, payload: { [half]: [half] } }],
+    };
+    expect((await createAgUiClient({ url: '/run', families: [], fetch: source.fetch }).run(request)).status).toBe('finished');
+    const body = String(source.requests[0]?.init.body);
+    const sent = JSON.parse(body) as RunAgentInput;
+    expect(sent.messages.map(({ content }) => content)).toEqual(['cut \ufffd', '\ufffd cut', '\ufffd\ufffd', ...texts.slice(3)]);
+    expect(sent.resume?.[0]?.payload).toEqual({ '\ufffd': ['\ufffd'] });
+    expect(body.isWellFormed() && !/(?<!\\)(\\\\)*\\ud[89a-f]/.test(body)).toBe(true);
+  });
+
   it('a request nested too deep sends nothing', async () => {
     const { settled, sent } = await send({ forwardedProps: JSON.parse('['.repeat(64) + ']'.repeat(64)) as unknown });
     expect([sent, settled.failure?.limit]).toEqual([0, 'maxJsonDepth']);

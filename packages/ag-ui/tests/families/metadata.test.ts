@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { activities, metadata, snapshots, text, type EventFamily, type Message } from '../../src/index.js';
-import { FINISHED, STARTED, frame, message, respond } from '../support.js';
+import { activities, createAgUiClient, metadata, snapshots, text, tools, type EventFamily, type Message } from '../../src/index.js';
+import { replayFetch } from '../../src/testing.js';
+import { FINISHED, REQUEST, STARTED, frame, message, respond } from '../support.js';
 
 const run = async (events: unknown[], families: EventFamily[] = [text(), activities(), snapshots(), metadata()]) => {
   const { client, result } = await respond([frame(STARTED, ...events, FINISHED)], { families });
@@ -55,6 +56,25 @@ describe('metadata', () => {
       expect(await gather(keys(0, 600), keys(600, 400), keys(0, 500))).toEqual({ result: { status: 'finished' }, size: 1_000 });
       expect(await gather(keys(0, 600), keys(600, 400), keys(1_000, 1))).toEqual({ result: { status: 'rejected', failure: { kind: 'limit', limit: 'maxMetadataKeys', message: 'over maxMetadataKeys (1000)' } }, size: 1_000 });
     });
+  });
+
+  it('that nests deeper than a request can carry is left out with a warning, so the conversation goes on', async () => {
+    const nested = (levels: number): Record<string, unknown> => (levels === 1 ? {} : { a: nested(levels - 1) });
+    const [start, , end] = message('m', 'x') as object[];
+    const deep = (event: object, levels: number) => ({ ...event, metadata: { ...nested(levels), kept: true } });
+    const toolCall = { toolCallId: 'c', toolCallName: 'f' };
+    for (const [events, deepest, warning] of [
+      [(levels: number) => [deep(start!, levels), end], 61, 'metadata-too-deep:TEXT_MESSAGE_START'],
+      [(levels: number) => [deep({ type: 'TOOL_CALL_START', ...toolCall }, levels), { type: 'TOOL_CALL_END', toolCallId: 'c' }], 59, 'metadata-too-deep:TOOL_CALL_START'],
+      [(levels: number) => [deep({ type: 'TOOL_CALL_RESULT', messageId: 'r', toolCallId: 'c', content: '' }, levels)], 61, 'metadata-too-deep:TOOL_CALL_RESULT'],
+    ] as const) for (const [levels, warnings] of [[deepest, []], [deepest + 1, [warning]], [63, [warning]]] as const) {
+      const replay = replayFetch([STARTED, ...(warning.endsWith('RESULT') ? [{ type: 'TOOL_CALL_START', ...toolCall }, { type: 'TOOL_CALL_END', toolCallId: 'c' }] : []), ...events(levels), FINISHED], [STARTED, FINISHED]);
+      const client = createAgUiClient({ url: '/run', families: [text(), tools(), metadata()], fetch: replay.fetch });
+      expect((await client.run(REQUEST)).status).toBe('finished');
+      expect(client.store.warnings(), `${warning} ${levels}`).toEqual(warnings);
+      expect(await client.run({ ...REQUEST, runId: 'r2', messages: client.store.conversation() }), `${warning} ${levels}`).toEqual({ status: 'finished' });
+      expect(JSON.stringify(replay.requests[1]).includes('"kept":true')).toBe(warnings.length === 0);
+    }
   });
 
   it('of an event that builds nothing goes nowhere, without a warning', async () => {

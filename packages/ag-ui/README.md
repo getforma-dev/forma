@@ -141,6 +141,10 @@ export const tryAgain = async () => goOn(sent ? await run(sent) : { status: 'fin
 - **After a lost connection, send the same request again**, with a new `runId`. That holds for a question, for tool results and
   for answers: our server counts each of them once. It may say `THREAD_BUSY` in `failure.code` for a moment, until
   the old run has ended. The [codes](../../crates/forma-ag-ui/README.md#what-counts-of-a-request) say what helps.
+- **A request has a limit too.** With our server it is 2 MiB, and past it every request fails with `BODY_TOO_LARGE`, a new
+  question included. The server has the history, so a page with a long conversation may send only its latest messages:
+  what the person said last and all that follows it. Go by bytes, not by the number of messages, because one long answer or
+  a few pictures can be enough.
 - What `say` gives back is a `RunResult`. If its `status` is not `finished`, show `failure.message` and "Try again".
 
 ## Tools the page runs
@@ -159,6 +163,8 @@ The server has to allow the tool by its name, and says how its result must read.
   and for an `enum` of objects or lists.
 - A call that cannot run is answered with the reason. When a tool throws, the page hears the error through
   `reportError`, and the agent hears only that the tool failed. To tell the agent more, return it.
+- The results that wait for the next request may have 1 MiB together, as JSON. One that does not fit is answered as
+  "the result is too large". For a picture or a whole page, return an address or only a part.
 - There is no time limit. If the next request goes out first, the call is answered as unfinished and a later result is dropped.
 - Say what each tool does: `'read-only'` or `'side-effects'`. Anything else counts as side effects.
 

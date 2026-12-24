@@ -146,7 +146,8 @@ async fn reply(
   page runs the tool, and its next request brings the result: once, checked, and
   marked as the page's in the history. A person who refuses, or a tool that
   fails, is a result with `error` set. Call a tool only if `input.page_tools()`
-  has it, because nobody could answer another one.
+  has it, because nobody could answer another one. The id of the call has at most
+  249 bytes, because the page names the result after it.
 - **An event that breaks an order rule** is an error that names the rule. It is not
   sent, and the run goes on. A run that is dropped, by `?`, a panic or a stop,
   still ends its stream.
@@ -236,6 +237,7 @@ A refusal is an HTTP error with `{"error": "…", "code": "…"}`, never a strea
 | `INTERRUPT_UNCOVERED`, `INTERRUPT_REPEATED`, `INTERRUPT_STATUS`, `INTERRUPT_EXPIRED` | Answer again: each question once, and cancel one whose time is over |
 | `INTERRUPT_ANSWERED`, `INTERRUPT_NOT_PENDING` | Tell the person. Another tab was faster, and the question is gone from `selectInterrupts`. What waited behind it did not count yet: send it again without `resume` |
 | `TOOL_RESULT_REFUSED`, `TOOL_RESULT_INVALID` | Say something new. The call was answered, or the result does not read as you asked |
+| `BODY_TOO_LARGE` | Send less, or every later request fails too. The history is the server's, so what the person said last and all that follows it is enough |
 | `TOO_MANY_REQUESTS`, `TOO_MANY_RUNS`, `BUDGET_SPENT` | Wait |
 
 It does not sign anyone in, decide who may do what, or know what a run costs. The

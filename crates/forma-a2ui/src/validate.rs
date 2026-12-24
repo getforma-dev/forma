@@ -25,7 +25,10 @@ const MAX_SURFACES: usize = 32;
 /// The fields are the browser engine's, in snake case, and so are the first two presets. What that engine
 /// lets through and then draws as a fallback, an unknown component or a cycle, has no field here: a server
 /// has no reason to send it.
+///
+/// Start from a preset and set a field. The standard may get another rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 #[allow(clippy::struct_excessive_bools)] // one for each rule, as the standard's own settings are
 pub struct ValidationConfig {
     /// A child that has not arrived.

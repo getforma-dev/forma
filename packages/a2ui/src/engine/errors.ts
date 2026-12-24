@@ -17,12 +17,15 @@ export interface A2uiReport {
   /** Where: a pointer into the body of the message's operation, such as `/components/0/text`, or the data path that failed. */
   path?: string;
   componentId?: string;
-  /** Stays on the page: what was thrown. */
+  /** Stays on the page: what was thrown, where the message does not say it. */
   detail?: unknown;
 }
 
 /** Where an error is. */
 export interface Place { readonly path?: string; readonly componentId?: string }
+
+/** `cause` stays on the page, as the `detail` of the report: use it where the original may hold a value from the data. */
+export interface A2uiErrorOptions extends Place { readonly cause?: unknown }
 
 /** A failure with a code of the standard. Its message must be fit to send: see `A2uiReport.message`. */
 export class A2uiError extends Error {
@@ -30,8 +33,8 @@ export class A2uiError extends Error {
   readonly path?: string;
   readonly componentId?: string;
 
-  constructor(code: ReportCode, message: string, { path, componentId }: Place = {}) {
-    super(message);
+  constructor(code: ReportCode, message: string, { path, componentId, cause }: A2uiErrorOptions = {}) {
+    super(message, cause === undefined ? undefined : { cause });
     this.name = 'A2uiError';
     this.code = code;
     if (path !== undefined) this.path = path;
@@ -48,8 +51,8 @@ export function reportOf(error: unknown, componentId?: string): Omit<A2uiReport,
   const id = (known ? error.componentId : undefined) ?? componentId;
   const component = id !== undefined && { componentId: id };
   if (!known) return { code: 'EXECUTION_ERROR', level: 'error', origin: 'renderer', message: 'A component or a function threw.', ...component, detail: error };
-  const { code, message, path } = error;
-  return { code, level: 'error', origin: 'message', message, ...(path !== undefined && { path }), ...component };
+  const { code, message, path, cause } = error;
+  return { code, level: 'error', origin: 'message', message, ...(path !== undefined && { path }), ...component, ...(cause !== undefined && { detail: cause }) };
 }
 
 /** One sentence for what the checker found at `path`. It names the place and never the value there. */

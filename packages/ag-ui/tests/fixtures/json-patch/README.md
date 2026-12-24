@@ -6,5 +6,6 @@
 `packages/ag-ui/tests/state/json-patch-vectors.test.ts` runs them.
 
 Copyright 2014 The Authors. Licensed under the
-[Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+[Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0). Its text is in this repository, in
+[`spec/vendor/a2ui/upstream/LICENSE`](../../../../../spec/vendor/a2ui/upstream/LICENSE).
 They are test data and are not part of the published package.

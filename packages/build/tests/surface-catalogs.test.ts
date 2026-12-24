@@ -77,7 +77,7 @@ function application() {
 const integrity = (text: string): string => `sha384-${createHash('sha384').update(text).digest('base64')}`;
 /** Every file under a folder with its bytes. */
 const snapshot = (root: string): Record<string, string> => Object.fromEntries(readdirSync(root, { recursive: true, withFileTypes: true })
-  .filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name)).sort().map(file => [file.slice(root.length + 1), readFileSync(file).toString('base64')]));
+  .filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name)).sort().map(file => [file.slice(root.length + 1).replaceAll('\\', '/'), readFileSync(file).toString('base64')]));
 
 describe('catalogs', () => {
   it('an unchanged catalog is byte-identical and a changed one is rewritten', async () => {

@@ -7,6 +7,7 @@ import { createAgUiClient, createToolRegistry, selectMessages, selectPendingTool
  * | The request ends with | The agent |
  * |---|---|
  * | A user message "book <n>" | Refuses a request that does not offer the tool `book`. Else says "One moment.", calls `book` with `{"seats":<n>}` in at least two pieces, gives no result, and finishes with the success outcome naming the call |
+ * | More than 2 MiB, or half of a character outside the first 65,536 | Refuses the request |
  * | The result of a call it made and has no answer for | Says "The page said: <content>" and finishes |
  *
  * That it refuses the result of any other call is the agent's own to test (FORMA-467).
@@ -41,6 +42,18 @@ export function pageToolRoundTrip(name: string, connect: () => typeof fetch): vo
       expect(selectMessages(client.store).at(-1)).toMatchObject({ role: 'assistant', content: 'The page said: {"seat":"12A"}' });
       expect(selectToolCalls(client.store)).toMatchObject([{ result: { role: 'tool', content: '{"seat":"12A"}' } }]);
       expect([selectPendingToolCalls(client.store), registry.results(), client.store.warnings()]).toEqual([[], [], []]);
+    });
+
+    it('a result that a server could not read or take does not close the conversation', async () => {
+      const seats: string[] = ['12A \u{1F600}'.slice(0, 5), 'x'.repeat(3_000_000)];
+      const { client, registry, ask } = open(() => ({ seat: seats.shift() }));
+      for (const said of ['The page said: {"seat":"12A \ufffd"}', 'The page said: the result is too large']) {
+        await ask(user('book 2'));
+        await Promise.all(selectPendingToolCalls(client.store).map(registry.run));
+        expect(await ask()).toEqual({ status: 'finished' });
+        expect(selectMessages(client.store).at(-1)?.content).toBe(said);
+        expect(registry.results()).toEqual([]);
+      }
     });
 
     it('arguments the tool does not take are answered with the reason, and the agent goes on', async () => {
@@ -82,8 +95,14 @@ export function scriptedAgent(): typeof fetch {
       { type: 'RUN_FINISHED', threadId, runId, outcome: { type: 'success', pendingToolCallIds: [toolCallId] } },
     ];
   };
-  return async (_url, init) => new Response(
-    answer(JSON.parse(String(init?.body)) as RunAgentInput).map(event => `data: ${JSON.stringify(event)}\n\n`).join(''),
-    { headers: { 'Content-Type': 'text/event-stream' } },
-  );
+  return async (_url, init) => {
+    const body = String(init?.body);
+    // As a server with a body cap and a strict parser.
+    if (body.length > 2_097_152) return new Response(null, { status: 413 });
+    if (/(?<!\\)(\\\\)*\\ud[89a-f]/.test(body)) return new Response(null, { status: 400 });
+    return new Response(
+      answer(JSON.parse(body) as RunAgentInput).map(event => `data: ${JSON.stringify(event)}\n\n`).join(''),
+      { headers: { 'Content-Type': 'text/event-stream' } },
+    );
+  };
 }

@@ -4,10 +4,15 @@ One corpus for two validators: the engine of `@getforma/a2ui` in the browser, an
 
 | File | What it is | Who writes it |
 |---|---|---|
-| `cases.json`, `tree.json`, `data.json`, `reports.json` | Messages and the verdict on each, for three settings: every rule, then more on the tree, on writes to the data, and on the place a report names | People |
+| `cases.json` | Messages of every kind and the verdict on each, for three settings | People |
+| `data.json` | The same for writes to the data | People |
+| `tree.json` | The same for the tree of components: children, cycles, rows and depth | People |
+| `reports.json` | The same for messages with several things wrong: which one is told | People |
 | `upstream-verdicts.json` | What upstream's own validator says about many small messages, whole and broken | `node scripts/a2ui-upstream-verdicts.mjs` |
 
-## A file of cases
+## The cases
+
+The four files that people write have one form.
 
 `catalogs` holds the catalogs of every case: a catalog document, or the path of one from the root of the repository.
 Each case starts with no surface and all of these catalogs. Its `messages` come one at a time.
@@ -28,5 +33,5 @@ A validator that gives a list of problems for a message agrees when it refuses t
 
 | Side | Test |
 |---|---|
-| Browser | `packages/a2ui/tests/validation/corpus.test.ts`, `packages/a2ui/tests/validation/differential.test.ts` |
 | Rust | `crates/forma-a2ui/tests/corpus.rs` (FORMA-555) |
+| Browser | `packages/a2ui/tests/validation/corpus.test.ts`, `packages/a2ui/tests/validation/differential.test.ts` |
