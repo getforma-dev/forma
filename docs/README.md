@@ -39,6 +39,18 @@ an editor for a preview with Forma's read-only MCP tools.
 - [Ownership invariant](INV1.md): isolation and cleanup obligations.
 - [Security and support](../SECURITY.md): reporting and supported release lines.
 
+## Design records
+
+- [Client router](design/router/README.md): the decisions behind `@getforma/router`,
+  with its [acceptance matrix](design/router/acceptance-matrix-design.md).
+- [Agent UI](design/agent-ui/README.md): A2UI 1.0 and AG-UI 1.0 as four optional,
+  experimental packages. The charter and decisions, the
+  [building contract](design/agent-ui/ARCHITECTURE.md), the
+  [profile](design/agent-ui/PROFILE.md) of what Forma adopts, the
+  [bridge](design/agent-ui/BRIDGE.md) between the two standards, the
+  [threat model](design/agent-ui/SECURITY.md) and the
+  [acceptance matrix](design/agent-ui/acceptance-matrix.md).
+
 ## Contribute and verify
 
 Start with [contributing](../CONTRIBUTING.md) and the [testing policy](TESTING.md).
