@@ -960,6 +960,11 @@ async fn a_state_that_no_page_takes_is_refused_and_the_run_goes_on_with_the_one_
         run.emit(event(state_delta(patch))).await.unwrap();
     }
     assert_eq!(run.emit(event(state_delta(json!([copy])))).await, refused());
+    // A small change can copy a large part.
+    let half = json!({"list": vec![0; 60_000]});
+    run.state_snapshot(half).await.unwrap();
+    let copy = json!([{"op": "copy", "path": "/more", "from": "/list"}]);
+    assert_eq!(run.emit(event(state_delta(copy))).await, refused());
 }
 
 #[tokio::test]
