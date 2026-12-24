@@ -422,6 +422,33 @@ test('a text without a weight wraps beside its icon, and does not leave it for a
   expect(field[2]!.width).toBeGreaterThanOrEqual(128);
 });
 
+test('a long text beside a weight leaves room for what has no words, however deep it stands', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  await openGallery(page, 'row', 'view=surface');
+  const image = { component: 'Image', url: '/media/picture-600x400-200.svg' };
+  const video = { component: 'Video', url: '/media/none.mp4' };
+  const kinds: Record<string, object> = {
+    'a2ui-video': video, 'a2ui-audio-player': { component: 'AudioPlayer', url: '/media/none.mp3' }, 'a2ui-slider': { component: 'Slider', min: 0, max: 10, value: 5 }, 'a2ui-image': image,
+    'a2ui-text-field': { component: 'TextField', label: 'N', value: '' }, 'a2ui-date-time-input': { component: 'DateTimeInput', enableDate: true, value: '' }, 'a2ui-tabs-list': { component: 'Tabs', tabs: [{ title: 'A', child: 'word' }, { title: 'B', child: 'word' }] },
+  };
+  for (const width of [900, 358]) {
+    await page.setViewportSize({ width, height: 900 });
+    const narrow: Record<string, number> = {};
+    for (const [name, kind] of Object.entries(kinds)) for (const around of ['', 'Column', 'Card']) {
+      await send(page, 'row-default', [
+        { id: 'root', component: 'Row', children: ['text', around === '' ? 'x' : 'box'] }, { id: 'text', component: 'Text', text: 'A long text that goes on for a good while. '.repeat(6) }, { id: 'word', component: 'Text', text: 'A' },
+        { id: 'box', component: around === 'Card' ? 'Card' : 'Column', ...(around === 'Card' ? { child: 'x' } : { children: ['x'] }), weight: 1 }, { id: 'x', ...kind, ...(around === '' && { weight: 1 }) },
+      ]);
+      const it = page.locator(`#row-default .${name}`);
+      await expect(it, `${name} ${around}`).toHaveCount(1);
+      const box = (await it.boundingBox())!;
+      if (box.width < 127.5) narrow[`${name} ${around}`] = box.width;
+      expect(await page.locator('#row-default .a2ui-surface-content > .a2ui-row').evaluate(row => row.scrollWidth - row.clientWidth), `${name} ${around}`).toBe(0);
+    }
+    expect(narrow, `${width} pixels`).toEqual({});
+  }
+});
+
 test('a picture or an icon in a Card keeps its shape beside a higher Card', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 900 });
   await openGallery(page, 'row', 'view=surface');

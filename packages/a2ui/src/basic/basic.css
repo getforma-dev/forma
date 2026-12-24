@@ -377,8 +377,13 @@
         flex: 9999 1 8rem;
         max-inline-size: max-content;
       }
-      /* Room to see what is typed, whatever else wants the line. */
-      > .a2ui-text-field { min-inline-size: min(8rem, 100%); }
+      /*
+       * What has no words to hold it open keeps as much, however deep it stands, or a long text would leave it nothing. Not
+       * in percent: that is nothing when a box asks how narrow it can be.
+       */
+      :is(.a2ui-text-field, .a2ui-video, .a2ui-audio-player, .a2ui-slider) { min-inline-size: 8rem; }
+      .a2ui-image:not([data-variant="icon"], [data-variant="avatar"], [data-variant="smallFeature"]) { min-inline-size: 8rem; }
+      .a2ui-tabs-list { contain-intrinsic-inline-size: 8rem; }
     }
 
     /*

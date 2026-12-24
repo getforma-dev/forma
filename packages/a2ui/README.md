@@ -126,8 +126,9 @@ Some pages use `--accent`, `--border` or `--muted` for something else: a length,
 `--a2ui-color-primary`, `--a2ui-color-border` and `--a2ui-color-muted`, which are read first.
 
 In a Row nothing is narrower than its longest word. When one of its children has a `weight` and they do not all fit side
-by side, the last ones go to the next line. A child with a weight counts there with its longest word, and a text without
-one with `8rem`, or its length if it is shorter. Anything else without a weight, such as a Column or a Card, counts with
+by side, the last ones go to the next line. A child with a weight counts there with its longest word, or with `8rem` for
+a picture, a player, a slider, tabs or a field that is or stands in it. A text without a weight counts with `8rem`, or
+its length if it is shorter. Anything else without a weight, such as a Column or a Card, counts with
 its full width, each text in it on one line: give it a weight if it holds a long text. A Row without a weight, or of only
 words, icons and dividers, scrolls sideways.
 
