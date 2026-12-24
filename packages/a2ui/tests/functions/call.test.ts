@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { functions } from '../../src/basic/functions.js';
 import { reportOf, resolveAction, resolveDynamic, type Catalog, type FunctionContext } from '../../src/engine.js';
+import { catalogFromDocument } from '../../src/testing/catalog.js';
 import { CATALOG, bind, components, evaluationOf, startSurface } from '../engine/support.js';
 import { call, failureOf, format, local, page, withFunctions } from './support.js';
 
@@ -82,6 +83,38 @@ describe('a call is refused', () => {
     expect(go).not.toHaveBeenCalled();
     // What is only unknown is still passed over.
     expect(run(call('go', { page: 'home', options: { mode: 'help', newer: 1 } }))).toBe('went');
+  });
+
+  it('for a binding in an open object, which JSON Schema lets through as one more name', () => {
+    const mode = { enum: ['home', 'help'] };
+    const open = { type: 'object', properties: { mode } };
+    const inner = { type: 'object', properties: { open } };
+    const binding = { $ref: 'common_types.json#/$defs/DataBinding' };
+    const properties = {
+      open, needs: { ...open, required: ['mode'] }, list: { type: 'array', items: open }, inner, words: { type: 'object', additionalProperties: { type: 'string' } },
+      plain: { type: 'object' }, either: { anyOf: [{ type: 'string' }, open] }, bound: { anyOf: [binding, inner] }, binding, label: { $ref: 'common_types.json#/$defs/DynamicString' }, any: {},
+    };
+    const document = { catalogId: CATALOG.id, functions: { go: { type: 'object', properties: { args: { type: 'object', properties } } } } };
+    const go = vi.fn((args: unknown) => args);
+    const { evaluate: run } = page({ o: { mode: 'admin' }, s: 'text' }, { catalogs: [withFunctions({ go: local(go, { table: catalogFromDocument(document).functions.go!.table }) })] });
+    const o = { '@path': '/o' };
+    const refused: [Record<string, unknown>, string][] = [
+      [{ open: { mode: 'home', ...o } }, 'args/open'], [{ open: o }, 'args/open'], [{ open: { mode: 'home', ...call('go') } }, 'args/open'], [{ needs: { mode: 'home', ...o } }, 'args/needs'],
+      [{ list: [{ mode: 'home' }, o] }, 'args/list/1'], [{ inner: { open: o } }, 'args/inner/open'], [{ words: { a: 'b', ...o } }, 'args/words'], [{ plain: o }, 'args/plain'], [{ either: o }, 'args/either'], [{ bound: { open: o } }, 'args/bound/open'],
+    ];
+    for (const [args, place] of refused) expect(failureOf(() => run(call('go', args))), JSON.stringify(args)).toBe(`EXPRESSION_ERROR: Function "go" has a binding where its schema has none: ${place}`);
+    expect(go).not.toHaveBeenCalled();
+    // Settings, names that are only unknown, and a binding where the schema has one or says nothing.
+    const args = { open: { mode: 'home', newer: 1 }, list: [{}], plain: { a: 1 }, either: 'a' };
+    expect(run(call('go', { ...args, bound: o, binding: o, label: { '@path': '/s' }, any: o }))).toEqual({ ...args, bound: { mode: 'admin' }, binding: { mode: 'admin' }, label: 'text', any: { mode: 'admin' } });
+    // The same in a table that only says what the other names hold, or that there are none.
+    for (const node of [{ a: 2 }, { c: 1 }] as const) {
+      const schema = [{ p: { '@call': 'go', args: 1 }, q: 1 }, { p: { words: 3 }, c: 1 }, { t: 'string' }, node] as const;
+      const { evaluate: runs } = page({ o: 1 }, { catalogs: [withFunctions({ go: local(go, { table: { schema, at: 0 } }) })] });
+      expect(failureOf(() => runs(call('go', { words: o })))).toMatch(/none: args\/words$/);
+    }
+    // A call inside is a call of its own.
+    expect(run(call('go', { label: call('formatString', { value: { '@path': '/s' } }) }))).toEqual({ label: 'text' });
   });
 
   it('for want of a gesture, where it runs', () => {

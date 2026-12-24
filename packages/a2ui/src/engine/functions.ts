@@ -1,9 +1,9 @@
 // Runs a function of a catalog, and the checks of a component.
-import { check } from '../../../shared/check.js';
+import { check, type Schema } from '../../../shared/check.js';
 import type { FunctionCall, ValidationResult } from '../generated/types.js';
 import type { FunctionContext } from './catalog.js';
 import { coerce, toBoolean } from './coerce.js';
-import { newBudget, resolveDynamic, type Budget, type Evaluation } from './dynamic.js';
+import { isBinding, newBudget, resolveDynamic, type Budget, type Evaluation } from './dynamic.js';
 import { A2uiError, describeIssue, reportOf } from './errors.js';
 import { isObject, own } from './json.js';
 import { resolvePath } from './pointer.js';
@@ -14,6 +14,34 @@ const MAX_KEPT = 100;
 function spend(budget: Budget, what: keyof Budget, amount: number): void {
   budget[what] -= amount;
   if (budget[what] < 0) throw new A2uiError('RECURSION_LIMIT_EXCEEDED', `One evaluation may not use more ${what}: its limit is reached.`);
+}
+
+/**
+ * The path of a binding that stands where the table asks for an object of another kind. An open object lets a `@path`
+ * or a `@call` through as one more name, and then the settings that were checked would give way to data that was not.
+ * `value` conforms to the table, but for unknown names. A call inside it checks its own arguments when it runs.
+ */
+function misplacedBinding(schema: Schema, at: number | string | undefined, value: unknown, path: string): string | undefined {
+  const node = typeof at === 'number' ? schema[at] : undefined;
+  if (node === undefined || value === null || typeof value !== 'object') return undefined;
+  const isBound = isObject(value) && isBinding(value);
+  if (isBound && node.r === 'value') return undefined;
+  if (node.u) return misplacedBinding(schema, node.u.find(member => schema[member]?.t === (isObject(value) ? 'object' : 'array')), value, path);
+  if (isObject(value)) {
+    if (node.m) {
+      const chosen = node.d === undefined ? Object.keys(node.m).find(name => Object.hasOwn(value, name)) : value[node.d];
+      return misplacedBinding(schema, own(node.m, String(chosen)) ?? node.e, value, path);
+    }
+    if (isBound) {
+      const asksForObject = node.p || node.c || node.a !== undefined || node.t === 'object';
+      return asksForObject && !isBinding(node.p ?? {}) ? path : undefined;
+    }
+  }
+  for (const [name, member] of Object.entries(value)) {
+    const found = misplacedBinding(schema, isObject(value) ? own(node.p ?? {}, name) ?? node.a : node.i, member, `${path}/${name}`);
+    if (found !== undefined) return found;
+  }
+  return undefined;
 }
 
 /**
@@ -49,11 +77,11 @@ export function callFunction(call: FunctionCall, evaluation: Evaluation): unknow
   budget.steps -= 1;
   budget.depth -= 1;
   try {
-    // An object with a `@path` or a `@call` is a binding, whatever else is in it. Where the table has none, the value
-    // that was checked would give way to one that was not, so there it is wrong and not just unknown.
-    if (isObject(args) && (Object.hasOwn(args, '@path') || Object.hasOwn(args, '@call'))) throw failure('must have an object of named arguments, not a binding.');
-    const issue = check(entry.table.schema, entry.table.at, { ...call, args }).find(({ kind, path }) => kind !== 'unknown' || /\/@(?:path|call)$/.test(path));
+    if (isObject(args) && isBinding(args)) throw failure('must have an object of named arguments, not a binding.');
+    const issue = check(entry.table.schema, entry.table.at, { ...call, args }).find(({ kind }) => kind !== 'unknown');
     if (issue !== undefined) throw failure(`has a wrong argument: ${describeIssue(issue, issue.path)}`);
+    const misplaced = misplacedBinding(entry.table.schema, own(entry.table.schema[entry.table.at]?.p ?? {}, 'args'), args, 'args');
+    if (misplaced !== undefined) throw failure(`has a binding where its schema has none: ${misplaced}`);
 
     const resolved = coerce(entry.table, { args: resolveDynamic(args, evaluation) }, characters => spend(budget, 'input', characters)).args as Record<string, unknown>;
     const { dataModel, kept } = surface;

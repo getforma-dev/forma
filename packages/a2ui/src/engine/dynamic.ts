@@ -53,6 +53,9 @@ export interface Evaluation {
 
 export const newBudget = (): Budget => ({ steps: MAX_EXPRESSION_PARTS, depth: MAX_EXPRESSION_NESTING, text: MAX_EXPRESSION_LENGTH, output: MAX_EXPRESSION_OUTPUT, input: MAX_EXPRESSION_INPUT });
 
+/** Whether an object stands for something else, whatever else is in it. */
+export const isBinding = (value: Record<string, unknown>): boolean => Object.hasOwn(value, '@path') || Object.hasOwn(value, '@call');
+
 /**
  * - `{"@path": p}` is the data at `p`, which continues the scope unless it starts with "/".
  * - `{"@call": name}` is what the function returns.
@@ -64,7 +67,7 @@ export const newBudget = (): Budget => ({ steps: MAX_EXPRESSION_PARTS, depth: MA
 export function resolveDynamic(value: unknown, evaluation: Evaluation): unknown {
   if (Array.isArray(value)) return value.map(item => resolveDynamic(item, evaluation));
   if (!isObject(value)) return value;
-  if (Object.hasOwn(value, '@path') || Object.hasOwn(value, '@call')) return resolveBinding(value, evaluation);
+  if (isBinding(value)) return resolveBinding(value, evaluation);
   return Object.fromEntries(Object.entries(value).map(([key, member]) => [key.startsWith('@@') ? key.slice(1) : key, resolveDynamic(member, evaluation)]));
 }
 
