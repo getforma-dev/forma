@@ -34,6 +34,9 @@ fn text(file: &str) -> String {
 }
 
 /// The modules and the notes of one catalog, as the manifest names them. `read` gives the bytes of a file.
+///
+/// It stands in for `views` of `forma-a2ui`, which FORMA-512 brings: the digests are checked here and in no product code
+/// yet, so these tests show that the manifest has what such a check needs. Then they call `views`.
 fn load(
     id: &str,
     read: impl Fn(&str) -> Bytes,

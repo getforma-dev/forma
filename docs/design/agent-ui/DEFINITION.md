@@ -421,6 +421,7 @@ A message starts with that place, `catalog.ts:9:18: `, and then with the compone
 | An id without a version | Generator | `the id "https://example.com/reports.json" has no version of the form v1 or v1_0. ...` |
 | A file in `published/` that is no catalog, or has another version's name | Generator | `published/v2.json holds "https://.../v1/catalog.json". A released document is kept under the version of its id: that is published/v1.json` |
 | A view that a server cannot draw, in a build with `ssr` | The build | `catalogs/reports/SummaryTable.tsx:8:21  BUILD-610  ...`, the compiler's own diagnostic, with its fix. Or mark the component `browserOnly` |
+| A view that cannot be parsed, or is exported as something other than a function, in a build with `ssr` | The build | `catalogs/reports/SummaryTable.tsx:1:1  BUILD-602  ... could not be parsed (Unexpected token (7:15))`: the place is the one in the message. Correct the file, or mark the component `browserOnly` if it is a `ComponentImplementation` |
 | An id that is no address to serve a file at | The build | `"reports/v1" is not an address the catalog can be served at. ...` |
 | `catalogs` in build.ts, and no `@getforma/a2ui` in the application | The build | `BUILD-809 catalogs needs @getforma/a2ui, ... Install @getforma/a2ui in the application that has the catalog, or take the catalog out of catalogs` |
 | `bound` forgotten on data | **Nobody.** It shows in the diff of `catalog.json` | |
