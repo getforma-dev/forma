@@ -10,7 +10,7 @@ import { FORMA_VALIDATION, MessageProcessor, type A2uiReport } from '../../src/i
 import { isFields, readUpstream, readUpstreamJson, type Fields } from '../conformance/suites.js';
 
 const judge = rawSchemas({ whole: true }) as (definition: string) => (value: unknown) => unknown;
-const [component, call] = [judge('BasicComponent'), judge('BasicFunctionCall')];
+const [component, call, dynamic] = [judge('BasicComponent'), judge('BasicFunctionCall'), judge('DynamicValue')];
 
 /** Whether the document takes an instance: the component, and each call of a function of the catalog inside it. What an extension holds is for nobody to judge. */
 function isTakenByDocument(instance: unknown): boolean {
@@ -31,6 +31,12 @@ function reportOf(instance: unknown): A2uiReport | undefined {
   const list = { id: 'root', component: 'List', children: { componentId: typeof id === 'string' && /^[a-z]\w*$/i.test(id) ? id : 'other', path: '/rows' } };
   processor.processMessages({ version: '1.0', createSurface: { surfaceId: 's', catalogId: basicCatalog.id, components: [...(id === 'root' ? [] : [list]), instance] } });
   return error;
+}
+
+/** Whether something in a literal list or object is no value that may stand there: a binding or a call that is not whole, or a key with one `@`. */
+function holdsWrongValue(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(item => dynamic(item) !== undefined || holdsWrongValue(item));
+  return isFields(value) && Object.entries(value).some(([key, member]) => key !== '@metadata' && holdsWrongValue(member));
 }
 
 /** The instance with the names that 1.0 gives the four keys that every component can carry. One that has a key twice stays as it is. */
@@ -69,6 +75,10 @@ const REASONS: Record<string, { sentence: string; file: string; explains(instanc
   'A binding or a call where the setting has neither': {
     file: PROTOCOL, sentence: 'Unrecognized or misplaced `@`-prefixed reserved key in a component or `DynamicValue` object.',
     explains: (_, report) => report?.code === 'INVALID_RESERVED_KEY',
+  },
+  'A binding in a literal list that is not whole, which the document does not look into': {
+    file: 'blueprints/modules/a2ui_core.blueprint.md', sentence: '`resolveDynamicValue` recurses into plain objects and arrays, resolving bindings at any depth.',
+    explains: (instance, report) => report !== undefined && holdsWrongValue(instance),
   },
   'Calls nested deeper than any message may be': {
     file: 'blueprints/modules/a2ui_core.blueprint.md', sentence: 'Per-message JSON nesting depth limit (>50, depth 0 per message), which also bounds call nesting',
@@ -122,52 +132,69 @@ const DOCUMENT = readUpstreamJson('catalogs/basic/v1/catalog.json');
 const COMMON = readUpstreamJson('specification/v1_0/json/common_types.json');
 const NAMES = ['a', 'b2', '_c', 'größe'];
 
-/** Makes instances from the schemas of the document. It follows the words that they use, and knows no component. */
-function maker(random: (below: number) => number) {
+/** Makes instances from the schemas of the document. It follows the words that they use, and knows no component. `depth` is how deep calls may stand in calls, and without calls every setting is there. */
+function maker(random: (below: number) => number, depth: number) {
   const pick = <T>(list: readonly T[]): T => list[random(list.length)]!;
-  function make(schema: Fields, depth: number, name = ''): unknown {
+  function make(schema: Fields, left: number, name = ''): unknown {
     const { $ref, type, properties, items, required, additionalProperties, minItems, minimum } = schema;
     if (typeof $ref === 'string') {
       const [file = '', pointer = ''] = $ref.split('#');
-      if (pointer === '/$defs/FunctionCall') return makeCall(depth - 1);
-      return make(pointer.split('/').slice(1).reduce<Fields>((at, key) => at[key] as Fields, file.endsWith('common_types.json') || !(pointer.split('/')[2]! in (DOCUMENT.$defs as Fields)) ? COMMON : DOCUMENT), depth, name);
+      if (pointer === '/$defs/FunctionCall') return makeCall(left - 1);
+      return make(pointer.split('/').slice(1).reduce<Fields>((at, key) => at[key] as Fields, file.endsWith('common_types.json') || !(pointer.split('/')[2]! in (DOCUMENT.$defs as Fields)) ? COMMON : DOCUMENT), left, name);
     }
     if ('const' in schema) return schema.const;
     if (Array.isArray(schema.enum)) return pick(schema.enum);
-    if (Array.isArray(schema.oneOf)) return make(pick((schema.oneOf as Fields[]).filter(({ $ref }) => depth > 0 || $ref !== '#/$defs/FunctionCall')), depth, name);
+    if (Array.isArray(schema.oneOf)) return make(pick((schema.oneOf as Fields[]).filter(({ $ref }) => left > 0 || $ref !== '#/$defs/FunctionCall')), left, name);
     if (Array.isArray(schema.allOf)) {
-      const parts = (schema.allOf as Fields[]).filter(part => part.if === undefined).map(part => make(part, depth, name));
+      const parts = (schema.allOf as Fields[]).filter(part => part.if === undefined).map(part => make(part, left, name));
       const isDated = parts.length < schema.allOf.length && typeof parts[0] === 'string';
       return isDated ? pick(['2026-01-31', '09:30:00Z', '2026-01-31T09:30:00+01:00']) : parts.every(isFields) ? Object.assign({}, ...parts) as unknown : parts[0];
     }
     if (type === 'string') return /^@?catalogId$/.test(name) ? basicCatalog.id : 'pattern' in schema ? pick(NAMES) : schema.format === 'uri' ? 'https://example.com/a' : pick(['', 'text', '/a/b', 'USD', '${/a}', '2026-01-31']);
     if (type === 'number' || type === 'integer') return Math.max(pick(type === 'integer' ? [0, 1, 7] : [0, 1, -2.5, 100]), Number(minimum ?? -Infinity));
     if (type === 'boolean') return random(2) === 0;
-    if (type === 'array') return Array.from({ length: Number(minItems ?? 0) + random(3) }, () => (items === undefined ? pick(['a', 1, { b: null }]) : make(items as Fields, depth, name)));
+    if (type === 'array') return Array.from({ length: Number(minItems ?? 0) + random(3) }, () => (items === undefined ? pick(['a', 1, { b: null }]) : make(items as Fields, left, name)));
     if (schema.patternProperties !== undefined || type !== 'object') return type === 'object' ? { [pick(NAMES)]: pick(['x', [1], {}]) } : pick(['a', 1, true]);
-    if (properties === undefined) return isFields(additionalProperties) ? Object.fromEntries(NAMES.slice(random(NAMES.length)).map(key => [key, make(additionalProperties, depth, key)])) : { a: 1, '@@path': '/a' };
-    return Object.fromEntries(Object.entries(properties as Record<string, Fields>).filter(([key]) => (required as string[] | undefined)?.includes(key) || random(3) === 0).map(([key, property]) => [key, make(property, depth, key)]));
+    if (properties === undefined) return isFields(additionalProperties) ? Object.fromEntries(NAMES.slice(random(NAMES.length)).map(key => [key, make(additionalProperties, left, key)])) : { a: 1, '@@path': '/a' };
+    return Object.fromEntries(Object.entries(properties as Record<string, Fields>).filter(([key]) => depth === 0 || (required as string[] | undefined)?.includes(key) || random(3) === 0).map(([key, property]) => [key, make(property, left, key)]));
   }
-  const makeCall = (depth: number): unknown => (random(8) === 0 ? make((COMMON.$defs as Record<string, Fields>).IndexSystemFunction!, depth) : make(pick(Object.values(DOCUMENT.functions as Record<string, Fields>)), depth));
+  const makeCall = (left: number): unknown => make(random(8) === 0 ? (COMMON.$defs as Record<string, Fields>).IndexSystemFunction! : pick(Object.values(DOCUMENT.functions as Record<string, Fields>)), left);
   return (name: string): Fields => {
     const { ComponentCommon } = COMMON.$defs as Record<string, Fields>;
-    return { ...make(ComponentCommon!, 2) as Fields, ...make((DOCUMENT.components as Record<string, Fields>)[name]!, 2) as Fields };
+    return { ...make(ComponentCommon!, depth) as Fields, ...make((DOCUMENT.components as Record<string, Fields>)[name]!, depth) as Fields };
   };
 }
 
+const COMPONENTS = Object.keys(DOCUMENT.components as Fields);
+/** Everything that an instance is with one thing changed. ajv takes an own property named __proto__ for one it has already seen, where a schema is closed by unevaluatedProperties. */
+const changesTo = (instance: Fields): Fields[] => [...breakages(instance)].filter((value): value is Fields => isFields(value) && !JSON.stringify(value).includes('"__proto__"'));
+
+it('a component with all of its settings gets one answer, whole and with each fault that one of them can have', () => {
+  const make = maker(randomOf(498), 0);
+  let [compared, faulty] = [0, 0];
+  for (const name of COMPONENTS) {
+    const whole = make(name);
+    expect(compare(whole), JSON.stringify(whole)).toBe(true);
+    for (const changed of changesTo(whole)) {
+      compared += 1;
+      if (!compare(changed)) faulty += 1;
+    }
+  }
+  print(`Basic Catalog against upstream's document: ${COMPONENTS.length} components with all settings, changed in ${compared} ways, ${faulty} of them a fault`);
+  expect(faulty).toBeGreaterThan(5_000);
+});
+
 it('at least 5,000 random instances with one fault each get one answer, and so do the whole ones they are made of', () => {
   const random = randomOf(498);
-  const make = maker(random);
-  const names = Object.keys(DOCUMENT.components as Fields);
+  const make = maker(random, 2);
   const total = { whole: 0, faulty: 0, harmless: 0, again: 0 };
   while (total.faulty < 6_000) {
-    const instance = make(names[total.whole % names.length]!);
+    const instance = make(COMPONENTS[total.whole % COMPONENTS.length]!);
     // The schemas say some things that the maker does not follow, such as which one of two settings must be there.
     if (!isTakenByDocument(instance)) { total.again += 1; continue; }
     total.whole += 1;
     compare(instance);
-    // ajv takes an own property named __proto__ for one it has already seen, where a schema is closed by unevaluatedProperties.
-    const changed = [...breakages(instance)].filter((value): value is Fields => isFields(value) && !JSON.stringify(value).includes('"__proto__"'));
+    const changed = changesTo(instance);
     for (let times = 0; times < 5; times += 1) total[compare(changed[random(changed.length)]!) ? 'harmless' : 'faulty'] += 1;
   }
   print(`Basic Catalog against upstream's document: ${total.whole} random components, ${total.faulty} with one fault, ${total.harmless} with a change that is none`);

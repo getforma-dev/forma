@@ -394,6 +394,7 @@ Our Basic Catalog and upstream's `catalogs/basic/v1/catalog.json` must take and 
 | Every component in upstream's suites, whatever its case is about | 1,355 | 1,085 |
 | Every component of upstream's 43 examples | 577 | 577 |
 | Every component of our gallery | 823 | 823 |
+| Each of the 18 components with all of its settings, changed in each way that the test knows | 9,487 | 2,047. The other 7,440 have a fault |
 | Made at random from the document's schemas, with a fixed seed | 1,353 | 1,353 |
 | The same, each with one thing changed, five times | 6,765 | 765. The other 6,000 have a fault |
 
@@ -407,6 +408,7 @@ An answer that differs fails the test, unless one of these reasons explains it. 
 | `@index` outside a list | The document | "The `@index` function MUST ONLY be available when evaluating template items within a list rendering context" (`a2ui_protocol.md`) |
 | A `@path` that is no JSON Pointer | The document | "Data bindings in A2UI are defined using **JSON Pointers**" (`a2ui_protocol.md`) |
 | A `@path` or a `@call` in an object that cannot be bound | The document | "Unrecognized or misplaced `@`-prefixed reserved key in a component or `DynamicValue` object" is an error (`a2ui_protocol.md`) |
+| A binding or a call in a literal list that is not whole, such as one with a second property | The document | "`resolveDynamicValue` recurses into plain objects and arrays, resolving bindings at any depth" (`a2ui_core.blueprint.md`). The document says nothing of what a literal list holds |
 | Calls nested more than 50 levels deep | The document | "Per-message JSON nesting depth limit (>50, depth 0 per message), which also bounds call nesting" (`a2ui_core.blueprint.md`) |
 
 Two other tests stand beside it. `tests/messages.test.ts` compares the generated tables alone with the schemas. `tests/validation/differential.test.ts` compares whole messages with upstream's own validator.
