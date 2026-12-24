@@ -3,7 +3,7 @@
 // archives, a real `npm install` without a registry, and Node's own resolution.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -43,4 +43,14 @@ test('packed archives install and import in a project outside the checkout', t =
   assert.deepEqual(Object.keys(loaded), entries);
   for (const [name, [url]] of Object.entries(loaded)) assert(url.includes('/surface/node_modules/@getforma/'), `${name} resolved to ${url}`);
   assert(loaded['@getforma/a2ui'][1].includes('A2UI_PROTOCOL_VERSION'));
+
+  // The three-line script of an application without the Forma build: Node runs its catalog.ts as it is, and the
+  // archive holds all that the generator reads.
+  const example = resolve(ROOT, 'packages/a2ui/tests/fixtures/reports'), catalog = join(both, 'reports');
+  mkdirSync(catalog);
+  for (const file of ['catalog.ts', 'SummaryTable.tsx', 'PeriodPicker.tsx', 'Trend.ts']) cpSync(join(example, file), join(catalog, file));
+  writeFileSync(join(catalog, 'write.mjs'), "import { writeCatalog } from '@getforma/a2ui/build';\nimport declared from './catalog.ts';\nconsole.log(JSON.stringify(writeCatalog(declared, import.meta.dirname)));\n");
+  const written = JSON.parse(run(process.execPath, ['write.mjs'], catalog));
+  assert.equal(written.length, 5);
+  for (const file of written) assert.equal(readFileSync(join(catalog, file), 'utf8'), readFileSync(join(example, file), 'utf8'), file);
 });

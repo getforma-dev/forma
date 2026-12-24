@@ -20,8 +20,12 @@ async fn post(app: &Router, path: &str, body: String) -> Response {
 }
 
 fn input() -> String {
+    input_of("t")
+}
+
+fn input_of(thread: &str) -> String {
     json!({
-        "threadId": "t",
+        "threadId": thread,
         "runId": "r",
         "messages": [],
         "tools": [{"name": "confirm", "description": "Asks the person"}],
@@ -53,7 +57,9 @@ async fn every_scenario_is_one_whole_legal_stream() {
     let app = server::app();
     let mut seen = Vec::new();
     for scenario in server::SCENARIOS {
-        let events = events(post(&app, &format!("/run/{scenario}"), input()).await).await;
+        // A thread each: one that waits for an answer takes no other request.
+        let response = post(&app, &format!("/run/{scenario}"), input_of(scenario)).await;
+        let events = events(response).await;
         let last = events.last().unwrap();
         let end = last["outcome"]["type"].as_str().or(last["code"].as_str());
         seen.push((scenario, events.len(), end.unwrap().to_owned()));
@@ -68,6 +74,7 @@ async fn every_scenario_is_one_whole_legal_stream() {
         ("state", 4, "success"),
         ("activity", 6, "success"),
         ("interrupt", 5, "interrupt"),
+        ("expired", 5, "interrupt"),
         ("error", 4, "REPORT_FAILED"),
         ("cancel", 7, "cancelled"),
     ];
@@ -132,5 +139,117 @@ async fn a_request_that_is_not_a_run_gets_an_http_error() {
     assert_eq!(
         post(&app, "/run/none", input()).await.status(),
         StatusCode::NOT_FOUND
+    );
+}
+
+fn answers(run_id: &str, resume: Value) -> String {
+    json!({"threadId": "t", "runId": run_id, "messages": [], "resume": resume}).to_string()
+}
+
+#[tokio::test]
+async fn a_thread_that_was_asked_takes_nothing_but_the_whole_answer() {
+    let app = server::app();
+    let asked = events(post(&app, "/run/interrupt", input()).await).await;
+    let interrupts = &asked.last().unwrap()["outcome"]["interrupts"];
+    let [spring, autumn] = ["r/spring", "r/autumn"];
+    assert_eq!(interrupts[0]["id"], spring);
+    assert_eq!(interrupts[1]["id"], autumn);
+
+    let yes =
+        |id: &str| json!({"interruptId": id, "status": "resolved", "payload": {"approved": true}});
+    let no = |id: &str| json!({"interruptId": id, "status": "cancelled"});
+    let refusals = [
+        (json!([]), "INTERRUPT_UNCOVERED"),
+        (json!([yes(spring)]), "INTERRUPT_UNCOVERED"),
+        (
+            json!([yes(spring), no(autumn), yes("r/winter")]),
+            "INTERRUPT_NOT_PENDING",
+        ),
+        (
+            json!([yes(spring), no(autumn), yes(autumn)]),
+            "INTERRUPT_REPEATED",
+        ),
+    ];
+    // Any route: the thread waits, not the scenario.
+    for path in ["/run/interrupt", "/run/text"] {
+        for (resume, code) in &refusals {
+            let response = post(&app, path, answers("r2", resume.clone())).await;
+            assert_eq!(response.status(), StatusCode::CONFLICT);
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["code"], *code, "{path} {resume}");
+        }
+    }
+
+    let whole = json!([no(autumn), yes(spring)]);
+    let resumed = post(&app, "/run/interrupt", answers("r2", whole.clone())).await;
+    let text: String = events(resumed)
+        .await
+        .iter()
+        .filter_map(|event| event["delta"].as_str())
+        .collect();
+    assert_eq!(text, "Deleted \"spring\". Kept \"autumn\". ");
+    // Sent again, it approves nothing, and the thread goes on.
+    let again = events(post(&app, "/run/tool", answers("r3", whole)).await).await;
+    assert!(!json!(again).to_string().contains("Deleted"));
+    assert_eq!(again.last().unwrap()["outcome"]["type"], "success");
+}
+
+/// A request to the guarded route, the way a page sends it.
+async fn ask(app: &Router, session: &str, run_id: &str, message: Value) -> Response {
+    let tools = json!([{"name": "confirm", "description": "Asks the person"}]);
+    let input = json!({"threadId": "t", "runId": run_id, "messages": [message], "tools": tools});
+    let request = Request::post("/agent")
+        .header("host", "app.example")
+        .header("origin", "https://app.example")
+        .header("content-type", "application/json")
+        .header("cookie", format!("theme=dark; session={session}"))
+        .body(Body::from(input.to_string()))
+        .unwrap();
+    app.clone().oneshot(request).await.unwrap()
+}
+
+#[tokio::test]
+async fn the_guarded_route_keeps_a_conversation_for_the_one_who_is_signed_in() {
+    let app = server::app();
+    let words = |id: &str, text: &str| json!({"id": id, "role": "user", "content": text});
+    let first = events(ask(&app, "demo-ada", "r1", words("m1", "Please send it")).await).await;
+    let call = &first.last().unwrap()["outcome"]["pendingToolCallIds"][0];
+    let answer =
+        json!({"id": "m2", "role": "tool", "toolCallId": call, "content": "{\"yes\":true}"});
+
+    let stranger = ask(&app, "demo-ben", "r2", answer.clone()).await;
+    assert_eq!(stranger.status(), StatusCode::CONFLICT);
+    let nobody = ask(&app, "guessed", "r2", answer.clone()).await;
+    assert_eq!(nobody.status(), StatusCode::UNAUTHORIZED);
+    let second = events(ask(&app, "demo-ada", "r2", answer).await).await;
+    assert_eq!(second[2]["delta"], "It is sent.");
+    let third = events(ask(&app, "demo-ada", "r3", words("m3", "Thanks")).await).await;
+    assert_eq!(third[2]["delta"], "This conversation has 5 messages.");
+}
+
+#[tokio::test]
+async fn the_guarded_route_calls_no_tool_the_page_does_not_have() {
+    let app = server::app();
+    let input = json!({
+        "threadId": "t",
+        "runId": "r1",
+        "messages": [{"id": "m1", "role": "user", "content": "Please send it"}],
+    });
+    let request = Request::post("/agent")
+        .header("host", "app.example")
+        .header("origin", "https://app.example")
+        .header("content-type", "application/json")
+        .header("cookie", "session=demo-ada")
+        .body(Body::from(input.to_string()))
+        .unwrap();
+    let events = events(app.clone().oneshot(request).await.unwrap()).await;
+    assert_eq!(
+        events[2]["delta"],
+        "This page cannot confirm it, so it is not sent."
+    );
+    assert_eq!(
+        events.last().unwrap()["outcome"],
+        json!({"type": "success"})
     );
 }

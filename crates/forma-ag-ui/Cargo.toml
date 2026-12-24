@@ -47,6 +47,34 @@ required-features = ["axum"]
 name = "run_server"
 required-features = ["axum"]
 
+[[test]]
+name = "cross_site"
+required-features = ["axum"]
+
+[[test]]
+name = "input"
+required-features = ["axum"]
+
+[[test]]
+name = "limits"
+required-features = ["axum"]
+
+[[test]]
+name = "no_fetch"
+required-features = ["axum"]
+
+[[test]]
+name = "thread_store"
+required-features = ["axum"]
+
+[[test]]
+name = "tool_results"
+required-features = ["axum"]
+
+[[test]]
+name = "trust_policy"
+required-features = ["axum"]
+
 [[example]]
 name = "run_server"
 required-features = ["axum"]

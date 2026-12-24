@@ -92,7 +92,7 @@ The column follows upstream's harness guide: an unmarked `validate` case is stri
 - Print apart the passes that would hold for almost any implementation.
 
 <!-- generated: readings -->
-- `conformance/core/catalog.yaml`: On the engine only the cases that judge component instances run: the harness generates the validator from the case's catalog, as a build does.
+- `conformance/core/catalog.yaml`: On the engine only the cases that judge component instances run: the harness generates the validator from the case's catalog, as a build does. On the validator a document that names no version is read as 1.0, and `matchesBuiltinCatalog` compares the loaded document with the names in upstream's implementation guide, because the crate has no catalog built in.
 - `conformance/core/error_responses.yaml`: One case names the 0.9 Basic Catalog, which is not vendored. The harness registers an empty catalog with that id and version.
 - `conformance/core/expressions.yaml`: The six `validate` cases go through `formatString`. Two of them expect the step to refuse a bad template: `test_expression_parser_syntax_error_unclosed_brace` and `test_expression_parser_max_depth_exceeded_error`. For these two the harness resolves every bound property after the step, and the first error report is the step's error ([ARCHITECTURE.md](ARCHITECTURE.md), section 4.6).
 - `conformance/core/functions.yaml`: In 1.0 the five check functions return an object with `valid`. An unlabelled case that expects true or false is compared with that member. One case names the 0.9 Basic Catalog: register an empty catalog with that id and version.
@@ -145,6 +145,10 @@ How the engine harness (`packages/a2ui/tests/conformance/`) reads what the rules
 - Each message of a `validate` case goes through `checkMessage` before the processor gets it, and the processor must refuse it with the same code, place and sentence.
 - A `from_json` case judges a component by one catalog alone. A call into another catalog is for that one to judge, so the harness puts a catalog in its place that takes any arguments.
 - A `select_catalog` case is about whose component it is, and its components leave settings out. So the harness gives every catalog of the case that type, with any settings.
+- A case of `functions.yaml` without a surface is about the function alone, and gives values that a message cannot hold as literals, such as a text where a number belongs. They arrive by a binding, as they do in a page. One case leaves out the bound that the schema of `numeric` asks for, and gets one.
+- `openUrl` runs in a gesture there, and the harness records what is opened and how.
+- `item_index_2` is row 2 of the repeated component `item_index`. The engine draws nothing, so the harness finds the row by the list whose template holds the component.
+- `validationResult` is the first entry of `validationResults`, compared by the members the case names.
 - `A2UI_CONFORMANCE_DETAILS=1` also prints why each pending case fails and which passes check little.
 
 A gate test judges only the suites of its own gate, with `{}` as the pending list. So G2 can pass while the validator's list still holds the key of FORMA-503.

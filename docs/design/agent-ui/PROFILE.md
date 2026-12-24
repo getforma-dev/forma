@@ -112,7 +112,8 @@ The [Basic Catalog guide](../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/b
 | `http://host` or `https://host` | Accepted | Accepted, under the page's policy |
 | A relative path on the same host | Refused | Accepted, under the page's policy |
 | `//host`, `https:host`, or an address with a user name | Refused | Refused |
-| Whitespace, a control or format character, or a backslash anywhere | Refused, never trimmed | Refused, never trimmed |
+| Whitespace, a control, format or other invisible character, or a backslash anywhere | Refused, never trimmed | Refused, never trimmed |
+| A complete address that a browser cannot read, such as `https://host:99999/` | Refused | Refused |
 | `mailto:` and `tel:` | Refused. The guide accepts them | Refused |
 | `data:` | Refused | Refused. The guide accepts most image, audio and video types |
 | Any other scheme | Refused | Refused |

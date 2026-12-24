@@ -7,14 +7,15 @@ use std::future::Future;
 
 use serde_json::Value;
 
+use crate::interrupt::PendingInterrupts;
 use crate::sequence::{described, SequenceError, Sequencer};
 use crate::types::{
-    ActivityDeltaEvent, ActivitySnapshotEvent, CustomEvent, Event, JsonPatch, RunErrorEvent,
-    RunFinishedCancelledOutcome, RunFinishedEvent, RunFinishedOutcome, RunFinishedSuccessOutcome,
-    RunStartedEvent, StateDeltaEvent, StateSnapshotEvent, StepFinishedEvent, StepStartedEvent,
-    TextMessageContentEvent, TextMessageEndEvent, TextMessageStartEvent, TokenUsage,
-    ToolCallArgsEvent, ToolCallEndEvent, ToolCallResultEvent, ToolCallResultEventContent,
-    ToolCallStartEvent,
+    ActivityDeltaEvent, ActivitySnapshotEvent, CustomEvent, Event, Interrupt, JsonPatch,
+    RunErrorEvent, RunFinishedCancelledOutcome, RunFinishedEvent, RunFinishedInterruptOutcome,
+    RunFinishedOutcome, RunFinishedSuccessOutcome, RunStartedEvent, StateDeltaEvent,
+    StateSnapshotEvent, StepFinishedEvent, StepStartedEvent, TextMessageContentEvent,
+    TextMessageEndEvent, TextMessageStartEvent, TokenUsage, ToolCallArgsEvent, ToolCallEndEvent,
+    ToolCallResultEvent, ToolCallResultEventContent, ToolCallStartEvent,
 };
 use crate::PROTOCOL_VERSION;
 
@@ -118,8 +119,8 @@ impl RunIds {
 }
 
 /// An open run. Made only by [`start`](Run::start), which sends `RUN_STARTED`.
-/// Ended by [`complete`](Run::complete), [`cancel`](Run::cancel),
-/// [`finish`](Run::finish) or [`fail`](Run::fail).
+/// Ended by [`complete`](Run::complete), [`interrupt`](Run::interrupt),
+/// [`cancel`](Run::cancel), [`finish`](Run::finish) or [`fail`](Run::fail).
 ///
 /// ```
 /// use forma_ag_ui::{Run, RunIds};
@@ -135,7 +136,7 @@ impl RunIds {
 ///
 /// # The end
 ///
-/// The four endings take the run, so an event after one does not compile:
+/// The endings take the run, so an event after one does not compile:
 ///
 /// ```compile_fail,E0382
 /// # use forma_ag_ui::{Run, types::Event};
@@ -242,6 +243,31 @@ impl<S: Sink> Run<S> {
             pending_tool_call_ids: (!pending.is_empty()).then_some(pending),
         };
         self.finish(RunFinishedOutcome::Success(outcome)).await
+    }
+
+    /// Ends the run to ask for something from outside, such as an approval.
+    /// Closes what is open first. The thread's next request brings the answers.
+    ///
+    /// Keep the pending interrupts for the thread before you let go of the sink:
+    /// the response ends with it, and the answers may come right after.
+    ///
+    /// Give each interrupt an id the thread has never used. An answer names only
+    /// the id, so with a second use an old answer would fit the new question.
+    ///
+    /// # Errors
+    ///
+    /// When there is no interrupt, two have one id, an `expiresAt` is not an
+    /// RFC 3339 time (see [`rfc3339`](crate::rfc3339)), a call still waits for
+    /// the page, or the sink does not take an event. The run is then dropped, so
+    /// the stream ends with `RUN_ERROR` and nothing is pending.
+    pub async fn interrupt(
+        mut self,
+        interrupts: Vec<Interrupt>,
+    ) -> Result<(S, PendingInterrupts), RunError<S::Error>> {
+        self.close_open().await?;
+        let pending = PendingInterrupts::new(interrupts.clone());
+        let outcome = RunFinishedOutcome::Interrupt(RunFinishedInterruptOutcome { interrupts });
+        Ok((self.finish(outcome).await?, pending))
     }
 
     /// Ends a run that was stopped before it was done, for a reason that is not

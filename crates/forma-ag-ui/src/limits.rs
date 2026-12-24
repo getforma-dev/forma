@@ -1,0 +1,183 @@
+//! What one owner may ask of the server, and who decides about spending.
+
+use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
+use std::time::Duration;
+
+/// A future behind a pointer, so that the traits of this crate work as `Arc<dyn …>`.
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// The limits of a run endpoint. Going over one is an HTTP error, never a stream.
+///
+/// Nesting is no field: a request is read to [`MAX_DEPTH`](crate::check::MAX_DEPTH)
+/// levels, the depth a page reads too. Neither is one open run for each thread.
+///
+/// ```
+/// use forma_ag_ui::Limits;
+///
+/// let limits = Limits { runs_per_owner: 2, ..Limits::default() };
+/// assert_eq!(limits.body_bytes, 2_097_152);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// The size of a request body.
+    pub body_bytes: usize,
+    /// The time a client has to send the whole body.
+    pub body_time: Duration,
+    /// How many messages of a request are looked at, counted from the last. A
+    /// longer list is served: the history comes from the server's store.
+    pub messages: usize,
+    /// The requests of one owner in any 60 seconds. `usize::MAX` turns it off.
+    pub requests_per_minute: usize,
+    /// The runs one owner may have open.
+    pub runs_per_owner: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            body_bytes: 2_097_152,
+            body_time: Duration::from_secs(30),
+            messages: 200,
+            requests_per_minute: 60,
+            runs_per_owner: 4,
+        }
+    }
+}
+
+/// Asked before each run, when everything else has passed and nothing is saved.
+///
+/// This is where an application looks at its own ledger. The crate knows no
+/// prices, and its own limits count in the memory of one process.
+///
+/// ```
+/// use forma_ag_ui::{BoxFuture, RunBudget};
+///
+/// struct Ledger;
+///
+/// impl RunBudget for Ledger {
+///     fn allow<'a>(&'a self, owner: &'a str, _thread_id: &'a str) -> BoxFuture<'a, bool> {
+///         Box::pin(async move { credit_of(owner).await > 0 })
+///     }
+/// }
+/// # async fn credit_of(_owner: &str) -> u32 { 1 }
+/// ```
+pub trait RunBudget: Send + Sync {
+    /// Whether this owner may start a run on this thread now.
+    fn allow<'a>(&'a self, owner: &'a str, thread_id: &'a str) -> BoxFuture<'a, bool>;
+}
+
+impl fmt::Debug for dyn RunBudget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("RunBudget")
+    }
+}
+
+#[cfg(feature = "axum")]
+pub(crate) use gate::{Gate, Lease};
+
+#[cfg(feature = "axum")]
+mod gate {
+    use std::collections::{BTreeSet, HashMap, VecDeque};
+    use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+    use std::time::Duration;
+
+    use tokio::time::Instant;
+
+    use super::Limits;
+    use crate::Rejection;
+
+    const MINUTE: Duration = Duration::from_secs(60);
+
+    /// Counts requests and open runs, by owner, in this process.
+    #[derive(Debug, Default)]
+    pub(crate) struct Gate(Mutex<Counts>);
+
+    #[derive(Debug, Default)]
+    struct Counts {
+        requests: HashMap<String, VecDeque<Instant>>,
+        /// When owners without a recent request were last forgotten.
+        swept: Option<Instant>,
+        /// The threads with an open run.
+        runs: HashMap<String, BTreeSet<String>>,
+    }
+
+    impl Gate {
+        /// Counts a request. One that is refused does not count.
+        pub(crate) fn request(&self, owner: &str, limits: &Limits) -> Result<(), Rejection> {
+            if limits.requests_per_minute == usize::MAX {
+                return Ok(());
+            }
+            let now = Instant::now();
+            let recent = |at: &Instant| now.duration_since(*at) < MINUTE;
+            let mut counts = self.lock();
+            if !counts.swept.as_ref().is_some_and(recent) {
+                counts
+                    .requests
+                    .retain(|_, times| times.back().is_some_and(recent));
+                counts.swept = Some(now);
+            }
+            let times = counts.requests.entry(owner.to_owned()).or_default();
+            while times.front().is_some_and(|at| !recent(at)) {
+                times.pop_front();
+            }
+            if times.len() >= limits.requests_per_minute {
+                return Err(Rejection::TooManyRequests);
+            }
+            times.push_back(now);
+            Ok(())
+        }
+
+        /// Opens a run. It counts until the lease is dropped.
+        pub(crate) fn run(
+            self: &Arc<Self>,
+            owner: &str,
+            thread_id: &str,
+            limits: &Limits,
+        ) -> Result<Lease, Rejection> {
+            let mut counts = self.lock();
+            let open = counts.runs.get(owner);
+            if open.is_some_and(|threads| threads.contains(thread_id)) {
+                return Err(Rejection::ThreadBusy);
+            }
+            if open.map_or(0, BTreeSet::len) >= limits.runs_per_owner {
+                return Err(Rejection::TooManyRuns);
+            }
+            counts
+                .runs
+                .entry(owner.to_owned())
+                .or_default()
+                .insert(thread_id.to_owned());
+            Ok(Lease {
+                gate: Arc::clone(self),
+                owner: owner.to_owned(),
+                thread_id: thread_id.to_owned(),
+            })
+        }
+
+        fn lock(&self) -> MutexGuard<'_, Counts> {
+            self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        }
+    }
+
+    /// The one open run of a thread.
+    #[derive(Debug)]
+    pub(crate) struct Lease {
+        gate: Arc<Gate>,
+        owner: String,
+        thread_id: String,
+    }
+
+    impl Drop for Lease {
+        fn drop(&mut self) {
+            let mut counts = self.gate.lock();
+            if let Some(threads) = counts.runs.get_mut(&self.owner) {
+                threads.remove(&self.thread_id);
+                if threads.is_empty() {
+                    counts.runs.remove(&self.owner);
+                }
+            }
+        }
+    }
+}

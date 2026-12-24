@@ -24,6 +24,14 @@
       "types": "./dist/ag-ui.d.ts",
       "default": "./dist/ag-ui.js"
     },
+    "./define": {
+      "types": "./dist/define.d.ts",
+      "default": "./dist/define.js"
+    },
+    "./build": {
+      "types": "./dist/build.d.ts",
+      "default": "./dist/build.js"
+    },
     "./inspector": {
       "types": "./dist/inspector.d.ts",
       "default": "./dist/inspector.js"

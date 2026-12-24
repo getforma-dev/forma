@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { afterAll, describe, expect, it } from 'vitest';
 import { answerFor, judgeRun, suitesFor, type Outcome, type Pending } from '../../../../scripts/agent-ui-profile.mjs';
-import { activities, createAgUiClient, selectState, state, steps, text, type Event as AgUiEvent, type Message, type RunFailure } from '../../src/index.js';
+import { activities, createAgUiClient, interrupts, metadata, selectState, snapshots, state, steps, text, tools, usage, type Event as AgUiEvent, type Message, type RunFailure } from '../../src/index.js';
 import { replayFetch } from '../../src/testing.js';
 
 // Upstream's event streams, replayed through the whole reader. docs/design/agent-ui/CONFORMANCE.md has the rules.
@@ -12,8 +12,8 @@ const PENDING = JSON.parse(readFileSync(new URL('./pending.json', import.meta.ur
 /** A case that hangs counts as a failure. Each takes a millisecond or two, so only a hang is this slow. */
 const TIME_LIMIT_MS = 10_000;
 
-/** Every family. A ticket that adds one adds it here. */
-const FAMILIES = [text(), steps(), activities(), state()];
+/** Every family. A ticket that adds one adds it here, before `metadata()`. */
+const FAMILIES = [text(), steps(), activities(), state(), snapshots(), usage(), interrupts(), tools(), metadata()];
 
 /**
  * Why each stream that must be refused is refused, by our own rule: a protocol rule, or the place of the malformed
@@ -39,6 +39,8 @@ const REFUSED_FOR: Record<string, { rule: string } | { malformed: string }> = {
 
 /** Our code for each warning a fixture names, which again is the reference client's wording. */
 const WARNED_AS: Record<string, string> = {
+  'producer-declares-newer-version-warns': 'newer-version:1.1',
+  'producer-declares-uninterpretable-version-warns': 'unreadable-version:draft',
   'state-delta-unappliable-warns-and-keeps': 'patch-not-applied:STATE_DELTA: /absent/deeper does not resolve',
   'state-delta-unknown-op-dropped': 'stripped:STATE_DELTA/delta/0',
   'unknown-event-dropped': 'dropped-event:FUTURE_EVENT',
@@ -50,7 +52,6 @@ const WARNED_AS: Record<string, string> = {
 /** Passes that nearly any reader would give, and why. Printed apart. */
 const WEAK: Record<string, string> = {
   'encrypted-value-unknown-entity-tolerated': 'we do not reduce encrypted values, so nothing looks for the item',
-  'producer-declares-same-version-quiet': 'silent as long as nothing compares versions (FORMA-471)',
 };
 
 interface Fixture {

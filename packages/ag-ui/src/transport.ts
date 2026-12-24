@@ -1,38 +1,12 @@
+import { ReaderError, messageOf } from './failure.js';
 import type { Message, RunAgentInput } from './generated/types.js';
 import type { Limits } from './limits.js';
+import { placeMissing } from './messages.js';
 import type { RunFailure } from './store.js';
 import { AG_UI_PROTOCOL_VERSION } from './version.js';
 
 /** What one request asks. The client adds the version it speaks. */
 export type RunRequest = Omit<RunAgentInput, 'protocolVersion'>;
-
-/** The request got no event stream. */
-export class RequestError extends Error {
-  constructor(readonly failure: RunFailure) {
-    super(failure.message);
-  }
-}
-
-/** Puts a tool result after the message that holds its call and the results already there, and any other message at the end. */
-export function place(messages: Message[], message: Message): void {
-  let at = message.role === 'tool'
-    ? messages.findIndex(each => each.role === 'assistant' && each.toolCalls?.some(call => call.id === message.toolCallId)) + 1
-    : 0;
-  if (at === 0) at = messages.length;
-  else while (messages[at]?.role === 'tool') at++;
-  messages.splice(at, 0, message);
-}
-
-/** Places each message whose id `messages` does not hold yet. */
-export function placeMissing(messages: readonly Message[], added: readonly Message[]): Message[] {
-  const placed = [...messages];
-  const held = new Set(messages.map(({ id }) => id));
-  for (const message of added) if (!held.has(message.id)) {
-    held.add(message.id);
-    place(placed, message);
-  }
-  return placed;
-}
 
 // The standard forbids sending an activity: it is what the page draws, not what was said.
 const isSent = (message: Message | null | undefined): boolean => message?.role !== 'activity';
@@ -43,11 +17,9 @@ const isSent = (message: Message | null | undefined): boolean => message?.role !
  */
 export function buildInput(request: RunRequest, offers: readonly Partial<RunAgentInput>[], enforce: (input: unknown) => RunAgentInput): RunAgentInput {
   const { messages: own } = request;
-  const input = enforce({ ...request, messages: Array.isArray(own) ? own.filter(isSent) : own, protocolVersion: AG_UI_PROTOCOL_VERSION });
-  const members = input as unknown as Record<string, unknown>;
+  let input = enforce({ ...request, messages: Array.isArray(own) ? own.filter(isSent) : own, protocolVersion: AG_UI_PROTOCOL_VERSION });
   for (const { messages = [], ...offer } of offers) {
-    input.messages = placeMissing(input.messages, messages.filter(isSent));
-    for (const [name, value] of Object.entries(offer)) members[name] ??= value;
+    input = { ...offer, ...input, messages: placeMissing(input.messages, messages.filter(isSent)) };
   }
   return enforce(input);
 }
@@ -115,11 +87,11 @@ async function refusal(response: Response, limits: Limits, signal: AbortSignal, 
   return failure;
 }
 
-/** Sends the request. Gives the body of an event stream, or `null` for one without a body. Throws `RequestError` for anything else. */
+/** Sends the request. Gives the body of an event stream, or `null` for one without a body. Throws the failure for anything else. */
 export async function openStream(
-  url: string, body: string, send: typeof fetch, limits: Limits, signal: AbortSignal, heard: () => void,
+  url: string, body: string, limits: Limits, signal: AbortSignal, heard: () => void, send = fetch,
 ): Promise<ReadableStream<Uint8Array> | null> {
-  if (!isSameOrigin(url)) throw new RequestError({ kind: 'network', message: "the endpoint is not on the page's own origin" });
+  if (!isSameOrigin(url)) throw new ReaderError({ kind: 'network', message: "the endpoint is not on the page's own origin" });
   let response: Response;
   try {
     response = await untilAborted(send(url, {
@@ -131,9 +103,9 @@ export async function openStream(
       signal,
     }), signal);
   } catch (error) {
-    throw new RequestError({ kind: 'network', message: error instanceof Error ? error.message : 'the request failed' });
+    throw new ReaderError({ kind: 'network', message: messageOf(error) });
   }
-  const type = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase();
-  if (!response.ok || type !== 'text/event-stream') throw new RequestError(await refusal(response, limits, signal, heard));
+  const isStream = /^text\/event-stream\s*(;|$)/i.test(response.headers.get('Content-Type') ?? '');
+  if (!response.ok || !isStream) throw new ReaderError(await refusal(response, limits, signal, heard));
   return response.body;
 }

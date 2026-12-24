@@ -12,8 +12,8 @@ mod typed;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use forma_a2ui::check::{check, Issue, Kind};
 use forma_a2ui::schema::{place, SCHEMA};
+use forma_a2ui::table::{check, Issue, Kind};
 use serde_json::Value;
 
 fn repository() -> PathBuf {

@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { A2UI, errorCodes } from './agent-ui-codegen/a2ui.mjs';
-import { buildChecks } from './agent-ui-codegen/checks.mjs';
+import { buildChecks } from '../packages/a2ui/src/build/checks.ts';
 import { functionsOf, generate, readSource, REPOSITORY, SOURCES } from './agent-ui-codegen/index.mjs';
-import { readModel, SchemaError } from './agent-ui-codegen/model.mjs';
+import { readModel, SchemaError } from '../packages/a2ui/src/build/model.ts';
 
 const text = path => readFileSync(join(REPOSITORY, A2UI.vendor, path), 'utf8');
 const documents = () => A2UI.documents.map(({ path, ...entry }) => ({ ...entry, schema: JSON.parse(text(path)) }));
@@ -112,7 +112,7 @@ test('a page pays for the Basic Catalog only through its own entry', () => {
   const source = join(REPOSITORY, 'packages/a2ui/src');
   const importers = readdirSync(source, { recursive: true }).filter(file => file.endsWith('.ts') && !file.startsWith('generated'))
     .filter(file => /generated\/basic-/.test(readFileSync(join(source, file), 'utf8')));
-  assert.deepEqual(importers, ['basic.ts']);
+  assert.deepEqual(importers.sort(), ['basic.ts', 'basic/functions.ts']);
 
   // One file with every table in it, as a bundler writes a shared chunk, and then a page that uses one of them.
   const bundle = contents => buildSync({ stdin: { contents, resolveDir: REPOSITORY, loader: 'ts' }, bundle: true, write: false, format: 'esm', target: 'es2022' }).outputFiles[0].text;

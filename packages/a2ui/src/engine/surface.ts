@@ -17,7 +17,7 @@ export interface Environment {
   readonly locale: string;
   readonly timeZone: string | undefined;
   now(): Date;
-  /** Asked before `openUrl` opens an address that passed the engine's own check. False refuses it. */
+  /** Asked before `openUrl` opens an address that passed the engine's own check. Only `true` opens it, so the answer cannot wait: a promise refuses. */
   onOpenUrl?(url: string): boolean;
 }
 
@@ -146,6 +146,8 @@ export class SurfaceModel<out I = unknown> {
   readonly sendDataModel: boolean;
   readonly environment: Environment;
   readonly dataModel: DataModel;
+  /** What the functions keep between calls: see `FunctionContext.once`. */
+  readonly kept = new Map<string, unknown>();
 
   private readonly host: SurfaceHost<I>;
   private readonly tree: ComponentTree;

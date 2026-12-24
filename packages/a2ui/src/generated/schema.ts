@@ -113,3 +113,6 @@ export const CHECKS: Place<'A2UI_SCHEMA'> = 55;
 export const CHECK_RULE: Place<'A2UI_SCHEMA'> = 56;
 export const COMPONENT_COMMON: Place<'A2UI_SCHEMA'> = 58;
 export const SURFACE: Place<'A2UI_SCHEMA'> = 59;
+
+/** Names the rows of A2UI_SCHEMA. A catalog that was generated over other rows does not fit them. */
+export const A2UI_SCHEMA_ID = '46c5abb5';

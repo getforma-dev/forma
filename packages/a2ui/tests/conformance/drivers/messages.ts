@@ -1,7 +1,7 @@
 // `validate` and `process_messages`, the one-message cases of the specification's own tests, and the timing cases.
 import assert from 'node:assert/strict';
 import type { Rules } from '../../../../../scripts/agent-ui-profile.mjs';
-import { MessageProcessor, resolveDynamic, STRICT_VALIDATION, type A2uiReport, type ValidationConfig } from '../../../src/engine.js';
+import { MessageProcessor, reportOf, resolveDynamic, STRICT_VALIDATION, type A2uiReport, type ValidationConfig } from '../../../src/engine.js';
 import { checkMessage, refusalOf } from '../../../src/engine/check.js';
 import { settingsOf } from '../../../src/engine/validation.js';
 import { catalogFromDocument } from '../../../src/testing.js';
@@ -10,13 +10,18 @@ import { assertError, assertRoutes, assertSurfaces, evaluationOf, REFUSES_THE_CA
 import { settingsFor } from '../settings.js';
 import { isFields, LABELS, onlyKeys, readUpstreamJson, type Case, type Fields } from '../suites.js';
 
-/** Upstream expects the step to refuse a bad template. Ours costs the one binding, so these cases read every binding first. */
-const READS_BINDINGS = new Set(['test_expression_parser_syntax_error_unclosed_brace', 'test_expression_parser_max_depth_exceeded_error']);
+/**
+ * Upstream expects the step to refuse a bad template, as a ValidationError. Ours costs the one binding, so these cases read
+ * every binding first, and expect the code that the engine reports for it.
+ */
+const READS_BINDINGS: ReadonlyMap<string, string> = new Map([
+  ['test_expression_parser_syntax_error_unclosed_brace', 'EXPRESSION_ERROR'], ['test_expression_parser_max_depth_exceeded_error', 'RECURSION_LIMIT_EXCEEDED'],
+]);
 
 function readBindings(processor: MessageProcessor): void {
   for (const surface of processor.surfaceIds().map(id => processor.surface(id))) for (const id of surface?.componentIds() ?? []) {
     const { id: _, component: __, ...properties } = surface!.component(id).definition()!;
-    for (const value of Object.values(properties)) resolveDynamic(value, evaluationOf(surface!));
+    for (const value of Object.values(properties)) resolveDynamic(value, evaluationOf(surface!, { failed: error => surface!.report(reportOf(error, id)) }));
   }
 }
 
@@ -31,7 +36,7 @@ export function processMessages(testCase: Case, rules?: Rules, send: Send = (pro
   if (input !== undefined || calls.length === 0) calls.push({ messages: input ?? [], expect, expectError });
   else calls.push({ ...calls.pop(), ...(expect !== undefined && { expect }), ...(expectError !== undefined && { expectError }) });
 
-  const processor = new MessageProcessor({ catalogs: catalogsFor(testCase, [input, steps]), validation: settingsFor(rules) });
+  const processor = new MessageProcessor({ catalogs: catalogsFor(testCase, [input, steps]), validation: settingsFor(rules), locale: 'en-US' });
   const reports: A2uiReport[] = [];
   processor.onReport(report => reports.push(report));
   for (const [index, call] of calls.entries()) {
@@ -40,8 +45,14 @@ export function processMessages(testCase: Case, rules?: Rules, send: Send = (pro
     reports.length = 0;
     const config = call.validationConfig ?? validationConfig;
     send(processor, call.messages ?? call.payload ?? [], isFields(config) ? config : undefined);
-    if (READS_BINDINGS.has(testCase.name)) readBindings(processor);
-    if (call.expectError !== undefined) {
+    const reported = READS_BINDINGS.get(testCase.name);
+    if (reported !== undefined) {
+      assert.deepEqual(reports, [], `${where}: the message itself is accepted`);
+      readBindings(processor);
+      // The sentence says which rule it was.
+      assertError({ message: (call.expectError as Fields).message }, reports, where);
+      assert.deepEqual(reports.map(({ code }) => code), [reported]);
+    } else if (call.expectError !== undefined) {
       assertError(call.expectError, reports, where);
       if (REFUSES_THE_CALL.has(testCase.name)) assert.match(reports[0]?.path ?? '', /^\/components\/\d+\/./, `${where}: the call is refused, not the component`);
     } else {
@@ -75,7 +86,7 @@ export function validate(testCase: Case, rules?: Rules): void {
 export function schemaCase(testCase: Case, rules?: Rules): void {
   onlyKeys(testCase, [...LABELS, 'schema', 'catalog', 'valid', 'data'], 'the case');
   const catalog = testCase.catalog === undefined ? basicCatalog() : catalogFromDocument(readUpstreamJson(`specification/v1_0/test/${String(testCase.catalog)}`));
-  const processor = new MessageProcessor({ catalogs: [catalog], validation: settingsFor(rules) });
+  const processor = new MessageProcessor({ catalogs: [catalog], validation: settingsFor(rules), locale: 'en-US' });
   const reports: A2uiReport[] = [];
   processor.onReport(report => reports.push(report));
   const { data } = testCase;
@@ -112,7 +123,7 @@ export function measureGrowth(testCase: Case): void {
   const catalogs = (testCase.catalogPaths as string[]).map(catalogAt);
   const [small, large] = (testCase.sizes as number[]).map(size => JSON.parse(expand(testCase.payload as unknown[], size)) as unknown[]);
   const time = (messages: unknown[]): number => {
-    const processor = new MessageProcessor({ catalogs, validation });
+    const processor = new MessageProcessor({ catalogs, validation, locale: 'en-US' });
     const errors: A2uiReport[] = [];
     processor.onReport(report => errors.push(report));
     const start = performance.now();

@@ -37,11 +37,143 @@ family reads still reaches `onEvent`, checked.
 | `truncated` | The stream was cut or went silent. What came before the cut is still there |
 | `aborted` | `stop()`, `dispose()`, or the page went away |
 
+## The families
+
+| Family | Read it with | What it does |
+|---|---|---|
+| `text()` | `selectMessages` | Messages, put together from their pieces |
+| `steps()` | `selectSteps` | The phases of a run |
+| `activities()` | `selectActivities` | Activities and the changes to them |
+| `state()` | `selectState` | The state shared with the agent: whole copies, and changes as JSON Patch. It goes back with the next request |
+| `snapshots()` | `store.conversation()` | The conversation as the agent restates it, which is how a thread comes back after a reload |
+| `metadata()` | `message.metadata` | Gathers the metadata of each event onto the message or tool call it builds. Name it last |
+| `usage()` | `selectUsage` | The tokens the last run used, for each provider and model and in total. An absent count is unknown, not zero |
+
+What a selector gives is for reading only. An object that did not change is the same object as
+before. A state or activity snapshot, or the `state` of a request, is compared as a whole: one that differs replaces every object in it.
+
+## Draw it with Forma
+
+`mirror` makes a tracked getter from any selector. What reads it runs again only when the selected value changed.
+
+```ts
+import { createComputed, createList, h } from '@getforma/core';
+import { selectMessages, selectUsage } from '@getforma/ag-ui';
+import { mirror } from '@getforma/ag-ui/forma';
+
+const messages = mirror(client.store, selectMessages);
+const ids = mirror(client.store, store => selectMessages(store).map(({ id }) => id));
+const tokens = mirror(client.store, store => selectUsage(store)?.total.totalTokens);
+
+createList(ids, id => id, id => {
+  const own = createComputed(() => messages().find(message => message.id === id));
+  return h('li', null, () => String(own()?.content));
+});
+```
+
+A mirror ends with the root, effect or component it is made in.
+
+## Rules
+
 One client serves one thread, because its store holds that thread's messages and state. For another
 conversation, make another client.
 
 `run()` rejects only when a run is already open. The endpoint must be on the page's own origin, and
 every try needs a new `runId`. `limits` changes a cap and cannot remove one.
+
+## Tools the page runs
+
+The agent may call a tool that lives in the page. The run then finishes with the call unanswered, the
+page runs the tool, and the next request carries the result.
+
+```ts
+import { createToolRegistry, selectPendingToolCalls, tools } from '@getforma/ag-ui';
+
+const registry = createToolRegistry();   // one for each client
+registry.register({
+  name: 'show_on_map', description: 'Shows a place on the map.',
+  parameters: { type: 'object', properties: { place: { type: 'string' } }, required: ['place'] },
+}, args => map.show(args), 'read-only');
+
+const client = createAgUiClient({ url: '/agent', families: [text(), tools(registry)] });
+// After a run has finished:
+const pending = selectPendingToolCalls(client.store);
+if (pending.length > 0) {
+  await Promise.all(pending.map(registry.run));
+  await client.run({ threadId, runId: crypto.randomUUID(), messages: client.store.conversation() });
+}
+```
+
+- Never give one registry to two clients, also not one after the other. An answer that comes after the first client
+  was disposed would go out with the next request of the second, on another thread.
+- Only a registered tool runs, at most once for a call, with arguments that fit its `parameters`.
+- `parameters` may use `type`, `enum`, `properties`, `required`, `additionalProperties`, `items`, `minItems`,
+  `minimum`, `maximum` and `pattern`. `register` throws for a keyword it could not check,
+  and for an `enum` of objects or lists.
+- A call that cannot run is answered with the reason. When a tool throws, the page hears the error through
+  `reportError`, and the agent hears only that the tool failed. To tell the agent more, return it.
+- There is no time limit. If the next request goes out first, the call is answered as unfinished and a later result is dropped.
+- Say what each tool does: `'read-only'` or `'side-effects'`. Anything else counts as side effects.
+
+### Ask before a tool with side effects
+
+Such a tool runs only once the person allowed that call, in a control of your own. The package draws nothing.
+
+```ts
+const registry = createToolRegistry({
+  // Your dialog, outside anything the agent draws. It closes when `signal` aborts.
+  consent: async ({ tool, args, signal }) => {
+    const choice = await confirmDialog({ title: tool.description, details: args, signal });
+    if (choice === 'always') registry.grant(tool.name, 'until this page closes');
+    return choice === 'once' || choice === 'always';
+  },
+});
+registry.register(deleteProject, args => api.deleteProject(args), 'side-effects');
+```
+
+- Return `true` only for a press of the person's. Any other value is a no.
+- Show `args`: they are frozen, and they are exactly what the tool gets. What the agent wrote in them, in
+  `call.metadata` or in its state is its own claim, never a consent.
+- One question is open at a time, in the order of the calls. `askTogether: true` asks about all at once.
+- `grant(name, scope)` lets one tool run without asking until `withdraw(name)`. A yes is never remembered by itself.
+- A call that changed before its tool started is asked about again. So is one whose scope was withdrawn before then.
+- To refuse everything that waits, call `registry.closeConsent()`, for example from a "No to all" button.
+
+| What happens | The tool | The agent hears | `answer` in the record |
+|---|---|---|---|
+| The person says no | Does not run | "the person did not allow it" | `refused` |
+| `consent` throws or rejects | Does not run. The page hears it through `reportError` | The same | `failed` |
+| Nobody answers | The call waits, without a time limit. When the next request is built, or the same response starts another run, the question closes for good | The same | `unanswered` |
+| The page leaves the conversation | Does not run. Call `registry.closeConsent()` where you call `dispose()` | The same, if this page sends another request | `unanswered` |
+| The page is closed or reloaded | Does not run | Nothing from this page. The server still has the call without an answer | None: the record was in the page |
+
+`selectToolRecords(store)` gives the last 200 calls that the page was asked to run, as plain data: `name`, `args`, `effect`,
+`askedAt`, `answer`, `scope`, `decidedAt` and `ran`. Only the registry writes them. So draw "allowed by you" from
+a record, never from what the agent says.
+
+`selectToolCalls(store)` gives every call, the agent's own included, with `open`, `args` or `problem`, and `result`.
+
+## Answer what the agent asks
+
+An agent that needs an approval ends its run with interrupts. With `interrupts()` among the families, the
+store holds them, and nothing but an answer to all of them is sent.
+
+```ts
+import { resume, selectInterrupts } from '@getforma/ag-ui';
+
+const entries = selectInterrupts(client.store).map(({ id, expired }) => (!expired && approved.has(id)
+  ? { interruptId: id, status: 'resolved' as const, payload: { approved: true } }
+  : { interruptId: id, status: 'cancelled' as const }));
+await client.run({ threadId, runId: crypto.randomUUID(), ...resume(client.store, entries) });
+```
+
+- A request that leaves one out, answers one twice, names another or resolves an expired one settles
+  `rejected`. `failure.message` names the interrupt, and all of them still wait.
+- `expired` goes by the page's clock when it is read. No event says when, so set a timer for `expiresAt`
+  if you draw it. An expired interrupt can only be cancelled.
+- If the connection is lost before the next run starts, the interrupts still wait here. Send the answers
+  again with a new `runId`: the server counts an answer once and goes on.
+- Without `interrupts()` the client does not hold the next request back, and the server has to.
 
 The Rust side is [`forma-ag-ui`](../../crates/forma-ag-ui/README.md).
 

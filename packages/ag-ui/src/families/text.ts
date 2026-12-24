@@ -1,11 +1,12 @@
 import type { AssistantMessage, DeveloperMessage, Message, SystemMessage, UserMessage } from '../generated/types.js';
-import { checkAllClosed, checkItem } from '../sequence.js';
+import { present } from '../json.js';
+import { checkItems } from '../sequence.js';
 import type { EventFamily, RunStore } from '../store.js';
 
 /** A message with `open`: whether its end is still to come. It stays open when the stream is cut, because its end never came. */
 export type TextMessage = (DeveloperMessage | SystemMessage | AssistantMessage | UserMessage) & { open: boolean };
 
-const isText = (message: Message): message is DeveloperMessage | SystemMessage | AssistantMessage | UserMessage =>
+export const isText = (message: Message): message is DeveloperMessage | SystemMessage | AssistantMessage | UserMessage =>
   message.role === 'assistant' || message.role === 'user' || message.role === 'system' || message.role === 'developer';
 
 /** The messages themselves are in the conversation. */
@@ -21,8 +22,7 @@ const TEXT: EventFamily<TextState> = {
   types: ['TEXT_MESSAGE_START', 'TEXT_MESSAGE_CONTENT', 'TEXT_MESSAGE_END', 'RUN_FINISHED', 'RUN_ERROR'],
   init: () => ({ open: [], views: new WeakMap() }),
   check(event, { open }) {
-    if (event.type === 'RUN_FINISHED') checkAllClosed(open, 'message');
-    else if ('messageId' in event) checkItem(event, `message ${event.messageId}`, open.includes(event.messageId ?? ''), event.type === 'TEXT_MESSAGE_START');
+    checkItems(event, 'message', open, 'TEXT_MESSAGE_START', 'messageId' in event ? event.messageId : undefined);
   },
   reduce(event, draft) {
     const { conversation, state } = draft;
@@ -32,7 +32,7 @@ const TEXT: EventFamily<TextState> = {
         draft.state = { ...state, open: [...state.open, id] };
         // A closed message may be opened again. It goes on where it stopped, and what it was stands.
         if (!conversation.get(id)) {
-          conversation.put({ id, role, content: '', ...(name !== undefined && { name }), ...(subagentRunId !== undefined && { subagentRunId }) });
+          conversation.put(present({ id, role, content: '', name, subagentRunId }));
         }
         return;
       }

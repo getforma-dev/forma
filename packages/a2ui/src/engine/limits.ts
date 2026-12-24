@@ -16,8 +16,12 @@ export const MAX_SURFACES = 32;
 export const MAX_EXPRESSION_NESTING = 100;
 /** Characters in one `${...}` template. */
 export const MAX_EXPRESSION_LENGTH = 10_000;
-/** Parts in one `${...}` template. */
+/** Parts in one `${...}` template, and calls inside one evaluation. */
 export const MAX_EXPRESSION_PARTS = 1_000;
+/** Characters that the templates of one evaluation may write. */
+export const MAX_EXPRESSION_OUTPUT = 100_000;
+/** Characters of the texts that the functions of one evaluation may be given, or make from an object: ten of the largest event. */
+export const MAX_EXPRESSION_INPUT = 10_000_000;
 /** Code points in the pattern and in the value that `regex` takes. */
 export const MAX_REGEX_PATTERN = 256;
 export const MAX_REGEX_VALUE = 4_096;

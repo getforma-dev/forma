@@ -1,5 +1,6 @@
 import type { Event as AgUiEvent, EventType, Message, RunAgentInput, RunFinishedOutcome } from './generated/types.js';
 import type { Limits } from './limits.js';
+import { placeMissing } from './messages.js';
 import type { SequenceRule } from './sequence.js';
 
 /**
@@ -46,10 +47,15 @@ export interface EventFamily<S = unknown> {
   /** Throws `ProtocolViolation` when the event breaks the family's order. Changes nothing. */
   check?(event: AgUiEvent, state: S): void;
   reduce(event: AgUiEvent, draft: Draft<S>): void;
-  /** Clears what does not outlive a request, or a run inside one response. */
-  reset?(draft: Draft<S>, at: 'request' | 'run'): void;
+  /**
+   * Clears what does not outlive a request, or a run inside one response. A family that also changes when no event comes
+   * keeps `notify`, which tells the store's subscribers.
+   */
+  reset?(draft: Draft<S>, at: 'request' | 'run', notify: () => void): void;
   /** The request, as it was sent, when its first run has started: what the run's changes build on. Comes after `reset`. */
   start?(input: RunAgentInput, draft: Draft<S>): void;
+  /** Throws when the request, with every offer in it, may not be sent. The run then settles as `rejected`. */
+  checkRequest?(input: RunAgentInput, state: S): void;
   /** What this family offers for the next request. */
   input?(state: S): Partial<RunAgentInput>;
 }
@@ -63,6 +69,7 @@ export interface Draft<S> {
 }
 
 export interface Conversation {
+  all(): readonly Message[];
   get(id: string): Message | undefined;
   /** In place of the message with that id, else at the end. */
   put(message: Message): void;
@@ -78,11 +85,10 @@ export interface Settlement {
 /** The client's side of a store: the only way to change one. */
 export interface StoreWriter {
   begin(): void;
-  /** Resets every family for a run. The first run of a response brings the request that it answers. */
+  /** Resets every family for a run. The first run of a response brings the request that it answers, and with it what the page sent. */
   startRun(input?: RunAgentInput): void;
   /** Lets every family that lists the event reduce it. */
   reduce(event: AgUiEvent): void;
-  replaceConversation(messages: readonly Message[]): void;
   warn(code: string): void;
   notify(): void;
   settle(settlement: Settlement): void;
@@ -127,6 +133,7 @@ export function createRunStore(): RunStore {
 
   const indexOf = (id: string) => messages.findIndex(message => message.id === id);
   const conversation: Conversation = {
+    all: () => messages,
     get: id => messages[indexOf(id)],
     put(message) {
       const index = indexOf(message.id);
@@ -163,7 +170,7 @@ export function createRunStore(): RunStore {
         states.set(family.name, draft.state);
       };
       const reset = (at: 'request' | 'run') => {
-        for (const family of families) update(family, draft => family.reset?.(draft, at));
+        for (const family of families) update(family, draft => family.reset?.(draft, at, notify));
       };
       const notify = () => {
         // One that left while the others were told, `dispose()` included, is told no more.
@@ -177,6 +184,8 @@ export function createRunStore(): RunStore {
           notify();
         },
         startRun(input) {
+          // The request has begun to count, so what the page sent is now part of the conversation.
+          if (input) messages = placeMissing(messages, input.messages);
           reset('run');
           if (input) for (const family of families) update(family, draft => family.start?.(input, draft));
         },
@@ -185,7 +194,6 @@ export function createRunStore(): RunStore {
           if (!FAMILYLESS.includes(type) && !families.some(family => family.types !== 'all' && lists(family, type))) warn(`unreduced-event:${type}`);
           for (const family of families) if (lists(family, type)) update(family, draft => family.reduce(event, draft));
         },
-        replaceConversation: conversation.replace,
         warn,
         notify,
         settle(settlement) {

@@ -81,6 +81,20 @@ describe('the run store', () => {
     expect(client.store.state(broken)).toBe(1);
   });
 
+  it('a family that throws is reported once, as a defect of the page, and a broken order is not', async () => {
+    const reportError = vi.fn();
+    vi.stubGlobal('reportError', reportError);
+    try {
+      const bug = new Error('a bug in a family');
+      const broken: EventFamily<undefined> = { name: 'broken', types: ['CUSTOM'], init: () => undefined, reduce: () => { throw bug; } };
+      expect((await respond([frame(STARTED, CUSTOM, FINISHED)], { families: [broken] })).result.failure?.kind).toBe('internal');
+      expect(reportError.mock.calls).toEqual([[bug]]);
+      const [, content] = message('m', 'x');
+      expect((await respond([frame(STARTED, content, FINISHED)], { families: [text()] })).result.failure?.kind).toBe('protocol');
+      expect(reportError).toHaveBeenCalledTimes(1);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('families that list one type run in the order the page gave', async () => {
     const order: string[] = [];
     const named = (name: string): EventFamily<undefined> => ({ name, types: ['CUSTOM'], init: () => undefined, check: () => void order.push(`check ${name}`), reduce: () => void order.push(name) });

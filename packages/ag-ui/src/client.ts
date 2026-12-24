@@ -1,12 +1,16 @@
+import { createChunkExpander } from './chunks.js';
 import { MalformedEventError, enforce, enforceInput } from './enforce.js';
+import { ReaderError, messageOf } from './failure.js';
 import type { Event as AgUiEvent, RunAgentInput } from './generated/types.js';
-import { LimitError, resolveLimits, type Limits } from './limits.js';
-import { ProtocolViolation, createRunSequence } from './sequence.js';
+import { present } from './json.js';
+import { keepWithin, resolveLimits, type Limits } from './limits.js';
+import { createRunSequence } from './sequence.js';
 import { SseDecoder } from './sse.js';
 import { openRunSignal, type RunSignal } from './stop.js';
 import { createRunStore, safely, writeTo, type EventFamily, type RunFailure, type RunStatus, type RunStore, type Settlement } from './store.js';
 import { startTimeouts, type Timeouts } from './timeout.js';
-import { RequestError, buildInput, openStream, placeMissing, readChunks, type RunRequest } from './transport.js';
+import { buildInput, openStream, readChunks, type RunRequest } from './transport.js';
+import { versionWarning } from './version.js';
 
 /**
  * Sees each parsed payload first, before anything is checked, so it can translate a shape. `null` drops it.
@@ -64,18 +68,14 @@ const LONGEST_STRETCH_MS = 50;
 type Settled = Settlement & RunResult;
 
 function rejected(error: unknown): Settled {
-  const message = error instanceof Error ? error.message : 'a stage of the reader failed';
-  const failure: RunFailure = error instanceof RequestError ? error.failure
-    : error instanceof LimitError ? { kind: 'limit', message, limit: error.limit }
-    : error instanceof ProtocolViolation ? { kind: 'protocol', message, rule: error.rule }
-    : { kind: error instanceof MalformedEventError ? 'malformed' : 'internal', message };
-  // Only an internal failure is a defect in the page, so only it needs its stack.
-  if (failure.kind === 'internal') globalThis.reportError?.(error);
-  return { status: 'rejected', failure };
+  if (error instanceof ReaderError) return { status: 'rejected', failure: error.failure };
+  // Only a defect in the page needs its stack.
+  globalThis.reportError?.(error);
+  return { status: 'rejected', failure: { kind: 'internal', message: messageOf(error) } };
 }
 
 export function createAgUiClient(options: ClientOptions): AgUiClient {
-  const { url, families, middleware = [], store = createRunStore(), fetch: send = (input, init) => globalThis.fetch(input, init) } = options;
+  const { url, families, middleware = [], store = createRunStore() } = options;
   const limits = resolveLimits(options.limits);
   const writer = writeTo(store, families, limits);
   // The state and the conversation belong to a thread, so the first request settles which.
@@ -93,19 +93,22 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
     const { threadId, runId } = input;
     if (thread !== undefined && threadId !== thread) throw new MalformedEventError('request/threadId: this client serves another thread');
     if (sentIds.has(runId)) throw new MalformedEventError('request/runId: it was used before on this thread');
+    for (const family of families) family.checkRequest?.(input, store.state(family));
     thread = threadId;
     sentIds.add(runId);
     const body = JSON.stringify(input);
     safely(() => hooks.onRequest?.(input));
-    const stream = await openStream(url, body, send, limits, signal, timeouts.heard);
+    const stream = await openStream(url, body, limits, signal, timeouts.heard, options.fetch);
     if (!stream) return { status: 'truncated' };
 
+    const expand = createChunkExpander();
     const checkOrder = createRunSequence(families, store);
     const decoder = new SseDecoder(limits);
     // How the last run ended. A response may replay earlier runs before the one that was asked for.
     let ended: Settled | undefined;
+    // The request as it was sent, until a run has started.
+    let sent: RunAgentInput | undefined = JSON.parse(body);
     let isReplay = false;
-    let sent: string | undefined = body;
     let bytes = 0;
     let events = 0;
     let lastTurn = performance.now();
@@ -113,19 +116,17 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
     const accept = (event: AgUiEvent) => {
       checkOrder(event);
       if (event.type === 'RUN_STARTED') {
-        // FORMA-471: the warning for a newer `event.protocolVersion` goes here.
-        // The request has begun to count, so what the page sent is now part of the conversation.
-        const first = sent === undefined ? undefined : JSON.parse(sent) as RunAgentInput;
-        if (first) writer.replaceConversation(placeMissing(store.conversation(), first.messages));
-        writer.startRun(first);
+        const newer = versionWarning(event.protocolVersion);
+        if (newer) writer.warn(newer);
+        writer.startRun(sent);
         sent = ended = undefined;
         isReplay = event.runId !== runId;
       } else if (event.type === 'RUN_FINISHED') {
         const { outcome = { type: 'success' }, result } = event;
-        ended = { status: 'finished', outcome, ...(result !== undefined && { result }) };
+        ended = present({ status: 'finished', outcome, result });
       } else if (event.type === 'RUN_ERROR') {
         const { message, code } = event;
-        ended = { status: 'failed', failure: { kind: 'run-error', message, ...(code !== undefined && { code }) } };
+        ended = { status: 'failed', failure: present({ kind: 'run-error', message, code }) };
       }
       writer.reduce(event);
       writer.notify();
@@ -144,9 +145,10 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
         if (payload === null) return;
       }
       const event = enforce(payload, limits.maxJsonDepth, writer.warn);
-      // FORMA-470: chunk expansion goes here, and each event it gives is accepted in turn.
-      if (event) accept(event);
-      else writer.notify();
+      const expanded = event ? expand(event) : [];
+      expanded.forEach(accept);
+      // Nothing came of it but perhaps a warning.
+      if (expanded.length === 0) writer.notify();
     };
 
     // Chunks that are queued arrive without a turn of the event loop, and then stop() and the timeouts could not work.
@@ -161,12 +163,12 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
 
     for await (const chunk of readChunks(stream, signal, timeouts.heard)) {
       bytes += chunk.length;
-      if (bytes > limits.maxResponseBytes) throw new LimitError('maxResponseBytes', limits.maxResponseBytes);
+      keepWithin(limits, 'maxResponseBytes', bytes);
       safely(() => hooks.onBytes?.(bytes));
       for (const data of decoder.push(chunk)) {
         // Ended with an event left unread, which may have changed how the run ended.
         if (signal.aborted) return { status: 'truncated' };
-        if (++events > limits.maxResponseEvents) throw new LimitError('maxResponseEvents', limits.maxResponseEvents);
+        keepWithin(limits, 'maxResponseEvents', ++events);
         receive(data);
         if (isTurnDue()) await giveTurn();
       }
@@ -188,16 +190,16 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
       // Whoever ended the request decides how the run settles, not the error the ending caused. A run that had ended stays as it was.
       if (current.signal.aborted && settled.status !== 'finished' && settled.status !== 'failed') {
         const { reason } = current.signal as { reason: unknown };
-        if (!(reason instanceof LimitError)) settled = { status: 'aborted' };
+        if (!(reason instanceof ReaderError)) settled = { status: 'aborted' };
         // The server had refused the request, and only its reason was still coming.
-        else if (settled.failure?.kind !== 'http') settled = { status: 'truncated', failure: { kind: 'timeout', message: reason.message, limit: reason.limit } };
+        else if (settled.failure?.kind !== 'http') settled = { status: 'truncated', failure: reason.failure };
       }
       timeouts.clear();
       current.release();
       // Free before the subscribers hear of it, so that one of them may start the next run.
       active = undefined;
       const { outcome, ...result } = settled;
-      writer.settle(outcome ? { status: result.status, outcome } : { ...result });
+      writer.settle(settled);
       return result;
     },
     stop: () => active?.end(),
