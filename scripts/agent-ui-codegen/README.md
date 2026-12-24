@@ -34,12 +34,12 @@ From the A2UI 1.0 schemas and the Basic Catalog under `spec/vendor/a2ui/upstream
 | File | Holds |
 |---|---|
 | `packages/a2ui/src/generated/types.ts` | Types for the messages in both directions, the common types, the capabilities, the catalog document and the 14 error codes |
-| `packages/a2ui/src/generated/basic-types.ts` | Types for the Basic Catalog's 18 components and 14 functions |
+| `packages/a2ui/src/generated/basic-types.ts` | Types for the Basic Catalog's 18 components and 14 functions, as aliases and not interfaces, so that each can stand where a message asks for an open `Component` |
 | `packages/a2ui/src/generated/schema.ts` | The check table for messages to the renderer, and for the common types any catalog is made of |
 | `packages/a2ui/src/generated/renderer-to-agent-schema.ts` | The rows for messages to the agent |
 | `packages/a2ui/src/generated/capabilities-schema.ts` | The rows for the capabilities and the catalog document |
-| `packages/a2ui/src/generated/basic-schema.ts` | The rows for the Basic Catalog. Only `@getforma/a2ui/basic` may import it |
-| `crates/forma-a2ui/src/generated/`, `tests/generated/` | As for AG-UI. No Basic Catalog: a component is open data, checked against a catalog document at run time |
+| `packages/a2ui/src/generated/basic-schema.ts` | The rows for the Basic Catalog, and `BASIC_FUNCTIONS`: the place of each function's call, what it returns, and whether it needs a user's gesture. Only `@getforma/a2ui/basic` may import it |
+| `crates/forma-a2ui/src/generated/`, `tests/generated/` | As for AG-UI. No Basic Catalog: a component is open data (see [The Rust types](#the-rust-types)) |
 | `spec/derived/a2ui-corpus.json` | Written by `a2ui-corpus.mjs`, for the Rust tests: the valid messages of the conformance suites, and one broken value for each rule of the raw schemas |
 
 Three files are written by hand and read the tables:
@@ -96,12 +96,13 @@ A2UI composes its schemas in more ways. They are read only for a source that say
 | `not` on a string or a name | The pattern of everything else |
 
 `a2ui.mjs` also holds three lists. A pointer in one of them that no longer leads anywhere stops the run.
+So does an `unread` constraint that no longer says what it said when it was left out.
 
 | List | What for |
 |---|---|
 | `names` | Inline schemas that become a definition, so both languages have a name for them |
 | `annotations` | Keywords that only describe. `format` is one, as in JSON Schema 2020-12 itself |
-| `unread` | Constraints left out on purpose, each with its reason. Six belong to a catalog loader. Two say a `DateTimeInput` bound is a date or a time, which the component reads |
+| `unread` | Constraints left out on purpose, each with what it said and the reason. Six belong to a catalog loader. Two say a `DateTimeInput` bound is a date or a time, which the component reads |
 
 A catalog leaves its component schemas open, because the message envelope adds `id` and the `@` properties and closes the result.
 The generator does what the envelope does: each component and function is written with the envelope's properties and closed, so a setting the catalog does not describe is an `unknown` issue.
@@ -116,11 +117,14 @@ The reader of an AG-UI stream removes what is `unknown` and fails on the rest. A
 | Each shape is stored once | Equal nodes are merged, and the nodes used most get the smallest numbers |
 | A union names the member's own field | The constant property (an event's `type`) chooses the member first, then the value is checked as that member |
 | Safe on a hostile value | Own properties only, no prototype key is followed, reading stops 64 levels deep |
-| A page loads what it uses | One table per list of roots. A page that reads events does not load the capabilities table |
+| The answer is bounded | At most 10,000 issues (or as many as the caller asks for) and 1,000,000 characters of text. Past either, one last issue of the kind `limit` ends the list. A caller that passes over `unknown` so never takes a cut list for a whole one. A path is never shortened, because a caller removes what is unknown by its path |
+| A fault in a table is not a pass | A place with no node throws a `RangeError` in the browser and is a `NoNode` issue in Rust |
+| A page loads what it uses | One table per list of roots. A page that reads events does not load the capabilities table. A table nobody uses is dropped from a shared chunk too |
 
 The node format is documented in `packages/shared/check.ts`. A page can build nodes at run time in the same format.
 A table can start with the rows of another: `[...A2UI_SCHEMA, ...]`. The A2UI tables do, so `CHILD` is the same place in all of them, and a page that declares a catalog of its own adds its rows the same way.
 Beside each table is the place of every definition in it, as a constant: `EVENT`, `RUN_AGENT_INPUT`. So a check is `check(AG_UI_SCHEMA, EVENT, value)`.
+A place carries the name of its table in its type, so `check(A2UI_SCHEMA, BASIC_COMPONENT, value)` does not compile. A plain number does, for a table a page builds.
 
 ### What a component's table says about a setting
 
@@ -163,40 +167,52 @@ What a page loads now:
 
 | Module | Minified bytes | Gzip bytes |
 |---|---|---|
-| The checker, `packages/shared/check.ts` | 1,721 | 859 |
+| The checker, `packages/shared/check.ts` | 1,869 | 943 |
 | `schema.ts`: events and run input | 7,069 | 1,727 |
-| `capabilities-schema.ts` | 1,129 | 588 |
-| Checker with events and run input, one bundle | 8,781 | 2,560 |
-| Checker with all three, one bundle | 9,901 | 2,975 |
+| `capabilities-schema.ts` | 1,129 | 589 |
+| Checker with events and run input, one bundle | 8,929 | 2,647 |
+| Checker with all three, one bundle | 10,049 | 3,064 |
 | A2UI `schema.ts` | 2,235 | 816 |
-| A2UI `renderer-to-agent-schema.ts`, its own rows | 984 | 488 |
-| A2UI `capabilities-schema.ts`, its own rows | 1,109 | 610 |
-| A2UI `basic-schema.ts`, its own rows | 5,718 | 1,861 |
-| Checker with A2UI `schema.ts`, one bundle | 3,947 | 1,625 |
-| Checker with A2UI `schema.ts` and `basic-schema.ts`, one bundle | 9,444 | 3,159 |
+| A2UI `renderer-to-agent-schema.ts`, its own rows | 989 | 492 |
+| A2UI `capabilities-schema.ts`, its own rows | 1,114 | 614 |
+| A2UI `basic-schema.ts`, its own rows and `BASIC_FUNCTIONS` | 6,079 | 1,978 |
+| Checker with A2UI `schema.ts`, one bundle | 4,095 | 1,711 |
+| Checker with A2UI `schema.ts` and `basic-schema.ts`, one bundle, `BASIC_FUNCTIONS` not used | 9,597 | 3,255 |
+
+The checker is in each of the two packages, so a page with both carries it twice.
 
 In the Basic Catalog's rows, the function calls take about 360 gzip bytes, the 59 icon names about 300, and the other lists of allowed values about 250.
 
 Splitting the capabilities into their own table costs 47 gzip bytes for a page that loads both and saves about 400 for a page that only reads events.
+
+## The TypeScript types
+
+`FunctionCall` is not narrowed by its `@call`. The name of a catalog's function is "a string that does not start with `@`", which TypeScript cannot say, so the type of that member includes `@index`. Test for `@index` and assert the type in one guard function.
 
 ## The Rust types
 
 | Rule | How it is written |
 |---|---|
 | A tolerant reader | An unknown property is ignored. An unknown union member is kept in `Unknown(BTreeMap<String, Value>)`. An unknown enumeration value is kept in `Unknown(String)` |
+| An object is read from an object | An array is refused. What serde derives would fill the fields from one by position |
+| An enumeration is read from a string | An object is refused. What serde derives would take `{"assistant": null}` for `"assistant"` |
 | A wrong value in a known property is an error | A union reads its constant property first, then reads the value as that member, so the error is the member's own |
 | Absent is absent | An absent optional is left out when written. Null is never written for one, and null is refused when read |
 | Stable output | An open object is a `BTreeMap` |
-| The constant that chooses a union member | The member struct's serde tag, so a struct writes its own `type` or `role` |
+| The constant that chooses a union member | The member struct's serde tag, so a struct writes its own `type` or `role`. Reading one on its own asks for the same constant |
 | Any other constant | An enumeration of one value. Another value is an error |
 | A whole number | `u64` when the minimum is 0 or more, else `i64`. `1.0` is read as 1, as JSON Schema reads it |
-| An open object with described properties (a JSON Patch operation) | A struct with a flattened map for the other members |
+| An open object with described properties (a JSON Patch operation) | A struct with a flattened map, `additional`, for the other members. A described name in the map is not written, so no name is written twice |
+| A name given twice | A struct read from text refuses it. Behind a union, and for a name that is not described, the last one counts, as in `JSON.parse` |
 
 A serde type cannot carry a closed object, a range, a pattern or a shortest list, and these types are tolerant on purpose.
 So the crate has the same check table as the browser, and `check.rs` reads it.
 The A2UI table has no marks, and a number is a `serde_json::Number`, so `1` is written as `1`.
 A type that contains itself is boxed where the circle closes.
 Of the 84 invalid schema fixtures, the table refuses all 84 for the reason upstream records. The types alone refuse 58, among them every wrong type, every missing property and every null. The other 26 are unknown properties, unknown members and values, numbers out of range, pointers that do not match and an empty list.
+
+The Rust table is compiled in: its rows are `static`, and a pattern is one of a fixed list. A catalog document read at run time cannot be made into such rows, and one from a client is hostile input.
+So a component or a call is checked against its catalog by code of its own, which uses this table for the envelope and for the common types, by place: `schema::DYNAMIC_STRING`, `schema::CHILD_LIST`. The marks are not in the Rust table, so a reference to a child is found from the `$ref`s of the catalog document.
 
 There is no regular expression engine. Each pattern in a schema needs a matcher written for it in the source's `pattern-*.rs`, and a pattern without one stops the run.
 

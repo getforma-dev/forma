@@ -65,14 +65,15 @@ const sameShape = (a, b) => {
 
 /**
  * Take one constraint out of a schema, in place. The pointer starts with the file it is in.
- * A pointer to nothing is an entry that went stale.
+ * `was` is the constraint as it was when that was decided: a pointer to nothing, or to something else, went stale.
  */
-export function leaveOut(schemaOf, pointer) {
+export function leaveOut(schemaOf, pointer, was) {
   const [file, path = ''] = pointer.split('#');
   const steps = path.split('/').slice(1).map(unescape);
   const last = steps.pop();
   const holder = steps.reduce((value, step) => value?.[step], schemaOf(file));
   if (last === undefined || holder?.[last] === undefined) throw new SchemaError(pointer, 'is listed as left out and is not in the schema');
+  if (!same(holder[last], was)) throw new SchemaError(pointer, `is listed as left out and has changed: it is now ${JSON.stringify(holder[last])}`);
   if (Array.isArray(holder)) holder[last] = {}; // the entries after it keep their place
   else delete holder[last];
 }
@@ -100,11 +101,12 @@ export function firstSentence(text) {
  * | `composed` | the source composes and closes its schemas in the ways only A2UI's do. Without it they stop the run |
  * | `annotations` | more keywords that only describe |
  * | `names` | `{ [pointer]: name }`: an inline schema that becomes a definition |
- * | `unread` | `{ [pointer]: reason }`: a constraint the model leaves out on purpose |
+ * | `unread` | `{ [pointer]: { was, reason } }`: a constraint the model leaves out on purpose, and what it said then |
  * | `enumerations` | `{ [name]: { values, doc } }`: definitions that no schema holds |
  *
  * Returns `{ composed, definitions, type(name), resolve(type), properties(type), jsonType(type) }`: the
- * definitions in file order as `{ name, doc, type, file }`.
+ * definitions in file order as `{ name, doc, type, file }`. One from a section also has
+ * `section`, its `key` there and its `schema`.
  */
 export function readModel(source, options = {}) {
   const { composed = false, names = {}, unread = {}, enumerations = {} } = options;
@@ -120,13 +122,13 @@ export function readModel(source, options = {}) {
   const pointers = new Map();
   const definitions = new Map();
   const reading = new Set();
-  const place = (pointer, name, file, read) => {
+  const place = (pointer, name, file, read, member) => {
     if (pointers.has(name)) fail(pointer, `the name ${name} is taken by ${pointers.get(name)}`);
     pointers.set(name, pointer);
-    places.set(pointer, { name, file, read });
+    places.set(pointer, { name, file, read, member });
   };
 
-  for (const pointer of Object.keys(unread)) leaveOut(name => files.get(name)?.schema, pointer);
+  for (const [pointer, { was }] of Object.entries(unread)) leaveOut(name => files.get(name)?.schema, pointer, was);
   for (const { file, schema, root, rename = {}, sections = {} } of files.values()) {
     if (!isObject(schema) || (root === undefined && !isObject(schema.$defs))) fail(file && `${file}#`, 'expected a schema with $defs');
     if (root !== undefined) {
@@ -145,7 +147,7 @@ export function readModel(source, options = {}) {
           const closed = { ...type, bases: [base, ...type.bases], closed: true };
           properties(closed, pointer);
           return { schema: member, type: closed };
-        });
+        }, { section, key: name, schema: member });
       }
     }
   }
@@ -155,9 +157,9 @@ export function readModel(source, options = {}) {
     if (reading.has(name)) return undefined; // a cycle: the caller keeps the reference by name
     reading.add(name);
     const pointer = pointers.get(name);
-    const { file, read } = places.get(pointer);
+    const { file, read, member } = places.get(pointer);
     const { schema, type } = read(pointer);
-    definitions.set(name, { name, doc: firstSentence(schema.description), type, file });
+    definitions.set(name, { name, doc: firstSentence(schema.description), type, file, ...member });
     reading.delete(name);
     return definitions.get(name);
   }
@@ -371,7 +373,10 @@ export function readModel(source, options = {}) {
 
     if (has('$ref')) {
       const name = target(schema.$ref, pointer);
-      if (name === 'JsonSchema' && schema.type === 'object') return definition(name).type.variants[1].type;
+      if (name === 'JsonSchema' && schema.type === 'object') {
+        only('$ref', 'type');
+        return definition(name).type.variants[1].type;
+      }
       only('$ref', 'not');
       definition(name);
       const reference = { kind: 'ref', name, ...(schema['x-a2ui-url-context'] === undefined ? {} : { urlContext: schema['x-a2ui-url-context'] }) };
@@ -523,7 +528,7 @@ export function readModel(source, options = {}) {
       type.some = schema.anyOf.map(entry => entry.required[0]);
     }
     if (schema.not !== undefined) {
-      const absent = schema.not.anyOf?.map(entry => (same(Object.keys(entry), ['required']) && entry.required.length === 1 ? entry.required[0] : undefined));
+      const absent = same(Object.keys(schema.not), ['anyOf']) && Array.isArray(schema.not.anyOf) ? schema.not.anyOf.map(entry => (same(Object.keys(entry), ['required']) && entry.required.length === 1 ? entry.required[0] : undefined)) : undefined;
       if (absent === undefined || absent.includes(undefined)) fail(`${pointer}/not`, 'only a list of names that must be absent is read here');
       type.without = absent;
     }

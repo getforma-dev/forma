@@ -11,6 +11,10 @@ const UP = 'renderer_to_agent.json#';
 const CATALOG = 'catalog_definition.json#';
 const BASIC = 'catalog.json#/components';
 
+/** Two constraints that are left out, as `unread` below records them. */
+const NAMES_A_COMPONENT = { properties: { properties: { type: 'object', properties: { component: { type: 'object', required: ['const'] } }, required: ['component'] } }, required: ['properties'] };
+const A_DATE_OR_A_TIME = { if: { type: 'string' }, then: { oneOf: [{ format: 'date' }, { format: 'time' }, { format: 'date-time' }] } };
+
 /** The wire error codes. No schema lists them, only the protocol document does. */
 export function errorCodes(document) {
   const [, list] = document.split('Standard wire error codes are:\n');
@@ -99,14 +103,29 @@ export const A2UI = {
       [`${BASIC}/ChoicePicker/allOf/1/properties/options/items`]: 'ChoicePickerOption',
     },
     unread: {
-      [`${CATALOG}/$defs/FunctionCallValidationSchema/properties/required/contains`]: 'a catalog loader checks it: "@call" is among the required names',
-      [`${CATALOG}/$defs/FunctionDefinition/allOf/2`]: 'a catalog loader checks it: a function that needs a user gesture is for the renderer only',
-      [`${CATALOG}/$defs/LeafDefinition/allOf/1`]: 'a catalog loader checks it: a leaf definition is not a component',
-      [`${CATALOG}/$defs/ComponentDefinition/allOf/1/not`]: 'a catalog loader checks it: a component is not a union',
-      [`${CATALOG}/$defs/ComponentDefinition/allOf/1/properties/allowedParents/uniqueItems`]: 'a name given twice changes nothing',
-      [`${CATALOG}/$defs/ComponentDefinition/allOf/1/properties/allowedChildren/uniqueItems`]: 'a name given twice changes nothing',
-      [`${BASIC}/DateTimeInput/allOf/1/properties/min/allOf/1`]: 'the component reads the text: it is a date, a time or both',
-      [`${BASIC}/DateTimeInput/allOf/1/properties/max/allOf/1`]: 'the component reads the text: it is a date, a time or both',
+      [`${CATALOG}/$defs/FunctionCallValidationSchema/properties/required/contains`]: {
+        was: { const: '@call' },
+        reason: 'a catalog loader checks it: "@call" is among the required names',
+      },
+      [`${CATALOG}/$defs/FunctionDefinition/allOf/2`]: {
+        was: {
+          if: { properties: { requiresUserActivation: { const: true } }, required: ['requiresUserActivation'] },
+          then: { properties: { allowedCallers: { enum: ['rendererOnly'] } } },
+        },
+        reason: 'a catalog loader checks it: a function that needs a user gesture is for the renderer only',
+      },
+      [`${CATALOG}/$defs/LeafDefinition/allOf/1`]: {
+        was: { not: { anyOf: [NAMES_A_COMPONENT, { properties: { allOf: { type: 'array', contains: NAMES_A_COMPONENT } }, required: ['allOf'] }] } },
+        reason: 'a catalog loader checks it: a leaf definition is not a component',
+      },
+      [`${CATALOG}/$defs/ComponentDefinition/allOf/1/not`]: {
+        was: { anyOf: [{ required: ['anyOf'] }, { required: ['oneOf'] }] },
+        reason: 'a catalog loader checks it: a component is not a union',
+      },
+      [`${CATALOG}/$defs/ComponentDefinition/allOf/1/properties/allowedParents/uniqueItems`]: { was: true, reason: 'a name given twice changes nothing' },
+      [`${CATALOG}/$defs/ComponentDefinition/allOf/1/properties/allowedChildren/uniqueItems`]: { was: true, reason: 'a name given twice changes nothing' },
+      [`${BASIC}/DateTimeInput/allOf/1/properties/min/allOf/1`]: { was: A_DATE_OR_A_TIME, reason: 'the component reads the text: it is a date, a time or both' },
+      [`${BASIC}/DateTimeInput/allOf/1/properties/max/allOf/1`]: { was: A_DATE_OR_A_TIME, reason: 'the component reads the text: it is a date, a time or both' },
     },
   },
   marks: {
@@ -117,7 +136,7 @@ export const A2UI = {
   typescript: 'packages/a2ui/src/generated',
   types: [
     { file: 'types.ts', holds: definition => definition.file !== 'catalog.json' },
-    { file: 'basic-types.ts', holds: definition => definition.file === 'catalog.json', imports: './types.js' },
+    { file: 'basic-types.ts', holds: definition => definition.file === 'catalog.json', imports: './types.js', flat: true },
   ],
   tables: [
     {
@@ -134,7 +153,7 @@ export const A2UI = {
     },
     {
       file: 'basic-schema.ts', constant: 'A2UI_BASIC_SCHEMA', extends: 'schema.ts', holds: 'The components and the functions of the Basic Catalog',
-      roots: ['BasicComponent', 'BasicFunctionCall'],
+      roots: ['BasicComponent', 'BasicFunctionCall'], functions: 'BASIC_FUNCTIONS',
     },
   ],
   rust: 'crates/forma-a2ui',

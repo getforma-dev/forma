@@ -1,6 +1,8 @@
 //! The checker on values a hostile or newer peer could send.
 
-use forma_ag_ui::check::{check, Issue, JsonType, Kind, Node, MAX_DEPTH};
+use forma_ag_ui::check::{
+    check, check_at_most, Issue, JsonType, Kind, Node, Property, MAX_DEPTH, MAX_ISSUES,
+};
 use forma_ag_ui::schema::{EVENT, RUN_AGENT_INPUT, SCHEMA};
 use serde_json::{json, Value};
 
@@ -172,7 +174,67 @@ fn reading_stops_at_the_depth_limit_and_says_where() {
 }
 
 #[test]
-fn a_place_outside_the_table_finds_nothing_and_does_not_panic() {
-    assert_eq!(check(SCHEMA, usize::MAX, &json!({})), []);
-    assert_eq!(check(&[], 0, &json!({})), []);
+fn a_place_outside_the_table_is_an_issue_and_does_not_panic() {
+    static DANGLING: &[Node] = &[Node {
+        properties: &[("a", Property::At(7))],
+        closed: true,
+        ..Node::ANY
+    }];
+    assert_eq!(
+        summary(check(SCHEMA, usize::MAX, &json!({}))),
+        found(Kind::NoNode, "")
+    );
+    assert_eq!(summary(check(&[], 0, &json!({}))), found(Kind::NoNode, ""));
+    assert_eq!(
+        summary(check(DANGLING, 0, &json!({"a": {"evil": 1}}))),
+        found(Kind::NoNode, "/a")
+    );
+}
+
+#[test]
+fn every_place_the_table_names_is_in_it() {
+    let mut named = 0;
+    for node in SCHEMA {
+        let properties = node.properties.iter().filter_map(|(_, child)| match child {
+            Property::At(at) => Some(*at),
+            Property::Is(_) => None,
+        });
+        let places = properties
+            .chain(node.members.iter().map(|(_, at)| *at))
+            .chain(node.by_type.iter().copied())
+            .chain(
+                [node.items, node.rest, node.otherwise]
+                    .into_iter()
+                    .flatten(),
+            );
+        for at in places {
+            assert!(at < SCHEMA.len(), "{at}");
+            named += 1;
+        }
+    }
+    assert!(named > 300, "{named}");
+}
+
+#[test]
+fn what_is_reported_is_bounded_and_the_cut_is_said() {
+    let usage = |count: usize| {
+        let usage = vec![json!(1); count];
+        json!({"type": "RUN_FINISHED", "threadId": "t", "runId": "r", "usage": usage})
+    };
+    let whole = check(SCHEMA, EVENT, &usage(MAX_ISSUES));
+    assert_eq!(whole.len(), MAX_ISSUES);
+    assert!(whole.iter().all(|issue| issue.kind == Kind::Type));
+
+    let cut = check(SCHEMA, EVENT, &usage(500_000));
+    assert_eq!(cut.len(), MAX_ISSUES + 1);
+    assert_eq!(cut.last().map(|issue| issue.kind), Some(Kind::Limit));
+
+    assert_eq!(
+        summary(check_at_most(SCHEMA, EVENT, &usage(3), 1)),
+        [
+            (Kind::Type, "/usage/0".to_owned()),
+            (Kind::Limit, String::new())
+        ]
+    );
+    assert_eq!(check_at_most(SCHEMA, EVENT, &usage(0), 0), []);
 }

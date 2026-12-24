@@ -136,3 +136,15 @@ fn the_basic_catalog_document_is_a_catalog_definition() {
         &read(&repository().join("spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json")),
     );
 }
+
+#[test]
+fn no_struct_is_read_from_an_array() {
+    assert!(typed::STRUCTS.len() > 50);
+    for (name, through) in typed::STRUCTS {
+        for array in ["[]", r#"["a", "b", "c"]"#] {
+            let array = serde_json::from_str(array).expect("JSON");
+            let error = through(array).expect_err(name).to_string();
+            assert!(error.contains("invalid type: sequence"), "{name}: {error}");
+        }
+    }
+}
