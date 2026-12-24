@@ -1,7 +1,7 @@
 # Agent UI: A2UI 1.0 and AG-UI 1.0 as a native part of the Forma Stack
 
 This is the design record for four optional packages: `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
-They are experimental and unpublished, on their own 0.x line ([repository layout](../../REPOSITORY-LAYOUT.md)). The coordinated release set is unchanged. In published code this work changes `@getforma/build`: the size allowance, with its BUILD-819 text in `@getforma/compiler`, and two options, `isolated` on an entry and `catalogs`. A build that uses none of them writes what it wrote before.
+They are experimental and unpublished, on their own 0.x line ([repository layout](../../REPOSITORY-LAYOUT.md)). The coordinated release set is unchanged. In published code this work changes `@getforma/build` (the size allowance, and the options `isolated` on an entry and `catalogs`), the texts of BUILD-819 and BUILD-827 in `@getforma/compiler`, and `forma check` in `@getforma/cli`, which reads `isolated`. A build that uses none of them writes what it wrote before.
 
 AG-UI is the event stream between an agent and a page, over HTTP and server-sent events. A2UI is the description of a screen that travels on it.
 With both, a Forma app can show a screen that an agent composed from the app's own components, and any agent or client that speaks the standards can connect to it.

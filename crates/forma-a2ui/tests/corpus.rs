@@ -1,4 +1,5 @@
-//! The verdicts that the browser's engine and this crate share: `spec/agent-ui/corpus/validation/`.
+//! The verdicts that this crate and the browser's engine have to share: `spec/agent-ui/corpus/validation/`.
+//! The browser's side comes with FORMA-554.
 
 use std::collections::BTreeSet;
 use std::fs;

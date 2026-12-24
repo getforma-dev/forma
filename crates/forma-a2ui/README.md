@@ -2,6 +2,8 @@
 
 The server side of A2UI 1.0: it builds a screen from a component catalog, checks it
 before it is sent, and sends only what changed.
+Today it checks messages and agrees on catalogs. Building and comparing surfaces comes
+with FORMA-483.
 
 **Experimental and unpublished.** The browser side is
 [`@getforma/a2ui`](../../packages/a2ui/README.md).

@@ -1,8 +1,8 @@
 //! The tree of one surface: what names what, how deep it is and how much it draws.
 //!
-//! It gives the verdicts of `packages/a2ui/src/engine/topology.ts`, which the shared corpus holds. A
-//! message is laid over the tree, judged, and taken out again if it is refused. It costs what it changes
-//! and what is above that, not the size of the surface.
+//! Its verdicts are in the corpus of `spec/agent-ui/corpus/validation/`, which the browser's tree checks
+//! will be held to as well (FORMA-554). A message is laid over the tree, judged, and taken out again if it
+//! is refused. It costs what it changes and what is above that, not the size of the surface.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;

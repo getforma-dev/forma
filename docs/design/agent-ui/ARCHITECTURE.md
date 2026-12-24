@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D23, each with its reason.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D25, each with its reason.
 
 ## 1. Rules for builders
 
@@ -83,7 +83,7 @@ All paths are under `packages/ag-ui/src/`.
 | `chunks.ts` | Chunk expansion, with one open chunk stream per lane (the main run, and each subagent) | `createChunkExpander` | FORMA-470. FORMA-522 adds reasoning chunks, which pass unexpanded until then |
 | `limits.ts`, `sse.ts` | The caps and their defaults; framing, on bytes | `Limits`, `LimitError`, `resolveLimits`, `keepWithin`; `SseDecoder` | FORMA-469 |
 | `failure.ts` | The error that carries a run's failure. A malformed value, a broken rule and a passed cap each extend it, so the client reports what it catches as it is, and anything else as `internal` | `ReaderError`, `messageOf` | FORMA-470 |
-| `json.ts` | What several modules ask of a JSON value: its depth, whether it is an object or a list, the keys of a pointer, an object without its undefined members | `nestsDeeper`, `isContainer`, `keysOf`, `present` | FORMA-470 |
+| `json.ts` | What several modules ask of a JSON value: its depth, whether it is an object or a list, the keys of a pointer, an object without its undefined members, and its text as every parser reads it | `nestsDeeper`, `isContainer`, `keysOf`, `present`, `toJson` | FORMA-470 |
 | `messages.ts` | A list of messages: find a call and its answer, change a call, place what a request brings. The store, `tools()` and `metadata()` use it | `callIn`, `holderOf`, `isAnswerTo`, `withCall`, `placeMissing` | FORMA-470 |
 | `transport.ts`, `stop.ts`, `timeout.ts` | Three files: the request and its body; one abort signal for `stop()`, `dispose()` and `pagehide`; the silence and whole-run timers | | FORMA-469 |
 | `sequence.ts` | The run-level rules, and the check that every family of open items shares | `ProtocolViolation`, `SequenceRule`, `checkItems` | FORMA-469 |
@@ -158,7 +158,6 @@ export interface EventFamily<S = unknown> {
 }
 export interface Draft<S> { state: S; readonly conversation: Conversation; readonly limits: Readonly<Limits>; warn(code: string): void }
 export interface Conversation {
-  all(): readonly Message[];
   get(id: string): Message | undefined;
   all(): readonly Message[];                // in arrival order
   put(message: Message): void;              // in place of the message with that id, else at the end
@@ -502,11 +501,11 @@ export interface Evaluation {
   readonly templateCatalogId?: string;       // set only while a `${...}` template is resolved (D10)
   readonly isUserActivated: boolean;         // true only inside an action's handler, for a trusted event
   readonly inAction: boolean;                // only then may a function write data
-  readonly budget: Budget;                   // each binding that is drawn, and each check rule, gets a new one
+  readonly budget: Budget;                   // each binding that is drawn, and each check rule, gets a new one, but for `input`
   readonly failed?: ((error: unknown) => void) | undefined;   // takes the failure of one binding; without it a failure is thrown
 }
 export interface Budget { steps: number; depth: number; text: number; output: number; input: number }
-export function newBudget(): Budget;                                        // full, from engine/limits.ts
+export function newBudget(input?: number): Budget;                          // full, from engine/limits.ts, or with this much `input`
 
 // engine/action.ts — undefined when the action ran here and nothing leaves the page
 export function resolveAction(action: unknown, componentId: string, evaluation: Evaluation): UserAction | undefined;   // throws A2uiError
@@ -558,13 +557,15 @@ The other 14 standard functions are entries of the Basic Catalog (`basic/functio
 | An argument that the function's table does not allow, as it is written. Also a `@path` or a `@call` where the table asks for an object and has no binding, open objects and `args` itself included: what was checked would give way to what was not. It may stand where the table says nothing, `{}`. Any other name the table does not have is passed over | `callFunction` | `EXPRESSION_ERROR` |
 | A pattern outside the standard's dialect, or that its safety check refuses | `basic/regex.ts` | `EXPRESSION_ERROR`, with upstream's word for the reason |
 
-**The budget covers one evaluation, from the outside in.** It is 1,000 calls inside the outermost one, 100 levels of them, 10,000 characters of template text, 100,000 characters written by templates, and 10,000,000 characters in the texts that functions are given or make from an object. The last one is there because a call costs what its argument is long: 1,000 calls of `length` on one large text would hold the page for seconds. `callFunction` counts the texts among the arguments, so an application's function is covered too. A template that comes out of the data counts like one in the message, so a template that reads itself ends. The work of `regex` is taken from the calls. So is an `openUrl`, which costs more than half of them: one press opens one window and asks `onOpenUrl` once. A binding that is drawn has a budget of its own, so a list of 1,500 labels does not use up one.
+**The budget covers one evaluation, from the outside in.** It is 1,000 calls inside the outermost one, 100 levels of them, 10,000 characters of template text, 100,000 characters written by templates, and 10,000,000 characters in the texts that functions are given or make from an object. The last one is there because a call costs what its argument is long: 1,000 calls of `length` on one large text would hold the page for seconds. `callFunction` counts the texts among the arguments, so an application's function is covered too. A template that comes out of the data counts like one in the message, so a template that reads itself ends. The work of `regex` is taken from the calls. So is an `openUrl`, which costs more than half of them: one press opens one window and asks `onOpenUrl` once. A binding that is drawn has a budget of its own, so a list of 1,500 labels does not use up one, and so has each rule of `@checks`. Only the 10,000,000 characters are shared: by the bindings of one `resolveDynamic` and by the rules of one `evaluateChecks`, because the number of either is bounded only by the size of the message. What all components of a surface spend together is the renderer's to bound (FORMA-486).
 
 **Who gives a value its type.** A literal is checked when it arrives. What a binding or a call gives is not, so whoever hands it on calls `coerce` with the table: `callFunction` for arguments, and the renderer for a property. Text and booleans are converted as the standard says. A number is not: the standard functions read a decimal text as a number themselves.
 
 **`regex` does not match with the browser's `RegExp`.** The standard's safety check lets patterns through that make a backtracking engine run for years, such as `a?` sixty times and then `a` sixty times, or `.*a.*a.*a.*ab`. So `basic/regex.ts` parses the dialect, applies the check, and works out the match for all starting places at once, in time that grows with the pattern and the value. It asks `RegExp` only whether one character is in a class.
 
 **`formatDate` shows a date as it is written**, in the zone it is written in, as the standard's cases ask, and never in the browser's zone. When the application sets `timeZone`, a date that names a moment is shown in that zone. A date without a zone never moves.
+
+**A failure never says what a person typed.** Its message names paths and functions, and those are the agent's words, except in a template that was made from the data. So where a call takes anything from the data, `context.resolve` replaces the failure of a part with the same code and a fixed sentence. The original is the report's `detail`, which stays on the page.
 
 A failure is always a report at level error. The binding that asked becomes `null` and the other bindings keep resolving. A failed action stops (`a2ui_protocol.md`, "Failure Propagation & Recovery Rules").
 
@@ -886,7 +887,7 @@ Writing is `async`, because a page that stops reading has to slow the producer, 
 - **What the page wrote is marked** `Origin::Page` in the history: the role does not say it, because a tool message comes from the server or from the page.
 - **A handler gets answers only as the thread judged them**, each with the interrupt as the server kept it. A policy does not see the `resume` list.
 
-**D23. A run on a thread is a lease and a revision.** One process allows one open run for each owner and thread. `ThreadStore::save` compares the revision and writes in one step, so servers that share a store cannot overwrite each other either: the later one is refused, and its page is told with `THREAD_NOT_SAVED`. The same rule keeps a run from bringing back a thread that was deleted under it. The thread is saved twice in a run: with the person's message before it starts, and with the answer **before the page sees the end**, because a page that ran a tool sends its result at once. A save that has begun has a task of its own, so an ending that is dropped halfway neither stops it nor leaves its result unknown. A stopped run is saved as far as it came, and a run that cannot be saved ends with `THREAD_NOT_SAVED`, however it would have ended. The store saves a `Thread` whole, so it holds no rule but the comparison.
+**D24. A run on a thread is a lease and a revision.** One process allows one open run for each owner and thread. `ThreadStore::save` compares the revision and writes in one step, so servers that share a store cannot overwrite each other either: the later one is refused, and its page is told with `THREAD_NOT_SAVED`. The same rule keeps a run from bringing back a thread that was deleted under it. The thread is saved twice in a run: with the person's message before it starts, and with the answer **before the page sees the end**, because a page that ran a tool sends its result at once. A save that has begun has a task of its own, so an ending that is dropped halfway neither stops it nor leaves its result unknown. A stopped run is saved as far as it came, and a run that cannot be saved ends with `THREAD_NOT_SAVED`, however it would have ended. The store saves a `Thread` whole, so it holds no rule but the comparison.
 
 | Feature | Adds | Default |
 |---|---|---|
@@ -901,7 +902,7 @@ The crate is not a second engine. It checks and builds what our own server sends
 |---|---|---|
 | `src/generated/` | Both message directions, the common types, the catalog definition, `ErrorCode`, and the check table with its checker. Not the Basic Catalog: a component is open data, checked against a catalog document | FORMA-475 |
 | `src/pointer.rs`, `src/catalog.rs` | JSON Pointer, refusing prototype keys; `Catalog::from_json`, which never fetches a reference | FORMA-482 |
-| `src/evaluator/` | The part of JSON Schema that catalogs use: compiled once at load, then run without backtracking. Private to the crate (D23) | FORMA-482 |
+| `src/evaluator/` | The part of JSON Schema that catalogs use: compiled once at load, then run without backtracking. Private to the crate (D25) | FORMA-482 |
 | `src/check.rs` | One message, one component or one call against its catalog, with the verdicts of `engine/check.ts`; `Problem`, `refusal_of`; the older bare keys | FORMA-482; FORMA-555 adds `refusal_of` |
 | `src/capabilities.rs` | `ServedCatalogs`: the catalogs a page and the server have in common (FORMA-503). FORMA-479 adds the returned data model (AS-15) and the agent's own declaration, with `acceptsInlineCatalogs: false` | FORMA-503, FORMA-479 |
 | `src/validate.rs` | `Validator`, which holds each surface's state; `ValidationConfig` | FORMA-555 |
@@ -994,7 +995,7 @@ What `Validator` gives for a refused message:
 
 **D22. A type is generated if a vendored schema defines it. Whatever holds state or makes a decision is written by hand.** Generated in TypeScript and in Rust: from the AG-UI `schema.json`, every event, `RunAgentInput`, messages and content parts, tools, context, interrupts, resume entries, outcomes, token usage, the JSON Patch types and the reader's enforcement table; from the A2UI 1.0 schemas, the messages in both directions, the common types, the catalog definition, the capabilities, the returned data model and the 14 error codes; from the Basic Catalog document, its table and settings types, in TypeScript only, and what D23 lists for any catalog. Rust types omit an absent optional and never write `null`. Regenerating is a no-op, and a test holds that.
 
-**D23. The catalog loader has an evaluator of its own.** A catalog document is JSON Schema, so the Rust side needs one. It knows the keywords below and refuses a document with any other keyword or format, so no rule of a catalog is passed over. A `$ref` to a common type runs the generated table, so those types give the browser's issues.
+**D25. The catalog loader has an evaluator of its own.** A catalog document is JSON Schema, so the Rust side needs one. It knows the keywords below and refuses a document with any other keyword or format, so no rule of a catalog is passed over. A `$ref` to a common type runs the generated table, so those types give the browser's issues.
 
 | Measured on 2026-12-23 | Own evaluator | `jsonschema` 0.67 | `boon` 0.6.1 |
 |---|---|---|---|

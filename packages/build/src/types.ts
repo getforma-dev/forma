@@ -139,7 +139,9 @@ export interface BuildConfig {
    * export is a `defineCatalog(...)` or `fromDocument(...)` of `@getforma/a2ui/define`.
    * Before it bundles, and again on each save in watch mode, the build writes the
    * catalog's `generated/` folder beside the file, with the application's own
-   * `@getforma/a2ui` (experimental; `BUILD-809` when none is installed). Each
+   * `@getforma/a2ui` (experimental, and not on npm yet; `BUILD-809` when none is
+   * installed). The page it writes cannot be bundled until that package has
+   * `createCatalog`. Each
    * document goes into the output at the path of its id:
    * `https://example.com/catalogs/reports/v1/catalog.json` is
    * `catalogs/reports/v1/catalog.json`, listed in the manifest's `assets`. So does

@@ -1,13 +1,19 @@
 # Which A2UI messages are taken, and which are refused
 
-One corpus for two validators: the engine of `@getforma/a2ui` in the browser, and the `Validator` of `forma-a2ui` on a server. Both must give the same verdicts, so a surface that our server sends is one that the page takes ([`ARCHITECTURE.md`](../../../../docs/design/agent-ui/ARCHITECTURE.md), D20).
+One corpus for two validators: the `Validator` of `forma-a2ui` on a server, and the engine of `@getforma/a2ui` in the browser. The first is held to it now. The second comes with FORMA-554, when the engine checks catalogs and trees. Then both give the same verdicts, so a surface that our server sends is one that the page takes ([`ARCHITECTURE.md`](../../../../docs/design/agent-ui/ARCHITECTURE.md), D20).
 
 | File | What it is | Who writes it |
 |---|---|---|
-| `cases.json` | Messages and the verdict on each, for three settings | People |
-| `upstream-verdicts.json` | What upstream's own validator says about many small messages, whole and broken | `node scripts/a2ui-upstream-verdicts.mjs` |
+| `cases.json` | Messages of every kind and the verdict on each, for three settings | People |
+| `data.json` | The same for writes to the data | People |
+| `tree.json` | The same for the tree of components: children, cycles, rows and depth | People |
+| `reports.json` | The same for messages with several things wrong: which one is told | People |
 
-## `cases.json`
+FORMA-554 adds `upstream-verdicts.json`: what upstream's own validator says about many small messages.
+
+## The cases
+
+The four files have one form.
 
 `catalogs` holds the catalogs of every case: a catalog document, or the path of one from the root of the repository.
 Each case starts with no surface and all of these catalogs. Its `messages` come one at a time.
@@ -28,5 +34,5 @@ A validator that gives a list of problems for a message agrees when it refuses t
 
 | Side | Test |
 |---|---|
-| Browser | `packages/a2ui/tests/validation/corpus.test.ts`, `packages/a2ui/tests/validation/differential.test.ts` |
 | Rust | `crates/forma-a2ui/tests/corpus.rs` (FORMA-555) |
+| Browser | To come with FORMA-554: `packages/a2ui/tests/validation/corpus.test.ts` and `differential.test.ts` |

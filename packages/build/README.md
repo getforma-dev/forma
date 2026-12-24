@@ -584,6 +584,11 @@ await build({
 
 The files are written by the application's own `@getforma/a2ui`, which this
 package does not depend on. Without one the build stops with `BUILD-809`.
+`@getforma/a2ui` is not on npm yet: its
+[README](https://github.com/getforma-dev/forma/tree/main/packages/a2ui#readme)
+says where it stands. `generated/page.ts` cannot be bundled until that package
+has `createCatalog` (FORMA-488). The document, `server.json` and the
+instructions can be used now.
 A build without `catalogs` writes what it always did.
 
 With forma-server, one route serves the documents:
