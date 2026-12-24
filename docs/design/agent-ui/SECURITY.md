@@ -227,7 +227,7 @@ A template draws one component for each row of a list, up to 10,000 times. So wh
 
 A component with handlers listens once for each kind of event, on its own element. A view makes a computed value for each setting that it reads, and for each field that it reads of a row of a list. So listeners, observers and computed values need no cap of their own: there are as many as nodes and rows allow.
 
-**One message may bring 32 surfaces, or make one and delete it again a hundred times.** Each surface has the caps above, and the product would be 32 times that. So there is a second set, for all surfaces of one `renderSurfaces` together, and it is three times as large. What finds no room in either is left out, told to the person and tried again when something has left, in this surface or in another. A surface is drawn at the end of the call of `processMessages` that made it, if it is still there: what is made and deleted holds nothing in the end, so no count of what is held would bound it.
+**One message may bring 32 surfaces, or make one and delete it again a hundred times.** Each surface has the caps above, and the product would be 32 times that. So there is a second set, for all surfaces of one `renderSurfaces` together, and it is three times as large. What finds no room in either is left out, told to the person and tried again when something has left, in this surface or in another. A surface is drawn at the end of the call of `processMessages` that made it, or of the `batch` around that call, if it is still there: what is made and deleted holds nothing in the end, so no count of what is held would bound it.
 
 | The dearest message | Before | Now |
 |---|---|---|

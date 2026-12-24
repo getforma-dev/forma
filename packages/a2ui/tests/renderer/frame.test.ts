@@ -1,3 +1,4 @@
+import { batch } from '@getforma/core';
 import { afterEach, expect, it, vi } from 'vitest';
 import { basicCatalog } from '../../src/basic.js';
 import { MessageProcessor, renderSurfaces, type ComponentImplementation } from '../../src/index.js';
@@ -29,6 +30,23 @@ it("every node of a surface, a Modal included, is inside the host's labelled fra
   expect([label?.textContent, frame.getAttribute('aria-label'), others.length]).toEqual(['Reports assistant', 'Reports assistant', 0]);
   expect([...frame.querySelectorAll('[data-a2ui-id]')].every(element => content!.contains(element))).toBe(true);
   expect([...frame.querySelectorAll('dialog')].every(element => content!.contains(element))).toBe(true);
+});
+
+it('a surface stands in its host when the call that brings it is over, or the batch around that call', () => {
+  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [basicCatalog] });
+  const host = document.body.appendChild(document.createElement('main'));
+  renderSurfaces(processor, host);
+  const seen: [string, number][] = [];
+  const look = (when: string): void => { seen.push([when, host.childElementCount]); };
+  processor.onSurfaceCreated(() => look('created'));
+  const create = (surfaceId: string): void => {
+    processor.processMessages({ version: '1.0', createSurface: { surfaceId, catalogId: basicCatalog.id, components: [{ id: 'root', component: 'Text', text: 'hello' }] } });
+    look('called');
+  };
+  create('a');
+  batch(() => create('b'));
+  look('batched');
+  expect(seen).toEqual([['created', 0], ['called', 1], ['created', 1], ['called', 1], ['batched', 2]]);
 });
 
 it('no message changes the frame, whatever it carries', () => {

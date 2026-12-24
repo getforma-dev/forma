@@ -102,8 +102,8 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
 /**
  * Draws every surface of a processor, now and later: into `host`, or into the element that `host` gives for a surface's
  * id, and not at all when it gives none. A surface that a call of `processMessages` brings is drawn at the end of that
- * call, if it is still there. Together they hold three times what one may, which is 30,000 components and the other
- * numbers of docs/design/agent-ui/SECURITY.md section 6.
+ * call, or of the `batch` around it, if it is still there. Together they hold three times what one may, which is 30,000
+ * components and the other numbers of docs/design/agent-ui/SECURITY.md section 6.
  */
 export function renderSurfaces(
   processor: MessageProcessor<ComponentImplementation>,

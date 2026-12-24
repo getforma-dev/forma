@@ -53,7 +53,7 @@
 - Button, CheckBox, ChoicePicker and Slider of the Basic Catalog, with every setting that the standard gives them. A press or a move writes to the data at once, and a failed rule is shown beside the control and read out with it. A button with a failed rule sends nothing and says why, and a double click sends one event, while a function of the page counts each click. A picker of one shows the first value that is an option. A slider without a number says so (FORMA-491).
 - `bridge.input({ replay: true })` asks for the thread as the server has it, for a page that was loaded again (FORMA-520). Without the state that a surface was drawn from, the server paints in full.
 - A drawing holds at most 10,000 components, whoever writes the rows: one that has not arrived or cannot be drawn has a place like one that is drawn (FORMA-565). A list that was cut is whole as soon as there is room.
-- A surface that a call of `processMessages` brings is drawn at the end of that call, and not at all if it was deleted by then.
+- A surface that a call of `processMessages` brings is drawn at the end of that call, or of the `batch` around it, and not at all if it was deleted by then.
 - While a part of a surface is left out because there is no room for it, "Part of this could not be shown." stands below it, and goes when the part is there.
 - What a screen reader is told of a button is read from the first 1,000 nodes and characters of the button.
 - A child list in a `createShow` lets go of its data when it closes, and not only when its component leaves.
