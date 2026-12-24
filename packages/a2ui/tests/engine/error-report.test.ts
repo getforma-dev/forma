@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { A2UI_RENDERER_TO_AGENT_SCHEMA, RENDERER_ERROR } from '../../src/generated/renderer-to-agent-schema.js';
 import { A2uiError, reportOf, resolveDynamic, toWireError, type A2uiReport, type ReportCode } from '../../src/engine.js';
 import { check } from '../../../shared/check.js';
+import { local, withFunctions } from '../functions/support.js';
 import { bind, components, create, data, evaluationOf, remove, start, startSurface } from './support.js';
 
 const SECRET = 'account 4711';
@@ -36,6 +37,39 @@ it('an error report names the path and never a value from the data model', () =>
   }
   // On the page the thrown value is kept, for whoever has to find the cause.
   expect(reports.at(-1)?.detail).toEqual(new Error(SECRET));
+});
+
+it('a template made from the data fails without a word of it', () => {
+  const typed = 'hunter2';
+  const from = (template: string): Record<string, unknown> => ({ '@call': 'formatString', args: { value: template } });
+  // An application's function that takes a template out of the data itself.
+  const own = local((_, { data: held, resolve }) => resolve({ '@path': `x~${String(held.get('/form/password'))}` }));
+  const { surface } = startSurface({ dataModel: { form: { password: typed, whole: `\${x~${typed}}` } } }, { catalogs: [withFunctions({ own })] });
+  const templates: [value: unknown, code: string][] = [
+    [from({ ...from('\\${x~${/form/password}}') } as never), 'DATA_ERROR'],
+    [from({ ...from('\\${${/form/password}()}') } as never), 'EXPRESSION_ERROR'],
+    [from({ ...from('\\${formatNumber(value: 1, ${/form/password}: 1, decimals: x~${/form/password})}') } as never), 'DATA_ERROR'],
+    [from({ '@path': '/form/whole' } as never), 'DATA_ERROR'],
+    [from('${formatString(value: /form/whole)}'), 'DATA_ERROR'],
+    [{ '@call': 'own', args: {} }, 'DATA_ERROR'],
+  ];
+  for (const [value, code] of templates) {
+    let failure: unknown;
+    resolveDynamic(value, evaluationOf(surface, { failed: error => { failure = error; } }));
+    const report = { surfaceId: 's', ...reportOf(failure) };
+    expect(report, JSON.stringify(value)).toMatchObject({ code, level: 'error', origin: 'message' });
+    for (let length = 3; length <= typed.length; length += 1) expect(JSON.stringify(toWireError(report)), JSON.stringify(value)).not.toContain(typed.slice(-length));
+    expect(toWireError(report)).not.toHaveProperty('path');
+  }
+  // Nor does a function repeat what it was given.
+  expect(() => resolveDynamic({ '@call': 'formatDate', args: { value: '2026-01-06', format: { '@path': '/form/password' } } }, evaluationOf(surface)))
+    .toThrow(/^The format of a date has no field that starts at character 1\./);
+  // The page keeps the original.
+  let failure: unknown;
+  resolveDynamic(templates[0]![0], evaluationOf(surface, { failed: error => { failure = error; } }));
+  expect(reportOf(failure)).toMatchObject({ message: 'A part of a template failed.', detail: { path: 'x~hunter2' } });
+  // What the agent wrote itself it hears about in full.
+  expect(() => resolveDynamic(from('${/a~b}'), evaluationOf(surface))).toThrow(expect.objectContaining({ path: '/a~b' }));
 });
 
 describe('what the agent is told', () => {

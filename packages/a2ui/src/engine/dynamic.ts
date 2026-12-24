@@ -28,7 +28,7 @@ export interface Budget {
   text: number;
   /** Characters for templates to write. */
   output: number;
-  /** Characters of the texts that functions work on. */
+  /** Characters of the texts that functions work on. The bindings of one value, and the rules of one component, share it. */
   input: number;
 }
 
@@ -46,12 +46,24 @@ export interface Evaluation {
   readonly budget: Budget;
   /**
    * Takes the failure of one binding, which then stands for null while the others keep resolving. A call and its
-   * arguments are one binding, with a budget of its own. Without it a failure is thrown, as an action needs it.
+   * arguments are one binding, with a budget of its own but for `input`. Without it a failure is thrown, as an action needs it.
    */
   readonly failed?: ((error: unknown) => void) | undefined;
 }
 
-export const newBudget = (): Budget => ({ steps: MAX_EXPRESSION_PARTS, depth: MAX_EXPRESSION_NESTING, text: MAX_EXPRESSION_LENGTH, output: MAX_EXPRESSION_OUTPUT, input: MAX_EXPRESSION_INPUT });
+/** A full budget, or one for a part of an evaluation that shares its `input` with the others. */
+export const newBudget = (input = MAX_EXPRESSION_INPUT): Budget => ({ steps: MAX_EXPRESSION_PARTS, depth: MAX_EXPRESSION_NESTING, text: MAX_EXPRESSION_LENGTH, output: MAX_EXPRESSION_OUTPUT, input });
+
+/** Runs one part of an evaluation with a budget of its own. Only the input is the evaluation's, because reading a long text again and again is what takes time. */
+export function withOwnBudget<T>(evaluation: Evaluation, run: (part: Evaluation) => T): T {
+  const budget = newBudget(evaluation.budget.input);
+  try {
+    // What fails inside throws up to here.
+    return run({ ...evaluation, failed: undefined, budget });
+  } finally {
+    evaluation.budget.input = budget.input;
+  }
+}
 
 /** Whether an object stands for something else, whatever else is in it. */
 export const isBinding = (value: Record<string, unknown>): boolean => Object.hasOwn(value, '@path') || Object.hasOwn(value, '@call');
@@ -75,8 +87,7 @@ function resolveBinding(value: Record<string, unknown>, evaluation: Evaluation):
   const { failed } = evaluation;
   if (failed !== undefined) {
     try {
-      // What is inside this binding throws up to here.
-      return resolveBinding(value, { ...evaluation, failed: undefined, budget: newBudget() });
+      return withOwnBudget(evaluation, part => resolveBinding(value, part));
     } catch (error) {
       failed(error);
       return null;

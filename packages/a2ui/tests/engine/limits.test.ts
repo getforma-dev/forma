@@ -19,6 +19,7 @@ it('every cap of the threat model is here with its number', () => {
     'Expression nesting': [limits.MAX_EXPRESSION_NESTING],
     'Expression text and parts': [limits.MAX_EXPRESSION_LENGTH, limits.MAX_EXPRESSION_PARTS],
     '`regex` pattern and value': [limits.MAX_REGEX_PATTERN, limits.MAX_REGEX_VALUE],
+    'What one action carries, its context and its sentence': [limits.MAX_ACTION_VALUES, limits.MAX_ACTION_BYTES],
     'List index in a data path': [limits.MAX_LIST_INDEX],
     'Expanded nodes in one surface': [limits.MAX_NODES],
     'Components held in one surface': [limits.MAX_COMPONENTS],

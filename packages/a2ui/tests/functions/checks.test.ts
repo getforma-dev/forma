@@ -55,6 +55,23 @@ describe('the checks of a component', () => {
     binding.dispose();
   });
 
+  it('share the characters that their functions may work on, and so do the bindings of one value', () => {
+    const { surface } = page({ text: 'x'.repeat(1_000_000), short: 'x' });
+    const length = (path = '/text') => call('length', { value: { '@path': path }, min: 1 });
+    const rules = (count: number) => Array.from({ length: count }, () => ({ condition: length() }));
+    const failures: unknown[] = [];
+    const failed = (error: unknown): void => { failures.push((error as { code: string }).code); };
+    expect(evaluateChecks(rules(10), evaluationOf(surface, { failed })).isValid).toBe(true);
+    expect(failures).toEqual([]);
+    expect(evaluateChecks(rules(12), evaluationOf(surface, { failed })).validationResults).toHaveLength(2);
+    expect(failures.splice(0)).toEqual(['RECURSION_LIMIT_EXCEEDED', 'RECURSION_LIMIT_EXCEEDED']);
+    const passed = { valid: true };
+    expect(resolveDynamic(Array.from({ length: 12 }, () => length()), evaluationOf(surface, { failed }))).toEqual([...Array.from({ length: 10 }, () => passed), null, null]);
+    expect(failures.splice(0)).toEqual(['RECURSION_LIMIT_EXCEEDED', 'RECURSION_LIMIT_EXCEEDED']);
+    // The next component starts anew.
+    expect(evaluateChecks([{ condition: length('/short') }], evaluationOf(surface, { failed })).isValid).toBe(true);
+  });
+
   it('do not share one budget', () => {
     const { surface } = page({ text: 'x'.repeat(9000) });
     const rule = { condition: call('length', { value: call('formatString', { value: { '@path': '/text' } }), max: 9000 }) };

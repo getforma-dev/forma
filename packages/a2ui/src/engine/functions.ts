@@ -3,7 +3,7 @@ import { check, type Schema } from '../../../shared/check.js';
 import type { FunctionCall, ValidationResult } from '../generated/types.js';
 import type { FunctionContext } from './catalog.js';
 import { coerce, toBoolean } from './coerce.js';
-import { isBinding, newBudget, resolveDynamic, type Budget, type Evaluation } from './dynamic.js';
+import { isBinding, resolveDynamic, withOwnBudget, type Budget, type Evaluation } from './dynamic.js';
 import { A2uiError, describeIssue, reportOf } from './errors.js';
 import { isObject, own } from './json.js';
 import { resolvePath } from './pointer.js';
@@ -43,6 +43,9 @@ function misplacedBinding(schema: Schema, at: number | string | undefined, value
   }
   return undefined;
 }
+
+/** Whether a value, as it is written, takes anything from somewhere else. */
+const holdsBinding = (value: unknown): boolean => value !== null && typeof value === 'object' && ((isObject(value) && isBinding(value)) || Object.values(value).some(holdsBinding));
 
 /**
  * What the function returns. It runs in the catalog the call names, else, in a template, in that of the `formatString`
@@ -86,16 +89,28 @@ export function callFunction(call: FunctionCall, evaluation: Evaluation): unknow
     const resolved = coerce(entry.table, { args: resolveDynamic(args, evaluation) }, characters => spend(budget, 'input', characters)).args as Record<string, unknown>;
     const { dataModel, kept } = surface;
     const place = (path: string): string => resolvePath(path, evaluation.scope.path);
+    let hasRead = false;
     const context: FunctionContext = {
       ...surface.environment,
       data: {
-        get: path => evaluation.read(place(path)),
+        get(path) {
+          hasRead = true;
+          return evaluation.read(place(path));
+        },
         set(path, value) {
           if (!evaluation.inAction) throw failure('may write data only in an action.');
           dataModel.set(place(path), value);
         },
       },
-      resolve: part => resolveDynamic(part, { ...evaluation, templateCatalogId: catalog.id }),
+      resolve(part) {
+        try {
+          return resolveDynamic(part, { ...evaluation, templateCatalogId: catalog.id });
+        } catch (error) {
+          // A path or a name in a template that was made from the data may be what a person typed, and an error is sent to the agent.
+          if (error instanceof A2uiError && (hasRead || holdsBinding(args))) throw new A2uiError(error.code, 'A part of a template failed.', { cause: error });
+          throw error;
+        }
+      },
       spend: (what, amount) => spend(budget, what, amount),
       once<T>(key: string, make: () => T): T {
         // A key is the function's own: another function may use the same one, or build one from an agent's text.
@@ -126,7 +141,7 @@ export interface CheckResults {
 
 /**
  * Runs the check rules of a component. A rule whose condition cannot be resolved has failed, and its failure goes to
- * `evaluation.failed` when that is there. Each rule has a budget of its own.
+ * `evaluation.failed` when that is there. Each rule has a budget of its own, but for the input, which all of them share.
  */
 export function evaluateChecks(rules: unknown, evaluation: Evaluation): CheckResults {
   const validationResults = (Array.isArray(rules) ? rules : []).flatMap((rule: unknown) => failedCheck(isObject(rule) ? rule : {}, evaluation) ?? []);
@@ -139,7 +154,7 @@ function failedCheck({ condition, message }: Record<string, unknown>, evaluation
   const said = typeof message === 'string' ? message : undefined;
   let value: unknown;
   try {
-    value = resolveDynamic(condition, { ...evaluation, failed: undefined, budget: newBudget() });
+    value = withOwnBudget(evaluation, part => resolveDynamic(condition, part));
   } catch (error) {
     evaluation.failed?.(error);
     return { valid: false, message: said ?? reportOf(error).message, severity: 'error' };
