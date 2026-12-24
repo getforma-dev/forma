@@ -11,7 +11,9 @@ own 0.x line. It is not part of the coordinated Forma release.
 | `@getforma/a2ui` | The engine and the renderer | Works |
 | `@getforma/a2ui/engine` | The engine alone, without a DOM | Works |
 | `@getforma/a2ui/basic` | The standard's 18 basic components | Text, Row, Column, List, Card and Button in a simple form, and the 14 functions |
+| `@getforma/a2ui/basic.css` | The stylesheet of those components | Works |
 | `@getforma/a2ui/ag-ui` | A2UI carried by an AG-UI run | Works |
+| `@getforma/a2ui/approvals` | The questions of an agent that stops to ask, as forms | Works |
 | `@getforma/a2ui/define` | The words a catalog of your own components is declared in. For a build, in Node | Works |
 | `@getforma/a2ui/build` | `writeCatalog`: the document, types, page, server notes and model instructions of a declared catalog. For a build, in Node | Works |
 | `@getforma/a2ui/inspector` | A development panel. Not for production pages | Empty |
@@ -47,6 +49,105 @@ renderSurfaces(processor, main, { mediaOrigins: [location.origin, 'https://media
 
 A page from `forma-server` allows pictures of its own origin, and no sound or film: a route names their sources with
 `PolicyExtensions::media_src`.
+
+## How it looks
+
+Link `@getforma/a2ui/basic.css` once. Without it everything is there and usable, and nothing is arranged. With the Forma
+build, name it before your own stylesheet:
+
+```ts
+cssEntries: [{ input: ['node_modules/@getforma/a2ui/dist/basic.css', 'src/styles/app.css'], outfile: 'app.css' }],
+```
+
+A page from `forma-server` loads it with no change to its policy. It is one cascade layer, `a2ui`, so any rule of yours
+that is in no layer wins, without `!important`. No rule in it matches anything outside of what the package draws: a
+surface, and the status that `renderStatuses` puts beside surfaces.
+
+What the renderer adds around the components has classes of its own. `basic.css` styles each of them, and a page with a
+look of its own can:
+
+| Class | What it is |
+|---|---|
+| `a2ui-placeholder` | The room that is kept for a component that has not come, and for a surface that is being made. Its height is set in code |
+| `a2ui-surface-notice` | The sentence in the frame, under what the agent drew, when a part of a surface is missing. It is there and empty before |
+| `a2ui-status`, `a2ui-status-text` | What `renderStatuses` draws, and its sentence. It holds an `a2ui-placeholder` while a surface is being made, and is there and empty when it has nothing to say |
+| `a2ui-count` | How many options the filter of a ChoicePicker leaves. It is there and empty before a person filters |
+| `[data-a2ui-id][inert][aria-hidden="true"]` | A component that the agent hid from a screen reader. It is drawn and cannot be used, and `basic.css` gives the controls in it the look of a button that does nothing |
+| `a2ui-surface-news` | The line that is only heard. It hides itself. Leave it alone |
+
+**If your page has a reset**, such as `* { padding: 0; border: 0 }`, more is needed. In no layer it wins over the whole
+sheet, and fields, buttons and the frame lose their edges. Put it in a layer, and say the order of the layers before
+anything else. The first line that names a layer gives it its place, so that line has a file of its own, in front:
+
+```ts
+cssEntries: [{ input: ['src/styles/layers.css', 'node_modules/@getforma/a2ui/dist/basic.css', 'src/styles/app.css'], outfile: 'app.css' }],
+```
+
+```css
+/* src/styles/layers.css */
+@layer reset, a2ui, app;
+```
+
+```css
+/* src/styles/app.css */
+@layer reset {
+  * { margin: 0; padding: 0; border: 0 solid; }
+}
+@layer app {
+  /* Your own rules, here or in no layer. */
+}
+```
+
+The build joins the files as they are and follows no `@import`, so the reset itself has to be in one of them. A page
+that links its stylesheets itself can link `layers.css` first, and there `@import url(reset.css) layer(reset);` works too.
+
+**With Tailwind 4**, as in the `dashboard` template, the build reads one file. Keep `tailwind: true` and the one input,
+and begin that file so:
+
+```css
+/* src/styles/dashboard.css */
+@layer theme, base, a2ui, components, utilities;
+@import "tailwindcss";
+@import "@getforma/a2ui/basic.css";
+```
+
+A surface takes its font, its size and its line height from your page. Its colours, space and lines come from the custom
+properties of the standard's web renderers, which you set on `:root` or on anything around a surface:
+
+| Property | What it is | Without it |
+|---|---|---|
+| `--a2ui-color-background`, `--a2ui-color-on-background` | The surface and its text. Set both | `--bg` and `--fg` of a Forma page, else the browser's `Canvas` and `CanvasText` |
+| `--a2ui-color-primary`, `--a2ui-color-on-primary`, `--a2ui-color-primary-hover` | A primary button, a chosen option, the open tab | `--accent` of a Forma page, else a blue. The text on it is white or black, whichever can be read |
+| `--a2ui-color-secondary`, `--a2ui-color-on-secondary`, `--a2ui-color-secondary-hover` | A default button | A tint of the text colour |
+| `--a2ui-color-surface`, `--a2ui-color-on-surface` | A Card | A lighter tint |
+| `--a2ui-color-input`, `--a2ui-color-on-input` | A field | The background and the text |
+| `--a2ui-color-border`, `--a2ui-border-width`, `--a2ui-border-radius` | Every line, edge and corner. An avatar stays round | `--border` of a Forma page for lines that divide. The edge of a field contrasts 3 to 1 |
+| `--a2ui-grid-base`, `--a2ui-spacing-xs` to `-l` | Space. The base is the middle step, and the others halve and double it | `0.5rem` |
+| `--a2ui-font-size`, `--a2ui-font-scale`, `--a2ui-font-size-s` to `-2xl` | The size of text, and the step to a caption and to a heading | Your page's size, and 1.2 |
+| `--a2ui-line-height-body`, `--a2ui-line-height-headings`, `--a2ui-font-family-title`, `--a2ui-font-family-monospace` | Lines and families | Your page's, 1.2 for a heading, and a monospace family for code |
+| `--a2ui-color-muted`, `--a2ui-color-error`, `--a2ui-color-focus` | A caption and a hint, a failed rule, the focus ring. These three are Forma's | `--muted` of a Forma page; a red; the text colour |
+
+`.a2ui-dark` or `.a2ui-light` on a surface or on anything around it fixes its scheme. Of two, one inside the other, the
+nearer one wins. The five names of a Forma page are not read under a class, since your page wrote them for its own scheme.
+Set the `--a2ui-color-*` properties to give such a surface colours of its own.
+
+Without a class a surface has the `color-scheme` of your page: declare `color-scheme: light dark` there, as the Forma
+templates do, and it follows the person. A page that is dark by its own colours and declares no scheme gets white
+surfaces: declare `color-scheme: dark`, or set `--a2ui-color-background` and `--a2ui-color-on-background`.
+
+Some pages use `--accent`, `--border` or `--muted` for something else: a length, or a pale background, as `--muted` and
+`--accent` are in shadcn/ui. A caption or a borderless button would then be too faint to read. Set
+`--a2ui-color-primary`, `--a2ui-color-border` and `--a2ui-color-muted`, which are read first.
+
+In a Row nothing is narrower than its longest word. When one of its children has a `weight` and they do not all fit side
+by side, the last ones go to the next line. A child with a weight counts there with its longest word, or with `8rem` for
+a picture, a player, a slider, tabs or a field that is or stands in it. A text without a weight counts with `8rem`, or
+its length if it is shorter. Anything else without a weight, such as a Column or a Card, counts with
+its full width, each text in it on one line: give it a weight if it holds a long text. A Row without a weight, or of only
+words, icons and dividers, scrolls sideways.
+
+`npm run gallery -w packages/a2ui` in this repository shows every component in each state, light, dark and from right to
+left.
 
 ## Parts of the Basic Catalog in your own way
 
@@ -87,6 +188,7 @@ renderStatuses(() => bridge.statuses().filter(status => !earlier().includes(stat
 | `messages` | Every word that the package says by itself. Those you leave out stay English and are marked so. `lang` is only needed when yours are not in the language of the page |
 | Room for what will come | An agent that knows can keep it: `"dev_getforma_placeholder": { "version": 1, "lines": { "chart": 12 } }` in the metadata extensions of the component that names `chart`. The box is empty and has the class `a2ui-placeholder` |
 | One line for the last question | `statuses()` also holds what the agent gave up earlier in the conversation. An entry that did not change is the same object, so the filter above finds it. It also hides an activity that failed before and fails again without `building` or a new paint in between: its entry did not change. Without the filter the sentence stays beside what is right now |
+| The place of the status | At the end of the element you give it. Surfaces that come later into the same element go before it, so it does not stand over them. If you add elements of your own to that element, give the status one of its own, under it |
 | A film or a sound | Says that it is not available when the run is over without an address, or at once when the page refuses the address |
 
 ## For a person who does not see the page
@@ -157,7 +259,7 @@ frame with your label, and sends the answers. Name `interrupts()` among the fami
 ```ts
 import { interrupts, resume, selectAnswerable } from '@getforma/ag-ui';
 import { mirror } from '@getforma/ag-ui/forma';
-import { renderInterrupts } from '@getforma/a2ui/ag-ui';
+import { renderInterrupts } from '@getforma/a2ui/approvals';
 
 renderInterrupts(mirror(client.store, selectAnswerable), document.querySelector('main')!, {
   catalog: basicCatalog,
@@ -264,6 +366,6 @@ cd <application>
 npm install @getforma/core ./vendor/getforma-ag-ui-0.1.0.tgz ./vendor/getforma-a2ui-0.1.0.tgz
 ```
 
-`@getforma/core` 3.2 or later is a peer. Only `@getforma/a2ui/ag-ui` needs
+`@getforma/core` 3.2 or later is a peer. Only `@getforma/a2ui/ag-ui` and `@getforma/a2ui/approvals` need
 `@getforma/ag-ui`; leave that archive out if you carry A2UI another way.
 npm cannot install one folder of a git repository, so a git address does not work here.

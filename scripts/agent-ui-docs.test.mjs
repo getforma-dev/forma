@@ -41,8 +41,11 @@ const LANDED = [
   'FORMA-490',
   'FORMA-491',
   'FORMA-492',
+  'FORMA-494',
   'FORMA-495',
+  'FORMA-496',
   'FORMA-497',
+  'FORMA-498',
   'FORMA-500',
   'FORMA-501',
   'FORMA-502',
@@ -57,6 +60,7 @@ const LANDED = [
   'FORMA-556',
   'FORMA-563',
   'FORMA-564',
+  'FORMA-573',
 ];
 
 /** Rows of landed tickets that name no test we can find: row id and its tickets, then the reason. */
@@ -69,15 +73,15 @@ const DOCUMENTS = ['acceptance-matrix.md', 'SECURITY.md'];
 const STREAMS = 'spec/1.0/conformance/streams';
 const ADAPTER = 'conformance/core/adapter_conformance.yaml';
 
-/** Where each harness keeps the cases it does not pass yet: the table in CONFORMANCE.md. */
+/** Where each harness keeps the cases it does not pass yet: the table in CONFORMANCE.md. The renderer's has no list: all of its cases must pass. */
 const PENDING = {
   engine: 'packages/a2ui/tests/conformance/pending.json',
-  renderer: 'packages/a2ui/tests/conformance/pending-renderer.json',
+  renderer: undefined,
   validator: 'crates/forma-a2ui/tests/conformance/pending.json',
   reader: 'packages/ag-ui/tests/conformance/pending.json',
   producer: 'crates/forma-ag-ui/tests/conformance/pending.json',
 };
-const pendingLists = Object.fromEntries(Object.entries(PENDING).filter(([, path]) => isThere(path)).map(([side, path]) => [side, JSON.parse(read(path))]));
+const pendingLists = Object.fromEntries(Object.entries(PENDING).filter(([, path]) => path === undefined || isThere(path)).map(([side, path]) => [side, path === undefined ? {} : JSON.parse(read(path))]));
 const pendingCases = (lists, side, suite) => Object.values(lists[side] ?? {}).flatMap(suites => suites[suite] ?? []);
 
 /** Every table row of a document, as an object from column heading to cell. */

@@ -1,6 +1,6 @@
 // CheckBox of the Basic Catalog: a press is a yes or a no in the data.
-import { expect, test } from './support/page.js';
-import { at, data, draw, model, reports, spoken, text, watch, written } from './support/choices.js';
+import { at, data, draw, expect, model, reports, test, text } from './support/page.js';
+import { spoken, watch, written } from './support/basic.js';
 
 const FORM = [{ id: 'root', component: 'Column', children: ['box', 'copy'] }, { id: 'box', component: 'CheckBox', label: 'I agree', value: at('/agreed') }, text('copy', at('/agreed'))];
 

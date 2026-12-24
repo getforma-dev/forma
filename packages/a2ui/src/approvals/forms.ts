@@ -9,7 +9,7 @@ import { MessageProcessor } from '../engine/processor.js';
 import type { UserAction } from '../generated/types.js';
 import { ID } from '../renderer/element.js';
 import { rest } from '../renderer/focus.js';
-import { say, wordsFor, type MessageKey } from '../renderer/messages.js';
+import { questionWords, sayWords, type MessageKey } from '../renderer/messages.js';
 import { mountSurface, type SurfaceView } from '../renderer/mount.js';
 import type { ComponentImplementation, MountOptions } from '../renderer/types.js';
 import { formOf, seen, type Form } from './response-schema.js';
@@ -59,7 +59,7 @@ const isNamed = (text: string | undefined): boolean => text !== undefined && see
  * Gives the function that takes all of it away, which also happens when the root or effect it was called in ends.
  */
 export function renderInterrupts(questions: () => readonly PendingInterrupt[], host: Element, { catalog, answer, label, messages }: InterruptOptions): () => void {
-  const name = label ?? wordsFor('label', messages).text;
+  const name = label ?? questionWords('label', messages).text;
   const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog] });
   const element = document.createElement('div');
   element.className = 'a2ui-questions';
@@ -81,14 +81,14 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     // A reader would say the same sentence again.
     if (key === told) return;
     told = key;
-    if (key) say(sentence, key, messages, { label: name });
+    if (key) sayWords(sentence, questionWords(key, messages, { label: name }));
     else sentence.replaceChildren();
   };
   const write = ({ id }: Question, path: string, value: Json): void => processor.surface(id)?.dataModel.set(path, value);
 
   /** The form as it stands now. */
   const componentsOf = ({ said, form, isAsked, interrupts, isOver, given }: Question): object[] => {
-    const words = (key: MessageKey, values = {}): string => wordsFor(key, messages, values).text;
+    const words = (key: MessageKey, values = {}): string => questionWords(key, messages, values).text;
     const texts = [...(said === undefined ? [] : [said]), ...(isAsked ? [] : [words('failed')]), ...(form?.notes ?? [])];
     const inputs: { readonly id: string }[] = [];
     let presses: Press[] = ['decline'];
@@ -256,7 +256,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     shown.forEach((question, index) => {
       const surface = processor.surface(question.id);
       if (surface) question.view ??= createUnownedRoot(() => mountSurface(surface, element, {
-        ...(messages && { messages }), label: wordsFor('question', messages, { label: name, number: index + 1, all: shown.length }).text, idPrefix: `forma-${question.id}`,
+        ...(messages && { messages }), label: questionWords('question', messages, { label: name, number: index + 1, all: shown.length }).text, idPrefix: `forma-${question.id}`,
       }));
     });
     expire();

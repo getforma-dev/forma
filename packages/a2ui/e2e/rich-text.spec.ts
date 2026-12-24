@@ -1,8 +1,7 @@
 // Text of the Basic Catalog, plain and with its Markdown drawn.
 import type { Page } from '@playwright/test';
 import type { Rig } from './pages/rig.js';
-import { at, data, draw, reports, type Body } from './support/display.js';
-import { expect, test } from './support/page.js';
+import { at, data, draw, expect, reports, test, type Body } from './support/page.js';
 declare const rig: Rig;
 
 const TEXT: Body[] = [{ id: 'root', component: 'Column', children: ['text', 'other'] }, { id: 'text', component: 'Text', text: at('/text') }, { id: 'other', component: 'Text', text: at('/other') }];

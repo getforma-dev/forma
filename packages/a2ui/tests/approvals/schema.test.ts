@@ -3,7 +3,7 @@ import Ajv from 'ajv/dist/2020.js';
 import formats from 'ajv-formats';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Json } from '../../src/engine/json.js';
-import { formOf, type Form } from '../../src/bridge/response-schema.js';
+import { formOf, type Form } from '../../src/approvals/response-schema.js';
 import { DONE, object, openPage } from './support.js';
 
 afterEach(() => { document.body.replaceChildren(); });

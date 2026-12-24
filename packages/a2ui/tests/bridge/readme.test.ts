@@ -19,7 +19,7 @@ function errorsOf(code: string): string[] {
   const options: ts.CompilerOptions = {
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts', 'lib.dom.asynciterable.d.ts'],
     strict: true, noUncheckedIndexedAccess: true, exactOptionalPropertyTypes: true, skipLibCheck: true, noEmit: true, types: [],
-    paths: { '@getforma/ag-ui': [at('../../../ag-ui/src/index.ts')], '@getforma/ag-ui/forma': [at('../../../ag-ui/src/forma.ts')], '@getforma/a2ui': [at('../../src/index.ts')], '@getforma/a2ui/basic': [at('../../src/basic.ts')], '@getforma/a2ui/ag-ui': [at('../../src/ag-ui.ts')] },
+    paths: { '@getforma/ag-ui': [at('../../../ag-ui/src/index.ts')], '@getforma/ag-ui/forma': [at('../../../ag-ui/src/forma.ts')], '@getforma/a2ui': [at('../../src/index.ts')], '@getforma/a2ui/basic': [at('../../src/basic.ts')], '@getforma/a2ui/ag-ui': [at('../../src/ag-ui.ts')], '@getforma/a2ui/approvals': [at('../../src/approvals.ts')] },
   };
   const host = ts.createCompilerHost(options);
   const { fileExists, readFile, getSourceFile } = host;

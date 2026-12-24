@@ -1,7 +1,7 @@
 // Slider of the Basic Catalog: a number on a scale, written while the person moves it.
 import type { Page } from '@playwright/test';
-import { expect, test } from './support/page.js';
-import { at, data, draw, model, reports, send, spoken, text, watch, written, type Body } from './support/choices.js';
+import { at, data, draw, expect, model, reports, send, test, text, type Body } from './support/page.js';
+import { spoken, watch, written } from './support/basic.js';
 
 const slider = (more: Body = {}): Body => ({ id: 'level', component: 'Slider', label: 'Level', max: 100, value: at('/level'), ...more });
 const start = (page: Page, more: Body = {}, level: unknown = 0): Promise<void> => draw(page, [{ id: 'root', component: 'Column', children: ['level', 'copy'] }, slider(more), text('copy', at('/level'))], { level });

@@ -1,7 +1,7 @@
 // A page whose agent stops to ask: a client, the forms for its questions, and a server that says what the test wants.
 import { mirror } from '../../../ag-ui/src/forma.js';
 import { createAgUiClient, interrupts, resume, selectAnswerable, text, type ResumeEntry, type RunAgentInput } from '../../../ag-ui/src/index.js';
-import { renderInterrupts } from '../../src/ag-ui.js';
+import { renderInterrupts } from '../../src/approvals.js';
 import { basicCatalog } from '../../src/basic.js';
 
 const main = document.body.appendChild(document.createElement('main'));

@@ -2,7 +2,7 @@
 import { afterEach, expect, vi } from 'vitest';
 import { mirror } from '../../../ag-ui/src/forma.js';
 import { createAgUiClient, interrupts, resume, selectAnswerable, text, type Interrupt, type RunAgentInput, type RunResult } from '../../../ag-ui/src/index.js';
-import { renderInterrupts, type InterruptOptions } from '../../src/ag-ui.js';
+import { renderInterrupts, type InterruptOptions } from '../../src/approvals.js';
 import { basicCatalog } from '../../src/basic.js';
 
 export type Asked = Partial<Interrupt> & { id: string };

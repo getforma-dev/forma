@@ -2,7 +2,7 @@
 import { createRoot, createSignal } from '@getforma/core';
 import { afterEach, expect, it } from 'vitest';
 import { basicCatalog } from '../../src/basic.js';
-import { MessageProcessor, mountSurface, renderStatuses, type ComponentImplementation, type Messages, type MountOptions } from '../../src/index.js';
+import { MessageProcessor, mountSurface, renderStatuses, renderSurfaces, type ComponentImplementation, type Messages, type MountOptions } from '../../src/index.js';
 import type { Status } from '../../src/renderer/status.js';
 import { optionsFor } from './options.js';
 
@@ -59,6 +59,35 @@ it('takes its words from the application, and leaves with whoever asked for it',
     dispose();
   });
   expect(host.childNodes).toHaveLength(0);
+});
+
+it('stays under the surfaces that come after it into its place, and is not moved for them', async () => {
+  const { host, put } = statusLine();
+  const status = host.querySelector('.a2ui-status')!;
+  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [basicCatalog], ...optionsFor('permissive') });
+  const views = renderSurfaces(processor, host);
+  const create = (surfaceId: string): object => ({ version: '1.0', createSurface: { surfaceId, catalogId: basicCatalog.id, components: [text('root')] } });
+  const order = (): unknown[] => [...host.children].map(each => (each === status ? 'status' : each.getAttribute('data-a2ui-surface')));
+  const removed: Node[] = [];
+  const observer = new MutationObserver(records => removed.push(...records.flatMap(({ removedNodes }) => [...removedNodes])));
+  observer.observe(host, { childList: true });
+  processor.processMessages(create('a') as never);
+  put('building');
+  processor.processMessages(create('b') as never);
+  expect(order()).toEqual(['a', 'b', 'status']);
+  // Painted again, a surface has the place that it had.
+  processor.processMessages([{ version: '1.0', deleteSurface: { surfaceId: 'a' } }, create('a')] as never);
+  await Promise.resolve();
+  expect(order()).toEqual(['a', 'b', 'status']);
+  // A screen reader follows the element, so it never leaves the page.
+  expect([removed.length > 0, removed.includes(status)]).toEqual([true, false]);
+
+  // What the application put after it is newer than the status, and a surface is newer still.
+  const own = host.appendChild(document.createElement('p'));
+  processor.processMessages(create('c') as never);
+  expect(order()).toEqual(['a', 'b', 'status', null, 'c']);
+  expect(own.nextElementSibling).toBe(views.view('c')!.element);
+  views.dispose();
 });
 
 // ---- a surface

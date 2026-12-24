@@ -1,6 +1,6 @@
 // The page of approval.test.mjs: a conversation with the guarded route of the example server, and the forms for what its
 // agent asks. As the README of @getforma/a2ui has it, with a page that says what it was told.
-import { renderInterrupts } from '../../packages/a2ui/dist/ag-ui.js';
+import { renderInterrupts } from '../../packages/a2ui/dist/approvals.js';
 import { basicCatalog } from '../../packages/a2ui/dist/basic.js';
 import { mirror } from '../../packages/ag-ui/dist/forma.js';
 import { createAgUiClient, interrupts, resume, selectAnswerable, selectMessages, snapshots, text } from '../../packages/ag-ui/dist/index.js';

@@ -1,0 +1,228 @@
+{
+  "about": "Patterns of the `regex` function and what the standard's dialect and safety check say about them (a2ui_protocol.md, \"The `regex` function\"). The page (packages/a2ui/tests/functions/regex-safety.test.ts) and the server (crates/forma-a2ui/tests/regex.rs) read it. `refused` is upstream's word for the reason, or null.",
+  "text": [
+    {"pattern":"(a?){1000}","refused":"NESTED_QUANTIFIER"},
+    {"pattern":"(a?)+","refused":"NESTED_QUANTIFIER"},
+    {"pattern":"(?:)+","refused":"NESTED_QUANTIFIER"},
+    {"pattern":"(?:){65535}","refused":"NESTED_QUANTIFIER"},
+    {"pattern":"(a{1,2})+","refused":"NESTED_QUANTIFIER"},
+    {"pattern":"(a{1,2}){30}","refused":"NESTED_QUANTIFIER"},
+    {"pattern":"^(?:a|ab|c){8}$","refused":"OVERLAPPING_ALTERNATION"},
+    {"pattern":"^(?:a|ab){11,12}c$","refused":null},
+    {"pattern":"^(?:a|ab){11,12}a$","refused":"OVERLAPPING_ALTERNATION"},
+    {"pattern":"(?:foo|bar|baz){1,5}","refused":null},
+    {"pattern":"^a+a{1,65}b$","refused":null},
+    {"pattern":"^a+a{0,65}b$","refused":"ADJACENT_OVERLAP"},
+    {"pattern":".*a.*b","refused":"ADJACENT_OVERLAP"},
+    {"pattern":"^.*a.*a.*a.*b$","refused":"ADJACENT_OVERLAP"},
+    {"pattern":"^.*foo.*bar$","refused":null},
+    {"pattern":"^[a-z]+@[a-z]+\\.com$","refused":null},
+    {"pattern":"^(?=.*\\d).{8,}$","refused":null},
+    {"pattern":"\\w+\\s+\\w+","refused":null},
+    {"pattern":"^(?:foo|bar|baz){1,5}$","refused":null},
+    {"pattern":"(a+)+$","refused":"NESTED_QUANTIFIER"},
+    {"pattern":"(a?){1000}a{1000}","refused":"NESTED_QUANTIFIER"},
+    {"pattern":"(a|ab)*c","refused":"OVERLAPPING_ALTERNATION"},
+    {"pattern":"(a|ab){13}","refused":"OVERLAPPING_ALTERNATION"},
+    {"pattern":"\\d+\\s*\\d+","refused":"ADJACENT_OVERLAP"},
+    {"pattern":"(?=a(?=b))","refused":"UNSUPPORTED_SYNTAX"},
+    {"pattern":"(\\w)\\1","refused":"UNSUPPORTED_SYNTAX"}
+  ],
+  "aboutPairs": "For each rule, patterns that lie just inside it, and one that lies just outside.",
+  "pairs": [
+    { "rule": "Dialect, syntax that is left out", "rows": [
+      {"inside":"(?=a(b))","outside":"(?=a(?=b))","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"(?=a)(?=b)","outside":"(?=(?:a(?!b)))","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"(?!(?:a|b))c","outside":"(?!(?:a|b(?!d)))c","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"(a)1","outside":"(a)\\1","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"(?:a)","outside":"(?<n>a)","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"(?=a)b","outside":"(?<=a)b","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"(?!a)b","outside":"(?<!a)b","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"(?:i:a)","outside":"(?i:a)","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"p{2}","outside":"\\p{L}","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"[^\\w]","outside":"[\\P{L}]","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"\\r","outside":"\\cM","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"\\0","outside":"\\01","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"\\0a","outside":"[\\00]","refused":"UNSUPPORTED_SYNTAX"}
+    ] },
+    { "rule": "Dialect, syntax that does not parse", "rows": [
+      {"inside":"a{2}","outside":"a{2","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"a{2,3}","outside":"a{3,2}","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"a{0,2}","outside":"a{,2}","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"a??","outside":"a???","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"a+?","outside":"a++","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"(?:\\b)?","outside":"\\b?","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"(?:(?=a))?","outside":"(?=a)?","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"(?:^)?","outside":"^*","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"a|","outside":"|*","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"\\.","outside":"\\a","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"\\/","outside":"\\%","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"[\\-]","outside":"\\-","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"[\\b]","outside":"[\\B]","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"\\x41","outside":"\\x4","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"\\u0041","outside":"\\u004","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"\\u{10ffff}","outside":"\\u{110000}","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"\\u{0}","outside":"\\u{}","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"[a-b]","outside":"[b-a]","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"[\\d-]","outside":"[\\d-a]","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"[-\\d]","outside":"[a-\\d]","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"()","outside":"(","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"\\)","outside":")","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"[a]","outside":"[a","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"\\]","outside":"]","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"\\}","outside":"}","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"a\\\\","outside":"a\\","refused":"UNSUPPORTED_SYNTAX"}
+    ] },
+    { "rule": "Rule 1, 256 code points", "rows": [
+      {"inside":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","outside":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","refused":"PATTERN_TOO_LONG"},
+      {"inside":"\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00","outside":"\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00","refused":"PATTERN_TOO_LONG"}
+    ] },
+    { "rule": "Rule 2, a repeat without a bound in a repeat", "rows": [
+      {"inside":"(a+)?","outside":"(a+){0,2}","refused":"NESTED_QUANTIFIER"},
+      {"inside":"(a*){0,1}","outside":"(a*){2}","refused":"NESTED_QUANTIFIER"},
+      {"inside":"(?:a{2,}b){1}","outside":"(?:a{2,}b)*","refused":"NESTED_QUANTIFIER"},
+      {"inside":"(?:(?=a*)b)?","outside":"(?:(?=a*)b)+","refused":"NESTED_QUANTIFIER"},
+      {"inside":"(?:a{1,2}b){2}","outside":"(?:a{1,}b){2}","refused":"NESTED_QUANTIFIER"}
+    ] },
+    { "rule": "Rule 2, a repeat of what can match nothing", "rows": [
+      {"inside":"(a?){1}","outside":"(a?){2}","refused":"NESTED_QUANTIFIER"},
+      {"inside":"(?:a|b)*","outside":"(?:a|b|)*","refused":"NESTED_QUANTIFIER"},
+      {"inside":"(?:a{0,3}b)+","outside":"(?:a{0,3}b?)+","refused":"NESTED_QUANTIFIER"},
+      {"inside":"(?:a{0,3})?","outside":"(?:a{0,3}){1,2}","refused":"NESTED_QUANTIFIER"}
+    ] },
+    { "rule": "Rule 2, a repeat of what has no width", "rows": [
+      {"inside":"(?:){16}","outside":"(?:){17}","refused":"NESTED_QUANTIFIER"},
+      {"inside":"(?:\\b){0,16}","outside":"(?:\\b){0,17}","refused":"NESTED_QUANTIFIER"},
+      {"inside":"(?:(?=a)){2}","outside":"(?:(?=a))+","refused":"NESTED_QUANTIFIER"},
+      {"inside":"(?:a{0}){16}","outside":"(?:a{0}){1,}","refused":"NESTED_QUANTIFIER"}
+    ] },
+    { "rule": "Rule 2, ways to match that multiply", "rows": [
+      {"inside":"^(a{1,2}){12}$","outside":"^(a{1,2}){13}$","refused":"NESTED_QUANTIFIER"},
+      {"inside":"^(a{1,8}){4}$","outside":"^(a{1,9}){4}$","refused":"NESTED_QUANTIFIER"},
+      {"inside":"^(a{1,64}){2}$","outside":"^(a{1,65}){2}$","refused":"NESTED_QUANTIFIER"},
+      {"inside":"^(?:a{1,2}b)+$","outside":"^(?:a{1,2}a)+$","refused":"NESTED_QUANTIFIER"},
+      {"inside":"^(?:(a{1,2}){3}b){4}$","outside":"^(?:(a{1,2}){3}b){5}$","refused":"NESTED_QUANTIFIER"}
+    ] },
+    { "rule": "Rule 3, a choice in a repeat without a bound", "rows": [
+      {"inside":"(?:a|b)+c","outside":"(?:a|ab)+c","refused":"OVERLAPPING_ALTERNATION"},
+      {"inside":"(?:a|[^a])*","outside":"(?:a|[^b])*","refused":"OVERLAPPING_ALTERNATION"},
+      {"inside":"(?:\\d|[a-f])+","outside":"(?:\\d|[0-5])+","refused":"OVERLAPPING_ALTERNATION"},
+      {"inside":"(?:a|(b)|c)+","outside":"((a)|(?:b|a))+","refused":"OVERLAPPING_ALTERNATION"},
+      {"inside":"(?:.|\\n)*","outside":"(?:.|\\t)*","refused":"OVERLAPPING_ALTERNATION"},
+      {"inside":"(?:\\S|\\u{a0})*","outside":"(?:\\s|\\u{1680})*","refused":"OVERLAPPING_ALTERNATION"},
+      {"inside":"(?:\\f|\\v)*","outside":"(?:\\f|\\f)*","refused":"OVERLAPPING_ALTERNATION"},
+      {"inside":"(?:x?a|b)*","outside":"(?:x?a|a)*","refused":"OVERLAPPING_ALTERNATION"}
+    ] },
+    { "rule": "Rule 3, 4,096 branches", "rows": [
+      {"inside":"^(?:a|ab){12}$","outside":"^(?:a|ab){13}$","refused":"OVERLAPPING_ALTERNATION"},
+      {"inside":"^(?:a|ab|c){7}$","outside":"^(?:a|ab|c){8}$","refused":"OVERLAPPING_ALTERNATION"},
+      {"inside":"^(?:(?:a|ab){3}c){4}$","outside":"^(?:(?:a|ab){3}c){5}$","refused":"OVERLAPPING_ALTERNATION"},
+      {"inside":"^(?:a|ab|c|d){6}$","outside":"^(?:a|ab|c|d|e){6}$","refused":"OVERLAPPING_ALTERNATION"}
+    ] },
+    { "rule": "Rule 3, times the span of the repeat", "rows": [
+      {"inside":"^(?:a|ab){11,12}c$","outside":"^(?:a|ab){11,12}b$","refused":"OVERLAPPING_ALTERNATION"},
+      {"inside":"^(?:a|ab){12,12}(?=c)","outside":"^(?:a|ab){11,12}(?=c)","refused":"OVERLAPPING_ALTERNATION"},
+      {"inside":"^(?:a|ab){0,8}a$","outside":"^(?:a|ab){0,9}a$","refused":"OVERLAPPING_ALTERNATION"}
+    ] },
+    { "rule": "Rule 4, two repeats without a bound", "rows": [
+      {"inside":"^a+b+$","outside":"^a+[ab]+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^a+ba+$","outside":"^a+b?a+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^a+\\bb+$","outside":"^a+\\ba+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^(?:ab)+c+$","outside":"^(?:ab)+b+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^(?:ab)+(?:cd)+$","outside":"^(?:ab)+(?:ca)+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^(a+)(b*)$","outside":"^(a+)(a*)$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^(?:a+b)a+$","outside":"^(?:ba+)a+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\f+\\n+$","outside":"^\\f+\\f+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+[\\u1000-\\u167f]+$","outside":"^\\s+[\\u1000-\\u1700]+$","refused":"ADJACENT_OVERLAP"}
+    ] },
+    { "rule": "Rule 4, every character of \\s and one beside it", "rows": [
+      {"inside":"^\\s+\\u0008+$","outside":"^\\s+\\u0009+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+\\u000e+$","outside":"^\\s+\\u000d+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+\\u001f+$","outside":"^\\s+\\u0020+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+\\u0021+$","outside":"^\\s+\\u0020+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+\\u009f+$","outside":"^\\s+\\u00a0+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+\\u00a1+$","outside":"^\\s+\\u00a0+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+\\u167f+$","outside":"^\\s+\\u1680+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+\\u1681+$","outside":"^\\s+\\u1680+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+\\u1fff+$","outside":"^\\s+\\u2000+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+\\u200b+$","outside":"^\\s+\\u200a+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+\\u2027+$","outside":"^\\s+\\u2028+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+\\u202a+$","outside":"^\\s+\\u2029+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+\\u202e+$","outside":"^\\s+\\u202f+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+\\u2030+$","outside":"^\\s+\\u202f+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+\\u205e+$","outside":"^\\s+\\u205f+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+\\u2060+$","outside":"^\\s+\\u205f+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+\\u2fff+$","outside":"^\\s+\\u3000+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+\\u3001+$","outside":"^\\s+\\u3000+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+\\ufefe+$","outside":"^\\s+\\ufeff+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\s+\\uff00+$","outside":"^\\s+\\ufeff+$","refused":"ADJACENT_OVERLAP"}
+    ] },
+    { "rule": "Rule 4, one of them with a span over 64", "rows": [
+      {"inside":"^a+a{1,65}b$","outside":"^a+a{0,65}b$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^a{1,65}a+b$","outside":"^a{0,65}a+b$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^a+(?:ba){0,65}$","outside":"^a+(?:ab){0,65}$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^(?:ab){0,65}a+$","outside":"^(?:ba){0,65}a+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^a+ba{0,65}$","outside":"^a+b?a{0,65}$","refused":"ADJACENT_OVERLAP"}
+    ] },
+    { "rule": "Rule 4, the budget", "rows": [
+      {"inside":"^.*a.*b$","outside":".*a.*b$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^.*foo.*bar$","outside":"^.*foo.*bar.*baz$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^a?a?a?a?a?a?a?a?a?a?a?a?a","outside":"^a?a?a?a?a?a?a?a?a?a?a?a?a?a","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^.*(?:a|aa){8}b$","outside":"^.*(?:a|aa){9}b$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^.*a{0,15}a{0,15}ab$","outside":"^.*a{0,15}a{0,16}ab$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^.*(?=.*a)b","outside":".*(?=.*a)b","refused":"ADJACENT_OVERLAP"},
+      {"inside":"(?:a*b|a*c|a*d)","outside":"(?:a*b|a*c|a*d|a*e)","refused":"ADJACENT_OVERLAP"},
+      {"inside":"a*[ab]{2}c","outside":"a*[ab]{3}c","refused":"ADJACENT_OVERLAP"},
+      {"inside":"a*aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab","outside":"a*aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab","refused":"ADJACENT_OVERLAP"},
+      {"inside":"(?:^a|^b).*c.*d","outside":"(?:^a|b).*c.*d","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^a{0,63}a{0,63}a$","outside":"^a{0,63}a{0,64}a$","refused":"ADJACENT_OVERLAP"}
+    ] },
+    { "rule": "Rule 4, characters written in other ways", "rows": [
+      {"inside":"^[\\b]+\\t+$","outside":"^[\\b]+[\\b]+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^[^\\0]+\\0+$","outside":"^[^\\0]+[\\x01-\\x07]+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^[^\\t-\\u{10ffff}]+[\\t-\\u{10ffff}]+$","outside":"^[^\\t-\\u{10ffff}]+[^\\t-\\u{10ffff}]+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^[\\\\u0041]+[v-z]+$","outside":"^[\\\\u0041]+[t-v]+$","refused":"ADJACENT_OVERLAP"}
+    ] },
+    { "rule": "Two halves that are one character", "rows": [
+      {"inside":"[\\ud83d\\ude00-\\ud83d\\ude05]","outside":"[\\ud83d\\ude05-\\ud83d\\ude00]","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"^\\ud83d\\ude00+\\ud83d\\ude01+$","outside":"^\\ud83d\\ude00+\\ud83d\\ude00+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\ud83d\\ude00+\\u{1F601}+$","outside":"^\\ud83d\\ude00+\\u{1F600}+$","refused":"ADJACENT_OVERLAP"}
+    ] },
+    { "rule": "Halves that stay by themselves", "rows": [
+      {"inside":"^\\ud83d\\n+\\d+$","outside":"^\\ud83d\\n+\\n+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"^\\ud83d\\u0061+b+$","outside":"^\\ud83d\\u0061+a+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"[\\ud83d\\u{de00}]*","outside":"^[\\ud83d\\u{de00}]+\\u{de00}+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"[\\u{d83d}\\ude00]*","outside":"^[\\u{d83d}\\ude00]+\\u{d83d}+$","refused":"ADJACENT_OVERLAP"},
+      {"inside":"(?:[\\u{d83d}\\u{de00}]|[\\u{d83d}\\u{de00}]x){12}","outside":"(?:[\\u{d83d}\\u{de00}]|[\\u{d83d}\\u{de00}]x){13}","refused":"OVERLAPPING_ALTERNATION"},
+      {"inside":"^[^\\0-\\ud83d\\u{de00}-\\u{10ffff}]+\\u{de00}+$","outside":"^[^\\0-\\ud83d\\u{de00}-\\u{10ffff}]+[^\\0-\\ud83d\\u{de00}-\\u{10ffff}]+$","refused":"ADJACENT_OVERLAP"}
+    ] },
+    { "rule": "Several at once: the first rule tells", "rows": [
+      {"inside":"(a+)?","outside":"a+a+(b+)+","refused":"NESTED_QUANTIFIER"},
+      {"inside":"(a|ab){2}","outside":"(a|ab)+a+a+","refused":"OVERLAPPING_ALTERNATION"},
+      {"inside":"a","outside":"(a+)+(?<=b)","refused":"UNSUPPORTED_SYNTAX"},
+      {"inside":"b","outside":"(a|a)*(a+)+","refused":"NESTED_QUANTIFIER"}
+    ] }
+  ],
+  "aboutAllowed": "What upstream's package refuses with UNSUPPORTED_SYNTAX, and the text allows: `text` are its words. A pattern with one of these in it is the only one that gets two answers.",
+  "allowed": [
+    {"pattern":"[]","what":"An empty class","text":"character classes with ranges and negation"},
+    {"pattern":"[^]","what":"Every character","text":"character classes with ranges and negation"},
+    {"pattern":"[a&&b]","what":"Two signs that mean something only with the `v` flag","text":"character classes with ranges and negation"},
+    {"pattern":"[+--]","what":"A range that ends with a dash","text":"character classes with ranges and negation"},
+    {"pattern":"[(?<[]","what":"A bracket in a class","text":"character classes with ranges and negation"},
+    {"pattern":"\\ud83d\\ude00","what":"One character, written as its two halves","text":"\\uHHHH"},
+    {"pattern":"\\ud83d","what":"Half a character","text":"\\uHHHH"},
+    {"pattern":"\\u{d83d}","what":"Half a character","text":"\\u{H...}"},
+    {"pattern":"a{65536}","what":"A count over 65,535","text":"the quantifiers `* + ? {n} {n,} {n,m}`"},
+    {"pattern":"a{70000,}","what":"A count over 65,535","text":"the quantifiers `* + ? {n} {n,} {n,m}`"}
+  ],
+  "aboutGrammar": "What scripts/a2ui-regex-patterns.mjs and crates/forma-a2ui/tests/regex.rs make the same patterns of. What stands twice is twice as likely.",
+  "grammar": {
+    "characters": ["a","a","a","b","b","c","ab","aa","foo",".",".","\\d","\\w","\\s","\\W","\\D","\\S","[ab]","[^a]","[a-c]","[^\\w]","[\\d\\s]","\\u{1F600}","\\x61","\\u0062","\\n","\\f","\\.","[\\]a]","\\0","\u00e9","\u017f","[-a]","1","_","\\/","\ud83d\ude00","[\\b]","\u1680","[\u1000-\u1700]","abcdefghijklmnop","aaaaaaaaaaaaaaaaa","[^\\t-\\u{10ffff}]"],
+    "odd": ["[]","[^]","[a&&b]","[+--]","[(?<[]","\\ud83d\\ude00","\\ud83d","a{65536}","a{70000,}","\\1","\\k<n>","(?<n>a)","(?<=a)","(?<!a)","\\p{L}","\\cA","\\01","a{2","\\a","(?i:a)","a**","a{2}{3}","{","}","]","(?=a)*","\\b+","*","a{3,2}","\\-","[\\-]","[\\B]","[\\d-a]","[b-a]","a{,2}","(",")","\\u{110000}","\\xg1"],
+    "anchors": ["^","$","\\b","\\B"],
+    "quantifiers": ["*","+","?","{2}","{0,2}","{1,}","{1,3}","*?","+?","??","{2,3}?","{0}","{1}","{1,1}","{0,1}","{16}","{17}","{12}","{13}","{0,64}","{0,65}","{1,65}","{8}","{0,1000}","{11,12}","{4096}","{0,4094}","{3,}","{0,0}"],
+    "groups": ["(","(?:"],
+    "lookaheads": ["(?=","(?!"]
+  }
+}

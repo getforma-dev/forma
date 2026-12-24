@@ -720,6 +720,33 @@ fn a_model_cannot_write_the_applications_data_or_make_up_a_place_in_it() {
 }
 
 #[test]
+fn a_pattern_that_a_page_refuses_goes_back_to_the_model() {
+    let screen = |pattern: &str| {
+        let call = json!({ "@call": "regex", "args": { "value": { "@path": "/code" }, "pattern": pattern } });
+        let both = json!({ "@call": "not", "args": { "value": call } });
+        let rules = json!([{ "condition": both, "message": "No codes here." }]);
+        reply(&json!([create(&json!([
+            { "id": "root", "component": "TextField", "label": "Code", "value": { "@path": "/code" }, "@checks": rules }
+        ]))]))
+    };
+    let drawn = draw(
+        &main_surface(),
+        vec![screen(r"(\d+)+$"), screen(r"^\d{3,8}$")],
+    );
+    let told = refused(ErrorCode::ExpressionError);
+    assert_eq!(drawn.outcomes(), [told, Outcome::Valid]);
+    let report = &drawn.read()[1];
+    let place = "messages[0]/components/0/@checks/0/condition/args/value/args/pattern: A page refuses this pattern. NESTED_QUANTIFIER: ";
+    assert!(report.contains(place), "{report}");
+    assert!(
+        report.contains("(EXPRESSION_ERROR, component \"root\")"),
+        "{report}"
+    );
+    let sent = drawn.result.expect("the second answer is drawn");
+    assert!(sent[0].to_string().contains(r"^\\d{3,8}$"), "{sent:?}");
+}
+
+#[test]
 fn a_mistake_of_the_application_costs_no_call() {
     let other = json!({ "protocolVersion": "1.0", "catalogId": "https://example.com/other", "components": {
         "Label": { "type": "object", "properties": { "component": { "const": "Label" } } }

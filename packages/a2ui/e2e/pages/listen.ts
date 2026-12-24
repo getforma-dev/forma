@@ -1,5 +1,6 @@
 // The page for docs/design/agent-ui/A11Y-CHECK.md: a person goes through it with a screen reader. The buttons above the
 // surface stand for the agent. Most wait for five seconds, so that the person can be somewhere in the form by then.
+// It links the published stylesheet, so what is heard and what is seen are what an application ships.
 import { basicCatalog } from '@getforma/a2ui/basic';
 import { MessageProcessor, renderSurfaces } from '@getforma/a2ui';
 
@@ -59,6 +60,9 @@ const AGENT: Record<string, () => void> = {
 };
 
 document.title = 'A2UI: listen to it';
+document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/basic.css' }));
+// The page's own: a font, and a line that can be read. A surface takes both from here.
+Object.assign(document.body.style, { font: '1rem/1.5 system-ui, sans-serif', maxInlineSize: '40rem', margin: '1rem auto', padding: '0 1rem' });
 const heading = document.createElement('h1');
 heading.textContent = 'Listen to a form';
 const agent = document.createElement('div');
@@ -72,6 +76,7 @@ for (const [name, work] of Object.entries(AGENT)) {
   agent.append(button);
 }
 const main = document.createElement('main');
+main.style.marginBlockStart = '1rem';
 document.body.append(heading, agent, main);
 renderSurfaces(processor, main, { label: 'Travel helper' });
 processor.onAction(({ name }) => { if (name === 'send') data('/status', 'It is sent.'); });

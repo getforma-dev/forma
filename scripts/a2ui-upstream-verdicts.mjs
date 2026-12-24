@@ -1,10 +1,11 @@
 /**
- * What upstream's own validator says about many small messages, whole and broken (FORMA-554).
+ * What upstream's own validator says about many small messages, whole and broken (FORMA-554),
+ * and its safety check about many patterns of the `regex` function (FORMA-573).
  *
  * `spec/agent-ui/corpus/validation/upstream-verdicts.json` holds the answers of
  * `@a2ui/web_core`, at the version in `agent-ui-packages.json`. The tests build
- * the same messages and compare their own answers with it, so they need neither
- * the package nor a network. Run this again when the version or the messages change.
+ * the same messages and patterns and compare their own answers with it, so they need neither
+ * the package nor a network. Run this again when the version, the messages or the patterns change.
  *
  * Usage:
  *   node scripts/a2ui-upstream-verdicts.mjs            ask upstream and write the file
@@ -21,6 +22,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { patterns, REFUSALS } from './a2ui-regex-patterns.mjs';
 import { breakages, readExamples, seeds } from './agent-ui-codegen/a2ui-corpus.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -82,7 +84,8 @@ async function upstream() {
   }
   const found = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8')).version;
   if (found !== version) throw new Error(`${installed} is ${found}, not ${version}`);
-  return { name, version, module: await import(pathToFileURL(join(installed, 'src/index.js')).href) };
+  const load = path => import(pathToFileURL(join(installed, path)).href);
+  return { name, version, module: await load('src/index.js'), regex: await load('src/common/regex_subset.js') };
 }
 
 /** One character for each message: `.` for one that upstream takes, `x` for one that it refuses. */
@@ -103,7 +106,8 @@ function answers({ Catalog, MessageProcessor, RELAXED_VALIDATION }, list, valida
 
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const list = [...sequences()];
-  const { name, version, module } = await upstream();
+  const { name, version, module, regex } = await upstream();
+  const asked = patterns().map(pattern => regex.analyzeRegex(pattern));
   const written = `${JSON.stringify({
     about: 'Written by `node scripts/a2ui-upstream-verdicts.mjs`. Do not edit. One character for each message: "." taken, "x" refused.',
     package: `${name}@${version}`,
@@ -111,6 +115,9 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync
     digest: digestOf(list),
     permissive: answers(module, list),
     strict: answers(module, list, module.STRICT_VALIDATION),
+    aboutPatterns: 'The same for the patterns of scripts/a2ui-regex-patterns.mjs. A pattern that is refused has the letter of its reason there.',
+    patterns: asked.length,
+    regex: asked.map(answer => (answer.ok ? '.' : REFUSALS[answer.reason])).join(''),
   }, null, 2)}\n`;
   const same = existsSync(FILE) && readFileSync(FILE, 'utf8') === written;
   if (process.argv.includes('--check')) {
@@ -121,6 +128,6 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync
     console.log('upstream-verdicts.json is up to date');
   } else {
     writeFileSync(FILE, written);
-    console.log(`${list.length} messages, asked of ${name}@${version}`);
+    console.log(`${list.length} messages and ${asked.length} patterns, asked of ${name}@${version}`);
   }
 }

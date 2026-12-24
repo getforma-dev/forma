@@ -1,7 +1,7 @@
 // The part of JSON Schema that a form can ask for. docs/design/agent-ui/ARCHITECTURE.md, D38, has the table. A schema is
 // the agent's data: it is read to a fixed depth, and one with anything else in it gives no form.
 import { isObject, isPrototypeKey, type Json } from '../engine/json.js';
-import { wordsFor, type MessageKey, type Messages, type Values } from '../renderer/messages.js';
+import { questionWords, type MessageKey, type Messages, type Values } from '../renderer/messages.js';
 
 /** Properties of a schema, and options of one property. */
 const MAX_ENTRIES = 50;
@@ -189,7 +189,7 @@ export function formOf(schema: unknown, messages: Messages | undefined): Form | 
     const names = Object.keys(properties);
     const needed = new Set<unknown>(required);
     need(names.length <= MAX_ENTRIES && [...needed].every(name => typeof name === 'string' && Object.hasOwn(properties, name)));
-    const fields = names.map(name => fieldOf(name, properties[name], needed.has(name), (key, values) => wordsFor(key, messages, values).text));
+    const fields = names.map(name => fieldOf(name, properties[name], needed.has(name), (key, values) => questionWords(key, messages, values).text));
     need(areDistinct(fields.map(field => seen(field.title))));
     const notes = [noteOf(title), noteOf(description)].filter(note => note !== undefined);
     return { fields, notes, isNamed: notes.length > 0 || fields.some(({ name, title, description = name }) => !isAgain(title, name) || !isAgain(description, name)) };
