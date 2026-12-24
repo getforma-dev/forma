@@ -1,7 +1,7 @@
 //! What the generated types keep, refuse and write.
 
-use forma_a2ui::check::{check, Kind};
-use forma_a2ui::schema::{CATALOG_DEFINITION, COMPONENT_ID, SCHEMA};
+use forma_a2ui::schema::{ACTION, CATALOG_DEFINITION, COMPONENT_ID, RENDERER_CAPABILITIES, SCHEMA};
+use forma_a2ui::table::{check, Kind, MAX_TEXT};
 use forma_a2ui::types::*;
 use serde_json::{from_value, json, to_value, Value};
 
@@ -194,5 +194,84 @@ fn a_catalog_states_a_protocol_version() {
         "", "1", "1.", "01.0", "1.0.0.0", "v1.0", "1.0-", "1.0-01", "1.0+", "1.0+a+b", "1.0 ",
     ] {
         assert!(!accepts(version), "{version:?}");
+    }
+}
+
+#[test]
+fn a_described_name_among_the_other_members_is_not_written() {
+    let mut component = Component {
+        id: "root".into(),
+        component: "Text".into(),
+        ..Default::default()
+    };
+    for (name, value) in [
+        ("id", json!("evil")),
+        ("@catalogId", json!("evil")),
+        ("text", json!("x")),
+    ] {
+        component.additional.insert(name.into(), value);
+    }
+    let written = serde_json::to_string(&component).expect("JSON");
+    assert_eq!(written, r#"{"component":"Text","id":"root","text":"x"}"#);
+    let read: Component = serde_json::from_str(&written).expect("a component");
+    assert_eq!(read.id, "root");
+}
+
+#[test]
+fn a_message_is_not_read_from_arrays() {
+    let read = |value: Value| from_value::<AgentToRendererMessage>(value);
+    let whole = json!({ "surfaceId": "s", "path": "/a", "value": 1 });
+    assert!(read(json!({ "version": "1.0", "updateDataModel": whole })).is_ok());
+    for body in [json!(["s", "/a", 1]), json!([])] {
+        let error =
+            read(json!({ "version": "1.0", "updateDataModel": body })).expect_err("an array");
+        assert!(
+            error.to_string().contains("invalid type: sequence"),
+            "{error}"
+        );
+    }
+    let call = json!({ "version": "1.0", "callAgentFunction": ["s", "c", ["f", "cat", {}]] });
+    assert!(from_value::<RendererToAgentMessage>(call).is_err());
+}
+
+#[test]
+fn a_system_function_is_read_with_its_name() {
+    for wrong in [
+        json!({}),
+        json!({ "@call": "now" }),
+        json!({ "@call": null }),
+    ] {
+        assert!(
+            from_value::<IndexSystemFunction>(wrong.clone()).is_err(),
+            "{wrong}"
+        );
+    }
+    assert!(from_value::<IndexSystemFunction>(json!({ "@call": "@index" })).is_ok());
+}
+
+#[test]
+fn one_long_name_above_many_faults_does_not_multiply() {
+    let issues = |definition: usize, faults: usize| {
+        let name = "n".repeat(100_000);
+        let extra = (0..faults).map(|index| (format!("x{index}"), json!(0)));
+        let value = if definition == ACTION {
+            let binding: serde_json::Map<_, _> =
+                extra.chain([("@path".to_owned(), json!("/a"))]).collect();
+            json!({ "event": { "name": "e", "context": { name: binding } } })
+        } else {
+            let function: serde_json::Map<_, _> = extra.collect();
+            json!({ "1.0": { "supportedCatalogIds": [], "inlineCatalogs": [{ "catalogId": "c", "functions": { name: function } }] } })
+        };
+        check(SCHEMA, definition, &value)
+    };
+    assert_eq!(issues(ACTION, 5).len(), 5);
+    for definition in [ACTION, RENDERER_CAPABILITIES] {
+        let found = issues(definition, 12_500);
+        let text: usize = found
+            .iter()
+            .map(|issue| issue.path.len() + issue.expected.len())
+            .sum();
+        assert!(found.len() > 5 && text <= MAX_TEXT + 10, "{text}");
+        assert_eq!(found.last().map(|issue| issue.kind), Some(Kind::Limit));
     }
 }

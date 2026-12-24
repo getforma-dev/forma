@@ -10,6 +10,10 @@
  * | An unknown member of a union is kept | an `Unknown` variant holding the object |
  * | An unknown value of an enumeration is kept | an `Unknown(String)` variant |
  * | A known property with a wrong value is an error | the union is chosen by its constant first, then read as that member |
+ * | An array is not an object | serde's derive also reads a struct from an array, by position. Each struct is read through a private copy and `Object`, which refuses one |
+ * | An enumeration is read from a string | serde's derive also reads one from an object with the value as its one key |
+ * | The constant that chooses a member is checked | a struct is read through a private copy that has it as a field |
+ * | A name is written once | what is in `additional` under a described name is left out |
  * | An absent optional is left out, never written as null | `skip_serializing_if`, and null is refused on reading |
  * | Output is stable | open objects are `BTreeMap` |
  *
@@ -51,6 +55,7 @@ export function emitRustTypes(model, roots, { header, crate }) {
   const items = [];
   const named = new Map(); // definition name -> { name, defaults }
   const helpers = new Set();
+  const structs = [];
   const ref = name => ({ kind: 'ref', name });
 
   // A closed object that is a member of a union by constant lets the union's constant be its serde tag.
@@ -114,8 +119,12 @@ export function emitRustTypes(model, roots, { header, crate }) {
     const slot = { name, code: '' };
     items.push(slot);
     const membership = type.closed ? memberOf.get(name) : undefined;
+    let methods = '';
     let defaults = true;
     const fields = [];
+    const read = []; // the same fields, as they are read
+    const names = [];
+    if (membership !== undefined) read.push(`            #[serde(rename = ${string(membership.tag)})]\n            tag: String,\n`);
     // The definition's own properties come first, in its order, then the ones it composes.
     const own = new Set(type.properties.map(property => property.name));
     const all = model.properties(type);
@@ -123,12 +132,12 @@ export function emitRustTypes(model, roots, { header, crate }) {
       if (membership?.tag === property.name) continue;
       const field = rustType(property.type, name + pascal(property.name));
       const identifier = KEYWORDS.has(snake(property.name)) ? `r#${snake(property.name)}` : snake(property.name);
-      const attributes = [];
-      if (camel(snake(property.name)) !== property.name) attributes.push(`rename = ${string(property.name)}`);
+      const attributes = camel(snake(property.name)) === property.name ? [] : [`rename = ${string(property.name)}`];
+      const reading = [...attributes];
       let rust = held(field);
       if (property.required) {
         const reader = field.any && field.nonNull ? 'non_null' : field.whole ? 'whole' : undefined;
-        if (reader !== undefined) { helpers.add(reader); attributes.push(`deserialize_with = "${reader}"`); }
+        if (reader !== undefined) { helpers.add(reader); reading.push(`deserialize_with = "${reader}"`); }
         defaults &&= field.defaults;
       } else {
         rust = `Option<${held(field)}>`;
@@ -137,31 +146,60 @@ export function emitRustTypes(model, roots, { header, crate }) {
         // A null that is data (an open value that allows it) is written; a null that only stands for "absent" never is.
         const absent = field.any && field.nonNull ? 'absent' : 'Option::is_none';
         if (absent === 'absent') helpers.add('absent');
-        attributes.push('default', `deserialize_with = "${reader}"`, `skip_serializing_if = "${absent}"`);
+        reading.push('default', `deserialize_with = "${reader}"`);
+        attributes.push(`skip_serializing_if = "${absent}"`);
       }
+      names.push(identifier);
+      read.push(`${reading.length > 0 ? `            #[serde(${reading.join(', ')})]\n` : ''}            ${identifier}: ${rust},\n`);
       fields.push(`${doc(prose(property.doc, `The \`${property.name}\` property`), '    ')}${attributes.length > 0 ? `    #[serde(${attributes.join(', ')})]\n` : ''}    pub ${identifier}: ${rust},\n`);
     }
     if (!type.closed) {
       const rest = type.rest === undefined ? 'Value' : rustType(type.rest, name).name;
-      fields.push(`${doc('Members this definition does not describe, kept as they arrived', '    ')}    #[serde(flatten)]\n    pub additional: BTreeMap<String, ${rest}>,\n`);
+      if (all.length === 0) throw new Error(`${name}: an open object that describes nothing is a map`);
+      if (all.some(property => snake(property.name) === 'additional')) throw new Error(`${name}: "additional" is the name of the field for the other members`);
+      helpers.add('write_additional');
+      names.push('additional');
+      read.push(`            #[serde(flatten)]\n            additional: BTreeMap<String, ${rest}>,\n`);
+      fields.push(`${doc('Members this definition does not describe, kept as they arrived. One under a described name is not written', '    ')}    #[serde(flatten, serialize_with = "${name}::write_additional")]\n    pub additional: BTreeMap<String, ${rest}>,\n`);
+      methods = `\nimpl ${name} {\n    fn write_additional<S: Serializer>(additional: &BTreeMap<String, ${rest}>, serializer: S) -> Result<S::Ok, S::Error> {\n        write_additional(additional, &[${all.map(property => string(property.name)).join(', ')}], serializer)\n    }\n}\n`;
     }
     const container = ['rename_all = "camelCase"'];
     if (membership !== undefined) container.push(`tag = ${string(membership.tag)}`, `rename = ${string(membership.value)}`);
-    const derives = ['Debug', 'Clone', 'PartialEq', ...(defaults ? ['Default'] : []), 'Serialize', 'Deserialize'];
-    slot.code = `${doc(prose(text, `\`${name}\``))}#[derive(${derives.join(', ')})]\n#[serde(${container.join(', ')})]\npub struct ${name} {\n${fields.join('')}}\n`;
+    const derives = ['Debug', 'Clone', 'PartialEq', ...(defaults ? ['Default'] : []), 'Serialize'];
+    const wrong = membership === undefined ? '' : `        if tag != ${string(membership.value)} {
+            return Err(D::Error::custom(${string(`\`${membership.tag}\` must be \`${membership.value}\``)}));
+        }
+`;
+    if (membership !== undefined) helpers.add('Error');
+    helpers.add('Object');
+    slot.code = `${doc(prose(text, `\`${name}\``))}#[derive(${derives.join(', ')})]\n#[serde(${container.join(', ')})]\npub struct ${name} {\n${fields.join('')}}\n${methods}
+impl<'de> Deserialize<'de> for ${name} {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", expecting = ${string(`an object, ${name}`)})]
+        struct Read {
+${read.join('')}        }
+        let Read { ${[...names, ...(membership === undefined ? [] : ['tag'])].join(', ')} } = Read::deserialize(Object(deserializer))?;
+${wrong}        Ok(Self { ${names.join(', ')} })
+    }
+}
+`;
+    structs.push(name);
     return { name, defaults };
   }
 
   function enumeration(name, text, type) {
     if (type.values.some(value => typeof value !== 'string')) throw new Error(`${name}: only strings are written as a Rust enumeration`);
-    const variants = type.values.map(value => `    #[serde(rename = ${string(value)})]\n    ${pascal(value)},\n`);
+    const variants = type.values.map(value => `${doc(`\`${value}\``, '    ')}${type.values.length === 1 ? '    #[default]\n' : ''}    #[serde(rename = ${string(value)})]\n    ${pascal(value)},\n`).join('');
+    // Read from a string and from nothing else: what serde derives also takes an object with the value as its one key.
+    const reader = (value, last) => `\nimpl<'de> Deserialize<'de> for ${name} {\n    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {\n        let text = String::deserialize(deserializer)?;\n        ${value} text.as_str() {\n${type.values.map(known => `            ${string(known)} => ${last.of(`Self::${pascal(known)}`)},\n`).join('')}            _ => ${last.other},\n        }${last.end}\n    }\n}\n`;
     if (type.values.length === 1) {
       // One allowed value is a constant, not an enumeration that can grow: another value is an error.
-      items.push({ name, code: `${doc(prose(text, `The one value \`${type.values[0]}\``))}#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]\npub enum ${name} {\n${doc(`\`${type.values[0]}\``, '    ')}    #[default]\n${variants[0]}}\n` });
+      helpers.add('Error');
+      items.push({ name, code: `${doc(prose(text, `The one value \`${type.values[0]}\``))}#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]\npub enum ${name} {\n${variants}}\n${reader('match', { of: known => `Ok(${known})`, other: `Err(D::Error::custom(${string(`expected \`${type.values[0]}\``)}))`, end: '' })}` });
       return { name, defaults: true };
     }
-    const documented = type.values.map((value, index) => `${doc(`\`${value}\``, '    ')}${variants[index]}`);
-    items.push({ name, code: `${doc(prose(text, `The values of \`${name}\``))}#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]\n#[non_exhaustive]\npub enum ${name} {\n${documented.join('')}${doc('A value this version does not know, kept as it arrived', '    ')}    #[serde(untagged)]\n    Unknown(String),\n}\n` });
+    items.push({ name, code: `${doc(prose(text, `The values of \`${name}\``))}#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]\n#[non_exhaustive]\npub enum ${name} {\n${variants}${doc('A value this version does not know, kept as it arrived', '    ')}    #[serde(untagged)]\n    Unknown(String),\n}\n${reader('Ok(match', { of: known => known, other: 'Self::Unknown(text)', end: ')' })}` });
     return { name, defaults: false };
   }
 
@@ -241,6 +279,27 @@ export function emitRustTypes(model, roots, { header, crate }) {
   for (const root of roots) declare(root);
 
   const HELPERS = {
+    Object: `/// Reads a struct from an object and from nothing else. What serde derives also takes an array, by position.
+struct Object<D>(D);
+
+impl<'de, D: Deserializer<'de>> Deserializer<'de> for Object<D> {
+    type Error = D::Error;
+
+    fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, D::Error> {
+        self.0.deserialize_map(visitor)
+    }
+
+    forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf option unit
+        unit_struct newtype_struct seq tuple tuple_struct map struct enum identifier ignored_any
+    }
+}
+`,
+    write_additional: `/// Writes the members a definition does not describe. A described name among them is left out, or the object would hold it twice.
+fn write_additional<S: Serializer, T: Serialize>(additional: &BTreeMap<String, T>, described: &[&str], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_map(additional.iter().filter(|(name, _)| !described.contains(&name.as_str())))
+}
+`,
     present: `/// Reads an optional property that is present. Null is not a way to write "absent", so it is an error.
 fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
     T::deserialize(deserializer).map(Some)
@@ -320,12 +379,12 @@ fn member<T: DeserializeOwned, E: Error>(value: Value) -> Result<T, E> {
   for (const needs of [['present_whole', 'whole'], ['whole', 'Error'], ['non_null', 'Error'], ['present_non_null', 'Error'], ['tagged', 'Error'], ['chosen', 'Error'], ['chosen', 'Map'], ['tagged', 'Map'], ['whole', 'Number'], ['member', 'Error']]) {
     if (helpers.has(needs[0])) helpers.add(needs[1]);
   }
-  const de = ['DeserializeOwned', 'Error'].filter(name => name === 'Error' ? helpers.has('Error') : helpers.has('member'));
+  const de = [...(helpers.has('member') ? ['DeserializeOwned'] : []), ...(helpers.has('Error') ? ['Error'] : []), ...(helpers.has('Object') ? ['Visitor'] : [])];
   const json = [...['Map', 'Number'].filter(name => helpers.has(name)), 'Value'];
   const types = `${header}
 use std::collections::BTreeMap;
 
-${de.length > 0 ? `use serde::de::{${de.join(', ')}};\n` : ''}use serde::{Deserialize, Deserializer, Serialize};
+${de.length > 0 ? `use serde::de::{${de.join(', ')}};\n` : ''}use serde::{${helpers.has('Object') ? 'forward_to_deserialize_any, ' : ''}Deserialize, Deserializer, Serialize${helpers.has('write_additional') ? ', Serializer' : ''}};
 use serde_json::${json.length > 1 ? `{${json.join(', ')}}` : json[0]};
 
 ${Object.keys(HELPERS).filter(name => helpers.has(name)).map(name => HELPERS[name]).join('\n')}
@@ -347,6 +406,13 @@ pub(crate) fn reserialize(definition: &str, value: Value) -> Option<Result<Value
 ${[...named.keys()].map(name => `        ${string(name)} => through::<${name}>(value),\n`).join('')}        _ => return None,
     })
 }
+
+/// Reads JSON as one type and writes it back.
+pub(crate) type Through = fn(Value) -> Result<Value, serde_json::Error>;
+
+/// Every generated struct, by name.
+pub(crate) const STRUCTS: &[(&str, Through)] = &[
+${structs.map(name => `    (${string(name)}, through::<${name}>),\n`).join('')}];
 `;
   return { types, typed };
 }
@@ -423,6 +489,7 @@ mod pattern;
 pub mod schema;
 /// The schema's definitions as serde types: a tolerant reader and a strict writer.
 ///
+/// An object is read from a JSON object only, and an enumeration from a string only.
 /// An unknown property is ignored, and an unknown union member or enumeration value is kept in an
 /// \`Unknown\` variant. A known property with a wrong value is an error, and so is null for an optional one.
 /// An absent optional is left out when written. What a type cannot carry (a closed object, a range, a

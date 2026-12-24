@@ -16,8 +16,12 @@ const doc = (text, indent = '') => (text === undefined ? '' : `${indent}/** ${te
  * `types.ts`: one exported type for each definition, in the schema's order.
  * `holds(definition)` picks the definitions of this file. The ones it uses and
  * does not hold are imported from `imports`.
+ *
+ * `flat` writes an object as an alias with every property in it, not as an
+ * interface over its bases. Only an alias can stand where an open object is
+ * asked for: TypeScript gives an interface no index signature.
  */
-export function emitTypes(model, header, { holds = () => true, imports } = {}) {
+export function emitTypes(model, header, { holds = () => true, imports, flat = false } = {}) {
   const elsewhere = new Set();
   const nameOf = name => {
     if (!holds(model.definitions.find(definition => definition.name === name))) elsewhere.add(name);
@@ -55,8 +59,8 @@ export function emitTypes(model, header, { holds = () => true, imports } = {}) {
       return `${doc(text)}export type ${name} =${written};\n`;
     }
     const all = new Map(model.properties(type).map(field => [field.name, field]));
-    const own = new Map(type.properties.map(field => [field.name, field]));
-    const inherited = new Map(type.bases.flatMap(base => model.properties({ kind: 'ref', name: base })).map(field => [field.name, field]));
+    const own = flat ? new Map(all) : new Map(type.properties.map(field => [field.name, field]));
+    const inherited = new Map((flat ? [] : type.bases).flatMap(base => model.properties({ kind: 'ref', name: base })).map(field => [field.name, field]));
     // A base's optional property that this definition requires is declared again, without the question mark.
     for (const required of type.required) {
       if (!own.has(required) && !inherited.get(required)?.required) own.set(required, all.get(required));
@@ -66,6 +70,7 @@ export function emitTypes(model, header, { holds = () => true, imports } = {}) {
       return `${doc(fieldDoc, '  ')}  ${key(field.name)}${required ? '' : '?'}: ${expression(field.type)};\n`;
     });
     if (!type.closed && !composed.has(name)) fields.push(`${doc('Members this definition does not describe are allowed', '  ')}  ${OPEN};\n`);
+    if (flat) return `${doc(text)}export type ${name} = {\n${fields.join('')}};\n`;
     const bases = type.bases.length > 0 ? ` extends ${type.bases.map(nameOf).join(', ')}` : '';
     return `${doc(text)}export interface ${name}${bases} {\n${fields.join('')}}\n`;
   });
@@ -80,6 +85,7 @@ export const placeName = definition => definition.replace(/(?<=[a-z0-9])(?=[A-Z]
 function node(source, inUnion) {
   const parts = [];
   const names = pairs => `{ ${pairs.map(([name, at]) => {
+    if (name === '__proto__') throw new Error('the name "__proto__" would set the prototype of the table\'s row');
     if (WHOLE_NUMBER.test(name)) throw new Error(`the name ${JSON.stringify(name)} is a whole number, which would change the order of the table's keys`);
     return `${key(name)}: ${typeof at === 'string' ? literal(at) : at}`;
   }).join(', ')} }`;
@@ -110,8 +116,12 @@ function node(source, inUnion) {
  * `schema.ts`: the check table, and the place of each definition in it.
  * With `extend`, `{ constant, module }` of another table, the file holds only what it adds:
  * the first `base` nodes are that table's, and so are their places.
+ *
+ * `functions`, `{ constant, module, entries }`, also writes what a catalog says about each of its
+ * functions beside the shape of the call: `entries` are `{ key, name, returns, gesture }`, and
+ * `module` has the type of `returns`.
  */
-export function emitSchema({ nodes, definitions, base, named }, { header, constant, holds, checkModule, extend }) {
+export function emitSchema({ nodes, definitions, base, named }, { header, constant, holds, checkModule, extend, functions }) {
   const namesAt = new Map();
   for (const [name, at] of definitions) namesAt.set(at, [...(namesAt.get(at) ?? []), name]);
   const members = sources => new Set(sources.flatMap(source => (source.variants ?? []).filter(variant => typeof variant === 'number')));
@@ -121,14 +131,24 @@ export function emitSchema({ nodes, definitions, base, named }, { header, consta
     if (at < base && !members(nodes.slice(0, base)).has(at) && !node(nodes[at], false).startsWith('{ t:')) throw new Error(`row ${at} of ${extend.constant} is a member of a union by JSON type and does not say its type`);
   }
   const rows = nodes.map((source, at) => (at < base ? '' : `  /* ${[at, ...(namesAt.get(at) ?? [])].join(' ')} */ ${node(source, inUnion.has(at))},\n`));
-  const places = [...definitions].filter(([name]) => !named.has(name)).map(([name, at]) => `export const ${placeName(name)} = ${at};\n`);
+  const places = [...definitions].filter(([name]) => !named.has(name)).map(([name, at]) => `export const ${placeName(name)}: Place<'${constant}'> = ${at};\n`);
+  // An array spread counts as a side effect, so a bundler would keep a table nobody uses. A call marked pure is dropped.
+  const [type, open, close] = extend === undefined ? [`'${constant}'`, '[', ']'] : [`'${extend.constant}' | '${constant}'`, `/* @__PURE__ */ ${extend.constant}.concat([`, '])'];
+  const facts = functions === undefined ? '' : `
+/**
+ * Each function of the catalog: the place of its call, what it returns, and 1 when it runs only on a user's gesture.
+ * Look up a name an agent sent only after \`Object.hasOwn\` finds it here: every object inherits names such as \`constructor\`.
+ */
+export const ${functions.constant}: Readonly<Record<string, readonly [at: Place<'${constant}'>, returns: FunctionDefinition['returnType'], gesture?: 1]>> = {
+${functions.entries.map(({ key: called, name, returns, gesture }) => `  ${key(called)}: [${placeName(name)}, ${literal(returns)}${gesture ? ', 1' : ''}],\n`).join('')}};
+`;
   return `${header}
-import type { Schema } from '${checkModule}';
-${extend === undefined ? '' : `import { ${extend.constant} } from '${extend.module}';\n`}
+import type { Place, Schema } from '${checkModule}';
+${extend === undefined ? '' : `import { ${extend.constant} } from '${extend.module}';\n`}${functions === undefined ? '' : `import type { FunctionDefinition } from '${functions.module}';\n`}
 /** ${holds} as a table of check nodes. The comment on a row is its place and the definitions it stands for.${extend === undefined ? '' : ` The first ${base} rows are ${extend.constant}.`} */
-export const ${constant}: Schema = [
-${extend === undefined ? '' : `  ...${extend.constant},\n`}${rows.join('')}];
+export const ${constant}: Schema<${type}> = ${open}
+${rows.join('')}${close};
 
 // The place of each definition in ${constant}, under its name in capitals.
-${places.join('')}`;
+${places.join('')}${facts}`;
 }

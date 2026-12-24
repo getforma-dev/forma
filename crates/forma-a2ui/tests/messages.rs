@@ -12,8 +12,8 @@ mod typed;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use forma_a2ui::check::{check, Issue, Kind};
 use forma_a2ui::schema::{place, SCHEMA};
+use forma_a2ui::table::{check, Issue, Kind};
 use serde_json::Value;
 
 fn repository() -> PathBuf {
@@ -135,4 +135,16 @@ fn the_basic_catalog_document_is_a_catalog_definition() {
         "CatalogDefinition",
         &read(&repository().join("spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json")),
     );
+}
+
+#[test]
+fn no_struct_is_read_from_an_array() {
+    assert!(typed::STRUCTS.len() > 50);
+    for (name, through) in typed::STRUCTS {
+        for array in ["[]", r#"["a", "b", "c"]"#] {
+            let array = serde_json::from_str(array).expect("JSON");
+            let error = through(array).expect_err(name).to_string();
+            assert!(error.contains("invalid type: sequence"), "{name}: {error}");
+        }
+    }
 }

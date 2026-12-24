@@ -152,7 +152,7 @@ export function readCatalogs() {
  */
 export function rawSchemas() {
   const schemas = new Map(A2UI.documents.map(({ file, path }) => [file, readJson(join(REPOSITORY, A2UI.vendor, path))]));
-  for (const pointer of Object.keys(A2UI.model.unread)) leaveOut(file => schemas.get(file), pointer);
+  for (const [pointer, { was }] of Object.entries(A2UI.model.unread)) leaveOut(file => schemas.get(file), pointer, was);
   const meta = 'https://json-schema.org/draft/2020-12/schema';
   const loosen = value => {
     if (Array.isArray(value)) return value.map(loosen);

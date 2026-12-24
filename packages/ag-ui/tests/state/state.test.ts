@@ -34,6 +34,20 @@ describe('the run state', () => {
     expect(selectState(client.store)).toEqual({ n: 2, m: 3 });
   });
 
+  it('that says the same stays the same object, from run to run and over a snapshot, and one that differs is taken', async () => {
+    const plan = { plan: { a: 1 }, n: 0 };
+    const other = { plan: { a: 1 }, n: 1 };
+    const replay = replayFetch([STARTED, snapshot(plan), FINISHED], [STARTED, FINISHED], [STARTED, snapshot({ n: 0, plan: { a: 1 } }), FINISHED], [STARTED, FINISHED], [STARTED, snapshot(plan), FINISHED]);
+    const client = createAgUiClient({ url: '/run', families: [state()], fetch: replay.fetch });
+    const held: unknown[] = [];
+    for (const [index, more] of [{}, {}, {}, { state: other }, {}].entries()) {
+      await client.run({ ...REQUEST, runId: String(index), ...more });
+      held.push(selectState(client.store));
+    }
+    expect([held[1] === held[0], held[2] === held[0]]).toEqual([true, true]);
+    expect([held[0], held[3], held[4]]).toEqual([plan, other, plan]);
+  });
+
   it('after a null state the request carries none, so its run starts from the empty object', async () => {
     const replay = replayFetch([STARTED, snapshot(null), FINISHED], [STARTED, delta({ op: 'add', path: '/a', value: 1 }), FINISHED]);
     const client = createAgUiClient({ url: '/run', families: [state()], fetch: replay.fetch });

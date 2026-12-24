@@ -1,0 +1,42 @@
+data: {"type":"RUN_STARTED","threadId":"t","runId":"r","protocolVersion":"1.0"}
+
+data: {"type":"STEP_STARTED","stepName":"answering"}
+
+data: {"type":"TEXT_MESSAGE_START","messageId":"m","role":"assistant"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","messageId":"m","delta":"one\ntwo\r\nthree\rfour"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","messageId":"m","delta":"\n\ndata: {\"type\":\"RUN_FINISHED\"}\n\n"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","messageId":"m","delta":"\"quoted\" \\ </script> \u0000   é 日本 🎈"}
+
+data: {"type":"TEXT_MESSAGE_END","messageId":"m"}
+
+data: {"type":"TEXT_MESSAGE_CHUNK","messageId":"k","delta":""}
+
+data: {"type":"TOOL_CALL_START","toolCallId":"c","toolCallName":"search","parentMessageId":"m"}
+
+data: {"type":"TOOL_CALL_ARGS","toolCallId":"c","delta":"{\"q\":\"a\\nb\"}"}
+
+data: {"type":"TOOL_CALL_END","toolCallId":"c"}
+
+data: {"type":"TOOL_CALL_RESULT","messageId":"x","toolCallId":"c","content":"3 found"}
+
+data: {"type":"STATE_SNAPSHOT","snapshot":{"line\nbreak":null,"n":1.5}}
+
+data: {"type":"STATE_DELTA","delta":[{"op":"replace","path":"/n","value":2}]}
+
+data: {"type":"ACTIVITY_SNAPSHOT","messageId":"a","activityType":"search","content":{"found":0}}
+
+data: {"type":"ACTIVITY_DELTA","messageId":"a","activityType":"search","patch":[{"op":"remove","path":"/found"}]}
+
+data: {"type":"CUSTOM","name":"n","value":[1,"two"]}
+
+data: {"type":"STEP_FINISHED","stepName":"answering"}
+
+data: {"type":"RUN_FINISHED","threadId":"t","runId":"r","outcome":{"type":"success"}}
+
+data: {"type":"RUN_ERROR","message":"It failed.","code":"FAILED"}
+
+: keep-alive
+
