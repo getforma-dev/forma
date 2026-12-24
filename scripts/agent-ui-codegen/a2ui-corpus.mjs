@@ -71,6 +71,7 @@ export const directionOf = message => (chosen(message).some(key => UP.includes(k
 /** The suite files: every YAML suite, and the JSON files two of them name as the expected result. */
 export function suites() {
   return readdirSync(join(UPSTREAM, 'conformance'), { recursive: true })
+    .map(file => file.replaceAll('\\', '/')) // as Windows names them
     .filter(file => /^(core|agent|extensions|adapter|e2e)\/.*\.(yaml|json)$/.test(file))
     .sort();
 }
