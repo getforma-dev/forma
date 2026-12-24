@@ -53,7 +53,6 @@ const ARRANGEMENT = {
       placed('List', 'orders', { direction: 'vertical', align: 'stretch' }, { children: [order(0, 'Milk', '2'), order(1, 'Eggs <large> & "free"', '')] }),
       // Only the open tab's panel is in the tree, so the walker asks for that one alone.
       placed('Tabs', 'more', { tabs: [tab('0', 'Open', true), tab('1', 'Closed', false)] }, { 'tabs.child': { 0: [text('first', 'In the open tab')] } }),
-      // Only the open tab's panel is in the tree, so the walker asks for that one alone.
     ] }),
   ] })],
 };
