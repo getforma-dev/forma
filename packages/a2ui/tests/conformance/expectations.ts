@@ -134,10 +134,10 @@ function assertProperty(surface: SurfaceModel, { id, scope }: Place, name: strin
 }
 
 /** What the checks of a component say, by upstream's names. */
-const CHECKS = ['isValid', 'validationErrors', 'validationResults', 'validationResult'];
+export const CHECK_RESULTS = ['isValid', 'validationErrors', 'validationResults', 'validationResult'];
 
 function assertChecks(surface: SurfaceModel, expected: Fields, where: string): void {
-  for (const kind of CHECKS) for (const [id, value] of Object.entries((expected[kind] ?? {}) as Fields)) {
+  for (const kind of CHECK_RESULTS) for (const [id, value] of Object.entries((expected[kind] ?? {}) as Fields)) {
     assert(surface.component(id).has('@checks'), `${where}: component ${id} has no checks`);
     const failures: unknown[] = [];
     const results = evaluateChecks(surface.component(id).property('@checks'), evaluationOf(surface, { failed: error => failures.push(error) }));
@@ -159,7 +159,7 @@ export function assertSurfaces(expect: unknown, processor: MessageProcessor, whe
   onlyKeys(expect, ['surfaces'], `${where} expect`);
   for (const [id, expected] of Object.entries(expect.surfaces)) {
     assert(isFields(expected));
-    onlyKeys(expected, ['exists', 'sendDataModel', 'dataModel', 'metadata', 'components', ...CHECKS], `${where} surface ${id}`);
+    onlyKeys(expected, ['exists', 'sendDataModel', 'dataModel', 'metadata', 'components', ...CHECK_RESULTS], `${where} surface ${id}`);
     const surface = processor.surface(id);
     assert.equal(surface !== undefined, expected.exists ?? true, `${where}: surface ${id} exists`);
     if (surface === undefined) continue;
