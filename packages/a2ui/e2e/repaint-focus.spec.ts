@@ -120,6 +120,28 @@ test('a component that is built again in its place, or becomes another kind of f
   }
 });
 
+test('a fallback that gives way leaves the focus on what was around it, and not on the control of the next fallback', async ({ page }) => {
+  const seen = await page.evaluate(async () => {
+    const { basicCatalog, draw, messages } = rig;
+    const pending = ({ componentId: id }: { componentId: string }): Element => {
+      const box = document.createElement('p');
+      box.append(Object.assign(document.createElement('button'), { id: `skip-${id}`, textContent: 'Skip' }));
+      // One is the button itself, and one has it inside.
+      return id === 'b' ? box.firstElementChild! : box;
+    };
+    const set = draw({ catalogId: basicCatalog.id, components: [{ id: 'root', component: 'Column', children: ['box'] }, { id: 'box', component: 'Column', children: ['a', 'b', 'c', 'd'] }] }, { fallbacks: { pending } });
+    const steps: unknown[] = [];
+    for (const id of ['a', 'b', 'c']) {
+      set.find(`#skip-${id}`).focus();
+      set.send(messages.components([{ id, component: 'Text', text: id }]));
+      await new Promise(done => setTimeout(done));
+      steps.push(document.activeElement?.id || document.activeElement?.getAttribute('data-a2ui-id'));
+    }
+    return steps;
+  });
+  expect(seen).toEqual(['box', 'box', 'box']);
+});
+
 test('what does not come again leaves the focus on what was around it, and never on another control', async ({ page }) => {
   const FORM = [column('root', 'box', 'other'), column('box', 'inner', 'more'), { id: 'inner', component: 'Card', child: 'name' }, field('name'), ...button('more'), field('other')];
   await paint(page, FORM);

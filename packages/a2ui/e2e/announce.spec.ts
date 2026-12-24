@@ -13,13 +13,13 @@ const text = (id: string, value: unknown, more: Body = {}): Body => ({ id, compo
 const live = (how: string): Body => ({ '@accessibility': { live: how } });
 
 /** Draws every surface of a processor, with the clock in the hand of the test. `heard` gets each text that comes into a region that is live at that moment. */
-async function draw(page: Page, components: Body[], dataModel: Body = {}): Promise<void> {
+async function draw(page: Page, components: Body[], dataModel: Body = {}, { catalog = 'basicCatalog', messages }: { catalog?: 'basicCatalog' | 'replaced'; messages?: Record<string, string> } = {}): Promise<void> {
   await page.clock.install();
-  await page.evaluate(body => {
+  await page.evaluate(({ catalog, messages, ...body }) => {
     globalThis.set = rig.stage();
     globalThis.heard = [];
-    globalThis.drawn = rig.renderSurfaces(globalThis.set.processor, globalThis.set.host, { label: 'Helper' });
-    globalThis.set.send(rig.messages.create({ catalogId: rig.basicCatalog.id, ...body }));
+    globalThis.drawn = rig.renderSurfaces(globalThis.set.processor, globalThis.set.host, { label: 'Helper', ...(messages && { messages }) });
+    globalThis.set.send(rig.messages.create({ catalogId: rig[catalog].id, ...body }));
     const said = new Map<Element, string>();
     const listen = (): void => {
       for (const region of globalThis.set.host.querySelectorAll('[role=status], [aria-live]')) {
@@ -32,7 +32,7 @@ async function draw(page: Page, components: Body[], dataModel: Body = {}): Promi
     };
     listen();
     new MutationObserver(listen).observe(globalThis.set.host, { subtree: true, childList: true, characterData: true, attributes: true });
-  }, { components, dataModel });
+  }, { components, dataModel, catalog, messages });
 }
 const send = (page: Page, ...messages: Body[]): Promise<void> => page.evaluate(messages => globalThis.set.send(...messages), messages);
 const data = (path: string, value: unknown): Body => ({ version: '1.0', updateDataModel: { surfaceId: 's', path, value } });
@@ -331,13 +331,210 @@ test('of a long text that goes on a person hears what was added, and a short one
   await page.clock.runFor(200);
   expect(await heard(page)).toEqual(['Then it ended.']);
 
+  // One that lost its end brought nothing. One that goes on in another way is told from there.
   await page.clock.runFor(10_000);
-  for (const words of ['step 1', 'step 10', 'step 100']) {
-    await send(page, data('/t', words));
-    await page.clock.runFor(140);
+  await send(page, data('/t', `${start}It`));
+  await page.clock.runFor(200);
+  expect(await heard(page)).toEqual([]);
+  await page.clock.runFor(10_000);
+  await send(page, data('/t', `${start}Is it so?`));
+  await page.clock.runFor(200);
+  expect(await heard(page)).toEqual(['Is it so?']);
+
+  for (const before of ['', 'Of the trips to Porto the agent has compared: ']) {
+    await page.clock.runFor(10_000);
+    await heard(page);
+    for (const words of ['step 1', 'step 10', 'step 100']) {
+      await send(page, data('/t', before + words));
+      await page.clock.runFor(140);
+    }
+    await page.clock.runFor(10_000);
+    expect(await heard(page)).toEqual([`${before}step 1`, `${before}step 100`]);
+  }
+});
+
+test('of a long text without spaces a person hears what was added too', async ({ page }) => {
+  const start = '東京から大阪まで電車で行きます。'.repeat(80);
+  await draw(page, [text('root', at('/t'), live('polite'))], { t: start });
+  await page.clock.runFor(10_000);
+  await heard(page);
+  await send(page, data('/t', `${start}新しい`));
+  await page.clock.runFor(200);
+  expect(await heard(page)).toEqual(['新しい']);
+});
+
+test('of a long rich text that goes on a person hears what was added', async ({ page }) => {
+  const start = `${'An answer that is written while a person waits for it. '.repeat(25)}It sto`;
+  await draw(page, [text('root', at('/t'), live('polite'))], { t: `# Title\n\n${start}` }, { catalog: 'replaced' });
+  await page.clock.runFor(10_000);
+  await heard(page);
+  let now = `# Title\n\n${start}`;
+  const add = async (...parts: string[]): Promise<string[]> => {
+    for (const more of parts) {
+      now += more;
+      await send(page, data('/t', now));
+      await page.clock.runFor(100);
+    }
+    await page.clock.runFor(10_000);
+    return heard(page);
+  };
+  expect(await add('pped in a word, ', 'went on, ', 'and went on ag')).toEqual(['stopped in a word,', 'went on, and went on ag']);
+  // Marks that are open for a while, and a word that is strong only in part. No space comes into it.
+  expect(await add('ain. ', '**Not', 'e**: it is un', '**believ**able.')).toEqual(['again.', 'Note: it is unbelievable.']);
+  // The line of a list belongs to the text before it until it is one.
+  await add(`\n\n${'x '.repeat(600)}`, 'The end.');
+  expect((await add('\n', '- F', 'irst', '\n- Second')).at(-1)).toBe('First Second');
+  await add(Array.from({ length: 60 }, (_, index) => `\n- Item ${index} of the list`).join(''));
+  expect((await add('\n- One more', '\n- And one')).at(-1)).toBe('One more And one');
+});
+
+test('texts that change in one region are told as words of their own', async ({ page }) => {
+  await draw(page, [{ ...column('root', 'p', 'n'), ...live('polite') }, text('p', at('/p')), text('n', at('/n'))], { p: '', n: '' });
+  for (const [p, n] of [[12, 5], ['Paid', 'Not sent']]) {
+    await page.clock.runFor(10_000);
+    await send(page, data('/p', 'x'));
+    await page.clock.runFor(300);
+    await heard(page);
+    await send(page, data('/p', p), data('/n', n));
+    await page.clock.runFor(10_000);
+    expect(await heard(page)).toEqual([`${p} ${n}`]);
+  }
+});
+
+const rows = (from: number, to: number): Body[] => Array.from({ length: to - from }, (_, index) => ({ id: `r${from + index}`, t: `Row ${from + index}.` }));
+const KEYED = { '@metadata': { extensions: { dev_getforma_key: { version: 1, path: 'id' } } } };
+for (const [list, more] of Object.entries({ 'with a key': KEYED, 'without a key': {} })) test(`rows that arrive together are told in the order of the page, and from the first one: ${list}`, async ({ page }) => {
+  await draw(page, [{ id: 'root', component: 'Column', children: { path: '/rows', componentId: 'row' }, ...live('polite'), ...more }, text('row', at('t'))], { rows: rows(0, 3) });
+  await page.clock.runFor(10_000);
+  await heard(page);
+  // Not one alone, so that it is the page that says them.
+  await send(page, data('/rows', rows(0, 4)));
+  await page.clock.runFor(200);
+  await heard(page);
+  await send(page, data('/rows', rows(0, 7)));
+  await page.clock.runFor(10_000);
+  expect(await heard(page)).toEqual(['Row 4. Row 5. Row 6.']);
+  await send(page, data('/rows', rows(0, 300)));
+  await page.clock.runFor(200);
+  const [said = ''] = await heard(page);
+  expect([said.startsWith('Row 7. Row 8. '), said.length]).toEqual([true, 1_000]);
+});
+
+test('regions that change together are told in the order of the page', async ({ page }) => {
+  await draw(page, [{ id: 'root', component: 'Column', children: { path: '/rows', componentId: 'row' } }, text('row', at('t'), live('polite'))], { rows: rows(0, 4) });
+  await page.clock.runFor(10_000);
+  await heard(page);
+  await send(page, ...[2, 0, 3, 1].map(index => data(`/rows/${index}/t`, `New ${index}`)));
+  await page.clock.runFor(200);
+  expect(await heard(page)).toEqual(['New 0. New 1. New 2. New 3']);
+});
+
+test('a row that only moves in a live region is not told', async ({ page }) => {
+  const ids = ['a', 'b', 'c', 'd'];
+  const talk = (...order: string[]): Body => update({ ...column('root', ...order), ...live('polite') });
+  await draw(page, [{ ...column('root', ...ids), ...live('polite') }, ...[...ids, 'e'].map(id => text(id, `Text ${id}.`))]);
+  await page.clock.runFor(10_000);
+  await heard(page);
+  await send(page, talk('d', 'a', 'b', 'c'));
+  await page.clock.runFor(200);
+  await heard(page);
+  await send(page, talk('c', 'd', 'a', 'b'));
+  await page.clock.runFor(10_000);
+  expect(await heard(page)).toEqual([]);
+  // A browser would read each move, so many of them are silent as well.
+  for (let step = 0; step < 50; step += 1) {
+    await send(page, step % 2 ? talk('c', 'd', 'a', 'b') : talk('d', 'a', 'b', 'c'));
+    await page.clock.runFor(100);
   }
   await page.clock.runFor(10_000);
-  expect(await heard(page)).toEqual(['step 1', 'step 100']);
+  expect(await heard(page)).toHaveLength(1);
+  // The new one is told, when others move at the same time.
+  await send(page, talk('d', 'a', 'b', 'c'));
+  await page.clock.runFor(200);
+  await heard(page);
+  await send(page, talk('b', 'e', 'd', 'c', 'a'));
+  await page.clock.runFor(10_000);
+  expect(await heard(page)).toEqual(['Text e.']);
+});
+
+test('what a live region cannot tell of is news: a picture, a button without words, and all of it while a dialog is open', async ({ page }) => {
+  const START = ['a', 'more'];
+  const talk = (...ids: string[]): Body => ({ ...column('talk', ...ids), ...live('polite') });
+  const picture = (id: string, description?: string): Body => ({ id, component: 'Image', url: 'https://elsewhere.example/a.png', ...(description !== undefined && { description }) });
+  const PARTS = [
+    text('a', at('/a')), { id: 'more', component: 'Modal', trigger: 'open', content: 'z' }, text('open', 'Open'), text('z', 'z'), text('b', 'A message.'), text('hidden', 'Hidden.', { '@accessibility': { hidden: true } }),
+    picture('map', 'A map of Porto'), picture('decor'), { id: 'line', component: 'Divider' }, column('empty'), { id: 'both', component: 'Row', children: ['map', 'b'] },
+    { id: 'book', component: 'Button', child: 'star', action: { event: { name: 'book' } }, '@accessibility': { label: 'Book it' } }, { id: 'star', component: 'Icon', name: 'star' },
+  ];
+  await draw(page, [talk(...START), column('root', 'talk'), ...PARTS], { a: 'a' });
+  /** What is heard of a part that comes soon after another change. */
+  const arrives = async (id: string): Promise<string[]> => {
+    await send(page, update(talk(...START)));
+    await page.clock.runFor(10_000);
+    await send(page, data('/a', `before ${id}`));
+    await page.clock.runFor(300);
+    await heard(page);
+    await send(page, update(talk(...START, id)));
+    await page.clock.runFor(10_000);
+    return heard(page);
+  };
+  for (const id of ['map', 'book']) expect(await arrives(id), id).toEqual([NEWS]);
+  // The region tells of the text, and nobody has to be told of the rest.
+  for (const id of ['b', 'both']) expect(await arrives(id), id).toEqual(['A message.']);
+  for (const id of ['decor', 'line', 'empty', 'hidden']) expect(await arrives(id), id).toEqual([]);
+
+  // Also when its parts come right after it, and when it comes into something that the agent hides.
+  const soon = async (first: Body, ...then: Body[]): Promise<string[]> => {
+    await send(page, data('/a', `before ${String(first.id)}`));
+    await page.clock.runFor(300);
+    await heard(page);
+    // Two calls in one turn, so the second is drawn into what the first has put on the page.
+    await page.evaluate(both => { for (const message of both) globalThis.set.send(message); }, [update(talk(...START, 'secret', 'row'), first), update(...then)]);
+    await page.clock.runFor(10_000);
+    return heard(page);
+  };
+  expect(await soon({ id: 'row', component: 'Row', children: ['view', 'words'] }, picture('view', 'A view'), text('words', 'More words.'))).toEqual(['More words.']);
+  await send(page, update({ ...column('secret', 'a2'), '@accessibility': { hidden: true } }, text('a2', 'a2')));
+  await page.clock.runFor(10_000);
+  expect(await soon(text('a2', 'a2'), picture('plan', 'A plan'), { ...column('secret', 'a2', 'plan'), '@accessibility': { hidden: true } })).toEqual([]);
+  await send(page, update(talk(...START)));
+
+  await page.getByRole('button', { name: 'Open' }).click();
+  for (const id of ['b', 'map']) expect(await arrives(id), id).toEqual([NEWS]);
+  for (const id of ['empty', 'hidden']) expect(await arrives(id), id).toEqual([]);
+});
+
+test('that something is new is said in the words of the application and in their language, and beside words of the agent without one', async ({ page }) => {
+  await draw(page, [column('root', 'a', 'b'), text('a', at('/a'), live('polite')), text('b', at('/b'), live('polite'))], { a: '', b: '' }, { messages: { lang: 'de', news: 'Neues von {label}' } });
+  await page.clock.runFor(10_000);
+  const line = (): Promise<(string | null)[]> => page.locator('.a2ui-surface-news').evaluate(line => [line.textContent, line.getAttribute('lang')]);
+  await send(page, update(text('c', 'c'), column('root', 'a', 'b', 'c')));
+  await page.clock.runFor(1_200);
+  expect(await line()).toEqual(['Neues von Helper', 'de']);
+  await page.clock.runFor(10_000);
+  // Both wait for the same quiet second.
+  await send(page, update(text('d', 'd'), column('root', 'a', 'b', 'c', 'd')), data('/a', 'one'));
+  await page.clock.runFor(100);
+  await send(page, data('/b', 'two'));
+  await page.clock.runFor(10_000);
+  expect(await line()).toEqual(['Neues von Helper one. two', null]);
+  await send(page, update(text('e', 'e'), column('root', 'a', 'b', 'c', 'd', 'e')));
+  await page.clock.runFor(10_000);
+  expect(await line()).toEqual(['Neues von Helper', 'de']);
+});
+
+test('a live component that comes into a live region and then changes is told once', async ({ page }) => {
+  const talk = (...ids: string[]): Body => ({ ...column('root', ...ids), ...live('polite') });
+  await draw(page, [talk('a'), text('a', at('/a')), text('b', at('/b'), live('polite'))], { a: '', b: 'Looking.' });
+  await page.clock.runFor(10_000);
+  await send(page, data('/a', 'one'));
+  await page.clock.runFor(300);
+  await heard(page);
+  await send(page, update(talk('a', 'b')));
+  await page.clock.runFor(100);
+  await send(page, data('/b', 'Found.'));
+  await page.clock.runFor(10_000);
+  expect(await heard(page)).toEqual(['Found.']);
 });
 
 test('a live setting that an agent changes with each text is held back too', async ({ page }) => {

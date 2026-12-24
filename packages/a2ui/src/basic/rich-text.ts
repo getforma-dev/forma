@@ -1,6 +1,6 @@
 // The Text of the Basic Catalog with its Markdown drawn, for a page that names it in `createBasicCatalog`.
 import { createEffect, h } from '@getforma/core';
-import { toText } from '../engine/coerce.js';
+import { sameStart, toText } from '../engine/coerce.js';
 import type { ComponentImplementation } from '../renderer/types.js';
 import { readMarkdown, type MarkdownElement } from './markdown.js';
 
@@ -22,26 +22,47 @@ export const richText: ComponentImplementation = {
       return { text, nodes: text.length > MAX_READ ? [text] : readMarkdown(text, () => count(ELEMENT)) };
     });
     const fill = (place: Element): void => {
-      let drawn: { said: string; node: Node }[] = [];
-      createEffect(() => {
-        if (context.adopting()) return;
-        const next = (read()?.nodes ?? []).map(node => ({ said: JSON.stringify(node), node }));
-        // A text that grows keeps what stands before the change, and with it what a person has selected there.
-        let same = 0;
-        while (same < drawn.length && drawn[same]!.said === next[same]?.said) same += 1;
-        for (const { node } of drawn.splice(same)) (node as ChildNode).remove();
-        drawn = [...drawn, ...next.slice(same).map(({ said, node }) => ({ said, node: place.appendChild(nodeOf(node)) }))];
-      });
+      let drawn: readonly ChildNode[] = [];
+      createEffect(() => { if (!context.adopting()) drawn = redraw(place, drawn, read()?.nodes ?? []); });
     };
     // A server draws the plain text, and that stands until the page has taken it over.
     return h('span', { class: 'a2ui-text', 'data-variant': () => (variant() === 'caption' ? 'caption' : 'body'), ref: fill }, () => (context.adopting() ? read()?.text ?? '' : ''));
   },
 };
 
-function nodeOf(node: MarkdownElement | string): Node {
+type Nodes = MarkdownElement['nodes'];
+
+/**
+ * Makes `drawn`, the last nodes in `place`, into `nodes`. What stays an element of the same kind, or a text, stays the
+ * same node. So in a text that grows a person keeps what they selected, and one who hears it is told what was added.
+ */
+function redraw(place: Element, drawn: readonly ChildNode[], nodes: Nodes): readonly ChildNode[] {
+  for (const node of drawn.slice(nodes.length)) node.remove();
+  return nodes.map((node, index) => {
+    const now = drawn[index];
+    if (typeof node === 'string' && now instanceof Text) {
+      const same = sameStart(now.data, node);
+      if (same < Math.max(now.length, node.length)) now.replaceData(same, now.length - same, node.slice(same));
+      return now;
+    }
+    if (typeof node === 'object' && now instanceof Element && now.localName === node.tag && now.getAttribute('start') === startOf(node)) {
+      redraw(now, [...now.childNodes], node.nodes);
+      return now;
+    }
+    const made = nodeOf(node);
+    if (now === undefined) place.append(made);
+    else now.replaceWith(made);
+    return made;
+  });
+}
+
+const startOf = ({ start }: MarkdownElement): string | null => (start === undefined ? null : String(start));
+
+function nodeOf(node: MarkdownElement | string): ChildNode {
   if (typeof node === 'string') return document.createTextNode(node);
   const element = document.createElement(node.tag);
-  if (node.start !== undefined) element.setAttribute('start', String(node.start));
-  for (const inner of node.nodes) element.append(nodeOf(inner));
+  const start = startOf(node);
+  if (start !== null) element.setAttribute('start', start);
+  redraw(element, [], node.nodes);
   return element;
 }

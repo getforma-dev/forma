@@ -29,6 +29,24 @@ test('an update that arrives while the person selects leaves what they selected:
   expect(await page.locator('[data-a2ui-id=text]').innerHTML()).toContain('<p>First</p><p>Second <strong>part</strong></p><ul><li>one</li><li>two</li></ul>');
 });
 
+test('in the paragraph that grows a person keeps what they selected, also when marks in it open and close', async ({ page }) => {
+  await draw(page, TEXT, { text: '# Title\n\nFirst words', other: '' }, 'replaced');
+  await page.evaluate(() => {
+    const words = document.querySelector('[data-a2ui-id=text] p')!.firstChild!;
+    getSelection()!.setBaseAndExtent(words, 0, words, 5);
+  });
+  for (const [more, html] of [['First words and', 'First words and'], ['First words and **mo', 'First words and **mo'], ['First words and **more**', 'First words and <strong>more</strong>'], ['First words and **more** of `it`\n\n3. x', 'First words and <strong>more</strong> of <code>it</code></p><ol start="3"><li>x</li></ol>']]) {
+    await data(page, '/text', `# Title\n\n${more}`);
+    expect(await selected(page), more).toBe('First');
+    expect(await page.locator('[data-a2ui-id=text]').innerHTML(), more).toContain(`<h1>Title</h1><p>${html}`);
+  }
+  // Another number or another kind of list is another element, and what is gone is gone.
+  for (const [text, html] of [['First\n\n4. x\n5. y', '<p>First</p><ol start="4"><li>x</li><li>y</li></ol>'], ['First\n\n1. x', '<p>First</p><ol><li>x</li></ol>'], ['- a', '<ul><li>a</li></ul>'], ['', '']]) {
+    await data(page, '/text', text!);
+    expect((await page.locator('[data-a2ui-id=text]').innerHTML()).replace(/<!--.*?-->/g, '')).toBe(html);
+  }
+});
+
 test('a heading is a heading and a list is a list, for a screen reader too', async ({ page }) => {
   await draw(page, TEXT, { text: '## Orders\n\n1. Tea\n2. Cake\n\n`code`' }, 'replaced');
   await expect(page.getByRole('heading', { level: 2, name: 'Orders' })).toBeVisible();

@@ -69,7 +69,7 @@ export const wordsIn = (node: { readonly childNodes: ArrayLike<Node> }, left = '
 }).join('').replace(/[\s\u200b]+/g, ' ').trim();
 /** What a view hides is the view's business. What an agent hides is still drawn, so a person sees it: only that is `inert` too. */
 const UNSEEN = '[aria-hidden=true]:not([inert])';
-const nameOf = (element: Element): string | undefined => element.getAttribute('aria-label') || element.getAttribute('alt') || undefined;
+export const nameOf = (element: Element): string | undefined => element.getAttribute('aria-label') || element.getAttribute('alt') || undefined;
 
 /** The words that stand on a control, or beside it as its label. */
 function shownOn(control: Element, left?: string): string {
@@ -180,10 +180,7 @@ function settle(view: View, instance: Held, context: Context, element: Element):
     else watch.disconnect();
   };
 
-  instance.releases.add(() => {
-    watch.disconnect();
-    view.silent?.delete(element);
-  });
+  instance.releases.add(() => watch.disconnect());
   return {
     follow() {
       now = settings() ?? {};

@@ -4,7 +4,7 @@
 //
 // Core looks after an element that only moves: see `focusIn` in kernel.ts.
 // Verified by: packages/a2ui/e2e/repaint-focus.spec.ts
-import { ID } from './element.js';
+import { ID, isIn } from './element.js';
 import type { Held, View } from './kernel.js';
 
 /** How long a component that has left may take to come back and still get the focus. */
@@ -84,9 +84,9 @@ export function keepFocus(view: View, frame: HTMLElement, kept?: Kept): { seen(c
     return inside === null || inside === document.body ? undefined : inside;
   };
 
-  /** The elements of an instance's own markup that are of this kind and have this key. */
+  /** The elements of an instance's own markup that are of this kind and have this key. What stands in for a component is not a part of it: the next one would take the place of one that gave way. */
   const alike = (inside: Element, owner: Held, kind: string, key: string | null): Element[] =>
-    [inside, ...inside.querySelectorAll('*')].filter(each => kindOf(each) === kind && each.getAttribute('data-key') === key && ownerOf(view, each) === owner);
+    [inside, ...inside.querySelectorAll('*')].filter(each => kindOf(each) === kind && each.getAttribute('data-key') === key && ownerOf(view, each) === owner && !isIn(view.standIns, each));
   const markOf = (element: Element): Mark => {
     const owner = ownerOf(view, element);
     const way: [string, string][] = [];

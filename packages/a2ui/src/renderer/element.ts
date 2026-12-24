@@ -4,6 +4,12 @@ import { isObject } from '../engine/json.js';
 /** Which component an element is. The server writes it too. */
 export const ID = 'data-a2ui-id';
 
+/** Whether an element, or something around it, is in a set. */
+export function isIn(set: { has(element: Element): boolean }, element: Element | null): boolean {
+  for (let at = element; at !== null; at = at.parentElement) if (set.has(at)) return true;
+  return false;
+}
+
 /**
  * Adds attributes to what a component returned, and calls `ready` with the element once it is there. Throws when that is
  * not one element.
