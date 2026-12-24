@@ -119,9 +119,10 @@ export function hasNew(view: View, changes: readonly MutationRecord[]): boolean 
     if (region == null || !isLive(view, region)) return false;
     const says = (name?: typeof nameOf): boolean => wordsIn({ childNodes: [element] }, undefined, name) !== '';
     if (says() && !element.closest(UNHEARD)) return true;
-    // It cannot tell of a picture or of a button without words, and of nothing while a dialog is open. What has no name
-    // either, such as a line or a box that is still empty, is nothing to miss.
-    return !says(nameOf) || element.closest('[aria-hidden=true]') !== null;
+    // It cannot tell of a picture, of a button without words or of a field that only the agent names, and of nothing while
+    // a dialog is open. What has no name either, such as a line or a box that is still empty, is nothing to miss.
+    const isNamed = says(nameOf) || [element, ...element.querySelectorAll('input, select, textarea')].some(field => nameOf(field) !== undefined && !field.closest('[aria-hidden=true], [hidden]'));
+    return !isNamed || element.closest('[aria-hidden=true]') !== null;
   };
   // A picture that came with a text is told of by the text.
   return [...came].some(node => node instanceof Element && node.isConnected && !isIn(came, node.parentElement) && componentsIn([node]).some(element => !before.has(element)) && !isTold(node));

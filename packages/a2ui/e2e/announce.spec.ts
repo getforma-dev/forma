@@ -457,14 +457,17 @@ test('a row that only moves in a live region is not told', async ({ page }) => {
   expect(await heard(page)).toEqual(['Text e.']);
 });
 
-test('what a live region cannot tell of is news: a picture, a button without words, and all of it while a dialog is open', async ({ page }) => {
+test('what a live region cannot tell of is news: a picture, a button without words, a field that only the agent names, and all of it while a dialog is open', async ({ page }) => {
   const START = ['a', 'more'];
   const talk = (...ids: string[]): Body => ({ ...column('talk', ...ids), ...live('polite') });
   const picture = (id: string, description?: string): Body => ({ id, component: 'Image', url: 'https://elsewhere.example/a.png', ...(description !== undefined && { description }) });
+  const slider = (id: string, accessibility: Body): Body => ({ id, component: 'Slider', value: 1, max: 5, '@accessibility': accessibility });
   const PARTS = [
     text('a', at('/a')), { id: 'more', component: 'Modal', trigger: 'open', content: 'z' }, text('open', 'Open'), text('z', 'z'), text('b', 'A message.'), text('hidden', 'Hidden.', { '@accessibility': { hidden: true } }),
     picture('map', 'A map of Porto'), picture('decor'), { id: 'line', component: 'Divider' }, column('empty'), { id: 'both', component: 'Row', children: ['map', 'b'] },
     { id: 'book', component: 'Button', child: 'star', action: { event: { name: 'book' } }, '@accessibility': { label: 'Book it' } }, { id: 'star', component: 'Icon', name: 'star' },
+    slider('bags', { label: 'Bags' }), { id: 'day', component: 'DateTimeInput', value: '', enableDate: true, '@accessibility': { label: 'Day' } },
+    slider('nameless', {}), slider('secretBags', { label: 'Bags', hidden: true }), column('around', 'secretBags'),
   ];
   await draw(page, [talk(...START), column('root', 'talk'), ...PARTS], { a: 'a' });
   /** What is heard of a part that comes soon after another change. */
@@ -478,10 +481,10 @@ test('what a live region cannot tell of is news: a picture, a button without wor
     await page.clock.runFor(10_000);
     return heard(page);
   };
-  for (const id of ['map', 'book']) expect(await arrives(id), id).toEqual([NEWS]);
+  for (const id of ['map', 'book', 'bags', 'day']) expect(await arrives(id), id).toEqual([NEWS]);
   // The region tells of the text, and nobody has to be told of the rest.
   for (const id of ['b', 'both']) expect(await arrives(id), id).toEqual(['A message.']);
-  for (const id of ['decor', 'line', 'empty', 'hidden']) expect(await arrives(id), id).toEqual([]);
+  for (const id of ['decor', 'line', 'empty', 'hidden', 'nameless', 'secretBags', 'around']) expect(await arrives(id), id).toEqual([]);
 
   // Also when its parts come right after it, and when it comes into something that the agent hides.
   const soon = async (first: Body, ...then: Body[]): Promise<string[]> => {
@@ -500,7 +503,7 @@ test('what a live region cannot tell of is news: a picture, a button without wor
   await send(page, update(talk(...START)));
 
   await page.getByRole('button', { name: 'Open' }).click();
-  for (const id of ['b', 'map']) expect(await arrives(id), id).toEqual([NEWS]);
+  for (const id of ['b', 'map', 'bags']) expect(await arrives(id), id).toEqual([NEWS]);
   for (const id of ['empty', 'hidden']) expect(await arrives(id), id).toEqual([]);
 });
 
