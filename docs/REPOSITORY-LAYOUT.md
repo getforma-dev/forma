@@ -19,6 +19,8 @@ Four more packages are experimental and unpublished: `packages/ag-ui`,
 outside standards for interfaces made by agents, and they are versioned on their
 own 0.x line. The standards' schemas and test suites are copied, unedited and
 checksummed, in [`spec/vendor/`](../spec/vendor/README.md).
+[`bench/agent-ui/`](../bench/agent-ui/README.md) compares the second with the
+official renderers. The other renderers are installed only when a person starts it.
 
 ## Public documentation and internal records
 
