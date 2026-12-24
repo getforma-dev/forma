@@ -63,9 +63,8 @@ export interface Draft<S> {
 }
 
 export interface Conversation {
-  get(id: string): Message | undefined;
-  /** Every message, in arrival order. */
   all(): readonly Message[];
+  get(id: string): Message | undefined;
   /** In place of the message with that id, else at the end. */
   put(message: Message): void;
   replace(messages: readonly Message[]): void;
@@ -129,8 +128,8 @@ export function createRunStore(): RunStore {
 
   const indexOf = (id: string) => messages.findIndex(message => message.id === id);
   const conversation: Conversation = {
-    get: id => messages[indexOf(id)],
     all: () => messages,
+    get: id => messages[indexOf(id)],
     put(message) {
       const index = indexOf(message.id);
       if (index < 0) messages.push(message);

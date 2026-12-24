@@ -23,13 +23,12 @@ export function place(messages: Message[], message: Message): void {
   messages.splice(at, 0, message);
 }
 
-/** Places each message whose id `messages` does not hold yet. */
+/** Places each message that `messages` does not hold yet, by its id. A call is answered once, so the result that is there stands. */
 export function placeMissing(messages: readonly Message[], added: readonly Message[]): Message[] {
   const placed = [...messages];
-  const held = new Set(messages.map(({ id }) => id));
-  for (const message of added) if (!held.has(message.id)) {
-    held.add(message.id);
-    place(placed, message);
+  for (const message of added) {
+    const isSame = (each: Message) => each.id === message.id || (each.role === 'tool' && message.role === 'tool' && each.toolCallId === message.toolCallId);
+    if (!placed.some(isSame)) place(placed, message);
   }
   return placed;
 }

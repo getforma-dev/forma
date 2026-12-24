@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { afterAll, describe, expect, it } from 'vitest';
 import { answerFor, judgeRun, suitesFor, type Outcome, type Pending } from '../../../../scripts/agent-ui-profile.mjs';
-import { activities, createAgUiClient, metadata, selectState, snapshots, state, steps, text, usage, type Event as AgUiEvent, type Message, type RunFailure } from '../../src/index.js';
+import { activities, createAgUiClient, metadata, selectState, snapshots, state, steps, text, tools, usage, type Event as AgUiEvent, type Message, type RunFailure } from '../../src/index.js';
 import { replayFetch } from '../../src/testing.js';
 
 // Upstream's event streams, replayed through the whole reader. docs/design/agent-ui/CONFORMANCE.md has the rules.
@@ -13,7 +13,7 @@ const PENDING = JSON.parse(readFileSync(new URL('./pending.json', import.meta.ur
 const TIME_LIMIT_MS = 10_000;
 
 /** Every family. A ticket that adds one adds it here, before `metadata()`. */
-const FAMILIES = [text(), steps(), activities(), state(), snapshots(), usage(), metadata()];
+const FAMILIES = [text(), steps(), activities(), state(), snapshots(), usage(), tools(), metadata()];
 
 /**
  * Why each stream that must be refused is refused, by our own rule: a protocol rule, or the place of the malformed

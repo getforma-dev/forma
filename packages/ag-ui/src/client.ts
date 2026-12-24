@@ -1,3 +1,4 @@
+import { createChunkExpander } from './chunks.js';
 import { MalformedEventError, enforce, enforceInput } from './enforce.js';
 import type { Event as AgUiEvent, RunAgentInput } from './generated/types.js';
 import { LimitError, resolveLimits, type Limits } from './limits.js';
@@ -101,6 +102,7 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
     const stream = await openStream(url, body, send, limits, signal, timeouts.heard);
     if (!stream) return { status: 'truncated' };
 
+    const expand = createChunkExpander();
     const checkOrder = createRunSequence(families, store);
     const decoder = new SseDecoder(limits);
     // How the last run ended. A response may replay earlier runs before the one that was asked for.
@@ -146,9 +148,10 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
         if (payload === null) return;
       }
       const event = enforce(payload, limits.maxJsonDepth, writer.warn);
-      // FORMA-470: chunk expansion goes here, and each event it gives is accepted in turn.
-      if (event) accept(event);
-      else writer.notify();
+      const expanded = event ? expand(event) : [];
+      expanded.forEach(accept);
+      // Nothing came of it but perhaps a warning.
+      if (expanded.length === 0) writer.notify();
     };
 
     // Chunks that are queued arrive without a turn of the event loop, and then stop() and the timeouts could not work.

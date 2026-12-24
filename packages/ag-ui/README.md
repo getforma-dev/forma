@@ -81,6 +81,42 @@ conversation, make another client.
 `run()` rejects only when a run is already open. The endpoint must be on the page's own origin, and
 every try needs a new `runId`. `limits` changes a cap and cannot remove one.
 
+## Tools the page runs
+
+The agent may call a tool that lives in the page. The run then finishes with the call unanswered, the
+page runs the tool, and the next request carries the result.
+
+```ts
+import { createToolRegistry, selectPendingToolCalls, tools } from '@getforma/ag-ui';
+
+const registry = createToolRegistry();   // one for each client
+registry.register({
+  name: 'show_on_map', description: 'Shows a place on the map.',
+  parameters: { type: 'object', properties: { place: { type: 'string' } }, required: ['place'] },
+}, args => map.show(args));
+
+const client = createAgUiClient({ url: '/agent', families: [text(), tools(registry)] });
+// After a run has finished:
+const pending = selectPendingToolCalls(client.store);
+if (pending.length > 0) {
+  await Promise.all(pending.map(registry.run));
+  await client.run({ threadId, runId: crypto.randomUUID(), messages: client.store.conversation() });
+}
+```
+
+- Never give one registry to two clients, also not one after the other. An answer that comes after the first client
+  was disposed would go out with the next request of the second, on another thread.
+- Only a registered tool runs, at most once for a call, with arguments that fit its `parameters`.
+- `parameters` may use `type`, `enum`, `properties`, `required`, `additionalProperties`, `items`, `minItems`,
+  `minimum`, `maximum` and `pattern`. `register` throws for a keyword it could not check,
+  and for an `enum` of objects or lists.
+- A call that cannot run is answered with the reason. When a tool throws, the page hears the error through
+  `reportError`, and the agent hears only that the tool failed. To tell the agent more, return it.
+- There is no time limit. If the next request goes out first, the call is answered as unfinished and a later result is dropped.
+- A tool with side effects must ask the person first. The registry does not do that yet.
+
+`selectToolCalls(store)` gives every call, the agent's own included, with `open`, `args` or `problem`, and `result`.
+
 The Rust side is [`forma-ag-ui`](../../crates/forma-ag-ui/README.md).
 
 ## Use it before the first release
