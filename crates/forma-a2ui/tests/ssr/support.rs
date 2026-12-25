@@ -183,6 +183,8 @@ pub(crate) fn tags_of(html: &str) -> Vec<Tag> {
         while !written.trim_start().is_empty() {
             written = written.trim_start();
             let name_end = written.find(['=', ' ']).unwrap_or(written.len());
+            // What a text made of a tag is no attribute, and must not be read for ever.
+            assert!(name_end > 0, "not an attribute: {written:?}");
             let (attribute, after) = written.split_at(name_end);
             let value = match after.strip_prefix("=\"") {
                 Some(quoted) => {
