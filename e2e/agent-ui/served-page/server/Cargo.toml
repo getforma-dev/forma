@@ -15,7 +15,7 @@ forma-ag-ui = { path = "../../../../crates/forma-ag-ui", features = ["axum"] }
 forma-ir = { path = "../../../../crates/forma-ir" }
 forma-server = { path = "../../../../crates/forma-server" }
 axum = "0.8"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync"] }
 # `debug-embed`: the debug build embeds the output at compile time, as an application's release binary does.
 rust-embed = { version = "8", features = ["debug-embed"] }
 serde = { version = "1", features = ["derive"] }

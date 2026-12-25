@@ -20,7 +20,7 @@ export const result = await build({
   cssEntries: [{ input: [stylesheet, 'src/app.css'], outfile: 'app.css' }],
   routes: { '/list': { js: ['list'], css: ['app'] } },
   // An island and the renderer of @getforma/a2ui each use parts of @getforma/core that the other does not. Together
-  // this route has 30,248 B gzip of core, where a page may have 28,420 by default. The application allows it here.
+  // this route has 30,308 B gzip of core, where a page may have 28,420 by default. The application allows it here.
   sizeBudgets: { version: 1, routes: { '/list': { forma: { error: 31_000 } } } },
   // This application draws with the Basic Catalog alone. Its name here brings the compiled views of that catalog
   // into the manifest, where the server finds them. An application with a catalog of its own names its catalog.ts.

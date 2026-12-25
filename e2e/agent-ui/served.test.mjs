@@ -27,10 +27,10 @@ after(async () => {
 });
 
 let visitors = 0;
-/** A person with a browser of their own. `scripts: false` is one who has them turned off. */
-async function visitor({ scripts = true, name = `person-${++visitors}` } = {}) {
+/** A person with a browser of their own. `scripts: false` is one who has them turned off. `at` is another server than the one of most tests. */
+async function visitor({ scripts = true, name = `person-${++visitors}`, at: { origin } = server } = {}) {
   const context = await browser.newContext({ javaScriptEnabled: scripts });
-  await context.addCookies([{ name: 'visitor', value: name, url: server.origin }]);
+  await context.addCookies([{ name: 'visitor', value: name, url: origin }]);
   // Before any script of the page: the nodes of the surface as the server wrote them.
   await context.addInitScript(() => {
     document.addEventListener('readystatechange', () => {
@@ -63,7 +63,7 @@ async function visitor({ scripts = true, name = `person-${++visitors}` } = {}) {
     };
     /** Types the words and presses Enter, without a word of whether anything comes of it. */
     const enter = async words => { await page.fill('#words', words); await page.press('#words', 'Enter'); };
-    await page.goto(`${server.origin}/list`, { waitUntil: 'commit' });
+    await page.goto(`${origin}/list`, { waitUntil: 'commit' });
     await (isWhole ? ready() : page.waitForSelector('main'));
     return {
       page, responses, ready, settled,
@@ -79,6 +79,11 @@ async function visitor({ scripts = true, name = `person-${++visitors}` } = {}) {
       say: words => settled(async () => { await page.waitForSelector('form button:enabled'); await enter(words); }),
       field: () => page.inputValue('#words'),
       notice: () => page.locator('#notice').textContent(),
+      /** Waits until the page says something like this to the person. */
+      told: pattern => page.waitForFunction(source => new RegExp(source).test(document.querySelector('#notice').textContent), pattern),
+      draft: () => page.inputValue('[data-a2ui-id="draft"] input'),
+      /** Waits until the list has these rows. */
+      shows: rows => page.waitForFunction(rows => JSON.stringify([...document.querySelectorAll('[data-a2ui-id="items"] [data-a2ui-id="item"]')].map(item => item.textContent)) === rows, JSON.stringify(rows)),
     };
   }
   return { context, open, problems, name };
@@ -329,6 +334,175 @@ test('words that the agent did not get stay in the field, and the page says so',
   await person.context.close();
 });
 
+test('an answer that broke off after it was drawn is not called lost, so nobody asks for the same thing twice', async () => {
+  const person = await visitor();
+  const tab = await person.open();
+  await tab.page.route('**/agent', async route => {
+    const response = await route.fetch();
+    const [drawn] = (await response.text()).split('data: {"type":"RUN_FINISHED"');
+    await route.fulfill({ response, body: drawn });
+  });
+  await tab.say('Eggs');
+  assert.deepEqual(await tab.rows(), ['Eggs']);
+  await tab.told('^The connection was lost\\. Look at the list before you try again\\.');
+  assert.equal(await tab.field(), 'Eggs');
+  await tab.page.unroute('**/agent');
+  await tab.say('Tea');
+  await tab.told('^$');
+  assert.deepEqual(await tab.rows(), ['Eggs', 'Tea']);
+  // A server that has no room for more says so.
+  await tab.page.route('**/agent', route => route.fulfill({ status: 422, json: { code: 'LIST_FULL', error: 'The list is full.' } }));
+  await tab.say('Jam');
+  await tab.told('^The list is full\\.$');
+  assert.equal(await tab.field(), 'Jam');
+  await person.context.close();
+});
+
+test('what a person types while the agent answers is theirs, and the next press sends it', async () => {
+  const person = await visitor();
+  const tab = await person.open();
+  let letAnswer;
+  // The agent has answered, and its answer is still on its way. It empties the field.
+  await tab.page.route('**/agent', async route => {
+    const response = await route.fetch();
+    await new Promise(done => { letAnswer = done; });
+    await route.fulfill({ response });
+  });
+  const draft = tab.page.locator('[data-a2ui-id="draft"] input');
+  const add = tab.page.locator('[data-a2ui-id="add"]');
+  const answered = async () => {
+    while (letAnswer === undefined) await new Promise(done => setTimeout(done, 5));
+    await tab.settled(() => { letAnswer(); letAnswer = undefined; });
+  };
+  await draft.fill('Milk');
+  await add.click();
+  await draft.fill('Eggs and bread');
+  await answered();
+  assert.deepEqual(await tab.rows(), ['Milk']);
+  assert.equal(await draft.inputValue(), 'Eggs and bread');
+  // The press takes the focus out of the field, and the words go with it all the same.
+  await add.click();
+  // This time the person has left the field before the answer is there.
+  await draft.fill('Tea');
+  await tab.page.focus('#words');
+  await answered();
+  assert.deepEqual(await tab.rows(), ['Milk', 'Eggs and bread']);
+  assert.equal(await draft.inputValue(), 'Tea');
+  await add.click();
+  await answered();
+  assert.deepEqual(await tab.rows(), ['Milk', 'Eggs and bread', 'Tea']);
+  // Nothing was typed meanwhile, so the field is as the agent left it.
+  assert.equal(await draft.inputValue(), '');
+  assert.deepEqual(person.problems, []);
+  await person.context.close();
+});
+
+test('a question that waits for an answer is there after a reload and in a second tab, and nothing a person says is lost to it', async () => {
+  const person = await visitor();
+  const tab = await person.open();
+  await tab.add('Milk');
+  await tab.say('clear the list');
+  const question = ({ page }) => page.getByRole('group', { name: 'The assistant asks' });
+  assert.match(await question(tab).textContent(), /^Clear the list\?/);
+  assert.deepEqual(await tab.rows(), ['Milk']);
+
+  await tab.page.reload();
+  await tab.ready();
+  const second = await person.open();
+  for (const each of [tab, second]) {
+    assert.deepEqual(await each.served(), TAKEN_OVER);
+    const [kept, all] = await each.kept();
+    assert.equal(kept, all, 'the nodes of the server stay');
+    assert.match(await question(each).textContent(), /^Clear the list\?/);
+  }
+  // Words and a press before the answer: neither is sent, and the page says why.
+  await tab.enter('Eggs');
+  await tab.told('^The assistant has a question\\. Answer it first\\.$');
+  assert.equal(await tab.field(), 'Eggs');
+  await tab.page.locator('[data-a2ui-id="draft"] input').fill('Tea');
+  await tab.page.locator('[data-a2ui-id="add"]').click();
+  assert.equal(await tab.draft(), 'Tea');
+  assert.deepEqual(await tab.rows(), ['Milk']);
+
+  await tab.settled(() => question(tab).getByRole('button', { name: 'Approve' }).click());
+  assert.deepEqual(await tab.rows(), []);
+  assert.equal(await question(tab).count(), 0);
+  assert.equal(await tab.notice(), '');
+  await tab.settled(() => tab.page.press('#words', 'Enter'));
+  assert.deepEqual(await tab.rows(), ['Eggs']);
+  await tab.settled(() => tab.page.locator('[data-a2ui-id="add"]').click());
+  assert.deepEqual(await tab.rows(), ['Eggs', 'Tea']);
+
+  // A no leaves the list as it is.
+  await tab.say('clear the list');
+  await tab.settled(() => question(tab).getByRole('button', { name: 'Decline' }).click());
+  assert.equal(await question(tab).count(), 0);
+  assert.deepEqual(await tab.rows(), ['Eggs', 'Tea']);
+  assert.deepEqual(person.problems, []);
+  await person.context.close();
+});
+
+test('a page that is loaded in the middle of a run waits for it, and nothing that the run did is lost', async () => {
+  // Its agent waits for a step before it draws, and for another one before its run ends.
+  const stepped = await startServer(SERVED, { stepped: true });
+  try {
+    const person = await visitor({ at: stepped });
+    const first = await person.open();
+    const add = (tab, words) => { stepped.step(); stepped.step(); return tab.add(words); };
+    /** Presses Add, and stops when the page shows the new row and the run is still open. */
+    const begin = async (tab, words, rows) => {
+      await tab.page.locator('[data-a2ui-id="draft"] input').fill(words);
+      await tab.page.locator('[data-a2ui-id="add"]').click();
+      stepped.step();
+      await tab.shows(rows);
+    };
+    await add(first, 'Milk');
+    await add(first, 'Eggs');
+
+    // A second tab, while the first one's run is open.
+    await begin(first, 'Bread', ['Milk', 'Eggs', 'Bread']);
+    const second = await person.open({ isWhole: false });
+    await second.told('^The assistant is still working on the list\\.');
+    assert.deepEqual(await second.rows(), ['Milk', 'Eggs'], 'what the thread had before the run');
+    // Its list is an old one, so a press is not sent.
+    const asked = [];
+    second.page.on('request', request => { if (request.url().endsWith('/agent')) asked.push(request.postDataJSON().forwardedProps); });
+    await second.page.locator('[data-a2ui-id="draft"] input').fill('Tea');
+    await second.page.locator('[data-a2ui-id="add"]').click();
+    stepped.step();
+    await second.ready();
+    assert.deepEqual(await second.rows(), ['Milk', 'Eggs', 'Bread']);
+    assert(asked.length > 0 && asked.every(({ a2uiAction, forma }) => a2uiAction === undefined && forma.replay), JSON.stringify(asked));
+    const [kept, all] = await second.kept();
+    assert.equal(kept, all, 'the nodes of the server stay');
+    assert.equal(await second.notice(), '');
+    assert.equal(await second.draft(), 'Tea');
+    // The run came to its end, and the page that had it knows.
+    await first.page.waitForFunction(() => document.querySelector('main').dataset.runs === '3');
+    assert.equal(await first.notice(), '');
+    await add(second, 'Tea');
+    assert.deepEqual(await second.rows(), ['Milk', 'Eggs', 'Bread', 'Tea']);
+
+    // The page itself is loaded again. The server ends its run when it sees that the page has gone.
+    await begin(second, 'Jam', ['Milk', 'Eggs', 'Bread', 'Tea', 'Jam']);
+    await second.page.reload();
+    stepped.step();
+    stepped.step();
+    await second.ready();
+    assert.deepEqual(await second.rows(), ['Milk', 'Eggs', 'Bread', 'Tea', 'Jam']);
+    await add(second, 'Salt');
+    const all6 = ['Milk', 'Eggs', 'Bread', 'Tea', 'Jam', 'Salt'];
+    assert.deepEqual(await second.rows(), all6);
+    const third = await person.open();
+    assert.deepEqual(await third.rows(), all6);
+    assert.equal(await third.page.getAttribute('main', 'data-behind'), null);
+    assert.equal(await third.page.getAttribute('main', 'data-runs'), null, 'a page that is not behind asks for nothing');
+    await person.context.close();
+  } finally {
+    await stepped.stop();
+  }
+});
+
 test('a page that one person left open cannot put their list into the list of the next one', async () => {
   const alice = await visitor({ name: 'alice' });
   const left = await alice.open();
@@ -365,6 +539,6 @@ test('a page that one person left open cannot put their list into the list of th
   await alice.context.close();
 });
 
-test('the tests of the server pass, which are about a stored list that this version cannot read', () => {
+test('the tests of the server pass, which are about a stored list that this version cannot read, a page that is loaded in the middle of a run, and how much a list may hold', () => {
   execFileSync('cargo', ['test', '--locked', '--manifest-path', SERVED.manifest], { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] });
 });
