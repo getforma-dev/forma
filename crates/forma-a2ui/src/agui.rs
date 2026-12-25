@@ -365,6 +365,15 @@ impl Sent {
         (self.messages, self.values) = (0, 0);
     }
 
+    /// `show` took the page to a surface that fits, so nothing is lacking, and what was refused before says nothing of it.
+    fn shown(&mut self) {
+        if self.does_not_fit() {
+            *self = Self::default();
+        }
+        self.is_whole = true;
+        (self.messages, self.values) = (0, 0);
+    }
+
     /// Whether the last try is the one that was refused.
     fn does_not_fit(&self) -> bool {
         self.wait.1 == usize::MAX
@@ -423,7 +432,8 @@ impl PageSurfaces {
     ///
     /// `old` is what the page shows: built from [`PageRequest::shown`], or what you sent before in this same run,
     /// which every client has then. The page gets what changed. Without `old` it gets a full paint, and so it does
-    /// when a change would not do, and once 256 messages or 50,000 JSON values have come since the last one.
+    /// when a change would not do, when it still lacks something that [`add`](Self::add) held back or could not send,
+    /// and once 256 messages or 50,000 JSON values have come since the last one.
     ///
     /// # Errors
     ///
@@ -435,7 +445,9 @@ impl PageSurfaces {
         old: Option<&Surface>,
         new: &Surface,
     ) -> Result<SurfaceUpdate, Vec<Problem>> {
-        let (creation, changes) = match old {
+        let sent = self.sent.get(new.id());
+        let is_lacking = sent.is_some_and(|sent| !sent.is_whole);
+        let (creation, changes) = match old.filter(|_| !is_lacking) {
             Some(old) => compare(old, new)?,
             None => (new.paint()?, None),
         };
@@ -464,6 +476,9 @@ impl PageSurfaces {
             }
         };
         self.added.insert(new.id().to_owned(), added);
+        if let Some(sent) = self.sent.get_mut(new.id()) {
+            sent.shown();
+        }
         self.issue(new);
         Ok(SurfaceUpdate(event))
     }
@@ -558,7 +573,8 @@ impl PageSurfaces {
     ///
     /// When the surface has to go out in full and does not fit into one event, as for [`show`](Self::show). The
     /// page then lacks these messages, and the next call paints in full. When that does not fit either, a later one
-    /// tries again: after two messages more, after four, and so on. Until one fits, the surface stays among the
+    /// tries again: after two messages more, after four, and so on. A [`show`](Self::show) of a surface that fits ends
+    /// that. Until one fits, the surface stays among the
     /// [`unwritten`](Self::unwritten) and offers nothing, also after `written`.
     pub fn add(
         &mut self,

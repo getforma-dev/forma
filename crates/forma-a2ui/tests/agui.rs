@@ -1941,6 +1941,10 @@ mod written {
         assert!(waited > 1_900, "{waited} messages waited");
         // The page lacks the last of them until the drawing is over.
         assert_ne!(held(&client.page()), held(&page));
+        // A surface that the handler shows then is no change of what the page has.
+        let (mut shown, small) = (surfaces.clone(), orders("5 orders"));
+        let update = shown.show(Some(&small), &small).expect("it fits");
+        assert_eq!(event(&update)["type"], "ACTIVITY_SNAPSHOT");
         let rest = surfaces.written(&page, "orders").expect("it fits");
         assert_eq!(client.hear(&rest), "ACTIVITY_SNAPSHOT");
         assert_eq!(held(&client.page()), held(&page));
@@ -2000,6 +2004,38 @@ mod written {
         assert!(add(&[write("/a", 1)]).is_err());
         assert_eq!(add(&[label("Send 2")]), Ok("ACTIVITY_SNAPSHOT"));
         assert_eq!(add(&[label("Send 3")]), Ok("ACTIVITY_DELTA"));
+
+        // Refused again, twice. Then the handler shows a small surface in its place, and the model goes on from that.
+        assert!(add(&[write("/a", 700_000), write("/b", 700_000)]).is_err());
+        assert!(add(&[label("Send 4")]).is_err());
+        assert!(surfaces.written(&page, "orders").is_err());
+        let small = orders("5 orders");
+        for old in [None, Some(&small)] {
+            let mut surfaces = surfaces.clone();
+            let mut client = Client::default();
+            // The page has nothing that a change could be added to, whatever the handler takes it to show.
+            let update = surfaces.show(old, &small).expect("it fits");
+            assert_eq!(client.hear(&update), "ACTIVITY_SNAPSHOT");
+            assert_eq!(surfaces.unwritten(), Vec::<String>::new());
+            let mut page = surfaces.page(&request.catalogs);
+            for turn in 0..6 {
+                let part = label(&format!("Go {turn}"));
+                assert_eq!(page.check(&part), Ok(()));
+                let update = surfaces.add(&request, &page, "orders", &[part]);
+                assert_eq!(client.hear(&update.expect("it fits")), "ACTIVITY_DELTA");
+                assert_eq!(held(&client.page()), held(&page));
+            }
+            let rest = surfaces.written(&page, "orders").expect("it fits");
+            assert_eq!(client.hear(&rest), "nothing");
+            // One that grows too large after that is refused as the first one was, and tried at the next message.
+            let large = [write("/a", 700_000), write("/b", 700_000)];
+            large.iter().for_each(|part| drop(page.check(part)));
+            assert!(surfaces.add(&request, &page, "orders", &large).is_err());
+            let less = [write("/a", 1)];
+            assert_eq!(page.check(&less[0]), Ok(()));
+            let update = surfaces.add(&request, &page, "orders", &less);
+            assert_eq!(client.hear(&update.expect("it fits")), "ACTIVITY_SNAPSHOT");
+        }
     }
 }
 
