@@ -77,6 +77,16 @@ const NPM_SAYS = /^npm (?:error|ERR!) (?!(?:code|errno|syscall|path|location|wor
 /** A line Node.js prints after an uncaught error that does not say its cause: of the stack, its version, brackets only (BB-129). */
 const NODE_REST = /^(?:\s+at .*(?::\d+:\d+|<anonymous>|native|index \d+)\)?(?: \{)?|Node\.js v\S*|[[\](){},;\s]*)$/;
 
+/** The place that Node.js prints above the source line of an uncaught error, and the caret line it prints below it. */
+const FRAME_PLACE = /^(?:file:\/\/|node:|[\\/]|[A-Za-z]:[\\/]).*:\d+$/;
+const FRAME_CARET = /^\s*\^+\s*$/;
+
+/** Lines without what Node.js quotes of the source of an uncaught error (BB-264): the place, the source line, the caret line. */
+function withoutFrames(lines: string[]): string[] {
+  const opens = (i: number) => FRAME_PLACE.test(lines[i] ?? '') && FRAME_CARET.test(lines[i + 2] ?? '');
+  return lines.filter((_, i) => !opens(i) && !opens(i - 1) && !opens(i - 2));
+}
+
 /** What a build script printed, by stream, and the code it exited with. */
 export interface ScriptOutput {
   stderr: string;
@@ -86,15 +96,15 @@ export interface ScriptOutput {
 
 /**
  * What a failed build script said (BB-096), from its stderr, then its stdout:
- * the first line that names an error, with the lines under it that go on with
- * it; else the error npm itself gives (a nested npm or npx that could not run
+ * the first line that names an error, outside the source that Node.js quotes,
+ * with the lines under it that go on with it; else the error npm itself gives (a nested npm or npx that could not run
  * a command); else the last line that is not npm's own. A tsc error has its
  * place.
  */
 function scriptError(script: ScriptOutput): Pick<RawVerifyDiagnostic, 'file' | 'line' | 'column' | 'message'> {
   const printed = [script.stderr, script.stdout].map((text) => text.split(/\r?\n/).map((l) => l.replace(ANSI, '')));
   const streams = printed.map((lines) => lines.filter((l) => !NPM_LINE.test(l)));
-  for (const lines of streams) {
+  for (const lines of streams.map(withoutFrames)) {
     const names = (l: string) => NAMES_ERROR.test(l) || MISSING_CSS_INPUT.test(l);
     const first = lines.findIndex((l) => names(l) && !ERROR_HEADING.test(l));
     const at = first < 0 ? lines.findIndex(names) : first;

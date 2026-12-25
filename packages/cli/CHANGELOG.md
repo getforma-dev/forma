@@ -12,6 +12,8 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `forma add` takes a source file that starts with a UTF-8 byte order mark, and
   keeps the mark. For such a `src/main.rs` it said that imports were missing
   which were there.
+- `VERIFY-001` gives the error of a build script that threw. Where the source
+  line that Node.js prints above it held `Error:`, it gave that line.
 
 ## [3.2.5]
 
