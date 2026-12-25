@@ -74,6 +74,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   an accented file name in another Unicode form than the disk. The two look the
   same and macOS opens both, but the build cannot resolve it. The answer was
   "no findings".
+- Where a browser page imports by a pattern, such as
+  `` import(`./i18n/${lang}.json`) ``, `forma check` says that it did not check
+  the files that match, and that `forma verify build` builds them. It said
+  nothing of them.
 
 ## [3.2.5]
 
