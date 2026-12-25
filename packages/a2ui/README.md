@@ -523,9 +523,15 @@ async function run(asks: BridgeRequest = {}, more: Partial<RunRequest> = {}) {
 
 processor.onAction(action => void run({ action }));
 // A frame that was refused and that the page could not draw itself stays as the server wrote it, and cannot be used.
-// Nothing brings its surface but a request, so ask once for all of them.
-if (surfaces.served.some(({ surfaceId, refusal }) => refusal && !surfaces.view(surfaceId))) void run({ paint: true });
+// Nothing brings its surface but a request. Ask for the thread as the server has it, with its state: a paint is of
+// the state in the request, and a page that could not read the document has none to send. A thread that has had no
+// run brings no surface. Then a paint of the state there is does.
+const isMissing = () => surfaces.served.some(({ surfaceId, refusal }) => refusal && !surfaces.view(surfaceId));
+if (isMissing()) void run({ replay: true }).then(() => (isMissing() ? run({ paint: true }) : undefined));
 ```
+
+[`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page) is a whole application with this page: its build, the server
+that draws the surface into the first response, and what it does when no agent answers.
 
 `served` has one entry for each frame, in the order of the document:
 

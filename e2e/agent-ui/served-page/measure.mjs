@@ -42,20 +42,24 @@ try {
       seen.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-served'] });
     });
 
-    // The list, through the page itself.
+    // The list: one request that asks for a paint of a state, as a page does that goes back to an earlier one.
     const writer = await context.newPage();
     await writer.goto(`${server.origin}/list`);
     await writer.waitForSelector('main[data-served]');
-    for (let row = 0; row < rows; row += 1) {
-      await writer.locator('[data-a2ui-id="draft"] input').fill(`Thing ${row + 1}`);
-      await writer.locator('[data-a2ui-id="add"]').click();
-      await writer.waitForFunction(count => document.querySelectorAll('[data-a2ui-id="item"]').length === count, row + 1);
-    }
+    const status = await writer.evaluate(async items => {
+      const response = await fetch('/agent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        threadId: document.querySelector('main').dataset.thread, runId: crypto.randomUUID(), messages: [], tools: [], context: [], state: { items },
+        forwardedProps: { forma: { paint: { version: 1 }, a2ui: { version: 1, a2uiRendererCapabilities: { '1.0': { supportedCatalogIds: ['https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json'] } } } } },
+      }) });
+      await response.text();
+      return response.status;
+    }, Array.from({ length: rows }, (_, row) => `Thing ${row + 1}`));
+    if (status !== 200) throw new Error(`the agent answered ${status}`);
     await writer.close();
 
     const sizes = {};
     for (const [name, change] of Object.entries(PAGES)) {
-      const measured = { plain: { painted: [], ready: [], script: [] }, slow: { painted: [], ready: [], script: [] } };
+      const measured = { plain: { painted: [], ready: [], work: [] }, slow: { painted: [], ready: [], work: [] } };
       let refusal;
       for (const profile of ['plain', 'slow']) {
         for (let load = 0; load < LOADS; load += 1) {
@@ -78,9 +82,11 @@ try {
           await page.waitForFunction(() => typeof window.painted === 'number' && window.ready !== undefined);
           const { metrics } = await devtools.send('Performance.getMetrics');
           const times = await page.evaluate(() => ({ painted: window.painted, ready: window.ready, components: document.querySelectorAll('[data-a2ui-id]').length, nodes: document.querySelectorAll('[data-forma-place] *').length, served: JSON.parse(document.querySelector('main').dataset.served) }));
+          if (times.components !== rows + 6) throw new Error(`${name}: ${times.components} components are on the page, and ${rows + 6} were asked for`);
           measured[profile].painted.push(times.painted);
           measured[profile].ready.push(times.ready);
-          measured[profile].script.push(metrics.find(({ name: metric }) => metric === 'ScriptDuration').value * 1000);
+          // All that the main thread did: reading the HTML, the script with what it awaited, style and layout.
+          measured[profile].work.push(metrics.find(({ name: metric }) => metric === 'TaskDuration').value * 1000);
           refusal = times.served[0]?.refusal ?? (times.served.length ? 'none' : 'nothing served');
           sizes[name].components = times.components;
           sizes[name].elements = times.nodes;
@@ -91,7 +97,7 @@ try {
         rows, page: name, became: refusal, ...sizes[name],
         firstPaintMs: round(median(measured.plain.painted)), firstPaintSlowMs: round(median(measured.slow.painted)),
         readyMs: round(median(measured.plain.ready)), readySlowMs: round(median(measured.slow.ready)),
-        scriptMs: round(median(measured.plain.script)),
+        mainThreadMs: round(median(measured.plain.work)),
       });
     }
     await context.close();
