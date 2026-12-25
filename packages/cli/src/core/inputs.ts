@@ -11,7 +11,9 @@
 //   read), and every .rs file in the tree outside the npm folder: they stand
 //   in until a first build has written the dep-info, and after it they hold
 //   a source made while verify ran. That is wider than the dep-info, to the
-//   safe side: stale by name, never a false done.
+//   safe side: stale by name, never a false done. Another git worktree inside
+//   the app and any cargo target folder are left out (BB-291): what is in them
+//   is an input only where the dep-info names it.
 // A folder link is followed, and what is left out is decided by the real
 // path: see snapshotInputs.
 // A file a child of the run writes beside its sources (a log, a database in
@@ -67,6 +69,17 @@ const under = (dir: string, file: string): boolean => {
   const rel = path.relative(dir, file);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 };
+
+/** The most read of a file that only marks a folder. */
+const MARK_CAP = 64 * 1024;
+const marked = (file: string, mark: RegExp): boolean => {
+  const read = readRegular(file, MARK_CAP);
+  return read.ok && mark.test(read.text);
+};
+/** Whether a folder is the root of a git worktree beside the main one, another checkout: a submodule's .git leads to .git/modules/. */
+const isWorktree = (dir: string): boolean => marked(path.join(dir, '.git'), /^gitdir:.*\.git[\\/]worktrees[\\/]/);
+/** Whether a folder is one that cargo builds into, by the tag it writes there. */
+const isCargoTarget = (dir: string): boolean => marked(path.join(dir, 'CACHEDIR.TAG'), /^Signature: 8a477f597d28d172789f06886806bc55[^]*\bcargo\b/);
 
 /**
  * The files a cargo dep-info text names after each target
@@ -191,7 +204,7 @@ export function snapshotInputs(root: string, skip: readonly string[] = [], sourc
     stamped.add(real);
     out.set(file, listed ? { ...stamp, listed: true } : stamp);
   };
-  const walk = (start: string, take: (file: string) => boolean, leave: readonly string[]) => {
+  const walk = (start: string, take: (file: string) => boolean, leave: readonly string[], notInput: (dir: string) => boolean) => {
     const realStart = realish(start);
     const leaveReal = leave.map(realish);
     const walked = new Set<string>();
@@ -228,7 +241,7 @@ export function snapshotInputs(root: string, skip: readonly string[] = [], sourc
           continue;
         }
         // Any other folder is walked once, so a loop ends at its first turn.
-        if (walked.has(real)) continue;
+        if (walked.has(real) || notInput(p)) continue;
         visit(p, real);
       }
     };
@@ -243,10 +256,10 @@ export function snapshotInputs(root: string, skip: readonly string[] = [], sourc
     // Every .rs file outside the npm folder, with or without a dep-info:
     // they stand in until a build has written it, and a source made while
     // verify ran is among them before the dep-info names it.
-    walk(base, (file) => file.endsWith('.rs'), npmDir && npmDir !== base ? [npmDir] : []);
+    walk(base, (file) => file.endsWith('.rs'), npmDir && npmDir !== base ? [npmDir] : [], (dir) => isWorktree(dir) || isCargoTarget(dir));
   }
   // After the cargo step's files, so that one the npm folder reaches through a link keeps its own name.
-  if (npmDir) walk(npmDir, () => true, []);
+  if (npmDir) walk(npmDir, () => true, [], isWorktree);
   if (sources.rust !== false) {
     // cargo names a file by the root's real path: under a root spelled through a link it is the same file.
     const real = realish(base);

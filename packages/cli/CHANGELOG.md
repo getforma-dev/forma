@@ -89,6 +89,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   `` import(`./i18n/${lang}.json`) ``, `forma check` says that it did not check
   the files that match, and that `forma verify build` builds them. It said
   nothing of them.
+- `forma verify` no longer counts the files of another git worktree inside the
+  app, such as those in `.claude/worktrees/`, or of any cargo target folder. An
+  edit or a build there made the run `stale`.
 
 ## [3.2.5]
 
