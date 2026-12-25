@@ -41,7 +41,25 @@ beforeAll(async () => {
   const server = JSON.parse(readFileSync(join(A2UI, 'src/generated/basic-server.json'), 'utf8')) as object;
   writeFileSync(join(installed, 'dist/views.json'), JSON.stringify({ id: BASIC, server, views: Object.fromEntries([...modules.keys()].map(view => [view, `views/${view}.ir`])) }));
 }, 60_000);
-afterAll(() => remove([installed]));
+afterAll(() => remove([installed, installedData]));
+
+const DATA = resolve(__dirname, '../../a2ui-data');
+/** `@getforma/a2ui-data` as it is installed, made from source as `installed` is: a package that brings a catalog, with its views, its notes and its document. */
+let installedData = '';
+beforeAll(() => {
+  installedData = folder();
+  temporary.length = 0;
+  const { name, version, type, exports } = JSON.parse(readFileSync(join(DATA, 'package.json'), 'utf8')) as Record<string, unknown>;
+  const { catalogId: id, components } = JSON.parse(readFileSync(join(DATA, 'src/generated/catalog.json'), 'utf8')) as { catalogId: string; components: object };
+  const { modules, diagnostics } = compileViews(compiler, Object.keys(components).map(component => join(DATA, `src/${component}.tsx`)), join(__dirname, '../node_modules'));
+  expect(diagnostics).toEqual([]);
+  mkdirSync(join(installedData, 'dist/views'), { recursive: true });
+  writeFileSync(join(installedData, 'package.json'), JSON.stringify({ name, version, type, exports }));
+  for (const [view, bytes] of modules) writeFileSync(join(installedData, `dist/views/${view}.ir`), bytes);
+  cpSync(join(DATA, 'src/generated/catalog.json'), join(installedData, 'dist/catalog.json'));
+  const server = JSON.parse(readFileSync(join(DATA, 'src/generated/server.json'), 'utf8')) as object;
+  writeFileSync(join(installedData, 'dist/views.json'), JSON.stringify({ id, server, views: Object.fromEntries([...modules.keys()].map(view => [view, `views/${view}.ir`])), document: 'catalog.json' }));
+}, 60_000);
 afterEach(() => remove(temporary.splice(0)));
 
 const ID = 'https://example.com/catalogs/notes/v1/catalog.json';
@@ -445,6 +463,34 @@ it('the output that the Rust tests load is the one that this build writes', asyn
       views: Object.entries(views).map(([name, file]) => [name, compiler.dumpFmir(readFileSync(join(from, file))).split('\n').slice(1)]) }));
   };
   expect(holds(committed), 'write it again with FORMA_WRITE_FIXTURE=1').toEqual(holds(dist));
+});
+
+/**
+ * The catalog "Forma Data" as the Rust tests of the first HTML load it (crates/forma-a2ui/tests/ssr/data.rs): what this
+ * build writes for an application that names the package `@getforma/a2ui-data` and has no catalog of its own.
+ */
+it('the views and the document of Forma Data that the Rust tests load are the ones that this build writes for the package', async () => {
+  const committed = resolve(__dirname, '../../../crates/forma-a2ui/tests/fixtures/data-catalog');
+  const { root, dist, config } = plainApplication();
+  cpSync(installedData, join(root, 'node_modules/@getforma/a2ui-data'), { recursive: true });
+  const { manifest } = await from(root, () => build({ ...config, catalogs: ['@getforma/a2ui-data'] }));
+  const { catalogId: id } = JSON.parse(readFileSync(join(DATA, 'src/generated/catalog.json'), 'utf8')) as { catalogId: string };
+  expect(Object.keys(manifest.catalogs!)).toEqual([id, BASIC]);
+  const { views, server } = manifest.catalogs![id]!;
+  expect(Object.keys(views)).toEqual(['Figure', 'Table']);
+  const document = 'a2ui/catalogs/data/v1/catalog.json';
+  expect(readFileSync(join(dist, document), 'utf8')).toBe(readFileSync(join(DATA, 'src/generated/catalog.json'), 'utf8'));
+  if (process.env.FORMA_WRITE_FIXTURE === '1') {
+    rmSync(committed, { recursive: true, force: true });
+    mkdirSync(committed, { recursive: true });
+    for (const file of Object.values(views)) cpSync(join(dist, file), join(committed, file));
+    writeFileSync(join(committed, 'manifest.json'), `${JSON.stringify({ catalogs: { [id]: { views, server } } }, null, 2)}\n`);
+  }
+  const holds = (listed: { views: Record<string, string>; server: unknown }, from_: string) =>
+    ({ server: listed.server, views: Object.entries(listed.views).map(([name, file]) => [name, compiler.dumpFmir(readFileSync(join(from_, file))).split('\n').slice(1)]) });
+  const kept = (JSON.parse(readFileSync(join(committed, 'manifest.json'), 'utf8')) as AssetManifest).catalogs![id]!;
+  expect(holds(kept, committed), 'write it again with FORMA_WRITE_FIXTURE=1').toEqual(holds({ views, server }, dist));
+  expect(readdirSync(committed).sort()).toEqual([...Object.values(kept.views), 'manifest.json'].sort());
 });
 
 /**

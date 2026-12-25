@@ -5,6 +5,8 @@
 
 #[path = "ssr/caps.rs"]
 mod caps;
+#[path = "ssr/data.rs"]
+mod data;
 #[path = "ssr/hostile.rs"]
 mod hostile;
 #[path = "ssr/startup.rs"]
