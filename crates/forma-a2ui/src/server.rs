@@ -193,13 +193,16 @@ impl std::error::Error for OtherLanguage {}
 ///
 /// It also sets the language of the document to the one the surface was drawn with, because the page that takes
 /// the surface over compares the two. A page handler that sets the language itself calls
-/// [`RenderCtx::with_lang`] first.
+/// [`RenderCtx::with_lang`] first. In a navigation group the full document has the language that its owners name, and
+/// two different ones are refused when it is written (`RENDER-601`).
 ///
 /// | | |
 /// |---|---|
 /// | What the response is | The page's own [`PageResponse`](forma_server::PageResponse), which always says `Cache-Control: no-store`. The HTML holds one person's data, in the markup and once more in the block, and this call puts it into nothing else |
 /// | A place the page does not have | The render fails with `RENDER-106`, which names the place. No page is sent with a surface left out |
 /// | A surface that could not be written | There is no [`SurfaceHtml`] then. Send the page without it: the page finds an empty place, and asks for the surface with its first request |
+/// | An island | The page needs one, whatever it does. The build gives a page without an island no script, so the surface is shown and never becomes live |
+/// | The size of the page | With an island beside the surface the build stops with `BUILD-819`: the route has about 30,250 bytes gzip of `@getforma/core`, where a page may have 28,420 by default. Allow it for the route in the build's configuration: `sizeBudgets: { version: 1, routes: { '/orders': { forma: { error: 31_000 } } } }` |
 /// | Native navigation | A page that is reached without a full load gets its place empty, because the answer to a navigation may hold no script, no style and no media. The page draws the surface there, from a request to the agent. No navigation loads a script, so the one script of the group has to bundle what draws: `@getforma/a2ui`, the catalog's entry (`@getforma/a2ui/basic` or your own `generated/page`), `@getforma/a2ui/adopt` and `@getforma/a2ui/ag-ui`. A handler that knows it answers a navigation need not draw at all |
 ///
 /// # Errors

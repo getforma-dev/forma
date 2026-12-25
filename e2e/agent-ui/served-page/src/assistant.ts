@@ -26,7 +26,7 @@ for (const { paint } of surfaces.served) if (paint) bridge.served(paint);
 const drawnFrom = surfaces.served.find(({ shows }) => shows !== undefined)?.shows as RunRequest['state'];
 
 let isBusy = false;
-/** One request to the agent. A press while one is under way is lost, as a press before this script ran is. */
+/** One request to the agent. Nothing is sent while another one is under way. */
 async function run(asks: BridgeRequest = {}, messages: RunRequest['messages'] = client.store.conversation()) {
   if (isBusy) return undefined;
   isBusy = true;
@@ -44,29 +44,50 @@ async function run(asks: BridgeRequest = {}, messages: RunRequest['messages'] = 
   }
 }
 
-processor.onAction(action => void run({ action }));
+/**
+ * One sentence for the person, and a button that loads the page again. The page never does that by itself: a stored
+ * script that stays old would load it without end.
+ */
+function tell(sentence: string) {
+  const again = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Load the page again' });
+  again.addEventListener('click', () => location.reload());
+  notice.replaceChildren(sentence, again);
+}
 
-/** What a person says to the agent in words. */
-export const say = (words: string) => run({}, [...client.store.conversation(), { id: crypto.randomUUID(), role: 'user', content: words }]);
+/** What a person asks for, and whether the agent has done it. If it has not, the page says so. */
+async function ask(asks: BridgeRequest, messages?: RunRequest['messages']): Promise<boolean> {
+  if (isBusy) {
+    tell('The assistant is still answering. Try again in a moment.');
+    return false;
+  }
+  const isDone = (await run(asks, messages))?.status === 'finished';
+  if (isDone) notice.replaceChildren();
+  else tell('The assistant did not get that. Try again.');
+  return isDone;
+}
+
+processor.onAction(action => void ask({ action }));
+
+/** What a person says to the agent in words. Until it gives `true`, the words are still the page's to keep. */
+export const say = (words: string) => ask({}, [...client.store.conversation(), { id: crypto.randomUUID(), role: 'user', content: words }]);
 
 // 4. A surface that is not live now. Either the server drew none, or the page refused what it drew and could not
 //    draw it itself: then the frame stays as the server wrote it, and cannot be used. Nothing brings the surface
 //    but a request.
 const isMissing = (): boolean => surfaces.view('shopping') === undefined;
-if (isMissing()) {
-  // First for the thread as the server has it, with its state: what a page without server drawing does when it
-  // opens. A paint is of the state in the request, and a page that could not read the document has none to send.
-  await run({ replay: true });
-  // A thread that has had no run brings no surface. Then ask for a paint of the state there is.
-  if (isMissing()) await run({ paint: true });
-  // No agent answered, or it refused. Offer to load the page again, and never do it by yourself: a stored script
-  // that stays old would load the page without end.
+async function recover() {
   if (isMissing()) {
-    const again = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Load the page again' });
-    again.addEventListener('click', () => location.reload());
-    notice.replaceChildren('The list cannot be used right now.', again);
+    // First for the thread as the server has it, with its state: what a page without server drawing does when it
+    // opens. A paint is of the state in the request, and a page that could not read the document has none to send.
+    await run({ replay: true });
+    // A thread that has had no run brings no surface. Then ask for a paint of the state there is.
+    if (isMissing()) await run({ paint: true });
+    // No agent answered, or it refused.
+    if (isMissing()) tell('The list cannot be used right now.');
+    else notice.replaceChildren();
   }
+  // For whoever looks at the page from outside, such as a test: what became of each served surface.
+  main.dataset.served = JSON.stringify(surfaces.served.map(({ surfaceId, refusal }) => ({ surfaceId, refusal: refusal ?? null })));
 }
-
-// For whoever looks at the page from outside, such as a test: what became of each served surface.
-main.dataset.served = JSON.stringify(surfaces.served.map(({ surfaceId, refusal }) => ({ surfaceId, refusal: refusal ?? null })));
+// Not awaited: an agent may take long, or never answer, and the islands of the page start meanwhile.
+void recover();

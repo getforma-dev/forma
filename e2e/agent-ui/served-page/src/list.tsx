@@ -1,22 +1,27 @@
 // The page, as the server draws it. What it does for the surface is one line: the place.
-import { h, mount, activateIslands } from '@getforma/core';
+import { activateIslands, createSignal, h, mount } from '@getforma/core';
 // The script of the page runs first: it takes the surface over before anything else of the page starts.
 import { say } from './assistant';
 
 /** A person can also tell the agent what to buy. An island, as any part of a page that listens. */
 function Say() {
+  // The button is sent disabled, and works when the island does. Until then Enter does nothing either. With a button
+  // that works, a browser would send the form by itself, and put what a person typed into the address.
+  const [isLive, setLive] = createSignal(false);
   return (
     <form
-      onSubmit={(event: SubmitEvent) => {
+      ref={() => { setLive(true); }}
+      onSubmit={async (event: SubmitEvent) => {
         event.preventDefault();
         const field = (event.currentTarget as HTMLFormElement).elements.namedItem('words') as HTMLInputElement;
-        void say(field.value);
-        field.value = '';
+        const words = field.value;
+        // The words stay until the agent has them, and what was typed meanwhile stays too.
+        if (await say(words) && field.value === words) field.value = '';
       }}
     >
       <label for="words">Or tell the assistant what to buy</label>
       <input id="words" name="words" />
-      <button>Send</button>
+      <button disabled={() => !isLive()}>Send</button>
     </form>
   );
 }

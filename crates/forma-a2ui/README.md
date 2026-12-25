@@ -328,10 +328,13 @@ let response = orders.render(&Orders {}, &ctx)?;
 |---|---|
 | `views` | Finds the compiled views of a catalog in the manifest's `catalogs`, holds each file to the SHA-384 digest that the manifest lists, and checks them as `Views::new` does. Call it for each catalog the server draws with, and do not start on an error |
 | The build | `ssr: true` and `catalogs`: the path of your `catalog.ts`, or `'@getforma/a2ui/basic'` when the application draws with the Basic Catalog alone |
-| `with_surface` | Puts a surface into the place, after what is there, and sets `<html lang>` to the language it was drawn with, because the page compares the two. Another language than the page already has is an error, `OtherLanguage` |
+| An island | The page needs an island, whatever it does. The build gives a page without one no script, and says no more than `no interactive region`: the surface is then shown and never becomes live |
+| The size of the page | With an island beside the surface the build stops with `BUILD-819`: the route has about 30,250 bytes gzip of `@getforma/core`, where a page may have 28,420 by default. Allow it for the route: `sizeBudgets: { version: 1, routes: { '/orders': { forma: { error: 31_000 } } } }` |
+| `with_surface` | Puts a surface into the place, after what is there, and sets `<html lang>` to the language it was drawn with, because the page compares the two. Another language than the page already has is an error, `OtherLanguage`. All pages of a native navigation group have one language |
 | The place | One empty `<div data-forma-place="NAME"></div>` of the page, outside every island. The page gives that element to `hydrateSurfaces` as the host. A page without it is not sent: `RENDER-106` |
 | When `render` refuses | Send the page without the surface. The page finds its place empty and asks for a paint with its first request |
 | Who keeps what was offered | A page handler has the thread and no run. `PageSurfaces::of_thread` reads what the thread kept, `serve` records what the new surface offers, and `keep_in` puts it back. Save the thread before the response leaves |
+| The id of the thread | Give each person one of their own, and refuse a request that names another. A page that stays open while somebody else signs in sends its state under the new cookie, and a constant id would save it as theirs |
 | Native navigation | A page that is reached without a full load gets its place empty, and draws the surface from a request. So the one script of the group bundles what draws: `@getforma/a2ui`, the catalog's entry, `@getforma/a2ui/adopt` and `@getforma/a2ui/ag-ui` |
 
 [`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page) is a whole application: the build, the page, the script that takes the surface over, and the server with a scripted agent.

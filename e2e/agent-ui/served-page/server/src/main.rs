@@ -16,8 +16,9 @@
 //! listens (1), what the surface offers is saved with the thread before the response leaves (2), and the surface
 //! goes into its place in the page (3).
 
+use std::collections::HashMap;
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use axum::extract::{FromRef, FromRequestParts, State};
@@ -56,8 +57,21 @@ mod basic {
     include!("../../../../../crates/forma-a2ui/examples/builders/basic.rs");
 }
 
-/// A visitor has one list. An application with several gives each its own thread.
-const THREAD: &str = "shopping";
+#[cfg(test)]
+mod tests;
+
+/// The request names a thread that is not this visitor's: see [`ThreadIds`].
+const NOT_THEIRS: Rejection = Rejection::ByApplication {
+    status: 403,
+    code: "OTHER_VISITOR",
+    message: "This page was opened by somebody else. Load it again.",
+};
+/// The thread has a list that this version cannot read: see [`kept`].
+const UNREADABLE: Rejection = Rejection::ByApplication {
+    status: 500,
+    code: "LIST_UNREADABLE",
+    message: "The list cannot be read right now.",
+};
 
 /// What the page is given: the thread it talks about.
 #[derive(PageProps)]
@@ -75,6 +89,21 @@ struct Shopping {
 
 fn read(state: &Value) -> Option<Shopping> {
     Shopping::deserialize(state).ok()
+}
+
+/// The list as the thread has it, and an empty one if no run has left any. `None` for a state that this version
+/// cannot read, such as one of a later release after a rollback. That is not an empty list: a page that showed it
+/// as one would save over the real list with its first press.
+fn kept(thread: &Thread) -> Option<Shopping> {
+    let Some(state) = thread.state() else {
+        return Some(Shopping::default());
+    };
+    let shopping = read(state);
+    if shopping.is_none() {
+        // Without the state itself, which is what a person wrote.
+        log("a stored list is of a shape that this version cannot read");
+    }
+    shopping
 }
 
 /// The surface for a state: one function, for the page handler and for the agent. `draft` is what stands in the
@@ -121,6 +150,7 @@ fn screen(
 struct App {
     agent: RunEndpoint,
     threads: Arc<MemoryThreadStore>,
+    ids: Arc<ThreadIds>,
     served: Arc<ServedCatalogs>,
     catalogs: Arc<[Arc<Catalog>]>,
     views: Arc<[Views]>,
@@ -152,10 +182,10 @@ async fn show_list(State(app): State<App>, headers: HeaderMap) -> Response {
             Ok(ctx) => ctx,
             Err(other_language) => return failed(&other_language),
         },
-        None => RenderCtx::new().with_title("Shopping"),
+        None => ctx,
     };
     let props = List {
-        thread: THREAD.to_owned(),
+        thread: app.ids.of(&visitor),
     };
     // The page's own response: `Cache-Control: no-store`, the nonce and the policy. It holds one person's list.
     let mut response = match app.list.render(&props, &ctx) {
@@ -171,17 +201,17 @@ async fn show_list(State(app): State<App>, headers: HeaderMap) -> Response {
     response
 }
 
-/// The list as HTML, from the state that the thread has. `None` when it cannot be written or kept.
+/// The list as HTML, from the state that the thread has. `None` when it cannot be read, written or kept.
 async fn drawn(app: &App, visitor: &Visitor) -> Option<forma_a2ui::ssr::SurfaceHtml> {
-    let owner = visitor.owner_key();
+    let (owner, thread_id) = (visitor.owner_key(), app.ids.of(visitor));
     // Another tab may save the thread in between. Then read it again, once.
     for _ in 0..2 {
-        let stored = app.threads.load(&owner, THREAD).await.ok()?;
+        let stored = app.threads.load(&owner, &thread_id).await.ok()?;
         let (mut thread, revision) = match stored {
             Some(stored) => (stored.thread, Some(stored.revision)),
             None => (Thread::default(), None),
         };
-        let shopping = thread.state().and_then(read).unwrap_or_default();
+        let shopping = kept(&thread)?;
         let surface = screen(&app.catalogs, &shopping, "").ok()?;
         // The state goes into the document beside the HTML, and the page sends it back with its first request.
         let state = json!(shopping);
@@ -197,7 +227,8 @@ async fn drawn(app: &App, visitor: &Visitor) -> Option<forma_a2ui::ssr::SurfaceH
         if thread == before {
             return Some(html);
         }
-        match app.threads.save(&owner, THREAD, revision, &thread).await {
+        let saved = app.threads.save(&owner, &thread_id, revision, &thread);
+        match saved.await {
             Ok(_) => return Some(html),
             Err(StoreError::Conflict) => {}
             Err(_) => return None,
@@ -207,11 +238,14 @@ async fn drawn(app: &App, visitor: &Visitor) -> Option<forma_a2ui::ssr::SurfaceH
 }
 
 fn failed(error: &dyn std::fmt::Display) -> Response {
-    #[allow(clippy::print_stderr)] // the log of an example
-    {
-        eprintln!("list: {error}");
-    }
+    log(error);
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
+}
+
+/// The log of an example.
+#[allow(clippy::print_stderr)]
+fn log(what: impl std::fmt::Display) {
+    eprintln!("shopping: {what}");
 }
 
 /// The picture of the surface. Its address is relative, and the page's own origin is where media may come from.
@@ -228,17 +262,35 @@ async fn agent(
     State(app): State<App>,
     request: RunRequest<Visitor>,
 ) -> Result<RunStream, Rejection> {
+    // A page stays open when somebody else signs in on the same browser. It then sends the list of the one before
+    // under the cookie of the new one, and only the id of the thread tells.
+    let thread_id = app.ids.of(&request.owner);
+    if request.input().thread_id() != thread_id {
+        return Err(NOT_THEIRS);
+    }
+    let stored = app
+        .threads
+        .load(&request.owner.owner_key(), &thread_id)
+        .await
+        .map_err(|_| Rejection::StoreFailed)?;
+    let kept = kept(&stored.map_or_else(Thread::default, |stored| stored.thread));
+    let kept = kept.ok_or(UNREADABLE)?;
+    // The state of the request: of a served page, the one the document brought. A page that has none, because it was
+    // served nothing or could not read it, goes on from the list that the thread has.
+    let state = request.input().state();
+    let shopping = if *state == json!({}) {
+        kept
+    } else {
+        read(state).ok_or(UNREADABLE)?
+    };
     // What this visitor's thread has kept: also what the page handler recorded when it served the surface.
     let surfaces = PageSurfaces::of(request.input());
     // An HTTP 422 when the page has none of these catalogs.
     let page = PageRequest::read(request.input(), &app.served, &surfaces, SystemTime::now())?;
     request
         .respond(move |input, run| async move {
-            if let Err(error) = reply(&input, &page, run, surfaces).await {
-                #[allow(clippy::print_stderr)] // the page has its RUN_ERROR, this is the log
-                {
-                    eprintln!("agent: {error}");
-                }
+            if let Err(error) = reply(&input, &page, shopping, run, surfaces).await {
+                log(error); // the page has its RUN_ERROR
             }
         })
         .await
@@ -268,6 +320,7 @@ impl std::fmt::Display for Failed {
 async fn reply(
     input: &TrustedInput,
     page: &PageRequest,
+    mut shopping: Shopping,
     mut run: Run<ThreadSink>,
     mut surfaces: PageSurfaces,
 ) -> Result<(), Failed> {
@@ -281,8 +334,6 @@ async fn reply(
     let shown = page.shown("shopping").and_then(read);
     let old = shown.and_then(|shown| screen(&page.catalogs, &shown, draft).ok());
 
-    // The state of the request: of a served page, the one the document brought.
-    let mut shopping = read(input.state()).unwrap_or_default();
     // The script: what a person adds with the button, or says in words, goes on the list.
     let bought = match &page.asks {
         Asks::Action(action) if action.name == "add" => {
@@ -320,20 +371,39 @@ struct Visitor(String);
 
 impl Visitor {
     fn new() -> Self {
-        use std::collections::hash_map::RandomState;
-        use std::hash::{BuildHasher, Hasher};
-        // Random enough for an example. A session id comes from your sign-in.
-        let random = RandomState::new().build_hasher().finish();
-        Self(format!("visitor-{random:016x}"))
+        // A session id comes from your sign-in.
+        Self(format!("visitor-{:016x}", random()))
     }
-}
 
-impl Visitor {
     fn of(headers: &HeaderMap) -> Option<Self> {
         let cookies = headers.get(COOKIE).and_then(|text| text.to_str().ok());
         let mut cookies = cookies.unwrap_or_default().split(';').map(str::trim);
         let name = cookies.find_map(|cookie| cookie.strip_prefix("visitor="));
         name.map(|name| Self(name.to_owned()))
+    }
+}
+
+/// Random enough for an example.
+fn random() -> u64 {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    RandomState::new().build_hasher().finish()
+}
+
+/// The thread of each visitor, who has one list. An application with several gives each its own thread.
+///
+/// The id is random and the visitor's own, never a constant such as `"shopping"`: it is all that tells the page of
+/// one person from the page of another when both send the same cookie. Keep it where you keep the visitor: here
+/// that is in memory, like the threads.
+#[derive(Default)]
+struct ThreadIds(Mutex<HashMap<String, String>>);
+
+impl ThreadIds {
+    fn of(&self, visitor: &Visitor) -> String {
+        let mut ids = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        ids.entry(visitor.0.clone())
+            .or_insert_with(|| format!("shopping-{:016x}", random()))
+            .clone()
     }
 }
 
@@ -359,8 +429,9 @@ fn refuse_to_start(what: impl std::fmt::Display) -> io::Error {
     io::Error::other(what.to_string())
 }
 
-#[tokio::main]
-async fn main() -> io::Result<()> {
+/// All that a request needs. `origin` is your public origin, from your configuration. Never from a request: its
+/// `Host` is the caller's word.
+fn start(origin: &str) -> io::Result<App> {
     let catalog = Catalog::from_json(&serde_json::from_str(CATALOG)?).map_err(refuse_to_start)?;
     let catalog = Arc::new(catalog);
 
@@ -381,17 +452,12 @@ async fn main() -> io::Result<()> {
     pages.finalize().map_err(|errors| {
         refuse_to_start(errors.first().map_or(String::new(), ToString::to_string))
     })?;
-    sw::configure(sw::ServiceWorker::off()).map_err(refuse_to_start)?;
 
-    let port = std::env::var("PORT").unwrap_or_else(|_| "0".to_owned());
-    let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{port}")).await?;
-    // Your public origin, from your configuration. Never from a request: its `Host` is the caller's word.
-    let origin = format!("http://{}", listener.local_addr()?);
     let page = Page {
         locale: "en".to_owned(),
         time_zone: None,
         // Where pictures may come from. A page starts with its own origin, so the server names the same.
-        media_origins: vec![origin.clone()],
+        media_origins: vec![origin.to_owned()],
         label: "Assistant".to_owned(),
         // Where the page is. Without it a relative address of media is left out of the HTML, and the page
         // draws such a surface again in place of taking it over.
@@ -400,22 +466,35 @@ async fn main() -> io::Result<()> {
 
     let policy = allow_surfaces(DefaultTrustPolicy::new().allow_state(reads_as::<Shopping>));
     let threads = Arc::new(MemoryThreadStore::new());
-    let app = App {
+    Ok(App {
         agent: RunEndpoint::new(Arc::clone(&threads)).policy(policy),
         threads,
+        ids: Arc::default(),
         served: Arc::new(ServedCatalogs::new(vec![Arc::clone(&catalog)])),
         catalogs: Arc::new([catalog]),
         views: Arc::new(views),
         list,
         page: Arc::new(page),
-    };
-    let app = Router::new()
+    })
+}
+
+fn routes(app: App) -> Router {
+    Router::new()
         .route("/list", get(show_list))
         .route("/agent", post(agent))
         .route("/basket.svg", get(basket))
         .route("/sw.js", get(sw::serve_sw::<Assets>))
         .route("/_assets/{*filename}", get(assets::serve_asset::<Assets>))
-        .with_state(app);
+        .with_state(app)
+}
+
+#[tokio::main]
+async fn main() -> io::Result<()> {
+    sw::configure(sw::ServiceWorker::off()).map_err(refuse_to_start)?;
+    let port = std::env::var("PORT").unwrap_or_else(|_| "0".to_owned());
+    let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{port}")).await?;
+    let origin = format!("http://{}", listener.local_addr()?);
+    let app = routes(start(&origin)?);
     #[allow(clippy::print_stdout)] // the caller reads the address here
     {
         println!("listening on {origin}");

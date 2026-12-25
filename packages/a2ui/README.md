@@ -546,6 +546,9 @@ that draws the surface into the first response, and what it does when no agent a
 
 | | |
 |---|---|
+| The page needs an island | Whatever it does. The build gives a page without one no script, and says no more than `no interactive region`: the surface is then shown and never becomes live |
+| Its size | With an island beside the surface `@getforma/build` stops with `BUILD-819`: the route has about 30,250 bytes gzip of `@getforma/core`, where a page may have 28,420 by default. Allow it for the route: `sizeBudgets: { version: 1, routes: { '/reports': { forma: { error: 31_000 } } } }` |
+| `threadId` | One of each person's own, never a constant. A page that stays open while somebody else signs in sends its state under the new cookie. The server refuses a thread that is not theirs |
 | Where to call it | In the page's entry, or in a `ref` or an effect. Never in the body of a component, and not for an element that is an island itself |
 | `host` | The element whose children the frames are, or a function that gives that element for a surface id. A frame anywhere else is not looked at |
 | How many | An engine holds 32 surfaces, so a document brings no more. The engine refuses the 33rd as it would in a stream |

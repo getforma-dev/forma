@@ -38,8 +38,11 @@ async function visitor({ scripts = true, name = `person-${++visitors}` } = {}) {
     });
   });
   const problems = [];
-  /** A tab. `change` rewrites the document on its way, and `agent` answers in place of the agent. */
-  async function open({ change, agent } = {}) {
+  /**
+   * A tab. `change` rewrites the document on its way, and `agent` answers in place of the agent. `isWhole: false` does
+   * not wait until the page has said what became of the surface.
+   */
+  async function open({ change, agent, isWhole = true } = {}) {
     const page = await context.newPage();
     page.on('pageerror', error => problems.push(error.message));
     page.on('console', message => { if (message.type() === 'error') problems.push(message.text()); });
@@ -58,8 +61,10 @@ async function visitor({ scripts = true, name = `person-${++visitors}` } = {}) {
       await act();
       await page.waitForFunction(count => Number(document.querySelector('main').dataset.runs) >= count, next);
     };
-    await page.goto(`${server.origin}/list`);
-    await ready();
+    /** Types the words and presses Enter, without a word of whether anything comes of it. */
+    const enter = async words => { await page.fill('#words', words); await page.press('#words', 'Enter'); };
+    await page.goto(`${server.origin}/list`, { waitUntil: 'commit' });
+    await (isWhole ? ready() : page.waitForSelector('main'));
     return {
       page, responses, ready, settled,
       rows: () => page.locator('[data-a2ui-id="items"] [data-a2ui-id="item"]').allTextContents(),
@@ -70,7 +75,10 @@ async function visitor({ scripts = true, name = `person-${++visitors}` } = {}) {
         await page.locator('[data-a2ui-id="draft"] input').fill(words);
         await settled(() => page.locator('[data-a2ui-id="add"]').click());
       },
-      say: words => settled(async () => { await page.fill('#words', words); await page.press('#words', 'Enter'); }),
+      enter,
+      say: words => settled(async () => { await page.waitForSelector('form button:enabled'); await enter(words); }),
+      field: () => page.inputValue('#words'),
+      notice: () => page.locator('#notice').textContent(),
     };
   }
   return { context, open, problems, name };
@@ -244,4 +252,119 @@ test('where no agent answers, a refused surface stays to be read, and the person
   await stuck.add('Eggs');
   assert.deepEqual(await stuck.rows(), ['Milk', 'Eggs']);
   await person.context.close();
+});
+
+test('what a person types never goes into the address, and the form works while the agent does not answer', async () => {
+  const person = await visitor();
+  // The script is late.
+  let letScriptIn;
+  const isLetIn = new Promise(done => { letScriptIn = done; });
+  await person.context.route('**/_assets/*.js', async route => { await isLetIn; await route.continue(); });
+  const slow = await person.open({ isWhole: false });
+  const send = slow.page.getByRole('button', { name: 'Send' });
+  assert.equal(await send.isDisabled(), true);
+  await slow.enter('private words');
+  assert.equal(slow.page.url(), `${server.origin}/list`);
+  assert.equal(await slow.field(), 'private words');
+  letScriptIn();
+  // Enter sends them once the island is live.
+  await slow.page.waitForSelector('form button:enabled');
+  await slow.settled(() => slow.page.press('#words', 'Enter'));
+  assert.deepEqual(await slow.rows(), ['private words']);
+
+  // The surface has to be asked for, and the agent never answers.
+  const stuck = await person.open({ change: REFUSED.version, agent: () => {}, isWhole: false });
+  await stuck.page.waitForSelector('form button:enabled');
+  await stuck.enter('more words');
+  await stuck.page.waitForFunction(() => document.querySelector('#notice').textContent !== '');
+  assert.match(await stuck.notice(), /^The assistant is still answering\./);
+  assert.equal(await stuck.field(), 'more words');
+  assert.deepEqual([slow, stuck].map(({ page }) => page.url()), Array(2).fill(`${server.origin}/list`));
+  assert.deepEqual([slow, stuck].map(({ responses }) => responses.length), [1, 1], 'the form loaded no page');
+  await person.context.close();
+});
+
+test('words that the agent did not get stay in the field, and the page says so', async () => {
+  const person = await visitor();
+  const tab = await person.open();
+  let answer = 'late';
+  let letAnswer;
+  await tab.page.route('**/agent', async route => {
+    if (answer === 'none') return route.abort('connectionfailed');
+    if (answer === 'error') return route.fulfill({ status: 500, body: 'Internal Server Error' });
+    if (answer === 'late') await new Promise(done => { letAnswer = done; });
+    return route.continue();
+  });
+  const said = pattern => tab.page.waitForFunction(source => new RegExp(source).test(document.querySelector('#notice').textContent), pattern);
+
+  // A second sentence while the first one is under way. It is not sent, and the end of the first does not take it.
+  await tab.settled(async () => {
+    await tab.page.waitForSelector('form button:enabled');
+    await tab.enter('one');
+    await tab.enter('two');
+    await said('^The assistant is still answering\\.');
+    assert.equal(await tab.field(), 'two');
+    letAnswer();
+  });
+  await said('^$');
+  assert.deepEqual(await tab.rows(), ['one']);
+  assert.equal(await tab.field(), 'two');
+
+  for (answer of ['none', 'error']) {
+    await tab.say('two');
+    await said('^The assistant did not get that\\.');
+    assert.equal(await tab.field(), 'two');
+    assert.deepEqual(await tab.rows(), ['one']);
+    // The same for a press on the surface, whose field keeps its words as well.
+    await tab.page.evaluate(() => document.querySelector('#notice').replaceChildren());
+    await tab.add('three');
+    await said('^The assistant did not get that\\.');
+    assert.equal(await tab.page.inputValue('[data-a2ui-id="draft"] input'), 'three');
+  }
+  answer = 'all';
+  await tab.say('two');
+  await tab.page.waitForFunction(() => document.querySelector('#words').value === '');
+  await said('^$');
+  assert.deepEqual(await tab.rows(), ['one', 'two']);
+  await person.context.close();
+});
+
+test('a page that one person left open cannot put their list into the list of the next one', async () => {
+  const alice = await visitor({ name: 'alice' });
+  const left = await alice.open();
+  await left.add('A secret');
+  await left.page.reload();
+  await left.ready();
+  // Somebody else signs in on the same browser, in another tab.
+  await alice.context.addCookies([{ name: 'visitor', value: 'bob', url: server.origin }]);
+  const thread = tab => tab.page.getAttribute('main', 'data-thread');
+  const first = await alice.open();
+  assert.deepEqual(await first.rows(), []);
+  assert.notEqual(await thread(first), await thread(left));
+
+  await left.add('Milk');
+  await left.page.waitForFunction(() => document.querySelector('#notice').textContent !== '');
+  assert.deepEqual(await left.rows(), ['A secret'], 'nothing was added');
+  // Also a request that names the thread of the one before, with nothing else of theirs, is refused.
+  const answers = await first.page.evaluate(async ids => Promise.all(ids.map(async threadId => {
+    const input = { threadId, runId: crypto.randomUUID(), messages: [], tools: [], context: [], state: {}, forwardedProps: { forma: { replay: { version: 1 } } } };
+    const response = await fetch('/agent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
+    return [response.status, (await response.text()).includes('OTHER_VISITOR')];
+  })), [await thread(left), 'shopping']);
+  assert.deepEqual(answers, [[403, true], [403, true]]);
+
+  const second = await alice.open();
+  assert.deepEqual(await second.rows(), []);
+  await second.add('Tea');
+  assert.deepEqual(await second.rows(), ['Tea']);
+  // The first person has what they had.
+  await alice.context.addCookies([{ name: 'visitor', value: 'alice', url: server.origin }]);
+  const back = await alice.open();
+  assert.deepEqual(await back.rows(), ['A secret']);
+  assert.equal(await thread(back), await thread(left));
+  await alice.context.close();
+});
+
+test('the tests of the server pass, which are about a stored list that this version cannot read', () => {
+  execFileSync('cargo', ['test', '--locked', '--manifest-path', SERVED.manifest], { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] });
 });
