@@ -15,6 +15,9 @@ use serde_json::{json, Value};
 /// How often a template may draw one component: a page has 10,000 nodes, and one of them is the list.
 const ROWS: usize = 9_999;
 
+/// The catalog of an application, with a function that takes any number of arguments.
+const OPEN: &str = "https://example.com/catalogs/open/v1/catalog.json";
+
 /// One component that a template repeats.
 struct Shape {
     name: &'static str,
@@ -98,6 +101,10 @@ fn shapes() -> Vec<Shape> {
         })
         .collect::<Vec<_>>()
         .join("|");
+    let arguments: serde_json::Map<_, _> = (0..94_000)
+        .map(|index| (format!("a{index}"), json!(1)))
+        .collect();
+    let many = json!({ "@call": "join", "catalogId": OPEN, "args": arguments });
     vec![
         Shape {
             name: "ten plain bindings a row",
@@ -171,6 +178,26 @@ fn shapes() -> Vec<Shape> {
             ))],
         ),
         judged(
+            "a repeat of one character with a bound on 4,096",
+            json!({ "v": "a".repeat(4_096) }),
+            vec![regex("a{65536}")],
+        ),
+        judged(
+            "up to 4,094 of any character on 4,096",
+            json!({ "v": "a".repeat(4_096) }),
+            vec![regex("^.{0,4094}")],
+        ),
+        judged(
+            "up to 1,000 of any character on 1,000",
+            json!({ "v": "a".repeat(1_000) }),
+            vec![regex("^.{0,1000}")],
+        ),
+        judged(
+            "a repeat of a choice on 4,096 characters",
+            json!({ "v": "a".repeat(4_096) }),
+            vec![regex("(?:a{1}|b){4096}")],
+        ),
+        judged(
             "a hundred patterns that are read anew",
             json!({ "v": "a" }),
             (0..101)
@@ -189,6 +216,21 @@ fn shapes() -> Vec<Shape> {
                 "and",
                 json!({ "values": vec![call("not", json!({ "value": { "@path": "/v" } })); 1_000] }),
             )],
+        ),
+        text("a late call with 94,000 arguments", json!({}), many.clone()),
+        text(
+            "a call that fails before one with 94,000 arguments",
+            json!({}),
+            call("and", json!({ "values": [format("${"), many] })),
+        ),
+        text(
+            "a thousand calls in one and, then a list of 180,000 booleans",
+            json!({}),
+            call("and", {
+                let mut values = vec![call("not", json!({ "value": true })); 1_000];
+                values.push(call("and", json!({ "values": vec![true; 180_000] })));
+                json!({ "values": values })
+            }),
         ),
         Shape {
             name: "a list of 40,000 numbers a row",
@@ -213,7 +255,14 @@ fn main() {
         "/../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json"
     ));
     let document: Value = serde_json::from_str(document).expect("the Basic Catalog is JSON");
-    let catalogs = [Arc::new(Catalog::from_json(&document).expect("a catalog"))];
+    let open = json!({ "protocolVersion": "1.0", "catalogId": OPEN, "components": {}, "functions": { "join": {
+        "type": "object", "returnType": "boolean", "required": ["@call", "args"], "properties": {
+            "@call": { "const": "join" },
+            "args": { "type": "object", "additionalProperties": { "type": "number" } },
+        },
+    } } });
+    let catalogs = [&document, &open]
+        .map(|document| Arc::new(Catalog::from_json(document).expect("a catalog")));
     println!("| Each of up to {ROWS} rows has | Rows that pass | ms for those | ms until the one after is refused |");
     println!("|---|---|---|---|");
     for shape in shapes() {

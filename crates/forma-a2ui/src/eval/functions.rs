@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use super::template::is_name;
 use super::value::{double, is_longer, is_space, units, View};
@@ -38,6 +38,12 @@ const BASIC: &str = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.
 
 /// Units of a pattern's work for one step.
 const PATTERN_WORK: f64 = 128.0;
+/// So many units of the value make its work count a quarter more for the drawing.
+const LONG_VALUE: usize = 1_024;
+
+/// Bytes of what a call is checked by for one value. To take up a name or an entry is as much work as to read a few.
+const LONG_NAMES: usize = 128;
+const AN_ENTRY: usize = 8;
 
 /// What `email` says of a text that is no address. The page's own words, which an application may replace there.
 const NO_ADDRESS: &str = "Please enter a valid email address (e.g. user@example.com).";
@@ -171,6 +177,28 @@ fn as_written(part: &Part) -> Value {
     }
 }
 
+/// How much there is to read before it is known whether a call may be made with its arguments, in bytes: their names, and
+/// of what they take as it is written, the entries of a list and the names in the calls. A late call and one that fails
+/// cost no more than that, so a row must not get it for nothing.
+fn checked(call: &Value) -> usize {
+    let args = call.get("args").and_then(Value::as_object);
+    let values = args.into_iter().flat_map(Map::values);
+    let inside = values.flat_map(|value| match value {
+        Value::Array(entries) => entries.as_slice(),
+        value => std::slice::from_ref(value),
+    });
+    names(call) + inside.map(|value| AN_ENTRY + names(value)).sum::<usize>()
+}
+
+/// The names of the arguments of a call. An offset of `@index` may be a call too, and is read with it.
+fn names(call: &Value) -> usize {
+    let Some(args) = call.get("args").and_then(Value::as_object) else {
+        return 0;
+    };
+    let offset = args.get("offset").filter(|_| call["@call"] == "@index");
+    args.keys().map(|name| AN_ENTRY + name.len()).sum::<usize>() + offset.map_or(0, names)
+}
+
 fn failure(says: String) -> Unresolved {
     Failure::expression(says).into()
 }
@@ -178,6 +206,7 @@ fn failure(says: String) -> Unresolved {
 impl<'a> Run<'a> {
     /// A call of the message.
     pub(super) fn call(&mut self, call: &'a Value) -> Outcome<Resolved<'a>> {
+        self.evaluation.budget.look_at(checked(call) / LONG_NAMES)?;
         let written = &call["@call"];
         let name = written.as_str().unwrap_or_default();
         if !conforms(FUNCTION_CALL, call) || !is_name(name) {
@@ -384,7 +413,7 @@ impl<'a> Run<'a> {
         let pattern = budget.pattern(text, || {
             #[allow(clippy::cast_precision_loss)] // 512 at the most
             let work = (units(text).min(512) * 16) as f64;
-            self.own.step(work / PATTERN_WORK, budget)?;
+            self.own.step(work / PATTERN_WORK, 0.0, budget)?;
             parse_pattern(text).map_err(|refusal| {
                 let says = format!(
                     "Function \"regex\" refuses its pattern: {}.",
@@ -394,8 +423,11 @@ impl<'a> Run<'a> {
             })
         })?;
         let value = self.text_of(value)?;
+        // A move goes over the whole value. The page counts it as one, whatever that takes.
+        #[allow(clippy::cast_precision_loss)] // a longer value is not matched
+        let longer = (units(&value) / LONG_VALUE) as f64 / 4.0;
         pattern::matches(&pattern, &value, |work| {
-            self.own.step(work / PATTERN_WORK, budget)
+            self.own.step(work / PATTERN_WORK, longer, budget)
         })
     }
 

@@ -72,6 +72,13 @@ impl Budget {
         )
     }
 
+    /// The characters that were handed to views and the rows of their lists, for the same tests.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn handed(&self) -> (usize, usize) {
+        (MAX_CHARACTERS - self.text.get(), MAX_ROWS - self.rows.get())
+    }
+
     fn check(&self) -> Outcome<()> {
         if self.is_spent() {
             Err(Unresolved::Spent)
@@ -179,13 +186,14 @@ impl Own {
         self.depth += 1;
     }
 
-    /// Steps of work on a pattern. They count for the drawing too.
-    pub(super) fn step(&mut self, steps: f64, budget: &Budget) -> Outcome<()> {
+    /// Steps of work on a pattern. They count for the drawing too, and there `longer` times once more: a page has no
+    /// such count.
+    pub(super) fn step(&mut self, steps: f64, longer: f64, budget: &Budget) -> Outcome<()> {
         self.steps -= steps;
         if self.steps < 0.0 {
             return Err(used_up("steps").into());
         }
-        budget.take_values(steps * STEP)
+        budget.take_values(steps * STEP * (1.0 + longer))
     }
 
     pub(super) fn read(&mut self, characters: usize) -> Outcome<()> {

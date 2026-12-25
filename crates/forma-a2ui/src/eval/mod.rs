@@ -68,7 +68,7 @@ const MAX_OUTPUT: usize = 100_000;
 /// Units of a data path. A row repeats all of it.
 const MAX_PATH: usize = 1_024;
 // What takes a server longer than a page counts as more values here: one for so many bytes of a path, and for so many
-// characters that a template writes.
+// characters that a template writes. `functions.rs` has two more.
 const LONG_PATH: usize = 128;
 const LONG_TEXT: usize = 1_000;
 

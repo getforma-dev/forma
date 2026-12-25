@@ -4,11 +4,14 @@
 //! twice, so the work has a bound. It is counted as the page counts it, because both sides give up at the same step.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::regex::{Kind, Part, ENDLESS, MAX_VALUE};
 
 /// Places in the value: place n is before character n, and the last place is after the last character.
-#[derive(Clone, PartialEq, Eq)]
+///
+/// A row of a template may ask for thousands of moves, so each is one pass over the words, in place.
+#[derive(Clone)]
 struct Places(Vec<u64>);
 
 impl Places {
@@ -35,23 +38,66 @@ impl Places {
         self.0.iter().all(|word| *word == 0)
     }
 
-    fn with(mut self, other: &Self, join: impl Fn(u64, u64) -> u64) -> Self {
+    fn join(&mut self, other: &Self, join: impl Fn(u64, u64) -> u64) {
         for (word, other) in self.0.iter_mut().zip(&other.0) {
             *word = join(*word, *other);
         }
-        self
     }
 
-    fn and(self, other: &Self) -> Self {
-        self.with(other, |a, b| a & b)
+    /// Keeps those that are in `other` too, or with `wanted` false those that are not.
+    fn keep(&mut self, other: &Self, wanted: bool) {
+        let flip = if wanted { 0 } else { u64::MAX };
+        self.join(other, |a, b| a & (b ^ flip));
     }
 
-    fn without(self, other: &Self) -> Self {
-        self.with(other, |a, b| a & !b)
+    fn add_all(&mut self, other: &Self) {
+        self.join(other, |a, b| a | b);
     }
 
-    fn or(self, other: &Self) -> Self {
-        self.with(other, |a, b| a | b)
+    /// Keeps one place.
+    fn only(&mut self, place: usize) {
+        for (index, word) in self.0.iter_mut().enumerate() {
+            *word &= if index == place / 64 {
+                1 << (place % 64)
+            } else {
+                0
+            };
+        }
+    }
+
+    /// Over one character: each place before one of `before` moves on, and the others are gone.
+    ///
+    /// By way of `spare`, because a pass from one list to another does several words at once.
+    fn over(&mut self, before: &Self, spare: &mut Self) {
+        std::mem::swap(self, spare);
+        let mut words = self.0.iter_mut();
+        if let (Some(word), Some(own), Some(at)) = (words.next(), spare.0.first(), before.0.first())
+        {
+            *word = (own & at) << 1;
+        }
+        let pairs = spare.0.iter().zip(&before.0);
+        for ((word, (own, at)), (last, at_last)) in words.zip(pairs.clone().skip(1)).zip(pairs) {
+            *word = (own & at) << 1 | (last & at_last) >> 63;
+        }
+    }
+
+    /// Back over one character of `before`.
+    fn back_over(&mut self, before: &Self, spare: &mut Self) {
+        std::mem::swap(self, spare);
+        let next = spare.0.iter().skip(1).chain([&0]);
+        let words = self.0.iter_mut().zip(&before.0);
+        for (((word, at), own), next) in words.zip(&spare.0).zip(next) {
+            *word = (own >> 1 | next << 63) & at;
+        }
+    }
+
+    /// Becomes the places where exactly one of the two characters around is one of `before`.
+    fn borders(&mut self, before: &Self) {
+        let mut last = 0;
+        for (word, own) in self.0.iter_mut().zip(&before.0) {
+            *word = own ^ (own << 1 | last >> 63);
+            last = *own;
+        }
     }
 
     /// Each place moved `by` characters on.
@@ -89,7 +135,13 @@ struct Match<'v, W> {
     characters: &'v [char],
     all: Places,
     /// The places before the characters of each set, by the set as it is written.
-    known: HashMap<&'v [u32], Places>,
+    known: HashMap<&'v [u32], Rc<Places>>,
+    /// The same by where the set stands in the pattern: a round of a repeat would else read all of it again.
+    met: HashMap<*const u32, Rc<Places>>,
+    /// Of no meaning between two moves.
+    spare: Places,
+    /// What copies were, to be used again.
+    free: Vec<Places>,
     work: W,
 }
 
@@ -105,79 +157,72 @@ pub(super) fn matches<E>(
         return Ok(false);
     }
     let words = characters.len() / 64 + 1;
-    let all = Places::first(characters.len() + 1, words);
+    let mut places = Places::first(characters.len() + 1, words);
     let mut run = Match {
         characters: &characters,
-        all: all.clone(),
+        all: places.clone(),
         known: HashMap::new(),
+        met: HashMap::new(),
+        spare: Places::none(words),
+        free: Vec::new(),
         work,
     };
-    Ok(!run.go(pattern, all, false)?.is_empty())
+    run.go(pattern, &mut places, false)?;
+    Ok(!places.is_empty())
 }
 
 /// `\w`, as it is written.
-const WORD: &[u32] = &['\\' as u32, 'w' as u32];
+static WORD: [u32; 2] = ['\\' as u32, 'w' as u32];
 
 impl<'v, W: FnMut(f64) -> Result<(), E>, E> Match<'v, W> {
-    /// The places that a part leads to from any of `from`. With `back`, the places it leads from to any of them.
-    fn go(&mut self, part: &'v Part, from: Places, back: bool) -> Result<Places, E> {
+    /// Makes of `places` those that a part leads to from any of them. With `back`, those it leads from to any of them.
+    fn go(&mut self, part: &'v Part, places: &mut Places, back: bool) -> Result<(), E> {
         (self.work)(1.0)?;
         match &part.kind {
-            Kind::Empty => Ok(from),
-            Kind::Start => {
-                let mut start = Places::none(from.0.len());
-                start.add(0);
-                Ok(from.and(&start))
-            }
-            Kind::End => {
-                let mut end = Places::none(from.0.len());
-                end.add(self.characters.len());
-                Ok(from.and(&end))
-            }
+            Kind::Empty => {}
+            Kind::Start => places.only(0),
+            Kind::End => places.only(self.characters.len()),
             Kind::Border { at } => {
                 let is_word =
                     |character: char| character == '_' || character.is_ascii_alphanumeric();
-                let words = self.before(WORD, is_word)?;
-                let borders = words.on(1).with(words, |a, b| a ^ b);
-                Ok(if *at {
-                    from.and(&borders)
-                } else {
-                    from.without(&borders)
-                })
+                let words = self.before(&WORD, is_word)?;
+                self.spare.borders(&words);
+                places.keep(&self.spare, *at);
             }
             Kind::Character { written, set } => {
                 let before = self.before(written, |character| set.holds(character))?;
-                Ok(if back {
-                    from.back(1).and(before)
+                if back {
+                    places.back_over(&before, &mut self.spare);
                 } else {
-                    from.and(before).on(1)
-                })
+                    places.over(&before, &mut self.spare);
+                }
             }
             Kind::Choice { branches, .. } => {
-                let mut places = Places::none(from.0.len());
+                let from = self.copy(places);
+                places.0.fill(0);
                 for branch in branches {
-                    places = places.or(&self.go(branch, from.clone(), back)?);
+                    let mut reached = self.copy(&from);
+                    self.go(branch, &mut reached, back)?;
+                    places.add_all(&reached);
+                    self.free.push(reached);
                 }
-                Ok(places)
+                self.free.push(from);
             }
             Kind::Sequence(items) => {
-                let mut places = from;
                 for index in 0..items.len() {
                     let index = if back { items.len() - 1 - index } else { index };
-                    places = self.go(&items[index], places, back)?;
+                    self.go(&items[index], places, back)?;
                 }
-                Ok(places)
             }
             Kind::Lookahead { inside, wanted } => {
-                let found = self.go(inside, self.all.clone(), true)?;
-                Ok(if *wanted {
-                    from.and(&found)
-                } else {
-                    from.without(&found)
-                })
+                let mut found = self.all.clone();
+                self.go(inside, &mut found, true)?;
+                places.keep(&found, *wanted);
+                self.free.push(found);
             }
-            Kind::Repeat { inside, min, max } => self.repeat(inside, *min, *max, from, back),
+            Kind::Repeat { inside, min, max } => self.repeat(inside, *min, *max, places, back)?,
         }
+        Ok(())
     }
 
     fn repeat(
@@ -185,50 +230,75 @@ impl<'v, W: FnMut(f64) -> Result<(), E>, E> Match<'v, W> {
         inside: &'v Part,
         min: u64,
         max: u64,
-        from: Places,
+        places: &mut Places,
         back: bool,
-    ) -> Result<Places, E> {
-        let mut places = from;
+    ) -> Result<(), E> {
         for _ in 0..min {
-            let next = self.go(inside, places.clone(), back)?;
+            let was = self.copy(places);
+            self.go(inside, places, back)?;
             // Once a round changes nothing, no later one does.
-            if next == places {
+            let is_settled = was.0 == places.0;
+            self.free.push(was);
+            if is_settled {
                 break;
             }
-            places = next;
         }
         if let (Kind::Character { written, set }, ENDLESS) = (&inside.kind, max) {
             // Any number of one character: steps of 1, 2, 4 and so on, each over characters that all belong to the set.
-            let mut run = self
-                .before(written, |character| set.holds(character))?
-                .clone();
+            let before = self.before(written, |character| set.holds(character))?;
+            let mut run = Places::clone(&before);
             let mut step = 1;
             while !run.is_empty() {
                 let more = if back {
-                    places.back(step).and(&run)
+                    let mut from = places.back(step);
+                    from.keep(&run, true);
+                    from
                 } else {
-                    places.clone().and(&run).on(step)
+                    let mut from = places.clone();
+                    from.keep(&run, true);
+                    from.on(step)
                 };
-                places = places.or(&more);
-                run = run.back(step).and(&run);
+                places.add_all(&more);
+                let next = run.back(step);
+                run.keep(&next, true);
                 step *= 2;
             }
-            return Ok(places);
+            return Ok(());
         }
-        let mut fresh = places.clone();
+        let mut fresh = self.copy(places);
         for _ in min..max {
             if fresh.is_empty() {
                 break;
             }
-            fresh = self.go(inside, fresh, back)?.without(&places);
-            places = places.or(&fresh);
+            self.go(inside, &mut fresh, back)?;
+            fresh.keep(places, false);
+            places.add_all(&fresh);
         }
-        Ok(places)
+        self.free.push(fresh);
+        Ok(())
+    }
+
+    /// A copy in a list that was used before, where there is one.
+    fn copy(&mut self, places: &Places) -> Places {
+        let Some(mut copy) = self.free.pop() else {
+            return places.clone();
+        };
+        copy.0.copy_from_slice(&places.0);
+        copy
     }
 
     /// The places before the characters of a set.
-    fn before(&mut self, written: &'v [u32], holds: impl Fn(char) -> bool) -> Result<&Places, E> {
-        if !self.known.contains_key(written) {
+    fn before(
+        &mut self,
+        written: &'v [u32],
+        holds: impl Fn(char) -> bool,
+    ) -> Result<Rc<Places>, E> {
+        if let Some(met) = self.met.get(&written.as_ptr()) {
+            return Ok(Rc::clone(met));
+        }
+        let places = if let Some(known) = self.known.get(written) {
+            Rc::clone(known)
+        } else {
             // To look at a character is a quarter of a move.
             #[allow(clippy::cast_precision_loss)] // there are 4,096 at the most
             (self.work)(self.characters.len() as f64 / 4.0)?;
@@ -238,8 +308,11 @@ impl<'v, W: FnMut(f64) -> Result<(), E>, E> Match<'v, W> {
                     places.add(place);
                 }
             }
-            self.known.insert(written, places);
-        }
-        Ok(&self.known[written])
+            let places = Rc::new(places);
+            self.known.insert(written, Rc::clone(&places));
+            places
+        };
+        self.met.insert(written.as_ptr(), Rc::clone(&places));
+        Ok(places)
     }
 }

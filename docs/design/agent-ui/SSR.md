@@ -115,14 +115,23 @@ A few hundred bytes can ask for minutes: a template whose every row reads one la
 | **Of one drawing**: characters that functions work on | 10,000,000 | As the page does (`Budget.input`): across all bindings and all check rules | `render` refuses the surface |
 | Of one drawing: characters of text that properties hand to views, or that calls make on the way there | 10,000,000 | As the page does (`MAX_TEXT`), which gives back what a call made once its property is handed on. Here it stays counted. An entry of a list and a failed rule are one at least | The same |
 | Of one drawing: rows that the lists in settings hold | 10,000 | As the page does (`MAX_ROWS`), which leaves out what does not fit | The same |
-| Of one drawing: JSON values that are resolved, brought to a type or judged as a rule | 1,000,000 | As the page does (`Budget.values`, FORMA-565), which leaves out one text that is brought to its type: there are no more of those than settings. Each value counts 1, a step of pattern work 10, a formatter or a pattern that is made and kept 50, and each member of a check result that the standard does not name 1. Only the server counts one more for each 128 bytes of a path and for each 1,000 characters that a template writes: both take it time, and the page none | The same |
+| Of one drawing: JSON values that are resolved, brought to a type or judged as a rule | 1,000,000 | As the page does (`Budget.values`, FORMA-565), which leaves out one text that is brought to its type: there are no more of those than settings. Each value counts 1, a step of pattern work 10, a formatter or a pattern that is made and kept 50, and each member of a check result that the standard does not name 1. Only the server counts more for what the table after this one names | The same |
 | Of one DOM id: characters of the way from the root | 1,024 | As the page does (`MAX_PATH`, FORMA-565), which goes on with a number | The same |
+
+Four things take a server time and count for nothing, or for less, in the page. So only the server adds to the values:
+
+| What | Values more |
+|---|---|
+| A path | 1 for each 128 bytes |
+| What a template writes | 1 for each 1,000 characters |
+| What is read before it is known whether a call may be made: the names of its arguments, the entries of a list among them, and the names in the calls that stand there. A late call and one that fails cost nothing else | 1 for each 128 bytes of names, where each name, argument and entry is 8 more |
+| Work on a pattern | A quarter of it for each 1,024 characters of the value: a move goes over all of it |
 
 - **Why the surface and not the binding.** The page gives `null` to whatever comes after its shared cap is spent. Which binding that is depends on the order of drawing, and two sides cannot be held to one order. A refused surface is not served. Its place stays empty, and the page starts like one that draws in the browser only: with a request of its own.
 - **How it is held.** `render` makes one `Budget` for each surface, and every `Evaluation` borrows it. When it is spent, whatever is still asked for is `null` at once, and `render` returns `TooLarge`. Nothing of the surface is written to the response.
 - A character is a UTF-16 code unit, as in `length` of a JavaScript string. An argument that reaches a late function costs the same on both sides, because both stop there.
 - The page starts its own budget with the takeover, so what the server could draw, it can. The late bindings are computed in the same turn and share what is left, as they would in a page that only mounts.
-- The two caps on characters let through a template of 9,000 rows with a thousand check rules in each, or with a list of a thousand numbers in each: nothing in them is text. That is what the last cap is for. The page holds the same number, and leaves out what comes after it where the server refuses the surface. The number is chosen: a surface of 10,000 components with ten settings each takes a tenth of it. The dearest drawings that pass are in the table below. None takes a second, so the number stays.
+- The two caps on characters let through a template of 9,000 rows with a thousand check rules in each, or with a list of a thousand numbers in each: nothing in them is text. That is what the last cap is for. The page holds the same number, and leaves out what comes after it where the server refuses the surface. The number is chosen: a surface of 10,000 components with ten settings each takes a tenth of it. The dearest drawings that we found to pass are in the table below. None takes a second, so the number stays.
 - The cap on the HTML does not replace these. Work that ends in `true`, or in a text that no view writes, adds nothing to it.
 
 **The dearest drawings.** A template repeats one component up to 9,999 times. Measured on 2026-12-24 in a release build on an Apple M-series that other work kept busy, the fastest of five: `cargo run --release -p forma-a2ui --features eval --example dearest_drawing`.
@@ -130,13 +139,20 @@ A few hundred bytes can ask for minutes: a template whose every row reads one la
 | Each row has | Rows that pass | ms |
 |---|---|---|
 | Ten bindings of a short text, for comparison | 9,999, all | 12 |
-| A hundred settings, each by a path of 1,000 characters | 1,250 | 455 |
-| A template that writes 100,000 characters too many | 9,615 | 408 |
-| The pattern with the most moves that passes, on 4,095 characters | 2,398 | 245 |
-| A template with 1,201 arguments in one call | 829 | 212 |
-| The text of an object of 100,000 numbers | 24 | 170 |
-| A thousand calls in one `and` | 249 | 151 |
-| A thousand check rules | 500 | 49 |
+| The pattern `^.{0,1000}` on 1,000 characters | 9,718 | 591 |
+| The pattern `^.{0,4094}` on 4,096 characters | 1,241 | 408 |
+| The pattern `a{65536}` on 4,096 characters | 1,241 | 364 |
+| The pattern `(?:a{1}\|b){4096}` on 4,096 characters | 346 | 304 |
+| A hundred settings, each by a path of 1,000 characters | 1,250 | 294 |
+| A late call with 94,000 arguments | 62 | 186 |
+| The text of an object of 100,000 numbers | 24 | 159 |
+| A thousand calls in one `and`, then a list of 180,000 booleans | 69 | 150 |
+| A template that writes 100,000 characters too many | 9,615 | 148 |
+| A thousand calls in one `and` | 239 | 134 |
+| A template with 1,201 arguments in one call | 829 | 133 |
+| Repeats eight deep around a `\b`, on 4,095 characters | 2,398 | 132 |
+| A call that fails before one with 94,000 arguments | 98 | 123 |
+| A thousand check rules | 500 | 40 |
 | A list of 40,000 numbers | 24 | 9 |
 
 ## 4. How the page takes over (FORMA-511)
