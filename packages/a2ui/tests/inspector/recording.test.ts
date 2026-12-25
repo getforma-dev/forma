@@ -1,6 +1,6 @@
 // What the inspector writes down of a run, how much of it, and what a recording of it does again.
 import { describe, expect, it } from 'vitest';
-import { batch } from '@getforma/core';
+import { batch, createEffect, createRoot } from '@getforma/core';
 import { MAX_CHARACTERS, MAX_EVENTS, MAX_STEPS } from '../../src/inspector/log.js';
 import { append, components, create, data, label, message, remove, shown, snapshot, surface } from '../bridge/support.js';
 import { again, watched } from './support.js';
@@ -59,6 +59,19 @@ describe('a recording', () => {
     const recording = set.record();
     expect(recording.steps.filter(({ refused }) => refused)).toHaveLength(6);
     expect(shown(again(recording))).toEqual(shown(set.processor));
+  });
+
+  it('does not take an error that comes while the page draws for one of the last message', () => {
+    const set = watched();
+    set.processor.processMessages([create('s')]);
+    const live = set.processor.surface('s')!;
+    createRoot(() => createEffect(() => {
+      if (live.component('root').type()) live.report({ code: 'DATA_ERROR', level: 'error', origin: 'message', message: 'A path cannot be read.', componentId: 'root' });
+    }));
+    set.processor.processMessages([data('/x', 1), components([label('root', 'x')])]);
+    expect(set.reports.map(({ code }) => code)).toEqual(['DATA_ERROR']);
+    expect(set.log.steps.items.map(({ refused = false }) => refused)).toEqual([false, false, false]);
+    expect(set.log.reports.items[0]!.step).toBe(set.log.steps.items[2]!.seq);
   });
 
   it('has a listener that sends messages itself in the order in which they were applied', () => {

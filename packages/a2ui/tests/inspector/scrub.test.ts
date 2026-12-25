@@ -157,7 +157,7 @@ describe('an exported file', () => {
     expect(refused({ format: 'another' })).toBe('This is no recording that can be read: /format is not right.');
     expect(refused({ version: 2 })).toMatch(/\/version is not right/);
     expect(refused({ steps: undefined })).toMatch(/\/steps is missing/);
-    expect(refused({ steps: [{ at: 0, call: 0, turn: 0, by: 'somebody' }] })).toMatch(/\/steps\/0\/by is not right/);
+    expect(refused({ steps: [{ at: 0, call: 0, by: 'somebody' }] })).toMatch(/\/steps\/0\/by is not right/);
     expect(refused({ runs: [{}] })).toMatch(/\/runs\/0\/at is missing/);
     expect(() => readRecording('{')).toThrow('it is not JSON');
     expect(() => readRecording('null')).toThrow('This is no recording');

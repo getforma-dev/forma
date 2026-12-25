@@ -359,7 +359,8 @@ route still has its class's allowance for core and the router, and its ceiling f
 JavaScript is higher by the agent UI bytes it measures, up to 68,500 B: an `islands`
 route with 20,000 B of agent UI code is held to 96,800 B. The application's own code
 gains no room. A route that bundles neither is measured and reported as if the
-allowance did not exist.
+allowance did not exist. `@getforma/a2ui/inspector` is a panel for development: watch
+mode has it, and in a production build it does nothing and the build says so.
 
 The [3.1 performance decision](../../docs/release/3.1-PERFORMANCE-TRADEOFFS.md)
 raises the Forma-code ceiling by 320 bytes from 28,100 B to 28,420 B for the

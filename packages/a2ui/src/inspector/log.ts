@@ -41,8 +41,6 @@ export interface LoggedEvent extends Numbered {
 export interface LoggedStep extends Numbered {
   /** Steps of one number were drawn at once. */
   readonly call: number;
-  /** Calls of one number had no turn of the event loop between them, so the page did nothing that waits for one. */
-  readonly turn: number;
   readonly by: 'agent' | 'person' | 'page';
   /** The event that carried it. */
   readonly event?: number;

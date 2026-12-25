@@ -22,7 +22,7 @@ function errorsOf(code: string): string[] {
   const options: ts.CompilerOptions = {
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts', 'lib.dom.asynciterable.d.ts'],
     strict: true, noUncheckedIndexedAccess: true, exactOptionalPropertyTypes: true, skipLibCheck: true, noEmit: true, types: [],
-    paths: { '@getforma/ag-ui': [at('../../../ag-ui/src/index.ts')], '@getforma/ag-ui/forma': [at('../../../ag-ui/src/forma.ts')], '@getforma/a2ui': [at('../../src/index.ts')], '@getforma/a2ui/basic': [at('../../src/basic.ts')], '@getforma/a2ui/ag-ui': [at('../../src/ag-ui.ts')], '@getforma/a2ui/approvals': [at('../../src/approvals.ts')] },
+    paths: { '@getforma/ag-ui': [at('../../../ag-ui/src/index.ts')], '@getforma/ag-ui/forma': [at('../../../ag-ui/src/forma.ts')], '@getforma/a2ui': [at('../../src/index.ts')], '@getforma/a2ui/basic': [at('../../src/basic.ts')], '@getforma/a2ui/ag-ui': [at('../../src/ag-ui.ts')], '@getforma/a2ui/approvals': [at('../../src/approvals.ts')], '@getforma/a2ui/inspector': [at('../../src/inspector.ts')] },
   };
   const host = ts.createCompilerHost(options);
   const { fileExists, readFile, getSourceFile } = host;
@@ -39,6 +39,16 @@ function errorsOf(code: string): string[] {
 it('the page of the README compiles against the two packages', () => {
   expect(errorsOf(CODE)).toEqual([]);
   expect(errorsOf(CODE.replace('bridge.settled(result);', 'bridge.settle(result);')).join()).toMatch(/'settle' does not exist/);
+}, 60_000);
+
+it('the lines for the inspector take the place of the one that draws, and compile', () => {
+  const [panel, player] = [...readFileSync(at('../../README.md'), 'utf8').split('## See what the agent sent')[1]!.split('\n## ')[0]!.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code]) => code!);
+  const [imports, lines] = [panel!, player!].map(code => [code.match(/^import .*$/gm)!.join('\n'), code.replace(/^import .*$/gm, '')]).reduce(([a, b], [c, d]) => [`${a}\n${c}`, `${b}${d}`]);
+  const draws = /^renderSurfaces\(.*\n/m;
+  expect(CODE).toMatch(draws);
+  const page = CODE.replace(draws, '').replace(/^(?=const bridge)/m, () => `${lines}\ndeclare const text: string;\n`).replace(/^(?=const threadId)/m, () => `${imports}\n`).replace("state, text, type", 'state, text as words, type').replace('text(), activities()', 'words(), activities()');
+  expect(errorsOf(page)).toEqual([]);
+  expect(errorsOf(page.replace('views, client, options', 'view, client, options')).join()).toMatch(/view/);
 }, 60_000);
 
 it('the lines for a question of the agent compile in that page', () => {

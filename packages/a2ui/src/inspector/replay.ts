@@ -18,19 +18,14 @@ export interface Replay {
   /** How many of them have been taken: 0 is the page before the first. */
   readonly position: number;
   /**
-   * Shows the page as it was after so many steps, before or after the ones that are shown now. It is there when the
-   * promise is. A later call takes the place of one that is still on its way.
+   * Shows the page as it was after so many steps, before or after the ones that are shown now. It is all there when the
+   * promise is: the renderer says that something is missing a moment after it drew the rest.
    */
   go(position: number): Promise<void>;
   /** What the last step did, when it was the one after what was shown before. */
   readonly drawn: Drawn | undefined;
   view(surfaceId: string): SurfaceView | undefined;
   dispose(): void;
-}
-
-/** What the renderer leaves for the microtasks after a call is done after a few of them. */
-async function turned(): Promise<void> {
-  for (let count = 0; count < 4; count += 1) await undefined;
 }
 
 /**
@@ -44,9 +39,6 @@ export function replay(recording: Recording, host: Element, { catalogs, ...optio
   let position = 0;
   let drawn: Drawn | undefined;
   let clock = start;
-  /** How often somebody asked for a step. */
-  let asked = 0;
-  let isBusy = false;
   let engine: MessageProcessor<ComponentImplementation> | undefined;
   let views: ReturnType<typeof renderSurfaces> | undefined;
   /** An element for each surface. One that is deleted and made again in one call comes back in its place, as on the page. */
@@ -77,54 +69,41 @@ export function replay(recording: Recording, host: Element, { catalogs, ...optio
     places.clear();
   };
   /**
-   * From the start again, drawn call by call as the page was, with a turn where the page had one. Not all at once at the
-   * end: what a field says of its value depends on what it held when it was first drawn.
+   * From the start again, drawn call by call as the page was. Not all at once at the end: what a field says of its value
+   * depends on what it held when it was first drawn.
    */
-  const rebuild = async (next: number): Promise<void> => {
-    const mine = asked;
+  const rebuild = (next: number): void => {
     clear();
     [position, clock] = [0, start];
     const live = engine = engineFor(catalogs, { ...(locale !== undefined && { locale }), ...(timeZone !== undefined && { timeZone }), now: () => new Date(clock) });
     views = renderSurfaces(live, placeFor, { ...options, label: options.label ?? (id => labels.get(id) ?? 'Assistant') });
     act(live, before);
-    await turned();
-    for (let to = 1; to <= next && mine === asked; to += 1) if (to === next || isEnd(to)) {
-      take(live, to);
-      if (to === next || steps[to]?.turn !== steps[to - 1]?.turn) await turned();
-    }
+    for (let to = 1; to <= next; to += 1) if (to === next || isEnd(to)) take(live, to);
   };
-  const go = async (to: number): Promise<void> => {
-    const next = Math.min(steps.length, Math.max(0, Math.trunc(to) || 0));
-    asked += 1;
+  const show = (next: number): void => {
     const live = engine;
     const from = position;
-    // While another call is on its way the page is at none of the steps that anybody asked for.
-    if (live === undefined || isBusy || next !== from + 1) {
-      if (live && !isBusy && next === from) return;
-      drawn = undefined;
-    } else {
-      const meter = new Meter(() => live.surfaceIds(), id => views?.view(id)?.element);
-      meter.begin();
-      take(live, next);
-      drawn = meter.end();
-      meter.stop();
-      // The page had the messages of this call at once, and may show something else for it than one by one.
-      if (!isEnd(next) || isEnd(from)) return turned();
-    }
-    const mine = asked;
-    isBusy = true;
-    await rebuild(next);
-    if (mine === asked) isBusy = false;
+    if (live && next === from) return;
+    drawn = undefined;
+    if (live === undefined || next !== from + 1) return rebuild(next);
+    const meter = new Meter(() => live.surfaceIds(), id => views?.view(id)?.element);
+    meter.begin();
+    take(live, next);
+    drawn = meter.end();
+    meter.stop();
+    // The page had the messages of this call at once, and may show something else for it than one by one.
+    if (isEnd(next) && !isEnd(from)) rebuild(next);
   };
-  void go(0);
+  show(0);
   return {
     length: steps.length,
     get position() { return position; },
     get drawn() { return drawn; },
-    go,
+    async go(to) {
+      show(Math.min(steps.length, Math.max(0, Math.trunc(to) || 0)));
+    },
     view: id => views?.view(id),
     dispose() {
-      asked += 1;
       clear();
       engine = views = undefined;
     },

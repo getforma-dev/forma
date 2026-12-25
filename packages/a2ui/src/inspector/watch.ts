@@ -68,8 +68,6 @@ export function watch(log: Log, { processor, client, frameOf }: Watched): () => 
   /** How many calls into the engine are open, one inside the other. */
   let depth = 0;
   let calls = 0;
-  let turn = 0;
-  let isTurnOver = true;
   /** The step that the engine works on, and whether an error now means that it refused it. */
   let current: LoggedStep | undefined;
   let isJudged = false;
@@ -79,12 +77,7 @@ export function watch(log: Log, { processor, client, frameOf }: Watched): () => 
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const step = (more: Pick<LoggedStep, 'call' | 'by'> & Partial<LoggedStep>): LoggedStep => {
-    if (isTurnOver) {
-      isTurnOver = false;
-      turn += 1;
-      queueMicrotask(() => { isTurnOver = true; });
-    }
-    const added = log.steps.add({ ...log.stamp(), turn, ...(event !== undefined && { event }), ...more });
+    const added = log.steps.add({ ...log.stamp(), ...(event !== undefined && { event }), ...more });
     log.changed();
     return added;
   };

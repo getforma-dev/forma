@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D42, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D43, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -34,6 +34,7 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
 | `@getforma/ag-ui` never imports `@getforma/a2ui`. Its base entry imports nothing. Only `@getforma/ag-ui/forma` imports `@getforma/core` | An import-graph test (FORMA-459; FORMA-473 extends it to `./forma`) |
 | `@getforma/a2ui/ag-ui` and `./approvals` import **types** from `@getforma/ag-ui` and nothing else. No other entry of `@getforma/a2ui` names `@getforma/ag-ui` | The same test, on the built files (FORMA-484) |
 | In `@getforma/a2ui` an arrow in the diagram is the only allowed import direction. `engine/` never touches the DOM. `renderer/` never imports `basic/` | A test per folder: `packages/a2ui/tests/engine/boundaries.test.ts` (FORMA-476), which also compiles `engine/` without the DOM's types; `packages/a2ui/tests/renderer/boundaries.test.ts` (FORMA-486) |
+| `inspector/` imports `engine/`, `renderer/`, and of `@getforma/core` only `untrack`. No other folder imports it | `packages/a2ui/tests/inspector/production.test.ts` (FORMA-525) |
 | `engine/` imports only signals and their owners from `@getforma/core`, and `renderer/` also `createList`. Only `basic/` imports what makes an element (`h`, compiled output) | The same tests |
 | `forma-a2ui` may depend on `forma-ag-ui`. Never the reverse | Cargo features (sections 7 and 8) |
 
@@ -43,7 +44,7 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
 
 **D1. The bridge imports types only.** A page that reads AG-UI without A2UI, or draws A2UI from another transport, loads one package. The bridge takes the client's store and events as arguments, so nothing but their types crosses.
 
-Entries. `@getforma/ag-ui`: `.` (the reader, the store and every event family, as named exports), `./forma` (the store as signals), `./testing`. `@getforma/a2ui`: `./engine` (`engine/` only, no DOM), `.` (`engine/`, `renderer/`), `./basic` (18 components and 14 functions), `./basic.css` (their stylesheet, which a page links and no script imports), `./views.json` (their compiled views, which a build copies for a server and no page loads, D42), `./ag-ui` (the bridge), `./approvals` (the forms for what an agent asks, for a page that has such an agent), and four that are never in a production page: `./define` (the vocabulary a catalog is declared in), `./build` (the generator, for Node), `./inspector` and `./testing`. FORMA-511 adds `./adopt` (`hydrateSurfaces`), for pages that arrive drawn ([SSR.md](SSR.md)).
+Entries. `@getforma/ag-ui`: `.` (the reader, the store and every event family, as named exports), `./forma` (the store as signals), `./testing`. `@getforma/a2ui`: `./engine` (`engine/` only, no DOM), `.` (`engine/`, `renderer/`), `./basic` (18 components and 14 functions), `./basic.css` (their stylesheet, which a page links and no script imports), `./views.json` (their compiled views, which a build copies for a server and no page loads, D42), `./ag-ui` (the bridge), `./approvals` (the forms for what an agent asks, for a page that has such an agent), and four that are never in a production page: `./define` (the vocabulary a catalog is declared in), `./build` (the generator, for Node), `./inspector` (the panel, D43) and `./testing`. FORMA-511 adds `./adopt` (`hydrateSurfaces`), for pages that arrive drawn ([SSR.md](SSR.md)).
 
 ## 3. `@getforma/ag-ui`
 
@@ -296,7 +297,7 @@ All paths are under `packages/a2ui/src/`.
 | `generated/types.ts` | A type for every definition: both message directions, the common types, the capabilities, the catalog document; `ErrorCode`, the standard's 14 codes | FORMA-475 |
 | `generated/schema.ts` | `A2UI_SCHEMA`, the check table for messages to the renderer and for the common types, with a place for each definition, such as `AGENT_TO_RENDERER_MESSAGE` | FORMA-475; FORMA-488 adds `A2UI_SCHEMA_ID`, a short hash of the rows, which a generated catalog names |
 | `generated/renderer-to-agent-schema.ts`, `generated/capabilities-schema.ts` | `A2UI_RENDERER_TO_AGENT_SCHEMA`; `A2UI_CAPABILITIES_SCHEMA`. Each starts with the rows of `A2UI_SCHEMA` | FORMA-475 |
-| `index.ts`, `engine.ts`, `basic.ts`, `ag-ui.ts`, `inspector.ts`, `testing.ts` | The entries: named exports only. Each ticket adds its own export lines, kept sorted | FORMA-459 made them |
+| `index.ts`, `engine.ts`, `basic.ts`, `ag-ui.ts`, `inspector.ts`, `inspector-production.ts`, `testing.ts` | The entries: named exports only. `inspector-production.ts` is `./inspector` where nobody asks for the condition `development`. Each ticket adds its own export lines, kept sorted | FORMA-459 made them |
 | `generated/basic-types.ts`, `generated/basic-schema.ts` | The Basic Catalog's component and function types; `A2UI_BASIC_SCHEMA`, their check table. Imported by `basic/` only | FORMA-475 |
 | `engine/json.ts`, `engine/pointer.ts` | `Json`, `copyJson`, `jsonEquals`, own-key reads; JSON Pointer: `parsePointer`, `formatPointer`, `resolvePath`, and `dataPath` for a path that is read once and used in many scopes | FORMA-476; FORMA-565 adds `isLong` and `readable`, the length that a path or an id may have where a surface is drawn, and `isDeep`, for a path that leads nowhere |
 | `engine/errors.ts`, `engine/data-model.ts` | `A2uiError`, `A2uiReport`, `reportOf`, `describeIssue`, `toWireError`; `DataModel` | FORMA-476 |
@@ -967,7 +968,13 @@ All paths are under `packages/a2ui/src/`.
 | `bridge/repaint.ts`, `bridge/carriage.ts` | What takes a live surface to the state of a new full paint; the field names of [BRIDGE.md](BRIDGE.md), read and written in one place | FORMA-484 |
 | `approvals/forms.ts` | What the last run asked, as forms, and the answers on their way to the client: `renderInterrupts` | FORMA-517 |
 | `approvals/response-schema.ts` | Which response schemas become a form, its fields, and whether an entry fits | FORMA-517 |
-| `inspector/`, `testing/` | The development panel; the conformance helpers, `describeView` and the catalog loader from JSON Schema (`catalogFromDocument`) | FORMA-525; FORMA-476 and FORMA-486 start `testing/`, FORMA-526 completes it |
+| `inspector/inspect.ts`, `inspector/watch.ts` | `inspect`, which joins the parts; what listens to the client, the engine and the data of each surface, and lets everything through as it came | FORMA-525 |
+| `inspector/log.ts`, `inspector/meter.ts` | What is kept, as text and under caps; what a call built anew, changed in place and left alone, from the DOM alone | FORMA-525 |
+| `inspector/recording.ts`, `inspector/engine.ts`, `inspector/replay.ts` | A recording and how it is read back; what changes a surface as plain data, and an engine that does it again; `replay`, which draws it | FORMA-525 |
+| `inspector/scrub.ts`, `inspector/words.ts` | The stand-ins of an exported file; the words of the standards that stay in it | FORMA-525 |
+| `inspector/panel.ts`, `inspector/tabs.ts`, `inspector/replay-tab.ts`, `inspector/frame.ts` | The panel, its tabs, and the page of its own in which a replay stands | FORMA-525 |
+| `inspector/parts.ts`, `inspector/style.ts`, `inspector/surfaces.ts`, `inspector/explain.ts` | The list that draws only the rows in sight, and a value as a tree; the look; what a surface shows and reads; what each code means | FORMA-525 |
+| `testing/` | The conformance helpers, `describeView` and the catalog loader from JSON Schema (`catalogFromDocument`) | FORMA-476 and FORMA-486 start it, FORMA-526 completes it |
 
 **D16. One view per file, four tickets by set.** Each component is `basic/<Name>.tsx`: a compiled view, with its handlers and `inPage` functions. FORMA-486 wrote six of them, with only the settings that its cases need, and the other twelve were `pending` for the generator until FORMA-489 to FORMA-492 wrote them. Each of those tickets added its own files and touched nothing else, so the four were built at once. [DEFINITION.md](DEFINITION.md) section 9 says how. FORMA-478 creates `basic/functions.ts`, and `basic/index.ts` joins its `functions`. Code that a view's handlers share goes beside it, in `basic/<name>-values.ts`: a name that differs from the view's only in case is refused, because macOS takes one for the other.
 
@@ -1055,6 +1062,36 @@ export interface InterruptOptions {
 | Something else while a question is open | The client sends nothing but answers and a replay. So a press on a surface, Undo and Back wait, and the application says so. Nothing went out, so the bridge trusts the page as before |
 
 The README of `forma-ag-ui` reads a plain yes to a question without a schema, and asks for the payload where there was one. Cost if wrong: a server that reads only the payload takes a plain yes for a no, which is the safe side. It learns the difference from `status`. The subset grows by one entry in the tables of `response-schema.ts`, with a row in the test.
+
+```ts
+// inspector.ts, the entry ./inspector under the condition `development` — imports engine/ and renderer/
+export function inspect(options: InspectOptions): () => void;   // mounts the panel, and gives what takes it away
+export interface InspectOptions {
+  processor: MessageProcessor<ComponentImplementation>;
+  views?: { view(surfaceId: string): SurfaceView | undefined };           // what renderSurfaces gave. Without it nothing on the page is counted
+  client?: InspectedClient;                                               // an AgUiClient, by its shape. Without it there are messages and no events
+  options?: SurfacesOptions;                                              // what the page gave renderSurfaces, for the replay
+}
+export function readRecording(text: string): Recording;                   // throws a TypeError that says what is wrong
+export function replay(recording: Recording, host: Element, options: ReplayOptions): Replay;   // ReplayOptions: SurfacesOptions with the page's `catalogs`
+export interface Replay { length: number; position: number; go(position: number): Promise<void>; drawn: Drawn | undefined; view(surfaceId: string): SurfaceView | undefined; dispose(): void }
+```
+
+**D43. The inspector listens from outside, keeps text, and is another file in production.**
+
+| Question | Decision |
+|---|---|
+| How it hears of an event and a message | It puts a function of its own before `run` of this client, before `processMessages`, `complete` and `settle` of this processor, and before `set` of each data model. The page then needs one call and no change where it starts a run. A hook in the engine and the client would be bytes in every page. Each function lets everything through: the page gets its own promise, its own errors and its own `this` |
+| Which message of a call was refused | The engine reads a list one message after the other, and asks for its length before each. The list it is given says when it does. So a report belongs to the message that is being read, and what comes while the page draws belongs to none |
+| What a message did to the page | It is read from the DOM: an element with `data-a2ui-id` that was not there is built anew, and one is changed in place when something of its own changed, or what its field holds. To read the renderer during a call would make it compute earlier than without the inspector. The messages of one call are drawn at once, so the count is the call's. The replay takes them one by one and counts each |
+| What it keeps | The last 10,000 events, 10,000 messages and other steps, 200 runs and 1,000 reports, and of events and steps 32 million characters each. All of it is text that was made when it was seen, so no surface and no run is held, and what was thrown is kept as its message. Steps that are let go of are folded into the messages that make the state they led to, so a replay of the rest begins right |
+| What a recording has | The messages, what a person changed in the data, and the end of each run. A message that was refused is in it with its mark and is not applied again, so the settings of the page's processor need not be known. Not what only the page knew: an open tab, the focus, whether a person had left a field |
+| How a replay gives the same DOM | It draws call by call from the start, because what a field says of its value depends on what it held when it was first drawn. A step back is therefore the way there once more. The clock, the language and the time zone are the recording's |
+| Where a replay stands | In an empty frame of the page's own origin, which a policy without `frame-src` lets in. It has the rules of the page's stylesheets as objects, because an inline style would be refused |
+| What stays in an exported file | A list of what may stay, and not of what must go: the words of the two standards at their places, the names and listed values of the page's catalogs, codes, yes and no, times, and numbers of one digit. One text has one stand-in everywhere, so ids, bindings and choices still fit. `rawEvent`, metadata of others and what a server said of a failure are stand-ins too |
+| Production | The entry has a file for the condition `development`, and one for everything else that does nothing. Whoever asks for no condition gets the second. A panel that is missing in development is noticed, and one that is there in production is not. The Forma build says so for a page that names it |
+
+Cost if wrong: a page that freezes its client or its processor cannot be inspected. An application whose own code puts a function before the same methods keeps it, because each inspector takes back only its own. A hook is then one subscription in `processMessages` and one in `run`, and nothing of the panel changes.
 
 **The application starts runs, not the bridge.** It subscribes to `onAction`, ignores a press while a run is open, and calls `client.run` with what `bridge.input({ action })` returns. `input` is a promise because the capabilities may load a catalog document.
 
@@ -1657,5 +1694,6 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-519 | `src/audit.rs`, called from `run.rs` and `trust.rs` at named points, with no message text in the default record | Event contents, the reader |
 | FORMA-520 | `src/replay.rs` over a `Thread`: snapshots at the head of a response (D31), which the page reads as ordinary snapshots | The `ThreadStore` trait, the reader |
 | FORMA-522 | New files `families/reasoning.ts` and `families/subagents.ts`, and reasoning chunks in `chunks.ts` | The other families, `sequence.ts` |
-| FORMA-523, FORMA-525 | `callFunction` when `execute` is absent. The inspector reads `onReport`, `SurfaceView.instances` and the bridge | The engine |
+| FORMA-523 | `callFunction` when `execute` is absent | The engine |
+| FORMA-525 | `src/inspector/` (D43). It reads `onReport`, `SurfaceView.instances`, `ComponentModel.definition` and the data, and puts a function before `run`, `processMessages`, `complete`, `settle` and `DataModel.set` | The engine, the renderer, the client |
 | FORMA-532 | Fuzz targets over the public parsers: `SseDecoder`, `applyPatch`, `processMessages`, `parse_input` and the expression parser | Hand-written package sources |

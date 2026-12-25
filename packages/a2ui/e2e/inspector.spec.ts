@@ -77,10 +77,14 @@ test('says what each message built anew, changed in place and left alone', async
   await expect(rows.nth(4)).toContainText('built 0, changed 0, left alone 8');
   await rows.nth(2).click();
   await expect(side(page)).toContainText('Changed in placetitle');
-  // What a field holds is in no attribute, and is a change too. A row that stays where it is, is none.
-  await page.evaluate(() => { const { messages: m } = bench; globalThis.desk.send(m.data('s', '/name', 'Ada')); globalThis.desk.send(m.data('s', '/rows/2', { n: 'West' })); });
-  await expect(rows.nth(5)).toContainText('built 0, changed 1, left alone 7');
-  await expect(rows.nth(6)).toContainText('built 1, changed 0, left alone 8');
+  // A row that stays where it is, is not changed. What a secret field holds is in no attribute, and is a change too.
+  await page.evaluate(() => {
+    const { messages: m } = bench;
+    for (const message of [m.data('s', '/rows/2', { n: 'West' }), m.components('s', [{ id: 'name', component: 'TextField', label: 'Name', variant: 'obscured', value: { '@path': '/name' } }]), m.data('s', '/name', 'Ada')]) globalThis.desk.send(message);
+  });
+  await expect(rows.nth(5)).toContainText('built 1, changed 0, left alone 8');
+  await expect(rows.nth(6)).toContainText('built 0, changed 1, left alone 8');
+  await expect(rows.nth(7)).toContainText('built 0, changed 1, left alone 8');
   await tab(page, 'Runs');
   await list(page, 'Runs').getByRole('option', { name: /run-1/ }).click();
   await expect(side(page)).toContainText('Built anew10');
@@ -171,14 +175,18 @@ test('a recorded run replays to the same DOM', async ({ page }) => {
   await page.getByLabel('Name').blur();
   await note();
   // A second surface, a new paint of the first one, which stays in front of it, and one that is taken away.
-  for (const kind of ['second', 'again', 'change', 'remove'] as const) {
+  for (const kind of ['second', 'again', 'change', 'complete', 'arrive', 'remove'] as const) {
     await page.evaluate(async kind => {
       const { messages: m, events: e } = bench;
       const paint = (text: string) => [m.create(kind === 'second' ? 't' : 's'), m.components(kind === 'second' ? 't' : 's', [{ id: 'root', component: 'Text', text }, ...(kind === 'again' ? [{ id: 'other', component: 'Text', text: 'x' }] : [])])];
       if (kind === 'second') await globalThis.desk.run([e.paint('b', ...paint('Second'))]);
       else if (kind === 'again') await globalThis.desk.run([e.paint('a', ...paint('First, once more'))]);
       else if (kind === 'change') globalThis.desk.send(m.components('s', [{ id: 'root', component: 'Column', children: ['other', 'never'] }]));
+      // The sentence that says that something is missing goes when it comes after all.
+      else if (kind === 'complete') globalThis.desk.processor.complete();
+      else if (kind === 'arrive') globalThis.desk.send(m.components('s', [{ id: 'never', component: 'Text', text: 'Here it is' }]));
       else globalThis.desk.send(m.remove('t'));
+      await new Promise(resolve => setTimeout(resolve));
     }, kind);
     await note();
   }
@@ -211,6 +219,33 @@ test('a recorded run replays to the same DOM', async ({ page }) => {
   expect(replayed.all.at(-1)).toEqual(live.at(-1));
   expect(new Set(live.map(each => JSON.stringify(each))).size).toBe(live.length);
   expect(replayed.events).toBe(8);
+});
+
+test('a run that reads more than one turn of a page may is replayed whole', async ({ page }) => {
+  await start(page);
+  // What the functions of a surface may read counts for each turn of the page: ten million characters. This is more.
+  await page.evaluate(async () => {
+    const { messages: m } = bench;
+    const box = (id: string) => ({ id, component: 'CheckBox', label: id, value: { '@call': 'length', args: { value: { '@path': '/long' }, min: 5 } } });
+    globalThis.desk.send(m.create('s', { dataModel: { long: 'x'.repeat(200_000) }, components: [{ id: 'root', component: 'Column', children: ['a'] }, box('a'), box('b')] }));
+    for (let time = 0; time < 120; time += 1) {
+      await new Promise(resolve => setTimeout(resolve));
+      globalThis.desk.send(m.components('s', [{ id: 'root', component: 'Column', children: [time % 2 ? 'a' : 'b'] }]));
+    }
+  });
+  const shown = await surfaces(page);
+  await expect(page.getByLabel('a', { exact: true })).toBeChecked();
+  await show(page);
+  const text = await exported(page, true);
+  const drawn = await page.evaluate(async text => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const player = bench.replay(bench.readRecording(text), host, { catalogs: [bench.basicCatalog] });
+    void player.go(60);
+    await player.go(player.length);
+    return [player.position, player.length, host.querySelector('.a2ui-surface')!.outerHTML, host.querySelector('input')!.checked] as const;
+  }, text);
+  expect(drawn).toEqual([121, 121, shown[0], true]);
 });
 
 test('every entry of the gallery replays to the same DOM after each message', async ({ page, problems }) => {
@@ -324,7 +359,14 @@ test('a page behaves the same with the inspector and without it', async ({ page 
     const log: string[] = [];
     const set = bench.page();
     const { client, processor, bridge, host } = set;
-    client.store.subscribe(() => log.push(`store ${client.store.status()} ${client.store.conversation().length}`));
+    /** How many microtasks the end of a run takes to reach the page. */
+    let turns: number | undefined;
+    client.store.subscribe(() => {
+      log.push(`store ${client.store.status()} ${client.store.conversation().length}`);
+      if (client.store.status() === 'running') return;
+      turns = 0;
+      void (async () => { for (let count = 0; count < 100 && turns !== undefined; count += 1) { await undefined; if (turns !== undefined) turns += 1; } })();
+    });
     processor.onReport(({ code, message }) => log.push(`report ${code} ${message}`));
     processor.onAction(({ name, context }) => log.push(`action ${name} ${JSON.stringify(context)}`));
     processor.onSurfaceCreated(({ id, dataModel }) => { log.push(`created ${id}`); dataModel.subscribe('/name', value => log.push(`name ${String(value)}`)); });
@@ -366,7 +408,8 @@ test('a page behaves the same with the inspector and without it', async ({ page 
       // One while the other is open, which nobody handles.
       void send([], `${runId}-late`);
       const result = await promise;
-      log.push(`settled ${JSON.stringify(result)}`);
+      log.push(`settled ${JSON.stringify(result)} after ${turns}`);
+      turns = undefined;
       bridge.settled(result);
     };
     await run([

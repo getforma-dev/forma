@@ -17,7 +17,7 @@ own 0.x line. It is not part of the coordinated Forma release.
 | `@getforma/a2ui/approvals` | The questions of an agent that stops to ask, as forms | Works |
 | `@getforma/a2ui/define` | The words a catalog of your own components is declared in. For a build, in Node | Works |
 | `@getforma/a2ui/build` | `writeCatalog`: the document, types, page, server notes and model instructions of a declared catalog. For a build, in Node | Works |
-| `@getforma/a2ui/inspector` | A development panel. Not for production pages | Empty |
+| `@getforma/a2ui/inspector` | A panel for development, beside your page: events, messages, surfaces, problems, and a replay of each run. Not in a production build | Works |
 | `@getforma/a2ui/testing` | Helpers for an application's tests | Works |
 
 ```ts
@@ -387,6 +387,57 @@ not enough, it does not do the thing, and says so. It checks each payload too, b
 - All forms together hold 10,000 inputs and options. A question that finds no room is one without fields.
 - No form takes a press for half a second after one of them came or changed, so the second click of a double click never
   answers a question. The buttons look as always meanwhile.
+
+## See what the agent sent
+
+The inspector is a panel beside your page. It starts as a button in a corner that counts the errors, and opens at the
+first one: which message was refused, at which place, with the value that is there and what it means.
+
+```ts
+import { inspect } from '@getforma/a2ui/inspector';
+
+const options = { label: 'Reports assistant' };
+const views = renderSurfaces(processor, document.querySelector('main')!, options);
+const takeAway = inspect({ processor, views, client, options });
+```
+
+Put the last two lines in place of the `renderSurfaces` line above, after `client`. Leave `client` out if you carry A2UI
+another way. `options` is what the page gave `renderSurfaces`, so that a replay looks the same.
+
+| Tab | What it shows |
+|---|---|
+| Runs | Each run with how it ended, its time, its bytes, and how many components it built anew, changed in place and left alone. Replay and export are here |
+| Events | Each event with its time, its size and what is in it |
+| Messages | Each A2UI message: what it built anew, changed in place and left alone, or why it was refused. Messages that came at once were drawn at once and are counted together. The replay counts them one by one |
+| Surfaces | The components as a tree, with those that are missing or that nothing names. For each, the paths that it reads and what is there. A path that leads nowhere says which names the data has in its place |
+| Data | The data of a surface, live. Choose a place to see which components read it |
+| Problems | Every report, run that failed and warning of the reader, with what it means |
+| Replay | A run, step by step, forwards and back, in a page of its own |
+
+**It is only in a build for development.** The entry has two files, and your bundler picks one by the condition
+`development`. Watch mode of the Forma build asks for it, and Vite and webpack do in their development modes. Any other
+build gets a function that does nothing. The Forma build says so when a page names it. With esbuild alone, set
+`conditions: ['development', 'module']`. A test in Node that uses `replay` needs it too: `node --conditions=development`.
+
+**It only reads.** The page draws, sends and says the same with it and without it. It keeps the last 10,000 events and
+10,000 messages, as text, also while the panel is closed. To see them it puts a function of its own before `client.run`,
+three methods of the processor and the `set` of each data model, and `takeAway()` takes them back.
+
+**A file for a bug report or a test.** *Export to a file* puts a stand-in of the same length in the place of everything
+that a person typed or the agent said: texts, data and its names, ids, paths, arguments of tools, state, metadata and
+what was thrown. A replay of the file still draws the same components. The names of the standards and of your catalogs
+stay, and so do yes and no, times between events, and numbers of one digit. *Leave everything in* exports it as it was.
+Do not commit such a file. Read the file before you hand it on: that a text was written twice can be seen in it.
+
+```ts
+import { readRecording, replay } from '@getforma/a2ui/inspector';
+
+const player = replay(readRecording(text), document.querySelector('main')!, { catalogs: [basicCatalog] });
+await player.go(player.length); // or any step before it
+```
+
+A recording has the messages, what a person changed in the data, and when each run ended. It does not have what only the
+page knew, such as which tab was open or where the focus was.
 
 ## When the page is loaded again, and Back and Forward
 

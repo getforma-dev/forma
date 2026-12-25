@@ -9,8 +9,6 @@ export interface RecordedStep extends Action {
   readonly at: number;
   /** Steps of one number were drawn at once. */
   readonly call: number;
-  /** Calls of one number followed each other at once, as those for the events of one part of a stream do. */
-  readonly turn: number;
   readonly by: 'agent' | 'person' | 'page';
   /** On the last step of a call, what that call did to the page. */
   readonly drawn?: Drawn;
@@ -69,7 +67,7 @@ export function recordingOf(log: Log, origin: Origin, fold: (actions: readonly A
     format: 'forma-a2ui-recording', version: 1, scrubbed: false, startedAt: new Date(log.startedAt + begin).toISOString(), ...origin,
     labels: [...log.labels].map(([surfaceId, label]) => ({ surfaceId, label })),
     before: earlier.length > 0 ? fold([...log.before, ...earlier.map(actionOf)]) : log.before,
-    steps: steps.map(step => ({ at: since(step.at), call: step.call, turn: step.turn, by: step.by, ...actionOf(step), drawn: step.drawn })),
+    steps: steps.map(step => ({ at: since(step.at), call: step.call, by: step.by, ...actionOf(step), drawn: step.drawn })),
     runs: log.runs.items.filter(isIn).map(({ seq, id, at, ended, status, failure, warnings, request, bytes, events: count }) => {
       const events = log.events.items.filter(({ run }) => run === seq);
       return {
@@ -94,7 +92,7 @@ const TABLE: Schema = [
   /* 8 */ { t: 'array', i: 9 },
   /* 9 */ { p: { end: 16, surfaceId: 1, refused: 2 }, q: 0 },
   /* 10 */ { t: 'array', i: 11 },
-  /* 11 */ { p: { at: 3, call: 3, turn: 3, by: 17, end: 16, surfaceId: 1, refused: 2, drawn: 18 }, q: 4 },
+  /* 11 */ { p: { at: 3, call: 3, by: 17, end: 16, surfaceId: 1, refused: 2, drawn: 18 }, q: 3 },
   /* 12 */ { t: 'array', i: 13 },
   /* 13 */ { p: { at: 3, status: 1, warnings: 4, bytes: 3, events: 20, missing: 3, id: 1, ended: 3, failure: 21 }, q: 6 },
   /* 14 */ { t: 'array', i: 15 },
