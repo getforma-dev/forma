@@ -4,11 +4,14 @@
   <text x="20" y="30" fill="#e6e6ea" font-size="15" font-weight="600">Parcels by depot, week 50</text>
   <rect x="20" y="46" width="520" height="30" fill="#1a1a1f"/>
   <text x="20" y="66" fill="#e6e6ea" text-anchor="start" font-weight="600">Depot</text>
+  <rect x="14.0" y="50" width="49.0" height="22" rx="4" fill="none" stroke="#7c7c88"/>
   <text x="234" y="66" fill="#e6e6ea" text-anchor="end" font-weight="600">Parcels</text>
   <path d="M 240 58 h 10 l -5 8 z" fill="#e6e6ea"/>
-  <rect x="172" y="50" width="82" height="22" rx="4" fill="none" stroke="#7c7c88"/>
+  <rect x="176.2" y="50" width="79.8" height="22" rx="4" fill="none" stroke="#7c7c88"/>
   <text x="360" y="66" fill="#e6e6ea" text-anchor="end" font-weight="600">On time</text>
-  <text x="540" y="66" fill="#e6e6ea" text-anchor="end" font-weight="600">Change from week 49</text>
+  <rect x="302.2" y="50" width="63.8" height="22" rx="4" fill="none" stroke="#7c7c88"/>
+  <text x="540" y="66" fill="#e6e6ea" text-anchor="end" font-weight="600">Change</text>
+  <rect x="489.6" y="50" width="56.4" height="22" rx="4" fill="none" stroke="#7c7c88"/>
   <line x1="20" x2="540" y1="76" y2="76" stroke="#7c7c88"/>
   <text x="20" y="98" fill="#e6e6ea"  text-anchor="start" font-weight="600">Northgate</text>
   <text x="250" y="98" fill="#e6e6ea"  text-anchor="end">12,840</text>
@@ -35,5 +38,5 @@
   <text x="360" y="210" fill="#e6e6ea"  text-anchor="end">91.0 %</text>
   <text x="540" y="210" fill="#e6e6ea"  text-anchor="end">−5.3 %</text>
   <line x1="20" x2="540" y1="219" y2="219" stroke="#2e2e36"/>
-  <text x="20" y="252" fill="#a9a9b4" font-size="12">5 of 5 depots · As of 14 Dec 2026 · Source: dispatch log</text>
+  <text x="20" y="252" fill="#a9a9b4" font-size="12">5 rows · As of 14 Dec 2026 · Source: dispatch log</text>
 </svg>

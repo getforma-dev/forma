@@ -1,6 +1,6 @@
 # Figures, tables and charts: a second catalog of Forma's own (FORMA-506)
 
-**Status: proposed, not decided.** Nothing here is built, and no code changed for it. It is for whoever decides whether to build it, and for whoever then builds the tickets of section 9.
+**Status: proposed, not decided.** Nothing here is built, and no code changed for it. The pictures are drawings with invented data, not screenshots. It is for whoever decides whether to build it, and for whoever then builds the tickets of section 9.
 How a catalog is declared is in [DEFINITION.md](DEFINITION.md), the first HTML in [SSR.md](SSR.md), what a surface must hold in [SECURITY.md](SECURITY.md), and the bytes in [ARCHITECTURE.md](ARCHITECTURE.md) section 9.
 
 ## The proposal on one page
@@ -11,7 +11,8 @@ The Basic Catalog has 18 components and neither a table nor a chart (`a2ui_proto
 |---|---|---|
 | The name | The catalog "Forma Data", `https://getforma.dev/a2ui/catalogs/data/v1/catalog.json`, in a package of its own, `@getforma/a2ui-data` | A fifth name in every inventory. It could be an entry of `@getforma/a2ui` (section 7) |
 | The scope | Four components: `Figure`, `Table`, `LineChart`, `BarChart`. Three of them read one shape of data | No donut, no heat map, no event feed, no chart grammar. An application that needs one writes it in its own catalog |
-| Whether to build | The first ticket alone: `Table` and `Figure`, drawn by the server too. The charts when that one is in use | A table without its charts answers three of the five questions of section 1 |
+| Whether to build | The first two tickets, as one step. D1: `Table` and `Figure`, drawn by the server too. D2: a model may put them beside a heading, a text, or each other. The charts when these are in use | Until the charts, change over time (question 2 of section 1) has no picture, and 3 and 4 are answered by a table |
+| What it costs | D1 is L and D2 is M. The charts are M and S. A page loads about 2,800 bytes gzip more, or 4,600 when it draws a chart (estimates, section 5) | D1 without D2 is cheaper, and then a model behind our server draws one `Table` or one `Figure` as a whole surface, with no heading and nothing beside it |
 
 Three rules carry the rest.
 
@@ -21,27 +22,23 @@ Three rules carry the rest.
 
 **Cost if wrong.** A package that nobody imports, and one catalog id that stays served. Nothing in the four packages depends on it. What the first ticket adds to them is of use to any application's catalog: section 7.
 
-The pictures are drawings, made for this document with invented data. They are not screenshots: nothing is built.
-
 | | Light | Dark |
 |---|---|---|
 | `Figure` | ![Two figures, each with its change in an arrow and in words](data-catalog/figure-light.svg) | ![The same, dark](data-catalog/figure-dark.svg) |
 | `Table` | ![A table sorted by its second column, with one empty cell](data-catalog/table-light.svg) | ![The same, dark](data-catalog/table-dark.svg) |
-| `LineChart` | ![A line over twelve weeks with a gap where a week has no figure](data-catalog/line-light.svg) | ![The same, dark](data-catalog/line-dark.svg) |
+| `LineChart` | ![A line over twelve weeks with a gap where a row has no value](data-catalog/line-light.svg) | ![The same, dark](data-catalog/line-dark.svg) |
 
 ## 1. For whom, and what for
 
-For a person who asks an agent about figures that an application holds: orders, visits, stock, tickets, money. They ask five things, and each has one screen that answers it best.
+For a person who asks an agent about figures that an application holds: orders, visits, stock, tickets, money. They ask five things, and each has one screen that answers it best. "Why?" is the sixth, and words answer it: `Text`.
 
 | | A person asks | The screen that answers it | Component |
 |---|---|---|---|
 | 1 | How much is it now, and is that more or less than before? | One number, large, with its change in words | `Figure` |
 | 2 | How did it change over time? | A line over time, with its lowest and highest point marked | `LineChart` |
 | 3 | Which is the largest? How do these compare? | Bars from zero, each with its value | `BarChart` |
-| 4 | What is it made of? | The same bars, each with its share of the whole | `BarChart` with `share` |
+| 4 | What is it made of? | The same bars, for a column of shares that the application placed | `BarChart` |
 | 5 | What exactly are the rows? Where is this one? | A table with exact values, which can be sorted | `Table` |
-
-"Why?" is the sixth, and words answer it: `Text`.
 
 **What an application can do today, and where that ends.**
 
@@ -58,31 +55,31 @@ For a person who asks an agent about figures that an application holds: orders, 
 `packages/a2ui-data/src/catalog.ts`, in the vocabulary of [DEFINITION.md](DEFINITION.md) section 5. No component names its parents: by the standard every parent is then allowed (`a2ui_protocol.md:822`), also one of an application's own catalog.
 
 ```ts
-import { action, boolean, bound, choice, dateTime, defineCatalog, defineComponent, inPage, integer, keyIn, number, object, optional, rows, string, when } from '@getforma/a2ui/define';
+import { action, boolean, bound, choice, dateTime, defineCatalog, defineComponent, inPage, integer, named, number, object, optional, rows, string } from '@getforma/a2ui/define';
 
 // One table of data, as the application placed it. Three components bind to it, and none takes it in parts.
-const dataset = object({
+const Dataset = named('Dataset', object({
   columns: [rows('key', {
     key: [string, 'A short, stable name for the column.'],
     label: [string, 'Its heading, as a person reads it.'],
     kind: [optional(choice('text', 'number', 'date'), 'text'), 'What its cells hold.'],
-    unit: [optional(string), 'For numbers: a currency code such as "EUR", or "percent", or a short unit such as "kg".'],
+    unit: [optional(string), 'For numbers: a currency code such as "EUR", or "percent", where 96.2 means 96.2 %, or a short unit such as "kg".'],
+    sorted: [optional(choice('none', 'ascending', 'descending'), 'none'), 'How the rows stand by this column now.'],
   }), 'The columns, in order. The first one names each row: a thing, a place, a day.'],
   rows: [rows('key', {
     key: [string, 'A short, stable name for the row.'],
+    name: [optional(string), 'What the row is, for the first column. A date is written as "2026-12-07".'],
     cells: [rows('@index', {
       value: [optional(number), 'The number, in a column of numbers.'],
-      text: [optional(string), 'What the cell shows. In a column of dates: the date, as "2026-12-07". Beside a number: how the application itself writes it.'],
-    }), 'One cell for each column, in the order of the columns. An empty cell is {}.'],
+      text: [optional(string), 'What the cell shows: a text, or a date as "2026-12-07". Beside a number: how the application itself writes it.'],
+    }), 'One cell for each column after the first, in their order. An empty cell is {}.'],
   }), 'The rows, in the order to show them.'],
   total: [optional(integer), 'How many rows there are in all, when these are the first of more.'],
-  asOf: [optional(dateTime), 'When the data was read.'],
-  source: [optional(string), 'Where it is from, in a few words.'],
-});
+  asOf: [optional(dateTime), 'When the data was read.'], source: [optional(string), 'Where it is from, in a few words.'],
+}), 'A table that the application placed.');
 const title = [bound(string), 'What is shown, in a few words. Say what it is, not what it means: you have not seen the numbers.'] as const;
-const data = [bound(dataset), 'Bind it to a table under /app. Never write rows or numbers yourself.'] as const;
-const said = { 'data.rows.cells.said': inPage('') };   // the number or the date of a cell, in the person's language
-
+const data = [bound(Dataset), 'Bind it to a table under /app. Never write rows or numbers yourself.'] as const;
+const said = { 'data.rows.said': inPage(''), 'data.rows.cells.said': inPage('') };   // a number or a date in the person's language: section 5
 const Figure = defineComponent({
   description: 'One number that matters, with its name and its change from the period before.',
   props: {
@@ -103,24 +100,20 @@ const Table = defineComponent({
   description: 'Rows and columns of data that the application placed. For exact values, and for finding one row.',
   props: {
     title, data,
-    sortBy: [optional(bound(string)), 'The key of the column that the rows are sorted by. Bind it: a press on a heading writes it.'],
-    descending: [optional(bound(boolean)), 'Whether the largest comes first. Bind it: a second press on the same heading writes it.'],
+    sortBy: [optional(bound(string)), 'The key of the column to sort by. Bind it: a press on a heading writes it. The rows say themselves how they stand.'],
+    descending: [optional(bound(boolean)), 'Whether the largest is to come first. Bind it: the same press writes it.'],
     sort: [optional(action('sort_rows', { by: 'sortBy', descending: 'descending' })), 'Raised after a press on a heading. Without it the headings are no buttons.'],
     more: [optional(action('more_rows')), 'Raised by the button under the rows, which is there while `total` says that there are more.'],
   },
-  derive: { ...said, count: inPage(''), reach: inPage(''),   // "200 of 12,400 rows"; a `tabindex` for the box, while it scrolls
-    'data.columns.by': keyIn('sortBy'),
-    'data.columns.sorted': when('data.columns.by', { true: when('descending', { true: 'descending', false: 'ascending' }), false: 'none' }) },
+  derive: { ...said, count: inPage(''), reach: inPage('') },   // "200 of 12,400 rows"; a `tabindex` for the box, while it scrolls
 });
 const LineChart = defineComponent({
-  description: 'How up to four figures changed over time. The first column of the data is the time, and each column of numbers is a line.',
-  props: { title, data },
-  derive: { ...said, summary: inPage('') },
+  description: 'How up to four figures changed over time. The first column of the data has to be dates, and each column of numbers is a line.',
+  props: { title, data }, derive: { ...said, summary: inPage('') },
 });
 const BarChart = defineComponent({
-  description: 'Up to twelve things compared by one figure, as bars from zero. The first column names the things, and the first column of numbers is drawn.',
-  props: { title, data, share: [optional(boolean, false), 'Writes beside each bar its share of the sum. For the parts of a whole.'] },
-  derive: { ...said, summary: inPage('') },
+  description: 'Up to twelve things compared by one figure, as bars from zero. The first column names the things, and the first column of numbers is drawn. For the parts of a whole take a table whose first numbers are shares.',
+  props: { title, data }, derive: { ...said, summary: inPage('') },
 });
 export default defineCatalog({
   catalogId: 'https://getforma.dev/a2ui/catalogs/data/v1/catalog.json', title: 'Forma Data',
@@ -135,27 +128,25 @@ export default defineCatalog({
 | Asked for | Is | Why |
 |---|---|---|
 | A table with sorting | `Table`. Sorting is two settings and an action | Below |
-| Change over time; comparing | `LineChart`; `BarChart`. Not one `Chart` with a kind | Their settings differ, and so do their sentences for a model. `share` on a line means nothing. Upstream's own suites call them so (`core/multi_catalog.yaml:32-33, 129-130`) |
-| Parts of a whole | `share`, a setting of `BarChart` | A length is read more exactly than an angle (Cleveland and McGill, 1984). A slice needs an edge and a label to be told apart at all (WCAG 1.4.11), takes no negative value, and its labels do not fit in 320 pixels |
+| Change over time; comparing | `LineChart`; `BarChart`. Not one `Chart` with a kind | They need other data, and so another sentence for a model: dates, or things. Upstream's own suites call them so (`core/multi_catalog.yaml:32-33, 129-130`) |
+| Parts of a whole | Data: a column of shares, which the application places (section 3) | A component has only the rows it was sent, and cannot know that they are the whole. In the data the share is in the first HTML and in the table, for everyone. As bars, because a length is read more exactly than an angle (Cleveland and McGill, 1984). A slice needs an edge and a label to be told apart at all (WCAG 1.4.11), takes no negative value, and its labels do not fit in 320 pixels |
 | A figure with its change | `Figure`. The change is no setting: the component works it out from `value` and `previous` | So the change can never disagree with the two numbers |
-| A heat map | Left out | Colour alone carries the value there. It waits for an application that needs one |
-| An event feed | Left out | `List` with a template draws it (section 1) |
-| A line inside a figure | Left out | A second component in the first. `Row` puts a `Figure` beside a `LineChart` |
+| A heat map; an event feed | Left out | In a heat map colour alone carries the value. `List` with a template draws a feed (section 1) |
 
-**Is the vocabulary enough?** Almost. What this declaration asks of it:
+**Is the vocabulary enough?** Almost. The generator refuses this declaration today, for one reason, the first row. With that changed in a copy, it writes all files.
 
 | Asked | Has it | Then |
 |---|---|---|
-| A bound object that holds lists, and a list in each row | Yes ([DEFINITION.md](DEFINITION.md) sections 5 and 7) | |
-| A rule on a list in an object, and on a list in a row: `'data.columns.sorted'`, `'data.rows.cells.said'` | Not tried. A rule is named `'list.name'` | The first ticket tries it first. Its size assumes that it works |
+| A rule on a list in an object, and on a list in a row: `'data.rows.said'`, `'data.rows.cells.said'` | Not in the generator: `"data.rows" is not a list of objects. There is none`. It looks for the list among the settings only. The page's renderer and the evaluator in Rust walk such a path already: both were run with it | D1 changes `read.ts` (find the list by its path) and `emit.ts` (the types of its rows, and of the functions in `derive`): about 30 lines. In the copy the generator's own tests still passed |
+| The first cell of a row as a heading, and the others not | No. The compiler wants one fixed element for a row of a list (BUILD-613) | The name of a row is a field beside its cells, `name` |
 | A list in another order than the data's | No | Sorting, below |
 | A value that the first HTML shows plainly and the page then writes in the person's language | Half: `inPage` has one fixed first value | A rule of the stylesheet shows the plain number meanwhile (section 5) |
 | A setting that takes a path and nothing else | No. The standard has it: a catalog may refer to `DataBinding` (`a2ui_protocol.md:605`) | Not asked for yet (section 3) |
-| Functions, a parent from a third catalog, ranges | | None is needed (section 6) |
 
-**Sorting.** A press on a heading writes `sortBy` and `descending`, and raises `sort`. The application's server gets the action ([BRIDGE.md](BRIDGE.md) 3.2) and sends the rows in the new order. Whether it asks a model for that is its own choice. The heading says how the column is sorted with `aria-sort`, from `keyIn` and `when`, so the first HTML says it too.
+**Sorting.** Two things, kept apart. How the rows stand is in the data: `sorted` of a column, written by whoever put the rows in order, and `aria-sort` is that and nothing else. What a person asks for is in `sortBy` and `descending`. A press on a heading writes both and raises `sort`: the other way round if the rows stand by this column, else the largest first for numbers and the smallest first for the rest. The application's server gets the action ([BRIDGE.md](BRIDGE.md) 3.2) and sends the rows in the new order, with their `sorted`. Whether it asks a model for that is its own choice.
+So the mark is right in the first HTML, also when nobody pressed. While the answer is on its way, the old rows stand under the old mark, and the page shows that it is busy (BRIDGE.md 3.1). When the request fails or is refused, both stay, nothing shows what was asked for, and the same press asks the same again.
 The page does not sort, for two reasons. A view is given a list in the order of the data, and no rule gives it another: sorting in the page is a third rule, which [DEFINITION.md](DEFINITION.md) section 8 keeps for a new decision. And a page that holds 200 of 12,400 rows and sorts them shows the largest of 200 as the largest.
-**Recommended:** the action first. Then the rule, for a table that is whole (no `total`): ticket D5, with its own decision. **Against:** a request for a table of five rows, and no sorting with scripts off.
+**Recommended:** the action first. Then the rule, for a table that is whole (no `total`), which must then give `aria-sort` too: ticket D5, with its own decision. **Against:** a request for a table of five rows, and no sorting with scripts off.
 
 **What happens with little, with much, and with what is missing.**
 
@@ -163,10 +154,10 @@ The page does not sort, for two reasons. A view is given a list in the order of 
 |---|---|---|---|---|
 | One row | | One row | One point, with its value | One bar |
 | No rows, or nothing at the path yet | A dash in place of the number | The headings, and "No rows." across them | "No data." in place of the plot, and no axes | The same |
-| More than it draws | | The rows it was sent, then "200 of 12,400 rows" and the `more` button | 500 points and 4 lines. The sentence says what is left out, and the table has it | The first 12 rows in the data's order, and "12 of 180 shown" |
-| Ten thousand rows | | Never reach a page: section 3 | The same | The same |
-| A missing value: a cell `{}`, or text where a number belongs | Without `value` a dash. Without `previous` no change | A dash, read out as "no value". Never 0 | The line ends there and begins again. Nothing is drawn across. The sentence counts it | No bar, and a dash where the value stands |
-| A negative value | A minus sign. The direction comes from the two numbers | A minus sign | The scale goes below zero, and the zero line is drawn | The bar goes to the other side of the zero line. With `share` no share is written, and the chart says why |
+| More than it draws, or ten thousand rows | | The rows it was sent, then "200 of 12,400 rows" and the `more` button. Ten thousand never reach a page: section 3 | 500 points and 4 lines. The sentence says what is left out, and the table has it | The first 12 rows in the data's order, and "12 of 180 rows". Largest first is the application's to place |
+| A missing value: a cell `{}`, or a `value` that is no number | Without `value` a dash. Without `previous` no change. From 0 no percentage, and a change of percentages is in points | A dash, read out as "no value". Never 0 | The line ends there and begins again. Nothing is drawn across. The sentence counts it | No bar, and a dash where the value stands |
+| A negative value | A minus sign. The direction comes from the two numbers | A minus sign | The scale goes below zero, and the zero line is drawn | The bar goes to the other side of the zero line |
+| The first column is not `kind: 'date'`, or no column is `kind: 'number'` | | Shown | No line. "No dates to draw a line over.", or "No numbers to draw.", in place of the plot, and its table | Any first column is drawn, as names. Without numbers as for a line |
 | A column of another unit | | Shown | Not drawn, and said. It is in the table | Only the first column of numbers is drawn |
 | A row with fewer cells than columns | | Reported once in development (`DATA_ERROR`). The builder of section 3 never writes one | The row is left out | The same |
 
@@ -176,22 +167,33 @@ The page does not sort, for two reasons. A view is given a list in the order of 
 
 ```json
 { "parcels": { "asOf": "2026-12-14T06:00:00Z", "source": "dispatch log",
-    "columns": [{ "key": "week", "label": "Week of", "kind": "date" }, { "key": "parcels", "label": "Parcels", "kind": "number" }],
-    "rows": [{ "key": "w49", "cells": [{ "text": "2026-11-30" }, { "value": 45310 }] },
-             { "key": "w50", "cells": [{ "text": "2026-12-07" }, { "value": 48210 }] }] } }
+    "columns": [{ "key": "week", "label": "Week of", "kind": "date", "sorted": "ascending" }, { "key": "parcels", "label": "Parcels", "kind": "number" }],
+    "rows": [{ "key": "w49", "name": "2026-11-30", "cells": [{ "value": 45310 }] }, { "key": "w50", "name": "2026-12-07", "cells": [{ "value": 48210 }] }] } }
 ```
 
 A model then writes `{"id": "trend", "component": "LineChart", "title": "Parcels delivered per week", "data": {"@path": "/app/parcels"}}`.
 
 | The shape | For it | Against it |
 |---|---|---|
-| **Columns, and rows of cells in their order. Chosen** | A view computes nothing, so a server can draw the table. Headings and units come with the numbers. One binding | It is not what a query returns: one function makes it from records (`Dataset::from_records`, ticket D1). A model sees `cells` and not the names of the columns, so it cannot choose columns: the application places one table for each question. Each cell counts as a row against the cap |
+| **Columns, and rows of cells in their order. Chosen** | A view computes nothing, so a server can draw the table. Headings and units come with the numbers. One binding | It is not what a query returns: one function makes it from records (`Dataset::from_records`, ticket D1). The shape alone tells a model nothing: see below. It cannot choose columns, so the application places one table for each question. Each cell counts as a row against the cap |
 | Records with named members, and the model writes the columns | It is what a query returns. A model sees the names and can choose | A view would read `row[column.field]`, which no rule can say: a third rule and an open object type, in the page and in Rust. The model would write headings and units, and nothing checks them |
 | One list for each column | Good for a line | No table can be drawn from it without turning it round. One hole moves every value after it |
 
-**The application aggregates, always.** No component sums, averages, groups or samples. Two things a component works out, each from numbers that stand beside it: the change of a `Figure`, and a `share`. The sentence of a chart picks the first, the last, the lowest and the highest value and counts the holes.
+**What a model is told of a table.** By its shape a series by week and a list of depots read alike: `{columns: {key: string; kind: string; label: string}[]; rows: …}`. A model could tell them apart only by the name under `/app`: not whether there are dates, how many lines there would be, what the unit is, or whether the parts add up. So with D2 the application places a table with a sentence, `Drawing::with_dataset("parcels", "Parcels delivered in each week", dataset)`, and a figure in the same way. In place of the shape the model gets one line, in the user's role as the shape is, with every text quoted:
+- `/app/parcels: Dataset, "Parcels delivered in each week". 12 rows. "Week of" (date, ascending), "Parcels" (number)`
+- `/app/shares: Dataset, "Each depot's part of all parcels". 5 rows. "Depot" (text), "Share" (number, "percent"), "Parcels" (number)`
 
-**A page is sent a page of rows.** A surface holds 10,000 rows of lists ([SECURITY.md](SECURITY.md) section 6), and a cell is one. So a table of six columns can have about 1,400 rows, and a server refuses a surface past the cap. `Dataset::from_records` cuts at 200 rows unless told otherwise, and writes `total`.
+No cell is in it. A heading is, so an application that makes columns out of values, one for each customer, tells the model those values. Before D2 the application says the same in the conversation, as the comment on `with_data` advises.
+
+**The application aggregates, always.** No component sums, averages, groups or samples. One thing a component works out, from two numbers that stand beside each other: the change of a `Figure`.
+**A share needs the whole**, and a component sees only the rows it was sent. `Dataset::from_records` has the records before it cuts, so it makes the column: `share_of("parcels")` puts the shares, in percent, before the other numbers. The cut comes last, when the table is placed. It is an error when a value is missing or negative, when the sum is 0, or when the unit is `percent`. That a column holds averages it cannot see. `sorted_by` puts all records in order, also before the cut, and writes `sorted`.
+**The sentence of a chart** is worked out from the rows it has, and says "rows", because the data has no other word for them:
+- A line: "12 rows from 21 Sep to 7 Dec 2026. Lowest 38,120 (5 Oct), highest 48,210 (7 Dec). 1 row has no value."
+- Several lines: "12 rows from 21 Sep to 7 Dec 2026. Northgate: lowest 9,870 (5 Oct), highest 12,840 (7 Dec). Harbour: lowest …"
+- Bars: "5 rows. Highest: Northgate, 12,840. Lowest: Hillcrest, 5,690."
+- Any chart that is cut, by itself or by `total`: "12 of 180 rows. Of these the highest: Northgate, 12,840. …" It never claims the highest of all.
+
+**A page is sent a page of rows.** A surface holds 10,000 rows of lists ([SECURITY.md](SECURITY.md) section 6), and a cell is one. So a table of six columns can have about 1,600 rows, and a server refuses a surface past the cap. `Dataset::from_records` cuts at 200 rows unless told otherwise, and writes `total`.
 
 **What keeps a chart from saying what the data does not.**
 
@@ -203,12 +205,10 @@ A model then writes `{"id": "trend", "component": "LineChart", "title": "Parcels
 | One scale for a chart. A column of another unit is not drawn, and the chart says so | Two axes, which can be made to show anything |
 | Time is spaced by its dates, not by the number of the row | A month without data that looks like no time at all |
 | What is missing is a gap or a dash | A zero that nobody measured, a line across what is unknown |
-| What is cut is said: "200 of 12,400 rows", "12 of 180 shown" | A part taken for the whole |
-| The sentence under a chart is worked out from the data. No model writes it | A finding that the numbers do not hold |
-| The table of a chart is the data it was drawn from | A plot that cannot be checked |
+| What is cut is said: "200 of 12,400 rows", "12 of 180 rows". A share is made before the cut | A part taken for the whole |
+| The sentence and the table of a chart come from the data it was drawn from. No model writes them | A finding that the numbers do not hold, a plot that cannot be checked |
 
 Nothing here stops a wrong title, the wrong table for a question, or an application that added up wrongly. The catalog's instruction tells a model to name what is shown and not what it means.
-
 **A table written in place.** `bound` also takes the data itself, as the standard's types do, and an agent without an application behind it has nothing else. For a model behind our server the instruction says to bind. The evaluation of ticket D6 counts how often one writes rows instead. Only if that is not zero does the vocabulary need "a path and nothing else".
 
 ## 4. For everyone
@@ -217,16 +217,14 @@ Nothing here stops a wrong title, the wrong table for a question, or an applicat
 |---|---|---|---|
 | A screen reader hears | A `<table>` with its `<caption>`, `<th scope="col">` and `<th scope="row">`. Each cell with its headings, by the reader's own table keys | A group with the title as its name. Then the sentence. Then "Data table", which opens to the table. The plot is `aria-hidden`: all it shows is in those two | The name, the number, then "up 6.4 % from week 49 (45,310)" |
 | A keyboard | A heading that sorts is a `<button>` in its `<th>`. The box that scrolls takes the focus only while it scrolls | One stop: the summary of the table. Nothing in a plot is pressed, and nothing needs a pointer over it | No stop |
-| Without colour | Sorted is a mark and `aria-sort` | Lines differ by their dashes and have their names at their ends. One colour for all bars. Values stand in text | An arrow and the word. `good` adds a colour |
+| Without colour | Sorted is a mark and `aria-sort`, both from the data | Lines differ by their dashes and have their names at their ends. One colour for all bars. Values stand in text | An arrow and the word. `good` adds a colour |
 | Text at 200 %, and 320 pixels wide | A table may scroll sideways, and a cell may not (WCAG 1.4.10). The first column stays in sight | The plot is drawn for the width it has. Its text is sized in the page's units, and fewer marks are written on a narrow axis. Bars lie flat, so a name is never turned | Wraps |
 | Print | As on screen, without the buttons | The plot, the sentence, and the table opened where a stylesheet can open it (`::details-content`, in every current browser since September 2025) | As on screen |
-| Reduced motion | Nothing moves | Nothing moves, on drawing or on a change. So there is nothing to turn off | Nothing moves |
-| Forced colours | The system's | Marks in `CanvasText` | The system's |
+| Reduced motion; forced colours | Nothing moves; the system's | Nothing moves, on drawing or on a change; marks in `CanvasText` | Nothing moves; the system's |
 
 - **A table, not a grid.** A grid is for cells that a person moves between and changes. A screen reader already walks a `<table>` cell by cell. Sorting follows the sortable table of the ARIA Authoring Practices: `aria-sort` on the heading, a button inside it, the mark hidden from the button's name, and one sentence in the caption for all headings.
 - **The two parts of a chart's text.** WAI's tutorial for complex images asks for a short text that names the picture and a long one that holds what it shows, and notes that a description reached by `aria-describedby` loses its table. So the title names the figure, and the table is in it, as a table. The marks get no roles: the ARIA graphics module has some, but a plot of 500 points read mark by mark helps nobody, and the table has every one of them.
-- **Contrast.** A line or a bar has 3 to 1 against what is behind it, text 4.5 to 1 (WCAG 1.4.11, 1.4.3). The colours come from the properties that `basic.css` reads, and four more for the lines.
-- [A11Y-CHECK.md](A11Y-CHECK.md) gains steps for a table and a chart with the first ticket of each.
+- **Contrast.** A line or a bar has 3 to 1 against what is behind it, text 4.5 to 1 (WCAG 1.4.11, 1.4.3). The colours come from the properties that `basic.css` reads, and four more for the lines. [A11Y-CHECK.md](A11Y-CHECK.md) gains steps for a table and a chart with the first ticket of each.
 
 ## 5. How it is drawn
 
@@ -249,7 +247,16 @@ A component is a compiled view, as in the Basic Catalog: one module for the page
 | `Table` | The caption, the headings with `aria-sort`, every cell, `asOf` and the source. Numbers as above. The headings look like buttons and do nothing | Numbers and dates in the person's language. "200 of 12,400 rows". The buttons work |
 | `LineChart`, `BarChart` | The title, and the table behind "Data table", which opens without a script. With scripts off the plot's box is not there (`@media (scripting: none)`). With scripts on it is empty, and as high as it will be | The plot and the sentence. Nothing moves down |
 
-- **A plain number, then a written one.** `<data value={() => cell.value as number}>{() => cell.said}</data>`, and in the stylesheet `data:empty::before { content: attr(value) }`. The first HTML shows `48210`, and the page writes `48,210` into the same element. An application that wants no change between the two writes `text` itself, as [SSR.md](SSR.md) section 3 says of every formatted value. Without the stylesheet such a cell is empty until the page runs.
+- **A plain value, then a written one.** Every cell has the same two elements, so no view asks what kind it is. The name of a row has them too, in its `<th scope="row">`: `<td><span class="a2ui-plain">{() => cell.text}</span><span class="a2ui-said" data-value={() => cell.value}>{() => cell.said}</span></td>`.
+
+| A cell | The first HTML shows | `said`, from the page | Then it shows |
+|---|---|---|---|
+| Text, or a number with its own `text` | The text | Empty | The text |
+| A date | `2026-12-07` | "7 Dec 2026" | `said`. The plain one is hidden, so nothing stands twice: `.a2ui-plain:has(+ .a2ui-said:not(:empty))` |
+| A number | `48210`, from the attribute: `.a2ui-plain:empty + .a2ui-said:empty::before { content: attr(data-value) }` | "48,210" | `said` |
+| Empty | A dash, from the same kind of rule for `:not([data-value])` | "no value" | The dash. The words are there for a screen reader |
+
+- `said` finds the kind in `props.data.columns`, at the place of the cell and one. An application that wants no change between the two writes `text` itself, as [SSR.md](SSR.md) section 3 says of every formatted value. Without the stylesheet a number is blank until the page runs. A copy of this markup was compiled and drawn, and these rules held in Chrome.
 - **No plot from the server: recommended.** A plot there would need a third rule, a scale, held to the last digit in two languages, and round steps need a logarithm. Size L, for a picture that is there a moment earlier. It reopens when somebody needs a chart where no script runs.
 - **A policy without inline styles is enough.** Geometry is SVG attributes: `d`, `x`, `y`, `width`, `transform`. Colours and sizes are classes of `@getforma/a2ui-data/data.css`. There is no `style` attribute, no `<style>`, and no HTML sink, so Trusted Types has nothing to refuse. The directive `style-src-attr` is about the `style` attribute. The first chart ticket holds this with a test under the strict policy of [SECURITY.md](SECURITY.md) section 4.
 - **What the chart grammars leave to the page.** Vega-Lite draws 200 pixels wide unless told. Its `"container"` width is for single and layered views, and needs a size from outside the plot. Its `fit` "can not always ensure that all content remains visible". Its page on size has no word about a small screen or about text. These components have no size setting at all.
@@ -272,15 +279,13 @@ A component is a compiled view, as in the Basic Catalog: one module for the page
 
 ## 6. Three open points of the vocabulary
 
-[DEFINITION.md](DEFINITION.md) section 12 leaves three things out until an application needs one. This catalog needs none.
+[DEFINITION.md](DEFINITION.md) section 12 leaves three things out until an application needs one. This catalog needs none. It met other points. In section 2: a rule on a nested list, a list in another order, and a first value that is another setting. In section 7: what a view may know of the page.
 
 | Point | Needed here? | What it would cost |
 |---|---|---|
 | A catalog's own functions | No. How a number is written is a property of the data (`unit`), so a cell, an axis and a screen reader say it alike. Adding up is the application's | M. A word in `define.ts`, the document's `functions`, the signatures for a model. `createCatalog` takes `functions` already. On a server each one is late: nothing in the first HTML ([SSR.md](SSR.md) section 3) |
 | A parent from a third catalog | No. The four are leaves, and name no parents | S. The standard's `allowedParents` holds bare names (`a2ui_protocol.md:822`). The generator would be told which other catalogs it may know names from |
 | Ranges of numbers | No. No setting here is a number | S. A word in `define.ts`. The document, the page's checker and the text for a model read `minimum` and `maximum` already, because upstream's catalog has them |
-
-Two points that the three do not cover came up, and are in section 2: a list in another order, and a first value that is another setting. A third is in section 7: what a view may know of the page.
 
 ## 7. How it ships
 
@@ -291,7 +296,7 @@ Two points that the three do not cover came up, and are in section 2: a list in 
 | For | It is built as an application builds a catalog: `define`, `createCatalog`, a stylesheet, nothing private. Whatever it lacks, every application lacks. Its bytes and its version are its own | No fifth name. It can reach what the package keeps to itself |
 | Against | A fifth name in the inventories and in every release. Three things it cannot reach today, below | The byte gate counts every page entry of the package, or gets another exception. The Basic Catalog would no longer be the only catalog that is built with private parts |
 
-What an outside catalog cannot do today, and ticket D1 adds for every catalog:
+What an outside catalog cannot do today, and ticket D1 adds for every catalog, beside the rule on a nested list (section 2):
 
 | Missing | Today | Then |
 |---|---|---|
@@ -301,7 +306,7 @@ What an outside catalog cannot do today, and ticket D1 adds for every catalog:
 
 **In the page**, beside the Basic Catalog: `new MessageProcessor({ catalogs: [basicCatalog, dataCatalog] })`, and one more stylesheet.
 **On the wire**, in one surface: the surface names the Basic Catalog, and a component of this one says `"@catalogId"` (`a2ui_protocol.md:517-528`). Our page draws such a surface already (A-08 in [acceptance-matrix.md](acceptance-matrix.md)).
-**For a model behind our server**, not yet. `ModelKit::new` takes one document, and `@catalogId` is among what a model does not write (`crates/forma-a2ui/src/agent/tool.rs`). Ticket D2: the kit takes several documents, tells the model of all their components, and writes `@catalogId` itself from the component's name. Until then a model draws a `Table` or a `Figure` as a whole surface.
+**For a model behind our server**, not yet. `ModelKit::new` takes one document, and `@catalogId` is among what a model does not write (`crates/forma-a2ui/src/agent/tool.rs`). Ticket D2: the kit takes several documents, tells the model of all their components, and writes `@catalogId` itself from the component's name. It also takes the tables with their sentences (section 3). Until then a model draws a `Table` or a `Figure` as a whole surface. The text about this catalog, written by the generator in the copy of section 2, is 6,345 bytes, beside 20,568 for the Basic Catalog.
 **The id** follows [PROFILE.md](PROFILE.md) ("Catalog ids") and FORMA-503: the document is served at its address, and `v1` never changes once it is released.
 
 ## 8. What the wire allows
@@ -310,29 +315,25 @@ What an outside catalog cannot do today, and ticket D1 adds for every catalog:
 |---|---|---|
 | An agent writes for a catalog that the renderer knows. A renderer lists them, in the order it prefers | `a2ui_protocol.md:541, 1668` | A renderer that does not list this catalog is never sent a `Table`. Our server tells a model only of catalogs that the page and the server share (`ServedCatalogs`) |
 | A component whose catalog the renderer lacks is an error, `CATALOG_NOT_FOUND`. There is no fallback to another catalog | `a2ui_protocol.md:526, 1586` | The agent falls back, not the wire |
-| A catalog of one's own is the expected case: "most production applications will define their own catalog" | `a2ui_protocol.md:541` | A catalog under our address is to any other renderer a custom catalog like any other |
-| Catalogs mix in one surface | `a2ui_protocol.md:517-528` | Section 7 |
 | Developers of renderers and agents "must agree on shared catalogs with well-known IDs" | `a2ui_protocol.md:547` | The document is public at its id. A renderer of another make that wants these four reads it there |
 
 **What an agent sends to a renderer without this catalog:** the Basic Catalog, as in section 1. A `Text` for a figure, a `List` of `Row`s for a few rows, an `Image` for a chart if its server can draw one. That is less, and it is the same data.
-
 **What the standard's documents say of charts.** The protocol names none. Its suites use a chart as their example of a second catalog: `LineChart` and `BarChart` in a `chart_catalog` (`core/multi_catalog.yaml:32-33, 129-130`), and a `Chart` with `"values": [1, 2, 3]` written in place (`examples/chart_series.json:16-17`). Upstream also publishes a VegaChart catalog, which a vendored suite names (`core/catalog.yaml:767-771`) and [PROFILE.md](PROFILE.md) declines. It has one component, whose `spec` is a whole Vega-Lite specification as any JSON value. A model then writes the data and the program that draws it. Nobody can check either, there is no table behind the picture, and the page needs the library. This proposal goes the other way on each of the four. By AU-16 it is offered upstream once it has been of use.
 
 ## 9. The tickets
 
-Not filed. Each is of use without the next.
+Not filed. **D1 and D2 are the first step.** Each later one is of use without the next.
 
 | | Ticket | Size | Holds |
 |---|---|---|---|
-| D1 | `Table` and `Figure`, the package, the data | L | The package and its catalog. `Table`, `Figure`, `data.css`. `Dataset::from_records` in `forma-a2ui`. The three additions of section 7. The rule on a nested list, tried first. Tests: every string as text; no row, one, 200, more than the cap; missing and negative values; the same DOM from the server and from the page; scripts off; 200 % and 320 pixels; both colour schemes as pictures; the size ratchet |
-| D2 | A model draws with two catalogs | M | `ModelKit` with several documents, and `@catalogId` written for the model. An example: a `Column` with two `Figure`s, a `Text` and a `Table` |
+| D1 | `Table` and `Figure`, the package, the data | L | The package and its catalog. `Table`, `Figure`, `data.css`. `Dataset::from_records` in `forma-a2ui`, with `sorted_by` and `share_of`. In the generator the rule on a nested list: `read.ts` and `emit.ts` (section 2). The three additions of section 7. Tests: every string as text; each kind of cell before and after the page runs; the mark while a sort is on its way and after it failed; no row, one, 200, more than the cap; missing and negative values; the same DOM from the server and from the page; scripts off; 200 % and 320 pixels; both colour schemes as pictures; the size ratchet |
+| D2 | A model draws with two catalogs | M | `ModelKit` with several documents, and `@catalogId` written for the model. `with_dataset`, and the line for a model in place of the shape. An example: a `Column` with two `Figure`s, a `Text` and a `Table` |
 | D3 | `LineChart` | M | `plot.js`: scale, steps, the line with its gaps, names at the ends, the sentence, a new width. Its table. Tests under the strict policy, in forced colours, in print |
-| D4 | `BarChart`, with `share` | S | On D3 |
+| D4 | `BarChart` | S | On D3 |
 | D5 | Sorting in the page, for a table that is whole | M | The third rule, "the order of a list by a state", with its decision in [DEFINITION.md](DEFINITION.md) section 8. In the page only: the first HTML keeps the order of the data |
 | D6 | What a model does with it | S | Twenty questions about data, as FORMA-515 asks of the Basic Catalog: a valid first reply, the component that fits the question, and no row written in place |
 
-**D1 alone** answers questions 1 and 5 with what the Basic Catalog cannot say, in the first HTML and with scripts off. It answers question 3 as a sorted table. And it proves the shape of the data, on which the two charts only draw.
-
+**D1 and D2** answer questions 1 and 5 with what the Basic Catalog cannot say, in the first HTML and with scripts off, and questions 3 and 4 as a sorted table and a column of shares. And they prove the shape of the data, on which the two charts only draw. **D1 alone** is enough for an application that writes its own surfaces, because on the wire the two catalogs mix already. For a model it is the limit on the first page.
 **With the build**, elsewhere: a fifth name in the inventories and in section 2 of [ARCHITECTURE.md](ARCHITECTURE.md), which needs its own word because the approved plan names four; a row for the catalog in [PROFILE.md](PROFILE.md); the steps of [A11Y-CHECK.md](A11Y-CHECK.md).
 
 ## Sources
@@ -342,9 +343,8 @@ The standard is cited by line from the vendored files under `spec/vendor/a2ui/up
 | For | Source |
 |---|---|
 | Sorting a table | W3C, ARIA Authoring Practices Guide, "Sortable Table Example", w3.org/WAI/ARIA/apg/patterns/table/examples/sortable-table/ |
-| The text of a chart | W3C WAI, Images Tutorial, "Complex Images", w3.org/WAI/tutorials/images/complex/ |
+| The text of a chart; roles for its marks | W3C WAI, Images Tutorial, "Complex Images", w3.org/WAI/tutorials/images/complex/; WAI-ARIA Graphics Module 1.0, Recommendation of 2 October 2018 |
 | Contrast of lines and slices; a table at 320 pixels | W3C, Understanding WCAG 2.2: 1.4.11 Non-text Contrast, and 1.4.10 Reflow, which excepts data tables, though "individual cells would still need to meet Reflow" |
-| Roles for the marks of a chart | W3C, WAI-ARIA Graphics Module 1.0, Recommendation of 2 October 2018 |
 | `scripting`, `::details-content`, `style-src-attr` | MDN Web Docs, the pages of those names |
 | What a grammar says of size | Vega-Lite documentation, "Customizing Size", vega.github.io/vega-lite/docs/size.html |
 | Length against angle | W. S. Cleveland and R. McGill, "Graphical Perception", Journal of the American Statistical Association 79 (387), 1984 |

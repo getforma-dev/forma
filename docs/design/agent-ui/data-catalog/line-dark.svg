@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 268" width="560" height="268" role="img" aria-label="Drawing of the proposed LineChart: parcels delivered per week, with a gap where a week has no figure" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="13">
-  <title>Drawing of the proposed LineChart: parcels delivered per week, with a gap where a week has no figure</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 268" width="560" height="268" role="img" aria-label="Drawing of the proposed LineChart: parcels delivered per week, with a gap where a row has no value" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="13">
+  <title>Drawing of the proposed LineChart: parcels delivered per week, with a gap where a row has no value</title>
   <rect width="560" height="268" fill="#131316"/>
   <text x="20" y="30" fill="#e6e6ea" font-size="15" font-weight="600">Parcels delivered per week</text>
-  <text x="20" y="50" fill="#a9a9b4" font-size="12">12 weeks from 21 Sep to 7 Dec 2026. Lowest 38,120 (5 Oct), highest 48,210 (7 Dec).</text>
-  <text x="20" y="66" fill="#a9a9b4" font-size="12">1 week has no figure.</text>
+  <text x="20" y="50" fill="#a9a9b4" font-size="12">12 rows from 21 Sep to 7 Dec 2026. Lowest 38,120 (5 Oct), highest 48,210 (7 Dec).</text>
+  <text x="20" y="66" fill="#a9a9b4" font-size="12">1 row has no value.</text>
   <line x1="64" x2="470" y1="208" y2="208" stroke="#2e2e36"/>
   <text x="56" y="212" fill="#a9a9b4" font-size="12" text-anchor="end">35,000</text>
   <line x1="64" x2="470" y1="164.66666666666666" y2="164.66666666666666" stroke="#2e2e36"/>
