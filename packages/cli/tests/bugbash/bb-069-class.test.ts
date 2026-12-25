@@ -73,8 +73,8 @@ describe('A. the errno of a service failure (BB-069)', () => {
   for (const errno of ['ENOENT', 'EPIPE']) {
     it(`control, the built bin: a service that cannot be spawned for ${errno} keeps CLI-003 with npm ci, exit 3`, () => {
       const r = checkBin(app(unspawnableEsbuild(errno)));
-      expect(r.body).toMatchObject({ ok: false, code: 'CLI-003', next: ['npm ci'] });
-      expect(r.body!.message).toBe(`esbuild's build service did not run (${errno}), so no page was checked; run npm ci, then forma check again`);
+      expect(r.body).toMatchObject({ ok: false, code: 'CLI-003', next: ['cd admin && npm ci'] });
+      expect(r.body!.message).toBe(`esbuild's build service did not run (${errno}), so no page was checked; run npm ci in admin/, then forma check again`);
       expect(r.exit).toBe(3);
       expect(r.stderr).toBe('');
     });
