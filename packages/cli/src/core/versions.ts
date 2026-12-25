@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { CARGO_LOCK_CAP, readToml, type TomlValue } from './cargo.js';
 import { parseJson } from './json.js';
 import { CliRefusal } from './codes.js';
-import { appPackageInfo, CONFIG_FILE_CAP, containedPath, DEV_LEFT_OUT, fromNpmDir, includeDev, INSIDE_STACK_INFO, notReadInfo, npmInstallVerb, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
+import { appPackageInfo, CONFIG_FILE_CAP, containedPath, declaresPackage, fromNpmDir, includeDev, INSIDE_STACK_INFO, leftOut, notReadInfo, npmInstallVerb, npmLock, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
 import { cap, isInsideRel, projectText, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
 import { cargoRangeAdmitsVersion, rangeAdmitsMinor, rangeAdmitsVersion, STRICT_SEMVER } from './semver-range.js';
 export { olderVersion, STRICT_SEMVER } from './semver-range.js';
@@ -329,6 +329,39 @@ export function installedAbove(npmDir: string, name: string): boolean {
   return false;
 }
 
+/** Who installed the app's packages: pnpm or yarn by its lockfile in the npm folder, pnpm also by its store behind @getforma/core, since a workspace has the lockfile above; else npm. */
+function packageManager(npmDir: string): 'npm' | 'pnpm' | 'yarn' {
+  let core = '';
+  try {
+    core = realpathSync.native(path.join(npmDir, 'node_modules', '@getforma', 'core'));
+  } catch {
+    // Not installed, or a link that leads nowhere.
+  }
+  if (isFile(path.join(npmDir, 'pnpm-lock.yaml')) || core.split(path.sep).includes('.pnpm')) return 'pnpm';
+  return isFile(path.join(npmDir, 'yarn.lock')) ? 'yarn' : 'npm';
+}
+
+/** What npm, yarn 1, yarn 2 and later, and pnpm leave in node_modules when an install has ended. */
+const INSTALL_RECORDS = ['.package-lock.json', '.yarn-integrity', '.yarn-state.yml', '.modules.yaml'];
+
+/** Whether the app's packages were ever installed: a lockfile beside its package.json says so, or a record in a node_modules there or above. Of a record only the existence is looked at. */
+function everInstalled(npmDir: string): boolean {
+  if (packageManager(npmDir) !== 'npm' || npmLock(npmDir) !== null) return true;
+  for (let dir = npmDir, below = ''; dir !== below; below = dir, dir = path.dirname(dir)) {
+    if (INSTALL_RECORDS.some((name) => existsSync(path.join(dir, 'node_modules', name)))) return true;
+  }
+  return false;
+}
+
+/** The command that adds packages to the app's dev dependencies, for its npm folder; `flags` are npm's. At the root of a workspace pnpm and yarn 1 refuse to add without a flag of their own. */
+function addCommand(npmDir: string, by: 'npm' | 'pnpm' | 'yarn', packages: string, flags: string): string {
+  if (by === 'npm') return `npm i -D ${packages}${flags}`;
+  if (by === 'pnpm') return `pnpm add -D${isFile(path.join(npmDir, 'pnpm-workspace.yaml')) ? ' -w' : ''} ${packages}`;
+  const lock = readContained(npmDir, path.join(npmDir, 'yarn.lock'), CARGO_LOCK_CAP);
+  const root = lock.ok && lock.text.includes('# yarn lockfile v1') && readJson(path.join(npmDir, 'package.json'))?.workspaces !== undefined;
+  return `yarn add -D${root ? ' -W' : ''} ${packages}`;
+}
+
 /**
  * Whether `file` is in a folder above the app's `root`: with a Cargo.toml there,
  * cargo may take the app for a member of its workspace, and use a Cargo.lock
@@ -353,20 +386,24 @@ function dependencyRange(name: string, requested: string): string {
 }
 
 /** npm ci requires live declarations to agree with the actual resolutions. */
-function lockAccepts(doc: unknown, name: string, requested: string): boolean {
-  const version = lockedVersion(doc, name);
-  const spec = dependencyRange(name, requested);
-  if (version !== null) {
-    const fits = rangeAdmitsVersion(spec, version);
-    if (fits !== null) return fits;
+export function lockAccepts(doc: unknown, name: string, requested: string): boolean {
+  const packages = field(doc, 'packages');
+  const entry = field(packages, `node_modules/${name}`);
+  // A linked package, such as one of the app's own workspace, has no version there.
+  if (field(entry, 'link') !== true) {
+    const version = lockedVersion(doc, name);
+    const spec = dependencyRange(name, requested);
+    if (version !== null) {
+      const fits = rangeAdmitsVersion(spec, version);
+      if (fits !== null) return fits;
+    }
+    // A registry range still needs a real version to compare.
+    if (rangeAdmitsMinor(spec, '0.0') !== null) return false;
   }
   // A modern lock records the original request for a tag, tarball, or link.
-  // A registry range still needs a real version to compare.
-  if (rangeAdmitsMinor(spec, '0.0') !== null) return false;
-  const packages = field(doc, 'packages');
   const root = field(packages, '');
-  const saved = field(field(root, 'devDependencies'), name) ?? field(field(root, 'optionalDependencies'), name) ?? field(field(root, 'dependencies'), name);
-  return requested === saved && field(packages, `node_modules/${name}`) !== undefined;
+  const saved = ['devDependencies', 'optionalDependencies', 'dependencies', 'peerDependencies'].map((group) => field(field(root, group), name)).find((range) => range !== undefined);
+  return requested === saved && entry !== undefined;
 }
 
 /** The install that repairs every mismatched npm dependency without changing
@@ -529,13 +566,32 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   const missing = partial ? [] : REQUIRED.filter((name) => versions[name] === undefined);
   if (missing.length > 0) {
     const dev = includeDev(project.npmDir);
-    const why = dev && DEV_LEFT_OUT;
+    const why = leftOut(dev);
+    const hoisted = notRead.size === 0 && missing.some((n) => installedAbove(project.npmDir, n));
+    const member = hoisted ? workspaceDependency(project.npmDir) : null;
+    const by = packageManager(project.npmDir);
+    // BB-252: no install brings a package that package.json does not declare. Where there was none yet, the install comes first.
+    const declares = (n: string) => declaresPackage(path.join(project.npmDir, 'package.json'), (name) => name === `@getforma/${n}`);
+    const undeclared = notRead.size > 0 || (member !== null && by === 'npm') || !everInstalled(project.npmDir) ? [] : missing.filter((n) => declares(n) === false);
+    if (undeclared.length > 0) {
+      const core = raw.core ?? '';
+      // A minor alone takes no prerelease.
+      const version = STRICT_SEMVER.test(core) && /^[\d.]+-/.test(core) ? core : (projectMinor(core) ?? majorMinor(cliVersion));
+      const add = addCommand(project.npmDir, by, undeclared.map((n) => `@getforma/${n}@${version}`).join(' '), `${hoisted ? ' --no-workspaces' : ''}${dev}`);
+      const names = (list: readonly string[]) => list.map((n) => `@getforma/${n}`).join(', ');
+      const them = undeclared.length > 1 ? 'them' : 'it';
+      throw new CliRefusal(
+        'CLI-003',
+        `Forma is not installed in ${where}: missing ${names(missing)}, and ${project.mode === 'stack' ? 'admin/' : ''}package.json does not declare ${undeclared.length < missing.length ? names(undeclared) : them}; a shared package or a monorepo root is no app of its own: run forma in the app's folder, or add ${them} with the next line${by === 'npm' ? why : ''}`,
+        [fromNpmDir(project, cwd, add)],
+        { dir: project.npmDir, untrusted_fields: ['dir'] },
+      );
+    }
     // BB-114: hoisted to a node_modules above (an npm or yarn workspace), so
     // `npm ci` would change nothing. --no-workspaces installs the folder by
     // itself; --install-strategy=nested keeps the places the lock names.
-    if (notRead.size === 0 && missing.some((n) => installedAbove(project.npmDir, n))) {
+    if (hoisted) {
       const [above, own] = project.mode === 'stack' ? ['admin/', 'admin/node_modules'] : ['the app root', "the app root's node_modules"];
-      const member = workspaceDependency(project.npmDir);
       const install = `npm ${NO_WORKSPACES}${dev}`;
       const line = fromNpmDir(project, cwd, install);
       const from = line === install ? `in ${where}` : 'from this directory';
@@ -564,7 +620,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     const install = `npm ${npmInstallVerb(project.npmDir)}${dev}`;
     throw new CliRefusal(
       'CLI-003',
-      `${unfinished[0]} has no ${projectText(unfinished[1], 120)}, a file its package.json names: the install was not finished; run ${install} in ${where}${dev && DEV_LEFT_OUT}`,
+      `${unfinished[0]} has no ${projectText(unfinished[1], 120)}, a file its package.json names: the install was not finished; run ${install} in ${where}${leftOut(dev)}`,
       [fromNpmDir(project, cwd, install)],
       { dir: project.npmDir, untrusted_fields: ['dir'] },
     );

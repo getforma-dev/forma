@@ -30,7 +30,7 @@ import { CliRefusal } from './codes.js';
 import type { CatalogueEntry, CatalogueLookup, RawDiagnostic } from './render.js';
 import type { SsrEntry } from './entries.js';
 import { LOAD_GUARD, loadGuardPlugin, SOURCE_FILE_CAP, type OddFile, type OddWhy } from './source-guard.js';
-import { DEV_LEFT_OUT, includeDev, outsideModulesRefusal, readJsonFile, readRegular } from './project.js';
+import { includeDev, leftOut, outsideModulesRefusal, readJsonFile, readRegular, repairVerb } from './project.js';
 import { projectText } from './render.js';
 import { shownVersion, versionInText } from './versions.js';
 
@@ -138,8 +138,8 @@ export function importTarget(pkg: Record<string, unknown>, allowMain: boolean, e
 /** CLI-003 for a package that cannot be used as it is installed: `what`, the install that restores it, then `after` in the message. */
 function reinstall(npmDir: string, what: string, detail?: Record<string, unknown>, after = ''): CliRefusal {
   const dev = includeDev(npmDir);
-  const line = `npm ci${dev}`;
-  return new CliRefusal('CLI-003', `${what}; run ${line}${after}${dev && DEV_LEFT_OUT}`, [line], detail);
+  const line = `npm ${repairVerb(npmDir)}${dev}`;
+  return new CliRefusal('CLI-003', `${what}; run ${line}${after}${leftOut(dev)}`, [line], detail);
 }
 
 /**
@@ -218,6 +218,12 @@ const MESSAGE_FIXES: readonly { code: string; message: string; fix: string }[] =
     code: 'RENDER-601',
     message: 'owner reuse key requires',
     fix: "render_owner's reuse key (its third argument) is 1 to 128 of A-Z a-z 0-9 - _ . : (no / or space): a fixed name per owner, never the route path.",
+  },
+  {
+    // forma-server 3.2.0's check of a layout's outlet div.
+    code: 'RENDER-601',
+    message: 'owner outlet must be',
+    fix: `The outlet in the layout's page file is exactly <div data-forma-outlet="main"></div>, with no other attribute, no children and not inside an island; put a class on an element around it.`,
   },
 ];
 

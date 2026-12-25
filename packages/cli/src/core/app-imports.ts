@@ -10,11 +10,13 @@
 // - a package that node_modules links in from inside the app root, by its
 //   package.json: `exports`, else `browser`, `module` or `main`, else an index.
 //
-// An installed package is not the app's source, and is not opened. Neither is a
-// config or a package outside the app root: what was not read is told apart
-// from what is not there, so that the lint can say it (D71f). Two rare forms of a
-// linked package's package.json have no effect here: a `browser` map of files,
-// and a `require` condition beside `import`.
+// An installed package is not the app's source: its package.json says where a
+// name leads (BB-257), and the walk opens none of its files. Nothing of a config
+// or a package outside the app root is read: what was not read is told apart
+// from what is not there, so that the lint can say it (D71f). An import of a
+// folder there leads to the folder, whatever its package.json names (BB-253).
+// Two rare forms of a package's package.json have no effect here: a `browser`
+// map of files, and a `require` condition beside `import`.
 //
 // A name is compared with every key of `paths`, `imports` or `exports`. For a
 // table that no app has (20,000 `paths`) that takes seconds, and is left so.
@@ -27,15 +29,28 @@ import { inNodeModules, realOrNull, type LinkedPackages } from './linked-package
 import { CONFIG_FILE_CAP, readContained } from './project.js';
 import { isInsideRel } from './render.js';
 
-/** Where an import leads; null for an installed package, or one that is not there. */
+/** Where an import leads; null for the name of a package that is not there, or of an installed one that has no file for it. */
 export type Lead =
-  /** A file: a source or not, inside the app root or not. `byName`: a package's name led there. */
+  /** A file: a source or not, inside the app root or not; or a folder outside it. `byName`: a package's name led there. */
   | { file: string; byName: boolean }
-  /** The real folder of a package that is linked in from outside the app root. */
-  | { linked: string }
+  /**
+   * The real folder of a package that is linked in from outside the app root.
+   * Its package.json is not read: `file` is what the import names, as written.
+   */
+  | { linked: string; file: string; byName: true }
   /** An alias or a package of the app's, and no file was found for it; or it may be an alias of a config that was not read (`config`). */
   | { nowhere: 'file' | 'config' }
   | null;
+
+/** An import that esbuild drops in TypeScript, since the file uses none of its names as a value: one of them is not marked as a type ('value'), or none is left ('type'). */
+export type Unused = 'value' | 'type';
+
+export interface AppImports {
+  /** Where the import `specifier` of a file leads: `dir` is the real folder of the file. */
+  (dir: string, specifier: string): Lead;
+  /** Which of those the build keeps all the same in the files of a folder, by an option of tsconfig.json. */
+  unusedKept(dir: string): readonly Unused[];
+}
 
 type Table = Record<string, unknown>;
 const isTable = (value: unknown): value is Table => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -105,18 +120,29 @@ function target(value: unknown, depth = 0): string | null {
   return null;
 }
 
+const CONFIG_DIR = '${configDir}';
+
 /** What a tsconfig.json, with what it extends, says of imports. */
 interface Aliases {
+  /** The folder of that tsconfig.json: what a leading `${configDir}` stands for, also in a config that it extends (BB-258). */
+  dir: string;
   paths?: Table;
   /** The folder of the config that holds `paths`: they are relative to it where there is no baseUrl. */
   pathsIn?: string;
   baseUrl?: string;
+  /** The options that keep an unused import. */
+  verbatimModuleSyntax?: unknown;
+  importsNotUsedAsValues?: unknown;
+  preserveValueImports?: unknown;
+  /** The names that JSX calls. */
+  jsxFactory?: unknown;
+  jsxFragmentFactory?: unknown;
   /** One of the configs was not read: it is outside the app root, not there, or not JSON. */
   partial: boolean;
 }
 
-/** Leads the imports of an app: `dir` is the real folder of the file that holds one. What was read is kept for the life of the function, one run of the layer. */
-export function appImports(root: string, packages: LinkedPackages): (dir: string, specifier: string) => Lead {
+/** Leads the imports of an app. What was read is kept for the life of the function, one run of the layer. */
+export function appImports(root: string, packages: LinkedPackages): AppImports {
   const isTop = (dir: string) => dir === root || path.dirname(dir) === dir;
 
   const tables = new Map<string, Table | null>();
@@ -142,10 +168,16 @@ export function appImports(root: string, packages: LinkedPackages): (dir: string
   /** The folder of the nearest package.json, from a folder of the app up to its root. */
   const scopeOf = (dir: string): string | null => (manifest(dir) !== null ? dir : isTop(dir) ? null : scopeOf(path.dirname(dir)));
 
+  /** Whether something is at a path, and is outside the app root. */
+  const isOutside = (p: string): boolean => {
+    const real = realOrNull(p);
+    return real !== null && !isInsideRel(path.relative(root, real));
+  };
   const fileOf = (base: string) => filesTried(base).find(isFile) ?? null;
-  /** The file of a folder: what its package.json's browser, module or main names, else its index. */
+  /** The file of a folder: what its package.json's browser, module or main names, else its index. The folder itself, where its package.json is outside the app root. */
   const fileIn = (folder: string): string | null => {
     const own = manifest(folder);
+    if (own === null && isFile(path.join(folder, 'package.json')) && isOutside(folder)) return folder;
     for (const field of ['browser', 'module', 'main']) {
       const main = own?.[field];
       const found = typeof main === 'string' ? fileOf(path.join(folder, main)) ?? fileOf(path.join(folder, main, 'index')) : null;
@@ -171,23 +203,28 @@ export function appImports(root: string, packages: LinkedPackages): (dir: string
   };
 
   const configs = new Map<string, Aliases>();
-  const aliasesIn = (config: string, depth = 0): Aliases => {
-    const known = configs.get(config);
+  /** What a config says, read for the tsconfig.json of the folder `start`. */
+  const aliasesIn = (config: string, start = path.dirname(config), depth = 0): Aliases => {
+    const key = `${start}\0${config}`;
+    const known = configs.get(key);
     if (known) return known;
     const own = depth < EXTENDS_DEPTH ? table(config) : null;
-    const found: Aliases = { partial: own === null };
-    configs.set(config, found);
+    const found: Aliases = { dir: start, partial: own === null };
+    configs.set(key, found);
     const dir = path.dirname(config);
     for (const name of [own?.extends ?? []].flat()) {
       const base = typeof name === 'string' ? extended(dir, name) : null;
-      const from: Aliases = base === null ? { partial: true } : aliasesIn(base, depth + 1);
+      const from: Aliases = base === null ? { dir: start, partial: true } : aliasesIn(base, start, depth + 1);
       Object.assign(found, from, { partial: found.partial || from.partial });
     }
     const options = isTable(own?.compilerOptions) ? own.compilerOptions : {};
-    if (typeof options.baseUrl === 'string') found.baseUrl = path.resolve(dir, options.baseUrl);
+    if (typeof options.baseUrl === 'string') found.baseUrl = pathOf(found, dir, options.baseUrl);
     if (isTable(options.paths)) Object.assign(found, { paths: options.paths, pathsIn: dir });
+    for (const name of ['verbatimModuleSyntax', 'importsNotUsedAsValues', 'preserveValueImports', 'jsxFactory', 'jsxFragmentFactory'] as const) if (name in options) found[name] = options[name];
     return found;
   };
+  /** The path that a config gives, from the folder `from` unless it is written with `${configDir}`. */
+  const pathOf = (aliases: Aliases, from: string, name: string) => (name.startsWith(CONFIG_DIR) ? path.join(aliases.dir, name.slice(CONFIG_DIR.length)) : path.resolve(from, name));
   /** The config that an `extends` names: by its path, or in a package. */
   const extended = (dir: string, name: string): string | null => {
     const [, pkg = '', rest = ''] = PACKAGE.exec(name) ?? [];
@@ -211,31 +248,29 @@ export function appImports(root: string, packages: LinkedPackages): (dir: string
     const rel = path.relative(root, p);
     return inNodeModules(isInsideRel(rel) ? rel : p);
   };
-  /** A file that was found: as it was reached, or by its real path where that went through node_modules; null for an installed package's. */
-  const to = (file: string, byName = false): Lead => {
-    if (!installed(file)) return { file, byName };
-    const real = realOrNull(file);
-    return real === null || installed(real) ? null : { file: real, byName };
-  };
+  /** What was found: as it was reached, or by its real path where that went through node_modules. */
+  const to = (file: string, byName = false): Lead => ({ file: (installed(file) ? realOrNull(file) : null) ?? file, byName });
 
   const lead = (dir: string, specifier: string): Lead => {
     if (RELATIVE.test(specifier)) {
       const base = path.resolve(dir, specifier);
       const file = FOLDER.test(specifier) ? fileIn(base) : at(base);
-      return file === null ? null : to(file);
+      return file !== null ? to(file) : isOutside(base) ? to(base) : null;
     }
     const aliases = aliasesFor(dir);
     const alias = aliases?.paths ? matched(aliases.paths, specifier) : null;
     // An alias to declarations is TypeScript's alone.
     const targets = [alias?.value ?? []].flat().filter((name): name is string => typeof name === 'string' && !DECLARATIONS.test(name));
-    const bases = targets.map((name) => path.resolve(aliases!.baseUrl ?? aliases!.pathsIn!, name.replace('*', () => alias!.star)));
+    const bases = targets.map((name) => pathOf(aliases!, aliases!.baseUrl ?? aliases!.pathsIn!, name.replace('*', () => alias!.star)));
     if (aliases?.baseUrl !== undefined) bases.push(path.join(aliases.baseUrl, specifier));
     if (path.isAbsolute(specifier)) bases.push(specifier);
     for (const base of bases) {
       const file = at(base);
       if (file !== null) return to(file);
     }
-    const nowhere: Lead = { nowhere: aliases?.partial && alias === null ? 'config' : 'file' };
+    // A folder outside the app root is there, whatever the build finds in it.
+    const outside = bases.find(isOutside);
+    const nowhere: Lead = outside !== undefined ? to(outside) : { nowhere: aliases?.partial && alias === null ? 'config' : 'file' };
     const scope = scopeOf(dir);
     const own = scope === null ? null : manifest(scope);
     if (specifier.startsWith('#')) {
@@ -250,17 +285,28 @@ export function appImports(root: string, packages: LinkedPackages): (dir: string
     const [, name = '', rest = ''] = PACKAGE.exec(specifier) ?? [];
     // A package with exports may name itself.
     const folder = own?.name === name && own.exports ? scope : packages.folder(dir, name);
-    if (folder === null) return alias !== null || aliases?.partial || !NPM_NAME.test(name) ? nowhere : null;
-    if (installed(folder)) return null;
-    if (!isInsideRel(path.relative(root, folder))) return { linked: folder };
+    if (folder === null) return alias !== null || aliases?.partial || outside !== undefined || !NPM_NAME.test(name) ? nowhere : null;
+    if (!installed(folder) && !isInsideRel(path.relative(root, folder))) return { linked: folder, file: path.join(folder, rest), byName: true };
     const exports = manifest(folder)?.exports ?? null;
     const file = exports !== null ? exported(folder, given(exports, `.${rest}`)) : rest ? at(path.join(folder, rest)) : fileIn(folder);
-    return file === null ? { nowhere: 'file' } : to(file, true);
+    return file !== null ? to(file, true) : installed(folder) ? null : { nowhere: 'file' };
   };
   const leads = new Map<string, Lead>();
-  return (dir, specifier) => {
+  const known = (dir: string, specifier: string): Lead => {
     const key = `${dir}\0${specifier}`;
     if (!leads.has(key)) leads.set(key, lead(dir, specifier));
     return leads.get(key)!;
   };
+  return Object.assign(known, {
+    unusedKept(dir: string): Unused[] {
+      const { verbatimModuleSyntax, importsNotUsedAsValues, preserveValueImports, jsxFactory = 'h', jsxFragmentFactory = 'Fragment', partial } = aliasesFor(dir) ?? {};
+      if (verbatimModuleSyntax === true || importsNotUsedAsValues === 'preserve' || importsNotUsedAsValues === 'error') return ['value', 'type'];
+      const kept: Unused[] = [];
+      // Where JSX calls other names than the build's own, any name may be used.
+      if (preserveValueImports === true || jsxFactory !== 'h' || jsxFragmentFactory !== 'Fragment') kept.push('value');
+      // A config that was not read may hold verbatimModuleSyntax. Then the build keeps an import whose names are all marked as types.
+      if (partial && verbatimModuleSyntax === undefined) kept.push('type');
+      return kept;
+    },
+  });
 }
