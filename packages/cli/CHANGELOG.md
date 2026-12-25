@@ -9,6 +9,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `forma mcp` starts in an app whose `admin/` was installed by pnpm, or by npm
   with `install-strategy=linked`. It refused with `CLI-015`, although the CLI
   was inside the app's own `admin/node_modules`.
+- `forma add` takes a source file that starts with a UTF-8 byte order mark, and
+  keeps the mark. For such a `src/main.rs` it said that imports were missing
+  which were there.
 
 ## [3.2.5]
 

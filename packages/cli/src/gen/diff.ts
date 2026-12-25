@@ -28,9 +28,10 @@ export function newFile(path: string, text: string): FileChange {
   return { path, before: null, after: text, edits: [] };
 }
 
-/** A file that forma add edits. Edits that start at one place keep their given order; none may overlap. */
-export function editedFile(path: string, before: string, edits: readonly Edit[]): FileChange {
-  const sorted = inOrder(edits);
+/** A file that forma add edits. Edits that start at one place keep their given order; none may overlap. They are places in `text`, which stands after the file's `mark`. */
+export function editedFile(path: string, { mark, text }: { mark: string; text: string }, edits: readonly Edit[]): FileChange {
+  const before = mark + text;
+  const sorted = inOrder(edits).map((edit) => ({ ...edit, start: edit.start + mark.length, end: edit.end + mark.length }));
   return { path, before, after: applyEdits(before, sorted), edits: sorted };
 }
 
