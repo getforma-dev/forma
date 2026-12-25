@@ -86,6 +86,11 @@ describe('scriptAgent', () => {
     expect(agent.open).toBe(0);
   });
 
+  it('a cut is an error of the connection for whoever reads the body, and not its end', async () => {
+    const { body } = await scriptAgent([...message('a', 'Half'), cut]).fetch('/run', { body: JSON.stringify(REQUEST) });
+    await expect(new Response(body).text()).rejects.toThrow('the connection was lost');
+  });
+
   it('makes an answer of the request, also piece by piece when the test says so', async () => {
     let go = (): void => undefined;
     const { agent, client, run, said } = page([]);
