@@ -37,7 +37,8 @@
 // by a relative path, is not there (BB-126, BB-169); or a module of it imports,
 // in whatever way, a file that the build has no loader for, wherever that is
 // (BB-184, BB-257); or it imports JSON that is not strict JSON, which the
-// installed esbuild judges (BB-265). A server-rendered page's is the compiler layer's to find,
+// installed esbuild judges, as it does a package.json of the app that the build
+// reads (BB-265, BB-266). A server-rendered page's is the compiler layer's to find,
 // but for what a package's name leads to. On build.ts: a navigation group's
 // client file that is not there (BB-169).
 //
@@ -50,7 +51,7 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
-import { appImports, BUILD_EXTENSIONS, filesTried, isFile, jsonError, RELATIVE, type AppImports, type Unused } from './app-imports.js';
+import { appImports, BUILD_EXTENSIONS, filesTried, isFile, jsonError, RELATIVE, type AppImports, type NotStrict, type Unused } from './app-imports.js';
 import { BUNDLE_FAILURE, missingEntry } from './compiler.js';
 import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
@@ -718,10 +719,10 @@ function mayBeSource(file: string): boolean {
   return SOURCE_EXTENSIONS.has(path.extname(file).toLowerCase()) || !isFile(file);
 }
 
-/** The real path of a .json file of the app's own, else null. */
-function jsonInApp(file: string, root: string): string | null {
+/** The real path of a file of the app's own, else null: it is outside the app root, or an installed package's. */
+function inApp(file: string, root: string): string | null {
   const real = realOrNull(file);
-  if (real === null || path.extname(real) !== '.json') return null;
+  if (real === null) return null;
   const rel = path.relative(root, real);
   return isInsideRel(rel) && !inNodeModules(rel) ? real : null;
 }
@@ -753,6 +754,8 @@ export interface WalkHooks {
   onNowhere?: (file: string, specifier: string, why: 'file' | 'config') => void;
   /** A .json file inside the app root, by its real path, that the build loads as JSON (BB-265). */
   onJson?: (real: string, byName: boolean) => void;
+  /** A package.json of the app that the build reads for the page and that is not strict JSON (BB-266). */
+  onManifest?: (at: NotStrict) => void;
   onUnparsed?: (file: string, at: { line: number; column: number }, byName: boolean) => void;
   onUnread?: (file: string, why: NotRead, byName: boolean) => void;
   onBound?: (max: number) => void;
@@ -799,18 +802,23 @@ export function reactiveReadsFrom(
       hooks.onUnread?.(file, analysis.why, byName);
       continue;
     }
+    if (built) leads.notStrict(dir).forEach((at) => hooks.onManifest?.(at));
     if (analysis.parseError) hooks.onUnparsed?.(file, analysis.parseError, byName);
     if (analysis.findings.length) results.push({ file, findings: analysis.findings });
     const kept = leads.unusedKept(dir);
     const required = (analysis.required ?? []).filter(({ unused }) => unused === undefined || kept.includes(unused));
     for (const at of required) {
       const lead = leads(dir, at.specifier);
+      if (built) leads.notStrict(dir, at.specifier).forEach((bad) => hooks.onManifest?.(bad));
       // A file, which the build opens; else there is none, or only a folder outside the app root.
       if (lead !== null && 'file' in lead && isFile(lead.file)) {
         const loaded = at.attributes ? null : unloadable(lead.file);
         if (loaded !== null) hooks.onNoLoader?.(file, at, loaded, byName || lead.byName);
-        const json = built && (!at.attributes || at.type === 'json') ? jsonInApp(lead.file, root) : null;
-        if (json !== null) hooks.onJson?.(json, byName || lead.byName);
+        const own = built ? inApp(lead.file, root) : null;
+        if (own !== null) {
+          if (path.extname(own) === '.json' && (!at.attributes || at.type === 'json')) hooks.onJson?.(own, byName || lead.byName);
+          leads.notStrict(path.dirname(own)).forEach((bad) => hooks.onManifest?.(bad));
+        }
       } else if (!at.handled && RELATIVE.test(at.specifier) && !buildResolves(dir, at.specifier)) hooks.onUnresolved?.(file, at, byName);
     }
     for (const specifier of [...analysis.imports, ...required.filter((at) => at.unused).map((at) => at.specifier)]) {
@@ -851,7 +859,7 @@ export interface LintLayer {
    * The browser entries (not server-rendered, so the compiler layer never
    * reads them), the modules they import and the files of linked packages that
    * this parser rejected, each once; and the JSON of the app that is not
-   * strict JSON. The command asks the installed esbuild about each (D68c).
+   * strict JSON, a package.json that the build reads among it. The command asks the installed esbuild about each (D68c).
    */
   unparsed: UnparsedFile[];
   /**
@@ -1010,6 +1018,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     const leads = appImports(project.root, packages);
     const linked = new Set<string>();
     const jsons = new Set<string>();
+    const manifests = new Set<string>();
     let jsonsLeft = 0;
     /** The imports that led to no file, and those whose alias may be in a config that was not read, each with the first file that holds it. */
     const nowhere = { file: new Map<string, string>(), config: new Map<string, string>() };
@@ -1050,6 +1059,12 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
             const at = jsonError(read.text);
             if (at !== null) layer.unparsed.push({ page, file: json, ...at });
           }
+        },
+        // Of a server-rendered page as well: the compiler layer does not follow a linked package. What it reports is not asked about.
+        onManifest: (at) => {
+          if (manifests.has(at.file)) return;
+          manifests.add(at.file);
+          layer.unparsed.push({ page, ...at });
         },
         onUnresolved: (importer, { specifier, line, column }, byName) => {
           if (browser || byName) add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: notResolved(specifier) });

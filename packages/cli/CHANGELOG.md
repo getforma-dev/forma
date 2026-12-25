@@ -11,6 +11,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `forma check` finds JSON that the build of a browser page refuses. An imported
   `.json` file with a trailing comma, with a comment or with nothing in it is
   `CHECK-001` at that file. Before, the answer was "no findings".
+- A `package.json` inside the app that holds a comment or a trailing comma is
+  `CHECK-001` where the build reads it: in a linked package that a page imports,
+  or in a folder above a page's files. `forma check` accepted both, as in
+  `tsconfig.json`, but npm and the build do not.
 
 ## [3.2.5]
 
