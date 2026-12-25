@@ -96,8 +96,7 @@ function rulesOf(): { derive: Record<string, Rule>; expressions: Record<string, 
       const result = pick<() => Value>([() => pick(['p', 'q', '']), () => random(3), () => random(2) === 0]);
       const cases = (level: number): Rule => {
         const all: [string, Source][] = [...[...props].map(([name, source]): [string, Source] => [name, source]), ...[...row?.fields ?? []].flatMap(([name, source]): [string, Source][] => [[`${list}.${name}`, source], [`${list}.${name}`, source], [`${list}.${name}`, source]])];
-        // A true or false that may be absent is left out: the generator's expression has no case for its `false`.
-        const [name, { type }] = pick(all.filter(([, { type, absent }]) => (type.kind === 'boolean' && !absent) || (type.kind === 'string' && type.values !== undefined)));
+        const [name, { type }] = pick(all.filter(([, { type }]) => type.kind === 'boolean' || (type.kind === 'string' && type.values !== undefined)));
         const values = type.kind === 'boolean' ? ['true', 'false'] : ((type as { values: readonly Value[] }).values).map(String);
         return when(name, Object.fromEntries(values.map(value => [value, level > 0 && random(3) === 0 ? cases(level - 1) as never : result()])));
       };
