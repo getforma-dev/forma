@@ -1,5 +1,6 @@
 // The page of the renderer's tests: a processor, a place to draw in, and a count of what the DOM was asked to do.
 import * as core from '@getforma/core';
+import { renderInterrupts } from '../../src/approvals.js';
 import { basicCatalog, createBasicCatalog, richText } from '../../src/basic.js';
 import { MessageProcessor, mountSurface, renderStatuses, renderSurfaces, STRICT_VALIDATION, type A2uiReport, type MountOptions, type SurfaceModel, type SurfaceView, type UserAction } from '../../src/index.js';
 import { createView, drawRoot, type Instance, type Position } from '../../src/renderer/kernel.js';
@@ -9,6 +10,8 @@ import { catalog as controlsCatalog } from '../../tests/fixtures/controls/genera
 import { catalog as reportsCatalog } from '../../tests/fixtures/reports/generated/page.js';
 import { optionsFor } from '../../tests/renderer/options.js';
 import { hook, OWN_CATALOG_ID, ownCatalog, runs } from './components.js';
+import { hydrateSurfaces } from '../../src/adopt.js';
+import { served } from './served.js';
 
 /** What happened under a node since the last count. A node taken out and put back in is moved, neither made nor removed. */
 export interface Counts { created: number; removed: number; moved: number; texts: number; attributes: number }
@@ -61,9 +64,13 @@ const replaced = {
   id: 'https://example.com/catalogs/replaced/v1/catalog.json',
 };
 
+const catalogs = [ownCatalog, basicCatalog, replaced, controls, figures];
+/** A page that arrives with its surfaces drawn by a server: what the server sends, and what `hydrateSurfaces` makes of it. */
+const { write, take } = served(catalogs, optionsFor('permissive'), counter);
+
 /** A processor and an empty place on the page. It takes what upstream's permissive settings take, so the renderer meets all of it. */
 function stage() {
-  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [ownCatalog, basicCatalog, replaced, controls, figures], ...optionsFor('permissive') });
+  const processor = new MessageProcessor<ComponentImplementation>({ catalogs, ...optionsFor('permissive') });
   const host = document.createElement('main');
   document.body.append(host);
   const reports: A2uiReport[] = [];
@@ -152,6 +159,6 @@ core.onError((error, info) => errors.push(`${info?.source ?? ''}: ${error instan
 const violations: string[] = [];
 document.addEventListener('securitypolicyviolation', event => violations.push(event.violatedDirective));
 
-export const rig = { core, stage, draw, show, counter, messages, outline, describeView, mountSurface, renderStatuses, renderSurfaces, serve, adopt, errors, violations, runs, hook, basicCatalog, ownCatalog, OWN_CATALOG_ID, replaced, controls, figures, STRICT_VALIDATION };
+export const rig = { core, stage, draw, show, counter, messages, outline, describeView, mountSurface, renderStatuses, renderSurfaces, hydrateSurfaces, serve, adopt, write, take, renderInterrupts, errors, violations, runs, hook, basicCatalog, ownCatalog, OWN_CATALOG_ID, replaced, controls, figures, STRICT_VALIDATION };
 export type Rig = typeof rig;
 Object.assign(globalThis, { rig });

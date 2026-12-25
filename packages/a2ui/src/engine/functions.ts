@@ -4,7 +4,7 @@ import type { FunctionCall, ValidationResult } from '../generated/types.js';
 import type { FunctionContext } from './catalog.js';
 import { checkCall, isBinding } from './check.js';
 import { coerce, toBoolean } from './coerce.js';
-import { resolveDynamic, withOwnBudget, type Budget, type Evaluation } from './dynamic.js';
+import { LATE, resolveDynamic, withOwnBudget, type Budget, type Evaluation } from './dynamic.js';
 import { A2uiError, describeIssue, reportOf } from './errors.js';
 import { isObject } from './json.js';
 import { resolvePath } from './pointer.js';
@@ -47,6 +47,8 @@ export function callFunction(call: FunctionCall, evaluation: Evaluation): unknow
   if (called?.entry.requiresUserActivation && !evaluation.isUserActivated) throw failure('runs only while a person uses the page.');
   if (called?.entry.execute === undefined) throw failure('has no implementation in this page.');
   const { catalog, entry } = called;
+  // A server stops here too: at a function it has not, whatever its arguments would come to.
+  if (evaluation.computed?.has(`${catalog.id} ${call['@call']}`) === false) throw LATE;
 
   // The outermost call is free, so a template of 1,000 calls, or of calls 100 levels deep, still runs.
   if (budget.steps < 0 || budget.depth < 0) throw new A2uiError('RECURSION_LIMIT_EXCEEDED', 'One evaluation may not make more calls or nest them deeper.');
@@ -141,7 +143,8 @@ function failedCheck({ condition, message }: Record<string, unknown>, evaluation
     value = withOwnBudget(evaluation, part => resolveDynamic(condition, part));
   } catch (error) {
     evaluation.failed?.(error);
-    return { valid: false, message: said ?? reportOf(error).message, severity: 'error' };
+    // Of a rule that waits for the page nobody knows yet whether it holds, so it says nothing.
+    return error === LATE ? undefined : { valid: false, message: said ?? reportOf(error).message, severity: 'error' };
   }
   if (toBoolean(value)) return undefined;
   // Only an object with a boolean `valid` is a check result.

@@ -3,6 +3,7 @@ import { createEffect, createList, createShow, createSignal, h } from '@getforma
 import type { Catalog } from '../../src/engine.js';
 import { basicCatalog } from '../../src/basic.js';
 import { componentParts as view, createCatalog, type ComponentImplementation, type ComponentParts, type ComponentPlace } from '../../src/index.js';
+import { contextOf } from '../../src/renderer/compiled.js';
 import { catalogFromDocument } from '../../src/testing.js';
 
 export const OWN_CATALOG_ID = 'https://example.com/catalogs/own/v1/catalog.json';
@@ -26,6 +27,21 @@ function SummaryTable(props: SummaryTableProps) {
 interface FieldProps { label?: string; value?: string }
 function Field(props: FieldProps) {
   return <label class="field"><span>{() => props.label}</span><input type="text" value={() => props.value as string} /></label>;
+}
+
+interface ChoiceProps { label?: string; value?: string }
+/** A choice from a list that the browser draws itself. */
+function Choice(props: ChoiceProps) {
+  return (
+    <label class="choice">
+      <span>{() => props.label}</span>
+      <select>
+        <option value="tea" selected={() => props.value === 'tea'}>Tea</option>
+        <option value="milk" selected={() => props.value === 'milk'}>Milk</option>
+        <option value="cake" selected={() => props.value === 'cake'}>Cake</option>
+      </select>
+    </label>
+  );
 }
 
 interface FlagsProps { on: boolean; size?: 'small' | 'large'; count?: number; note?: string }
@@ -109,6 +125,7 @@ const document = {
   components: {
     SummaryTable: component('SummaryTable', { title: text, rows: bound({ type: 'array', items: { type: 'object', properties: cells, required: ['id', 'label', 'value', 'delta'] } }) }, ['title', 'rows']),
     Field: component('Field', { label: text, value: text }, ['label', 'value']),
+    Choice: component('Choice', { label: text, value: text }, ['label', 'value']),
     Flags: component('Flags', { on: { $ref: 'common_types.json#/$defs/DynamicBoolean' }, size: bound({ type: 'string', enum: ['small', 'large'] }), count: { $ref: 'common_types.json#/$defs/DynamicNumber' }, note: text }, ['on']),
     ...Object.fromEntries(Object.keys(byHand).map(name => [name, component(name, { text, press: { $ref: 'common_types.json#/$defs/Action' } })])),
   },
@@ -119,7 +136,9 @@ const placeOf = (name: string): number => components[name]!.table.at;
 const drawnBy: Record<string, ComponentParts<never> | ComponentPlace> = {
   ...Object.fromEntries(Object.entries(byHand).map(([name, impl]) => [name, { at: placeOf(name), impl }])),
   SummaryTable: view<SummaryTableProps>({ at: placeOf('SummaryTable'), draw: SummaryTable, keys: { rows: 'id' } }),
-  Field: view<FieldProps>({ at: placeOf('Field'), draw: Field }),
+  // It notes whether the page was still taking over when somebody typed.
+  Field: view<FieldProps>({ at: placeOf('Field'), draw: Field, on: { input({ props }: { props: object }) { runs.set('input while adopting', Number(contextOf(props).adopting())); } } as never }),
+  Choice: view<ChoiceProps>({ at: placeOf('Choice'), draw: Choice, on: { change({ event, set }: { event: Event; set(name: string, value: string): void }) { set('value', (event.target as HTMLSelectElement).value); } } as never }),
   Flags: view<FlagsProps>({ at: placeOf('Flags'), draw: Flags }),
 };
 const own = createCatalog({ id: OWN_CATALOG_ID, schema: components.Flags!.table.schema, components: drawnBy, document: async () => document });
