@@ -78,6 +78,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - On a release candidate of `@getforma/compiler` 3.2.0, `forma check` and
   `forma verify` name the Babel version that it does not work with, as on 3.2.0
   itself. They reported a false `BUILD-611` on pages that are right.
+- Where a browser page imports by a pattern, such as
+  `` import(`./i18n/${lang}.json`) ``, `forma check` says that it did not check
+  the files that match, and that `forma verify build` builds them. It said
+  nothing of them.
 
 ## [3.2.5]
 
