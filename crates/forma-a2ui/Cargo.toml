@@ -65,6 +65,10 @@ name = "agent_replay"
 required-features = ["agent"]
 
 [[test]]
+name = "agent_stream"
+required-features = ["agent"]
+
+[[test]]
 name = "generated_builders"
 required-features = ["build"]
 
