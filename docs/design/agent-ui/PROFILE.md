@@ -115,18 +115,20 @@ The [Basic Catalog guide](../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/b
 | `//host`, `https:host`, or an address with a user name | Refused | Refused |
 | Whitespace, a control, format or other invisible character, or a backslash anywhere | Refused, never trimmed | Refused, never trimmed |
 | A complete address that a browser cannot read, such as `https://host:99999/` | Refused | Refused |
-| `mailto:` with any recipients or none, and with no field but `to`, `cc`, `bcc`, `subject` and `body` | Accepted | Refused |
+| `mailto:` with any recipients or none, and with no field but `to`, `cc`, `bcc`, `subject` and `body`, unless the next table refuses it | Accepted | Refused |
 | `tel:` with digits, and with nothing else but a plus before them and `(`, `)`, `.` and `-` | Accepted | Refused |
 | Any other `mailto:` or `tel:` | Refused. The guide accepts them | Refused |
 | `data:` | Refused | Refused. The guide accepts most image, audio and video types |
 | Any other scheme | Refused | Refused |
 
-The guide takes every `mailto:` and `tel:` address. We refuse three kinds of them, because a person cannot see on the button what they do:
+The guide takes every `mailto:` and `tel:` address. We refuse these, because a person cannot see on the button what they do:
 
 | Refused | Why |
 |---|---|
 | A field of an e-mail that is not one of the five, such as `attach` | Some mail programs take it, and add a file of the person's computer to the e-mail |
 | An `&` among the recipients, a field that is empty or has no `=`, and a `#` | They are not in the form that RFC 6068 gives an address, so one program may read them as something else than another. An `&` or a `#` that is meant is written `%26` or `%23` |
+| In an e-mail, a raw `'` anywhere, a raw comma after the `?`, and `%27` or `%5C` in a recipient (before the `?`, or in `to`, `cc` or `bcc`) | On Linux `xdg-email` can hand the address to Thunderbird as a list, `to='…',subject=…`, in which these end a value and begin a field of their own, such as `attachment`. [CVE-2022-4055](https://nvd.nist.gov/vuln/detail/CVE-2022-4055) is about this kind of fault. The script decodes the recipients first, and some shells then read `\047` as `'`. A comma that is meant is written `%2C`, and in a subject or a text `'` is written `%27`. So a recipient whose address has an apostrophe cannot be written |
+| In an e-mail, `%0A` or `%0D` anywhere but in `body` | RFC 6068 gives a line break a meaning only in the text. Elsewhere a mail program may take what follows as a header of its own, which is a field that is not one of the five |
 | A number with `*`, `#`, `;`, a percent sign, a letter or a space | A phone network may take `*` and `#` as a command, for example to forward every call. The others can hide one, or say what to dial after the call is answered |
 
 ## AG-UI 1.0

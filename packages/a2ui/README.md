@@ -102,12 +102,16 @@ A page from `forma-server` allows pictures of its own origin, and no sound or fi
 `PolicyExtensions::media_src`.
 
 A button of the agent may open a complete `http` or `https` address, an e-mail with `mailto:` or a phone number with `tel:`,
-when a person presses it. An e-mail may name recipients, a subject and a text, and nothing else. To see each address before
-it opens, or to refuse it, pass `onOpenUrl`. Only `true` opens it:
+when a person presses it. An e-mail may name recipients, a subject and a text, and nothing else. After the `?` a comma is
+written `%2C` and an apostrophe `%27`, and a recipient has no apostrophe:
+[some mail programs](https://nvd.nist.gov/vuln/detail/CVE-2022-4055) would read them as the start of another field, such as
+a file to add. To see each address before it opens, or to refuse it, pass `onOpenUrl`. Only `true` opens it:
 
 ```ts
-new MessageProcessor({ catalogs: [basicCatalog], onOpenUrl: url => !url.startsWith('tel:') });
+new MessageProcessor({ catalogs: [basicCatalog], onOpenUrl: url => !/^tel:/i.test(url) });
 ```
+
+The hook gets the address as the agent wrote it, so the scheme may come in capitals.
 
 Every address opens in a new window, so your page is never left. For an e-mail or a call some browsers leave that window
 behind as an empty tab.

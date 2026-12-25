@@ -82,7 +82,7 @@ const OPENING = MAX_EXPRESSION_PARTS / 2 + 1;
 function openUrl({ url }: Args, { onOpenUrl, spend }: FunctionContext): void {
   // The address itself stays out of the report, which goes to the agent.
   if (!checkAddress(url, 'navigation')) {
-    throw new A2uiError('EXPRESSION_ERROR', 'openUrl opens only a complete http or https address, mailto: with only to, cc, bcc, subject and body, or tel: with a plain number, without spaces.');
+    throw new A2uiError('EXPRESSION_ERROR', 'openUrl opens only a complete http or https address, mailto: with only to, cc, bcc, subject and body, or tel: with a plain number, without spaces. In mailto: write a comma as %2C and an apostrophe as %27, no apostrophe in a recipient, and a line break only in body.');
   }
   spend('steps', OPENING);
   // Nothing but true agrees: the promise of an async hook does not.

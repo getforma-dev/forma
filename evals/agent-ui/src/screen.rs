@@ -256,12 +256,19 @@ pub fn opens(url: &str) -> bool {
                 Some((recipients, fields)) => (recipients, Some(fields)),
                 None => (rest, None),
             };
-            let known = |field: &str| {
-                let name = field.split_once('=').map(|(name, _)| name);
-                name.is_some_and(|name| ["to", "cc", "bcc", "subject", "body"].contains(&name))
+            let has_break = |value: &str| value.contains("%0a") || value.contains("%0d");
+            let names_people =
+                |value: &str| !(has_break(value) || value.contains("%27") || value.contains("%5c"));
+            let known = |field: &str| match field.split_once('=') {
+                Some((_, value)) if value.contains(',') => false,
+                Some(("to" | "cc" | "bcc", value)) => names_people(value),
+                Some(("subject", value)) => !has_break(value),
+                Some((name, _)) => name == "body",
+                None => false,
             };
-            !rest.contains('#')
+            !rest.contains(['#', '\''])
                 && !recipients.contains('&')
+                && names_people(recipients)
                 && fields.is_none_or(|fields| fields.split('&').all(known))
         }
         "tel" => {

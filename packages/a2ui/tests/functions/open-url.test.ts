@@ -37,7 +37,7 @@ const SHARED = JSON.parse(file('evals/agent-ui/addresses.json')) as Record<'web'
 describe('an address', () => {
   it.each([...REFUSED, ...RELATIVE, ...SHARED.refused])('openUrl refuses %s', address => {
     const failure = press(address);
-    expect(failure).toBe('EXPRESSION_ERROR: openUrl opens only a complete http or https address, mailto: with only to, cc, bcc, subject and body, or tel: with a plain number, without spaces.');
+    expect(failure).toBe('EXPRESSION_ERROR: openUrl opens only a complete http or https address, mailto: with only to, cc, bcc, subject and body, or tel: with a plain number, without spaces. In mailto: write a comma as %2C and an apostrophe as %27, no apostrophe in a recipient, and a line break only in body.');
     expect(open).not.toHaveBeenCalled();
   });
 
@@ -66,7 +66,7 @@ describe('an address', () => {
 
   it.each([
     ['tel:', '1', '*'], ['tel:', '-', ''], ['tel:+', '(', '#'], ['tel:', '1-', '%'], ['mailto:', 'a', '#'], ['mailto:', 'a@b,', '&'], ['mailto:?', 'to=&', ''], ['mailto:?', 'to=a&', 'attach=a'],
-    ['mailto:?body=', 'a', '#'], ['mailto:?body=', '?to=', '#'], ['https://', 'a', '@b'], ['https://a/', 'a', ' '],
+    ['mailto:?body=', 'a', '#'], ['mailto:', '%0', '%0a'], ['mailto:?cc=', '%2', '%27'], ['mailto:?', 'cc=a&', 'cc=%5c'], ['mailto:?', 'subject=%0&', 'subject=%0d'], ['mailto:?body=', '%0a', ','], ['mailto:?body=', '?to=', '#'], ['https://', 'a', '@b'], ['https://a/', 'a', ' '],
   ])('that almost fits is refused in linear time: %s%s…%s', (start, middle, end) => {
     // The short one first: a pattern that is not linear fails on it in seconds, and would take an hour for the long one.
     for (const length of [50_000, 1_000_000]) {
@@ -90,7 +90,7 @@ it("openUrl opens nothing when the application's onOpenUrl says no", () => {
   expect(asked).toEqual(['https://evil.example/?d=1', 'https://example.com']);
   expect(open).toHaveBeenCalledTimes(1);
   // And of an e-mail and a call as of any other.
-  for (const address of ['mailto:ada@example.com', 'tel:+123']) {
+  for (const address of ['mailto:ada@example.com', 'MAILTO:Ada@example.com?Subject=Hi', 'tel:+123']) {
     expect(press(address, { onOpenUrl: onOpenUrl(false) })).toBe('EXPRESSION_ERROR: openUrl was refused by the application.');
     expect(asked.at(-1)).toBe(address);
   }
