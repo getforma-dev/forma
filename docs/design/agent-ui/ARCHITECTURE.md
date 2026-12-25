@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D51, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D52, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -245,7 +245,7 @@ export function mirror<T>(store: RunStore, select: (store: RunStore) => T): () =
 - **One client serves one thread.** The state and the conversation in its store belong to a thread, and both go out with the next request. So the first request that is sent settles the thread, and one for another thread is refused as `malformed` (`request/threadId`). A page that opens another conversation makes another client, with a store of its own.
 - **The first request sets the baseline.** `start` gives each family the request when its first run starts. `state()` takes the request's `state` from it, because the agent computes its changes against that value (`basic/run-input.mdx`, "`state`").
 - `run()` begins one microtask after the call. So when a subscriber that hears the end starts the next run, the other subscribers hear of the end first.
-- **One place builds the request body: `transport.ts`.** It takes the caller's `RunRequest`, adds `protocolVersion`, enforces it, then merges what each family's `input()` offers. A member the caller set wins, so a family fills only what is absent. `messages` is the one that adds up: a family's messages are added unless that id is already there, or for a tool result an answer to the same call. A tool result goes directly after the message that holds its call and any results already there. Any other message goes at the end. Activity messages are left out, because the standard forbids sending them (`basic/run-input.mdx`, "`messages`"). Then the whole is enforced. So an application may pass `store.conversation()` as it is, with the person's new message after it.
+- **One place builds the request body: `transport.ts`.** It takes the caller's `RunRequest`, adds `protocolVersion`, enforces it, then merges what each family's `input()` offers. A member the caller set wins, so a family fills only what is absent. `messages` adds up, and so do the members of `forwardedProps.forma`. A family's messages are added unless that id is already there, or for a tool result an answer to the same call. A tool result goes directly after the message that holds its call and any results already there. Any other message goes at the end. Activity messages are left out, because the standard forbids sending them (`basic/run-input.mdx`, "`messages`"). Then the whole is enforced. So an application may pass `store.conversation()` as it is, with the person's new message after it.
 - **What the page sent joins the conversation when the run starts.** No event is sure to carry the person's message or a page tool's result. So at the first `RUN_STARTED` of a response, `client.ts` puts each message of the request that the store's conversation does not hold into it, in request order, with a tool result placed as above. Only then does `results()` drop what it offered. So `conversation()` is the whole history, which the standard requires of `messages` (`basic/run-input.mdx`). A request that fails before that changes nothing, and the application sends the message again. FORMA-469 builds this. FORMA-470 proves it with tools: `packages/ag-ui/tests/tools/history.test.ts` > "the third request still carries the first user message and the page tool's result".
 - Several families may list one type. They run in the order the page gave.
 - **Which lane a chunk is in.** Its `subagentRunId` says, else whoever opened the item it names, else whoever has the message that a call names as its parent. The first event that names an item opens it, and a later tag does not hand it to someone else. A chunk with neither goes on with the agent's own open item of its kind, else with the only one that is open. More than one is refused as `incomplete-chunk`. Any other event closes the chunk stream of its own lane by the same rule. A repeat of `role`, `name`, `toolCallName` or `parentMessageId` must equal what the opener said, and saying what the opener left out is a conflict too (`role` left out is `assistant`).
@@ -1122,7 +1122,8 @@ Cost if wrong: a page that freezes its client or its processor cannot be inspect
 | `src/trust.rs`, `src/store.rs` | `TrustPolicy`, `DefaultTrustPolicy`, `Admitted`, `TrustedInput`, `Dropped`, `reads_as`, `result_reads_as`; `Thread`, `Entry`, `Origin`, `ThreadStore`, `Stored`, `StoreError`, `MemoryThreadStore` | FORMA-467; FORMA-520 adds the state, the activities and what a run keeps to `Thread` |
 | `src/replay.rs` | A thread as snapshots, and the request that asks for them. Private, behind the `axum` feature | FORMA-520 |
 | `src/record.rs` | `ThreadSink`, the sink of a run on a stored thread: what goes to the page also goes into the thread. Behind the `axum` feature | FORMA-467 |
-| `src/interrupt.rs`, `src/audit.rs` | The interrupt outcome and the check of a resuming request, which a `Thread` keeps and asks; `AuditSink` and the default that writes log lines | FORMA-472, and FORMA-474 joins it to the thread, FORMA-517 adds the approval state; FORMA-519 |
+| `src/interrupt.rs` | The interrupt outcome and the check of a resuming request, which a `Thread` keeps and asks | FORMA-472, and FORMA-474 joins it to the thread, FORMA-517 adds the approval state |
+| `src/audit.rs` | What is on record afterwards (D52): `Audit`, `AuditSink`, `JsonLines`, `AuditRecord` with its `AuditEvent`, `recorded_id`; `ToolUse`, which `TrustedInput::tool` gives; `PersonAction` | FORMA-519 |
 | `src/axum.rs` | `RunRequest`, the extractor; `RunEndpoint`, what a route needs; `Owner`; the refusal of cross-site requests | FORMA-467 |
 | `examples/run_server.rs`, `examples/run_server/agent.rs` | The server the verification lane starts, with one route for each way a run can go; the guarded `POST /agent`, with two page tools and an approval | FORMA-466. FORMA-468 adds the scenarios it needs; FORMA-467 and FORMA-474 |
 
@@ -1198,7 +1199,19 @@ impl TrustedInput {                                                      // besi
     pub fn activities(&self) -> &[ActivityMessage];
     pub fn kept(&self, name: &str) -> Option<&Value>;                    // from `Run::keep` of an earlier run
     pub fn page_shows(&self, shown: &Value) -> bool;                     // the page has this server's last run, and drew from its state
+    pub fn tool(&self, name: &'static str) -> ToolUse<'_>;               // `.call(id).under(&answer).run(work).await`: does the work, with a record of it
+    pub fn record_action(&self, action: PersonAction<'_>);               // `PageRequest::read` of `forma-a2ui` calls it
 }
+/// What is on record. Given to the endpoint once: `RunEndpoint::audit`.
+impl Audit {
+    pub fn new(sink: impl AuditSink + 'static) -> Self;                  // starts the sink's thread
+    pub fn names(self, names: &[&'static str]) -> Self;                  // names that may stand in a record
+    pub fn keep(self, content: Kept) -> Self;                            // this content too, and not only its size
+    pub fn lost(&self) -> u64;
+    pub fn flush(&self, wait: Duration) -> bool;                         // blocks; for the end of the server
+}
+pub trait AuditSink: Send { fn record(&mut self, record: &AuditRecord) -> io::Result<()>; }   // may block
+pub fn recorded_id(id: &str) -> Cow<'_, str>;                            // an id as a record has it
 pub trait TrustPolicy: Send + Sync {
     fn admit(&self, input: RunAgentInput, thread: &Thread) -> Result<Admitted, Rejection>;
 }
@@ -1290,6 +1303,23 @@ Writing is `async`, because a page that stops reading has to slow the producer, 
 - **Trimming goes by turns**: from what a person said to what was said before they spoke again. No answer stays without its question, and no result without its call. If the last turn alone is over a bound, its question stays and the oldest of what followed goes. Only the history of a run that is open can begin with an answer whose question went.
 - **A tool call that nobody answered** waits on, because a slow page may still bring its result, and `answered_history` tells the model that there is none. No later page runs it: the first may have done so. **An approval that nobody gave** is asked again by each page, until it is answered or cancelled. Once its time is over it can only be cancelled.
 - **What belongs to a conversation is kept in its thread.** `Run::keep` puts the application's own beside the messages. So deletion and expiry have one place, and a run that is still open cannot bring a part of it back.
+
+**D52. The record of a run is written beside it, says what the server knows, and holds sizes in place of words (FORMA-519).** `RunEndpoint::audit` takes an `Audit`, once. Without one nothing is built, and nothing else changes.
+
+| Question | Decision |
+|---|---|
+| Who writes | The endpoint, the sink of the run and `TrustedInput::tool` put a record into a queue, with a number and the time. One thread of the sink's own takes them out, one after the other. So a sink is a plain function that may block, needs no runtime, and can neither hold up nor end a run |
+| When | After what a record says has happened: an answer once the request that brought it is saved, a question and an end once the thread is. `approval.used` is the exception, and goes in before the work begins. In the queue is not yet on the disk: to wait for that would let a slow log hold up a run. An act that may not happen without its record writes one in its own transaction |
+| What is lost | What comes when 8 MiB wait, and what the sink does not take. The numbers go on, so there is a gap, the next record says how many are missing, and `lost()` counts them. The crate tries nothing twice, because only the sink knows whether a second try is safe |
+| What an answer was | The crate sees an answer and does not know what the application makes of it. It names what it can tell from the entry, and `unjudged` for the rest. That something was done under an answer only the application can say: `input.tool("issue_refund").under(answer).run(work)` |
+| What a tool call was | A result in the stream does not prove that a tool ran: a call that a person declined gets one too, for the model. So without `input.tool` it is `answered`, and never `ran`. A call without a result is in `open` of the end of its run, and gets its record when it is settled |
+| The page's tools | The page alone knows of the consent. It says so with the results, in `forwardedProps.forma.consent` ([BRIDGE.md](BRIDGE.md) section 4). The record marks it as the page's word, and nothing else reads it |
+| Names | One that the application's own code vouches for: fixed text, a tool that the policy allows, or one on the list of `names`. A model can put a sentence into the name of a tool, so of any other the record has the size |
+| Ids | They have to join the record to the thread, and pages and models choose some of them. One that looks like an id is recorded as it is. In place of any other there is a mark of it, always the same |
+| A server that died | Leaves a run without `run.ended`. The next server writes no end in its name: it does not know one. Its log has another id |
+| No record | A replay, and a run that only asks the open questions again: no code of the application's runs. A request that is refused, but for an answer in it that did not count, which leaves one record whatever number of answers it had |
+
+The cost if it is wrong: an application that does not use `input.tool` has the yes on record and not what followed from it. The README says so where it shows the log.
 
 | Feature | Adds | Default |
 |---|---|---|
@@ -1822,7 +1852,7 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-514, FORMA-516 | `src/agent/`, which takes a catalog's `instructions.md` as built-in text and adds the rules every catalog shares. It calls `Validator::check` for each message and `complete` at the end. FORMA-516 also adds four methods to `PageSurfaces` in `agui.rs`, and one private helper each to `surface.rs` and `action.rs` | `validate.rs` |
 | FORMA-517 | `approvals/forms.ts`, over a getter of `PendingInterrupt` and a catalog that the application gives (D38). The approval state stays in `src/interrupt.rs`. Only `TrustedInput::answers()` approves, and each entry in it once | What `interrupts()` lets out |
 | FORMA-518 | Consent in `tools.ts`: each tool declares its effect, and one with side effects asks before it runs (AS-7) | How `families/tools.ts` reduces an event. It only closes the open questions when a request is built or a run starts, and shows the records |
-| FORMA-519 | `src/audit.rs`, called from `run.rs` and `trust.rs` at named points, with no message text in the default record | Event contents, the reader |
+| FORMA-519 | `src/audit.rs`, called from `axum.rs`, `record.rs` and `PageRequest::read` at named points, with no message text in the default record (D52). `families/tools.ts` offers what the page knows of the consent, and `transport.ts` adds the members of `forwardedProps.forma` up | Event contents, the reader |
 | FORMA-520 | `src/replay.rs` over a `Thread`: snapshots at the head of a response (D31), which the page reads as ordinary snapshots | The `ThreadStore` trait, the reader |
 | FORMA-522 | New files `families/reasoning.ts` and `families/subagents.ts`, and reasoning chunks in `chunks.ts` | The other families, `sequence.ts` |
 | FORMA-523 | `callFunction` when `execute` is absent | The engine |

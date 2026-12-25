@@ -1271,6 +1271,25 @@ async fn a_question_that_was_not_saved_was_never_asked() {
 }
 
 #[tokio::test]
+async fn a_run_that_was_dropped_and_not_saved_says_that_it_was_not_saved() {
+    let book = Book::new();
+    let store = Full(MemoryThreadStore::new(), AtomicUsize::new(0));
+    let endpoint = RunEndpoint::new(store).audit(book.audit.clone());
+    let server = Server::new(endpoint, |_, mut run| async move {
+        run.set_usage(usage(7, 1)).unwrap();
+        run.text_start("m").await.unwrap();
+    });
+    let request = ask("t", "Go");
+    let events = server.run("ada", &request).await;
+    assert_eq!(events.last().unwrap()["code"], "THREAD_NOT_SAVED");
+    let end = book.records().pop().unwrap();
+    assert_eq!(
+        (&end["code"], &end["usage"][0]["inputTokens"]),
+        (&json!("THREAD_NOT_SAVED"), &json!(7))
+    );
+}
+
+#[tokio::test]
 async fn a_server_without_a_log_says_the_same_to_the_page() {
     let conversation = |endpoint: RunEndpoint| async {
         let done = Arc::new(AtomicUsize::new(0));
