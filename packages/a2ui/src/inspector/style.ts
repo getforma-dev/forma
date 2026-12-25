@@ -24,7 +24,7 @@ button:disabled { border-style: dashed; color: var(--quiet); cursor: default; }
 .tabs [aria-selected=true] { border-block-end-color: CanvasText; font-weight: 700; }
 .tab { flex: 1; min-block-size: 0; display: flex; flex-direction: column; }
 .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 8px; border-block-end: 1px solid var(--line); }
-.tools:empty { display: none; }
+.tools:not(:has(> :not(:empty))) { display: none; }
 .tools + p { padding: 0 8px 6px; }
 .split { flex: 1; min-block-size: 0; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
 .side { overflow: auto; padding: 8px 12px; border-inline-start: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
