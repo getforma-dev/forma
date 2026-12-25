@@ -144,7 +144,10 @@ async fn body(response: impl IntoResponse) -> (axum::http::HeaderMap, String) {
 const GIVEN: &str = r#"<section style="contain: layout;" data-drawn="here"><script type="application/json">{"v":1}</script></section>"#;
 
 fn branch(leaf: &RenderCtx) -> NavigationBranch {
-    let shell = handle("shell").render_owner(&props(), &ctx(), "stable");
+    branch_of(&ctx(), leaf)
+}
+fn branch_of(shell: &RenderCtx, leaf: &RenderCtx) -> NavigationBranch {
+    let shell = handle("shell").render_owner(&props(), shell, "stable");
     let leaf = handle("leaf").render_owner(&props(), leaf, "stable");
     NavigationBranch::new("/leaf", vec![shell.unwrap(), leaf.unwrap()]).unwrap()
 }
@@ -183,6 +186,40 @@ async fn a_full_document_has_the_place_of_an_owner_filled_and_the_answer_to_a_na
     // It is the answer that a handler without anything for the place gives: an owner is the same in both.
     let (_, without) = body(branch(&ctx()).into_navigation_response().unwrap()).await;
     assert_eq!(text, without);
+}
+
+/// What `forma_a2ui::server::with_surface` does in the handler of a leaf: the page compares the language of the
+/// document with the one its surface was drawn with, and refuses the surface when they differ.
+#[tokio::test]
+async fn a_full_document_has_the_language_that_any_of_its_owners_names() {
+    let german = || ctx().with_lang("de");
+    for (shell, leaf, expected) in [
+        (ctx(), ctx(), "en"),
+        (ctx(), german(), "de"),
+        (german(), ctx(), "de"),
+        (german(), german(), "de"),
+    ] {
+        let response = branch_of(&shell, &leaf).into_document_response().unwrap();
+        let (_, html) = body(response).await;
+        assert!(
+            html.starts_with(&format!("<!DOCTYPE html>\n<html lang=\"{expected}\"")),
+            "{expected}: {html}"
+        );
+    }
+
+    let error = branch_of(&ctx().with_lang("fr"), &german())
+        .into_document_response()
+        .unwrap_err();
+    assert_eq!(error.code(), "RENDER-601");
+    let message = error.to_string();
+    assert!(
+        message.contains(r#""fr""#) && message.contains(r#""de""#),
+        "{message}"
+    );
+    // The answer to a navigation has no language, so there is nothing to disagree about.
+    assert!(branch_of(&ctx().with_lang("fr"), &german())
+        .into_navigation_response()
+        .is_ok());
 }
 
 #[test]

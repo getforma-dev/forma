@@ -136,7 +136,14 @@ impl RenderCtx {
     /// The language of this response, for `<html lang>`: a BCP 47 tag such as `de` or `pt-BR`, escaped as an
     /// attribute. Without this call the document says `en`, as every document did before.
     ///
+    /// **Native navigation.** Any owner may name the language of a full document, and two owners that name
+    /// different ones are refused (`RENDER-601`). The answer to a navigation carries no language: the document
+    /// keeps the one it was loaded with. So all pages of a group have one language, and a page in another one is
+    /// reached with a full load.
+    ///
     /// Verified by: crates/forma-server/tests/internal_renderer/places.rs > "the_document_says_the_language_that_the_handler_set_and_en_without_one"
+    ///
+    /// Verified by: crates/forma-server/tests/navigation_places.rs > "a_full_document_has_the_language_that_any_of_its_owners_names"
     #[must_use]
     pub fn with_lang(mut self, lang: impl Into<String>) -> Self {
         self.lang = Some(lang.into());

@@ -13,7 +13,9 @@
   In a native navigation group a full document has its places filled, and the
   answer to a navigation has them empty, because that markup may hold no
   script, no style and no media. `RenderCtx::with_lang` sets `<html lang>`,
-  which was always `en`, and `RenderCtx::lang` reads it back. `AssetManifest`
+  which was always `en`, and `RenderCtx::lang` reads it back. In a navigation
+  group the full document takes the one language that its owners name, and two
+  different ones are refused (`RENDER-601`). `AssetManifest`
   gains no member for the build's `catalogs`: an application may build one by
   hand, and a test now holds the members it has.
 
