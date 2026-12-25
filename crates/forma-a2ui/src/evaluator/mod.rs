@@ -25,10 +25,10 @@ use serde_json::{Map, Value};
 use crate::generated::check::{self as table, JsonType, Kind};
 use crate::generated::schema::{ACTION, CHILD, CHILD_LIST, SCHEMA};
 use crate::pointer;
-pub(crate) use format::is_date_time;
 #[cfg(feature = "ssr")]
 pub(crate) use format::is_uri;
 use format::Format;
+pub(crate) use format::{is_date, is_date_time};
 #[cfg(feature = "ssr")]
 pub(crate) use pattern::Pattern;
 #[cfg(not(feature = "ssr"))]
