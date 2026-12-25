@@ -456,11 +456,14 @@ surfaces.keep(run); // nothing on the plan can be pressed while it is written
 update.send(run).await?;
 ```
 
-When the drawing is over, with its screen or with an error that took the page back, the surface offers something again:
+When the drawing is over, with its screen or with an error that took the page back, the surface offers something again.
+`written` gives what the page still lacks of it, which is nothing for most surfaces:
 
 ```rust
-surfaces.written(&shown, "plan");
+let rest = surfaces.written(&shown, "plan");
+let rest = rest.map_err(Failed::Surface)?;
 surfaces.keep(run);
+rest.send(run).await?;
 ```
 
 A run that was stopped in the middle never gets there. The next one finds what it left:
@@ -472,6 +475,7 @@ let halves = surfaces.unwritten().into_iter();
 | | |
 |---|---|
 | `add` | Takes back what the surface offered, so a press on it is `Asks::Refused` until `written`. It sends a full paint in place of a change when the messages create the surface or the page has no room for a change, and a removal when the messages deleted the surface. When the surface does not fit into one event it is an error, the surface stays among the `unwritten`, and the next `add` paints in full |
+| A surface with very much data | A page takes no change of one with about 100,000 JSON values, so it would go out in full for each message. `add` holds the messages in place of that: the surface goes out in full after 256 of them, then after 512 and so on, and `written` gives the rest |
 | `unwritten` | The surfaces of a thread whose drawing was dropped. A page may show half a screen of each. The example removes them at the start of the next run; to write them again is as good |
 | The record | The thread keeps what was sent, as for every surface. A page that was loaded again gets the part that was sent, and no more |
 | A test without a model | `Recorded::new(replies).in_pieces_of(7)` gives each recorded reply seven bytes at a time |

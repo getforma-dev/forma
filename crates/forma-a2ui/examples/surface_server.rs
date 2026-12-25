@@ -286,8 +286,10 @@ async fn plan(
     };
     // It is whole: the screen, or what was there before it. A run that is dropped above never gets here, and the
     // next one finds the plan in `unwritten`.
-    surfaces.written(&shown, "plan");
+    let rest = surfaces.written(&shown, "plan");
+    let rest = rest.map_err(Failed::Surface)?;
     surfaces.keep(run);
+    rest.send(run).await?;
     drawn.map_err(Failed::Model)
 }
 
