@@ -101,6 +101,17 @@ renderSurfaces(processor, main, { mediaOrigins: [location.origin, 'https://media
 A page from `forma-server` allows pictures of its own origin, and no sound or film: a route names their sources with
 `PolicyExtensions::media_src`.
 
+A button of the agent may open a complete `http` or `https` address, an e-mail with `mailto:` or a phone number with `tel:`,
+when a person presses it. An e-mail may name recipients, a subject and a text, and nothing else. To see each address before
+it opens, or to refuse it, pass `onOpenUrl`. Only `true` opens it:
+
+```ts
+new MessageProcessor({ catalogs: [basicCatalog], onOpenUrl: url => !url.startsWith('tel:') });
+```
+
+Every address opens in a new window, so your page is never left. For an e-mail or a call some browsers leave that window
+behind as an empty tab.
+
 ## How it looks
 
 Link `@getforma/a2ui/basic.css` once. Without it everything is there and usable, and nothing is arranged. With the Forma

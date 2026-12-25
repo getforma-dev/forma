@@ -1512,7 +1512,7 @@
       "title": "Functions and expressions (the 15 standard functions)",
       "status": "adapt",
       "use": "Approvals, the dashboard",
-      "rule": "Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes only a complete http or https address: see \"Addresses\". `regex` applies the safety check of A2UI `c2e13e5a`, with the work budget of upstream's own package. Syntax that the text allows and that package refuses, such as `[^]` and `\\ud83d\\ude00`, is matched.",
+      "rule": "Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes a complete http or https address, an e-mail or a phone number: see \"Addresses\". `regex` applies the safety check of A2UI `c2e13e5a`, with the work budget of upstream's own package. Syntax that the text allows and that package refuses, such as `[^]` and `\\ud83d\\ude00`, is matched.",
       "ticket": [
         "FORMA-478",
         "FORMA-556",

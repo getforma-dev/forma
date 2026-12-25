@@ -81,10 +81,13 @@ const OPENING = MAX_EXPRESSION_PARTS / 2 + 1;
 
 function openUrl({ url }: Args, { onOpenUrl, spend }: FunctionContext): void {
   // The address itself stays out of the report, which goes to the agent.
-  if (!checkAddress(url, 'navigation')) throw new A2uiError('EXPRESSION_ERROR', 'openUrl opens only a complete http or https address.');
+  if (!checkAddress(url, 'navigation')) {
+    throw new A2uiError('EXPRESSION_ERROR', 'openUrl opens only a complete http or https address, mailto: with only to, cc, bcc, subject and body, or tel: with a plain number, without spaces.');
+  }
   spend('steps', OPENING);
   // Nothing but true agrees: the promise of an async hook does not.
   if (onOpenUrl !== undefined && onOpenUrl(url) !== true) throw new A2uiError('EXPRESSION_ERROR', 'openUrl was refused by the application.');
+  // An e-mail too: a person whose mail is a web page would lose this one with what they typed.
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 

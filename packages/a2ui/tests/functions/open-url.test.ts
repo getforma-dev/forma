@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { parse } from 'yaml';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkAddress } from '../../src/engine/address.js';
 import { resolveAction, type ProcessorOptions } from '../../src/engine.js';
@@ -17,7 +20,7 @@ function press(url: unknown, { isUserActivated = true, ...options }: Partial<Pro
 const REFUSED: string[] = [
   '', 'javascript:alert(1)', 'JavaScript:alert(1)', "java\tscript:fetch('/api/keys')", ' https://example.com', 'https://example.com ', 'https://exa mple.com', 'https://example.com/\n', 'ht\ttps://example.com',
   'https:\\\\example.com', 'https://example.com\\@evil.example', '/\\evil.example', '//evil.example', 'https:evil.example', 'https:/evil.example', 'https:///evil.example', 'https://', 'http://?q', 'https://:443/',
-  'https://good.example@evil.example', 'https://user:secret@example.com/', 'data:text/html,<script>alert(1)</script>', 'blob:https://example.com/1', 'file:///etc/passwd', 'mailto:ada@example.com', 'tel:+123',
+  'https://good.example@evil.example', 'https://user:secret@example.com/', 'data:text/html,<script>alert(1)</script>', 'blob:https://example.com/1', 'file:///etc/passwd',
   'ftp://example.com', 'https://example.com/\u0000', 'https://example.com/\u200b', 'https://exam\u00adple.com', 'https://example.com/\u202egpj', 'https://example.com/\ud800', '\ufeffhttps://example.com', 'https://example.com/\u00a0',
   // A browser cannot read these.
   'https://a:b', 'https://example.com:99999/', 'https://[', 'https://%', 'https://good%40evil.example', 'https://good.example\uff0fevil',
@@ -27,14 +30,18 @@ const REFUSED: string[] = [
 const RELATIVE = ['/account', 'account', './a', '../a', '?page=2', '#top', 'images/a:b.png', '1:2'];
 const COMPLETE = ['https://example.com', 'http://example.com/a?b=c#d', 'HTTPS://EXAMPLE.COM/', 'https://example.com:8443/', 'https://[::1]/', 'https://example.com/@ada', 'https://example.com?mail=a@b.c', 'https://例え.jp/道'];
 
+const file = (path: string): string => readFileSync(resolve(import.meta.dirname, '../../../..', path), 'utf8');
+/** Also what the evaluation of generated surfaces takes for a press that works: crates/forma-a2ui/tests/agent_evals.rs. */
+const SHARED = JSON.parse(file('evals/agent-ui/addresses.json')) as Record<'web' | 'mailAndPhone' | 'refused', string[]>;
+
 describe('an address', () => {
-  it.each([...REFUSED, ...RELATIVE])('openUrl refuses %s', address => {
+  it.each([...REFUSED, ...RELATIVE, ...SHARED.refused])('openUrl refuses %s', address => {
     const failure = press(address);
-    expect(failure).toBe('EXPRESSION_ERROR: openUrl opens only a complete http or https address.');
+    expect(failure).toBe('EXPRESSION_ERROR: openUrl opens only a complete http or https address, mailto: with only to, cc, bcc, subject and body, or tel: with a plain number, without spaces.');
     expect(open).not.toHaveBeenCalled();
   });
 
-  it.each(COMPLETE)('openUrl opens %s in a window that has no handle on the page', address => {
+  it.each([...COMPLETE, ...SHARED.web, ...SHARED.mailAndPhone])('openUrl opens %s in a window that has no handle on the page', address => {
     expect(press(address)).toBe('it did not fail');
     expect(open.mock.calls).toEqual([[address, '_blank', 'noopener,noreferrer']]);
   });
@@ -42,7 +49,32 @@ describe('an address', () => {
   it('for media may also be a relative path, and nothing else that openUrl refuses', () => {
     expect([...RELATIVE, ...COMPLETE].filter(address => !checkAddress(address, 'media'))).toEqual([]);
     expect(REFUSED.filter(address => checkAddress(address, 'media'))).toEqual([]);
+    expect(SHARED.mailAndPhone.filter(address => checkAddress(address, 'media'))).toEqual([]);
+    expect(['mailto:a@b.example?attach=/etc/passwd', 'tel:*21*123%23', 'tel:*%2306%23'].filter(address => checkAddress(address, 'media'))).toEqual([]);
     expect([null, undefined, 7, {}, ['https://example.com']].filter(address => checkAddress(address, 'media'))).toEqual([]);
+  });
+
+  it("gets upstream's answer in each case of navigation", () => {
+    type Step = { url: string; context: 'navigation' | 'media' | 'embed'; expect: string | null };
+    const suite = parse(file('spec/vendor/a2ui/upstream/conformance/core/url_security_policy.yaml')) as { name: string; steps: Step[] }[];
+    const steps = suite.find(({ name }) => name === 'baseline_navigation_schemes')?.steps ?? [];
+    // The third context, a frame of another page, is in nothing that we draw.
+    const ours = steps.flatMap(({ url, context, expect }) => (context === 'embed' ? [] : [{ url, context, expect }]));
+    expect(ours).toHaveLength(8);
+    expect(ours.map(({ url, context }) => ({ url, context, expect: checkAddress(url, context) ? url : null }))).toEqual(ours);
+  });
+
+  it.each([
+    ['tel:', '1', '*'], ['tel:', '-', ''], ['tel:+', '(', '#'], ['tel:', '1-', '%'], ['mailto:', 'a', '#'], ['mailto:', 'a@b,', '&'], ['mailto:?', 'to=&', ''], ['mailto:?', 'to=a&', 'attach=a'],
+    ['mailto:?body=', 'a', '#'], ['mailto:?body=', '?to=', '#'], ['https://', 'a', '@b'], ['https://a/', 'a', ' '],
+  ])('that almost fits is refused in linear time: %s%s…%s', (start, middle, end) => {
+    // The short one first: a pattern that is not linear fails on it in seconds, and would take an hour for the long one.
+    for (const length of [50_000, 1_000_000]) {
+      const address = start + middle.repeat(length / middle.length) + end;
+      const begun = performance.now();
+      expect(checkAddress(address, 'navigation')).toBe(false);
+      expect(performance.now() - begun).toBeLessThan(500);
+    }
   });
 });
 
@@ -56,6 +88,12 @@ it("openUrl opens nothing when the application's onOpenUrl says no", () => {
   // It hears of a checked address only.
   press('javascript:alert(1)', { onOpenUrl: onOpenUrl(true) });
   expect(asked).toEqual(['https://evil.example/?d=1', 'https://example.com']);
+  expect(open).toHaveBeenCalledTimes(1);
+  // And of an e-mail and a call as of any other.
+  for (const address of ['mailto:ada@example.com', 'tel:+123']) {
+    expect(press(address, { onOpenUrl: onOpenUrl(false) })).toBe('EXPRESSION_ERROR: openUrl was refused by the application.');
+    expect(asked.at(-1)).toBe(address);
+  }
   expect(open).toHaveBeenCalledTimes(1);
 });
 

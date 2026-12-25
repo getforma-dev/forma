@@ -33,7 +33,7 @@ Four rules hold the profile together.
 | The data model and bindings by JSON Pointer | **Adopt** | The dashboard |  | FORMA-476 |
 | Inputs that write back to the data model | **Adopt** | Approvals |  | FORMA-491, FORMA-492 |
 | Actions and error reports to the agent | **Adopt** | The dashboard | Our own server accepts only an action it issued for that surface. The browser engine does not restrict action names. | FORMA-476, FORMA-483 |
-| Functions and expressions (the 15 standard functions) | **Adapt** | Approvals, the dashboard | Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes only a complete http or https address: see "Addresses". `regex` applies the safety check of A2UI `c2e13e5a`, with the work budget of upstream's own package. Syntax that the text allows and that package refuses, such as `[^]` and `\ud83d\ude00`, is matched. | FORMA-478, FORMA-556, FORMA-573 |
+| Functions and expressions (the 15 standard functions) | **Adapt** | Approvals, the dashboard | Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes a complete http or https address, an e-mail or a phone number: see "Addresses". `regex` applies the safety check of A2UI `c2e13e5a`, with the work budget of upstream's own package. Syntax that the text allows and that package refuses, such as `[^]` and `\ud83d\ude00`, is matched. | FORMA-478, FORMA-556, FORMA-573 |
 | Checks on inputs and their results | **Adopt** | Approvals |  | FORMA-478, FORMA-492 |
 | Message validation | **Adapt** | Everything we draw or send | Set rule by rule: see "Validation, rule by rule" | FORMA-477, FORMA-554, FORMA-482, FORMA-555 |
 | The capabilities report, the returned data model and catalog agreement | **Adopt** | A platform card | A catalog's id is an address that carries its version. A published catalog never changes: any other content, a better sentence included, gets a new id. A page lists the ids it was built with, preferred first. The server draws with the first one it also has, and keeps serving an older id for a window its application states. If it has none, the run fails with `CATALOG_NOT_FOUND`. | FORMA-479, FORMA-503 |
@@ -106,7 +106,7 @@ We refuse more than upstream's validator does. These are all the reasons:
 
 ### Addresses
 
-The [Basic Catalog guide](../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/basic_catalog_implementation_guide.md) says which addresses `openUrl` and the media components may use. It calls its rules a target while upstream's own address policy is a draft (#4045). We apply them now, and accept fewer schemes.
+The [Basic Catalog guide](../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/basic_catalog_implementation_guide.md) says which addresses `openUrl` and the media components may use. It calls its rules a target while upstream's own address policy is a draft (#4045). We apply them now, and accept less.
 
 | Address | `openUrl` | Media and images |
 |---|---|---|
@@ -115,9 +115,19 @@ The [Basic Catalog guide](../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/b
 | `//host`, `https:host`, or an address with a user name | Refused | Refused |
 | Whitespace, a control, format or other invisible character, or a backslash anywhere | Refused, never trimmed | Refused, never trimmed |
 | A complete address that a browser cannot read, such as `https://host:99999/` | Refused | Refused |
-| `mailto:` and `tel:` | Refused. The guide accepts them | Refused |
+| `mailto:` with any recipients or none, and with no field but `to`, `cc`, `bcc`, `subject` and `body` | Accepted | Refused |
+| `tel:` with digits, and with nothing else but a plus before them and `(`, `)`, `.` and `-` | Accepted | Refused |
+| Any other `mailto:` or `tel:` | Refused. The guide accepts them | Refused |
 | `data:` | Refused | Refused. The guide accepts most image, audio and video types |
 | Any other scheme | Refused | Refused |
+
+The guide takes every `mailto:` and `tel:` address. We refuse three kinds of them, because a person cannot see on the button what they do:
+
+| Refused | Why |
+|---|---|
+| A field of an e-mail that is not one of the five, such as `attach` | Some mail programs take it, and add a file of the person's computer to the e-mail |
+| An `&` among the recipients, a field that is empty or has no `=`, and a `#` | They are not in the form that RFC 6068 gives an address, so one program may read them as something else than another. An `&` or a `#` that is meant is written `%26` or `%23` |
+| A number with `*`, `#`, `;`, a percent sign, a letter or a space | A phone network may take `*` and `#` as a command, for example to forward every call. The others can hide one, or say what to dial after the call is answered |
 
 ## AG-UI 1.0
 
