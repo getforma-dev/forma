@@ -51,9 +51,11 @@ jobs:
     runs-on: ubuntu-24.04
     # MEASURED locally at the rehearsal (FORMA-113; see the ticket's log for
     # the number); the Rust half alone measured 2.1m in forma's CI with its
-    # cache, the e2e lanes 2m in forma-tools'. 25 bounds a cold cache on a slow
-    # runner; the two browser install steps are bounded on their own.
-    timeout-minutes: 25
+    # cache, the e2e lanes 2m in forma-tools'. Since the agent UI's stages it takes
+    # 24 to 28 minutes (2026-12-25), and 40 bounds a cold cache on a slow runner,
+    # until those stages have a job of their own (FORMA-613). The two browser
+    # install steps are bounded on their own.
+    timeout-minutes: 40
     # FORMA-372's diagnostics test has a v3.2.0 case that needs the release
     # tag, which the shallow checkout does not bring. The variable tells that
     # test the tag is expected here; nothing reads it before that test lands
