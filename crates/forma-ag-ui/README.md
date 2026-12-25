@@ -409,7 +409,8 @@ and `.on_thread(id)` opens a thread that another page has, as a second tab.
 
 **A breach of the protocol fails the test**, whatever the test is about: `event 2 of the answer to run-… breaks the
 protocol: the message `m` is not open`, with the event and what came before it. `Run` lets none out, so this is about streams that are
-written by hand and about layers around your handler. An answer that never ends fails too, after the five minutes that a page
+written by hand and about layers around your handler. Such a stream has to end with the blank line of its last event: without
+it a page takes the answer for one that was cut, and so does the test. An answer that never ends fails too, after the five minutes that a page
 waits. With Tokio's feature `test-util`, `#[tokio::test(start_paused = true)]` lets them pass at once, and every `sleep` of
 your handler.
 

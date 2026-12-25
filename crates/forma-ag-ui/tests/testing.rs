@@ -141,20 +141,27 @@ async fn a_refusal_has_its_status_code_and_sentence_and_changes_nothing_on_the_p
     assert_eq!(refused, expected);
 }
 
-/// What the kit says of a handler that writes its stream by hand.
-async fn said_of(events: fn(&str) -> Vec<Value>) -> String {
+/// A page whose handler writes its stream by hand.
+fn by_hand(stream: impl Fn(&str) -> String + Clone + Send + Sync + 'static) -> TestPage {
     let answer = move |body: String| async move {
         let input: Value = serde_json::from_str(&body).unwrap();
-        let events = events(input["runId"].as_str().unwrap());
-        let frames = events.iter().map(|event| format!("data: {event}\n\n"));
         let head = [("content-type", "text/event-stream")];
-        let body: String = std::iter::once(": hello\n\n".to_owned())
-            .chain(frames)
-            .collect();
-        (head, body).into_response()
+        (head, stream(input["runId"].as_str().unwrap())).into_response()
     };
-    let router: Router = Router::new().route("/agent", post(answer));
-    let mut page = TestPage::new(router, "/agent").tool("add");
+    TestPage::new(Router::new().route("/agent", post(answer)), "/agent")
+}
+
+/// What the kit says of a handler that sends these events.
+async fn said_of(events: fn(&str) -> Vec<Value>) -> String {
+    let frame = |event: &Value| format!("data: {event}\n\n");
+    said_of_stream(move |run| {
+        ": hello\n\n".to_owned() + &events(run).iter().map(frame).collect::<String>()
+    })
+    .await
+}
+
+async fn said_of_stream(stream: impl Fn(&str) -> String + Clone + Send + Sync + 'static) -> String {
+    let mut page = by_hand(stream).tool("add");
     let input = page.saying("hello");
     let run = input.run_id.clone();
     let result = tokio::spawn(async move { drop(page.run(input).await) }).await;
@@ -222,6 +229,49 @@ async fn an_answer_that_ends_too_early_or_is_for_another_run_fails() {
     );
     let text = said_of(|_| vec![started("other"), finished("other")]).await;
     assert_eq!(text, "the answer to RUN has a run called \"other\"");
+}
+
+#[tokio::test]
+async fn a_stream_is_framed_as_a_page_frames_it() {
+    // Each line end of the standard, a byte order mark, an event over two lines, and what is no data.
+    for (name, stream) in [
+        ("LF", "data: START\n\ndata: FINISH\n\n"),
+        ("CRLF", "data: START\r\n\r\ndata: FINISH\r\n\r\n"),
+        ("CR", "data: START\r\rdata: FINISH\r\r"),
+        ("a mix", "data: START\r\n\ndata: FINISH\n\r\n"),
+        ("a mark", "\u{feff}data: START\n\ndata: FINISH\n\n"),
+        ("no space", "data:START\n\n\n\ndata:FINISH\n\n: bye"),
+        (
+            "other fields",
+            "event: a\nid: 1\ndata: START\nretry: 5\n\ndatabase: x\n\n: hi\ndata: FINISH\n\n",
+        ),
+        ("two lines", "data: START\n\ndata\ndata: FINISH\ndata: \n\n"),
+    ] {
+        let mut page = by_hand(move |run| written(stream, run));
+        let events = page.run(page.request()).await.unwrap();
+        assert_eq!(events.len(), 2, "{name}");
+    }
+    // A page waits for the blank line, also after the event that ends the run, and calls each of these truncated.
+    for stream in [
+        "data: START\n\ndata: FINISH\n",
+        "data: START\n\ndata: FINISH",
+        "data: START\r\n\r\ndata: FINISH\r\n",
+        "data: START\n\ndata: FINISH\n\ndata: more\n",
+        "data: START\n\ndata: FINISH\n\neve",
+    ] {
+        let text = said_of_stream(move |run| written(stream, run)).await;
+        assert!(
+            text.starts_with(
+                "the answer to RUN ends in the middle of an event: each one ends with a blank line\nbefore it:\n  1 {"
+            ),
+            "{stream:?}: {text}"
+        );
+    }
+}
+
+fn written(stream: &str, run: &str) -> String {
+    let start = stream.replace("START", &started(run).to_string());
+    start.replace("FINISH", &finished(run).to_string())
 }
 
 #[tokio::test(start_paused = true)]

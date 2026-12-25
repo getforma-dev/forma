@@ -281,8 +281,8 @@ impl TestPage {
     ///
     /// # Panics
     ///
-    /// When an event of the answer breaks a rule of the protocol, and when the answer ends in the middle of the run or
-    /// has not ended after five minutes, when a page gives up. The message has the rule, the number of the event and
+    /// When an event of the answer breaks a rule of the protocol, and when the answer ends in the middle of the run or of
+    /// an event, or has not ended after five minutes, when a page gives up. The message has the rule, the number of the event and
     /// the event. A test with `start_paused`, of Tokio, does not wait for a handler that sleeps.
     pub async fn run(&mut self, input: RunAgentInput) -> Result<Vec<Event>, Refused> {
         self.runs += 1;
@@ -387,7 +387,8 @@ impl TestPage {
         }
         let mut events: Vec<Event> = Vec::new();
         let mut started = "";
-        for data in data_of(text) {
+        let (whole, is_cut) = data_of(text);
+        for data in whole {
             let number = events.len() + 1;
             let breach = |rule: &dyn std::fmt::Display| -> ! {
                 panic!(
@@ -412,6 +413,12 @@ impl TestPage {
             "the answer to {} had not ended after {} seconds, and a page waits no longer{}",
             input.run_id,
             PATIENCE.as_secs(),
+            before(&events)
+        );
+        assert!(
+            !is_cut,
+            "the answer to {} ends in the middle of an event: each one ends with a blank line{}",
+            input.run_id,
             before(&events)
         );
         assert!(
@@ -458,16 +465,33 @@ impl Held {
     }
 }
 
-/// The `data` of each event in a stream. A comment has none.
-fn data_of(text: &str) -> impl Iterator<Item = String> + '_ {
-    let data = |block: &str| {
-        let lines = block.lines().filter_map(|line| line.strip_prefix("data:"));
-        let lines: Vec<_> = lines
-            .map(|line| line.strip_prefix(' ').unwrap_or(line))
-            .collect();
-        (!lines.is_empty()).then(|| lines.join("\n"))
-    };
-    text.split("\n\n").filter_map(data)
+/// The `data` of each event in a stream, and whether it stops in the middle of another. It reads as `SseDecoder` of
+/// `@getforma/ag-ui` does: a line ends with LF, CR or CRLF, an event with a blank line, and comments and other fields
+/// are passed over.
+fn data_of(text: &str) -> (Vec<String>, bool) {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    // What comes after the last line end is no line yet.
+    let (lines, rest) = text.rsplit_once('\n').unwrap_or(("", &text));
+    let mut events = Vec::new();
+    let mut data: Option<String> = None;
+    for line in lines.split('\n') {
+        if line.is_empty() {
+            events.extend(data.take());
+            continue;
+        }
+        let value = match line.split_once(':') {
+            Some(("data", value)) => value.strip_prefix(' ').unwrap_or(value),
+            None if line == "data" => "",
+            _ => continue,
+        };
+        data = Some(match data {
+            Some(before) => before + "\n" + value,
+            None => value.to_owned(),
+        });
+    }
+    let is_cut = data.is_some() || !(rest.is_empty() || rest.starts_with(':'));
+    (events, is_cut)
 }
 
 /// What came before an event, for whoever looks for the cause.
