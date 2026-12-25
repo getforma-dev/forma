@@ -60,6 +60,11 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
     const view = createView(surface, idPrefix, { ...options, label }, served?.adopting, room);
     let gone = false;
     const { element, content } = served ?? frame(surface.id, label);
+    // Also for a component with a fixed or an absolute position this box is then the whole page, so it cannot cover the
+    // label. And nothing in it is painted outside of it but the ring of a focus: a letter with a hundred marks is as high as
+    // the window, and would cross out the label and what the page says below. Set here and not in a stylesheet, which a page
+    // can leave out, and for a server's frame too: a policy that forbids style attributes has left that one open.
+    Object.assign(content.style, { contain: 'layout', overflow: 'clip', overflowClipMargin: '4px' });
     watchAbsent(view, element, options.messages);
     const regions = calm(view, content, (...said) => voice.say(element, ...said));
     const focus = keepFocus(view, element, kept);
@@ -230,17 +235,6 @@ function frame(surfaceId: string, label: string): { element: HTMLElement; conten
   name.textContent = label;
   const content = document.createElement('div');
   content.className = CONTENT;
-  clip(content);
   element.append(name, content);
   return { element, content };
-}
-
-/**
- * Also for a component with a fixed or an absolute position the box is then the whole page, so it cannot cover the
- * label. And nothing in it is painted outside of it but the ring of a focus: a letter with a hundred marks is as high as
- * the window, and would cross out the label and what the page says below. Set here and not in a stylesheet, which a page
- * can leave out.
- */
-export function clip(content: HTMLElement): void {
-  Object.assign(content.style, { contain: 'layout', overflow: 'clip', overflowClipMargin: '4px' });
 }

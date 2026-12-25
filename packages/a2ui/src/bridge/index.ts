@@ -334,7 +334,7 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     served({ messageId, messages }) {
       // The page has applied them. What they made, and is still there, is the activity's and sure. The activity has no
       // content here before the store has: a change to it could not be applied (2.4).
-      if (!isDisposed) own(messageId, messages.filter(message => processor.surface(targetOf(message) ?? '')), true);
+      own(messageId, messages.filter(message => processor.surface(targetOf(message) ?? '')), true);
     },
 
     async input({ action, paint = false, replay = false, shows } = {}) {

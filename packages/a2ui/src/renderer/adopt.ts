@@ -8,7 +8,7 @@ import { isObject, own } from '../engine/json.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import { CONTENT } from './dialog.js';
 import { drawRoot } from './kernel.js';
-import { clip, drawSurfaces, type Mounted, type Place, type SurfaceView } from './mount.js';
+import { drawSurfaces, type Mounted, type Place, type SurfaceView } from './mount.js';
 import type { ComponentImplementation, MountOptions } from './types.js';
 
 /** What the server painted, for `SurfaceBridge.served`. */
@@ -215,14 +215,15 @@ export function hydrateSurfaces(
             kernel.computed = undefined;
             drawn ??= { node: content, instances: () => [] };
             if (!isLive) return drawn;
-            // A policy that forbids style attributes has left the box open.
-            if (content.style.contain !== 'layout') clip(content);
             if (name.textContent !== kernel.label) {
               name.textContent = kernel.label;
               frame.setAttribute('aria-label', kernel.label);
             }
             // 5.
             setAdopting(false);
+            const { late = [] } = kernel;
+            kernel.late = undefined;
+            kernel.commit(() => { for (const look of late) look(); });
             enterAgain();
             return drawn;
           },

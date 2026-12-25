@@ -81,7 +81,7 @@ export interface Held extends Instance {
   /** Levels below the root. */
   readonly depth: number;
   state: InstanceState;
-  /** Something else must be drawn in its place: it failed and the agent has sent its component again since, or the page has taken over a drawing of a server that had left it out. */
+  /** Something else must be drawn in its place: it failed and the agent has sent its component again since, or it was left out while the page took over what a server drew. */
   mended: boolean;
   released: boolean;
   /** What it takes of each thing that a surface may hold so much of. Its own place is the one node, drawn or not. */
@@ -138,6 +138,8 @@ export interface View {
   readonly adopting: () => boolean;
   /** Until the page has taken over: the functions that the server worked out, for `Evaluation.computed`. `./adopt` writes it. */
   computed?: ReadonlySet<string> | undefined;
+  /** What looks again at each position that holds something a server did not draw as the page does. `./adopt` runs them in one `commit` when the page has taken over. */
+  late?: (() => void)[] | undefined;
   /**
    * Runs `write`, which writes a signal that a list follows. Every such write goes through here, one after the other
    * and each once. In core a write inside an effect runs the effects that wait inside that effect: thousands of
@@ -287,12 +289,7 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
   let placed = instances();
   // A server draws nothing for what is not there, and an empty box for a component that it has no view of. The page makes
   // both anew when it has taken over (docs/design/agent-ui/SSR.md 4.2).
-  if (untrack(view.adopting) && placed.some(({ state, key }) => state !== 'resolved' || key.startsWith('~'))) {
-    createEffect(on(view.adopting, () => view.commit(() => {
-      for (const instance of placed) instance.mended ||= instance.state !== 'resolved';
-      retry();
-    }), { defer: true }));
-  }
+  if (placed.some(({ mended, key }) => mended || key[0] === '~')) (view.late ??= []).push(retry);
   /** What it showed before and has yet to let go of. */
   let gone: Held[] = [];
   const endGone = (): void => {
@@ -424,7 +421,7 @@ function keyOf({ surface, adopting }: View, { id, suffix }: Reference): string {
 }
 
 /** A new instance in its place, which counts as one node of the surface from here on. */
-function instanceOf({ surface, bounds }: View, parent: Held | undefined, property: string, { id, scope, suffix }: Reference, key: string, round: number): Held {
+function instanceOf({ surface, bounds, adopting }: View, parent: Held | undefined, property: string, { id, scope, suffix }: Reference, key: string, round: number): Held {
   const model = surface.component(id);
   const type = model.type();
   const catalog = model.catalog();
@@ -438,7 +435,8 @@ function instanceOf({ surface, bounds }: View, parent: Held | undefined, propert
     : 'resolved';
   return {
     key, round, componentId: id, type, catalog, scope, suffix, parent, property, depth, state,
-    mended: false, released: false, holds, positions: new Map(), releases: new Set(),
+    // A server drew nothing for it, and neither does the page yet: what stands in for it is asked for when the page has taken over.
+    mended: state !== 'resolved' && untrack(adopting), released: false, holds, positions: new Map(), releases: new Set(),
   };
 }
 
