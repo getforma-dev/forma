@@ -22,7 +22,8 @@ export function createCatalog({ id, schema, components, functions = {}, document
     components: Object.fromEntries(Object.entries(components).map(([name, parts]): [string, ComponentEntry<ComponentImplementation>] => {
       const { at, allowedParents, allowedChildren } = parts;
       const impl = drawnBy(parts);
-      return [name, { table: { schema, at, ...(allowedParents && { allowedParents }), ...(allowedChildren && { allowedChildren }) }, ...(impl && { impl }) }];
+      // A component that draws itself has no view for a server (docs/design/agent-ui/SSR.md section 2).
+      return [name, { table: { schema, at, ...(allowedParents && { allowedParents }), ...(allowedChildren && { allowedChildren }) }, ...(impl && { impl }), ...(impl && !('draw' in parts) && { browserOnly: true }) }];
     })),
   };
 }

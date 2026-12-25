@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D43, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D45, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -44,7 +44,7 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
 
 **D1. The bridge imports types only.** A page that reads AG-UI without A2UI, or draws A2UI from another transport, loads one package. The bridge takes the client's store and events as arguments, so nothing but their types crosses.
 
-Entries. `@getforma/ag-ui`: `.` (the reader, the store and every event family, as named exports), `./forma` (the store as signals), `./testing`. `@getforma/a2ui`: `./engine` (`engine/` only, no DOM), `.` (`engine/`, `renderer/`), `./basic` (18 components and 14 functions), `./basic.css` (their stylesheet, which a page links and no script imports), `./views.json` (their compiled views, which a build copies for a server and no page loads, D42), `./ag-ui` (the bridge), `./approvals` (the forms for what an agent asks, for a page that has such an agent), and four that are never in a production page: `./define` (the vocabulary a catalog is declared in), `./build` (the generator, for Node), `./inspector` (the panel, D43) and `./testing`. FORMA-511 adds `./adopt` (`hydrateSurfaces`), for pages that arrive drawn ([SSR.md](SSR.md)).
+Entries. `@getforma/ag-ui`: `.` (the reader, the store and every event family, as named exports), `./forma` (the store as signals), `./testing`. `@getforma/a2ui`: `./engine` (`engine/` only, no DOM), `.` (`engine/`, `renderer/`), `./basic` (18 components and 14 functions), `./basic.css` (their stylesheet, which a page links and no script imports), `./views.json` (their compiled views, which a build copies for a server and no page loads, D42), `./ag-ui` (the bridge), `./approvals` (the forms for what an agent asks, for a page that has such an agent), `./adopt` (`hydrateSurfaces`, for a page that arrives drawn: [SSR.md](SSR.md)), and four that are never in a production page: `./define` (the vocabulary a catalog is declared in), `./build` (the generator, for Node), `./inspector` (the panel, D43) and `./testing`.
 
 ## 3. `@getforma/ag-ui`
 
@@ -309,7 +309,7 @@ All paths are under `packages/a2ui/src/`.
 | `engine/validation.ts` | `ValidationConfig`, the three presets, `settingsOf` | FORMA-477 |
 | `engine/check.ts` | The one reader of a table: `checkMessage` for messages and properties, `checkCall` for a call in a message and for one that runs, `refusalOf`, `references`, `describes`, `isBinding`. `dynamic.ts` and `functions.ts` import it | FORMA-477; FORMA-478 shares `checkCall` |
 | `engine/topology.ts` | `ComponentTree`: composition, cycles, depth, drawn nodes, references, root | FORMA-554 |
-| `engine/dynamic.ts` | `Evaluation`, and `resolveDynamic`: literals, `@path`, `@@` keys, `@index` | FORMA-476; FORMA-478 adds `@call` |
+| `engine/dynamic.ts` | `Evaluation`, and `resolveDynamic`: literals, `@path`, `@@` keys, `@index`. `LATE`, the mark of a function that waits for the page, which no entry exports | FORMA-476; FORMA-478 adds `@call`; FORMA-511 adds `Evaluation.computed` |
 | `engine/expression.ts` | `parseTemplate`: the `${...}` template parser and its limits. Imported by `basic/functions.ts` only | FORMA-556 |
 | `engine/functions.ts` | `callFunction`: resolution, caller rule, user gesture, budget; `evaluateChecks`: the check rules of a component | FORMA-478 |
 | `engine/coerce.ts` | `coerce`: a resolved value in the type its table asks for, for a component's property and for an argument | FORMA-478 |
@@ -508,6 +508,7 @@ export interface Catalog<I = unknown> {
 export interface ComponentEntry<I = unknown> {
   readonly table: ComponentTable;
   readonly impl?: I;                         // what the renderer draws with; absent in a catalog that only checks
+  readonly browserOnly?: boolean;            // no view for a server: `createCatalog` says so of a part with `impl` and no `draw`. The server leaves an empty box, and so does the page until it has taken over (FORMA-511)
 }                                            // Catalog and ComponentEntry each also have `readonly metadata?: Metadata`
 export interface ComponentTable {
   readonly schema: Schema; readonly at: number;   // a table of packages/shared/check.ts, and the component's place in it
@@ -604,6 +605,7 @@ export interface Evaluation {
   readonly inAction: boolean;                // only then may a function write data
   readonly budget: Budget;                   // each binding that is drawn, and each check rule, gets a new one, but for `input` and `values`
   readonly failed?: ((error: unknown) => void) | undefined;   // takes the failure of one binding; without it a failure is thrown
+  readonly computed?: ReadonlySet<string> | undefined;        // only while a page takes over a server's drawing: the functions that the server worked out, each as `<catalog id> <name>`. Any other is late: its binding is null, its check rule is passed over, and `failed` gets the package's own mark and no error (SSR.md section 3)
 }
 export interface Budget { steps: number; depth: number; text: number; output: number; input: number; values: number }
 export function newBudget(input?: number, values?: number): Budget;         // full, from engine/limits.ts, or with this much `input` and this many `values`
@@ -755,7 +757,7 @@ All paths are under `packages/a2ui/src/renderer/`.
 | `children.ts` | Which components stand in a child position: the one a property names, a list of ids, a template | FORMA-486; FORMA-490 adds the key hint |
 | `element.ts` | `dress`: adds attributes to the element a component returned, and hands the element out once it is there. `keepControls`: a slider stays on its value when its range changes, and checkboxes and radio buttons stay as chosen when one kind becomes the other. `keepPressable`: what stands for a button is one for the keyboard too | FORMA-486; FORMA-488; FORMA-490; FORMA-491 |
 | `dialog.ts` | `openDialog`: a dialog inside the content box of the frame, with everything that the browser does for `showModal()`, which would cover the label (AS-12) | FORMA-490 |
-| `mount.ts` | `mountSurface`, `renderSurfaces`, and the labelled frame around each surface (AS-12) | FORMA-486 |
+| `mount.ts` | `mountSurface`, `renderSurfaces`, and the labelled frame around each surface (AS-12). `drawSurfaces` is `renderSurfaces` with what stands in the place of each surface at the start: `adopt/surfaces.ts` gives it the frames of a server, and how each is taken over | FORMA-486; FORMA-511 |
 | `parts.ts` | `CatalogParts`, `ComponentParts`, `ComponentPlace`, `Handlers`, `Gesture`, `Has`: what a generated page is made of, as types; and `componentParts`, which has no code of its own | FORMA-488 |
 | `compiled.ts` | `createCatalog`, and the adapter between a compiled view and a `RenderContext`: props by name, state, the values that are worked out, checks | FORMA-486 started it; FORMA-488 |
 | `values.ts` | Each declared type of [DEFINITION.md](DEFINITION.md) section 7: how a value is brought to it, and the row, the object and the list that a view keeps | FORMA-488 |
@@ -767,7 +769,7 @@ All paths are under `packages/a2ui/src/renderer/`.
 | `fallbacks.ts` | What stands in for a component that is not drawn: the application's `pending` and `error`, or the room that the agent asked for (D32) | FORMA-497 |
 | `status.ts` | What a person is told of a whole surface: `renderStatuses`, the placeholder and the failure sentence of [BRIDGE.md](BRIDGE.md) 2.6; and the sentence below a surface of which a part is missing | FORMA-497 |
 | `messages.ts` | The table of everything that the package itself says to a person, in English, and the application's words in place of it | FORMA-497 |
-| `adopt.ts`, `describe.ts` | `hydrateSurfaces`, exported from `./adopt` only ([SSR.md](SSR.md) 4.2); `describeView`, exported from `./testing` only | FORMA-511; FORMA-486 |
+| `describe.ts` | `describeView`, exported from `./testing` only. It also reads a tree that took a server's nodes over, which knows no comment to start from | FORMA-486; FORMA-511 |
 
 ```ts
 // renderer/types.ts
@@ -952,6 +954,7 @@ All paths are under `packages/a2ui/src/`.
 
 | File | One job | Owner |
 |---|---|---|
+| `adopt/surfaces.ts` | `hydrateSurfaces`, the entry `./adopt` ([SSR.md](SSR.md) 4.2). It reads the block, compares the settings, takes out what a person entered and enters it again, and hands the tree of `drawRoot` to core's `hydrateIsland` inside the frame that `renderer/mount.ts` wires. It holds no code that adopts or draws. It is no file of `renderer/`, which imports no way to draw an element or to take one over | FORMA-511 |
 | `basic/index.ts` | `basicCatalog`, `BASIC_CATALOG_ID`, and `createBasicCatalog`, which lays an application's replacements over the generated `parts` ([DEFINITION.md](DEFINITION.md) section 9). `createCatalog` over those, the functions, and `root`, which applies `weight` | FORMA-486; FORMA-488 |
 | `basic/catalog.ts` | `fromDocument` with upstream's document: the entries of [DEFINITION.md](DEFINITION.md) section 9. Runs in Node only | FORMA-488 |
 | `basic/{Text,Image,Icon,Divider,Video,AudioPlayer}.tsx` | The display set | FORMA-488 writes Text; FORMA-489 |
@@ -1014,7 +1017,7 @@ export interface SurfaceBridge {
   input(request?: BridgeRequest): Promise<Pick<RunAgentInput, 'forwardedProps' | 'context'>>;   // what the next request carries for A2UI
   statuses(): readonly SurfaceStatus[];  // tracked: the activities that hold a status instead of a surface
   trusted(): boolean;                    // false: the next request asks for a full paint; and while a run is open
-  served(paint: { messageId: string; messages: readonly unknown[] }): void;   // a full paint that came in the document (FORMA-511; SSR.md 4.2). The state it was drawn from goes to client.run (SSR.md 4.4)
+  served(paint: { messageId: string; messages: readonly unknown[] }): void;   // a full paint that came in the document (FORMA-511; SSR.md 4.2): the surface is the activity's and sure, so the full paint of the first run keeps it (D45). The state it was drawn from goes to client.run (SSR.md 4.4)
   dispose(): void;
 }
 export interface BridgeRequest {
@@ -1025,6 +1028,18 @@ export interface BridgeRequest {
 }
 export interface SurfaceStatus { messageId: string; status: 'building' | 'retrying' | 'failed' }
 ```
+
+**D45. A surface that came in the document is sure, and is named by no request before the store has its activity (FORMA-511).** `SurfaceBridge.served(paint)` records two things: the surface belongs to the activity that the server named, and it had a full paint with nothing in doubt since. It does not make the next request say `forma.surface`.
+
+| Question | Answer |
+|---|---|
+| Why not name it at once? | A page that names a surface gets a change to its activity as the first event ([BRIDGE.md](BRIDGE.md) 2.4), and a change is applied to the activity in the page's store. A page that arrived drawn has an empty store. The standard forbids sending an activity, so a request cannot put it there, and only an event can. The store skips the change with `not-an-activity`, and the bridge follows the store |
+| What the first run brings | A full paint. The surface is sure, so the bridge keeps it under the keep rule ([BRIDGE.md](BRIDGE.md) 2.3): the nodes, the focus and what a person typed stay, and what changed is written. From the second request on the page names the surface, and a Forma server sends changes |
+| What it costs | The bytes of one full paint in the first run, where a change would have done |
+| A server that sends a change all the same | Nothing is applied. The surface stays, in doubt, and the next request asks for a full paint |
+| The other way | `@getforma/ag-ui` lets a page put an activity that came in the document into its store. Then `served` can hold the content too, and the first run gets a change. It is a new member of a published package, and no ticket has it |
+
+`hydrateSurfaces` learns of a refusal by core without being told: an effect that it makes inside the tree starts only when core has taken the nodes, and ends when core lets go of them. So it also knows which tree failed later, and mounts that surface alone again ([SSR.md](SSR.md) 4.3). Core's own way to tell its caller is FORMA-571.
 
 **D17. The bridge has no DOM.** Mounting moved from the proof's bridge to `renderSurfaces`, so the bridge works with the engine alone and a test of the carriage needs no browser. A status has a message id and no surface id, so `statuses()` lists activities, and `renderStatuses` draws them. The bridge holds the one fact the next request depends on: whether the screen can still be trusted to be what the server last painted ([BRIDGE.md](BRIDGE.md) 2.7). It subscribes to `MessageProcessor.onReport`: a report that `toWireError` would send ends the trust and joins the queue.
 
@@ -1587,7 +1602,7 @@ What `Validator` gives for a refused message:
 
 ## 9. Byte plan
 
-The ceiling is 68,500 bytes of JavaScript, gzip, for a page that loads both packages with all 18 components: every event family, `@getforma/ag-ui/forma`, `@getforma/a2ui`, `./basic` and `./ag-ui`. `@getforma/core` is not counted. The inspector, the testing entries, the stylesheet, `./approvals` and `./adopt` are not in that page. The stylesheet has a ratchet of its own in `scripts/agent-ui-size.json`, measured as the file a page links: 22,898 bytes, 4,866 gzip. FORMA-511 adds `./adopt` to the entries that the size gate leaves out of the total.
+The ceiling is 68,500 bytes of JavaScript, gzip, for a page that loads both packages with all 18 components: every event family, `@getforma/ag-ui/forma`, `@getforma/a2ui`, `./basic` and `./ag-ui`. `@getforma/core` is not counted. The inspector, the testing entries, the stylesheet, `./approvals` and `./adopt` are not in that page. The stylesheet has a ratchet of its own in `scripts/agent-ui-size.json`, measured as the file a page links: 22,898 bytes, 4,866 gzip.
 
 The starting point is the proof's code, bundled and minified with `@getforma/core` external. A bold row gives a group's minified and gzip bytes in the proof. The other rows give minified bytes per module. "Built" is what the page of the gate loses without the modules of the group or the row, on 2026-12-24, with all 18 components.
 
@@ -1619,9 +1634,9 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | Text inputs | new | 1,700 | 1,579 |
 | The 14 functions | new | 1,200 | 4,608: `regex.ts` 2,671, `functions.ts` 979, `date.ts` 906 |
 | **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** | **3,602**. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |
-| **`@getforma/a2ui/approvals`** | new. Not in the plan, and not in the total | **4,600** of its own | 4,567 added to a page that has everything else. The gate measures that difference |
-| **Reserve** | | **21,000**: 500 of the first plan, and the 20,500 by which the ceiling was raised on 2026-12-24 | 1,024 are left. The groups above took the rest, each over its line |
-| **Total** | **38,506 and 13,309** | **68,500** | **67,476** |
+| **`@getforma/a2ui/approvals`** | new. Not in the plan, and not in the total | **4,700** of its own | 4,575 added to a page that has everything else. The gate measures that difference |
+| **Reserve** | | **21,000**: 500 of the first plan, and the 20,500 by which the ceiling was raised on 2026-12-24 | 833 are left. The groups above took the rest, each over its line, and FORMA-511 took 191 for the takeover of a server's drawing |
+| **Total** | **38,506 and 13,309** | **68,500** | **67,667**. The rows above are of 2026-12-24, before FORMA-511, and add up to 67,476 |
 
 - `node scripts/agent-ui-size-where.mjs` prints the "Built" column, groups and rows, and with `--modules` every module. A compressor shares what repeats, so the rows of a group do not add up to the group. The five groups add up to 66,464, about 1,000 less than the page as the script cuts it, which is 19 bytes larger than the gate's. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
 - What a page loads later is not in its size. A catalog's document is a file of its own behind an `import()`.
@@ -1630,9 +1645,9 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 - A page that names only `text()`, `steps()` and `activities()` has its own line: 9,800 bytes gzip for `@getforma/ag-ui`, the sum of the five rows it loads. The proof's consumer, which does that much with 14 event types and no chunks, is 6,393. FORMA-470's size test holds the line: `packages/ag-ui/tests/size.test.ts`. Built: 9,707, which leaves 93.
 - The gate is the one ceiling, plus a ratchet per entry: growth fails until the pull request accepts it with `--write` (FORMA-459). The lines above are for planning: a module may pass its line while its group holds.
 - A group takes from the reserve only with a note in the pull request that does it.
-- Gate G3 (FORMA-499) passed with this ceiling and left it as it is. A page with everything is less than a third of that of the official renderer for Lit, as the [benchmark](../../../bench/agent-ui/README.md) measures it. What comes next, such as reasoning and subagents, has 1,024 bytes and what it can take out.
-- `./approvals` may add 4,600 bytes gzip to the page that has everything else (`ADDED_ENTRIES` in `scripts/agent-ui-size.mjs`).
-- `./adopt` has an allowance of 2,000 bytes gzip and a ratchet of its own ([SSR.md](SSR.md) section 8).
+- Gate G3 (FORMA-499) passed with this ceiling and left it as it is. A page with everything is less than a third of that of the official renderer for Lit, as the [benchmark](../../../bench/agent-ui/README.md) measures it. What comes next, such as reasoning and subagents, has 833 bytes and what it can take out.
+- `./approvals` may add 4,700 bytes gzip to the page that has everything else (its measure moves by about 30 with changes elsewhere, because the two share chunks) (`ADDED_ENTRIES` in `scripts/agent-ui-size.mjs`).
+- `./adopt` may add 2,000 bytes gzip to the page that has everything else, and adds 1,572 (`ADDED_ENTRIES`, [SSR.md](SSR.md) section 8). A page that does not import it pays 191 bytes gzip for what makes the takeover possible, from the reserve. Each part measured alone: the late functions in the engine and in a binding 71, the kernel's second look at what a server left out 68, the frame that `mount.ts` takes in place of making one 44, the bridge's `served` 18, and the mark of a component without a view 12.
 
 ### 9.1 What the ceiling of 48,000 left
 
@@ -1724,7 +1739,7 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-506, FORMA-507 | Design notes beside this file. A new catalog is a new `Catalog`, in its own package | `basic/` |
 | FORMA-513 | Compares the page of `src/ssr.rs` with the browser's tree while it takes over, and the page after that with one that only mounted, node by node, over the gallery's corpus. Reads the renderer through `describeView` | Hand-written package sources |
 | FORMA-508 to FORMA-510 | `src/eval/` and `src/ssr.rs`, with the key and mark of section 5. `ssr.rs` reads keys, state and the two rules of `server.json`, and draws `inPage` values as their first value and a late function as nothing ([SSR.md](SSR.md) sections 2 and 3). It makes one `Budget` for each drawing, which every evaluation shares, and refuses a surface that spends it. `PageSurfaces` gains `serve`. FORMA-509 is in `forma-ir` | `validate.rs` |
-| FORMA-511 | `adopt.ts`, which hands the tree of `drawRoot` to core's strict adoption. Core adopts a tree whole or not at all: on a mismatch the surface is mounted over the server's HTML. It adds `SurfaceBridge.served`, and `Evaluation.computed` for the functions that wait until the page has taken over ([SSR.md](SSR.md) section 4) | The lists of `kernel.ts` |
+| FORMA-511 | `adopt/surfaces.ts`, the entry `./adopt`, which hands the tree of `drawRoot` to core's strict adoption. Core adopts a tree whole or not at all: on a mismatch the surface is mounted over the server's HTML. It adds `SurfaceBridge.served` (D45), and `Evaluation.computed` for the functions that wait until the page has taken over ([SSR.md](SSR.md) section 4). `mount.ts` takes a frame in place of making one, and the kernel makes anew, when the page has taken over, what a server left out or drew as an empty box | The lists of `kernel.ts` |
 | FORMA-514, FORMA-516 | `src/agent/`, which takes a catalog's `instructions.md` as built-in text and adds the rules every catalog shares. It calls `Validator::check` for each message and `complete` at the end | `validate.rs` |
 | FORMA-517 | `approvals/forms.ts`, over a getter of `PendingInterrupt` and a catalog that the application gives (D38). The approval state stays in `src/interrupt.rs`. Only `TrustedInput::answers()` approves, and each entry in it once | What `interrupts()` lets out |
 | FORMA-518 | Consent in `tools.ts`: each tool declares its effect, and one with side effects asks before it runs (AS-7) | How `families/tools.ts` reduces an event. It only closes the open questions when a request is built or a run starts, and shows the records |

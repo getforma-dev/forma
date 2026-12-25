@@ -71,8 +71,8 @@ export interface Instance {
 
 /** The kernel's own record of an instance. Only this file writes it. */
 export interface Held extends Instance {
-  /** Which run of its position made it. A list knows its rows by key, so one that comes later never gets the row of an earlier one. */
-  readonly round: number;
+  /** Which run of its position made it. A list knows its rows by key, so one that comes later never gets the row of an earlier one. Empty for the box that a server left in its place. */
+  readonly round: number | '';
   readonly catalog: Catalog<ComponentImplementation> | undefined;
   readonly suffix: string;
   readonly parent: Held | undefined;
@@ -81,7 +81,7 @@ export interface Held extends Instance {
   /** Levels below the root. */
   readonly depth: number;
   state: InstanceState;
-  /** It failed, and the agent has sent its component again since. */
+  /** Something else must be drawn in its place: it failed and the agent has sent its component again since, or it was left out while the page took over what a server drew. */
   mended: boolean;
   released: boolean;
   /** What it takes of each thing that a surface may hold so much of. Its own place is the one node, drawn or not. */
@@ -136,6 +136,12 @@ export interface View {
   told?: () => void;
   /** Tracked: whether the surface is still what the server drew. */
   readonly adopting: () => boolean;
+  /** Until the page has taken over: the functions that the server worked out, for `Evaluation.computed`. `./adopt` writes it. */
+  computed?: ReadonlySet<string> | undefined;
+  /** What looks again at each position that holds something a server did not draw as the page does. `./adopt` runs them in one `commit` when the page has taken over. */
+  late?: (() => void)[] | undefined;
+  /** Describes the empty box that a server leaves in the place of a component without a view. `./adopt` gives it. */
+  box?: (() => unknown) | undefined;
   /**
    * Runs `write`, which writes a signal that a list follows. Every such write goes through here, one after the other
    * and each once. In core a write inside an effect runs the effects that wait inside that effect: thousands of
@@ -283,6 +289,9 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
   const position: { start?: Node | null } & typeof instances = instances;
   /** What the list shows, or will show after its next write. */
   let placed = instances();
+  // A server draws nothing for what is not there, and an empty box for a component that it has no view of. The page makes
+  // both anew when it has taken over (docs/design/agent-ui/SSR.md 4.2).
+  if (placed.some(({ mended }) => mended)) (view.late ??= []).push(retry);
   /** What it showed before and has yet to let go of. */
   let gone: Held[] = [];
   const endGone = (): void => {
@@ -411,21 +420,25 @@ function keyOf({ surface }: View, { id, suffix }: Reference): string {
 }
 
 /** A new instance in its place, which counts as one node of the surface from here on. */
-function instanceOf({ surface, bounds }: View, parent: Held | undefined, property: string, { id, scope, suffix }: Reference, key: string, round: number): Held {
+function instanceOf({ surface, bounds, adopting }: View, parent: Held | undefined, property: string, { id, scope, suffix }: Reference, key: string, round: number): Held {
   const model = surface.component(id);
   const type = model.type();
   const catalog = model.catalog();
   const holds = noHolds();
   bounds.take('nodes', 1, holds);
   const depth = parent === undefined ? 0 : parent.depth + 1;
+  const entry = catalog && own(catalog.components, type ?? '');
   const state = type === undefined ? (surface.isUnresolved(id) ? 'unresolved-reference' : 'pending')
     : isInside(parent, id, scope) ? 'cyclic'
-    : implementationOf(catalog, type) === undefined ? 'unknown-type'
+    : entry?.impl === undefined ? 'unknown-type'
     : depth > MAX_NESTING ? 'too-deep'
     : 'resolved';
+  // While the page takes over what a server drew: the server drew nothing for it, or an empty box, because the component
+  // has no view. Its row is then of no run, which makes the key `~Type:id`, and it is made anew when the page has taken over.
+  const waits = untrack(adopting) && (state !== 'resolved' || !!entry?.browserOnly);
   return {
-    key, round, componentId: id, type, catalog, scope, suffix, parent, property, depth, state,
-    mended: false, released: false, holds, positions: new Map(), releases: new Set(),
+    key, round: waits ? '' : round, componentId: id, type, catalog, scope, suffix, parent, property, depth, state,
+    mended: waits, released: false, holds, positions: new Map(), releases: new Set(),
   };
 }
 
@@ -483,7 +496,8 @@ function draw(view: View, instance: Held, retry: () => void): Node {
         instance.recheck = undefined;
       });
       const context = new Context(view, instance, place);
-      return dress(implementationOf(catalog, type)?.render(context), { [ID]: componentId }, element => {
+      // The empty box of a server for a component without a view is not the component's to draw.
+      return dress(instance.round === '' ? view.box?.() : implementationOf(catalog, type)?.render(context), { [ID]: componentId }, element => {
         view.owners.set(element, instance);
         keepAccessible(view, instance, context, element);
       });

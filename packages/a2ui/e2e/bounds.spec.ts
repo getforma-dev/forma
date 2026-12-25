@@ -891,10 +891,11 @@ test.describe('what the name, the stand-in and the voice of a row ask for again 
         await new Promise(resolve => setTimeout(resolve));
         steps.push([set.host.querySelectorAll('.a2ui-text').length, read < 5_000_000]);
       }
-      // And the page says as much of it as it says of anything.
-      await new Promise(resolve => setTimeout(resolve, 200));
+      // And the page says as much of it as it says of anything. How soon depends on the machine.
+      const said = (): number => set.host.querySelector('.a2ui-surface-news')?.textContent.length ?? 0;
+      for (let left = 200; left > 0 && said() === 0; left -= 1) await new Promise(resolve => setTimeout(resolve, 50));
       String.prototype.replace = real as typeof String.prototype.replace;
-      return [steps, set.host.querySelector('.a2ui-surface-news')?.textContent.length ?? 0, set.codes()];
+      return [steps, said(), set.codes()];
     });
     expect(seen).toEqual([[[1, true], [11, true]], 1_000, []]);
   });

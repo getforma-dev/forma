@@ -21,6 +21,12 @@ export interface ComponentEntry<I = unknown> {
   readonly table: ComponentTable;
   /** Absent in a catalog that only checks. */
   readonly impl?: I;
+  /**
+   * True for a component that only a page can draw, because it has no view for a server: `createCatalog` says so of a
+   * part with `impl` and no `draw`. A server leaves an empty, hidden box in its place. A page that takes the server's
+   * drawing over keeps that box until it has, and draws the component then.
+   */
+  readonly browserOnly?: boolean | undefined;
   readonly metadata?: Metadata;
 }
 

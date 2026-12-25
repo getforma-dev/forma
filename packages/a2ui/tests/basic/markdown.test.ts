@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { worked } from '../../../ag-ui/tests/processor-time.js';
 import { MAX_NESTING, readMarkdown, type MarkdownElement } from '../../src/basic/markdown.js';
 
 type Node = MarkdownElement | string;
@@ -58,9 +59,9 @@ describe('a text without measure', () => {
     stars: many('*'), 'open emphasis': many('*a '), 'open strong': many('**a '), 'shut emphasis': many('a* '), mixed: many('*a_b'), brackets: many('['), 'brackets and shut emphasis': many('[', 50_000) + many('a* ', 16_000), 'half links': many('[a]('), 'link of brackets': `](${many('()')}`,
     'link titles': many('[a](b "'), ticks, spaces: `#${many(' ')}`, 'closing marks': `# ${many('#')}x`, items: many('- '), backslashes: many('\\'), lines: many('\n'), returns: many('\r'), digits: many('1'), code: `\`${many(' ')}x\``, fences: many('```\n'),
   }))('is read in a time that is in proportion: %s', (_, text) => {
-    const start = performance.now();
+    const start = worked();
     readMarkdown(text, () => {});
-    expect(performance.now() - start).toBeLessThan(500);
+    expect(worked() - start).toBeLessThan(500);
   });
 
   it('never nests deeper than its bounds, and loses no word', () => {
