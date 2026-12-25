@@ -18,6 +18,8 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   print has the app's true path when it holds invisible characters, such as
   those in some emoji, or two spaces in a row. It named a folder that was not
   there.
+- `forma explain CLI-012` names both next lines that the refusal can print, each
+  with its case: a page that the browser renders, and a router layout.
 
 ## [3.2.5]
 

@@ -118,6 +118,9 @@ const CLI_FIX: Partial<Record<CliCode, string>> = {
   // BB-081.
   'CLI-017':
     'Look at the path the refusal names (ls -ld). A link: replace it with a plain file or folder of the app\'s own. A directory where forma writes a file, or a file where it needs a folder: move or remove it. Then re-run the command.',
+  // BB-275: gen/page.ts and gen/island.ts print one of these two.
+  'CLI-012':
+    'Follow the refusal\'s message and its next line. For a page that the browser renders: forma docs recipes/browser-page. For a router layout: forma docs recipes/add-layout.',
   'CLI-002': 'Pass a path inside the app root: no .. out of it, and no link or junction that points out of it.',
   'CLI-005': 'Unset FORMA_CLI_NO_EXEC, or call the tool from a forma mcp started without --docs-only; the refusal names the shell line to run instead.',
   'CLI-019': 'Check who owns the named file or folder and its mode (ls -ld), give your user read or write permission there, or run the command in a folder you can write to; then re-run it.',
