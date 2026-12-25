@@ -65,7 +65,8 @@ test('every surface of the gallery is taken over with every node that arrived', 
   const makes = (id: string): boolean => holds(id, '"component":"Video"', '"component":"AudioPlayer"') || entry.get(id)!.page === 'Arriving';
   expect(seen.first.filter(({ id, created }) => created > 0 && !makes(id)).map(({ id }) => id)).toEqual([]);
   // And something is written only where the page works a value out that a server cannot know (DEFINITION.md section 8),
-  // or where an agent says something for a screen reader, which this test's server does not write.
+  // where the `ref` of a view writes what a page alone knows, such as whether a picture is loaded, or where an agent
+  // says something for a screen reader, which this test's server does not write.
   const LATE = ['Image', 'Icon', 'Video', 'AudioPlayer', 'Tabs', 'Modal', 'ChoicePicker', 'Slider', 'DateTimeInput'].map(name => `"component":"${name}"`);
   const writes = (id: string): boolean => holds(id, ...LATE, '"@checks"', '"@accessibility"', '"weight"');
   expect(seen.first.filter(({ id, texts, attributes }) => texts + attributes > 0 && !writes(id)).map(({ id }) => id)).toEqual([]);
