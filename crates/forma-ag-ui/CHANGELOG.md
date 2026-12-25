@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - `Thread::keep` is public: a handler that has the thread and no run, such as the one that writes a page, keeps something with it as `Run::keep` does in a run (FORMA-512).
+- `Thread::is_cut` is public: such a handler can tell the page that a run is open or was cut, so that the page asks for the rest (FORMA-512).
 - Start the crate, on the experimental 0.x line.
 - `types`, `schema` and `check`: serde types for events, messages, run input, state and capabilities, and the check table for what a type cannot carry, generated from the official schema (FORMA-465).
 - `Run` writes a run in order: it sends `RUN_STARTED` and the version itself, `Sequencer` refuses every event that breaks an order rule of AG-UI 1.0, and a run that is dropped still ends its stream (FORMA-466).

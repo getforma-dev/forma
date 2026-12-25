@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as agUi from '../../../ag-ui/src/index.js';
-import { refuse, scriptAgent, type Answer } from '../../../ag-ui/src/testing.js';
+import { cut, hang, refuse, scriptAgent, type Answer } from '../../../ag-ui/src/testing.js';
+import * as adopt from '../../src/adopt.js';
 import * as bridging from '../../src/ag-ui.js';
 import * as basic from '../../src/basic.js';
 import * as a2ui from '../../src/index.js';
@@ -17,6 +18,8 @@ import { append, components, create, data, label, snapshot, type Fields } from '
 const at = (file: string): string => resolve(__dirname, file).replaceAll('\\', '/');
 const section = readFileSync(at('../../README.md'), 'utf8').split('## Carry it on AG-UI')[1]!.split('\n## ')[0]!;
 const CODE = /```ts\n([\s\S]*?)```/.exec(section)![1]!;
+/** The page that arrives drawn. */
+const DRAWN = /```ts\n([\s\S]*?)```/.exec(readFileSync(at('../../README.md'), 'utf8').split('## A page that arrives drawn')[1]!)![1]!;
 
 function errorsOf(code: string): string[] {
   const files = new Map([[at('snippet.ts'), `${code}\nexport {};`]]);
@@ -53,11 +56,10 @@ it('the lines for the inspector take the place of the one that draws, and compil
 }, 60_000);
 
 it('the page that arrives drawn compiles, and holds its three duties', () => {
-  const drawn = /```ts\n([\s\S]*?)```/.exec(readFileSync(at('../../README.md'), 'utf8').split('## A page that arrives drawn')[1]!)![1]!;
-  expect(errorsOf(drawn)).toEqual([]);
+  expect(errorsOf(DRAWN)).toEqual([]);
   // The paint for the bridge, the state for the first request, and the request for what could not be taken over.
-  for (const duty of ['bridge.served(paint)', '{ state: drawnFrom }', 'run({ paint: true })']) expect(drawn).toContain(duty);
-  expect(errorsOf(drawn.replace('surfaces.served.find', 'surfaces.refused.find')).join()).toMatch(/'refused' does not exist/);
+  for (const duty of ['bridge.served(paint)', '{ state: drawnFrom }', 'run({ paint: true })']) expect(DRAWN).toContain(duty);
+  expect(errorsOf(DRAWN.replace('surfaces.served.find', 'surfaces.refused.find')).join()).toMatch(/'refused' does not exist/);
 }, 60_000);
 
 it('the lines for a question of the agent compile in that page', () => {
@@ -115,10 +117,10 @@ interface Page {
 }
 
 /** The page, run as it stands in the README. */
-function open(code: string): Promise<Page> {
+function open(code: string, body = '<main></main>'): Promise<Page> {
   const { outputText } = ts.transpileModule(code.replace(/^import .*$/gm, '').replace(/^export (?=const )/gm, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } });
-  document.body.innerHTML = '<main></main>';
-  const names = { ...agUi, ...a2ui, ...basic, ...bridging } as Fields;
+  document.body.innerHTML = body;
+  const names = { ...agUi, ...adopt, ...a2ui, ...basic, ...bridging } as Fields;
   const used = Object.keys(names).filter(name => new RegExp(`\\b${name}\\b`).test(outputText) && !new RegExp(`const ${name}\\b`).test(outputText));
   const start = new Function(...used, `return (async () => { ${outputText}; return { run, processor, bridge }; })();`) as (...values: unknown[]) => Promise<Page>;
   return start(...used.map(name => names[name]));
@@ -177,4 +179,68 @@ it('the page of the README paints, takes changes, sends a press once and undoes'
   await run({ paint: true, shows: { n: 2 } }, { state: { n: 1 } });
   expect(model.get('/')).toEqual({ n: 1 });
   expect(requests[2]).toMatchObject({ state: { n: 1 }, forwardedProps: { forma: { paint: { version: 1 }, surface: { version: 1, surfaceId: 's', shows: { n: 2 } } } } });
+});
+
+describe('the page of the README that arrives drawn while a run is open', () => {
+  /** What the server wrote: the list as it was before the run, and the mark. The page draws the surface itself, from the block. */
+  const block = { v: 1, messages: [create('s', { sendDataModel: true, components: [label('root', { '@path': '/n' })], dataModel: { n: 1 } })], messageId: 'a2ui-surface-s', shows: { n: 1 } };
+  const BEHIND = `<main data-thread="t" data-behind><section class="a2ui-surface" data-a2ui-surface="s"><div class="a2ui-surface-content"></div><script type="application/json">${JSON.stringify(block)}</script></section></main>`;
+  const press = { name: 'go', surfaceId: 's', sourceComponentId: 'root', timestamp: '2026-12-23T10:00:00Z', context: {} };
+  const asks = (requests: readonly Fields[]): string[] => requests.map(({ forwardedProps }) => {
+    const { a2uiAction, forma } = forwardedProps as { a2uiAction?: unknown; forma: Fields };
+    return a2uiAction !== undefined ? 'press' : forma.replay ? 'replay' : forma.paint ? 'paint' : 'other';
+  });
+  const thread = (n: number): Fields[] => [{ type: 'STATE_SNAPSHOT', snapshot: { n } }, painted(n)];
+
+  it.each<[string, Answer]>([['a server that is away', () => refuse(502, 'BAD_GATEWAY')], ['an answer that breaks off', [cut]]])('sends nothing of its old state after %s', async (_name, answer) => {
+    const agent = scriptAgent(answer, thread(3) as never);
+    vi.stubGlobal('fetch', agent.fetch);
+    const { processor } = await open(DRAWN, BEHIND);
+    expect(processor.surface('s')!.dataModel.get('/')).toEqual({ n: 1 });
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Load the page again.'));
+    processor.surface('s')!.dispatch(press);
+    await new Promise(done => setTimeout(done, 20));
+    expect(asks(agent.requests as never)).toEqual(['replay']);
+  });
+
+  it('goes on from what the run did, and only then sends a press', async () => {
+    const agent = scriptAgent(refuse(409, 'THREAD_BUSY'), thread(2) as never, thread(3) as never);
+    vi.stubGlobal('fetch', agent.fetch);
+    const { processor } = await open(DRAWN, BEHIND);
+    processor.surface('s')!.dispatch(press);
+    await vi.waitFor(() => expect(processor.surface('s')!.dataModel.get('/')).toEqual({ n: 2 }));
+    await vi.waitFor(() => {
+      processor.surface('s')!.dispatch(press);
+      expect(asks(agent.requests as never)).toEqual(['replay', 'replay', 'press']);
+    });
+    expect(agent.requests[2]).toMatchObject({ state: { n: 2 } });
+    expect(document.body.textContent).not.toContain('Load the page again.');
+  });
+
+  it('asks for no paint while a question is open, also when a surface is missing', async () => {
+    const question = { type: 'RUN_FINISHED', outcome: { type: 'interrupt', interrupts: [{ id: 'q', reason: 'confirmation', message: 'Clear the list?' }] } };
+    const agent = scriptAgent([question] as never, thread(3) as never);
+    vi.stubGlobal('fetch', agent.fetch);
+    await open(DRAWN, BEHIND.replace('"v":1', '"v":2'));
+    await vi.waitFor(() => expect(agent.requests).toHaveLength(1));
+    await new Promise(done => setTimeout(done, 20));
+    expect(asks(agent.requests as never)).toEqual(['replay']);
+  });
+
+  it('starts the rest of the page although the agent never answers', async () => {
+    const agent = scriptAgent([hang]);
+    vi.stubGlobal('fetch', agent.fetch);
+    // The script of the page is over, so whatever imports it goes on. The client gives up by itself only after 30 s.
+    const late = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('the page waits for the agent')), 2_000));
+    const { processor } = await Promise.race([open(DRAWN, BEHIND), late]);
+    expect(processor.surface('s')!.dataModel.get('/')).toEqual({ n: 1 });
+    await vi.waitFor(() => expect(asks(agent.requests as never)).toEqual(['replay']));
+  });
+});
+
+it('the page of the README that is loaded again paints nothing when the thread did not come', async () => {
+  const agent = scriptAgent(refuse(502, 'BAD_GATEWAY'), [painted(1)]);
+  vi.stubGlobal('fetch', agent.fetch);
+  const { bridge } = await open(CODE.replace(FIRST, lines[0]!));
+  expect([agent.requests.length, bridge.trusted()]).toEqual([1, false]);
 });

@@ -26,14 +26,15 @@ function Say() {
   );
 }
 
-function ListPage(props: { thread: string }) {
+function ListPage(props: { thread: string; behind: boolean }) {
   // The place is one empty element, outside every island. The server puts the surface into it, and the script of
   // the page takes it over there.
   return (
-    <main data-thread={props.thread}>
+    <main data-thread={props.thread} data-behind={props.behind}>
       <h1>Shopping</h1>
       <div data-forma-place="list"></div>
       <Say />
+      <div id="question" role="group" aria-label="The assistant asks"></div>
       <p id="notice" role="status"></p>
     </main>
   );
@@ -41,4 +42,4 @@ function ListPage(props: { thread: string }) {
 
 await activateIslands({ Say });
 // The server uses this call to find the page, and takes it out of what a browser loads.
-mount(() => ListPage({ thread: '' }), '#app');
+mount(() => ListPage({ thread: '', behind: false }), '#app');

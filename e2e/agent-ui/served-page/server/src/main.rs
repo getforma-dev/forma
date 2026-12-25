@@ -10,7 +10,10 @@
 //! | Route | What it does |
 //! |---|---|
 //! | `GET /list` | Draws the page, with the list as the thread has it: the surface is in the HTML |
-//! | `POST /agent` | The agent, which is scripted: what a person adds with the button or says in words goes on the list |
+//! | `POST /agent` | The agent, which is scripted: what a person adds with the button or says in words goes on the list. It asks before it does what `clear the list` says |
+//!
+//! With `STEP=1` the agent waits for a line on the standard input before it draws, and for another one before its run
+//! ends. So you can load the page in the middle of a run.
 //!
 //! Three things make the served page work, and each is marked below: the views are loaded before the server
 //! listens (1), what the surface offers is saved with the thread before the response leaves (2), and the surface
@@ -32,9 +35,9 @@ use forma_a2ui::server::{views, with_surface};
 use forma_a2ui::ssr::{Page, Views};
 use forma_a2ui::typed::{path, Event};
 use forma_a2ui::{Catalog, Problem, ServedCatalogs, Surface};
-use forma_ag_ui::types::{UserMessage, UserMessageContent};
+use forma_ag_ui::types::{Interrupt, ResumeEntryStatus, UserMessage, UserMessageContent};
 use forma_ag_ui::{
-    reads_as, DefaultTrustPolicy, MemoryThreadStore, Owner, Rejection, Run, RunEndpoint, RunError,
+    DefaultTrustPolicy, MemoryThreadStore, Owner, Rejection, Run, RunEndpoint, RunError,
     RunRequest, RunStream, StoreError, Thread, ThreadSink, ThreadSinkError, ThreadStore,
     TrustedInput,
 };
@@ -43,6 +46,7 @@ use forma_server::{assets, load_ir_modules, sw, PageHandle, RenderCtx};
 use rust_embed::Embed;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use tokio::sync::Semaphore;
 
 /// What `build.mjs` wrote: the page's module and script, the stylesheet, and the manifest that names them.
 #[derive(Embed)]
@@ -73,10 +77,31 @@ const UNREADABLE: Rejection = Rejection::ByApplication {
     message: "The list cannot be read right now.",
 };
 
-/// What the page is given: the thread it talks about.
+/// Nothing more goes on the list: see [`MAX_ITEMS`].
+const FULL: Rejection = Rejection::ByApplication {
+    status: 422,
+    code: "LIST_FULL",
+    message: "The list is full.",
+};
+
+/// The most that one person's list may hold. The page sends its state, so without this a visitor decides how large
+/// it is, and with it how long the server draws at each load of the page: 9,990 rows took 0.1 s of a processor.
+/// A list of this size takes 2 ms, so it is drawn where the request is answered. Draw a surface that has no such
+/// bound in `tokio::task::spawn_blocking`, a few at a time.
+const MAX_ITEMS: usize = 500;
+/// The longest name, in characters.
+const MAX_NAME: usize = 200;
+
+/// The words that the agent asks about before it does what they say.
+const CLEAR: &str = "clear the list";
+
+/// What the page is given.
 #[derive(PageProps)]
 struct List {
+    /// The thread it talks about.
     thread: String,
+    /// Whether that thread has more than the page shows: see [`Drawn`].
+    behind: bool,
 }
 
 /// The state of a run, which is the list. The page keeps it and sends it with each request, and the thread has
@@ -89,6 +114,12 @@ struct Shopping {
 
 fn read(state: &Value) -> Option<Shopping> {
     Shopping::deserialize(state).ok()
+}
+
+/// Whether a page may send this state. A request with another one is refused.
+fn is_within_bounds(state: &Value) -> bool {
+    let is_short = |name: &String| name.chars().count() <= MAX_NAME;
+    read(state).is_some_and(|list| list.items.len() <= MAX_ITEMS && list.items.iter().all(is_short))
 }
 
 /// The list as the thread has it, and an empty one if no run has left any. `None` for a state that this version
@@ -157,6 +188,8 @@ struct App {
     list: PageHandle<List>,
     /// What the page will draw with. The server draws with the same, or the page does not keep the HTML.
     page: Arc<Page>,
+    /// With `STEP=1`, how many steps the agent may still take.
+    steps: Option<Arc<Semaphore>>,
 }
 
 impl FromRef<App> for RunEndpoint {
@@ -177,7 +210,8 @@ async fn show_list(State(app): State<App>, headers: HeaderMap) -> Response {
     let ctx = RenderCtx::new().with_title("Shopping");
     // (3) The surface goes into its place. When it could not be drawn, the page leaves without it: the script finds
     // the place empty and asks the agent for a paint.
-    let ctx = match drawn(&app, &visitor).await {
+    let drawn = drawn(&app, &visitor).await;
+    let ctx = match drawn.html {
         Some(html) => match with_surface(ctx, "list", html) {
             Ok(ctx) => ctx,
             Err(other_language) => return failed(&other_language),
@@ -186,6 +220,7 @@ async fn show_list(State(app): State<App>, headers: HeaderMap) -> Response {
     };
     let props = List {
         thread: app.ids.of(&visitor),
+        behind: drawn.is_behind,
     };
     // The page's own response: `Cache-Control: no-store`, the nonce and the policy. It holds one person's list.
     let mut response = match app.list.render(&props, &ctx) {
@@ -201,40 +236,68 @@ async fn show_list(State(app): State<App>, headers: HeaderMap) -> Response {
     response
 }
 
-/// The list as HTML, from the state that the thread has. `None` when it cannot be read, written or kept.
-async fn drawn(app: &App, visitor: &Visitor) -> Option<forma_a2ui::ssr::SurfaceHtml> {
+/// What a page is sent of its thread.
+#[derive(Default)]
+struct Drawn {
+    /// The list, from the state that the thread has. `None` when it cannot be read, written or kept.
+    html: Option<forma_a2ui::ssr::SurfaceHtml>,
+    /// Whether the thread has more than that: a run is open or was cut, or a question waits for an answer. The
+    /// document shows none of it, so the page asks for the thread before it does anything else.
+    is_behind: bool,
+}
+
+/// Saves a thread for each new visitor, although the page is only read. The visitor here is anybody. In your
+/// application, draw the surface for a person whom your sign-in knows, or keep such threads where they expire.
+async fn drawn(app: &App, visitor: &Visitor) -> Drawn {
     let (owner, thread_id) = (visitor.owner_key(), app.ids.of(visitor));
+    let mut drawn = Drawn::default();
     // Another tab may save the thread in between. Then read it again, once.
     for _ in 0..2 {
-        let stored = app.threads.load(&owner, &thread_id).await.ok()?;
+        let Ok(stored) = app.threads.load(&owner, &thread_id).await else {
+            break;
+        };
         let (mut thread, revision) = match stored {
             Some(stored) => (stored.thread, Some(stored.revision)),
             None => (Thread::default(), None),
         };
-        let shopping = kept(&thread)?;
-        let surface = screen(&app.catalogs, &shopping, "").ok()?;
+        drawn.is_behind = thread.is_cut() || !thread.interrupts().is_empty();
+        let shopping = kept(&thread);
+        let surface =
+            shopping.and_then(|list| Some((screen(&app.catalogs, &list, "").ok()?, list)));
+        let Some((surface, shopping)) = surface else {
+            break;
+        };
         // The state goes into the document beside the HTML, and the page sends it back with its first request.
         let state = json!(shopping);
         let mut surfaces = PageSurfaces::of_thread(&thread);
-        let html = surfaces
-            .serve(&surface, Some(&state), &app.views, &app.page)
-            .ok()?;
+        let Ok(html) = surfaces.serve(&surface, Some(&state), &app.views, &app.page) else {
+            break;
+        };
 
         // (2) Before the response leaves: a press on a served button is taken only from a thread that has
         // recorded what the surface offers. A page that is loaded again offers what it did, and saves nothing.
         let before = thread.clone();
         surfaces.keep_in(&mut thread);
         if thread == before {
-            return Some(html);
+            drawn.html = Some(html);
+            break;
+        }
+        // A run may be open, and could not save its end over ours. So the page leaves without the surface, which
+        // the script then asks for.
+        if thread.is_cut() {
+            break;
         }
         let saved = app.threads.save(&owner, &thread_id, revision, &thread);
         match saved.await {
-            Ok(_) => return Some(html),
+            Ok(_) => {
+                drawn.html = Some(html);
+                break;
+            }
             Err(StoreError::Conflict) => {}
-            Err(_) => return None,
+            Err(_) => break,
         }
     }
-    None
+    drawn
 }
 
 fn failed(error: &dyn std::fmt::Display) -> Response {
@@ -287,9 +350,13 @@ async fn agent(
     let surfaces = PageSurfaces::of(request.input());
     // An HTTP 422 when the page has none of these catalogs.
     let page = PageRequest::read(request.input(), &app.served, &surfaces, SystemTime::now())?;
+    if shopping.items.len() >= MAX_ITEMS && bought(request.input(), &page).is_some() {
+        return Err(FULL);
+    }
+    let steps = app.steps.clone();
     request
         .respond(move |input, run| async move {
-            if let Err(error) = reply(&input, &page, shopping, run, surfaces).await {
+            if let Err(error) = reply(&input, &page, shopping, run, surfaces, steps).await {
                 log(error); // the page has its RUN_ERROR
             }
         })
@@ -317,12 +384,36 @@ impl std::fmt::Display for Failed {
     }
 }
 
+/// What a person adds with the button, or says in words.
+fn bought<'a>(input: &'a TrustedInput, page: &'a PageRequest) -> Option<&'a str> {
+    let name = match &page.asks {
+        Asks::Action(action) if action.name == "add" => action.context.get("name")?.as_str(),
+        Asks::Question => input
+            .question()
+            .and_then(words)
+            .filter(|words| *words != CLEAR),
+        // `Paint`, and a press that was refused: the page gets the surface as it is.
+        _ => None,
+    };
+    name.map(str::trim).filter(|name| !name.is_empty())
+}
+
+/// Waits for the next step, where somebody else is the clock.
+async fn step(steps: Option<&Semaphore>) {
+    if let Some(steps) = steps {
+        if let Ok(step) = steps.acquire().await {
+            step.forget();
+        }
+    }
+}
+
 async fn reply(
     input: &TrustedInput,
     page: &PageRequest,
     mut shopping: Shopping,
     mut run: Run<ThreadSink>,
     mut surfaces: PageSurfaces,
+    steps: Option<Arc<Semaphore>>,
 ) -> Result<(), Failed> {
     let typed = page
         .data
@@ -334,19 +425,22 @@ async fn reply(
     let shown = page.shown("shopping").and_then(read);
     let old = shown.and_then(|shown| screen(&page.catalogs, &shown, draft).ok());
 
-    // The script: what a person adds with the button, or says in words, goes on the list.
-    let bought = match &page.asks {
-        Asks::Action(action) if action.name == "add" => {
-            draft = "";
-            action.context.get("name").and_then(Value::as_str)
-        }
-        Asks::Question => input.question().and_then(words),
-        // `Paint`, and a press that was refused: the page gets the surface as it is.
-        _ => None,
-    };
-    if let Some(name) = bought.map(str::trim).filter(|name| !name.is_empty()) {
-        shopping.items.push(name.to_owned());
+    // The script. An answer to what was asked before comes first. One that comes again is from a page that missed the
+    // run before, and shows the list as it was.
+    let mut answers = input.answers().iter().chain(input.repeated_answers());
+    let is_answer = answers.clone().next().is_some();
+    if answers.any(|answer| answer.entry.status == ResumeEntryStatus::Resolved) {
+        shopping.items.clear();
     }
+    if let Some(name) = bought(input, page) {
+        shopping.items.push(name.chars().take(MAX_NAME).collect());
+    }
+    if matches!(&page.asks, Asks::Action(action) if action.name == "add") {
+        draft = "";
+    }
+    // The question can still be the one that led to the answer.
+    let asks = !is_answer && input.question().and_then(words) == Some(CLEAR);
+    step(steps.as_deref()).await;
     if json!(shopping) != *input.state() {
         run.state_snapshot(json!(shopping)).await?;
     }
@@ -355,7 +449,18 @@ async fn reply(
     let update = surfaces.show(old.as_ref(), &new).map_err(Failed::Surface)?;
     surfaces.keep(&mut run); // before the page can press anything on it
     update.send(&mut run).await?;
-    run.complete().await?;
+    step(steps.as_deref()).await;
+    if asks {
+        let question = Interrupt {
+            id: format!("{}/clear", input.run_id()),
+            reason: "approval".to_owned(),
+            message: Some("Clear the list?".to_owned()),
+            ..Interrupt::default()
+        };
+        run.interrupt(vec![question]).await?;
+    } else {
+        run.complete().await?;
+    }
     Ok(())
 }
 
@@ -464,7 +569,7 @@ fn start(origin: &str) -> io::Result<App> {
         address: Some(format!("{origin}/list")),
     };
 
-    let policy = allow_surfaces(DefaultTrustPolicy::new().allow_state(reads_as::<Shopping>));
+    let policy = allow_surfaces(DefaultTrustPolicy::new().allow_state(is_within_bounds));
     let threads = Arc::new(MemoryThreadStore::new());
     Ok(App {
         agent: RunEndpoint::new(Arc::clone(&threads)).policy(policy),
@@ -475,6 +580,7 @@ fn start(origin: &str) -> io::Result<App> {
         views: Arc::new(views),
         list,
         page: Arc::new(page),
+        steps: None,
     })
 }
 
@@ -494,7 +600,19 @@ async fn main() -> io::Result<()> {
     let port = std::env::var("PORT").unwrap_or_else(|_| "0".to_owned());
     let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{port}")).await?;
     let origin = format!("http://{}", listener.local_addr()?);
-    let app = routes(start(&origin)?);
+    let mut app = start(&origin)?;
+    if std::env::var_os("STEP").is_some() {
+        let steps = Arc::new(Semaphore::new(0));
+        app.steps = Some(Arc::clone(&steps));
+        // The thread ends with the process, or with the input.
+        std::thread::spawn(move || {
+            let lines = io::stdin().lines();
+            lines
+                .map_while(Result::ok)
+                .for_each(|_| steps.add_permits(1));
+        });
+    }
+    let app = routes(app);
     #[allow(clippy::print_stdout)] // the caller reads the address here
     {
         println!("listening on {origin}");

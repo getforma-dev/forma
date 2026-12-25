@@ -18,7 +18,7 @@ import { MAX_NESTING, MAX_PATH } from '../engine/limits.js';
 import type { SurfaceModel } from '../engine/surface.js';
 import { keepAccessible } from './accessibility.js';
 import { Bounds, noHolds, Room, type Holds } from './bounds.js';
-import { Context, type Place } from './context.js';
+import { Context, type Place, type Typing } from './context.js';
 import { dress, ID } from './element.js';
 import { standIn, type Fallbacks } from './fallbacks.js';
 import { mediaFrom } from './media.js';
@@ -107,6 +107,8 @@ export interface View {
   readonly label: string;
   /** Whose element it is, for each instance on the page, and whose dialog. */
   readonly owners: WeakMap<Element, Held>;
+  /** The settings that a person is typing in. */
+  readonly typing: Set<Typing>;
   /** While no change is read out, what `aria-live` is otherwise on each element that has it: see `calm`. */
   silent?: Map<Element, string> | undefined;
   /** What every DOM id starts with, made of the prefix when one is asked for. */
@@ -169,7 +171,7 @@ export function createView(surface: SurfaceModel<ComponentImplementation>, idPre
   const absent = new Set<Held>();
   let isTelling = false;
   const view: View = {
-    surface, idPrefix, label, owners: new WeakMap(), numbered: 0, bounds: new Bounds(surface.id, write => view.commit(write), () => view.told?.(), room), media: mediaFrom(mediaOrigins), fallbacks, standIns: new WeakSet(), messages, absent, adopting,
+    surface, idPrefix, label, owners: new WeakMap(), typing: new Set(), numbered: 0, bounds: new Bounds(surface.id, write => view.commit(write), () => view.told?.(), room), media: mediaFrom(mediaOrigins), fallbacks, standIns: new WeakSet(), messages, absent, adopting,
     text(value) {
       if (value === null || typeof value !== 'object') return toText(value);
       // Data is changed in place, so a text is good for as long as nothing was written.

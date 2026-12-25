@@ -54,8 +54,12 @@ const messages = {
   remove: (surfaceId = 's'): Body => message('deleteSurface', { surfaceId }),
 };
 
+/** What a button runs that empties a field or fills it in. No function of the standard writes data. */
+const put: typeof basicCatalog.functions[string] = {
+  returnType: 'void', table: { schema: [{}], at: 0 }, execute: ({ path, value }, { data }) => data.set(String(path), value as string),
+};
 /** The example catalogs, each with what a form of an application needs beside them: the standard's layout and functions. */
-const withBasic = (catalog: typeof basicCatalog): typeof basicCatalog => ({ ...catalog, functions: basicCatalog.functions, components: { ...basicCatalog.components, ...catalog.components } });
+const withBasic = (catalog: typeof basicCatalog): typeof basicCatalog => ({ ...catalog, functions: { ...basicCatalog.functions, put }, components: { ...basicCatalog.components, ...catalog.components } });
 const controls = withBasic(controlsCatalog);
 const figures = withBasic(reportsCatalog);
 

@@ -328,7 +328,7 @@ fn a_surface_deeper_than_twelve_components_is_left_to_the_page() {
 #[test]
 fn the_deepest_surface_is_drawn_on_the_smallest_stack_that_a_server_has() {
     // The main thread of a program on Windows has 1 MiB, and every other thread of a server has more. This build is
-    // not optimized, and takes about 58 KiB for each of these levels: 670 KiB of it.
+    // not optimized, and takes about 58 KiB for each of these levels: 700 KiB of it.
     let small = std::thread::Builder::new().stack_size(1024 * 1024);
     let handle = small.spawn(|| {
         let stage = Stage::new();
@@ -338,4 +338,40 @@ fn the_deepest_surface_is_drawn_on_the_smallest_stack_that_a_server_has() {
         handle.expect("a thread").join().expect("no overflow"),
         Ok(true)
     );
+}
+
+#[test]
+fn the_dearest_check_in_the_deepest_component_is_drawn_on_the_stack_of_a_worker() {
+    // What nests by itself, each inside the one before: twelve components, twenty calls as JSON, a template of
+    // eighty calls, and a pattern. An unoptimized build takes up to 1.4 MiB for all of it. A thread that a program
+    // starts has 2 MiB, and so has a worker of tokio.
+    let worker = std::thread::Builder::new().stack_size(2 * 1024 * 1024);
+    let handle = worker.spawn(|| {
+        let stage = Stage::new();
+        // Groups alone, and groups that each stay a part of the pattern: the most that 256 characters hold.
+        let groups = format!("{}a{}", "(".repeat(127), ")".repeat(127));
+        let repeats = format!("{}a{}", "(".repeat(85), ")?".repeat(85));
+        for pattern in [groups, repeats] {
+            let call = format!("regex(value:'a',pattern:'{pattern}')");
+            let template = format!("${{{}{call}{}}}", "not(value:".repeat(78), ")".repeat(78));
+            let text = json!({ "@call": "formatString", "args": { "value": template } });
+            let condition = (0..20).fold(
+                text,
+                |value, _| json!({ "@call": "not", "args": { "value": value } }),
+            );
+            let mut components = nested(12);
+            components.pop();
+            components.push((
+                "level11".to_owned(),
+                "TextField",
+                json!({ "label": "The bottom", "value": "a", "@checks": [{ "condition": condition, "message": "Refused" }] }),
+            ));
+            let html = drawn(&stage, &components).expect("it is within every cap");
+            let tree = tree_of(&html);
+            assert!(tree.contains("The bottom"));
+            // An even number of `not` around a match: nothing in it failed on the way down.
+            assert!(!tree.contains("Refused"), "{tree}");
+        }
+    });
+    handle.expect("a thread").join().expect("no overflow");
 }
