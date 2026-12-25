@@ -676,20 +676,28 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
     if (r.error?.code === 'ENOENT') throw cargoMissing();
     return r;
   };
-  let args = ['clean', '--locked', ...plan.crates.flatMap((c) => ['-p', c])];
-  let r = await clean(args);
+  // In groups, the first crates last (BB-278): they are the ones whose dep-info says that target/ came from
+  // another folder, so a run that stops between two groups leaves that for the next one to find.
+  const groups: string[][] = [];
+  for (let i = 0; i < plan.crates.length; i += CLEAN_PACKAGES) groups.unshift(plan.crates.slice(i, i + CLEAN_PACKAGES));
+  let r = await clean(cleanArgs(groups[0] ?? []));
+  for (const group of groups.slice(1)) {
+    if (r.error || r.code !== 0) break;
+    r = await clean(cleanArgs(group));
+  }
   if (r.error) return notStarted('cargo', r.error, st);
+  let shown = ['cargo clean', ...plan.crates.slice(0, CLEAN_SHOWN).map((c) => `-p ${c}`)].join(' ');
+  if (plan.crates.length > CLEAN_SHOWN) shown += ` and so on (${plan.crates.length} crates)`;
   let failure = r.code === 0 ? null : parseCleanFailure(r.stderr, project.root);
   if (failure?.unknownPackage && r.signal === null) {
     // A crate cargo does not know by that name (not in the build's graph): everything, then.
     // Only then: a lock or network refusal would meet the build too, with target/ already gone.
-    args = ['clean', '--locked'];
-    r = await clean(args);
+    shown = 'cargo clean';
+    r = await clean(cleanArgs([]));
     if (r.error) return notStarted('cargo', r.error, st);
     failure = r.code === 0 ? null : parseCleanFailure(r.stderr, project.root);
   }
   if (r.code !== 0) st.printed = { step: 'cargo', lines: cargoLines(r.stderr) };
-  const shown = `cargo ${args.filter((a) => a !== '--locked').join(' ')}`;
   if (stoppedFromOutside(r, session)) {
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding('CLI-014', 'rust', `cargo clean was stopped by ${r.signal}, a signal verify did not send (out of memory or killed)`));
@@ -803,13 +811,16 @@ async function depInfoPlan(
   for (const p of (more ? await cargoMeta(project, session, env) : null)?.packages ?? []) {
     if (PACKAGE_NAME.test(p.name) && !crates.includes(p.name) && elsewhere([p.name, ...(p.lib ? [p.lib] : []), ...p.bins])) crates.push(p.name);
   }
-  return { ...plan, crates: crates.slice(0, CLEAN_PACKAGES) };
+  return { ...plan, crates };
 }
 
 /** cargo's rule for a package name; only such a name goes onto cargo's command line. */
 const PACKAGE_NAME = /^(?!-)[\p{L}\p{N}_-]{1,255}$/u;
 /** The most packages one `cargo clean` names. */
 const CLEAN_PACKAGES = 64;
+/** The most crates that verify's own line about a clean names. */
+const CLEAN_SHOWN = 8;
+const cleanArgs = (crates: readonly string[]) => ['clean', '--locked', ...crates.flatMap((c) => ['-p', c])];
 
 /**
  * cargo's own answer about the workspace, `cargo metadata --no-deps` (D68a):
@@ -914,7 +925,7 @@ async function builtHere(project: Project, session: ProcessSession, env: NodeJS.
       // Not read: the others are cleaned.
     }
   }
-  const names = [...crates.keys()].filter((n) => PACKAGE_NAME.test(n)).slice(0, CLEAN_PACKAGES);
+  const names = [...crates.keys()].filter((n) => PACKAGE_NAME.test(n));
   if (names.length === 0) return executable;
   if (!(await ownTarget(project, session, env, st, { crates: names, from: evidence.otherCrate }))) return null;
   return cargoLevel(project, session, env, st, { meta });

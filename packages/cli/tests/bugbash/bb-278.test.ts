@@ -15,7 +15,7 @@ import { makeStack, tempDir, write } from '../fixtures.js';
 const MANIFEST = JSON.stringify({ routes: { '/': { mode: 'ssr' } }, aliases: {} });
 
 /** The clean commands and the info of verify full in <workspace>/apps/bakery; each unit is said to be built in this folder or in another checkout. */
-async function run(units: Record<string, 'here' | 'elsewhere'>) {
+async function run(units: Record<string, 'here' | 'elsewhere'>, more: string[] = [], stop = false) {
   const workspace = realpathSync.native(tempDir());
   const root = makeStack(path.join(workspace, 'apps', 'bakery'));
   write(path.join(workspace, 'Cargo.toml'), '[workspace]\nmembers = ["apps/*", "crates/*"]\nresolver = "2"\n');
@@ -41,17 +41,18 @@ async function run(units: Record<string, 'here' | 'elsewhere'>) {
   };
   const bin = tempDir();
   write(path.join(bin, 'metadata.json'), JSON.stringify({
-    packages: [member('app', root, [{ kind: ['bin'], name: 'app' }]), crate('shop'), crate('price-list', 'prices'), crate('fresh')],
+    packages: [member('app', root, [{ kind: ['bin'], name: 'app' }]), crate('shop'), crate('price-list', 'prices'), crate('fresh'), ...more.map((name) => crate(name))],
     workspace_root: workspace,
     target_directory: path.join(workspace, 'target'),
   }));
-  write(path.join(bin, 'cargo'), '#!/bin/sh\necho "$*" >> "$CARGO_HOME/trace"\ncase "$1" in\n  metadata) cat "$CARGO_HOME/metadata.json" ;;\n  clean) exit 0 ;;\n  *) echo "error: stopping at build" >&2; exit 101 ;;\nesac\n');
+  write(path.join(bin, 'cargo'), '#!/bin/sh\necho "$*" >> "$CARGO_HOME/trace"\ncase "$1" in\n  metadata) cat "$CARGO_HOME/metadata.json" ;;\n  clean) exit ${CLEAN_EXIT:-0} ;;\n  *) echo "error: stopping at build" >&2; exit 101 ;;\nesac\n');
   chmodSync(path.join(bin, 'cargo'), 0o755);
   const env: NodeJS.ProcessEnv = { ...process.env, PATH: [bin, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter), CARGO_HOME: bin };
   for (const key of ['FORMA_CLI_NO_EXEC', 'Path', 'CARGO_TARGET_DIR', 'CARGO_BUILD_TARGET_DIR', 'CARGO_BUILD_TARGET']) delete env[key];
+  if (stop) env.CLEAN_EXIT = '1';
   const { data } = await verifyCommand.run({ level: 'full' }, { cwd: root, cliVersion: ownVersion(), env });
   const calls = readFileSync(path.join(bin, 'trace'), 'utf8').split('\n');
-  expect(calls.some((c) => c.startsWith('build '))).toBe(true);
+  expect(calls.some((c) => c.startsWith('build '))).toBe(!stop);
   return { cleans: calls.filter((c) => c.startsWith('clean ')), info: (data as { info: string[] }).info.join('\n') };
 }
 
@@ -60,6 +61,22 @@ describe.skipIf(process.platform === 'win32')('BB-278: the clean before the buil
     const { cleans, info } = await run({ app: 'elsewhere', shop: 'elsewhere', prices: 'elsewhere', fresh: 'here' });
     expect(cleans).toEqual(['clean --locked -p app -p shop -p price-list']);
     expect(info).toContain('cargo clean -p app -p shop -p price-list');
+  }, 60_000);
+
+  it('more than 64 of them: groups that name every one, and an info line that says how many', async () => {
+    const more = Array.from({ length: 140 }, (_, i) => `crate${i}`);
+    const units = { app: 'elsewhere', ...Object.fromEntries(more.map((name) => [name, 'elsewhere'])) } as const;
+    const { cleans, info } = await run(units, more);
+    const groups = cleans.map((c) => c.split(' ').filter((arg) => !/^(clean|-p|--locked)$/.test(arg)));
+    expect(groups.map((g) => g.length).every((n) => n > 0 && n <= 64)).toBe(true);
+    expect(groups.flat().sort()).toEqual(['app', ...more].sort());
+    // The app's own unit is what says that target/ came from elsewhere: a run that stops between two groups must leave it.
+    expect(groups.at(-1)).toContain('app');
+    const line = info.split('\n').find((l) => l.includes('cargo clean'))!;
+    expect(line).toContain('141');
+    expect(line.length).toBeLessThan(400);
+    // A group that fails ends it there.
+    expect((await run(units, more, true)).cleans).toHaveLength(1);
   }, 60_000);
 
   it('an app that was built where it stands is not cleaned, whatever an old unit says', async () => {

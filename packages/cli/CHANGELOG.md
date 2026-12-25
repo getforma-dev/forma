@@ -63,7 +63,8 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `forma verify full` no longer says done of an app whose workspace holds a
   crate outside the app that does not compile, when `target/` was copied from
   another checkout. It rebuilds every crate of the workspace that was built in
-  the other folder, and names them. Before, it rebuilt only those inside the app.
+  the other folder, however many there are, and names the first eight. Before,
+  it rebuilt only those inside the app, and at most 64.
 - `VERIFY-001` gives what a build script threw, whatever it threw: a string, an
   object, or an error with a name of its own. The message was
   "Node.js v24.22.0".
