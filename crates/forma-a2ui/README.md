@@ -341,6 +341,19 @@ A Forma build with `ssr` writes one compiled module for each view and names them
 With the feature `server`. Two calls put that HTML into a page that `forma-server` renders, with the headers of
 every page: `Cache-Control: no-store`, the nonce and the policy.
 
+```toml
+[dependencies]
+forma-server = { git = "https://github.com/getforma-dev/forma", rev = "<commit>" }
+forma-ir = { git = "https://github.com/getforma-dev/forma", rev = "<commit>" }
+forma-ag-ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>", features = ["axum"] }
+forma-a2ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>", features = ["server", "agui"] }
+```
+
+All of them from one commit, also `forma-server` and `forma-ir`, which are on crates.io. To Cargo a crate from there is
+another one than the same crate from git, so a `RenderCtx` of the one does not fit the other (`E0308`). The released ones
+also lack what this needs. The page is built from the same commit:
+[how to pack `@getforma/build` and `@getforma/a2ui`](../../packages/a2ui/README.md#use-it-before-the-first-release).
+
 ```rust
 use forma_a2ui::server::{views, with_surface};
 
@@ -357,11 +370,15 @@ let response = orders.render(&Orders {}, &ctx)?;
 | `views` | Finds the compiled views of a catalog in the manifest's `catalogs`, holds each file to the SHA-384 digest that the manifest lists, and checks them as `Views::new` does. Call it for each catalog the server draws with, and do not start on an error |
 | The build | `ssr: true` and `catalogs`: the path of your `catalog.ts`, or `'@getforma/a2ui/basic'` when the application draws with the Basic Catalog alone |
 | An island | The page needs an island, whatever it does. The build gives a page without one no script, and says no more than `no interactive region`: the surface is then shown and never becomes live |
-| The size of the page | With an island beside the surface the build stops with `BUILD-819`: the route has about 30,250 bytes gzip of `@getforma/core`, where a page may have 28,420 by default. Allow it for the route: `sizeBudgets: { version: 1, routes: { '/orders': { forma: { error: 31_000 } } } }` |
-| `with_surface` | Puts a surface into the place, after what is there, and sets `<html lang>` to the language it was drawn with, because the page compares the two. Another language than the page already has is an error, `OtherLanguage`. All pages of a native navigation group have one language |
+| The size of the page | With an island beside the surface the build stops with `BUILD-819`: the route has about 30,300 bytes gzip of `@getforma/core`, where a page may have 28,420 by default. Allow it for the route: `sizeBudgets: { version: 1, routes: { '/orders': { forma: { error: 31_000 } } } }`. A page that also draws the agent's questions with `@getforma/a2ui/approvals` needs `agentUi: { error: 74_000 }` beside it |
+| `with_surface` | Puts a surface into the place, after what is there, and sets `<html lang>` to the language it was drawn with, because the page compares the two. Another language than the page already has is an error, `OtherLanguage`. All pages of a native navigation group have one language. **The direction is yours**: for a language that is written from the right, put `dir="rtl"` on an element of the page around the place |
 | The place | One empty `<div data-forma-place="NAME"></div>` of the page, outside every island. The page gives that element to `hydrateSurfaces` as the host. A page without it is not sent: `RENDER-106` |
 | When `render` refuses | Send the page without the surface. The page finds its place empty and asks for a paint with its first request |
-| Who keeps what was offered | A page handler has the thread and no run. `PageSurfaces::of_thread` reads what the thread kept, `serve` records what the new surface offers, and `keep_in` puts it back. Save the thread before the response leaves |
+| Who keeps what was offered | A page handler has the thread and no run. `PageSurfaces::of_thread` reads what the thread kept, `serve` records what the new surface offers, and `keep_in` puts it back. Save the thread before the response leaves. A page that is loaded again offers what it did: then the thread is as it was, and there is nothing to save. Each new visitor is a thread in your store, so serve a surface to a person whom your sign-in knows, or keep such threads where they expire |
+| While a run is open | Do not save the thread. The run could not save its end over yours, and what it did would be lost. `thread.is_cut()` says that one may be open. If there is something new to save then, send the page without the surface |
+| What the thread has beyond the surface | An open run, one that was cut, and a question that waits for an answer are not in the document. Say so on the page when `thread.is_cut()` or `thread.interrupts()` is not empty, and the page asks for the thread once ([its half](../../packages/a2ui/README.md#a-page-that-arrives-drawn)) |
+| A model that changes a served surface | `page()` has what the runs of the thread sent, and not what `serve` wrote. So first send the surface in that run, `show(None, &surface)`, `keep`, `send`, and then take `page()` for the model. In the other order the person sees the surface of the last run come back |
+| How long it takes | Up to some 0.3 s of a processor in an optimized build, and 143 MB, for the dearest surface that a page takes. It does not yield. Hold what a page may send as its state to a size of your own, as the example does. Draw what has no such bound in `tokio::task::spawn_blocking`, a few at a time |
 | The id of the thread | Give each person one of their own, and refuse a request that names another. A page that stays open while somebody else signs in sends its state under the new cookie, and a constant id would save it as theirs |
 | Native navigation | A page that is reached without a full load gets its place empty, and draws the surface from a request. So the one script of the group bundles what draws: `@getforma/a2ui`, the catalog's entry, `@getforma/a2ui/adopt` and `@getforma/a2ui/ag-ui` |
 
@@ -474,6 +491,7 @@ let halves = surfaces.unwritten().into_iter();
 
 | | |
 |---|---|
+| `page` | Has what the runs of this thread sent. A surface that `PageSurfaces::serve` wrote into a document is not on it, or is there as the last run left it: send it first, with `show(None, &surface)`, `keep` and `send` |
 | `add` | Takes back what the surface offered, so a press on it is `Asks::Refused` until `written`. It sends a full paint in place of a change when the messages create the surface or the page has no room for a change, and a removal when the messages deleted the surface. When the surface does not fit into one event it is an error, the surface stays among the `unwritten`, and the next `add` paints in full |
 | A surface with very much data | A page takes no change of one with about 100,000 JSON values, so it would go out in full for each message. `add` holds the messages in place of that: the surface goes out in full after 256 of them, then after 512 and so on, and `written` gives the rest |
 | `unwritten` | The surfaces of a thread whose drawing was dropped. A page may show half a screen of each. The example removes them at the start of the next run; to write them again is as good |

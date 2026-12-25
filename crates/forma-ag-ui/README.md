@@ -493,7 +493,7 @@ without a socket, and it holds what your handler writes to the rules of the prot
 
 ```toml
 [dev-dependencies]
-forma-ag-ui = { version = "0.1", features = ["testing"] }
+forma-ag-ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>", features = ["testing"] }
 ```
 
 ```rust

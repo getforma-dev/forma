@@ -1368,7 +1368,7 @@ The cost if it is wrong: an application that does not use `input.tool` has the y
 
 ## 8. `forma-a2ui`
 
-The crate is not a second engine. It checks and builds what our own server sends, and later writes it as HTML. It has no processor for incoming surfaces.
+The crate is not a second engine. It checks and builds what our own server sends, and writes it as HTML for the first response. It has no processor for incoming surfaces.
 
 | File | One job | Owner |
 |---|---|---|
@@ -1736,7 +1736,7 @@ What `Validator` gives for a refused message:
 | What a page handler keeps | It has the thread and no run. `PageSurfaces::of_thread` reads what the thread kept, `serve` records what the new surface offers, `keep_in` puts it back, and the handler saves the thread over the revision it read, before the response leaves. `Thread::keep` of `forma-ag-ui` became public for it. A page that is loaded again offers what it did, so the thread is the same and nothing is saved, also when runs have sent changes: `serve` leaves the count of them alone. **Nothing is saved while a run is open** (`Thread::is_cut`): a save changes the revision, and the run could then not save its end. A page that would offer something new at that moment is sent without its surface, and asks for it | A person who loads a page in that moment waits for the run |
 | What the thread has beyond the served surface | A run that is open, one that was cut, and a question that waits for an answer. None of it is in the document. The handler says so on the page (`data-behind` in the example), and the script asks for the thread once after the takeover, with the wait for `THREAD_BUSY`. Until it has the answer nothing else is sent, because the served state is an old one. A page that is not behind makes no request | A page that does not say it: the next press sends the old state over what the open run saved, and a question is not seen |
 | What a model draws on | `PageSurfaces::page` has what the runs sent, and a served document is no run. So a handler that lets a model change a served surface sends it first, in that run: `show(None, ..)`, keep, send, then `page`. To put the served surface into the thread's activity would need a save for each page load | In the other order the person sees the surface of the last run come back. A test shows it |
-| A script for the page | The build gives a page with `ssr` a script only when the page has an island, and such a page may name no other script (`BUILD-611`). So the example's page has an island, and `hydrateSurfaces` is called from the entry of the page. Then the route holds 30,248 bytes gzip of `@getforma/core`, 1,828 over the 28,420 of a page: an island and the renderer each use parts of core that the other does not. The example allows it for its route with `sizeBudgets`. The agent UI code is 66,930 of 68,500, and the script 99,469 of 143,730. The READMEs of `forma-a2ui` and `@getforma/a2ui` name both conditions | **Open.** Every application with a served surface has to raise that ceiling for the route, until the ceiling or core changes. That is a decision about N2, and not taken here. Until it is, a route with a served surface does not stay within the default allowance |
+| A script for the page | The build gives a page with `ssr` a script only when the page has an island, and such a page may name no other script (`BUILD-611`). So the example's page has an island, and `hydrateSurfaces` is called from the entry of the page. Then the route holds 30,308 bytes gzip of `@getforma/core`, 1,888 over the 28,420 of a page: an island and the renderer each use parts of core that the other does not. The example allows it for its route with `sizeBudgets`. The agent UI code is 68,025 of 68,500, and the script 101,203 of 144,825. There is no room beside it for the forms of `@getforma/a2ui/approvals`: with them the route has 72,469, and the application allows that too, or draws a yes and a no itself, as the example does. The READMEs of `forma-a2ui` and `@getforma/a2ui` name both conditions | **Open.** Every application with a served surface has to raise that ceiling for the route, until the ceiling or core changes. That is a decision about N2, and not taken here. Until it is, a route with a served surface does not stay within the default allowance |
 | A surface that is not live | The script asks for its thread first (`replay`), and for a paint only if that brought no surface. A paint is of the state in the request, and a page that could not read the block, or was served nothing, has none: tried, a paint alone drew an empty list where the thread had two rows. Where no agent answers, the person is offered to load the page again | One request more in a rare case |
 | Two tabs | The state is the page's in the example, so each tab adds to the list that it shows, and the last press is what the thread has. A list that tabs share is kept by the server, which then gives `serve` no state | |
 | Whose page it is | The example gives each visitor a thread id of their own, random and kept with the visitor, and its agent refuses any other (403). A page stays open when somebody else signs in on the same browser, and sends the list of the one before under the new cookie. The store keeps the threads of two people apart by their owner, and cannot see this: the owner is the new one | A page that was left open can only be loaded again |
@@ -1798,50 +1798,50 @@ What `Validator` gives for a refused message:
 
 The ceiling is 68,500 bytes of JavaScript, gzip, for a page that loads both packages with all 18 components: every event family, `@getforma/ag-ui/forma`, `@getforma/a2ui`, `./basic` and `./ag-ui`. `@getforma/core` is not counted. The inspector, the testing entries, the stylesheet, `./approvals` and `./adopt` are not in that page. The stylesheet has a ratchet of its own in `scripts/agent-ui-size.json`, measured as the file a page links: 22,898 bytes, 4,866 gzip.
 
-The starting point is the proof's code, bundled and minified with `@getforma/core` external. A bold row gives a group's minified and gzip bytes in the proof. The other rows give minified bytes per module. "Built" is what the page of the gate loses without the modules of the group or the row, on 2026-12-24, with all 18 components.
+The starting point is the proof's code, bundled and minified with `@getforma/core` external. A bold row gives a group's minified and gzip bytes in the proof. The other rows give minified bytes per module. "Built" is what the page of the gate loses without the modules of the group or the row, on 2026-12-25, with all 18 components.
 
 | Group | In the proof | Allowance, gzip | Built |
 |---|---|---|---|
-| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300** | **13,968**, with every family but reasoning and subagents |
-| Transport, stop, timeouts, framing, limits, client | 4,695 | 2,400 | 2,966 |
-| Enforcement, its table for every event type, and the checker | 4,222. The generated table with `check.ts` is 8,576, and 2,470 gzip | 2,600 | 2,696 |
-| Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700 | 1,641 |
-| `chunks.ts` | new | 600 | 641 |
-| `json-patch.ts` | 3,635 | 1,500 | 785 |
-| `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500 | 1,588 |
-| `tools()`, the registry, consent, `parameters.ts` | new | 1,000 | 3,222: `tools.ts` 1,306, `families/tools.ts` 1,273, `parameters.ts` 598 |
-| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800** | **16,133** |
-| JSON, pointer, data model | 4,081 | 1,600 | 1,579 |
-| Surface, component model, processor, catalog, the older keys | 6,702 | 3,000 | 2,982 |
-| `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message table and the checker | new | 3,600 | 7,206: the tree of `topology.ts` 3,043, `check.ts` 2,469, the checker 756, and the table |
-| Dynamic values, expressions, `functions.ts`, actions, `coerce.ts`, `address.ts` | 1,988 | 3,400 | 3,364 |
-| Reports, capabilities, metadata | 304 | 1,200 | 644 |
-| **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** | **18,177** |
-| Kernel, context, `media.ts`, child lists, mount | 5,946 | 4,000 | 8,874, with binding and checks, which are in `context.ts`, the key hint in `children.ts` (892), the bounds (714) and the dialogs (1,229) |
-| `compiled.ts`, `values.ts`, `gestures.ts`, `parts.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600 | 3,029, with the handlers and the editing rule |
-| Accessibility, focus, fallbacks, statuses; and binding, checks and the editing rule | new | 2,500 | 6,052: `accessibility.ts` 2,026, `announce.ts` 1,742, `focus.ts` 1,221, and fallbacks, statuses and the words the rest |
-| **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** | **14,584** |
-| Tables for 18 components and 14 functions, and the catalog | new. 1,861 gzip as generated | 1,900 | 2,961 |
-| Display set | 1 of its 6 is in the proof | 2,200 | 3,129. Most of it is `richText`, with `markdown.ts`, which only a page that names it has: 1,950 by the measurement of FORMA-492. The default icons are 1,860 more, loaded with the first icon |
-| Layout set | 4 of its 6 | 3,100 | 683. What they need of the renderer is in the row of the kernel: `openDialog`, a trigger that is no button, the key hint |
-| Choice inputs | 1 of its 4 | 2,200 | 1,210 |
-| Text inputs | new | 1,700 | 1,579 |
-| The 14 functions | new | 1,200 | 4,608: `regex.ts` 2,671, `functions.ts` 979, `date.ts` 906 |
-| **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** | **3,602**. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |
-| **`@getforma/a2ui/approvals`** | new. Not in the plan, and not in the total | **4,700** of its own | 4,575 added to a page that has everything else. The gate measures that difference |
-| **Reserve** | | **21,000**: 500 of the first plan, and the 20,500 by which the ceiling was raised on 2026-12-24 | 713 are left. The groups above took the rest, each over its line, and FORMA-511 took 191 for the takeover of a server's drawing |
-| **Total** | **38,506 and 13,309** | **68,500** | **67,787**. The rows above are of 2026-12-24, before FORMA-511, and add up to 67,476 |
+| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300** | **14,051**, with every family but reasoning and subagents |
+| Transport, stop, timeouts, framing, limits, client | 4,695 | 2,400 | 2,992 |
+| Enforcement, its table for every event type, and the checker | 4,222. The generated table with `check.ts` is 8,576, and 2,470 gzip | 2,600 | 2,684 |
+| Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700 | 1,622 |
+| `chunks.ts` | new | 600 | 642 |
+| `json-patch.ts` | 3,635 | 1,500 | 806 |
+| `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500 | 1,614 |
+| `tools()`, the registry, consent, `parameters.ts` | new | 1,000 | 3,343: `families/tools.ts` 1,385, `tools.ts` 1,328, `parameters.ts` 618 |
+| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800** | **16,408** |
+| JSON, pointer, data model | 4,081 | 1,600 | 1,554 |
+| Surface, component model, processor, catalog, the older keys | 6,702 | 3,000 | 3,089 |
+| `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message table and the checker | new | 3,600 | 7,279: the tree of `topology.ts` 3,039, `check.ts` 2,422, the checker 771, and the table |
+| Dynamic values, expressions, `functions.ts`, actions, `coerce.ts`, `address.ts` | 1,988 | 3,400 | 3,446 |
+| Reports, capabilities, metadata | 304 | 1,200 | 608 |
+| **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** | **18,441** |
+| Kernel, context, `media.ts`, child lists, mount | 5,946 | 4,000 | 8,977, with binding and checks, which are in `context.ts`, the key hint in `children.ts` (888), the bounds (712) and the dialogs (1,201) |
+| `compiled.ts`, `values.ts`, `gestures.ts`, `parts.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600 | 3,062, with the handlers and the editing rule |
+| Accessibility, focus, fallbacks, statuses; and binding, checks and the editing rule | new | 2,500 | 6,148: `accessibility.ts` 2,062, `announce.ts` 1,816, `focus.ts` 1,227, and fallbacks, statuses and the words the rest |
+| **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** | **14,650** |
+| Tables for 18 components and 14 functions, and the catalog | new. 1,861 gzip as generated | 1,900 | 2,984 |
+| Display set | 1 of its 6 is in the proof | 2,200 | 3,154. Most of it is `richText`, with `markdown.ts`, which only a page that names it has: 1,950 by the measurement of FORMA-492. The default icons are 1,860 more, loaded with the first icon |
+| Layout set | 4 of its 6 | 3,100 | 695. What they need of the renderer is in the row of the kernel: `openDialog`, a trigger that is no button, the key hint |
+| Choice inputs | 1 of its 4 | 2,200 | 1,207 |
+| Text inputs | new | 1,700 | 1,589 |
+| The 14 functions | new | 1,200 | 4,631: `regex.ts` 2,669, `functions.ts` 974, `date.ts` 909 |
+| **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** | **3,652**. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |
+| **`@getforma/a2ui/approvals`** | new. Not in the plan, and not in the total | **4,700** of its own | 4,576 added to a page that has everything else. The gate measures that difference |
+| **Reserve** | | **21,000**: 500 of the first plan, and the 20,500 by which the ceiling was raised on 2026-12-24 | 562 are left. The groups above took the rest, each over its line, and FORMA-511 took 191 for the takeover of a server's drawing |
+| **Total** | **38,506 and 13,309** | **68,500** | **67,938** |
 
-- `node scripts/agent-ui-size-where.mjs` prints the "Built" column, groups and rows, and with `--modules` every module. A compressor shares what repeats, so the rows of a group do not add up to the group. The five groups add up to 66,464, about 1,000 less than the page as the script cuts it, which is 19 bytes larger than the gate's. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
+- `node scripts/agent-ui-size-where.mjs` prints the "Built" column, groups and rows, and with `--modules` every module. A compressor shares what repeats, so the rows of a group do not add up to the group. The five groups add up to 67,202, about 800 less than the page as the script cuts it, which is 29 bytes larger than the gate's. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
 - What a page loads later is not in its size. A catalog's document is a file of its own behind an `import()`.
 - The bounds of FORMA-565 cost 1,831 bytes gzip on the page of the gate, most of them in the renderer.
 - The members of `RenderContext` that FORMA-488 added cost every page that draws, whether it uses them or not. With what only they reach: `checks` 305, `media` 270 with the address rule, `bind` 240.
 - A page that names only `text()`, `steps()` and `activities()` has its own line: 9,800 bytes gzip for `@getforma/ag-ui`, the sum of the five rows it loads. The proof's consumer, which does that much with 14 event types and no chunks, is 6,393. FORMA-470's size test holds the line: `packages/ag-ui/tests/size.test.ts`. Built: 9,707, which leaves 93.
 - The gate is the one ceiling, plus a ratchet per entry: growth fails until the pull request accepts it with `--write` (FORMA-459). The lines above are for planning: a module may pass its line while its group holds.
 - A group takes from the reserve only with a note in the pull request that does it.
-- Gate G3 (FORMA-499) passed with this ceiling and left it as it is. A page with everything is less than a third of that of the official renderer for Lit, as the [benchmark](../../../bench/agent-ui/README.md) measures it. What comes next, such as reasoning and subagents, has 713 bytes and what it can take out.
+- Gate G3 (FORMA-499) passed with this ceiling and left it as it is. A page with everything is less than a third of that of the official renderer for Lit, as the [benchmark](../../../bench/agent-ui/README.md) measures it. What comes next, such as reasoning and subagents, has 562 bytes and what it can take out.
 - `./approvals` may add 4,700 bytes gzip to the page that has everything else (its measure moves by about 30 with changes elsewhere, because the two share chunks) (`ADDED_ENTRIES` in `scripts/agent-ui-size.mjs`).
-- `./adopt` may add 2,000 bytes gzip to the page that has everything else, and adds 1,927 (`ADDED_ENTRIES`, [SSR.md](SSR.md) section 8): 1,572 as FORMA-511 built it, and the two things of D50. A page that does not import it pays 191 bytes gzip for what makes the takeover possible, from the reserve. Each part measured alone: the late functions in the engine and in a binding 71, the kernel's second look at what a server left out 68, the frame that `mount.ts` takes in place of making one 44, the bridge's `served` 18, and the mark of a component without a view 12.
+- `./adopt` may add 2,000 bytes gzip to the page that has everything else, and adds 1,922 (`ADDED_ENTRIES`, [SSR.md](SSR.md) section 8): 1,572 as FORMA-511 built it, and the two things of D50. A page that does not import it pays 191 bytes gzip for what makes the takeover possible, from the reserve. Each part measured alone: the late functions in the engine and in a binding 71, the kernel's second look at what a server left out 68, the frame that `mount.ts` takes in place of making one 44, the bridge's `served` 18, and the mark of a component without a view 12.
 
 ### 9.1 What the ceiling of 48,000 left
 

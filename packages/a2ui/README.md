@@ -15,7 +15,7 @@ own 0.x line. It is not part of the coordinated Forma release.
 | `@getforma/a2ui/views.json` | The compiled views of those components, for a server. The Forma build copies them, and no page loads them | Works |
 | `@getforma/a2ui/ag-ui` | A2UI carried by an AG-UI run | Works |
 | `@getforma/a2ui/approvals` | The questions of an agent that stops to ask, as forms | Works |
-| `@getforma/a2ui/adopt` | `hydrateSurfaces`, for a page whose surfaces a server drew into the first HTML | Works. The server's half is not built yet |
+| `@getforma/a2ui/adopt` | `hydrateSurfaces`, for a page whose surfaces a server drew into the first HTML | Works. [The server's half](../../crates/forma-a2ui/README.md#write-a-surface-into-the-first-response) is in `forma-a2ui` |
 | `@getforma/a2ui/define` | The words a catalog of your own components is declared in. For a build, in Node | Works |
 | `@getforma/a2ui/build` | `writeCatalog`: the document, types, page, server notes and model instructions of a declared catalog. For a build, in Node | Works |
 | `@getforma/a2ui/inspector` | A panel for development, beside your page: events, messages, surfaces, problems, and a replay of each run. Not in a production build | Works |
@@ -315,6 +315,7 @@ await run(); // the first paint
 | `settled` | Call it with the result of every run, before the next `input()`. Without it the bridge trusts nothing |
 | Undo | `run({ paint: true, shows: now }, { state: earlier })`: draw the state I send, the page shows this other one |
 | A press that waits | Nothing waits but reports of what went wrong. They go out with the next request and start none |
+| What a person types meanwhile | A field shows it as long as the person stays there. When they leave, it shows what the data holds, and an agent that emptied it has taken the words. To keep them, enter them again after `settled`, as [the served page](../../e2e/agent-ui/served-page/src/assistant.ts) does |
 | An old page | `failure.code` is `A2UI_CATALOG_MISMATCH` when the server has none of the page's catalogs, as after a release. Ask the person to load the page again |
 | `statuses()` | The activities that have a status in place of a surface: `building`, `retrying` or `failed`. Tracked. `renderStatuses` shows them, or you do |
 | One client | One bridge, with its processor, serves one client. What a person typed goes back to the agent that made the surface, and to no other |
@@ -678,17 +679,33 @@ async function run(asks: BridgeRequest = {}, more: Partial<RunRequest> = {}) {
   }
 }
 
-processor.onAction(action => void run({ action }));
+// While the page is behind, its state is an old one, and a press would save it over what an open run did. Say so to the person.
+processor.onAction(action => { if (!isBehind) void run({ action }); });
 // A frame that was refused and that the page could not draw itself stays as the server wrote it, and cannot be used.
 // Nothing brings its surface but a request. Ask for the thread as the server has it, with its state: a paint is of
 // the state in the request, and a page that could not read the document has none to send. A thread that has had no
 // run brings no surface. Then a paint of the state there is does.
 const isMissing = () => surfaces.served.some(({ surfaceId, refusal }) => refusal && !surfaces.view(surfaceId));
-if (isMissing()) void run({ replay: true }).then(() => (isMissing() ? run({ paint: true }) : undefined));
+// The server says that the thread has more than the document shows: a run is open or was cut, or a question waits.
+let isBehind = document.querySelector('main')!.hasAttribute('data-behind');
+if (isBehind || isMissing()) {
+  const LATER = ['THREAD_BUSY', 'TOO_MANY_RUNS', 'TOO_MANY_REQUESTS'];
+  let result = await run({ replay: true });
+  for (let wait = 200; LATER.includes(result?.failure?.code ?? ''); wait = Math.min(2 * wait, 5_000)) {
+    await new Promise(resolve => setTimeout(resolve, wait));
+    // No run has started, so the page still shows what the server painted.
+    for (const { paint } of surfaces.served) if (paint) bridge.served(paint);
+    result = await run({ replay: true });
+  }
+  if (isMissing() || !bridge.trusted()) await run({ paint: true });
+  isBehind = false;
+}
 ```
 
 [`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page) is a whole application with this page: its build, the server
-that draws the surface into the first response, and what it does when no agent answers.
+that draws the surface into the first response, and what it does when no agent answers. It also shows a question of the agent that was
+open before the page was loaded: name `interrupts()` among the families, and [draw it](#when-the-agent-asks) as on any page. While one is open
+no paint goes out.
 
 `served` has one entry for each frame, in the order of the document:
 
@@ -704,13 +721,13 @@ that draws the surface into the first response, and what it does when no agent a
 | | |
 |---|---|
 | The page needs an island | Whatever it does. The build gives a page without one no script, and says no more than `no interactive region`: the surface is then shown and never becomes live |
-| Its size | With an island beside the surface `@getforma/build` stops with `BUILD-819`: the route has about 30,250 bytes gzip of `@getforma/core`, where a page may have 28,420 by default. Allow it for the route: `sizeBudgets: { version: 1, routes: { '/reports': { forma: { error: 31_000 } } } }` |
+| Its size | With an island beside the surface `@getforma/build` stops with `BUILD-819`: the route has about 30,300 bytes gzip of `@getforma/core`, where a page may have 28,420 by default. Allow it for the route: `sizeBudgets: { version: 1, routes: { '/reports': { forma: { error: 31_000 } } } }`. With `renderInterrupts` the agent UI code is over its 68,500 too, at about 72,500: `agentUi: { error: 74_000 }` |
 | `threadId` | One of each person's own, never a constant. A page that stays open while somebody else signs in sends its state under the new cookie. The server refuses a thread that is not theirs |
 | Where to call it | In the page's entry, or in a `ref` or an effect. Never in the body of a component, and not for an element that is an island itself |
 | `host` | The element whose children the frames are, or a function that gives that element for a surface id. A frame anywhere else is not looked at |
 | How many | An engine holds 32 surfaces, so a document brings no more. The engine refuses the 33rd as it would in a stream |
 | What a person did before | A text, a choice, a check box and a slider are entered again, and each component hears it as it hears a person. A press is lost: nothing listened yet. A word that an input method was still composing stays as the letters it had |
-| What comes late | A number or a date that the browser formats, an icon's drawing, the ids of tabs: a server cannot know them, so they are written when the page has taken over. Format in your own code and send the text if it has to be in the first HTML |
+| What comes late | A number or a date that the browser formats, an icon's drawing, the ids of tabs, the description of an Image: a server does not write them, so they come when the page has taken over. With scripts off a screen reader is not told of a picture. Format in your own code and send the text if it has to be in the first HTML |
 | A component of your own without a view | The server leaves an empty box for it, and the page draws the component when it has taken over |
 | An `impl` of your own in place of a view | Draw what the view draws while `context.adopting()` is true, as `richText` does. Otherwise the page refuses the server's HTML each time, and draws its own |
 | `label` | Yours is written if the server had another one |
@@ -744,6 +761,15 @@ mkdir -p <application>/vendor
 npm pack --pack-destination <application>/vendor -w packages/ag-ui -w packages/a2ui
 cd <application>
 npm install @getforma/core ./vendor/getforma-ag-ui-0.1.0.tgz ./vendor/getforma-a2ui-0.1.0.tgz
+```
+
+[A page that arrives drawn](#a-page-that-arrives-drawn), and a catalog of your own, need `catalogs` in your build, which the released
+`@getforma/build` does not have. Pack the build and the compiler of the same commit too:
+
+```sh
+npm pack --pack-destination <application>/vendor -w packages/compiler -w packages/build
+cd <application>
+npm install --save-dev ./vendor/getforma-compiler-3.2.0.tgz ./vendor/getforma-build-3.2.0.tgz
 ```
 
 `@getforma/core` 3.2 or later is a peer. Only `@getforma/a2ui/ag-ui` and `@getforma/a2ui/approvals` need
