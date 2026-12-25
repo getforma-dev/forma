@@ -22,7 +22,11 @@ pub fn range(hits: usize, of: usize) -> (f64, f64) {
 
 #[allow(clippy::cast_precision_loss)]
 fn percent(hits: usize, of: usize) -> f64 {
-    if of == 0 { 0.0 } else { 100.0 * hits as f64 / of as f64 }
+    if of == 0 {
+        0.0
+    } else {
+        100.0 * hits as f64 / of as f64
+    }
 }
 
 fn share(hits: usize, of: usize) -> String {
@@ -32,7 +36,12 @@ fn share(hits: usize, of: usize) -> String {
 
 fn median(mut values: Vec<f64>) -> f64 {
     values.sort_by(f64::total_cmp);
-    values.get(values.len() / 2).copied().unwrap_or_default()
+    let middle = values.len() / 2;
+    match (values.get(middle), values.len() % 2) {
+        (Some(upper), 0) => (values[middle - 1] + upper) / 2.0,
+        (Some(only), _) => *only,
+        (None, _) => 0.0,
+    }
 }
 
 fn count(runs: &[&Ran<'_>], holds: impl Fn(&Ran<'_>) -> bool) -> usize {
@@ -40,11 +49,22 @@ fn count(runs: &[&Ran<'_>], holds: impl Fn(&Ran<'_>) -> bool) -> usize {
 }
 
 fn row(name: &str, runs: &[&Ran<'_>]) -> String {
-    let first = |pick: fn(&(u64, u64, f64)) -> f64| median(runs.iter().filter_map(|ran| ran.cost.first().map(pick)).collect());
+    let first = |pick: fn(&(u64, u64, f64)) -> f64| {
+        median(
+            runs.iter()
+                .filter_map(|ran| ran.cost.first().map(pick))
+                .collect(),
+        )
+    };
     #[allow(clippy::cast_precision_loss)]
-    let calls = runs.iter().map(|ran| ran.cost.len()).sum::<usize>() as f64 / runs.len().max(1) as f64;
+    let calls =
+        runs.iter().map(|ran| ran.cost.len()).sum::<usize>() as f64 / runs.len().max(1) as f64;
     #[allow(clippy::cast_precision_loss)]
-    let (tokens_in, tokens_out, seconds) = (first(|cost| cost.0 as f64), first(|cost| cost.1 as f64), first(|cost| cost.2));
+    let (tokens_in, tokens_out, seconds) = (
+        first(|cost| cost.0 as f64),
+        first(|cost| cost.1 as f64),
+        first(|cost| cost.2),
+    );
     format!(
         "| {name} | {} | {} | {} | {} | {tokens_in:.0} | {tokens_out:.0} | {seconds:.1} | {calls:.2} |\n",
         runs.len(),
@@ -65,18 +85,33 @@ pub fn tables(ran: &[Ran<'_>], each: bool) -> String {
         for one in &all {
             by.entry(key(one)).or_default().push(one);
         }
-        groups.extend(by.into_iter().map(|(name, runs)| (format!("{title}: {name}"), runs)));
+        groups.extend(
+            by.into_iter()
+                .map(|(name, runs)| (format!("{title}: {name}"), runs)),
+        );
     };
-    add("Model", &|ran| ran.model.trim_start_matches("claude-").to_owned());
+    add("Model", &|ran| {
+        ran.model.trim_start_matches("claude-").to_owned()
+    });
     add("Requests", &|ran| ran.request.kind.clone());
-    add("Set", &|ran| if ran.request.held { "held back" } else { "open" }.to_owned());
+    add("Set", &|ran| {
+        if ran.request.held {
+            "held back"
+        } else {
+            "open"
+        }
+        .to_owned()
+    });
     add("Asked with", &|ran| ran.how.clone());
-    add("Kind", &|ran| match (ran.request.shown.is_empty(), ran.request.data.is_some()) {
-        (true, false) => "a new screen",
-        (true, true) => "a new screen, data placed",
-        (false, false) => "a change",
-        (false, true) => "a change, data placed",
-    }.to_owned());
+    add("Kind", &|ran| {
+        match (ran.request.shown.is_empty(), ran.request.data.is_some()) {
+            (true, false) => "a new screen",
+            (true, true) => "a new screen, data placed",
+            (false, false) => "a change",
+            (false, true) => "a change, data placed",
+        }
+        .to_owned()
+    });
     text.push_str(head);
     for (name, runs) in &groups {
         text.push_str(&row(name, runs));
@@ -84,16 +119,34 @@ pub fn tables(ran: &[Ran<'_>], each: bool) -> String {
 
     let mut first: BTreeMap<String, usize> = BTreeMap::new();
     for one in ran.iter().filter(|ran| !ran.valid_at_once()) {
-        let outcome = one.attempts.first().map_or("no answer".to_owned(), |attempt| word(&attempt.outcome));
+        let outcome = one
+            .attempts
+            .first()
+            .map_or("no answer".to_owned(), |attempt| word(&attempt.outcome));
         *first.entry(outcome).or_default() += 1;
     }
     text.push_str("\n| A first answer that was not valid | Runs |\n|---|---|\n");
     for (outcome, runs) in &first {
         let _ = writeln!(text, "| {outcome} | {runs} |");
     }
-    let changed = ran.iter().filter(|ran| ran.recorded != ran.attempts.iter().map(|attempt| word(&attempt.outcome)).collect::<Vec<_>>());
+    let changed = ran.iter().filter(|ran| {
+        ran.recorded
+            != ran
+                .attempts
+                .iter()
+                .map(|attempt| word(&attempt.outcome))
+                .collect::<Vec<_>>()
+    });
     let changed: Vec<&str> = changed.map(|ran| ran.name.as_str()).collect();
-    let _ = writeln!(text, "\nJudged otherwise now than when it was recorded: {}", if changed.is_empty() { "none".to_owned() } else { changed.join(", ") });
+    let _ = writeln!(
+        text,
+        "\nJudged otherwise now than when it was recorded: {}",
+        if changed.is_empty() {
+            "none".to_owned()
+        } else {
+            changed.join(", ")
+        }
+    );
 
     if each {
         text.push_str("\n| Request | Valid at once | After the repairs | Everything owed |\n|---|---|---|---|\n");
@@ -102,8 +155,16 @@ pub fn tables(ran: &[Ran<'_>], each: bool) -> String {
             by.entry(one.request.id.as_str()).or_default().push(one);
         }
         for (id, runs) in &by {
-            let (at_once, valid, serves) = (count(runs, |ran| ran.valid_at_once()), count(runs, |ran| ran.valid()), count(runs, |ran| ran.serves()));
-            let _ = writeln!(text, "| {id} | {at_once} | {valid} | {serves} of {} |", runs.len());
+            let (at_once, valid, serves) = (
+                count(runs, |ran| ran.valid_at_once()),
+                count(runs, |ran| ran.valid()),
+                count(runs, |ran| ran.serves()),
+            );
+            let _ = writeln!(
+                text,
+                "| {id} | {at_once} | {valid} | {serves} of {} |",
+                runs.len()
+            );
         }
         text.push('\n');
         for one in ran.iter().filter(|ran| !ran.serves()) {
@@ -111,7 +172,11 @@ pub fn tables(ran: &[Ran<'_>], each: bool) -> String {
                 Ok(missing) => missing.join("  "),
                 Err(why) => why.clone(),
             };
-            let outcomes: Vec<String> = one.attempts.iter().map(|attempt| word(&attempt.outcome)).collect();
+            let outcomes: Vec<String> = one
+                .attempts
+                .iter()
+                .map(|attempt| word(&attempt.outcome))
+                .collect();
             let _ = writeln!(text, "{} [{}]: {why}", one.name, outcomes.join(", "));
         }
     }

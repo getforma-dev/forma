@@ -100,6 +100,26 @@ The adapter gate is `npx playwright test conformance.spec.ts` in `packages/a2ui`
 | A count that differs from the table | |
 | A pass that checks little and is not in `weak-renderer.json`, or an entry there that is no such pass | For a renderer a pass checks little when the case only sends, and expects to see nothing but values that stand in the components as they were sent. There is one: `multi_catalog_mixed_surface_rendering` |
 
+## Gate G6
+
+G6 (FORMA-515) is no suite of upstream either. It asks whether the screens that a model draws with the kit are valid and show what was asked for, and it is answered on recorded answers: [`evals/agent-ui`](../../../evals/agent-ui/README.md) has the thirty requests, what each is owed, the method and every count.
+
+```
+cargo test -p forma-a2ui --features agent,ssr --test agent_evals
+```
+
+It runs with the crate's tests, with no model, no key and no network, in about three seconds.
+
+| Rule | Bar | The recording of 2026-12-25, 210 runs |
+|---|---|---|
+| An answer that the checks refuse reaches a page | Never | None |
+| The first answer is valid | At least 95 % | 205 (97.6 %) |
+| An answer is valid after at most two repairs | At least 98 % | 210 (100 %) |
+| A person finds everything that the request is owed | At least 90 % | 210 (100 %) |
+| A request that no run serves | None | None |
+
+The test also fails when what a model is told has changed since the recording, and says how to record again. It sends the same answers through `ModelKit::stream` in random pieces, which have to end in the same surface.
+
 ## Gate G5
 
 G5 (FORMA-513) is no suite of upstream. It asks whether a surface is the same from the server and from the browser, and runs `packages/a2ui/e2e/server-parity.spec.ts`:

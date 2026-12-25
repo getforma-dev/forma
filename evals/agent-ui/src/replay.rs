@@ -29,7 +29,10 @@ pub fn word(outcome: &Outcome) -> String {
         Outcome::Unreadable => "unreadable".to_owned(),
         Outcome::NoAnswer => "no answer".to_owned(),
         Outcome::Refused(codes) => {
-            let codes: Vec<String> = codes.iter().map(|code| json!(code).as_str().unwrap_or_default().to_owned()).collect();
+            let codes: Vec<String> = codes
+                .iter()
+                .map(|code| json!(code).as_str().unwrap_or_default().to_owned())
+                .collect();
             format!("refused {}", codes.join(" "))
         }
         _ => "unfinished".to_owned(),
@@ -81,11 +84,15 @@ pub struct Ran<'a> {
 
 impl Ran<'_> {
     pub fn valid_at_once(&self) -> bool {
-        self.attempts.first().is_some_and(|first| first.outcome == Outcome::Valid)
+        self.attempts
+            .first()
+            .is_some_and(|first| first.outcome == Outcome::Valid)
     }
 
     pub fn valid(&self) -> bool {
-        self.attempts.last().is_some_and(|last| last.outcome == Outcome::Valid)
+        self.attempts
+            .last()
+            .is_some_and(|last| last.outcome == Outcome::Valid)
     }
 
     /// Whether a person finds everything that the request is owed.
@@ -95,11 +102,20 @@ impl Ran<'_> {
 }
 
 pub fn replay<'a>(corpus: &'a Corpus, stage: &Stage, run: &Value) -> Ran<'a> {
-    let text = |name: &str| run[name].as_str().unwrap_or_else(|| panic!("a run without {name}")).to_owned();
+    let text = |name: &str| {
+        run[name]
+            .as_str()
+            .unwrap_or_else(|| panic!("a run without {name}"))
+            .to_owned()
+    };
     let request = corpus.request(&text("request"));
     let how = text("how");
     let kit = corpus.kit(request);
-    let kit = if how == "stream" { &kit.streaming } else { &kit.whole };
+    let kit = if how == "stream" {
+        &kit.streaming
+    } else {
+        &kit.whole
+    };
     let before = corpus.page(request);
     let model = Recorded::new(replies(run));
     let (mut after, mut attempts) = (before.clone(), Vec::new());
@@ -115,8 +131,22 @@ pub fn replay<'a>(corpus: &'a Corpus, stage: &Stage, run: &Value) -> Ran<'a> {
     Ran {
         name: text("run"),
         model: text("model"),
-        recorded: run["outcomes"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),
-        cost: calls.map(|call| (count(call, "tokensIn"), count(call, "tokensOut"), call["seconds"].as_f64().unwrap_or_default())).collect(),
+        recorded: run["outcomes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect(),
+        cost: calls
+            .map(|call| {
+                (
+                    count(call, "tokensIn"),
+                    count(call, "tokensOut"),
+                    call["seconds"].as_f64().unwrap_or_default(),
+                )
+            })
+            .collect(),
         told: told(&model.asked()[0], kit.tool()),
         request,
         how,
@@ -131,7 +161,9 @@ pub fn replay<'a>(corpus: &'a Corpus, stage: &Stage, run: &Value) -> Ran<'a> {
 /// The lines of a recording.
 pub fn runs_of(text: &str) -> Vec<Value> {
     let lines = text.lines().filter(|line| !line.trim().is_empty());
-    lines.map(|line| serde_json::from_str(line).expect("a line of JSON")).collect()
+    lines
+        .map(|line| serde_json::from_str(line).expect("a line of JSON"))
+        .collect()
 }
 
 /// One name for all that the models are told, for every request and both ways to ask. A recording was

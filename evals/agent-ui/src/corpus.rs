@@ -84,14 +84,31 @@ impl Corpus {
     pub fn with(requests: &Path, more: Vec<(String, Value, &'static str)>) -> Self {
         let text = |value: &Value| value.as_str().expect("a text").to_owned();
         let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
-        let file = std::fs::read_to_string(requests).unwrap_or_else(|error| panic!("{}: {error}", requests.display()));
-        let requests: Value = serde_json::from_str(&file).unwrap_or_else(|error| panic!("{}: {error}", requests.display()));
+        let file = std::fs::read_to_string(requests)
+            .unwrap_or_else(|error| panic!("{}: {error}", requests.display()));
+        let requests: Value = serde_json::from_str(&file)
+            .unwrap_or_else(|error| panic!("{}: {error}", requests.display()));
         let requests = requests.as_array().expect("a list").iter();
         let mut kits = vec![
-            ("basic".to_owned(), Kit::new(json_of("spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json"), BASIC)),
-            ("workshop".to_owned(), Kit::new(json_of("packages/a2ui/tests/fixtures/workshop/generated/catalog.json"), WORKSHOP)),
+            (
+                "basic".to_owned(),
+                Kit::new(
+                    json_of("spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json"),
+                    BASIC,
+                ),
+            ),
+            (
+                "workshop".to_owned(),
+                Kit::new(
+                    json_of("packages/a2ui/tests/fixtures/workshop/generated/catalog.json"),
+                    WORKSHOP,
+                ),
+            ),
         ];
-        kits.extend(more.into_iter().map(|(name, document, instructions)| (name, Kit::new(document, instructions))));
+        kits.extend(
+            more.into_iter()
+                .map(|(name, document, instructions)| (name, Kit::new(document, instructions))),
+        );
         Self {
             requests: requests
                 .map(|request| Request {
@@ -112,7 +129,9 @@ impl Corpus {
 
     pub fn kit_named(&self, name: &str) -> &Kit {
         let found = self.kits.iter().find(|(known, _)| known == name);
-        &found.unwrap_or_else(|| panic!("there is no catalog {name}")).1
+        &found
+            .unwrap_or_else(|| panic!("there is no catalog {name}"))
+            .1
     }
 
     pub fn request(&self, id: &str) -> &Request {

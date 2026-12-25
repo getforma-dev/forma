@@ -33,7 +33,10 @@ use replay::{now, replay, replies, runs_of, told_in_all, word, Ran};
 use screen::{Screen, Stage};
 
 /// The final round: the requests that were open while the instructions were worked on, and the ones held back.
-const RECORDINGS: [&str; 2] = ["evals/agent-ui/recording/open.jsonl", "evals/agent-ui/recording/held.jsonl"];
+const RECORDINGS: [&str; 2] = [
+    "evals/agent-ui/recording/open.jsonl",
+    "evals/agent-ui/recording/held.jsonl",
+];
 
 /// The bar of gate G6, in percent of the runs. `evals/agent-ui/README.md` has the reasons.
 const VALID_AT_ONCE: f64 = 95.0;
@@ -73,7 +76,10 @@ fn call(name: &str, arguments: Value) -> Value {
 /// A screen of the Basic Catalog with one of everything that the checks read.
 fn basic_screen() -> Screen {
     let required = |path: &str| json!([{ "condition": call("required", json!({ "value": { "@path": path } })), "message": "Say who you are." }]);
-    let children = ["title", "sum", "photo", "name", "news", "often", "volume", "when", "save", "send", "tabs", "ask", "lines"];
+    let children = [
+        "title", "sum", "photo", "name", "news", "often", "volume", "when", "save", "send", "tabs",
+        "ask", "lines",
+    ];
     let components = json!([
         { "id": "root", "component": "Column", "children": children },
         text("title", json!("## Your **order** A-2291")),
@@ -117,7 +123,11 @@ fn workshop_screen() -> Screen {
           "run": { "event": { "name": "run", "context": { "does": "mark_ready", "job": { "@path": "/app/jobs/0/id" } } } } },
     ]);
     let jobs = json!([{ "id": "J-104", "bike": "Raleigh Pioneer", "owner": "Dana Okafor", "status": "in_work", "due": "2026-06-11", "price": 129.5 }]);
-    screen_of("workshop", components, json!({ "open": "J-104", "phone": "+1 555 0142", "urgent": false, "day": "tomorrow", "app": { "waiting": 4, "jobs": jobs } }))
+    screen_of(
+        "workshop",
+        components,
+        json!({ "open": "J-104", "phone": "+1 555 0142", "urgent": false, "day": "tomorrow", "app": { "waiting": 4, "jobs": jobs } }),
+    )
 }
 
 /// Each check in a form that holds and in forms that do not, on the same screen.
@@ -145,43 +155,163 @@ fn each_check_holds_when_the_screen_has_it_and_fails_when_it_does_not() {
         // What a rule says when it fails counts as words on the screen.
         (&basic, json!({ "reads": "Say who you are" }), true),
         // One of several ways to draw it.
-        (&basic, json!({ "either": [[{ "reads": "13 dollars" }], [{ "reads": "12 dollars" }, { "control": "tab", "called": "Team" }]] }), true),
-        (&basic, json!({ "either": [[{ "reads": "13 dollars" }], [{ "reads": "12 dollars" }, { "control": "tab", "called": "Business" }]] }), false),
+        (
+            &basic,
+            json!({ "either": [[{ "reads": "13 dollars" }], [{ "reads": "12 dollars" }, { "control": "tab", "called": "Team" }]] }),
+            true,
+        ),
+        (
+            &basic,
+            json!({ "either": [[{ "reads": "13 dollars" }], [{ "reads": "12 dollars" }, { "control": "tab", "called": "Business" }]] }),
+            false,
+        ),
         // Controls, by kind and by name.
-        (&basic, json!({ "control": "button", "called": "save" }), true),
-        (&basic, json!({ "control": "button", "called": "store" }), false),
-        (&basic, json!({ "control": "button", "called": ["store", "save"] }), true),
-        (&basic, json!({ "control": "field", "called": "save" }), false),
+        (
+            &basic,
+            json!({ "control": "button", "called": "save" }),
+            true,
+        ),
+        (
+            &basic,
+            json!({ "control": "button", "called": "store" }),
+            false,
+        ),
+        (
+            &basic,
+            json!({ "control": "button", "called": ["store", "save"] }),
+            true,
+        ),
+        (
+            &basic,
+            json!({ "control": "field", "called": "save" }),
+            false,
+        ),
         (&basic, json!({ "control": "button" , "times": 3 }), true),
         (&basic, json!({ "control": "button" , "times": 4 }), false),
         (&basic, json!({ "control": "tab", "called": "Team" }), true),
-        (&basic, json!({ "control": "tab", "called": "Business" }), false),
-        (&basic, json!({ "control": "picture", "called": "https://example.com/priya.jpg" }), true),
-        (&basic, json!({ "control": "picture", "called": "https://example.com/ada.jpg" }), false),
-        (&basic, json!({ "control": "field", "called": "name", "value": "Ada" }), true),
-        (&basic, json!({ "control": "field", "called": "name", "value": "Bob" }), false),
-        (&basic, json!({ "control": "switch", "called": "news", "value": "on" }), true),
-        (&basic, json!({ "control": "switch", "called": "news", "value": "off" }), false),
-        (&basic, json!({ "control": "any", "called": "news", "value": "on" }), true),
+        (
+            &basic,
+            json!({ "control": "tab", "called": "Business" }),
+            false,
+        ),
+        (
+            &basic,
+            json!({ "control": "picture", "called": "https://example.com/priya.jpg" }),
+            true,
+        ),
+        (
+            &basic,
+            json!({ "control": "picture", "called": "https://example.com/ada.jpg" }),
+            false,
+        ),
+        (
+            &basic,
+            json!({ "control": "field", "called": "name", "value": "Ada" }),
+            true,
+        ),
+        (
+            &basic,
+            json!({ "control": "field", "called": "name", "value": "Bob" }),
+            false,
+        ),
+        (
+            &basic,
+            json!({ "control": "switch", "called": "news", "value": "on" }),
+            true,
+        ),
+        (
+            &basic,
+            json!({ "control": "switch", "called": "news", "value": "off" }),
+            false,
+        ),
+        (
+            &basic,
+            json!({ "control": "any", "called": "news", "value": "on" }),
+            true,
+        ),
         (&basic, json!({ "control": "any", "called": "save" }), false),
-        (&basic, json!({ "control": "choice", "called": "often", "options": ["daily", "weekly"], "value": ["weekly"] }), true),
-        (&basic, json!({ "control": "choice", "options": ["daily", "monthly"] }), false),
-        (&basic, json!({ "control": "choice", "value": ["daily"] }), false),
-        (&basic, json!({ "control": "choice", "value": ["daily", "weekly"] }), false),
-        (&basic, json!({ "control": "slider", "range": [0, 10], "value": "3" }), true),
-        (&basic, json!({ "control": "slider", "range": [1, 10] }), false),
+        (
+            &basic,
+            json!({ "control": "choice", "called": "often", "options": ["daily", "weekly"], "value": ["weekly"] }),
+            true,
+        ),
+        (
+            &basic,
+            json!({ "control": "choice", "options": ["daily", "monthly"] }),
+            false,
+        ),
+        (
+            &basic,
+            json!({ "control": "choice", "value": ["daily"] }),
+            false,
+        ),
+        (
+            &basic,
+            json!({ "control": "choice", "value": ["daily", "weekly"] }),
+            false,
+        ),
+        (
+            &basic,
+            json!({ "control": "slider", "range": [0, 10], "value": "3" }),
+            true,
+        ),
+        (
+            &basic,
+            json!({ "control": "slider", "range": [1, 10] }),
+            false,
+        ),
         (&basic, json!({ "control": "slider", "value": "4" }), false),
-        (&basic, json!({ "control": "date", "range": ["2026-04-01", "2026-06-30"], "value": "2026-05-02" }), true),
-        (&basic, json!({ "control": "date", "range": ["2026-04-01", "2026-07-31"] }), false),
+        (
+            &basic,
+            json!({ "control": "date", "range": ["2026-04-01", "2026-06-30"], "value": "2026-05-02" }),
+            true,
+        ),
+        (
+            &basic,
+            json!({ "control": "date", "range": ["2026-04-01", "2026-07-31"] }),
+            false,
+        ),
         // What a press sends, and whether it can be pressed.
-        (&basic, json!({ "control": "button", "called": "save", "off": false, "sends": true }), true),
-        (&basic, json!({ "control": "button", "called": "save", "off": true }), false),
-        (&basic, json!({ "control": "button", "called": "send it", "off": true, "sends": true }), true),
-        (&basic, json!({ "control": "button", "called": "save", "sends": { "event": "save_order", "with": { "order": "A-2291", "who": "Ada" } } }), true),
-        (&basic, json!({ "control": "button", "called": "save", "sends": { "event": "save_order", "with": { "who": "Bob" } } }), false),
-        (&basic, json!({ "control": "button", "called": "save", "sends": { "event": "save_order", "with": { "what": null } } }), false),
-        (&basic, json!({ "control": "button", "called": "save", "sends": { "event": "store_order" } }), false),
-        (&basic, json!({ "control": "button", "called": "send it", "sends": { "event": "save_order" } }), false),
+        (
+            &basic,
+            json!({ "control": "button", "called": "save", "off": false, "sends": true }),
+            true,
+        ),
+        (
+            &basic,
+            json!({ "control": "button", "called": "save", "off": true }),
+            false,
+        ),
+        (
+            &basic,
+            json!({ "control": "button", "called": "send it", "off": true, "sends": true }),
+            true,
+        ),
+        (
+            &basic,
+            json!({ "control": "button", "called": "save", "sends": { "event": "save_order", "with": { "order": "A-2291", "who": "Ada" } } }),
+            true,
+        ),
+        (
+            &basic,
+            json!({ "control": "button", "called": "save", "sends": { "event": "save_order", "with": { "who": "Bob" } } }),
+            false,
+        ),
+        (
+            &basic,
+            json!({ "control": "button", "called": "save", "sends": { "event": "save_order", "with": { "what": null } } }),
+            false,
+        ),
+        (
+            &basic,
+            json!({ "control": "button", "called": "save", "sends": { "event": "store_order" } }),
+            false,
+        ),
+        (
+            &basic,
+            json!({ "control": "button", "called": "send it", "sends": { "event": "save_order" } }),
+            false,
+        ),
         // The same on the catalog of an application.
         (&workshop, json!({ "reads": "Dana Okafor" }), true),
         (&workshop, json!({ "reads": "In work" }), true),
@@ -189,36 +319,90 @@ fn each_check_holds_when_the_screen_has_it_and_fails_when_it_does_not() {
         (&workshop, json!({ "reads": "29.50" }), false),
         (&workshop, json!({ "reads": "4" }), true),
         (&workshop, json!({ "lacks": "4" }), false),
-        (&workshop, json!({ "control": "button", "called": "J-10", "sends": { "event": "open_job", "with": { "job": "J-104" } } }), true),
-        (&workshop, json!({ "control": "button", "called": "J-10", "sends": { "event": "run" } }), false),
-        (&workshop, json!({ "control": "button", "called": "ready", "sends": { "event": "run", "with": { "does": "mark_ready", "job": "J-104" } } }), true),
-        (&workshop, json!({ "control": "button", "called": "ready", "sends": { "event": "run", "with": { "does": "mark_ready", "job": "J-105" } } }), false),
-        (&workshop, json!({ "control": "field", "called": "phone", "value": "+1 555 0142" }), true),
-        (&workshop, json!({ "control": "any", "called": "urgent", "value": "off" }), true),
-        (&workshop, json!({ "control": "any", "called": "urgent", "value": "on" }), false),
-        (&workshop, json!({ "control": "choice", "options": ["today", "tomorrow"], "value": ["tomorrow"] }), true),
-        (&workshop, json!({ "control": "choice", "options": ["today", "next week"] }), false),
+        (
+            &workshop,
+            json!({ "control": "button", "called": "J-10", "sends": { "event": "open_job", "with": { "job": "J-104" } } }),
+            true,
+        ),
+        (
+            &workshop,
+            json!({ "control": "button", "called": "J-10", "sends": { "event": "run" } }),
+            false,
+        ),
+        (
+            &workshop,
+            json!({ "control": "button", "called": "ready", "sends": { "event": "run", "with": { "does": "mark_ready", "job": "J-104" } } }),
+            true,
+        ),
+        (
+            &workshop,
+            json!({ "control": "button", "called": "ready", "sends": { "event": "run", "with": { "does": "mark_ready", "job": "J-105" } } }),
+            false,
+        ),
+        (
+            &workshop,
+            json!({ "control": "field", "called": "phone", "value": "+1 555 0142" }),
+            true,
+        ),
+        (
+            &workshop,
+            json!({ "control": "any", "called": "urgent", "value": "off" }),
+            true,
+        ),
+        (
+            &workshop,
+            json!({ "control": "any", "called": "urgent", "value": "on" }),
+            false,
+        ),
+        (
+            &workshop,
+            json!({ "control": "choice", "options": ["today", "tomorrow"], "value": ["tomorrow"] }),
+            true,
+        ),
+        (
+            &workshop,
+            json!({ "control": "choice", "options": ["today", "next week"] }),
+            false,
+        ),
     ];
     for (screen, check, wanted) in &cases {
-        assert_eq!(holds(check, screen).is_ok(), *wanted, "{check}\non a screen that reads: {}\nand has: {:#?}", screen.text, screen.controls);
+        assert_eq!(
+            holds(check, screen).is_ok(),
+            *wanted,
+            "{check}\non a screen that reads: {}\nand has: {:#?}",
+            screen.text,
+            screen.controls
+        );
     }
 }
 
 #[test]
 fn a_valid_screen_that_shows_nothing_meets_no_check_that_asks_for_something() {
-    let empty = screen_of("basic", json!([{ "id": "root", "component": "Column", "children": [] }]), json!({}));
+    let empty = screen_of(
+        "basic",
+        json!([{ "id": "root", "component": "Column", "children": [] }]),
+        json!({}),
+    );
     assert_eq!(empty.text, "");
     assert!(empty.controls.is_empty());
-    for check in [json!({ "reads": "a" }), json!({ "control": "button" }), json!({ "control": "any" })] {
+    for check in [
+        json!({ "reads": "a" }),
+        json!({ "control": "button" }),
+        json!({ "control": "any" }),
+    ] {
         assert!(holds(&check, &empty).is_err(), "{check}");
     }
     // A text that is bound to nothing is no text, and a button without words has no name.
-    let blank = screen_of("basic", json!([
-        { "id": "root", "component": "Column", "children": ["words", "press"] },
-        text("words", json!({ "@path": "/nothing" })),
-        { "id": "press", "component": "Button", "child": "label", "action": { "event": { "name": "go" } } },
-        text("label", json!({ "@path": "/nothing" })),
-    ]), json!({}));
+    let blank = screen_of(
+        "basic",
+        json!([
+            { "id": "root", "component": "Column", "children": ["words", "press"] },
+            text("words", json!({ "@path": "/nothing" })),
+            { "id": "press", "component": "Button", "child": "label", "action": { "event": { "name": "go" } } },
+            text("label", json!({ "@path": "/nothing" })),
+        ]),
+        json!({}),
+    );
     assert!(holds(&json!({ "reads": "nothing" }), &blank).is_err());
     assert!(holds(&json!({ "control": "button", "called": "go" }), &blank).is_err());
     assert!(holds(&json!({ "control": "button" }), &blank).is_ok());
@@ -230,13 +414,20 @@ fn a_component_that_an_update_left_behind_is_not_read() {
     let (corpus, stage) = corpus();
     let kit = corpus.kit_named("basic");
     let mut page = Validator::new(vec![kit.catalog().clone()], ValidationConfig::outgoing());
-    let card = |children: Value| json!({ "id": "root", "component": "Column", "children": children });
+    let card =
+        |children: Value| json!({ "id": "root", "component": "Column", "children": children });
     let create = json!({ "surfaceId": "s", "catalogId": kit.catalog().id(), "components": [card(json!(["name", "phone"])), text("name", json!("Ines")), text("phone", json!("+1 555 0177"))] });
-    assert_eq!(page.check(&json!({ "version": "1.0", "createSurface": create })), Ok(()));
+    assert_eq!(
+        page.check(&json!({ "version": "1.0", "createSurface": create })),
+        Ok(())
+    );
     let before = Screen::read(&page, "s", stage).expect("a screen");
     assert!(holds(&json!({ "reads": "+1 555 0177" }), &before).is_ok());
     let update = json!({ "surfaceId": "s", "components": [card(json!(["name"]))] });
-    assert_eq!(page.check(&json!({ "version": "1.0", "updateComponents": update })), Ok(()));
+    assert_eq!(
+        page.check(&json!({ "version": "1.0", "updateComponents": update })),
+        Ok(())
+    );
     assert_eq!(page.complete("s"), Ok(()));
     let after = Screen::read(&page, "s", stage).expect("a screen");
     assert!(holds(&json!({ "lacks": "+1 555 0177" }), &after).is_ok());
@@ -245,7 +436,10 @@ fn a_component_that_an_update_left_behind_is_not_read() {
 
 #[test]
 fn words_are_compared_plain_and_a_number_is_not_found_inside_a_longer_one() {
-    assert_eq!(plain("## Your **Total**:\n  52.90 `EUR`"), "your total: 52.9 eur");
+    assert_eq!(
+        plain("## Your **Total**:\n  52.90 `EUR`"),
+        "your total: 52.9 eur"
+    );
     assert_eq!(plain("24.00 and 4.05 and 10.0.2"), "24 and 4.05 and 10.0.2");
     let stands = |text: &str, words: &str| stands_in(&plain(text), &plain(words));
     assert!(stands("Total $52.90", "52.90"));
@@ -263,14 +457,22 @@ fn words_are_compared_plain_and_a_number_is_not_found_inside_a_longer_one() {
 
 fn recorded() -> &'static Vec<Value> {
     static RUNS: OnceLock<Vec<Value>> = OnceLock::new();
-    RUNS.get_or_init(|| RECORDINGS.iter().flat_map(|file| runs_of(&read(file))).collect())
+    RUNS.get_or_init(|| {
+        RECORDINGS
+            .iter()
+            .flat_map(|file| runs_of(&read(file)))
+            .collect()
+    })
 }
 
 fn ran() -> &'static Vec<Ran<'static>> {
     static RAN: OnceLock<Vec<Ran<'static>>> = OnceLock::new();
     RAN.get_or_init(|| {
         let (corpus, stage) = corpus();
-        recorded().iter().map(|run| replay(corpus, stage, run)).collect()
+        recorded()
+            .iter()
+            .map(|run| replay(corpus, stage, run))
+            .collect()
     })
 }
 
@@ -284,11 +486,25 @@ fn the_recorded_answers_meet_the_bar() {
     let ran = ran();
     println!("{}", report::tables(ran, true));
     let count = |holds: &dyn Fn(&Ran<'_>) -> bool| ran.iter().filter(|ran| holds(ran)).count();
-    let (runs, at_once, valid, served) = (ran.len(), count(&|ran| ran.valid_at_once()), count(&|ran| ran.valid()), count(&|ran| ran.serves()));
+    let (runs, at_once, valid, served) = (
+        ran.len(),
+        count(&|ran| ran.valid_at_once()),
+        count(&|ran| ran.valid()),
+        count(&|ran| ran.serves()),
+    );
     assert!(runs >= RUNS, "{runs} runs are too few to say anything");
-    assert!(percent(at_once, runs) >= VALID_AT_ONCE, "{at_once} of {runs} first answers are valid");
-    assert!(percent(valid, runs) >= VALID_AFTER_REPAIRS, "{valid} of {runs} runs end in a valid answer");
-    assert!(percent(served, runs) >= EVERYTHING_OWED, "{served} of {runs} runs show everything that their request is owed");
+    assert!(
+        percent(at_once, runs) >= VALID_AT_ONCE,
+        "{at_once} of {runs} first answers are valid"
+    );
+    assert!(
+        percent(valid, runs) >= VALID_AFTER_REPAIRS,
+        "{valid} of {runs} runs end in a valid answer"
+    );
+    assert!(
+        percent(served, runs) >= EVERYTHING_OWED,
+        "{served} of {runs} runs show everything that their request is owed"
+    );
 
     // A request that no run serves has a cause that is not chance.
     let mut by: BTreeMap<&str, usize> = BTreeMap::new();
@@ -297,11 +513,15 @@ fn the_recorded_answers_meet_the_bar() {
     }
     let (corpus, _) = corpus();
     assert_eq!(by.len(), corpus.requests.len(), "every request was asked");
-    let never: Vec<&&str> = by.iter().filter(|(_, served)| **served == 0).map(|(id, _)| id).collect();
+    let never: Vec<&&str> = by
+        .iter()
+        .filter(|(_, served)| **served == 0)
+        .map(|(id, _)| id)
+        .collect();
     assert!(never.is_empty(), "no run serves {never:?}");
 
     // The README has these numbers. When one moves and the bar still holds, change it here and there.
-    assert_eq!((runs, at_once, valid, served), (0, 0, 0, 0));
+    assert_eq!((runs, at_once, valid, served), (210, 205, 210, 210));
 }
 
 /// What a surface holds, to compare two of them.
@@ -333,19 +553,41 @@ fn nothing_that_was_refused_reaches_a_page() {
     for one in ran().iter().chain([&hopeless]) {
         let id = one.request.surface.as_str();
         let outcomes = one.attempts.iter().map(|attempt| &attempt.outcome);
-        refused += outcomes.filter(|outcome| **outcome != Outcome::Valid).count();
+        refused += outcomes
+            .filter(|outcome| **outcome != Outcome::Valid)
+            .count();
         if !one.valid() {
             assert!(one.sent.is_empty(), "{}", one.name);
-            assert_eq!(held(&one.after, id), held(&one.before, id), "{}: the page is as it was", one.name);
+            assert_eq!(
+                held(&one.after, id),
+                held(&one.before, id),
+                "{}: the page is as it was",
+                one.name
+            );
             continue;
         }
         let mut page = one.before.clone();
         for message in &one.sent {
-            assert_eq!(page.check(message), Ok(()), "{}: a page takes {message}", one.name);
+            assert_eq!(
+                page.check(message),
+                Ok(()),
+                "{}: a page takes {message}",
+                one.name
+            );
         }
         assert_eq!(page.complete(id), Ok(()), "{}", one.name);
-        assert_eq!(held(&page, id), held(&one.after, id), "{}: the page has the screen that was judged", one.name);
-        assert!(page.surface(id).is_some_and(|surface| surface.component("root").is_some()), "{}", one.name);
+        assert_eq!(
+            held(&page, id),
+            held(&one.after, id),
+            "{}: the page has the screen that was judged",
+            one.name
+        );
+        assert!(
+            page.surface(id)
+                .is_some_and(|surface| surface.component("root").is_some()),
+            "{}",
+            one.name
+        );
     }
     assert!(refused >= 3);
 }
@@ -355,14 +597,27 @@ fn nothing_that_was_refused_reaches_a_page() {
 fn the_models_were_told_what_they_are_told_now() {
     let (corpus, _) = corpus();
     let record = json_of("evals/agent-ui/recording/told.json");
-    let then = record["told"].as_str().expect("the name of the text that was recorded");
+    let then = record["told"]
+        .as_str()
+        .expect("the name of the text that was recorded");
     for run in recorded() {
-        assert_eq!(run["told"], then, "{}: recorded with another text than the rest", run["run"]);
+        assert_eq!(
+            run["told"], then,
+            "{}: recorded with another text than the rest",
+            run["run"]
+        );
     }
     let now = told_in_all(corpus);
-    let accepted = record["accepted"].as_array().into_iter().flatten().any(|accepted| {
-        accepted["told"] == now.as_str() && accepted["reason"].as_str().is_some_and(|reason| reason.split_whitespace().count() >= 3)
-    });
+    let accepted = record["accepted"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|accepted| {
+            accepted["told"] == now.as_str()
+                && accepted["reason"]
+                    .as_str()
+                    .is_some_and(|reason| reason.split_whitespace().count() >= 3)
+        });
     assert!(
         now == then || accepted,
         "What a model is told has changed since the answers were recorded: the system text, the tool, a request, or what the kit says about a surface. \
@@ -402,7 +657,9 @@ impl StreamingProvider for InPieces {
     type Parts = Pieces;
 
     async fn stream(&self, _: &ModelRequest<'_>) -> Result<Pieces, Lost> {
-        Ok(Pieces(std::mem::take(&mut *self.first.lock().expect("no test panics with it"))))
+        Ok(Pieces(std::mem::take(
+            &mut *self.first.lock().expect("no test panics with it"),
+        )))
     }
 }
 
@@ -434,9 +691,12 @@ fn the_same_answers_in_random_pieces_end_in_the_same_surface() {
             let first = answers.pop_front().expect("a first answer");
             let mut pieces = VecDeque::new();
             for call in &first.calls {
-                pieces.push_back(Piece::Call { name: call.name.clone() });
+                pieces.push_back(Piece::Call {
+                    name: call.name.clone(),
+                });
                 let bytes = call.arguments.as_bytes();
-                let mut cuts: Vec<usize> = (0..count).map(|_| random.below(bytes.len() + 1)).collect();
+                let mut cuts: Vec<usize> =
+                    (0..count).map(|_| random.below(bytes.len() + 1)).collect();
                 cuts.push(bytes.len());
                 cuts.sort_unstable();
                 let mut from = 0;
@@ -445,19 +705,35 @@ fn the_same_answers_in_random_pieces_end_in_the_same_surface() {
                     from = end;
                 }
             }
-            pieces.push_back(Piece::End { cut_off: first.cut_off, usage: first.usage });
-            let model = InPieces { first: Mutex::new(pieces), repairs: Recorded::new(answers) };
+            pieces.push_back(Piece::End {
+                cut_off: first.cut_off,
+                usage: first.usage,
+            });
+            let model = InPieces {
+                first: Mutex::new(pieces),
+                repairs: Recorded::new(answers),
+            };
             let (mut record, mut page) = (whole.before.clone(), whole.before.clone());
             let mut attempts = Vec::new();
             let drawing = corpus.drawing(request);
             let mut given = 0;
             let result = {
-                let mut stream = corpus.kit(request).streaming.stream(&model, &mut record, &drawing, &mut attempts);
+                let mut stream = corpus.kit(request).streaming.stream(
+                    &model,
+                    &mut record,
+                    &drawing,
+                    &mut attempts,
+                );
                 loop {
                     match now(stream.next()) {
                         Ok(Some(messages)) => {
                             for message in &messages {
-                                assert_eq!(page.check(message), Ok(()), "{}: the page takes {message}", whole.name);
+                                assert_eq!(
+                                    page.check(message),
+                                    Ok(()),
+                                    "{}: the page takes {message}",
+                                    whole.name
+                                );
                             }
                             given += 1;
                         }
@@ -468,10 +744,27 @@ fn the_same_answers_in_random_pieces_end_in_the_same_surface() {
             };
             let name = &whole.name;
             assert_eq!(result.is_ok(), whole.valid(), "{name} in {count} pieces");
-            let outcomes = |attempts: &[forma_a2ui::agent::Attempt]| attempts.iter().map(|attempt| word(&attempt.outcome)).collect::<Vec<_>>();
-            assert_eq!(outcomes(&attempts), outcomes(&whole.attempts), "{name} in {count} pieces");
-            assert_eq!(held(&record, id), held(&whole.after, id), "{name} in {count} pieces: the surface");
-            assert_eq!(held(&page, id), held(&whole.after, id), "{name} in {count} pieces: what the page was sent");
+            let outcomes = |attempts: &[forma_a2ui::agent::Attempt]| {
+                attempts
+                    .iter()
+                    .map(|attempt| word(&attempt.outcome))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                outcomes(&attempts),
+                outcomes(&whole.attempts),
+                "{name} in {count} pieces"
+            );
+            assert_eq!(
+                held(&record, id),
+                held(&whole.after, id),
+                "{name} in {count} pieces: the surface"
+            );
+            assert_eq!(
+                held(&page, id),
+                held(&whole.after, id),
+                "{name} in {count} pieces: what the page was sent"
+            );
             streams += 1;
             early += usize::from(given > 1);
         }

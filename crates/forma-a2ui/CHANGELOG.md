@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- The model kit tells a model where its JSON broke: what stands at the place, and which brackets are open there. It no longer sends an answer that is no JSON back, because a model copies it with its mistake. Its rules say where `@checks` goes, and ask for JSON as a formatter writes it. Measured in [`evals/agent-ui`](../../evals/agent-ui/README.md), where the answers of three models to thirty requests are recorded and `tests/agent_evals.rs` holds them to the bar of gate G6 (FORMA-515).
 - The feature `server` (FORMA-512): `server::views` finds the compiled views of a catalog through the build's manifest and holds each file to its digest, before the server listens. `server::with_surface` puts a surface into a place of a `forma-server` page and sets the language of the document. The response is the page's own, with `Cache-Control: no-store`. The page needs an island and a higher ceiling for the bytes of `@getforma/core`: the README says how. Another language than the page has is `OtherLanguage`, and a manifest or a file that is not right is `ViewsError`.
 - `PageSurfaces::of_thread` and `keep_in`, for a handler that has the thread and no run: the one that writes a page with `serve`.
 - Start the crate, on the experimental 0.x line.

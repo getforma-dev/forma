@@ -8,6 +8,9 @@
 //! cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- told
 //! ```
 //!
+//! `print <id>` shows what a model is told for a request, `said <file.jsonl> <run>` what it was told in each
+//! call of a recorded run, and `screen <file.jsonl> <run>` what a person finds after it.
+//!
 //! The model is the installed Claude Code command line in print mode: a new process for each call, in an
 //! empty folder, with no tools of its own and no settings, at most four at once. It is signed in already,
 //! so no key is read, kept or printed here. The kit's system text goes in as the system prompt, the
@@ -117,7 +120,12 @@ impl Drop for Answer {
 impl CommandLine<'_> {
     fn ask(&self, request: &ModelRequest<'_>) -> Result<Answer, Lost> {
         let desk = self.desk;
-        let stopped = || desk.stopped.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let stopped = || {
+            desk.stopped
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+        };
         if let Some(why) = stopped() {
             return Err(Lost::Limit(why));
         }
@@ -142,9 +150,20 @@ impl CommandLine<'_> {
         let mut command = Command::new("claude");
         command.args(["--print", "--model", &self.model, "--system-prompt-file"]);
         command.arg(&system);
-        command.args(["--tools", "", "--setting-sources", "", "--strict-mcp-config"]);
+        command.args([
+            "--tools",
+            "",
+            "--setting-sources",
+            "",
+            "--strict-mcp-config",
+        ]);
         command.args(["--disable-slash-commands", "--no-session-persistence"]);
-        command.args(["--output-format", "stream-json", "--verbose", "--include-partial-messages"]);
+        command.args([
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--include-partial-messages",
+        ]);
         command.args(["--json-schema", &request.tool.parameters.to_string()]);
         // Only what the command line needs to start and to find its own sign-in.
         command.env_clear();
@@ -154,7 +173,10 @@ impl CommandLine<'_> {
             }
         }
         command.current_dir(desk.folder.join("empty"));
-        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
         let mut child = command.spawn().map_err(failed)?;
         let mut stdin = child.stdin.take().expect("its input");
         stdin.write_all(prompt.as_bytes()).map_err(failed)?;
@@ -186,14 +208,27 @@ impl ReplyParts for Answer {
         loop {
             let line = match self.lines.next() {
                 Some(Ok(line)) => line,
-                _ => return Err(Lost::Failed("the command line ended without an answer".to_owned())),
+                _ => {
+                    return Err(Lost::Failed(
+                        "the command line ended without an answer".to_owned(),
+                    ))
+                }
             };
             let Ok(line) = serde_json::from_str::<Value>(&line) else {
                 continue;
             };
             if line["type"] == "result" {
-                let why = line["result"].as_str().unwrap_or("no answer").chars().take(200).collect::<String>();
-                return Err(if why.to_lowercase().contains("limit") { Lost::Limit(why) } else { Lost::Failed(why) });
+                let why = line["result"]
+                    .as_str()
+                    .unwrap_or("no answer")
+                    .chars()
+                    .take(200)
+                    .collect::<String>();
+                return Err(if why.to_lowercase().contains("limit") {
+                    Lost::Limit(why)
+                } else {
+                    Lost::Failed(why)
+                });
             }
             let event = &line["event"];
             let tokens = |usage: &Value, names: &[&str]| -> Option<u64> {
@@ -202,7 +237,11 @@ impl ReplyParts for Answer {
             };
             match event["type"].as_str() {
                 Some("message_start") => {
-                    let all = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"];
+                    let all = [
+                        "input_tokens",
+                        "cache_creation_input_tokens",
+                        "cache_read_input_tokens",
+                    ];
                     self.input = tokens(&event["message"]["usage"], &all);
                     return Ok(Piece::Usage(Usage::new(self.input, None)));
                 }
@@ -210,18 +249,22 @@ impl ReplyParts for Answer {
                     let name = event["content_block"]["name"].as_str().unwrap_or_default();
                     let name = if name == OFFERED_AS { TOOL } else { name };
                     self.tool.push((name.to_owned(), String::new()));
-                    return Ok(Piece::Call { name: name.to_owned() });
+                    return Ok(Piece::Call {
+                        name: name.to_owned(),
+                    });
                 }
                 Some("content_block_delta") if event["delta"]["type"] == "input_json_delta" => {
                     let text = event["delta"]["partial_json"].as_str().unwrap_or_default();
-                    if let Some((_, arguments)) = self.tool.last_mut().filter(|_| !text.is_empty()) {
+                    if let Some((_, arguments)) = self.tool.last_mut().filter(|_| !text.is_empty())
+                    {
                         arguments.push_str(text);
                         return Ok(Piece::Arguments(text.into()));
                     }
                 }
                 Some("message_delta") => {
                     let output = tokens(&event["usage"], &["output_tokens"]);
-                    let thinking = event["usage"]["output_tokens_details"]["thinking_tokens"].as_u64();
+                    let thinking =
+                        event["usage"]["output_tokens_details"]["thinking_tokens"].as_u64();
                     let cut_off = event["delta"]["stop_reason"] == "max_tokens";
                     let mut usage = Usage::new(self.input, output);
                     if let Some(thinking) = thinking {
@@ -229,7 +272,10 @@ impl ReplyParts for Answer {
                     }
                     let seconds = (self.started.elapsed().as_secs_f64() * 10.0).round() / 10.0;
                     let answer = json!({ "tool": self.tool, "cutOff": cut_off, "tokensIn": self.input, "tokensOut": output, "thinking": thinking, "seconds": seconds });
-                    self.answers.lock().unwrap_or_else(PoisonError::into_inner).push(answer);
+                    self.answers
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(answer);
                     return Ok(Piece::End { cut_off, usage });
                 }
                 _ => {}
@@ -246,13 +292,22 @@ impl Provider for CommandLine<'_> {
         let mut calls: Vec<ToolCall> = Vec::new();
         loop {
             match answer.next().await? {
-                Piece::Call { name } => calls.push(ToolCall { name, arguments: String::new() }),
+                Piece::Call { name } => calls.push(ToolCall {
+                    name,
+                    arguments: String::new(),
+                }),
                 Piece::Arguments(bytes) => {
                     if let Some(call) = calls.last_mut() {
                         call.arguments.push_str(&String::from_utf8_lossy(&bytes));
                     }
                 }
-                Piece::End { cut_off, usage } => return Ok(Reply { calls, cut_off, usage }),
+                Piece::End { cut_off, usage } => {
+                    return Ok(Reply {
+                        calls,
+                        cut_off,
+                        usage,
+                    })
+                }
                 _ => {}
             }
         }
@@ -279,12 +334,18 @@ struct Run<'a> {
 fn make(corpus: &Corpus, desk: &Desk, told: &str, run: &Run<'_>) -> Result<Value, Lost> {
     let request = run.request;
     let kit = corpus.kit(request);
-    let model = CommandLine { desk, model: run.model.clone(), answers: Arc::default() };
+    let model = CommandLine {
+        desk,
+        model: run.model.clone(),
+        answers: Arc::default(),
+    };
     let mut page = corpus.page(request);
     let drawing = corpus.drawing(request);
     let mut attempts = Vec::new();
     let lost = if run.how == "stream" {
-        let mut stream = kit.streaming.stream(&model, &mut page, &drawing, &mut attempts);
+        let mut stream = kit
+            .streaming
+            .stream(&model, &mut page, &drawing, &mut attempts);
         loop {
             match now(stream.next()) {
                 Ok(Some(_)) => {}
@@ -298,9 +359,18 @@ fn make(corpus: &Corpus, desk: &Desk, told: &str, run: &Run<'_>) -> Result<Value
     if let Some(DrawError::Provider(lost)) = lost {
         return Err(lost);
     }
-    let outcomes: Vec<String> = attempts.iter().map(|attempt| word(&attempt.outcome)).collect();
-    let answers = model.answers.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    Ok(json!({ "run": run.name, "request": request.id, "model": run.model, "how": run.how, "told": told, "outcomes": outcomes, "calls": answers }))
+    let outcomes: Vec<String> = attempts
+        .iter()
+        .map(|attempt| word(&attempt.outcome))
+        .collect();
+    let answers = model
+        .answers
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    Ok(
+        json!({ "run": run.name, "request": request.id, "model": run.model, "how": run.how, "told": told, "outcomes": outcomes, "calls": answers }),
+    )
 }
 
 fn option(arguments: &[String], name: &str) -> Option<String> {
@@ -316,12 +386,20 @@ fn corpus_of(arguments: &[String]) -> Result<Corpus, String> {
     };
     let mut more = Vec::new();
     if let Some(catalog) = option(arguments, "--catalog") {
-        let parts = catalog.split_once('=').and_then(|(name, files)| Some((name, files.split_once(',')?)));
-        let (name, (document, instructions)) = parts.ok_or("--catalog takes <name>=<catalog.json>,<instructions.md>")?;
-        let text = |file: &str| std::fs::read_to_string(file).map_err(|error| format!("{file}: {error}"));
+        let parts = catalog
+            .split_once('=')
+            .and_then(|(name, files)| Some((name, files.split_once(',')?)));
+        let (name, (document, instructions)) =
+            parts.ok_or("--catalog takes <name>=<catalog.json>,<instructions.md>")?;
+        let text =
+            |file: &str| std::fs::read_to_string(file).map_err(|error| format!("{file}: {error}"));
         let document = serde_json::from_str(&text(document)?).map_err(|error| error.to_string())?;
         // A kit keeps its instructions for as long as the program runs, and this one reads them only now.
-        more.push((name.to_owned(), document, &*Box::leak(text(instructions)?.into_boxed_str())));
+        more.push((
+            name.to_owned(),
+            document,
+            &*Box::leak(text(instructions)?.into_boxed_str()),
+        ));
     }
     Ok(Corpus::with(std::path::Path::new(&requests), more))
 }
@@ -335,25 +413,44 @@ fn record(arguments: &[String]) -> Result<(), String> {
     let plan = option(arguments, "--plan").unwrap_or_else(|| PLAN.to_owned());
     let limit = option(arguments, "--calls").map_or(Ok(300), |calls| calls.parse::<usize>());
     let recorded = std::fs::read_to_string(&out).unwrap_or_default();
-    let done: HashSet<String> = runs_of(&recorded).iter().filter_map(|run| run["run"].as_str().map(str::to_owned)).collect();
+    let done: HashSet<String> = runs_of(&recorded)
+        .iter()
+        .filter_map(|run| run["run"].as_str().map(str::to_owned))
+        .collect();
 
     let mut queue = VecDeque::new();
     for request in &corpus.requests {
-        let wanted = only.as_ref().map_or((!has("--held") || request.held) && (!has("--open") || !request.held), |ids| ids.contains(&request.id.as_str()));
+        let wanted = only.as_ref().map_or(
+            (!has("--held") || request.held) && (!has("--open") || !request.held),
+            |ids| ids.contains(&request.id.as_str()),
+        );
         if !wanted {
             continue;
         }
         for model in plan.split(',') {
-            let (model, counts) = model.split_once(':').ok_or("a plan is model:draws+streams,...")?;
-            let (draws, streams) = counts.split_once('+').ok_or("a plan is model:draws+streams,...")?;
+            let (model, counts) = model
+                .split_once(':')
+                .ok_or("a plan is model:draws+streams,...")?;
+            let (draws, streams) = counts
+                .split_once('+')
+                .ok_or("a plan is model:draws+streams,...")?;
             let counts = [("draw", draws), ("stream", streams)];
             let mut number = 0;
             for (how, count) in counts {
                 for _ in 0..count.parse::<usize>().map_err(|error| error.to_string())? {
                     number += 1;
-                    let name = format!("{}.{}.{number}", request.id, model.trim_start_matches("claude-"));
+                    let name = format!(
+                        "{}.{}.{number}",
+                        request.id,
+                        model.trim_start_matches("claude-")
+                    );
                     if !done.contains(&name) {
-                        queue.push_back(Run { request, model: model.to_owned(), how, name });
+                        queue.push_back(Run {
+                            request,
+                            model: model.to_owned(),
+                            how,
+                            name,
+                        });
                     }
                 }
             }
@@ -361,15 +458,32 @@ fn record(arguments: &[String]) -> Result<(), String> {
     }
     let folder = std::env::temp_dir().join(format!("forma-agent-ui-evals-{}", std::process::id()));
     std::fs::create_dir_all(folder.join("empty")).map_err(|error| error.to_string())?;
-    let desk = Desk { folder, calls: AtomicUsize::new(0), limit: limit.map_err(|error| error.to_string())?, stopped: Mutex::new(None), ledger: option(arguments, "--ledger").map(PathBuf::from) };
+    let desk = Desk {
+        folder,
+        calls: AtomicUsize::new(0),
+        limit: limit.map_err(|error| error.to_string())?,
+        stopped: Mutex::new(None),
+        ledger: option(arguments, "--ledger").map(PathBuf::from),
+    };
     let told = told_in_all(&corpus);
-    println!("{} runs to make, {} are there. The models are told {told}.", queue.len(), done.len());
-    let file = OpenOptions::new().create(true).append(true).open(&out).map_err(|error| error.to_string())?;
+    println!(
+        "{} runs to make, {} are there. The models are told {told}.",
+        queue.len(),
+        done.len()
+    );
+    let file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&out)
+        .map_err(|error| error.to_string())?;
     let (queue, file) = (Mutex::new(queue), Mutex::new(file));
     std::thread::scope(|scope| {
         for _ in 0..4 {
             scope.spawn(|| loop {
-                let next = queue.lock().unwrap_or_else(PoisonError::into_inner).pop_front();
+                let next = queue
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .pop_front();
                 let Some(run) = next else {
                     return;
                 };
@@ -397,7 +511,11 @@ fn record(arguments: &[String]) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&desk.folder);
     let calls = desk.calls.load(Ordering::SeqCst).min(desk.limit);
     println!("{calls} calls were made.");
-    let stopped = desk.stopped.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let stopped = desk
+        .stopped
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
     stopped.map_or(Ok(()), |why| Err(format!("stopped: {why}")))
 }
 
@@ -436,6 +554,22 @@ fn main() -> Result<(), String> {
             }
             Ok(())
         }
+        Some("screen") => {
+            // What a person finds after one recorded run: the words, the controls, and what the request is still owed.
+            let corpus = corpus_of(&arguments)?;
+            let stage = screen::Stage::new(&corpus);
+            let (file, name) = (arguments.get(1).ok_or("screen needs <file.jsonl> <run>")?, arguments.get(2).ok_or("screen needs <file.jsonl> <run>")?);
+            let runs = runs_of(&std::fs::read_to_string(file).map_err(|error| error.to_string())?);
+            let run = runs.iter().find(|run| run["run"] == name.as_str()).ok_or("no such run")?;
+            let ran = replay::replay(&corpus, &stage, run);
+            let screen = screen::Screen::read(&ran.after, &ran.request.surface, &stage)?;
+            println!("{}\n", screen.text);
+            for control in &screen.controls {
+                println!("{:?} {:?} {:?} {:?} sends {:?}", control.kind, control.name, control.value, control.options, screen.sends(control));
+            }
+            println!("\nowed and not there: {:?}", ran.missing);
+            Ok(())
+        }
         Some("said") => {
             // What a model was told in each call of one recorded run, as the kit says it today.
             let corpus = corpus_of(&arguments)?;
@@ -456,6 +590,6 @@ fn main() -> Result<(), String> {
             }
             Ok(())
         }
-        _ => Err("usage: record_surfaces record --out <file.jsonl> ... | report <file.jsonl>... [--each] | told | print <id> | said <file.jsonl> <run>".to_owned()),
+        _ => Err("usage: record_surfaces record --out <file.jsonl> ... | report <file.jsonl>... [--each] | told | print <id> | said <file.jsonl> <run> | screen <file.jsonl> <run>".to_owned()),
     }
 }

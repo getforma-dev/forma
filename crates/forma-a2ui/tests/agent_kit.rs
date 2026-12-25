@@ -328,7 +328,10 @@ fn an_answer_that_is_no_json_is_not_sent_back_and_the_report_says_where_it_broke
     assert!(!second.contains("ends it and nothing follows"), "{second}");
 
     // An answer that is JSON and wrong in another way is still sent back.
-    let drawn = draw(&main_surface(), vec![raw("{\"messages\": \"[]\"}"), reply(&json!([hello()]))]);
+    let drawn = draw(
+        &main_surface(),
+        vec![raw("{\"messages\": \"[]\"}"), reply(&json!([hello()]))],
+    );
     assert!(drawn.read()[1].contains("these arguments"));
 }
 

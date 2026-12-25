@@ -41,7 +41,10 @@ pub struct Stage {
 impl Stage {
     pub fn new(corpus: &Corpus) -> Self {
         let built = [
-            (corpus.kit_named("basic"), "crates/forma-server/tests/fixtures/catalog-views"),
+            (
+                corpus.kit_named("basic"),
+                "crates/forma-server/tests/fixtures/catalog-views",
+            ),
             (corpus.kit_named("workshop"), "evals/agent-ui/views"),
         ];
         let mut stage = Self {
@@ -57,7 +60,9 @@ impl Stage {
                 (name.clone(), std::fs::read(file).expect("a compiled view"))
             });
             let views = Views::new(catalog.clone(), &listed["server"], modules.collect());
-            stage.views.push(views.unwrap_or_else(|errors| panic!("{errors:#?}")));
+            stage
+                .views
+                .push(views.unwrap_or_else(|errors| panic!("{errors:#?}")));
             stage.catalogs.push(catalog);
         }
         stage
@@ -162,8 +167,15 @@ impl Screen {
         }
         screen.text = words.join(" ");
         // A server leaves the value and the limits of a date field to the page, which knows the time zone.
-        for control in screen.controls.iter_mut().filter(|control| control.kind == Kind::Date) {
-            let component = control.component.as_ref().and_then(|id| screen.components.get(id));
+        for control in screen
+            .controls
+            .iter_mut()
+            .filter(|control| control.kind == Kind::Date)
+        {
+            let component = control
+                .component
+                .as_ref()
+                .and_then(|id| screen.components.get(id));
             let setting = |name: &str| {
                 let setting = component.and_then(|component| component.get(name))?;
                 let path = setting.get("@path").and_then(Value::as_str);
@@ -176,15 +188,27 @@ impl Screen {
         }
         // The tabs are not in the surface that was laid open.
         let mut closed = Vec::new();
-        collect(&parse(tree_of(&as_it_is)), &Around::default(), &mut closed, &mut Vec::new());
-        screen.controls.extend(closed.into_iter().filter(|control| control.kind == Kind::Tab));
+        collect(
+            &parse(tree_of(&as_it_is)),
+            &Around::default(),
+            &mut closed,
+            &mut Vec::new(),
+        );
+        screen.controls.extend(
+            closed
+                .into_iter()
+                .filter(|control| control.kind == Kind::Tab),
+        );
         Ok(screen)
     }
 
     /// What a press of this control sends: the name of each event with its context, a path in it replaced by
     /// what the data holds there. A call of a function is an event without a name.
     pub fn sends(&self, control: &Control) -> Vec<(String, Map<String, Value>)> {
-        let component = control.component.as_ref().and_then(|id| self.components.get(id));
+        let component = control
+            .component
+            .as_ref()
+            .and_then(|id| self.components.get(id));
         let settings = component.and_then(Value::as_object).into_iter().flatten();
         let mut sent = Vec::new();
         for (_, setting) in settings {
@@ -235,7 +259,9 @@ fn reached(components: Vec<Value>) -> Vec<Value> {
         // Any text that is the id of a component counts: one too many is drawn rather than one too few.
         for component in components.iter().filter(|component| id(component) == from) {
             let settings = component.as_object().into_iter().flatten();
-            settings.filter(|(name, _)| *name != "id").for_each(|(_, setting)| names(setting, &mut named));
+            settings
+                .filter(|(name, _)| *name != "id")
+                .for_each(|(_, setting)| names(setting, &mut named));
         }
         for name in named {
             if !found.contains(&name) && components.iter().any(|component| id(component) == name) {
@@ -243,7 +269,10 @@ fn reached(components: Vec<Value>) -> Vec<Value> {
             }
         }
     }
-    components.into_iter().filter(|component| found.contains(&id(component))).collect()
+    components
+        .into_iter()
+        .filter(|component| found.contains(&id(component)))
+        .collect()
 }
 
 /// The components of a surface with every tab and every dialog laid open, and with the values that only a
@@ -259,7 +288,12 @@ fn laid_open(components: &[Value]) -> Vec<Value> {
             }
             Some("Tabs") => {
                 let mut children = Vec::new();
-                for (at, tab) in component["tabs"].as_array().into_iter().flatten().enumerate() {
+                for (at, tab) in component["tabs"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .enumerate()
+                {
                     let title = format!("{id}__title_{at}");
                     open.push(json!({ "id": title, "component": "Text", "text": unformatted(&tab["title"]) }));
                     children.extend([json!(title), tab["child"].clone()]);
@@ -286,13 +320,18 @@ fn unformatted(value: &Value) -> Value {
                     None => Value::Null,
                 };
             }
-            if let (Some("formatString"), Some(Value::String(template))) = (name, argument("value")) {
+            if let (Some("formatString"), Some(Value::String(template))) = (name, argument("value"))
+            {
                 if let Some(plain) = plain_template(template) {
                     return json!({ "@call": "formatString", "args": { "value": plain } });
                 }
             }
             let members = members.iter();
-            Value::Object(members.map(|(key, value)| (key.clone(), unformatted(value))).collect())
+            Value::Object(
+                members
+                    .map(|(key, value)| (key.clone(), unformatted(value)))
+                    .collect(),
+            )
         }
         other => other.clone(),
     }
@@ -331,7 +370,12 @@ fn plain(part: &Part) -> Part {
         return argument.map_or(Part::Null, |(_, part)| plain(part));
     }
     let arguments = arguments.iter();
-    Part::Call(name.clone(), arguments.map(|(name, part)| (name.clone(), plain(part))).collect())
+    Part::Call(
+        name.clone(),
+        arguments
+            .map(|(name, part)| (name.clone(), plain(part)))
+            .collect(),
+    )
 }
 
 /// A part as it is written inside `${…}`.
@@ -398,7 +442,11 @@ impl Element {
     }
 
     fn name_of(&self) -> String {
-        let mut words: Vec<String> = self.attribute("aria-label").map(str::to_owned).into_iter().collect();
+        let mut words: Vec<String> = self
+            .attribute("aria-label")
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
         self.words(&mut words);
         words.join(" ")
     }
@@ -413,7 +461,10 @@ fn parse(html: &str) -> Element {
     while let Some(at) = rest.find('<') {
         let text = decoded(&rest[..at]);
         if !text.trim().is_empty() {
-            open.last_mut().expect("the root").children.push(Node::Text(text));
+            open.last_mut()
+                .expect("the root")
+                .children
+                .push(Node::Text(text));
         }
         rest = &rest[at..];
         if let Some(comment) = rest.strip_prefix("<!--") {
@@ -426,7 +477,10 @@ fn parse(html: &str) -> Element {
         if tag.starts_with('/') {
             if open.len() > 1 {
                 let closed = open.pop().expect("an element");
-                open.last_mut().expect("the root").children.push(Node::Element(closed));
+                open.last_mut()
+                    .expect("the root")
+                    .children
+                    .push(Node::Element(closed));
             }
             continue;
         }
@@ -438,14 +492,20 @@ fn parse(html: &str) -> Element {
             children: Vec::new(),
         };
         if VOID.contains(&element.name.as_str()) {
-            open.last_mut().expect("the root").children.push(Node::Element(element));
+            open.last_mut()
+                .expect("the root")
+                .children
+                .push(Node::Element(element));
         } else {
             open.push(element);
         }
     }
     while open.len() > 1 {
         let closed = open.pop().expect("an element");
-        open.last_mut().expect("the root").children.push(Node::Element(closed));
+        open.last_mut()
+            .expect("the root")
+            .children
+            .push(Node::Element(closed));
     }
     open.pop().expect("the root")
 }
@@ -468,7 +528,9 @@ fn attributes(mut text: &str) -> Vec<(String, String)> {
     let mut found = Vec::new();
     loop {
         text = text.trim_start();
-        let end = text.find(|one: char| one == '=' || one.is_whitespace()).unwrap_or(text.len());
+        let end = text
+            .find(|one: char| one == '=' || one.is_whitespace())
+            .unwrap_or(text.len());
         if end == 0 {
             // Nothing is left, or a stray sign that is passed over.
             let Some(first) = text.chars().next() else {
@@ -519,7 +581,9 @@ fn decoded(text: &str) -> String {
                 let hex = code.strip_prefix("#x").or_else(|| code.strip_prefix("#X"));
                 let number = match hex {
                     Some(hex) => u32::from_str_radix(hex, 16).ok(),
-                    None => code.strip_prefix('#').and_then(|decimal| decimal.parse().ok()),
+                    None => code
+                        .strip_prefix('#')
+                        .and_then(|decimal| decimal.parse().ok()),
                 };
                 number.and_then(char::from_u32)
             }
@@ -549,12 +613,22 @@ struct Around<'a> {
     in_group: bool,
 }
 
-fn collect<'a>(element: &'a Element, around: &Around<'a>, controls: &mut Vec<Control>, words: &mut Vec<String>) {
+fn collect<'a>(
+    element: &'a Element,
+    around: &Around<'a>,
+    controls: &mut Vec<Control>,
+    words: &mut Vec<String>,
+) {
     let mut around = around.clone();
     if let Some(id) = element.attribute("data-a2ui-id") {
         around.component = Some(id);
     }
-    let labelled = || around.label.map(Element::name_of).or_else(|| element.attribute("aria-label").map(str::to_owned));
+    let labelled = || {
+        around
+            .label
+            .map(Element::name_of)
+            .or_else(|| element.attribute("aria-label").map(str::to_owned))
+    };
     let control = |kind: Kind, name: String| Control {
         kind,
         name,
@@ -565,22 +639,41 @@ fn collect<'a>(element: &'a Element, around: &Around<'a>, controls: &mut Vec<Con
         least: element.attribute("min").unwrap_or_default().to_owned(),
         most: element.attribute("max").unwrap_or_default().to_owned(),
     };
-    let held = || element.attribute("value").map(str::to_owned).into_iter().collect::<Vec<_>>();
+    let held = || {
+        element
+            .attribute("value")
+            .map(str::to_owned)
+            .into_iter()
+            .collect::<Vec<_>>()
+    };
     match element.name.as_str() {
         "label" => around.label = Some(element),
-        "button" if element.is("role", "tab") => controls.push(control(Kind::Tab, element.name_of())),
+        "button" if element.is("role", "tab") => {
+            controls.push(control(Kind::Tab, element.name_of()))
+        }
         "button" => {
-            let off = element.is("aria-disabled", "true") || element.attribute("disabled").is_some();
-            controls.push(Control { off, ..control(Kind::Button, element.name_of()) });
+            let off =
+                element.is("aria-disabled", "true") || element.attribute("disabled").is_some();
+            controls.push(Control {
+                off,
+                ..control(Kind::Button, element.name_of())
+            });
         }
         "img" => {
-            let name = format!("{} {}", element.attribute("src").unwrap_or_default(), element.attribute("alt").unwrap_or_default());
+            let name = format!(
+                "{} {}",
+                element.attribute("src").unwrap_or_default(),
+                element.attribute("alt").unwrap_or_default()
+            );
             controls.push(control(Kind::Picture, name));
         }
         "textarea" => {
             let mut value = Vec::new();
             element.words(&mut value);
-            controls.push(Control { value, ..control(Kind::Field, labelled().unwrap_or_default()) });
+            controls.push(Control {
+                value,
+                ..control(Kind::Field, labelled().unwrap_or_default())
+            });
         }
         "fieldset" | "select" => {
             let mut group = control(Kind::Choice, labelled().unwrap_or_default());
@@ -593,15 +686,31 @@ fn collect<'a>(element: &'a Element, around: &Around<'a>, controls: &mut Vec<Con
             let kind = element.attribute("type").unwrap_or("text");
             let one = match kind {
                 "checkbox" | "radio" => {
-                    let on = if element.attribute("checked").is_some() { "on" } else { "off" };
-                    Control { value: vec![on.to_owned()], ..control(Kind::Switch, name) }
+                    let on = if element.attribute("checked").is_some() {
+                        "on"
+                    } else {
+                        "off"
+                    };
+                    Control {
+                        value: vec![on.to_owned()],
+                        ..control(Kind::Switch, name)
+                    }
                 }
-                "range" => Control { value: held(), ..control(Kind::Slider, name) },
-                "date" | "time" | "datetime-local" => Control { value: held(), ..control(Kind::Date, name) },
+                "range" => Control {
+                    value: held(),
+                    ..control(Kind::Slider, name)
+                },
+                "date" | "time" | "datetime-local" => Control {
+                    value: held(),
+                    ..control(Kind::Date, name)
+                },
                 "hidden" | "button" | "submit" => return,
                 _ => {
                     words.extend(held());
-                    Control { value: held(), ..control(Kind::Field, name) }
+                    Control {
+                        value: held(),
+                        ..control(Kind::Field, name)
+                    }
                 }
             };
             controls.push(one);

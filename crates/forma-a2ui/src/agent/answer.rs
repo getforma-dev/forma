@@ -99,7 +99,11 @@ fn place(text: &str, error: &serde_json::Error) -> String {
             '"' => {
                 last.clear();
                 while let Some(inner) = characters.next().filter(|inner| *inner != '"') {
-                    let inner = if inner == '\\' { characters.next() } else { Some(inner) };
+                    let inner = if inner == '\\' {
+                        characters.next()
+                    } else {
+                        Some(inner)
+                    };
                     last.extend(inner.filter(|_| last.chars().count() < MAX_NAME));
                 }
             }
@@ -129,14 +133,20 @@ fn place(text: &str, error: &serde_json::Error) -> String {
         "" => format!("`{bracket}`"),
         name => format!("{name:?} `{bracket}`"),
     });
-    let closes: String = open.iter().rev().map(|(bracket, _)| if *bracket == '{' { '}' } else { ']' }).collect();
+    let closes: String = open
+        .iter()
+        .rev()
+        .map(|(bracket, _)| if *bracket == '{' { '}' } else { ']' })
+        .collect();
     let named = named.collect::<Vec<_>>().join(", ");
     says.push_str(&format!("Open there, the outermost first: {named}. "));
     // A name in a list: the object that it belongs to was closed before it.
     if stands.starts_with(':') && open.last().is_some_and(|(bracket, _)| *bracket == '[') {
         says.push_str("A list holds no names, so the object before that place was closed one bracket too early. ");
     } else {
-        says.push_str(&format!("If the answer is whole at that place, `{closes}` ends it and nothing follows. "));
+        says.push_str(&format!(
+            "If the answer is whole at that place, `{closes}` ends it and nothing follows. "
+        ));
     }
     says
 }

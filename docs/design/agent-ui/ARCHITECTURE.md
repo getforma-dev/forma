@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D52, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D53, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -1600,6 +1600,27 @@ impl Recorded { pub fn in_pieces_of(self, bytes: usize) -> Self; }          // a
 
 **D27. The application's data has one place, `/app`, and the model gets its shape.** In the study of FORMA-464, retyped data made most of the answers that were no JSON, and answers that only bound to it were all valid and 37% shorter. There the model also read the values. Here it does not. One fixed name needs no record of who wrote what, also when a surface is changed later.
 
+**D53. What a model draws is measured on recorded answers, against what each request is owed (FORMA-515, gate G6).** A replay of recorded answers shows a change in our checks. It does not show whether a screen is what was asked for, nor what a change of the instructions does. [`evals/agent-ui`](../../../evals/agent-ui/README.md) has thirty requests, the answers of three models, and the bar.
+
+| Question | Decision |
+|---|---|
+| What is a good answer | One that is valid, and whose screen has everything on a list that was written for its request before any answer: the words and figures, the controls with their names, what a press sends, and what must be gone. There are four checks, and each is tested in a form that holds and in forms that do not |
+| Where the list is held to | To the HTML that `ssr::render` writes, with the compiled views. So a valid answer that shows nothing fails, as four panels of nothing did in the study. Tabs and dialogs are laid open first, and a value that only a browser formats is read as it is |
+| What is recorded | Every answer of every call, as the provider gave it, through `ModelKit::draw` and `ModelKit::stream` with the kit's own text, tool and repairs. The recorder is an example of the crate, so every check of the crate compiles it. It lives in `evals/agent-ui/src` beside its data |
+| What CI does | Plays the recording through the kit with `Recorded`, in seconds, and holds the result to the bar. Every answer also goes through `stream` in random pieces and has to end in the same surface |
+| When a recording is stale | When anything that a model is told has changed: the system text, the tool, a request, what the kit says about a surface. One name stands for all of it, and the test compares it. A change of wording is accepted with one line and its reason in `recording/told.json` |
+| What is held back | Ten of the twenty new requests. No answer to them exists until the instructions are final, and they are recorded once. A later change of the instructions needs new ones |
+| The bar | 95 % of the first answers valid, 98 % after the repairs, 90 % with everything owed, over at least 200 runs. Nothing that was refused reaches a page, and no request goes unserved in all its runs |
+
+Three rounds on the open requests changed the kit. Each change was measured on the same requests.
+
+- **A model is told where its JSON broke, and is not shown the broken answer.** Told only the column, with its answer in front of it, the smallest model wrote the same text again, break included: none of 15 such repairs came back valid, and 3 of 9 did without the answer. `answer.rs` now says what stands at the place and which brackets are open there. `quote` leaves an answer out that is no JSON.
+- **The rules say where `@checks` goes, and ask for JSON as a formatter writes it.** Every answer that was ever refused, 18 first answers in 490 runs, ends in the same stray characters where its last brackets belong, and 17 of them are of the smallest model. On the three requests that broke most, the formatting rule took that from 10 of 18 to 1 of 18. It costs: the answers of a round were 27 % longer and 36 % slower at the median, and the two larger models gain nothing by it. Over all twenty requests the first answers of the three rounds do not differ by more than chance.
+- **An answer that is no JSON is not mended.** Closing the open brackets would make most of these answers readable. It would also draw an answer that lost its end, and D26 and the rule for an answer that was cut off say that half an answer is never drawn.
+- **Express is not built.** On our own screens it would save about 39 % of the output tokens, by an estimate. The input is saved already. [PROFILE.md](PROFILE.md) says when to look again.
+
+The cost if the formatting rule is wrong is tokens and time on every answer. Without it the second round had 132 of 140 first answers valid, one below the bar.
+
 **D28. System text is `&'static str`.** So what a person typed cannot get into it by mistake (AS-22): the compiler refuses. An application that reads its prompt from a file at start keeps it in a `static`.
 
 **D20. `ValidationConfig` has the names of the browser's in Rust, in snake case, and one more preset.** `ValidationConfig::outgoing()` is strict on every rule, and allows a tree that is not complete while a run is open. `complete` then judges it. It is the third column of the profile's rule table. `forma()` and `strict()` are the browser's. Four of the browser's fields have no use on a server and are left out: `allowUnknownElements` and `allowCycles` let through what only a page can draw a fallback for, `requireComplete` is the choice to call `complete`, and `maxDepth` is the cap. So `PERMISSIVE_VALIDATION` has no counterpart. The two validators are held to one verdict by a shared corpus in `spec/agent-ui/corpus/validation/` (FORMA-555), apart from the formats named below, and the two evaluators by `spec/agent-ui/corpus/expressions/` (FORMA-508).
@@ -1928,7 +1949,8 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 
 | Ticket | Plugs in at | Without touching |
 |---|---|---|
-| FORMA-468, FORMA-474, FORMA-481, FORMA-485, FORMA-493, FORMA-498, FORMA-499, FORMA-515, FORMA-553 | Harnesses and lanes. They read [`profile.json`](profile.json), pass `ExecutionContext.validationConfig`, read the renderer through `describeView`, regenerate `generated/`, and build the page of section 9 as one bundle | Hand-written package sources |
+| FORMA-468, FORMA-474, FORMA-481, FORMA-485, FORMA-493, FORMA-498, FORMA-499, FORMA-553 | Harnesses and lanes. They read [`profile.json`](profile.json), pass `ExecutionContext.validationConfig`, read the renderer through `describeView`, regenerate `generated/`, and build the page of section 9 as one bundle | Hand-written package sources |
+| FORMA-515 | `evals/agent-ui/` (D53). Its recorder is the example `record_surfaces` of `forma-a2ui`, which writes a `Provider` and a `StreamingProvider` as an application does. `tests/agent_evals.rs` plays the recording through `ModelKit::draw` and `stream`, and reads each screen through `ssr::render`. It changed two files of the kit: `answer.rs` describes the place where JSON broke, and `rules.md` has two more rules | The loop, the validator, `ssr/` |
 | FORMA-487, FORMA-488 | `define.ts`, `build/` and `renderer/compiled.ts` (D23) end in a `Catalog<ComponentImplementation>`: a table and an `impl` per component, and a `document` | The kernel, `check.ts`, the compiler |
 | FORMA-494 | `packages/a2ui/gallery/`, outside the packed files: `gallery.json`, the one file of data, with its shape in the README beside it; `page.ts`, which shows each entry as its messages, its surface and its data; `files.mjs`, which answers the page and its media under the policy of a `forma-server` page | `src/` |
 | FORMA-500, FORMA-503, FORMA-504, FORMA-505 | Each `Catalog` has an `id` that carries its version and a `document`. The build (`packages/build/src/catalogs.ts`) and the CLI call `writeCatalog`, which writes and compares them. The order of `ProcessorOptions.catalogs` is the preference, and no match is `CATALOG_NOT_FOUND`. One `defineCatalog` call gives the document and, through `src/build.rs`, the Rust builders | The engine's rules |
