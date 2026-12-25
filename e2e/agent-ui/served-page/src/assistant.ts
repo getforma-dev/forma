@@ -44,6 +44,8 @@ let isBusy = false;
  * sent until the page has the thread.
  */
 let isBehind = main.hasAttribute('data-behind');
+/** What the person was told when the thread did not come. The page then stays behind until it is loaded again. */
+let stuck: string | undefined;
 
 /** One request to the agent. Nothing is sent while another one is under way. */
 async function run(asks: BridgeRequest = {}, more: Partial<RunRequest> = {}) {
@@ -67,8 +69,9 @@ async function run(asks: BridgeRequest = {}, more: Partial<RunRequest> = {}) {
 }
 
 /**
- * The agent answers what was asked before, and this one empties the field with it. What a person typed since then is
- * theirs, so it goes into the data again, as if it were typed now. The next press sends it.
+ * The agent answers what was asked before, and this one empties the field with it. While a person is in the field, the
+ * renderer keeps what they typed since. This is for one that they have left before the answer came, also to press Add,
+ * which sent nothing because the agent was still answering. Their words go into the data again, as if typed now.
  */
 function keepTyped() {
   if (typed === undefined || !typed.field.isConnected) return;
@@ -90,7 +93,7 @@ function tell(sentence: string) {
 /** What a person asks for, and whether the agent has done it. If it has not, the page says so. */
 async function ask(asks: BridgeRequest, more?: Partial<RunRequest>): Promise<boolean> {
   if (isBusy || isBehind) {
-    tell('The assistant is still answering. Try again in a moment.');
+    tell(stuck ?? 'The assistant is still answering. Try again in a moment.');
     return false;
   }
   if (selectInterrupts(client.store).length > 0) {
@@ -159,11 +162,13 @@ async function recover() {
     // A thread that has had no run brings no surface, and one whose last run was cut may bring half of it. Then ask
     // for a paint of the state there is. While a question is open nothing is painted, and the answer brings the rest.
     if (isThere && selectInterrupts(client.store).length === 0 && (isMissing() || !bridge.trusted())) await run({ paint: true });
-    if (isMissing()) tell('The list cannot be used right now.');
-    else if (isBehind && !isThere) tell('This may not be the whole list, so it cannot be changed right now.');
-    else {
+    const problem = isMissing() ? 'The list cannot be used right now.' : isBehind && !isThere ? 'This may not be the whole list, so it cannot be changed right now.' : undefined;
+    if (problem === undefined) {
       isBehind = false;
       notice.replaceChildren();
+    } else {
+      tell(problem);
+      if (isBehind) stuck = problem;
     }
   }
   // For whoever looks at the page from outside, such as a test: what became of each served surface.

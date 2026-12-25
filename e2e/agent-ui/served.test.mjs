@@ -503,6 +503,36 @@ test('a page that is loaded in the middle of a run waits for it, and nothing tha
   }
 });
 
+test('a page whose thread did not come sends nothing of its old list, and says so at each press until it is loaded again', async () => {
+  const person = await visitor();
+  const first = await person.open();
+  await first.add('Milk');
+  // As the server marks a page that is loaded while a run is open. Its request for the thread gets a 502.
+  const asked = [];
+  const behind = await person.open({
+    change: html => { const changed = html.replace('<main ', '<main data-behind '); assert.notEqual(changed, html); return changed; },
+    agent: route => { asked.push(route.request().postDataJSON().forwardedProps); return route.fulfill({ status: 502, body: 'Bad Gateway' }); },
+  });
+  const whole = /^This may not be the whole list, so it cannot be changed right now\./;
+  assert.match(await behind.notice(), whole);
+  await first.add('Jam');
+  await behind.page.unroute('**/agent');
+  behind.page.on('request', request => { if (request.url().endsWith('/agent')) asked.push(request.postDataJSON().forwardedProps); });
+  await behind.page.locator('[data-a2ui-id="draft"] input').fill('Salt');
+  await behind.page.locator('[data-a2ui-id="add"]').click();
+  assert.match(await behind.notice(), whole);
+  await behind.enter('Tea');
+  assert.match(await behind.notice(), whole);
+  assert.deepEqual(asked.map(({ forma }) => forma.replay !== undefined), [true], 'one request, for the thread');
+  await behind.page.unroute('**/list');
+  await behind.page.getByRole('button', { name: 'Load the page again' }).click();
+  await behind.page.waitForFunction(() => document.querySelector('main')?.dataset.served && !document.querySelector('main').hasAttribute('data-behind'));
+  assert.deepEqual(await behind.rows(), ['Milk', 'Jam']);
+  await behind.add('Salt');
+  assert.deepEqual(await behind.rows(), ['Milk', 'Jam', 'Salt']);
+  await person.context.close();
+});
+
 test('a page that one person left open cannot put their list into the list of the next one', async () => {
   const alice = await visitor({ name: 'alice' });
   const left = await alice.open();
