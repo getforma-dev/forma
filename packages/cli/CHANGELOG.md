@@ -60,6 +60,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `forma agents --client claude` accepts its own `forma-stack` entry with
   `--docs-only` after `mcp`, leaves it as it is and refreshes the rules. It
   refused with `CLI-009`, and its next line took the flag away.
+- Where esbuild refuses a file outside the app, `forma check` withholds its text
+  and says that `forma verify build` shows the reason. It named
+  `npx tsc --noEmit`, which accepts such files and prints nothing.
 
 ## [3.2.5]
 
