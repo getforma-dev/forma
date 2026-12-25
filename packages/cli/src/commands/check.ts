@@ -387,14 +387,15 @@ export function logLayer(project: Project, config: BuildConfig | null, { text, i
  * is outside the app root may quote that file (a link, an `extends`, the
  * resolver's own reads of package.json or tsconfig.json): the finding keeps its
  * code and place, and its message is forma's own, with none of the file's text.
+ * It names a command that runs the same tool, which shows the words (BB-277).
  */
 function withoutOutsideText(diagnostics: RawDiagnostic[], project: Project): RawDiagnostic[] {
   const outside = outsideRoot(project.root);
   const where = project.mode === 'stack' ? 'admin/' : 'the app root';
   return diagnostics.map(({ quotes, ...d }) => {
     if (quotes === undefined || outside(quotes) === null) return d;
-    const tool = d.layer === 'types' ? 'TypeScript' : 'esbuild';
-    return { ...d, message: `${tool} could not use this file, which is outside the app root, so its text is not shown; npx tsc --noEmit -p . in ${where} shows its words` };
+    const [tool, command] = d.layer === 'types' ? ['TypeScript', `npx tsc --noEmit -p . in ${where}`] : ['esbuild', 'forma verify build'];
+    return { ...d, message: `${tool} could not use this file, which is outside the app root, so its text is not shown; ${command} shows its words` };
   });
 }
 

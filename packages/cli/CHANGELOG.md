@@ -67,6 +67,13 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `VERIFY-001` gives what a build script threw, whatever it threw: a string, an
   object, or an error with a name of its own. The message was
   "Node.js v24.22.0".
+- Where esbuild refuses a file outside the app, `forma check` withholds its text
+  and says that `forma verify build` shows the reason. It named
+  `npx tsc --noEmit`, which accepts such files and prints nothing.
+- On macOS, `forma check` finds an import, or an entry in `build.ts`, that spells
+  an accented file name in another Unicode form than the disk. The two look the
+  same and macOS opens both, but the build cannot resolve it. The answer was
+  "no findings".
 
 ## [3.2.5]
 
