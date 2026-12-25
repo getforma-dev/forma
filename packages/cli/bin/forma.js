@@ -57,6 +57,13 @@ function npmInstallOwner(target) {
   }
   return owner ?? (recorded ? null : target);
 }
+function otherInstaller(dir) {
+  const has = (...names) => names.some((name) => fileExists(path.join(dir, name)));
+  const npm = has("package-lock.json", "npm-shrinkwrap.json");
+  if (npm && has("node_modules/.package-lock.json")) return null;
+  if (has("pnpm-lock.yaml") && (!npm || has("node_modules/.modules.yaml"))) return "pnpm";
+  return has("yarn.lock") && (!npm || has("node_modules/.yarn-integrity", "node_modules/.yarn-state.yml")) ? "yarn" : null;
+}
 var launchDirectory;
 try {
   launchDirectory = process.cwd();
@@ -72,7 +79,7 @@ function installRecovery(moduleURL) {
     const store = modules.indexOf(path.join(path.sep, "node_modules", ".pnpm") + path.sep);
     const local = store < 0 ? path.dirname(modules) : modules.slice(0, store);
     if (path.basename(modules) !== "node_modules" || !fileExists(path.join(local, "package.json"))) return fallback;
-    const other = store >= 0 || fileExists(path.join(local, "pnpm-lock.yaml")) ? "pnpm" : fileExists(path.join(local, "yarn.lock")) ? "yarn" : null;
+    const other = store >= 0 ? "pnpm" : otherInstaller(local);
     const target = other === null ? npmInstallOwner(local) : local;
     if (!target) return {
       message: "npm's installation records disagree about which project should restore this copy of @getforma/cli",

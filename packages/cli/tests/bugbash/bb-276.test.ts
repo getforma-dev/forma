@@ -22,10 +22,10 @@ import { CLI, stackApp, verify } from './r3-verify-app.js';
 
 afterEach(() => vi.unstubAllEnvs());
 
-const BY: Array<{ by: string; lock: string; text: string; restore: string; all: string; add: string; dev: string }> = [
-  { by: 'pnpm', lock: 'pnpm-lock.yaml', text: "lockfileVersion: '9.0'\n", restore: 'pnpm install', all: 'pnpm install --prod=false', add: 'pnpm add', dev: '' },
-  { by: 'yarn 1', lock: 'yarn.lock', text: '# yarn lockfile v1\n', restore: 'yarn install --check-files', all: 'yarn install --check-files --production=false', add: 'yarn add', dev: ' --production=false' },
-  { by: 'yarn 4', lock: 'yarn.lock', text: '__metadata:\n  version: 8\n', restore: 'yarn install', all: 'yarn install', add: 'yarn add', dev: '' },
+const BY: Array<{ by: string; record: string; lock: string; text: string; restore: string; all: string; add: string; dev: string }> = [
+  { by: 'pnpm', record: '.modules.yaml', lock: 'pnpm-lock.yaml', text: "lockfileVersion: '9.0'\n", restore: 'pnpm install', all: 'pnpm install --prod=false', add: 'pnpm add', dev: '' },
+  { by: 'yarn 1', record: '.yarn-integrity', lock: 'yarn.lock', text: '# yarn lockfile v1\n', restore: 'yarn install --check-files', all: 'yarn install --check-files --production=false', add: 'yarn add', dev: ' --production=false' },
+  { by: 'yarn 4', record: '.yarn-state.yml', lock: 'yarn.lock', text: '__metadata:\n  version: 8\n', restore: 'yarn install', all: 'yarn install', add: 'yarn add', dev: '' },
 ];
 const cliOf = (add: string) => `${add} -D -E @getforma/cli@${CLI}`;
 const next = (run: () => unknown): unknown => {
@@ -37,7 +37,7 @@ const next = (run: () => unknown): unknown => {
   return null;
 };
 
-describe.each(BY)('BB-276: an app that $by installed', ({ lock, text, restore, all, add, dev }) => {
+describe.each(BY)('BB-276: an app that $by installed', ({ record, lock, text, restore, all, add, dev }) => {
   const locked = (root: string) => {
     write(path.join(root, 'admin', lock), text);
     return root;
@@ -46,7 +46,8 @@ describe.each(BY)('BB-276: an app that $by installed', ({ lock, text, restore, a
   it('forma check and forma mcp, for an esbuild that is gone and for a missing package', async () => {
     const root = locked(makeCheckApp(tempDir()));
     const modules = path.join(root, 'admin', 'node_modules');
-    // One of another platform's npm (BB-271) is not what this app is installed from.
+    // One of another platform's npm (BB-271) is not what this app is installed from: the record in node_modules says so.
+    write(path.join(modules, record), '');
     write(path.join(root, 'admin', 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/esbuild': { version: '0.28.1', optionalDependencies: { [`@esbuild/${process.platform}-${process.arch}`]: '0.28.1' } } } }));
     for (const gone of ['esbuild', '@getforma/core']) {
       renameSync(path.join(modules, gone), path.join(modules, 'away'));
@@ -92,6 +93,26 @@ describe.each(BY)('BB-276: an app that $by installed', ({ lock, text, restore, a
     const other = locked(makeStack(tempDir()));
     write(path.join(other, ...BIN_UNDER_ROOT.slice(0, 4), 'package.json'), `{"version":"${CLI}"}`);
     expect(next(() => assertOwnInstall(other, '3.2.1'))).toEqual([`${cliOf(add)}${dev}`]);
+  });
+
+  it('a stray lockfile of theirs beside the npm one: npm, by its record or without any', () => {
+    const root = locked(makeStack(tempDir(), {}));
+    const admin = path.join(root, 'admin');
+    const pkg = { dependencies: { '@getforma/core': '=3.2.0', '@getforma/build': '=3.2.0' } };
+    write(path.join(admin, 'package.json'), JSON.stringify(pkg));
+    write(path.join(admin, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': pkg, 'node_modules/@getforma/core': { version: '3.2.0' }, 'node_modules/@getforma/build': { version: '3.2.0' }, 'node_modules/@getforma/cli': { version: CLI } } }));
+    const lines = () => next(() => readVersions(findProject(root), CLI));
+    const cli = path.join(admin, 'node_modules', '@getforma', 'cli');
+    const launcher = () => installRecovery(pathToFileURL(path.join(cli, 'dist', 'cli.js'))).next.at(-1);
+    write(path.join(cli, 'package.json'), `{"version":"${CLI}"}`);
+    expect(lines()).toEqual(['npm ci']);
+    expect(launcher()).toMatch(/^npm /);
+    write(path.join(admin, 'node_modules', record), '');
+    expect(lines()).toEqual([restore]);
+    expect(launcher()).toMatch(/^(pnpm|yarn) /);
+    write(path.join(admin, 'node_modules', '.package-lock.json'), JSON.stringify({ packages: { 'node_modules/@getforma/cli': { version: CLI } } }));
+    expect(lines()).toEqual(['npm ci']);
+    expect(launcher()).toMatch(/^npm /);
   });
 
   it("the CLI's own install that is broken", () => {

@@ -329,7 +329,15 @@ export function installedAbove(npmDir: string, name: string): boolean {
   return false;
 }
 
-/** Who installed the app's packages: pnpm or yarn by its lockfile in the npm folder, pnpm also by its store behind @getforma/core, since a workspace has the lockfile above; else npm. */
+/** What each leaves in node_modules when an install has ended; of yarn, yarn 1 and the later ones. */
+const INSTALL_RECORDS = { npm: ['.package-lock.json'], pnpm: ['.modules.yaml'], yarn: ['.yarn-integrity', '.yarn-state.yml'] } as const;
+
+/**
+ * Who installed the app's packages: pnpm or yarn by its lockfile in the npm
+ * folder, pnpm also by its store behind @getforma/core, since a workspace has
+ * the lockfile above; else npm. Where npm's lockfile is there too, one of them
+ * is a stray: the record in node_modules decides, and without one it is npm.
+ */
 export function packageManager(npmDir: string): 'npm' | 'pnpm' | 'yarn' {
   let core = '';
   try {
@@ -337,18 +345,19 @@ export function packageManager(npmDir: string): 'npm' | 'pnpm' | 'yarn' {
   } catch {
     // Not installed, or a link that leads nowhere.
   }
-  if (isFile(path.join(npmDir, 'pnpm-lock.yaml')) || core.split(path.sep).includes('.pnpm')) return 'pnpm';
-  return isFile(path.join(npmDir, 'yarn.lock')) ? 'yarn' : 'npm';
+  if (core.split(path.sep).includes('.pnpm')) return 'pnpm';
+  const left = (by: keyof typeof INSTALL_RECORDS) => INSTALL_RECORDS[by].some((name) => existsSync(path.join(npmDir, 'node_modules', name)));
+  const npm = ['package-lock.json', 'npm-shrinkwrap.json'].some((name) => isFile(path.join(npmDir, name)));
+  if (npm && left('npm')) return 'npm';
+  if (isFile(path.join(npmDir, 'pnpm-lock.yaml')) && (!npm || left('pnpm'))) return 'pnpm';
+  return isFile(path.join(npmDir, 'yarn.lock')) && (!npm || left('yarn')) ? 'yarn' : 'npm';
 }
-
-/** What npm, yarn 1, yarn 2 and later, and pnpm leave in node_modules when an install has ended. */
-const INSTALL_RECORDS = ['.package-lock.json', '.yarn-integrity', '.yarn-state.yml', '.modules.yaml'];
 
 /** Whether the app's packages were ever installed: a lockfile beside its package.json says so, or a record in a node_modules there or above. Of a record only the existence is looked at. */
 function everInstalled(npmDir: string): boolean {
   if (packageManager(npmDir) !== 'npm' || npmLock(npmDir) !== null) return true;
   for (let dir = npmDir, below = ''; dir !== below; below = dir, dir = path.dirname(dir)) {
-    if (INSTALL_RECORDS.some((name) => existsSync(path.join(dir, 'node_modules', name)))) return true;
+    if (Object.values(INSTALL_RECORDS).flat().some((name) => existsSync(path.join(dir, 'node_modules', name)))) return true;
   }
   return false;
 }

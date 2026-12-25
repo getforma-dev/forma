@@ -60,6 +60,16 @@ function npmInstallOwner(target: string): string | null {
   return owner ?? (recorded ? null : target);
 }
 
+// As packageManager in versions.ts: beside npm's lockfile one of pnpm or yarn is
+// a stray, unless the record in node_modules is theirs.
+function otherInstaller(dir: string): 'pnpm' | 'yarn' | null {
+  const has = (...names: string[]) => names.some(name => fileExists(path.join(dir, name)));
+  const npm = has('package-lock.json', 'npm-shrinkwrap.json');
+  if (npm && has('node_modules/.package-lock.json')) return null;
+  if (has('pnpm-lock.yaml') && (!npm || has('node_modules/.modules.yaml'))) return 'pnpm';
+  return has('yarn.lock') && (!npm || has('node_modules/.yarn-integrity', 'node_modules/.yarn-state.yml')) ? 'yarn' : null;
+}
+
 // A long-running check or MCP server moves the process to the app's npm
 // directory. Its recovery line is still pasted in the original shell.
 let launchDirectory: string | undefined;
@@ -83,7 +93,7 @@ export function installRecovery(moduleURL: string | URL): { message: string; nex
     const store = modules.indexOf(path.join(path.sep, 'node_modules', '.pnpm') + path.sep);
     const local = store < 0 ? path.dirname(modules) : modules.slice(0, store);
     if (path.basename(modules) !== 'node_modules' || !fileExists(path.join(local, 'package.json'))) return fallback;
-    const other = store >= 0 || fileExists(path.join(local, 'pnpm-lock.yaml')) ? 'pnpm' : fileExists(path.join(local, 'yarn.lock')) ? 'yarn' : null;
+    const other = store >= 0 ? 'pnpm' : otherInstaller(local);
     const target = other === null ? npmInstallOwner(local) : local;
     if (!target) return {
       message: "npm's installation records disagree about which project should restore this copy of @getforma/cli",
