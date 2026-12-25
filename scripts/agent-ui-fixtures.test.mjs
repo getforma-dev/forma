@@ -94,8 +94,8 @@ test('every committed recording passes the synthetic-data check', () => {
 });
 
 test('red: a recording of a real run, as the inspector leaves everything in', () => {
-  const recording = { format: 'forma-a2ui-recording', version: 1, scrubbed: false, startedAt: '2026-12-01T09:30:12.345Z', runs: [{ events: [{ event: { type: 'TEXT_MESSAGE_CONTENT', delta: 'I wrote to maria.lopez@gmail.com.' } }] }] };
-  assert.deepEqual(findings(JSON.stringify(recording)), ['a recording with everything left in: it began at 2026-12-01T09:30:12.345Z', 'an e-mail address: maria.lopez@gmail.com']);
+  const recording = { format: 'forma-a2ui-recording', version: 1, scrubbed: false, startedAt: '2026-12-01T09:30:12.345Z', runs: [{ events: [{ event: { type: 'TEXT_MESSAGE_CONTENT', delta: 'I wrote to maria.lopez@northwind-mailroom.com.' } }] }] };
+  assert.deepEqual(findings(JSON.stringify(recording)), ['a recording with everything left in: it began at 2026-12-01T09:30:12.345Z', 'an e-mail address: maria.lopez@northwind-mailroom.com']);
   // With its stand-ins, and one that was written by hand.
   assert.deepEqual(findings(JSON.stringify({ ...recording, scrubbed: true, runs: [] })), []);
   assert.deepEqual(findings(JSON.stringify({ ...recording, startedAt: STAND_IN_DATE, runs: [] })), []);
@@ -108,7 +108,7 @@ test('red: each rule finds its example in a value, in a name, in a line of a str
   const token = ['ghp', 'a1B2'.repeat(9)].join('_');
   const jwt = ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiIxMjM0In0', 'c2lnbmF0dXJl'].join('.');
   for (const [real, invented] of [
-    ['maria.lopez@gmail.com', 'ada@example.com'], ['https://intranet.acme-corp.com/orders', 'https://shop.example/orders'], ['http://10.1.2.3/', 'http://127.0.0.1/'],
+    ['maria.lopez@northwind-mailroom.com', 'ada@example.com'], ['https://intranet.acme-corp.com/orders', 'https://shop.example/orders'], ['http://10.1.2.3/', 'http://127.0.0.1/'],
     ['4539 1488 0343 6467', '4111 1111 1111 1111'], ['DE89 3704 0044 0532 0130 00', 'ORDER 3704'], ['+34 612 345 678', '+1 555 010 0199'], ['81.2.69.142', '192.0.2.7'],
     [token, 'ghp_token'], [jwt, 'eyJ'], ['/Users/maria/orders.csv', '/orders.csv'], ['C:\\Users\\maria', 'C:\\orders'],
   ]) {
