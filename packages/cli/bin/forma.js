@@ -101,7 +101,7 @@ function recoveryIn(target, folder, other) {
   const prefix = !portable || folder === "." ? "." : `"${folder}"`;
   const npm = `npm --prefix ${prefix}`;
   const next = [];
-  if (!portable) next.push("Open the npm project that owns this install in your terminal");
+  if (!portable) next.push(`Open the ${other === null ? "npm " : ""}project that owns this install in your terminal`);
   if (other !== null) {
     const flags = other === "pnpm" ? " --force --prod=false" : readFileSync(path.join(target, "yarn.lock"), "utf8").includes("# yarn lockfile v1") ? " --check-files --production=false" : "";
     next.push(`${other} ${other === "pnpm" ? "--dir" : "--cwd"} ${prefix} install${flags}`);

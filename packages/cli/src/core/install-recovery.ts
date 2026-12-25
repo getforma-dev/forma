@@ -121,7 +121,7 @@ function recoveryIn(target: string, folder: string, other: 'pnpm' | 'yarn' | nul
   const prefix = !portable || folder === '.' ? '.' : `"${folder}"`;
   const npm = `npm --prefix ${prefix}`;
   const next = [];
-  if (!portable) next.push('Open the npm project that owns this install in your terminal');
+  if (!portable) next.push(`Open the ${other === null ? 'npm ' : ''}project that owns this install in your terminal`);
   if (other !== null) {
     // Without these pnpm and yarn 1 do not look for a file that is missing in a package. Later yarns refuse the flags of yarn 1.
     const flags = other === 'pnpm' ? ' --force --prod=false' : readFileSync(path.join(target, 'yarn.lock'), 'utf8').includes('# yarn lockfile v1') ? ' --check-files --production=false' : '';

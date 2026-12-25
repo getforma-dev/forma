@@ -115,8 +115,9 @@ describe.each(BY)('BB-276: an app that $by installed', ({ record, lock, text, re
     expect(launcher()).toMatch(/^npm /);
   });
 
-  it("the CLI's own install that is broken", () => {
-    const root = locked(makeStack(tempDir()));
+  // From a folder that no line can name, such as one on another drive of Windows, the first line is a sentence.
+  it.each(['app', 'a$b'])("the CLI's own install that is broken, in a folder named %s", (name) => {
+    const root = locked(makeStack(path.join(tempDir(), name)));
     const pkg = path.join(root, 'admin', 'node_modules', '@getforma', 'cli');
     write(path.join(pkg, 'package.json'), `{"version":"${CLI}"}`);
     for (const line of installRecovery(pathToFileURL(path.join(pkg, 'dist', 'cli.js'))).next) expect(line).not.toMatch(/\bnpm\b/);
