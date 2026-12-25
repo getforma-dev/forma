@@ -60,8 +60,8 @@ export interface Evaluation {
   /**
    * Set only while a page takes over what a server drew: the functions that the server worked out, each as the id of
    * its catalog, a space and its name. Every other function is late. A binding that reaches one stands for null, a
-   * check rule that reaches one is passed over, and neither is a failure: `failed` is handed `LATE`, so that its caller
-   * can work the value out afterwards. Without `failed`, `LATE` is thrown.
+   * check rule that reaches one is passed over, and neither is a failure: `failed` is handed the package's own mark for
+   * it and no error, so that the renderer can work the value out afterwards. Without `failed` the mark is thrown.
    */
   readonly computed?: ReadonlySet<string> | undefined;
 }
