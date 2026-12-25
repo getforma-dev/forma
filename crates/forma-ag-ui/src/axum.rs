@@ -1,5 +1,6 @@
 //! The run request as an Axum extractor.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::future::poll_fn;
 use std::pin::pin;
@@ -16,17 +17,18 @@ use futures_core::Stream;
 use serde_json::{json, Value};
 use tokio::time::timeout;
 
-use crate::channel::RunStream;
+use crate::channel::{ChannelError, ChannelSink, RunStream};
 use crate::input::parse_input;
-use crate::limits::{Gate, Lease, Limits, RunBudget};
+use crate::limits::{Gate, Lease, Limits, RunBudget, Slot};
 use crate::record::{Open, Place, Record, ThreadSink};
-use crate::run::{Run, RunIds};
-use crate::store::{StoreError, Thread, ThreadStore};
+use crate::replay;
+use crate::run::{Run, RunError, RunIds, Sink};
+use crate::store::{id_of, StoreError, Thread, ThreadStore};
 use crate::trust::{
-    dropped_value, DefaultTrustPolicy, Dropped, DroppedKind, TrustPolicy, TrustedInput,
+    dropped_value, Admitted, DefaultTrustPolicy, Dropped, DroppedKind, TrustPolicy, TrustedInput,
     INPUT_DROPPED,
 };
-use crate::types::Message;
+use crate::types::{Event, Message};
 use crate::Rejection;
 
 /// Who is asking. The application implements it for what its own sign-in
@@ -356,6 +358,21 @@ impl WebOrigin {
 /// that says nothing about the open interrupts is not refused: its run asks them
 /// again, and your code does not run. Nothing of the request is kept but the run
 /// id. The page sends its messages again with the answers.
+///
+/// # A page that does not have the conversation
+///
+/// The messages of a request say what the page holds. If something is missing among
+/// them that was said after the oldest one, or is cut short there, the page lost a
+/// response or is another tab. Its run then begins with the thread as
+/// snapshots: the state, the messages and the activities. The run starts from that
+/// state, and not from the one in the request, which is older.
+///
+/// A page that was just opened asks for the snapshots alone, with
+/// `"forwardedProps": {"forma": {"replay": {"version": 1}}}`. Your code does not
+/// run, no budget is asked and nothing is saved. The answer ends as the last run
+/// did: with its questions, as cancelled if it was stopped, or as a success. A
+/// thread that is not there gives an empty conversation. The response counts as an
+/// open run of its owner until its last event is handed to the connection.
 #[derive(Debug)]
 pub struct RunRequest<O> {
     /// Who is asking, as the application's extractor made it.
@@ -363,10 +380,16 @@ pub struct RunRequest<O> {
     input: TrustedInput,
     ids: RunIds,
     dropped: Option<Value>,
+    /// What the page does not have yet.
+    head: Vec<Event>,
     thread: Thread,
     revision: Option<u64>,
     store: Arc<dyn ThreadStore>,
-    lease: Lease,
+    /// `None` for a page that asks for the thread alone: no run is open, and nothing is saved.
+    lease: Option<Lease>,
+    /// For a response that asked no budget: it counts as a run until its last event is
+    /// handed to the connection.
+    slot: Option<Arc<Slot>>,
     key: String,
 }
 
@@ -433,11 +456,74 @@ impl<O: Owner> RunRequest<O> {
             parent_run_id: request.parent_run_id.clone(),
         };
         let resume = request.resume.take().unwrap_or_default();
+        let is_replay = replay::is_asked(&mut request);
+        let has_tools = request
+            .tools
+            .as_ref()
+            .is_some_and(|tools| !tools.is_empty())
+            || request.messages.iter().any(|message| match message {
+                Message::Tool(_) => true,
+                Message::Assistant(message) => message.tool_calls.is_some(),
+                _ => false,
+            });
+        let ids_on_the_page = request.messages.iter().filter_map(id_of);
+        let named: BTreeSet<String> = ids_on_the_page.map(str::to_owned).collect();
+        let is_behind = is_replay || thread.says_more_than(&request.messages, has_tools);
+        let own = if is_behind {
+            replay::only_on_the_page(&request.messages, &thread)
+        } else {
+            Vec::new()
+        };
+        if is_replay {
+            if thread.has_run(&ids.run_id) {
+                return Err(Rejection::RunIdUsed);
+            }
+            // The policy still says what the application hears of the page.
+            request.messages.clear();
+            request.state = None;
+        }
         let mut asked = match request.messages.last() {
             Some(Message::User(message)) => Some(message.id.clone()),
             _ => None,
         };
         let mut admitted = endpoint.policy.admit(request, &thread)?;
+        if let Some(state) = thread.state().filter(|_| is_behind) {
+            admitted.state = state.clone();
+        }
+        let last_state = thread.state().cloned();
+        let page_is_current = !is_behind && !thread.is_cut();
+        let input = |thread: &Thread, admitted: Admitted| TrustedInput {
+            thread_id: ids.thread_id.clone(),
+            run_id: ids.run_id.clone(),
+            history: thread.entries().to_vec(),
+            asked: None,
+            results: Vec::new(),
+            page_tools: admitted.page_tools,
+            state: admitted.state,
+            context: admitted.context,
+            forwarded_props: admitted.forwarded_props,
+            answers: Vec::new(),
+            repeated_answers: Vec::new(),
+            activities: thread.activities().cloned().collect(),
+            kept: thread.all_kept().clone(),
+            last_state,
+            page_is_current,
+        };
+        if is_replay {
+            return Ok(Self {
+                owner,
+                input: input(&thread, admitted),
+                ids,
+                dropped: None,
+                head: replay::snapshots(&thread, own, &[], &named),
+                thread,
+                revision,
+                store: endpoint.store,
+                lease: None,
+                slot: Some(lease.slot()),
+                key,
+            });
+        }
         let taken = thread.answer(&resume, SystemTime::now())?;
         let ignored = taken.ignored.iter();
         admitted
@@ -448,42 +534,46 @@ impl<O: Owner> RunRequest<O> {
             asked = None;
             admitted.messages.clear();
         }
-        let results = admitted
-            .messages
-            .iter()
-            .filter_map(|message| match message {
-                Message::Tool(result) => Some(result.id.clone()),
-                _ => None,
-            });
-        let results = results.collect();
-        thread.begin(&ids.run_id, admitted.messages)?;
+        let mut brought = Vec::new();
+        let mut results = Vec::new();
+        for message in &admitted.messages {
+            brought.extend(id_of(message).map(str::to_owned));
+            if let Message::Tool(result) = message {
+                results.push(result.id.clone());
+            }
+        }
+        let messages = std::mem::take(&mut admitted.messages);
+        thread.begin(&ids.run_id, messages)?;
+        let own = if asks_again { own } else { Vec::new() };
+        let head = if is_behind {
+            replay::snapshots(&thread, own, &brought, &named)
+        } else {
+            Vec::new()
+        };
         // To ask again costs nothing, and the page could not go on without it.
         if let Some(budget) = endpoint.budget.as_ref().filter(|_| !asks_again) {
             if !budget.allow(&key, &ids.thread_id).await {
                 return Err(Rejection::BudgetSpent);
             }
         }
+        let dropped = dropped_value(&admitted.dropped);
         Ok(Self {
             owner,
             input: TrustedInput {
-                thread_id: ids.thread_id.clone(),
-                run_id: ids.run_id.clone(),
-                history: thread.entries().to_vec(),
                 asked,
                 results,
-                page_tools: admitted.page_tools,
-                state: admitted.state,
-                context: admitted.context,
-                forwarded_props: admitted.forwarded_props,
                 answers: taken.answers,
                 repeated_answers: taken.repeated,
+                ..input(&thread, admitted)
             },
             ids,
-            dropped: dropped_value(&admitted.dropped),
+            dropped,
+            head,
             thread,
             revision,
             store: endpoint.store,
-            lease,
+            slot: asks_again.then(|| lease.slot()),
+            lease: Some(lease),
             key,
         })
     }
@@ -502,7 +592,8 @@ impl<O> RunRequest<O> {
     /// The run has sent `RUN_STARTED` when `work` gets it, and the custom event
     /// [`INPUT_DROPPED`] if anything was dropped. Its messages are saved in the
     /// thread by the [`ThreadSink`], and so is what it stops to ask. If the page
-    /// has to be asked again first, `work` is not called.
+    /// has to be asked again first, or asks for the conversation alone, `work` is
+    /// not called.
     ///
     /// # Errors
     ///
@@ -516,18 +607,34 @@ impl<O> RunRequest<O> {
             input,
             ids,
             dropped,
-            thread,
+            head,
+            mut thread,
             revision,
             store,
             lease,
+            slot,
             key: owner,
             ..
         } = self;
+        let Some(lease) = lease else {
+            return Ok(RunStream::spawn(move |page| async move {
+                // On an error the page is gone.
+                let _ = restate(page, ids, head, &thread).await;
+            })
+            .holding(slot));
+        };
+        let asks_again = thread.interrupts().to_vec();
+        // Until the run has ended, what the store has is a run that was cut. If this process
+        // dies now, nobody else would say so, and the page would take the thread for whole.
+        let was_cut = thread.set_cut(asks_again.is_empty() || thread.is_cut());
         let revision = store
             .save(&owner, &ids.thread_id, revision, &thread)
             .await
             .map_err(refusal)?;
-        let asks_again = thread.interrupts().to_vec();
+        thread.set_cut(was_cut);
+        if asks_again.is_empty() {
+            thread.set_state(input.state.clone());
+        }
         let page_tools: Vec<String> = input
             .page_tools
             .iter()
@@ -550,6 +657,12 @@ impl<O> RunRequest<O> {
             let Ok(mut run) = Run::start(sink, ids, &page_tools, state).await else {
                 return;
             };
+            if send_all(&mut run, head).await.is_err() {
+                return;
+            }
+            if let Some(sink) = run.sink_mut() {
+                sink.is_restating = false;
+            }
             if let Some(names) = dropped {
                 if run.custom(INPUT_DROPPED, names).await.is_err() {
                     return;
@@ -561,8 +674,39 @@ impl<O> RunRequest<O> {
                 return;
             }
             work(input, run).await;
-        }))
+        })
+        .holding(slot))
     }
+}
+
+/// Gives a page the thread as it is, in a run that ends as the thread's last one did.
+async fn restate(
+    page: ChannelSink,
+    ids: RunIds,
+    head: Vec<Event>,
+    thread: &Thread,
+) -> Result<(), RunError<ChannelError>> {
+    let mut run = Run::start(page, ids, &[], None).await?;
+    send_all(&mut run, head).await?;
+    if !thread.interrupts().is_empty() {
+        run.interrupt(thread.interrupts().to_vec()).await?;
+    } else if thread.is_cut() {
+        run.cancel().await?;
+    } else {
+        run.complete().await?;
+    }
+    Ok(())
+}
+
+/// Sends what the page does not have. One that the guard refuses is left out: the
+/// conversation goes on, and the page is told the rest.
+async fn send_all<S: Sink>(run: &mut Run<S>, events: Vec<Event>) -> Result<(), RunError<S::Error>> {
+    for event in events {
+        if let Err(error @ RunError::Sink(_)) = run.emit(event).await {
+            return Err(error);
+        }
+    }
+    Ok(())
 }
 
 fn refusal(error: StoreError) -> Rejection {

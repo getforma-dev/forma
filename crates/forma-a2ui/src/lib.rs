@@ -48,6 +48,8 @@ mod action;
 pub mod agent;
 #[cfg(feature = "agui")]
 pub mod agui;
+#[cfg(feature = "build")]
+pub mod build;
 mod capabilities;
 mod catalog;
 mod check;
@@ -56,9 +58,11 @@ mod diff;
 mod evaluator;
 mod generated;
 pub mod pointer;
+mod regex;
 mod returned_data;
 mod surface;
 mod topology;
+pub mod typed;
 mod validate;
 
 pub use action::{decode_action, read_message, ActionError, DecodedAction, IssuedActions};
@@ -71,6 +75,7 @@ pub use check::{
 pub use diff::{diff, Difference};
 pub use evaluator::Reference;
 pub use generated::{check as table, schema, types};
+pub use regex::{check_pattern, PatternRefusal};
 pub use returned_data::read_data_model;
 pub use surface::Surface;
 pub use validate::{SurfaceState, ValidationConfig, Validator};

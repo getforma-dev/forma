@@ -71,9 +71,12 @@ fn problems(answers: &Answers, outcomes: &Outcomes, pending: &Value) -> Vec<Stri
 }
 
 /// Past the test harness, which holds back what `println!` writes.
+/// Each entry is one line, whatever upstream named a case: the upstream report reads them.
 fn print(lines: &[String]) {
     let mut out = std::io::stdout().lock();
-    out.write_all(format!("{}\n", lines.join("\n")).as_bytes())
+    let lines = lines.iter().map(|line| line.replace(['\r', '\n'], " "));
+    let text: String = lines.map(|line| format!("\n{line}")).collect();
+    out.write_all(format!("{text}\n").as_bytes())
         .expect("a line");
 }
 
@@ -89,7 +92,7 @@ fn g1_0_failed_0_unexplained_nothing_pending() {
     let (later, declined) = (count("later"), count("declined"));
     let problems = problems(&answers, &outcomes, &pending);
     let mut lines = vec![format!(
-        "\nG1 (FORMA-474) producer: {} passed, {} failed, {later} later, {declined} declined, {} in all",
+        "G1 (FORMA-474) producer: {} passed, {} failed, {later} later, {declined} declined, {} in all",
         passed.len(), failed.len(), answers.len(),
     )];
     lines.extend(

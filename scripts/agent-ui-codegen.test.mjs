@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { buildChecks } from '../packages/a2ui/src/build/checks.ts';
 import { generate, outdated, REPOSITORY, SOURCES, write } from './agent-ui-codegen/index.mjs';
 import { firstSentence, readModel, SchemaError } from '../packages/a2ui/src/build/model.ts';
-import { emitSchema } from '../packages/a2ui/src/build/typescript.ts';
+import { emitSchema, emitTypes } from '../packages/a2ui/src/build/typescript.ts';
+import { emitRustTypes } from './agent-ui-codegen/rust.mjs';
 
 const INDEX = fileURLToPath(new URL('./agent-ui-codegen/index.mjs', import.meta.url));
 const SCHEMA = 'spec/vendor/ag-ui/upstream/spec/1.0/schema.json';
@@ -211,6 +212,26 @@ test('the tables a page loads are split so that capabilities are not paid for by
   assert.doesNotMatch(files.get('packages/ag-ui/src/generated/schema.ts'), /Capabilities/);
   assert.match(files.get('packages/ag-ui/src/generated/capabilities-schema.ts'), /export const AGENT_CAPABILITIES: Place<'AG_UI_CAPABILITIES_SCHEMA'> = \d+;/);
   assert.match(files.get('packages/ag-ui/src/generated/schema.ts'), /export const EVENT: Place<'AG_UI_SCHEMA'> = \d+;\n(.*\n)*export const RUN_AGENT_INPUT: Place<'AG_UI_SCHEMA'> = \d+;/);
+});
+
+test('a name from a schema is never written as code', () => {
+  // The name of a definition is written as it is. Every other text stands in quotes or in a comment.
+  const code = 'A = 1; planted(); export type B';
+  refusal($defs => { $defs[code] = { type: 'string' }; }, `#/$defs/${code}`, /"A = 1; planted\(\); export type B" cannot be the name of a type/);
+  refusal($defs => { $defs['A */ planted()'] = {}; }, '#/$defs/A *~1 planted()', /cannot be the name of a type/);
+
+  const hostile = '\'"`${planted()}*/\n; planted(); //';
+  const schema = readSchema();
+  Object.assign(schema.$defs.Tool.properties, { [hostile]: { enum: [hostile, 'b'], description: hostile } });
+  const files = [emitTypes(readModel(schema), ''), emitSchema(buildChecks(readModel(schema), ['Tool']), { header: '', constant: 'C', holds: 'x', checkModule: 'x' })];
+  for (const text of files) {
+    const bare = text.replace(/\/\*[^]*?\*\/|'(?:[^'\\\n]|\\.)*'/g, '');
+    assert.ok(text.includes('planted'));
+    assert.doesNotMatch(bare, /planted/);
+  }
+  const rust = emitRustTypes(readModel(schema), ['Tool'], { header: '', crate: 'x' }).types;
+  assert.ok(rust.includes('planted()'));
+  assert.doesNotMatch(rust.replace(/\/\/\/.*|"(?:[^"\\]|\\.)*"/g, ''), /planted\(/);
 });
 
 test('a description is cut to its first sentence, on one line, and cannot close a comment', () => {

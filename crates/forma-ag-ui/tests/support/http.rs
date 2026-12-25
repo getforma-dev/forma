@@ -151,6 +151,14 @@ pub(crate) fn with(mut input: Value, members: Value) -> Value {
     input
 }
 
+/// The request of a page that was just opened: it asks for the thread alone.
+pub(crate) fn replay(thread_id: &str) -> Value {
+    with(
+        ask(thread_id, ""),
+        json!({"messages": [], "forwardedProps": {"forma": {"replay": {"version": 1}}}}),
+    )
+}
+
 pub(crate) async fn events(response: Response) -> Vec<Value> {
     let status = response.status();
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();

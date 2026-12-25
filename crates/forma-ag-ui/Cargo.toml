@@ -68,6 +68,10 @@ name = "readme"
 required-features = ["axum"]
 
 [[test]]
+name = "replay"
+required-features = ["axum"]
+
+[[test]]
 name = "thread_interrupts"
 required-features = ["axum"]
 

@@ -16,7 +16,7 @@ For Rust SSR, [compiler 3.2.1](packages/compiler/README.md#install) fixes
 a false `BUILD-611` error after Babel upgrades. The rest of the 3.2.0
 framework stays compatible.
 
-[`@getforma/cli` 3.2.4](https://www.npmjs.com/package/@getforma/cli/v/3.2.4)
+[`@getforma/cli` 3.2.5](https://www.npmjs.com/package/@getforma/cli/v/3.2.5)
 ships separately. It can trace a route from TSX to Rust, preview a page across
 three files and check the running app. Its five read-only tools bring the
 same project context into your editor through the Model Context Protocol (MCP).
@@ -33,10 +33,10 @@ you build. The optional `--agents claude` sets up Claude Code. You can also
 [configure another client](packages/cli/README.md#connect-an-editor) or omit the flag.
 
 ```sh
-npx -y @getforma/cli@3.2.4 new my-app --template minimal --agents claude
+npx -y @getforma/cli@3.2.5 new my-app --template minimal --agents claude
 cd my-app/admin
 npm ci
-npm i -D -E @getforma/cli@3.2.4
+npm i -D -E @getforma/cli@3.2.5
 npx --offline --no-install @getforma/cli info
 ```
 
@@ -131,7 +131,9 @@ Cross-framework performance campaigns, competitor applications and historical
 Grand Prix results live in the independent
 [Forma Grand Prix laboratory](https://github.com/getforma-dev/forma-grandprix).
 Its workflows run there against exact Forma source revisions. Framework unit,
-integration and focused regression checks remain in this repository.
+integration and focused regression checks remain in this repository. So does the
+[comparison of the experimental A2UI renderer](bench/agent-ui/README.md), because
+a decision of its plan depends on it.
 
 `packages/` and `crates/` hold the implementation; `e2e/` holds cross-package
 fixtures; `docs/` holds guides, contracts and retained evidence. The former

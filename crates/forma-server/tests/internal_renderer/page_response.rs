@@ -265,6 +265,53 @@ async fn extensions_add_sources_to_their_own_directive_only() {
     assert_eq!(one(&headers, "cache-control"), "no-store");
 }
 
+#[tokio::test]
+async fn media_loads_from_nowhere_until_a_source_is_named_and_then_only_from_there() {
+    let manifest = manifest();
+    let policy = |extensions: PolicyExtensions| {
+        let response = page(&manifest, &extensions).into_response();
+        async move {
+            let (_, headers, html) = fetch(response).await;
+            let csp = one(&headers, "content-security-policy").to_string();
+            let nonce = CspNonce::parse(&html_nonce(&html)).expect("nonce");
+            (csp, build_csp_header(&nonce))
+        }
+    };
+
+    // Unextended, or extended in any other way, no policy names media: the
+    // strict one is what it was, byte for byte.
+    let (csp, strict) = policy(PolicyExtensions::new()).await;
+    assert_eq!(csp, strict);
+    assert_eq!(directive(&csp, "default-src"), Some(vec!["'none'"]));
+    let others = PolicyExtensions::new()
+        .img_src("https:")
+        .frame_src("'self'")
+        .form_action("https://idp.example.com");
+    let (csp, _) = policy(others).await;
+    assert_eq!(directive(&csp, "media-src"), None);
+
+    // The first source adds the directive, with that source alone.
+    let (csp, strict) =
+        policy(PolicyExtensions::new().media_src("https://media.example.com")).await;
+    assert_eq!(
+        csp,
+        format!("{strict}; media-src https://media.example.com")
+    );
+
+    // The application's own files are named like any other, and once.
+    let (csp, strict) = policy(
+        PolicyExtensions::new()
+            .media_src("'self'")
+            .media_src("https://media.example.com/films/")
+            .media_src("'self'"),
+    )
+    .await;
+    assert_eq!(
+        csp,
+        format!("{strict}; media-src 'self' https://media.example.com/films/")
+    );
+}
+
 #[test]
 fn an_invalid_extension_fails_instead_of_sending_a_page_without_the_policy() {
     let manifest = manifest();
@@ -295,6 +342,7 @@ fn an_invalid_extension_fails_instead_of_sending_a_page_without_the_policy() {
     for source in hostile {
         for (directive, extensions) in [
             ("img-src", PolicyExtensions::new().img_src(source)),
+            ("media-src", PolicyExtensions::new().media_src(source)),
             ("frame-src", PolicyExtensions::new().frame_src(source)),
             ("form-action", PolicyExtensions::new().form_action(source)),
         ] {
@@ -318,6 +366,7 @@ fn an_invalid_extension_fails_instead_of_sending_a_page_without_the_policy() {
     let extensions = PolicyExtensions::new()
         .img_src("https://cdn.example.com")
         .img_src("https://*.example.com:8443/images/")
+        .media_src("https://media.example.com/films/")
         .frame_src("blob:")
         .form_action("'self'");
     let page = page(&manifest, &extensions);
@@ -432,6 +481,7 @@ async fn no_policy_extension_yields_a_response_without_the_policy() {
     let mut rng = Rng(0x5EED_F0E1_A2B3_C4D5);
     let (mut accepted, mut refused) = (0, 0);
     let (mut endpoints_accepted, mut endpoints_refused) = (0, 0);
+    let mut with_media = 0;
 
     for case in 0..2_000 {
         let mut extensions = PolicyExtensions::new();
@@ -450,14 +500,15 @@ async fn no_policy_extension_yields_a_response_without_the_policy() {
                 ),
                 _ => rng.pick(FRAGMENTS).to_string(),
             };
-            let which = rng.next() % 3;
+            let which = rng.next() % 4;
             extensions = match which {
                 0 => extensions.img_src(source.clone()),
                 1 => extensions.frame_src(source.clone()),
+                2 => extensions.media_src(source.clone()),
                 _ => extensions.form_action(source.clone()),
             };
             added.push((
-                ["img-src", "frame-src", "form-action"][which as usize],
+                ["img-src", "frame-src", "media-src", "form-action"][which as usize],
                 source,
             ));
         }
@@ -559,11 +610,12 @@ async fn no_policy_extension_yields_a_response_without_the_policy() {
                 assert_eq!(theirs, ours, "case {case}: {name} changed in {csp}");
             }
         }
-        // Only frame-src may be new, and every source in the policy is either
+        // Only frame-src and media-src may be new, and every source in the policy is either
         // the strict policy's own or one the handler added to that directive.
+        with_media += usize::from(names.contains(&"media-src"));
         for name in &names {
             assert!(
-                directive(&strict, name).is_some() || *name == "frame-src",
+                directive(&strict, name).is_some() || matches!(*name, "frame-src" | "media-src"),
                 "case {case}: new directive {name} in {csp}"
             );
             for source in directive(csp, name).expect("listed") {
@@ -636,6 +688,7 @@ async fn no_policy_extension_yields_a_response_without_the_policy() {
         endpoints_accepted > 50 && endpoints_refused > 50,
         "{endpoints_accepted} endpoints accepted, {endpoints_refused} refused"
     );
+    assert!(with_media > 10, "{with_media} policies with a media source");
 }
 
 // -- The raw parts and the counts -------------------------------------------

@@ -8,6 +8,8 @@ use serde_json::{json, Value};
 use crate::catalog::Catalog;
 use crate::check::Problem;
 use crate::pointer;
+use crate::regex::refused_in;
+use crate::typed::Component;
 use crate::types::{AgentToRendererMessage, ErrorCode};
 use crate::validate::{SurfaceState, ValidationConfig, Validator};
 use crate::PROTOCOL_VERSION;
@@ -91,7 +93,8 @@ impl Surface {
     ///
     /// Why a page would refuse it, with paths from the message that would bring it alone. An id that is
     /// there already is refused too, and so are settings with an `id` or a `component` of their own.
-    /// Then nothing has changed.
+    /// So is a pattern of `regex` that [`check_pattern`](crate::check_pattern) refuses: a page takes the
+    /// component, and then nothing that a person enters passes the rule. Then nothing has changed.
     pub fn component(
         &mut self,
         id: &str,
@@ -121,10 +124,33 @@ impl Surface {
         if self.state().is_some_and(|it| it.component(id).is_some()) {
             return Err(refused(ErrorCode::IntegrityError, "/id", "is there twice"));
         }
+        let whole = Value::Object(whole);
+        let patterns = refused_in(&whole).into_iter().flat_map(|(path, refusal)| {
+            let says = format!("has a pattern that a page refuses. {refusal}");
+            refused(ErrorCode::ExpressionError, &path, &says)
+        });
+        let patterns: Vec<_> = patterns.collect();
+        if !patterns.is_empty() {
+            return Err(patterns);
+        }
         let body = json!({ "surfaceId": self.id, "components": [whole] });
         self.page.check(&message("updateComponents", body))?;
         self.components.push(id.to_owned());
         Ok(self)
+    }
+
+    /// Adds a component from a builder that was generated from its catalog, with `forma_a2ui::build`.
+    ///
+    /// It is written as [`component`](Self::component) takes it, and goes there. A component of another
+    /// catalog than the surface's own names it.
+    ///
+    /// # Errors
+    ///
+    /// As [`component`](Self::component). The types hold the names. What they cannot hold, such as a range, a
+    /// format or an id that is there twice, is found here.
+    pub fn add<C: Component>(&mut self, id: &str, component: C) -> Result<&mut Self, Vec<Problem>> {
+        let settings = component.settings().on(C::CATALOG_ID, self.catalog_id());
+        self.component(id, C::NAME, settings)
     }
 
     /// Writes data, by the rules of the standard's `updateDataModel`: `path` is a JSON Pointer, `/` is all of

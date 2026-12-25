@@ -18,14 +18,24 @@ export interface Gesture<P, Written, Raised extends string> {
    * gives.
    */
   set<K extends keyof Written>(name: K, value: Written[K]): void;
-  /** Runs the action that the agent put in this setting. */
-  raise(name: Raised): void;
+  /** Runs the action that the agent put in this setting. With `'once'`, a double click is one press: see `RenderContext.action`. */
+  raise(name: Raised, how?: 'once'): void;
+  /**
+   * Opens a dialog of the component's own markup over the rest of its surface: see `RenderContext.openDialog`. The
+   * handlers go on hearing what happens in it, with the dialog as `event.currentTarget`.
+   */
+  openDialog(dialog: HTMLDialogElement | null): void;
 }
 /** What a view's file exports as `on`. */
-export type Handlers<P, Written, Raised extends string> = { readonly [E in 'click' | 'change' | 'input' | 'keydown' | 'close']?: (gesture: Gesture<P, Written, Raised>) => void };
+export type Handlers<P, Written, Raised extends string> = { readonly [E in 'click' | 'change' | 'input' | 'focusout' | 'keydown' | 'close']?: (gesture: Gesture<P, Written, Raised>) => void };
 
+/**
+ * Whether a text is in a list, or for a list of rows in the field that tells them apart. Every row asks the same list, so
+ * it is read once and not once for each row.
+ */
+export type Has = <T>(list: readonly T[], value: unknown, field?: keyof T) => boolean;
 /** A component's place in the table, and what may be around it. Without `impl` it is checked, and drawn as the fallback. */
-export interface Placed {
+export interface ComponentPlace {
   readonly at: number;
   readonly allowedParents?: readonly string[];
   readonly allowedChildren?: readonly string[];
@@ -33,7 +43,7 @@ export interface Placed {
   readonly impl?: ComponentImplementation;
 }
 /** A view and what it is drawn with. A name with a dot is a field of a list's rows, or a value worked out for each row. */
-export interface Parts<P> extends Omit<Placed, 'impl'> {
+export interface ComponentParts<P> extends Omit<ComponentPlace, 'impl'> {
   readonly draw: (props: P) => unknown;
   readonly on?: Handlers<P, never, never>;
   /** For each list of objects, the field that tells its rows apart, or "@index". */
@@ -42,7 +52,7 @@ export interface Parts<P> extends Omit<Placed, 'impl'> {
   /** A setting that is one field of another's object form, by that other's name. */
   readonly inside?: Readonly<Record<string, string>>;
   readonly state?: Readonly<Record<string, Value>>;
-  readonly derive?: Readonly<Record<string, (props: P, row: never) => Value | undefined>>;
+  readonly derive?: Readonly<Record<string, (props: P, row: never, has: Has) => Value | undefined>>;
   /** What each function of `later` stands for until the page runs. */
   readonly first?: Readonly<Record<string, Value>>;
   /** What the view's file exports as `derive`. */
@@ -51,7 +61,7 @@ export interface Parts<P> extends Omit<Placed, 'impl'> {
 export interface CatalogParts {
   readonly id: string;
   readonly schema: Schema;
-  readonly components: Readonly<Record<string, Parts<never> | Placed>>;
+  readonly components: Readonly<Record<string, ComponentParts<never> | ComponentPlace>>;
   /** The catalog's document, loaded only when the page sends its catalog in band. */
   readonly document: () => Promise<unknown>;
   readonly functions?: Readonly<Record<string, FunctionEntry>>;
@@ -60,4 +70,4 @@ export interface CatalogParts {
 }
 
 /** Checks a view against its generated type. It has no code of its own. */
-export const component = <P>(parts: Parts<P>): Parts<P> => parts;
+export const componentParts = <P>(parts: ComponentParts<P>): ComponentParts<P> => parts;

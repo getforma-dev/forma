@@ -7,6 +7,7 @@ use super::tool::TOOL;
 use crate::data::index;
 use crate::evaluator::MAX_PROBLEMS;
 use crate::pointer::{self, join};
+use crate::regex::refused_in;
 use crate::surface::MAX_EVENT;
 use crate::types::ErrorCode;
 use crate::Problem;
@@ -148,13 +149,34 @@ pub(super) fn made_up_bindings(
     app: Option<&Value>,
 ) -> Vec<Problem> {
     let mut found = Found::new(surface_id);
-    let mut bodies = message.as_object().into_iter().flat_map(Map::values);
-    let components = bodies.find_map(|body| body.get("components")?.as_array());
-    for (index, component) in components.into_iter().flatten().enumerate() {
+    for (index, component) in components(message) {
         let id = component.get("id").and_then(Value::as_str);
         found.bindings(component, &format!("/components/{index}"), id, app);
     }
     found.problems
+}
+
+/// The patterns of `regex` calls that a page refuses to match, in a message the validator took.
+///
+/// The page takes the message too, and then the rule with the call never passes.
+pub(super) fn refused_patterns(message: &Value, surface_id: &str) -> Vec<Problem> {
+    let mut found = Found::new(surface_id);
+    for (index, component) in components(message) {
+        let id = component.get("id").and_then(Value::as_str);
+        for (path, refusal) in refused_in(component) {
+            let path = format!("/components/{index}{path}");
+            let says = format!("A page refuses this pattern. {refusal}.");
+            found.add_as(ErrorCode::ExpressionError, path, id, says);
+        }
+    }
+    found.problems
+}
+
+/// The components of a message, each with its place.
+fn components(message: &Value) -> impl Iterator<Item = (usize, &Value)> {
+    let mut bodies = message.as_object().into_iter().flat_map(Map::values);
+    let components = bodies.find_map(|body| body.get("components")?.as_array());
+    components.into_iter().flatten().enumerate()
 }
 
 /// Says so when a message does not fit into one event. The application's data is in it by now.
@@ -181,11 +203,15 @@ impl<'a> Found<'a> {
     }
 
     fn add(&mut self, path: String, component_id: Option<&str>, message: String) {
+        self.add_as(ErrorCode::ValidationFailed, path, component_id, message);
+    }
+
+    fn add_as(&mut self, code: ErrorCode, path: String, id: Option<&str>, message: String) {
         if self.problems.len() < MAX_PROBLEMS {
             self.problems.push(Problem {
-                code: ErrorCode::ValidationFailed,
+                code,
                 surface_id: self.surface_id.to_owned(),
-                component_id: component_id.map(str::to_owned),
+                component_id: id.map(str::to_owned),
                 path,
                 message,
             });

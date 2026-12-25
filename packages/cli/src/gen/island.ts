@@ -165,8 +165,9 @@ export function planIsland(project: Project, config: BuildConfig | null, req: Is
   // A control character in its name would end a line of the diff.
   // eslint-disable-next-line no-control-regex
   if (rel === '' || /[\x00-\x1f]/.test(rel)) throw byHand('is no name of a file that forma can show');
-  const text = readSource(project.root, rel);
-  if (text === null) throw byHand('is not there');
+  const source = readSource(project.root, rel);
+  if (source === null) throw byHand('is not there');
+  const { text } = source;
   let read: PageFile;
   try {
     read = readPageFile(text, rel);
@@ -184,5 +185,5 @@ export function planIsland(project: Project, config: BuildConfig | null, req: Is
   if (beside !== null) {
     throw new UsageError(`${projectText(beside)} already registers an island ${name}, and the pages of one navigation group share their islands; pick another island name`, door.help);
   }
-  return editedFile(rel, text, islandEdits(text, read, name, awaited));
+  return editedFile(rel, source, islandEdits(text, read, name, awaited));
 }

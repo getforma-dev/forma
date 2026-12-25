@@ -244,7 +244,7 @@ describe('forma add page: refusals', () => {
     const router = scaffold('native-router');
     const text = await forma(router, [...SETTINGS, '--layout']);
     expect(text.exit).toBe(2);
-    expect(text.err).toMatch(/^forma: CLI-012 Shape the generator does not cover \(router layouts\): a page inside a router layout/);
+    expect(text.err).toMatch(/^forma: CLI-012 Shape the generator does not cover \(a browser page or a router layout\): a page inside a router layout/);
     expect(text.err).toContain('next: forma docs recipes/add-layout');
     const dashboard = scaffold('dashboard');
     const before = snapshot(dashboard);

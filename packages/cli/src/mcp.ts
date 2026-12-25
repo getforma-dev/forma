@@ -6,8 +6,9 @@
 // server refuses to start if a served command may write or execute (plan §10 A1).
 //
 // The root comes from the path of this CLI's bin as it was launched, with no
-// link inside it followed (BB-198); the bin, and its realpath too, must sit at
-// <root>/admin/node_modules/@getforma/cli/bin/forma.js (D37); anything else (an
+// link inside it followed (BB-198); the bin must sit at
+// <root>/admin/node_modules/@getforma/cli/bin/forma.js, and its realpath too or
+// in a store folder of that node_modules (D37, BB-269); anything else (an
 // npx cache, a global install, a repo checkout) refuses with CLI-015. The root
 // is never an input and never process.cwd().
 //
@@ -41,18 +42,21 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolRequest, ty
 import { z } from 'zod';
 import { CliRefusal, CODES, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
-import { declaresPackage, findProject, includeDev, leaveLaunchFolder, npmInstallVerb, npmLine, readJsonFile, tsOnlyAdmin, type Project } from './core/project.js';
+import { declaresPackage, findProject, installLines, leaveLaunchFolder, linkNote, ownInstall, readJsonFile, restoreCommand, tsOnlyAdmin, type Project } from './core/project.js';
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { quietWhenReaderGoes, readerGone } from './core/reader-gone.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
-import { capKeepEnd, checkAgain, MESSAGE_CAP, projectText, quote, quoteArg, showInvisible, toJson } from './core/render.js';
+import { capKeepEnd, checkAgain, isInsideRel, MESSAGE_CAP, projectText, quote, quoteArg, showInvisible, toJson } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
-import { hoistedNext, nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
+import { addCli, hoistedNext, nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
 
 export const SERVER_NAME = 'forma-stack';
 
 /** Where this CLI's bin must sit below the app root (D37). */
 export const BIN_UNDER_ROOT = ['admin', 'node_modules', '@getforma', 'cli', 'bin', 'forma.js'] as const;
+
+/** The app's npm modules, the folder an install fills. */
+const MODULES_UNDER_ROOT = BIN_UNDER_ROOT.slice(0, 2);
 
 /** The shell form of the done command, for the instructions (plan §7: a shell in admin/). */
 export const VERIFY_SHELL_LINE = 'npx --offline --no-install @getforma/cli verify full';
@@ -99,6 +103,24 @@ function rootAbove(bin: string): string | null {
 }
 
 /**
+ * The app that holds the bin `real` in a store folder of its own
+ * admin/node_modules (`.pnpm` of pnpm, `.store` of npm's linked strategy,
+ * BB-269), for the root the bin was launched under; null when the bin lies
+ * outside that root's real admin/node_modules, or that folder is in no app.
+ */
+function rootAroundStore(real: string, launched: string): string | null {
+  let modules: string;
+  try {
+    modules = realpathSync.native(path.join(launched, ...MODULES_UNDER_ROOT));
+  } catch {
+    return null;
+  }
+  if (!isInsideRel(path.relative(modules, real))) return null;
+  const root = path.dirname(path.dirname(modules));
+  return path.join(root, ...MODULES_UNDER_ROOT) === modules ? root : null;
+}
+
+/**
  * The launch path of a bin: absolute, and only a link at the bin itself
  * followed (node_modules/.bin/forma), so that a link inside admin/node_modules
  * never moves the root (BB-198).
@@ -116,6 +138,27 @@ function launchPath(bin: string): string {
     at = path.resolve(path.dirname(at), target);
   }
   return at;
+}
+
+/**
+ * The root a launch path names: the one its bin sits under, or, for a path
+ * inside a store folder (pnpm's own node_modules/.bin/forma starts that one),
+ * the folder above whose installed CLI is this very bin (BB-269).
+ */
+function launchedRoot(bin: string, real: string): string | null {
+  const at = launchPath(bin);
+  const plain = rootAbove(at);
+  if (plain !== null) return plain;
+  for (let modules = path.dirname(at); modules !== path.dirname(modules); modules = path.dirname(modules)) {
+    const root = path.dirname(path.dirname(modules));
+    if (path.join(root, ...MODULES_UNDER_ROOT) !== modules) continue;
+    try {
+      if (realpathSync.native(path.join(root, ...BIN_UNDER_ROOT)) === real) return root;
+    } catch {
+      // No CLI is installed there: not this bin's app.
+    }
+  }
+  return null;
 }
 
 /** The first part of the bin's path under `root` that is a link (admin/node_modules), or null when none is. */
@@ -161,9 +204,8 @@ function installThenLaunch({ cwd, cliVersion }: Started): string[] | undefined {
   // Where a workspace hoists Forma, a plain install puts the CLI above admin/ too: the version gate's own line stands in, or none (BB-195, BB-196).
   const hoisted = hoistedNext(project.npmDir);
   if (hoisted?.length === 0) return [];
-  const dev = includeDev(project.npmDir);
-  const install = declared ? (hoisted?.[0] ?? `${npmInstallVerb(project.npmDir)}${dev}`) : `i -D -E @getforma/cli@${cliVersion}${hoisted === null ? '' : ' --no-workspaces'}${dev}`;
-  return [npmLine(project, cwd, install), launch];
+  const add = !declared ? addCli(project.npmDir, cliVersion, hoisted !== null) : hoisted === null ? undefined : `npm ${hoisted[0]}`;
+  return [...installLines(project, cwd, add), launch];
 }
 
 /**
@@ -171,8 +213,9 @@ function installThenLaunch({ cwd, cliVersion }: Started): string[] | undefined {
  * the app root its launch path names (BB-198), as a real path, and the real
  * admin/node_modules folder when it belongs to another app root (a worktree
  * that links another checkout's node_modules), else null. The bin's real path
- * must sit at an app's admin/node_modules too: anywhere else (an npx cache, a
- * global install, a repo checkout) refuses with CLI-015 (D37).
+ * must sit at an app's admin/node_modules too, or in a store folder inside the
+ * one it was launched from (BB-269): anywhere else (an npx cache, a global
+ * install, a repo checkout, a store above admin/) refuses with CLI-015 (D37).
  */
 export function mcpLaunch(bin: string, started?: Started): { root: string; modules: string | null } {
   let real: string;
@@ -181,8 +224,8 @@ export function mcpLaunch(bin: string, started?: Started): { root: string; modul
   } catch {
     throw new CliRefusal('CLI-015', binMessage("cannot resolve this CLI's bin", '', bin));
   }
-  const realRoot = rootAbove(real);
-  const launched = rootAbove(launchPath(bin));
+  const launched = launchedRoot(bin, real);
+  const realRoot = rootAbove(real) ?? (launched === null ? null : rootAroundStore(real, launched));
   if (realRoot === null && launched !== null) {
     // BB-209: launched as it should be, through a link to a folder in no app; launching it again changes nothing.
     const link = linkBelow(launched);
@@ -192,7 +235,7 @@ export function mcpLaunch(bin: string, started?: Started): { root: string; modul
       throw new CliRefusal(
         'CLI-015',
         binMessage(`${link} is a link to a folder in no app, and forma mcp serves only an install inside the app`, 'the bin is at ', real),
-        link === BIN_UNDER_ROOT.slice(0, 2).join('/') ? [`Replace the link ${link} with a real install: remove it, then run npm ${npmInstallVerb(admin)}${includeDev(admin)} in admin/`] : [],
+        link === BIN_UNDER_ROOT.slice(0, 2).join('/') ? [`Replace the link ${link} with a real install: remove it, then run ${restoreCommand(admin).line} in admin/`] : [],
       );
     }
   }
@@ -205,7 +248,7 @@ export function mcpLaunch(bin: string, started?: Started): { root: string; modul
     );
   }
   const root = launched === null ? realRoot : realpathSync.native(launched);
-  return { root, modules: root === realRoot ? null : path.join(realRoot, ...BIN_UNDER_ROOT.slice(0, 2)) };
+  return { root, modules: root === realRoot ? null : path.join(realRoot, ...MODULES_UNDER_ROOT) };
 }
 
 /** The app root forma mcp serves for this bin: see mcpLaunch. */
@@ -343,11 +386,11 @@ export function assertOwnInstall(root: string, cliVersion: string): void {
   // next line; anything else could carry shell text into a line an agent runs.
   const valid = typeof installed === 'string' && STRICT_SEMVER.test(installed) ? installed : null;
   const shown = valid ?? (typeof installed === 'string' ? 'not a valid version' : 'unreadable');
-  const dev = includeDev(path.join(root, 'admin'));
-  const next = valid !== null ? [`npm i -D -E @getforma/cli@${valid}${dev}`] : nextLinesFor(majorMinor(cliVersion), dev);
+  const npmDir = path.join(root, 'admin');
+  const next = valid !== null ? [ownInstall(npmDir, addCli(npmDir, valid))] : nextLinesFor(majorMinor(cliVersion), npmDir);
   throw new CliRefusal(
     'CLI-001',
-    `this forma mcp is ${cliVersion} but admin/node_modules/@getforma/cli is ${shown}; forma mcp never runs another CLI, so reinstall it with the next line in admin/`,
+    `this forma mcp is ${cliVersion} but admin/node_modules/@getforma/cli is ${shown}; forma mcp never runs another CLI; ${linkNote(npmDir, '', '; ')}reinstall it with the next line in admin/`,
     next,
     { versions: { cli: cliVersion, installed: shown } },
   );

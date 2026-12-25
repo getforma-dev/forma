@@ -1,5 +1,5 @@
 // One surface: its components, its data, and its way back to the processor that made it.
-import { createSignal } from '@getforma/core';
+import { createSignal, untrack } from '@getforma/core';
 import type { Component, Metadata, UserAction } from '../generated/types.js';
 import type { Catalog } from './catalog.js';
 import { indexCallIn, references } from './check.js';
@@ -70,6 +70,8 @@ export interface SurfaceControl<I> {
   write(path: string, value: Json | undefined): void;
   /** What a run left open: see ComponentTree. */
   unresolved: ComponentTree['unresolved'];
+  /** The run is over: see `SurfaceModel.isUnresolved` and `isSettled`. */
+  settle(): void;
   /** Tells the onDisposed listeners, then ends the data model. */
   dispose(): void;
 }
@@ -90,6 +92,8 @@ class StoredComponent<I> implements ComponentModel<I> {
   readonly id: string;
   /** Untracked, for the processor. */
   current: ResolvedComponent<I> | undefined;
+  /** How many runs had ended when it was last sent. */
+  since = 0;
   readonly #whole = cell<ResolvedComponent<I> | undefined>(undefined);
   readonly #from = cell<Catalog<I> | undefined>(undefined);
   /** One signal per property that somebody has read. */
@@ -121,7 +125,9 @@ class StoredComponent<I> implements ComponentModel<I> {
     return this.#whole.get()?.component;
   }
 
-  store({ component, catalog }: ResolvedComponent<I>): void {
+  store({ component, catalog }: ResolvedComponent<I>, runs: number): void {
+    // Also when it is the same: a full paint says all of it again, and brings its data after it.
+    this.since = runs;
     if (catalog === this.current?.catalog && jsonEquals(this.current.component, component)) return;
     // A property that did not change keeps its old value, so its signal is set to what it holds and wakes nobody.
     const members = Object.entries(component).map(([name, value]) => {
@@ -158,6 +164,10 @@ export class SurfaceModel<out I = unknown> {
   /** The codes already reported for a component, until it is sent again. */
   readonly #reported = new Map<string, Set<ReportCode>>();
   readonly #disposedListeners = new Listeners<[]>();
+  /** The ids that had no component when the last run ended. */
+  readonly #unresolved = cell<ReadonlySet<string>>(new Set());
+  /** How many runs have ended. */
+  readonly #runs = cell(0);
   #disposed = false;
 
   private constructor(host: SurfaceHost<I>) {
@@ -181,6 +191,14 @@ export class SurfaceModel<out I = unknown> {
         surface.dataModel.set(path, value);
       },
       unresolved: surface.#tree.unresolved,
+      settle: () => {
+        surface.#runs.set(untrack(() => surface.#runs.get()) + 1);
+        // The root is awaited also when nobody has named it.
+        surface.#model(surface.rootId);
+        const ids = [...surface.models.values()].filter(({ current }) => current === undefined).map(({ id }) => id);
+        const before = untrack(() => surface.#unresolved.get());
+        if (ids.length !== before.size || !ids.every(id => before.has(id))) surface.#unresolved.set(new Set(ids));
+      },
       dispose: () => surface.#dispose(),
     };
   }
@@ -198,6 +216,23 @@ export class SurfaceModel<out I = unknown> {
   /** The ids of the components that have arrived, in the order in which they were first asked for or sent. */
   componentIds(): string[] {
     return [...this.models.values()].filter(model => model.current !== undefined).map(model => model.id);
+  }
+
+  /**
+   * Tracked: whether the last run ended without this component. It stays so until the component arrives, also while
+   * another run is open: nobody has said that this one brings it.
+   */
+  isUnresolved(id: string): boolean {
+    return this.#unresolved.get().has(id) && this.component(id).type() === undefined;
+  }
+
+  /**
+   * Tracked: whether a run has ended since this component was last sent. Until then a value that it is bound to may be on
+   * its way. One that is sent again as it was wakes nobody: what was said of it stands until something else changes.
+   */
+  isSettled(id: string): boolean {
+    const model = this.component(id);
+    return model.definition() !== undefined && this.#runs.get() > (this.models.get(id)?.since ?? 0);
   }
 
   /** The catalog of that id, or the surface's default when none is given. Undefined when the page does not have it. */
@@ -260,8 +295,9 @@ export class SurfaceModel<out I = unknown> {
     this.#tree.accept(placed, config);
 
     ids.forEach(id => this.#model(id));
+    const runs = untrack(() => this.#runs.get());
     for (const resolved of incoming) {
-      this.#model(resolved.component.id).store(resolved);
+      this.#model(resolved.component.id).store(resolved, runs);
       this.#reported.delete(resolved.component.id);
     }
   }

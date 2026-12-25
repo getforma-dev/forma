@@ -1,7 +1,28 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { patterns, REFUSALS } from '../../../../scripts/a2ui-regex-patterns.mjs';
 import { parsePattern } from '../../src/basic/regex.js';
 import { newBudget } from '../../src/engine.js';
 import { call, failureOf, page } from './support.js';
+
+const read = (path: string): unknown => JSON.parse(readFileSync(resolve(__dirname, '../../../..', path), 'utf8'));
+/** Also read by crates/forma-a2ui/tests/regex.rs. */
+const fixture = read('packages/a2ui/tests/fixtures/regex.json') as {
+  text: { pattern: string; refused: string | null }[];
+  pairs: { rule: string; rows: { inside: string; outside: string; refused: string }[] }[];
+  allowed: { pattern: string; text: string }[];
+};
+
+/** Upstream's word for the reason, or null for a pattern that is matched. */
+function refusal(pattern: string): string | null {
+  try {
+    parsePattern(pattern);
+    return null;
+  } catch (error) {
+    return /^Function "regex" refuses its pattern: (\w+)\.$/.exec((error as Error).message)?.[1] ?? String(error);
+  }
+}
 
 const REFUSED: [string, string][] = [
   ['(a+)+$', 'NESTED_QUANTIFIER'], ['(a*){2,5}', 'NESTED_QUANTIFIER'], ['((?:a+b)c)*', 'NESTED_QUANTIFIER'], ['(a{2,})+', 'NESTED_QUANTIFIER'], ['(?:(?=a*)b)+', 'NESTED_QUANTIFIER'],
@@ -9,6 +30,9 @@ const REFUSED: [string, string][] = [
   ['\\d+\\d+', 'ADJACENT_OVERLAP'], ['\\d+\\s*\\d+', 'ADJACENT_OVERLAP'], ['a+\\ba+', 'ADJACENT_OVERLAP'], ['(a+)a*', 'ADJACENT_OVERLAP'], ['\\w+x?[^0]*', 'ADJACENT_OVERLAP'], ['.*.*', 'ADJACENT_OVERLAP'],
   ['(a)\\1', 'UNSUPPORTED_SYNTAX'], ['(?<n>a)\\k<n>', 'UNSUPPORTED_SYNTAX'], ['(?<=a)b', 'UNSUPPORTED_SYNTAX'], ['(?<!a)b', 'UNSUPPORTED_SYNTAX'], ['(?i)a', 'UNSUPPORTED_SYNTAX'], ['(?i:a)', 'UNSUPPORTED_SYNTAX'],
   ['\\p{L}', 'UNSUPPORTED_SYNTAX'], ['[\\P{L}]', 'UNSUPPORTED_SYNTAX'], ['\\cA', 'UNSUPPORTED_SYNTAX'], ['\\01', 'UNSUPPORTED_SYNTAX'], ['[', 'UNSUPPORTED_SYNTAX'], ['a{2', 'UNSUPPORTED_SYNTAX'], ['\\', 'UNSUPPORTED_SYNTAX'], ['\\a', 'UNSUPPORTED_SYNTAX'],
+  // What the check let through before it became stricter, and a browser would not come back from most of it.
+  ['a?'.repeat(60) + 'a'.repeat(60) + 'b', 'ADJACENT_OVERLAP'], ['.*a.*a.*a.*a.*ab', 'ADJACENT_OVERLAP'], ['((a{0,50}){0,50}){0,50}b', 'NESTED_QUANTIFIER'], ['(?:a|a){60}b', 'OVERLAPPING_ALTERNATION'],
+  ['(((a{1,9}){1,9}){1,9}){1,9}b', 'NESTED_QUANTIFIER'], ['(?=.*a)'.repeat(36), 'ADJACENT_OVERLAP'], [`${'(?:'.repeat(28)}\\b${'){2,9}'.repeat(28)}`, 'NESTED_QUANTIFIER'], ['(a{1,1000}){2}', 'NESTED_QUANTIFIER'],
   ['a'.repeat(257), 'PATTERN_TOO_LONG'], ['\u{1F600}'.repeat(257), 'PATTERN_TOO_LONG'],
 ];
 
@@ -22,9 +46,53 @@ describe('a pattern', () => {
   });
 
   it.each([
-    '^[a-z]+@[a-z]+\\.com$', '^(?=.*\\d).{8,}$', '\\w+\\s+\\w+', '(?:ab+)?c', '(a|b)*c', '(a+)?', '(a{1,1000}){2}', '(?:a|a)', 'a+b+a+', '\\\\p{2}', '[\\\\p]', '[(?<]', '(?:)', '', '\u{1F600}'.repeat(256), '\\d+(?:\\.\\d+)?',
+    '^[a-z]+@[a-z]+\\.com$', '^(?=.*\\d).{8,}$', '\\w+\\s+\\w+', '(?:ab+)?c', '(a|b)*c', '(a+)?', '(a{1,9}){2}', '(?:a|a)', 'a+b+a+', '\\\\p{2}', '[\\\\p]', '[(?<]', '(?:)', '', '\u{1F600}'.repeat(256), '\\d+(?:\\.\\d+)?',
   ])('%s is accepted', pattern => {
     expect(() => parsePattern(pattern)).not.toThrow();
+  });
+
+  it("of the standard's text gets the answer of the text", () => {
+    const text = readFileSync(resolve(__dirname, '../../../../spec/vendor/a2ui/upstream/specification/v1_0/docs/a2ui_protocol.md'), 'utf8');
+    const section = text.slice(text.indexOf('#### `regex` safety check'), text.indexOf('### The `@index` function'));
+    for (const { pattern, refused } of fixture.text) {
+      expect(section, pattern).toContain(`\`${pattern}\``);
+      expect(refusal(pattern), pattern).toBe(refused);
+    }
+    // And every example of the text is here.
+    const examples = /#### `regex` examples([^]*)/.exec(section)?.[1]?.match(/`[^`]+`/g) ?? [];
+    expect(examples.length).toBeGreaterThan(12);
+    for (const example of examples.slice(1).map(quoted => quoted.slice(1, -1))) expect(fixture.text.map(({ pattern }) => pattern)).toContain(example);
+  });
+
+  it.each(fixture.pairs)('just inside a rule passes, and one just outside is refused: $rule', ({ rows }) => {
+    for (const { inside, outside, refused } of rows) expect([inside, refusal(inside), outside, refusal(outside)]).toEqual([inside, null, outside, refused]);
+  });
+
+  it("gets upstream's answer, unless the text decides otherwise", () => {
+    for (const { pattern } of fixture.allowed) expect(refusal(pattern), pattern).toBeNull();
+    const { regex } = read('spec/agent-ui/corpus/validation/upstream-verdicts.json') as { regex: string };
+    const list = patterns();
+    expect(list.length, 'run node scripts/a2ui-upstream-verdicts.mjs').toBe(regex.length);
+    expect(list.length).toBeGreaterThan(25_000);
+    // Enough of each answer, or the comparison says nothing.
+    for (const letter of 'uoan.') expect(regex.split(letter).length, letter).toBeGreaterThan(200);
+    let other = 0;
+    list.forEach((pattern, index) => {
+      const refused = refusal(pattern) as keyof typeof REFUSALS | null;
+      const ours = refused === null ? '.' : REFUSALS[refused];
+      const upstream = regex[index];
+      if (ours === upstream) return;
+      other += 1;
+      const syntax = upstream === 'u' && fixture.allowed.some(row => pattern.includes(row.pattern));
+      // Both refuse it. Upstream's word is about a choice that is repeated zero times.
+      const never = ours === 'n' && upstream === 'o' && pattern.includes('{0}');
+      if (!syntax && !never) expect.fail(`${JSON.stringify(pattern)}: ${ours} here, ${upstream} upstream`);
+    });
+    expect(other).toBeLessThan(1000);
+  }, 60_000);
+
+  it('may have letters after a "\\\\" that look like a character', () => {
+    expect(['\\\\uzzzz', '\\\\u{99999999}'].map(refusal)).toEqual([null, null]);
   });
 });
 
@@ -77,12 +145,12 @@ describe('a match', () => {
     expect(Math.min(counts.matched, counts.not, counts.refused)).toBeGreaterThan(1000);
   }, 60_000);
 
-  // The standard's check lets all of these through, and the browser would not come back from the first four.
+  // Long values, and patterns with many ways through one.
   it.each<[string, string, unknown]>([
-    ['a?'.repeat(60) + 'a'.repeat(60) + 'b', 'a'.repeat(60), false], ['.*a.*a.*a.*a.*ab', 'a'.repeat(4096), false], ['((a{0,50}){0,50}){0,50}b', 'a'.repeat(4096), false], ['(?:a|a){60}b', 'a'.repeat(60), false],
-    ['(((a{1,9}){1,9}){1,9}){1,9}b', 'a'.repeat(4096), false], ['^(?:\\d{3},)+\\d{3}$', '123,'.repeat(1024), false], ['(?=.*a)'.repeat(36), 'b'.repeat(4096), false], ['^(?:ab|cd)+$', 'abcd'.repeat(1024), true],
-    // Every level runs its inside three times, so this one is stopped.
-    [`${'(?:'.repeat(28)}\\b${'){2,9}'.repeat(28)}`, 'a b'.repeat(1365), 'RECURSION_LIMIT_EXCEEDED'],
+    ['(?:a*b|a*c|a*d)', 'a'.repeat(4096), false],
+    ['^(?:\\d{3},)+\\d{3}$', '123,'.repeat(1024), false], ['^(?:ab|cd)+$', 'abcd'.repeat(1024), true], ['a{0,4095}b', 'a'.repeat(4096), false], ['^(?:(?:\\d{16}){16}){16}$', '1'.repeat(4096), true],
+    // Every level runs its inside twice, so this one is stopped.
+    [`^${'(?:'.repeat(16)}\\b${'){1,2}'.repeat(16)}`, 'a b'.repeat(1365), 'RECURSION_LIMIT_EXCEEDED'],
   ])('%s cannot hold the page up', (pattern, value, expected) => {
     // The time is in the work, which is counted, so the end is the same on every machine.
     let left = 128_000;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { activities, selectActivities, selectState, state } from '../../src/index.js';
+import { countValues } from '../../../shared/json.js';
 import { FINISHED, STARTED, frame, respond } from '../support.js';
 
 const TARGETS = {
@@ -51,5 +52,36 @@ describe.each(Object.entries(TARGETS))('the caps on a patch of %s', (name, { eve
     const again = await run({ a: list, b: [1, 2, 3] }, ...freed);
     expect([again.result.status, (again.value as { a: unknown[] }).a.length]).toEqual(['finished', 99_997]);
     expect((await run({ a: list, b: [1, 2, 3] }, ...freed, add)).result).toEqual(refused('maxPatchedValues'));
+  });
+});
+
+describe('a state that goes back with every request', () => {
+  const run = async (...events: object[]) => {
+    const { result, client } = await respond([frame(STARTED, ...events, FINISHED)], { families: [state()] });
+    return { result, value: selectState(client.store) as unknown[] | undefined };
+  };
+  const over = { status: 'rejected', failure: { kind: 'limit', limit: 'maxPatchedValues', message: 'over maxPatchedValues (100000)' } };
+
+  it('is taken with 100,000 values from a snapshot too, and refused with one more', async () => {
+    const list = (length: number) => ({ type: 'STATE_SNAPSHOT', snapshot: Array.from({ length }, () => 0) });
+    const full = await run(list(99_999));
+    expect([full.result.status, full.value?.length]).toEqual(['finished', 99_999]);
+    expect(await run(list(100_000))).toEqual({ result: over, value: undefined });
+  });
+
+  it('is counted as the server counts it: a text is one more for every 16 characters', () => {
+    // `values_are_counted_as_a_page_counts_them` in crates/forma-ag-ui/tests/builder.rs has the same value.
+    expect(countValues({ a: ['x'.repeat(15), 'é'.repeat(16), '\u{1F600}'.repeat(8), null, true, 1.5], ['k'.repeat(99)]: {} })).toBe(11);
+  });
+
+  it('holds the copies of a long text to a bound as well', async () => {
+    const copy = { op: 'copy', from: '/0', path: '/-' };
+    const text = { type: 'STATE_SNAPSHOT', snapshot: ['x'.repeat(100_000)] };
+    const { result, value } = await run(text, ...Array.from({ length: 50 }, () => ({ type: 'STATE_DELTA', delta: [copy] })));
+    expect(result).toEqual(over);
+    // 6,251 for each text of 100,000 characters.
+    expect(value).toHaveLength(15);
+    // The largest text of one event is taken.
+    expect((await run({ type: 'STATE_SNAPSHOT', snapshot: 'x'.repeat(1_048_000) })).result.status).toBe('finished');
   });
 });

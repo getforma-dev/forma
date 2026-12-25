@@ -31,7 +31,7 @@ export const names = (all: Iterable<string>): string => [...all].join(', ') || '
 
 export interface Worked { readonly type: Single; /** A setting it is worked out from can be. */ readonly absent: boolean; readonly expression?: string }
 
-/** The type of a rule's value, and its expression over `props` and `row`. An `inPage` value has no expression: a function beside the view makes it. */
+/** The type of a rule's value, and its expression over `props`, `row` and `has` (see `Has` in renderer/parts.ts). An `inPage` value has no expression: a function beside the view makes it. */
 export function evaluate(target: string, rule: Rule, props: Sources, row: RowsOf | undefined, refuse: Refuse): Worked {
   const said = `derive["${target}"]`;
   if ('inPage' in rule) return { type: { kind: kindOf(rule.inPage) }, absent: false };
@@ -42,10 +42,10 @@ export function evaluate(target: string, rule: Rule, props: Sources, row: RowsOf
     const held = source.type.kind === 'list' ? source.type.item : source.type;
     if (held.kind !== 'string' || held.role !== undefined) return refuse(`${said}: "${rule.keyIn}" holds no key and no list of keys. It must be a text or a list of texts. For anything else use inPage`, rule.at);
     const [key, setting] = [member('row', row.key), member('props', rule.keyIn)];
-    if (source.type.kind === 'list') return { type: { kind: 'boolean' }, absent: false, expression: `${setting}.some(each => each === ${key})` };
+    if (source.type.kind === 'list') return { type: { kind: 'boolean' }, absent: false, expression: `has(${setting}, ${key})` };
     if (source.first === undefined) return { type: { kind: 'boolean' }, absent: false, expression: `${key} === ${setting}` };
     // A state can outlive the row it names. It then counts as its first value.
-    return { type: { kind: 'boolean' }, absent: false, expression: `${key} === (${member('props', row.list)}.some(each => ${member('each', row.key)} === ${setting}) ? ${setting} : ${literal(source.first)})` };
+    return { type: { kind: 'boolean' }, absent: false, expression: `${key} === (has(${member('props', row.list)}, ${setting}, ${literal(row.key)}) ? ${setting} : ${literal(source.first)})` };
   }
 
   const results: Value[] = [];

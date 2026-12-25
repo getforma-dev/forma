@@ -1,4 +1,5 @@
 // The renderer's core on a real page. Every test counts what the DOM was asked to do.
+import type { Json } from '../src/index.js';
 import type { Counts, Rig } from './pages/rig.js';
 import { expect, test } from './support/page.js';
 declare const rig: Rig;
@@ -71,7 +72,8 @@ test.describe('what a change touches', () => {
       set.send(messages.components([{ id: 'a', component: 'Probe', text: 'a' }]), messages.components([{ id: 'c', component: 'Button', child: 'b', action: { event: { name: 'go' } } }]));
       return { runs: Object.fromEntries(runs), counts: set.count(), html: set.find('.a2ui-card').innerHTML.replaceAll(/<!--.*?-->/g, '') };
     });
-    expect(seen).toEqual({ runs: { b: 1, 'b effect': 1 }, counts: dom({ created: 4, removed: 5 }), html: '<button type="button" class="a2ui-button" data-a2ui-id="c"><output title="b" data-a2ui-id="b"></output></button>' });
+    expect(seen).toEqual({ runs: { b: 1, 'b effect': 1 }, counts: dom({ created: 9, removed: 5 }), html: '<button type="button" class="a2ui-button" data-variant="default" aria-describedby="a2ui-s::root:child:c:" data-a2ui-id="c"><output title="b" data-a2ui-id="b"></output>'
+      + '<span class="a2ui-notes" id="a2ui-s::root:child:c:" aria-hidden="true"><span class="a2ui-error"></span><span class="a2ui-hint"></span></span></button>' });
   });
 
   test('the same type from another catalog is another component', async ({ page }) => {
@@ -147,7 +149,7 @@ test.describe('what cannot be drawn', () => {
     const seen = await page.evaluate(async () => {
       const cards = Array.from({ length: 15 }, (_, level) => ({ id: `c${level}`, component: 'Card', child: level === 14 ? 'kids' : `c${level + 1}` }));
       const set = rig.draw({ dataModel: {}, components: [{ id: 'root', component: 'Card', child: 'c0' }, ...cards, { id: 'kids', component: 'List', children: { path: 'kids', componentId: 'root' } }] });
-      const kids = (levels: number): object => (levels === 0 ? {} : { kids: [kids(levels - 1)] });
+      const kids = (levels: number): Json => (levels === 0 ? {} : { kids: [kids(levels - 1)] });
       set.surface.dataModel.set('/kids', [kids(1)]);
       await null;
       const levels = (): number => Math.max(...set.findAll('[data-a2ui-id]').map(element => { let count = 0; for (let at = element.parentElement?.closest('[data-a2ui-id]'); at; at = at.parentElement?.closest('[data-a2ui-id]')) count += 1; return count; }));
@@ -171,7 +173,7 @@ test.describe('what cannot be drawn', () => {
     expect(seen).toEqual({ drawn: 10_000, reports: ['RECURSION_LIMIT_EXCEEDED'] });
   });
 
-  test('a component that is never sent is held for each row up to twenty thousand times, whoever writes the rows', async ({ page }) => {
+  test('a component that is never sent counts for each row like one that is drawn, up to ten thousand, whoever writes the rows', async ({ page }) => {
     const seen = await page.evaluate(async () => {
       const { messages } = rig;
       type Instances = ReturnType<ReturnType<typeof rig.draw>['view']['instances']>;
@@ -218,17 +220,20 @@ test.describe('what cannot be drawn', () => {
     });
     const cut = 'RECURSION_LIMIT_EXCEEDED';
     expect(seen.before).toEqual([1 + 99 + 99 * 99, 100, []]);
-    expect(seen.after).toEqual([1 + 99 + 99 * 99, 100, [`${cut} cell`]]);
-    expect(seen.written).toEqual([20_000, 5001, [`${cut} cell`]]);
-    // Ten thousand are drawn: the root, the field, the list, and as many of its rows as fit.
-    expect(seen.typed).toEqual([20_000, 9998, [`${cut} cell`, `${cut} row`]]);
-    // Most of these are inside themselves for the same row, so they are held and not drawn.
+    // FORMA-565: there is one count. A component has a place whether it is drawn or not, and 10,000 have one. It was
+    // 20,000 held of which 10,000 were drawn, so these numbers were 20,000 with 5,001 and 9,998 lists.
+    // The 99 rows that were there keep their 99 cells each. Of the 4,901 that come, 99 find a place, and no cell of theirs.
+    expect(seen.written).toEqual([10_000, 199, [`${cut} row`, `${cut} cell`]]);
+    expect(seen.after).toEqual([1 + 99 + 99 * 99, 100, [`${cut} row`, `${cut} cell`]]);
+    // The root, the field, the list, and as many of its rows as fit. None of them has a cell.
+    expect(seen.typed).toEqual([10_000, 9998, [`${cut} row`, `${cut} cell`]]);
+    // Many of these are inside themselves for the same row, so they have a place and are not drawn.
     const [held, lists, codes] = seen.cyclic as [number, number, string[]];
-    expect([held, lists < 10_000, codes.sort()]).toEqual([20_000, true, ['CYCLIC_REFERENCE root', `${cut} root`]]);
+    expect([held, lists < 10_000, codes.sort()]).toEqual([10_000, true, ['CYCLIC_REFERENCE root', `${cut} root`]]);
     expect(seen.text).toBe('on');
   });
 
-  test('a list that was cut is made again when the component it names is sent, and one message may replace all that is held', async ({ page }) => {
+  test('a list that was cut is made again when there is room, and one message may replace all that is held', async ({ page }) => {
     const seen = await page.evaluate(async () => {
       const { messages } = rig;
       const list = (id: string, path: string, componentId: string): object => ({ id, component: 'List', children: { path, componentId } });
@@ -253,9 +258,11 @@ test.describe('what cannot be drawn', () => {
       await step();
       return { steps, texts: set.findAll('.a2ui-text').length };
     });
-    const cut = ['RECURSION_LIMIT_EXCEEDED z'];
-    // With the root and the three lists the second step holds twenty thousand, so none of the third list is made.
-    expect(seen).toEqual({ steps: [[[0, 9990, 0], []], [[10_000, 9996, 0], cut], [[0, 500, 0], cut], [[0, 500, 9000], cut]], texts: 9000 });
+    const cut = ['RECURSION_LIMIT_EXCEEDED x', 'RECURSION_LIMIT_EXCEEDED z'];
+    // FORMA-565: there is one count of 10,000 places, where 20,000 were held. With the root and the three lists the
+    // second list fills it in the second step, so none of the first and the third is made: that was [10,000, 9,996, 0].
+    // In the third step they come when the second lets go, and not only when their component is sent: that was [0, 500, 0].
+    expect(seen).toEqual({ steps: [[[0, 9990, 0], []], [[0, 9996, 0], cut], [[0, 500, 9000], cut], [[0, 500, 9000], cut]], texts: 9000 });
   });
 
   test('rows that make room for others do not count against the ten thousand', async ({ page }) => {
@@ -538,7 +545,7 @@ test('a component may change the list it stands in while it is being drawn for t
     describeView(view);
     return [set.host.querySelector('.a2ui-column')!.innerHTML.replaceAll(/<!--.*?-->/g, ''), set.processor.activeSubscriptions(), rig.errors];
   });
-  expect(seen).toEqual(['<span class="a2ui-text" data-a2ui-id="new">new</span><i data-a2ui-id="calls"></i>', 0, []]);
+  expect(seen).toEqual(['<span class="a2ui-text" data-variant="body" data-a2ui-id="new">new</span><i data-a2ui-id="calls"></i>', 0, []]);
 });
 
 test('every value is brought to its declared type', async ({ page }) => {

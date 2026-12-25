@@ -4,7 +4,7 @@ import { createComputed } from '@getforma/core';
 import type { Schema, SchemaNode } from '../../../shared/check.js';
 import { toBoolean, toNumber, toText } from '../engine/coerce.js';
 import { isObject, own } from '../engine/json.js';
-import type { Parts } from './parts.js';
+import type { ComponentParts } from './parts.js';
 import type { Count, RenderContext } from './types.js';
 
 export type Get = () => unknown;
@@ -54,7 +54,7 @@ const NONE: readonly never[] = /* @__PURE__ */ Object.freeze([]);
 const settled = <T>(before: readonly T[], now: readonly T[]): readonly T[] => (now.length === before.length && now.every((each, index) => each === before[index]) ? before : now);
 
 /** Says in development, once for a component and a setting, that a value is there and was left out. */
-function misfit(reading: Reading, path: string, needs: () => string): void {
+export function misfit(reading: Pick<Reading, 'context'>, path: string, needs: () => string): void {
   if (process.env.NODE_ENV !== 'production') {
     const { context } = reading;
     context.report({ code: 'DATA_ERROR', level: 'warning', path: `/${path.replaceAll('.', '/')}`, message: `Component "${context.componentId}": "${path}" needs ${needs()}, and got something else. The component is drawn without it.` });
@@ -74,7 +74,7 @@ export function formsOf(schema: Schema, at: number): number[] {
  * Reads the types of one component out of its table. `at` is the place of a type there, or the one word that a value can
  * be. `path` is the name of a setting, with a dot before each field inside it.
  */
-export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: Parts<never>, rules: readonly Rule[]): (at: number | string, path: string) => Kind {
+export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: ComponentParts<never>, rules: readonly Rule[]): (at: number | string, path: string) => Kind {
   const kindOf = (at: number | string, path: string): Kind => {
     if (typeof at === 'string') return single({ v: [at] }, path);
     const node = schema[formsOf(schema, at)[0] ?? at] ?? {};
@@ -101,7 +101,8 @@ export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: Parts<neve
       if (v !== undefined) return v.find(each => each === value);
       if (t === 'boolean') return toBoolean(value);
       if (t === 'string') {
-        const text = toText(value);
+        // Every row of a template may show the same object, and its text is made once for all of them.
+        const text = typeof value === 'object' ? context.text(value) : toText(value);
         count(text.length);
         // A table may hold a choice of words as a pattern.
         return (x?.test(text) ?? true) ? (mark === undefined ? text : context.media(text)) : undefined;
@@ -159,7 +160,7 @@ export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: Parts<neve
     return {
       fit(value, reading) {
         const found = new Map<string, Raw>();
-        entries(value, reading, path).forEach((row, index) => {
+        entries(value, reading, path, true).forEach((row, index) => {
           const id = named === undefined ? String(index) : isObject(row) ? named[1].fit(own(row, named[0]), reading) as string | undefined : undefined;
           if (isObject(row) && id !== undefined && !found.has(id)) found.set(id, fitted(fields, row, reading));
           // A null stands where a row was taken away.
@@ -194,12 +195,19 @@ export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: Parts<neve
 /** The view names the component by a member of its own. What it holds is no value for a view. */
 const childKind = (child: 'child' | 'children'): Kind => ({ child, fit: value => value, show: (now, { context }, way) => () => context[child](way, now) });
 
-const fitted = (fields: Fields, value: Raw, reading: Reading): Raw => Object.fromEntries(fields.map(([name, kind]) => [name, kind.fit(own(value, name), reading)]));
+function fitted(fields: Fields, value: Raw, reading: Reading): Raw {
+  // Each field is brought to its type, whether the entry has it or not.
+  reading.count(0, fields.length);
+  return Object.fromEntries(fields.map(([name, kind]) => [name, kind.fit(own(value, name), reading)]));
+}
 
-/** The entries of a list. Each counts as a character at least, because every row of a template may read the same long list of numbers. */
-function entries(value: unknown, reading: Reading, path: string): readonly unknown[] {
+/**
+ * The entries of a list. Each is looked at, and counts as a character at least, because every row of a template may read
+ * the same long list of numbers. Where each becomes a row of a list in the view, it counts as one of those too.
+ */
+function entries(value: unknown, reading: Reading, path: string, rows = false): readonly unknown[] {
   if (Array.isArray(value)) {
-    reading.count(value.length);
+    reading.count(value.length, value.length, rows ? value.length : 0);
     return value;
   }
   if (value !== null && value !== undefined) misfit(reading, path, () => 'a list');

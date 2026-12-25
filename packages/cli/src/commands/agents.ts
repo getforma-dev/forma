@@ -46,7 +46,8 @@ export function fileLine(file: AgentsFile, shown: string): string {
 export function outcomeTail(data: Pick<AgentsOutcome, 'steps' | 'entry' | 'next'>): string[] {
   const [first, ...rest] = data.steps.map((step) => `step: ${stripUnsafe(step)}`);
   const lines = first === undefined ? [] : [first];
-  if (data.entry) for (const line of data.entry.text.split('\n')) lines.push(`  ${stripUnsafe(line)}`);
+  // As it is: userEntry escaped what stripUnsafe would drop or fold, and the user copies it (BB-274).
+  if (data.entry) for (const line of data.entry.text.split('\n')) lines.push(`  ${line}`);
   lines.push(...rest);
   for (const line of data.next) lines.push(`next: ${stripUnsafe(line)}`);
   return lines;

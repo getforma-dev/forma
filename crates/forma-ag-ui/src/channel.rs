@@ -4,6 +4,7 @@ use std::convert::Infallible;
 use std::fmt;
 use std::future::{poll_fn, Future};
 use std::pin::{pin, Pin};
+use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -14,6 +15,7 @@ use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{interval_at, timeout, Instant};
 
+use crate::limits::Slot;
 use crate::run::{abandoned, Sink};
 use crate::sse::{frame, KEEP_ALIVE, RESPONSE_HEADERS};
 use crate::types::Event;
@@ -64,6 +66,8 @@ pub struct RunStream {
     /// The last event sent was the end of a run.
     ended: bool,
     canceller: Canceller,
+    /// Goes with the last event, before the page can answer it.
+    slot: Option<Arc<Slot>>,
 }
 
 #[derive(Debug)]
@@ -106,6 +110,20 @@ impl RunStream {
             tail: Vec::new().into_iter(),
             ended: false,
             canceller,
+            slot: None,
+        }
+    }
+
+    /// Counts as an open run of its owner until the page has all of it or is gone.
+    pub(crate) fn holding(mut self, slot: Option<Arc<Slot>>) -> Self {
+        self.slot = slot;
+        self
+    }
+
+    fn passes(&mut self, ends: bool) {
+        self.ended = ends;
+        if ends {
+            self.slot = None;
         }
     }
 
@@ -152,7 +170,7 @@ impl Stream for RunStream {
                 return Poll::Ready(Some(Ok(Bytes::from_static(KEEP_ALIVE))));
             }
             Poll::Ready(Some(Line::Event { frame, ends })) => {
-                self.ended = ends;
+                self.passes(ends);
                 return Poll::Ready(Some(Ok(frame)));
             }
             Poll::Ready(None) => {}
@@ -165,7 +183,7 @@ impl Stream for RunStream {
             None if self.ended => return Poll::Ready(None),
             None => abandoned(None),
         };
-        self.ended = ends(&event);
+        self.passes(ends(&event));
         match frame(&event) {
             Ok(bytes) => Poll::Ready(Some(Ok(bytes.into()))),
             Err(_) => Poll::Ready(None),

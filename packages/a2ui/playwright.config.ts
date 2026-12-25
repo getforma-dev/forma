@@ -11,6 +11,8 @@ export default defineConfig<{ mode: Mode }>({
   // Not in this package: the check's scheduler takes a new file here for a changed input.
   outputDir: '../../test-results/a2ui',
   timeout: 30_000,
+  // One file for all systems: what is kept is text.
+  snapshotPathTemplate: '{testDir}/fixtures/{arg}{ext}',
   workers: 2,
   fullyParallel: true,
   use: {
@@ -20,6 +22,6 @@ export default defineConfig<{ mode: Mode }>({
   projects: [
     { name: 'chromium' },
     // Once more with the build of core that warns, of two rows with one key for example. A warning fails the test.
-    { name: 'chromium-development', testMatch: ['**/rules.spec.ts', '**/surfaces.spec.ts', '**/focus.spec.ts'], use: { mode: 'development' } },
+    { name: 'chromium-development', testMatch: ['**/rules.spec.ts', '**/surfaces.spec.ts', '**/focus.spec.ts', '**/fallbacks.spec.ts', '**/streaming.spec.ts'], use: { mode: 'development' } },
   ],
 });

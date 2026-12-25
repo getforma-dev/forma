@@ -1,3 +1,5 @@
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { createShow, createSignal, h } from '@getforma/core';
 import { expect, it } from 'vitest';
 import { basicCatalog } from '../../src/basic.js';
@@ -28,6 +30,54 @@ it('a list in a createShow lets go of what it follows each time it closes, also 
   expect(seen()).toEqual(['Ada,Bob,Cy', 4, 1]);
   view.dispose();
   expect(processor.activeSubscriptions()).toBe(0);
+});
+
+it('a list whose rows move lets go of what it follows when it closes, also when a row that has left is asked where it was', async () => {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc') as () => void;
+  const [open, setOpen] = createSignal(false);
+  /** What each list was made with. Whatever still follows the component holds on to it. */
+  const made: WeakRef<object>[] = [];
+  const list = (context: RenderContext): Node => {
+    const now = (): object => ({ componentId: 'row', path: '/rows' });
+    made.push(new WeakRef(now));
+    return h('section', null, context.children('children', now));
+  };
+  let rows: RenderContext[] = [];
+  const row: ComponentImplementation = { render: context => { rows.push(context); return h('p', null, context.prop('text')); } };
+  const { Row, Text } = basicCatalog.components;
+  const impl: ComponentImplementation = { render: context => h('div', null, createShow(open, () => list(context))) };
+  const catalog = { ...basicCatalog, components: { ...basicCatalog.components, Row: { ...Row!, impl }, Text: { ...Text!, impl: row } } };
+  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog], ...optionsFor('permissive') });
+  const components = [{ id: 'root', component: 'Row', children: [], '@metadata': { extensions: { dev_getforma_key: { version: 1, path: 'id' } } } }, { id: 'row', component: 'Text', text: { '@path': 'id' } }];
+  processor.processMessages({ version: '1.0', createSurface: { surfaceId: 's', catalogId: catalog.id, dataModel: { rows: [] }, components } });
+  const { dataModel } = processor.surface('s')!;
+  const view = mountSurface(processor.surface('s')!, document.createElement('main'));
+  const places = (): string[] => rows.map(({ scope }) => scope.path);
+  for (let time = 0; time < 100; time += 1) {
+    dataModel.set('/rows', ['a', 'b', 'c'].map(id => ({ id })));
+    setOpen(true);
+    dataModel.set('/rows', ['c', 'a'].map(id => ({ id })));
+    expect([view.element.querySelector('section')!.textContent, places()]).toEqual(['ca', ['/rows/1', '/rows/1', '/rows/0']]);
+    setOpen(false);
+    dataModel.set('/rows', []);
+    expect(places()).toEqual(['/rows/1', '/rows/1', '/rows/0']);
+    rows = [];
+  }
+  expect([made.length, processor.activeSubscriptions()]).toEqual([100, 0]);
+  // A WeakRef holds on to what it refers to until the end of the task that made it.
+  // And one collection need not find all: what a finished task still refers to goes with the next one.
+  const held = (): number => made.filter(each => each.deref()).length;
+  for (let time = 0; time < 10; time += 1) {
+    await new Promise(resolve => setTimeout(resolve));
+    collect();
+    // To look at one keeps it until the end of the task too.
+    await new Promise(resolve => setTimeout(resolve));
+    if (held() < 2) break;
+  }
+  // The last one may still be in use.
+  expect(held()).toBeLessThan(2);
+  view.dispose();
 });
 
 it.each<[string, object, (context: RenderContext) => Node]>([

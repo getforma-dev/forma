@@ -5,10 +5,11 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { emitCatalog, writeCatalog } from '../../src/build/index.ts';
 import {
-  action, bound, choice, date, dateTime, defineCatalog, defineComponent, keyIn, listOf, media, named, number, object, optional, rows, string, when, type Component,
+  action, bound, choice, date, dateTime, defineCatalog, defineComponent, keyIn, listOf, media, named, number, object, optional, rows, string, when, type DeclaredComponent,
 } from '../../src/define.ts';
 import { A2UI_SCHEMA, A2UI_SCHEMA_ID } from '../../src/generated/schema.js';
-import { extendSchema, type CatalogParts, type Parts } from '../../src/index.js';
+import { extendSchema, type CatalogParts, type ComponentParts } from '../../src/index.js';
+import type { Has } from '../../src/renderer/parts.js';
 import controls from '../fixtures/controls/catalog.ts';
 import reports from '../fixtures/reports/catalog.ts';
 import { bundlePage, GENERATED, loadPage } from './page.ts';
@@ -74,20 +75,22 @@ it('a check names what is out of date and writes nothing', () => {
   }
 });
 
-type Rules = Readonly<Record<string, (props: object, row?: object) => unknown>>;
+type Rules = Readonly<Record<string, (props: object, row?: object, has?: Has) => unknown>>;
+/** What a page hands to a rule, in its plainest form. */
+const has: Has = (list, value, field) => list.some(each => (field === undefined ? each : each[field]) === value);
 
 it('the page holds each rule as an expression that gives the declared answer', async () => {
   const { parts } = await loadPage();
-  const { derive: table = {} } = parts.components.SummaryTable as Parts<never>;
-  const { derive: picker = {}, first, state, defaults, keys, later } = parts.components.PeriodPicker as Parts<never>;
+  const { derive: table = {} } = parts.components.SummaryTable as ComponentParts<never>;
+  const { derive: picker = {}, first, state, defaults, keys, later } = parts.components.PeriodPicker as ComponentParts<never>;
   const [current, rules] = [(table as Rules)['rows.current'], picker as Rules];
   expect([current?.({ selected: 'a' }, { id: 'a' }), current?.({ selected: 'a' }, { id: 'b' }), current?.({}, { id: 'a' })]).toEqual([true, false, false]);
   expect([rules.kind?.({ mode: 'one' }), rules.kind?.({ mode: 'several' })]).toEqual(['radio', 'checkbox']);
-  expect([rules['periods.picked']?.({ chosen: ['May', 'June'] }, { name: 'June' }), rules['periods.picked']?.({ chosen: [] }, { name: 'June' })]).toEqual([true, false]);
+  expect([rules['periods.picked']?.({ chosen: ['May', 'June'] }, { name: 'June' }, has), rules['periods.picked']?.({ chosen: [] }, { name: 'June' }, has)]).toEqual([true, false]);
   expect([rules['periods.mark']?.({}, { picked: true }), rules['periods.mark']?.({}, { picked: false })]).toEqual(['on', 'off']);
   expect({ first, state, defaults, keys }).toEqual({ first: { 'periods.hidden': false }, state: { search: '' }, defaults: { mode: 'one', most: 3, searchable: true }, keys: { periods: 'name' } });
   expect((later as Rules)['periods.hidden']?.({ search: 'MA' }, { name: 'May' })).toBe(false);
-  expect((parts.components.SummaryTable as Parts<never>).defaults).toEqual({ 'rows.tone': 'plain' });
+  expect((parts.components.SummaryTable as ComponentParts<never>).defaults).toEqual({ 'rows.tone': 'plain' });
 });
 
 it("the page's table starts with the package's own rows, and one generated over others is refused", async () => {
@@ -143,7 +146,7 @@ it('what a model gets wrong when it is not told is told, however deep it stands'
 });
 
 /** The files and the page of a catalog with one component, Sample. */
-async function sample(component: Component): Promise<{ text: (file: string) => string; page: CatalogParts }> {
+async function sample(component: DeclaredComponent): Promise<{ text: (file: string) => string; page: CatalogParts }> {
   const folder = mkdtempSync(join(tmpdir(), 'forma-a2ui-sample-'));
   try {
     writeFileSync(join(folder, 'Sample.ts'), 'export const Sample = () => null;\n');
@@ -187,7 +190,7 @@ it('a default of a shared type reaches the document, the page, the types and the
   const Tone = named('Tone', choice('good', 'bad'), 'What it means.');
   const { page, text } = await sample(defineComponent({ description: 'One.', props: { tone: optional(Tone, 'bad'), other: Tone, open: optional(Tone) } }));
   expect((JSON.parse(text('catalog.json')) as { components: object }).components).toMatchObject({ Sample: { properties: { tone: { $ref: '#/$defs/Tone', default: 'bad' } }, required: ['component', 'other'] } });
-  expect((page.components.Sample as Parts<never>).defaults).toEqual({ tone: 'bad' });
+  expect((page.components.Sample as ComponentParts<never>).defaults).toEqual({ tone: 'bad' });
   expect(text('types.ts')).toContain("  tone: 'good' | 'bad';\n");
   expect(text('types.ts')).toContain("  open?: 'good' | 'bad';\n");
   expect(text('instructions.md')).toContain('  tone?: Tone = "bad"\n  other: Tone\n  open?: Tone\n');
@@ -214,9 +217,9 @@ it('a state that names no row counts as its first value, and a rule over what ca
     state: { open: 'a' },
     derive: { 'steps.current': keyIn('open'), width: when('size', { small: 1, large: 2 }), height: when('fixed', { small: 1, large: 2 }) },
   }));
-  const rules = (page.components.Sample as Parts<never>).derive as Rules;
+  const rules = (page.components.Sample as ComponentParts<never>).derive as Rules;
   const steps = [{ id: 'a' }, { id: 'b' }];
-  const current = (open: string): unknown[] => steps.map(step => rules['steps.current']?.({ open, steps }, step));
+  const current = (open: string): unknown[] => steps.map(step => rules['steps.current']?.({ open, steps }, step, has));
   expect([current('a'), current('b'), current('gone')]).toEqual([[true, false], [false, true], [true, false]]);
   expect([rules.width?.({ size: 'small' }), rules.width?.({ size: 'large' }), rules.width?.({})]).toEqual([1, 2, undefined]);
   expect(text('types.ts')).toContain('  width?: number;\n');

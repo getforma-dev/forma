@@ -9,22 +9,30 @@ export default fromDocument(document, {
   ChoicePicker: {
     keys: { options: 'value' }, state: { filter: '' },
     derive: {
+      // The data may name several options where one can be chosen. `spare` is each after the first: nothing is, until the page runs.
+      group: inPage(''), picked: inPage(''), 'options.named': keyIn('value'), 'options.spare': inPage(false),
+      'options.chosen': when('options.named', { true: when('options.spare', { true: false, false: true }), false: false }),
+      'options.hidden': inPage(false),
       type: when('variant', { multipleSelection: 'checkbox', mutuallyExclusive: 'radio' }),
-      'options.chosen': keyIn('value'), 'options.hidden': inPage(false),
+      role: when('variant', { multipleSelection: 'group', mutuallyExclusive: 'radiogroup' }),
     },
   },
   DateTimeInput: {
+    state: { stage: '', form: '' },
     derive: {
       type: when('enableDate', {
         true: when('enableTime', { true: 'datetime-local', false: 'date' }),
         false: when('enableTime', { true: 'time', false: 'date' }),
       }),
       shown: inPage(''), earliest: inPage(''), latest: inPage(''),
+      wrong: inPage(false), problem: inPage(''), advice: inPage(''), quiet: inPage(''),
     },
   },
   Icon: { derive: { path: inPage('') } },
-  Modal: { state: { open: false } },
-  Slider: { derive: { step: inPage('any') } },
+  // An image without the attribute is read out by its address.
+  Image: { derive: { alt: inPage('') } },
+  Modal: { state: { open: false, title: '' } },
+  Slider: { derive: { step: inPage('any'), empty: inPage(false), said: inPage('') } },
   Tabs: {
     keys: { tabs: '@index' }, state: { open: '0' },
     derive: {
@@ -35,17 +43,12 @@ export default fromDocument(document, {
     },
   },
   TextField: {
+    state: { stage: '' },
     derive: {
-      type: when('variant', { shortText: 'text', longText: 'text', number: 'text', obscured: 'password' }),
       multiline: when('variant', { shortText: false, longText: true, number: false, obscured: false }),
+      secret: when('variant', { shortText: false, longText: false, number: false, obscured: true }),
+      keyboard: when('variant', { shortText: 'text', longText: 'text', number: 'decimal', obscured: 'text' }),
+      wrong: inPage(false), problem: inPage(''), advice: inPage(''), quiet: inPage(''),
     },
-  },
-}, {
-  // The views that are still to be written, each with its ticket.
-  pending: {
-    Image: 'FORMA-489', Icon: 'FORMA-489', Divider: 'FORMA-489', Video: 'FORMA-489', AudioPlayer: 'FORMA-489',
-    Tabs: 'FORMA-490', Modal: 'FORMA-490',
-    CheckBox: 'FORMA-491', ChoicePicker: 'FORMA-491', Slider: 'FORMA-491',
-    TextField: 'FORMA-492', DateTimeInput: 'FORMA-492',
   },
 });

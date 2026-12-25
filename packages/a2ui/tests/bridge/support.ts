@@ -1,4 +1,4 @@
-import { activities, createAgUiClient, selectActivities, snapshots, state, text, tools, type RunAgentInput, type RunResult } from '../../../ag-ui/src/index.js';
+import { activities, createAgUiClient, interrupts, selectActivities, snapshots, state, text, tools, type RunAgentInput, type RunResult } from '../../../ag-ui/src/index.js';
 import { createSurfaceBridge, type BridgeOptions, type BridgeRequest } from '../../src/ag-ui.js';
 import { functions } from '../../src/basic/functions.js';
 import { MessageProcessor, type A2uiReport, type Catalog, type ProcessorOptions, type UserAction } from '../../src/engine.js';
@@ -60,7 +60,7 @@ export function page({ options, bridging }: { options?: Partial<ProcessorOptions
     const all = [{ type: 'RUN_STARTED', threadId, runId }, ...events, ...(end ? [end.type === 'RUN_FINISHED' ? { threadId, runId, ...end } : end] : [])];
     return new Response(all.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } });
   };
-  const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state(), tools()], fetch: fetch as typeof globalThis.fetch });
+  const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state(), tools(), interrupts()], fetch: fetch as typeof globalThis.fetch });
   let runs = 0;
   return {
     processor, bridge, client, reports, actions, requests,

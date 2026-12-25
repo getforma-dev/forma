@@ -190,3 +190,17 @@ it("three components read from upstream's document give back upstream's own entr
   expect(type).toContain("component: 'Icon'");
   expect(read.get('generated/types.ts')).toContain(type);
 });
+
+it('no name that an author imports is one of the browser, which a file would then have twice', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { Window } = await import('happy-dom');
+  const taken = new Set(Object.getOwnPropertyNames(new Window()).filter(name => /^[A-Z]/.test(name)));
+  expect(taken.has('Node')).toBe(true);
+  const named = (file: string): string[] => {
+    const text = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+    return [...[...text.matchAll(/^export (?:interface|type|const|function|class) (\w+)/gm)].map(([, name]) => name!), ...[...text.matchAll(/^export (?:type )?\{([^}]*)\}/gm)].flatMap(([, list]) => list!.split(',').map(each => each.trim().replace(/^type /, '')))];
+  };
+  const names = ['define.ts', 'index.ts', 'engine.ts', 'basic.ts', 'ag-ui.ts', 'approvals.ts', 'testing.ts'].flatMap(named);
+  expect(names.length).toBeGreaterThan(80);
+  expect(names.filter(name => taken.has(name))).toEqual([]);
+});

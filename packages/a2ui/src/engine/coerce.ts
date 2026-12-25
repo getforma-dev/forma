@@ -56,3 +56,10 @@ export function coerce({ schema, at }: FunctionTable, value: Readonly<Record<str
     Object.fromEntries(Object.entries(value).map(([name, member]) => [name, typed(own(described, name), member)]));
   return members(schema[at]?.p ?? {}, value);
 }
+
+/** How many characters two texts have in common at the beginning. */
+export function sameStart(a: string, b: string): number {
+  let same = 0;
+  while (same < a.length && a[same] === b[same]) same += 1;
+  return same;
+}

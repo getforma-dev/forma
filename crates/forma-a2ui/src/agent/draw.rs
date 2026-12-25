@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use super::answer::{made_up_bindings, messages, not_a_models, size, too_large, APP, MAX_ANSWER};
+use super::answer::{
+    made_up_bindings, messages, not_a_models, refused_patterns, size, too_large, APP, MAX_ANSWER,
+};
 use super::model::{Message, ModelRequest, Provider, Reply};
 use super::repair::{report, Refusal};
 use super::shape::shape;
@@ -349,7 +351,8 @@ impl<'a> Start<'a> {
             }
             let checked = page.check(&message);
             checked.map_err(|problems| refused(&message, problems))?;
-            let problems = made_up_bindings(&message, id, self.app.as_ref());
+            let mut problems = made_up_bindings(&message, id, self.app.as_ref());
+            problems.extend(refused_patterns(&message, id));
             if !problems.is_empty() {
                 return Err(refused(&message, problems));
             }

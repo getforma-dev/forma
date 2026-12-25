@@ -1,8 +1,8 @@
 // An application's own components for the tests: compiled ones, and some written by hand that go wrong.
-import { createEffect, createList, createSignal, h } from '@getforma/core';
+import { createEffect, createList, createShow, createSignal, h } from '@getforma/core';
 import type { Catalog } from '../../src/engine.js';
 import { basicCatalog } from '../../src/basic.js';
-import { component as view, createCatalog, type ComponentImplementation, type Parts, type Placed } from '../../src/index.js';
+import { componentParts as view, createCatalog, type ComponentImplementation, type ComponentParts, type ComponentPlace } from '../../src/index.js';
 import { catalogFromDocument } from '../../src/testing.js';
 
 export const OWN_CATALOG_ID = 'https://example.com/catalogs/own/v1/catalog.json';
@@ -79,6 +79,16 @@ const byHand: Record<string, ComponentImplementation> = {
     },
   },
   Calls: { render: () => { hook.call(); return h('i', null); } },
+  /** Its dialog is inside a part that comes and goes. */
+  Drawer: {
+    render(context) {
+      const text = context.prop('text');
+      return h('div', null, createShow(() => text() !== 'gone', () => {
+        const dialog = h('dialog', { 'aria-label': 'Drawer' }, h('input')) as HTMLDialogElement;
+        return h('section', null, h('button', { type: 'button', onClick: () => context.openDialog(dialog) }, 'Open drawer'), dialog) as HTMLElement;
+      }));
+    },
+  },
   /** It cannot read every text. */
   Picky: { render: context => h('i', null, context.prop('text', value => (value === 'bad' ? broken('reading') : String(value)))) },
   ReturnsNothing: { render: () => null },
@@ -106,7 +116,7 @@ const document = {
 
 const { components } = catalogFromDocument(document);
 const placeOf = (name: string): number => components[name]!.table.at;
-const drawnBy: Record<string, Parts<never> | Placed> = {
+const drawnBy: Record<string, ComponentParts<never> | ComponentPlace> = {
   ...Object.fromEntries(Object.entries(byHand).map(([name, impl]) => [name, { at: placeOf(name), impl }])),
   SummaryTable: view<SummaryTableProps>({ at: placeOf('SummaryTable'), draw: SummaryTable, keys: { rows: 'id' } }),
   Field: view<FieldProps>({ at: placeOf('Field'), draw: Field }),

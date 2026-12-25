@@ -8,13 +8,14 @@ import { catalogsFor } from './catalogs.js';
 import { alwaysRefused, decorate, operationOf, PLANTED, undecorated, UNKNOWN_PROPERTIES, unknownKind, unknownSetting } from './decorate.js';
 import { expand, schemaMessages } from './drivers/messages.js';
 import { runSuites, type Run } from './harness.js';
+import { spoil } from './spoil.js';
 import { engineSuites, isFields, type Case, type Fields, type Suite } from './suites.js';
 
 // Gate G2, the engine's half: `cargo test -p forma-a2ui --test conformance` holds the validator's. CONFORMANCE.md says
 // what each must print. It is judged with no pending list, so nothing unfinished can pass it.
 const text = (path: string): string => readFileSync(resolve(__dirname, path), 'utf8');
-/** Past the console that a test runner may hold back. */
-const print = (...lines: string[]): void => void process.stdout.write(`${lines.join('\n')}\n`);
+/** Past the console that a test runner may hold back. Each entry is one line, whatever upstream named a case: the upstream report reads them. */
+const print = (...lines: string[]): void => void process.stdout.write(`${lines.map(line => line.replace(/[\r\n]/g, ' ')).join('\n')}\n`);
 const UPSTREAM = '../../../../spec/vendor/a2ui/upstream';
 
 /** Every suite file upstream ships, whoever runs it. */
@@ -134,30 +135,9 @@ it('red: each thing that the gate is there for stops it', () => {
   expect(problems({ files: facts.files.filter(file => file !== path) })).toEqual([`${path}: the profile lists this suite, and upstream has no such file`]);
   expect(problems({ thin: [...facts.thin, place] })).toEqual([`${place}: passes and checks little, and weak.json does not list it`]);
   expect(problems({ thin: facts.thin.slice(1) })).toEqual([`${facts.thin[0]}: weak.json lists it, and it is not a pass that checks little`]);
-  expect(problems({ page: facts.page.replace('| engine | 688 |', '| engine | 689 |') })).toEqual([expect.stringMatching(counted)]);
+  expect(problems({ page: facts.page.replace(/(\| engine \| )\d+/, '$10') })).toEqual([expect.stringMatching(counted)]);
   expect(problems({ page: '' })).toEqual([expect.stringMatching(/says nothing$/)]);
 });
-
-/** A category becomes another one that the harness knows. A word it does not know would fail before anything is compared. */
-const otherCategory = (category: unknown): string => (category === 'DataError' ? 'CatalogError' : 'DataError');
-
-/**
- * The case with another expectation. Each value under a member `expect...` is changed, and so is the case's `valid`.
- * The components that must be valid and those that must not change places.
- */
-function spoil(value: unknown, inside = false, top = true): unknown {
-  if (Array.isArray(value)) return inside && value.length === 0 ? ['~'] : value.map(item => spoil(item, inside, false));
-  if (isFields(value)) {
-    if (inside && Object.keys(value).length === 0) return { '~': null };
-    const { validComponents, invalidComponents, ...members } = value;
-    const swapped = { ...members, ...(invalidComponents !== undefined && { validComponents: invalidComponents }), ...(validComponents !== undefined && { invalidComponents: validComponents }) };
-    if (validComponents !== undefined || invalidComponents !== undefined) return swapped;
-    return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, inside && key === 'category' ? otherCategory(member) : spoil(member, inside || key.startsWith('expect') || (top && key === 'valid'), false)]));
-  }
-  if (!inside) return value;
-  if (value === null) return { '~': '~' };
-  return typeof value === 'boolean' ? !value : typeof value === 'number' ? (value === 0 ? 1 : -2 * value) : `${String(value)}~`;
-}
 
 it('every pass that counts fails when what its case expects is changed', async () => {
   // A case that nothing checks would still pass.

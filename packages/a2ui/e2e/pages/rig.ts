@@ -1,7 +1,7 @@
 // The page of the renderer's tests: a processor, a place to draw in, and a count of what the DOM was asked to do.
 import * as core from '@getforma/core';
-import { basicCatalog } from '../../src/basic.js';
-import { MessageProcessor, mountSurface, renderSurfaces, STRICT_VALIDATION, type A2uiReport, type MountOptions, type SurfaceModel, type SurfaceView, type UserAction } from '../../src/index.js';
+import { basicCatalog, createBasicCatalog, richText } from '../../src/basic.js';
+import { MessageProcessor, mountSurface, renderStatuses, renderSurfaces, STRICT_VALIDATION, type A2uiReport, type MountOptions, type SurfaceModel, type SurfaceView, type UserAction } from '../../src/index.js';
 import { createView, drawRoot, type Instance, type Position } from '../../src/renderer/kernel.js';
 import type { ComponentImplementation } from '../../src/renderer/types.js';
 import { describeView, type ViewNode } from '../../src/testing.js';
@@ -41,11 +41,11 @@ function counter(host: Node): (() => Counts) & { stop(): void } {
   return Object.assign(count, { stop: () => { observer.disconnect(); known.clear(); } });
 }
 
-const message = (operation: string, body: Body): Body => ({ version: '1.0', [operation]: body });
+const message = (operation: string, body: object): Body => ({ version: '1.0', [operation]: body });
 /** The messages of one surface. `s` unless another id is given. */
 const messages = {
-  create: (body: Body = {}, surfaceId = 's'): Body => message('createSurface', { surfaceId, catalogId: OWN_CATALOG_ID, ...body }),
-  components: (components: Body[], surfaceId = 's'): Body => message('updateComponents', { surfaceId, components }),
+  create: (body: object = {}, surfaceId = 's'): Body => message('createSurface', { surfaceId, catalogId: OWN_CATALOG_ID, ...body }),
+  components: (components: object[], surfaceId = 's'): Body => message('updateComponents', { surfaceId, components }),
   data: (path: string, value: unknown, surfaceId = 's'): Body => message('updateDataModel', { surfaceId, path, value }),
   remove: (surfaceId = 's'): Body => message('deleteSurface', { surfaceId }),
 };
@@ -55,9 +55,15 @@ const withBasic = (catalog: typeof basicCatalog): typeof basicCatalog => ({ ...c
 const controls = withBasic(controlsCatalog);
 const figures = withBasic(reportsCatalog);
 
+/** The Basic Catalog as a page has it that draws Markdown, and brings one icon of its own. */
+const replaced = {
+  ...createBasicCatalog({ components: { Text: { impl: richText }, Icon: { later: { path: ({ name }: { name?: string }) => (name === 'home' ? 'M4 4h16v16H4z' : '') } } } }),
+  id: 'https://example.com/catalogs/replaced/v1/catalog.json',
+};
+
 /** A processor and an empty place on the page. It takes what upstream's permissive settings take, so the renderer meets all of it. */
 function stage() {
-  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [ownCatalog, basicCatalog, controls, figures], ...optionsFor('permissive') });
+  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [ownCatalog, basicCatalog, replaced, controls, figures], ...optionsFor('permissive') });
   const host = document.createElement('main');
   document.body.append(host);
   const reports: A2uiReport[] = [];
@@ -69,7 +75,7 @@ function stage() {
 }
 
 /** A stage with the surface `s` drawn on it, counted from there. */
-function draw(body: Body, options?: MountOptions) {
+function draw(body: object, options?: MountOptions) {
   const set = stage();
   set.send(messages.create(body));
   const surface = set.processor.surface('s');
@@ -79,9 +85,21 @@ function draw(body: Body, options?: MountOptions) {
   return { ...set, surface, view, first, find: (selector: string) => set.host.querySelector<HTMLElement>(selector)!, findAll: (selector: string) => [...set.host.querySelectorAll<HTMLElement>(selector)] };
 }
 
+/** The surface `s` drawn on a stage, with nothing counted: for a surface of many thousand nodes. */
+function show(body: object, options?: MountOptions) {
+  const set = stage();
+  set.count.stop();
+  set.send(messages.create(body));
+  const surface = set.processor.surface('s');
+  if (surface === undefined) throw new Error(JSON.stringify(set.reports));
+  const view = mountSurface(surface, set.host, options);
+  return { ...set, surface, view, findAll: (selector: string) => [...set.host.querySelectorAll<HTMLElement>(selector)] };
+}
+
 /**
- * The nodes a server would send for what `view` shows: the same elements, with core's comments around each list and each
- * bound text, and the key on each row. `keyOf` gives the key of a row that a component's own list made.
+ * The nodes a server would send for what `view` shows: the same elements, with core's comments around each list, each
+ * part that comes and goes and each bound text, and the key on each row. `keyOf` gives the key of a row that a
+ * component's own list made. The ids are those that `adopt` uses, because the view may still be on the page.
  */
 function serve(view: SurfaceView, keyOf: (row: Element) => string | undefined): HTMLElement {
   const drawn = [...view.element.querySelectorAll('[data-a2ui-id]')];
@@ -95,11 +113,12 @@ function serve(view: SurfaceView, keyOf: (row: Element) => string | undefined): 
   };
   visit(view.instances());
   const copy = (node: Node): Node[] => {
-    if (node instanceof Comment) return [document.createComment(node.data === 'forma-list-start' ? 'f:l0' : '/f:l0')];
+    if (node instanceof Comment) return [document.createComment({ 'forma-list-start': 'f:l0', 'forma-show': 'f:s0', '/forma-show': '/f:s0' }[node.data] ?? '/f:l0')];
     if (node instanceof Text) return [document.createComment('f:t0'), document.createTextNode(node.data || '\u200b'), document.createComment('/f:t0')];
     const element = node.cloneNode() as Element;
     const key = keys.get(node as Element) ?? keyOf(node as Element);
     if (key !== undefined) element.setAttribute('data-forma-key', key);
+    for (const { name, value } of [...element.attributes]) if (value.startsWith('a2ui-s:')) element.setAttribute(name, value.replace('a2ui-s', 'adopted'));
     element.append(...[...node.childNodes].flatMap(copy));
     return [element];
   };
@@ -107,12 +126,12 @@ function serve(view: SurfaceView, keyOf: (row: Element) => string | undefined): 
 }
 
 /** Takes over what `serve` gave, for the same surface. `done` says that it is over. */
-function adopt(surface: SurfaceModel<ComponentImplementation>, served: HTMLElement): { instances: Position; done(): void; dispose(): void } {
+function adopt(surface: SurfaceModel<ComponentImplementation>, served: HTMLElement, options: MountOptions = {}): { instances: Position; done(): void; dispose(): void } {
   return core.createRoot(dispose => {
     let instances: Position = () => [];
     const [adopting, setAdopting] = core.createSignal(true);
     core.hydrateIsland(() => {
-      const drawn = drawRoot(createView(surface, 'adopted', {}, adopting));
+      const drawn = drawRoot(createView(surface, 'adopted', options, adopting));
       instances = drawn.instances;
       return drawn.node;
     }, served);
@@ -133,6 +152,6 @@ core.onError((error, info) => errors.push(`${info?.source ?? ''}: ${error instan
 const violations: string[] = [];
 document.addEventListener('securitypolicyviolation', event => violations.push(event.violatedDirective));
 
-export const rig = { core, stage, draw, counter, messages, outline, describeView, mountSurface, renderSurfaces, serve, adopt, errors, violations, runs, hook, basicCatalog, ownCatalog, OWN_CATALOG_ID, controls, figures, STRICT_VALIDATION };
+export const rig = { core, stage, draw, show, counter, messages, outline, describeView, mountSurface, renderStatuses, renderSurfaces, serve, adopt, errors, violations, runs, hook, basicCatalog, ownCatalog, OWN_CATALOG_ID, replaced, controls, figures, STRICT_VALIDATION };
 export type Rig = typeof rig;
 Object.assign(globalThis, { rig });

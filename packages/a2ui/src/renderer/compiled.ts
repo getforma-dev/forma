@@ -4,9 +4,10 @@ import { createComputed, createSignal, untrack } from '@getforma/core';
 import type { Schema, SchemaNode } from '../../../shared/check.js';
 import type { Catalog, ComponentEntry } from '../engine/catalog.js';
 import { isObject, own } from '../engine/json.js';
-import { dress, keepSliders } from './element.js';
+import { dress, keepControls, keepPressable } from './element.js';
 import { listen } from './gestures.js';
-import type { CatalogParts, Parts } from './parts.js';
+import type { Messages } from './messages.js';
+import type { CatalogParts, ComponentParts, Has } from './parts.js';
 import type { ComponentImplementation, Count, RenderContext, WritableBinding } from './types.js';
 import { formsOf, kindsOf, type Get, type Kind, type Rule } from './values.js';
 
@@ -40,15 +41,28 @@ export interface Self {
 /** Behind the props of an instance, under a name that no setting can have. */
 const SELF = Symbol('self');
 
-function compiled(schema: Schema, parts: Parts<never>): ComponentImplementation {
+/** The application's words, for a view that the package brings. Read it when the view is on the page, not while it is described. */
+export const messagesOf = (props: object): Messages | undefined => contextOf(props).messages;
+
+/** What an instance draws with, for a view that the package brings. */
+export const contextOf = (props: object): RenderContext => (props as { readonly [SELF]: Self })[SELF].context;
+
+function compiled(schema: Schema, parts: ComponentParts<never>): ComponentImplementation {
   const { at, draw, on, inside = {}, state = {}, derive = {}, first = {}, later = {} } = parts;
   const { p: settings = {} } = schema[at] ?? {};
-  const rules = Object.entries({ ...derive, ...later } as Record<string, (props: object, row?: object) => unknown>).map(([target, work]): Rule => {
+  /** What is in each list that a rule asked about. A list that a view reads is another one when it holds something else. */
+  const sets = new WeakMap<readonly unknown[], ReadonlySet<unknown>>();
+  const has: Has = (list, value, field) => {
+    let set = sets.get(list);
+    if (set === undefined) sets.set(list, set = new Set<unknown>(field === undefined ? list : list.map(each => each[field])));
+    return set.has(value);
+  };
+  const rules = Object.entries({ ...derive, ...later } as Record<string, (props: object, row?: object, has?: Has) => unknown>).map(([target, work]): Rule => {
     const dot = target.lastIndexOf('.');
     return {
       list: target.slice(0, Math.max(dot, 0)), name: target.slice(dot + 1),
       work({ context, props }, row) {
-        if (!Object.hasOwn(first, target)) return work(props, row);
+        if (!Object.hasOwn(first, target)) return work(props, row, has);
         if (context.adopting()) return first[target];
         try {
           return work(props, row);
@@ -116,8 +130,8 @@ function compiled(schema: Schema, parts: Parts<never>): ComponentImplementation 
     give('hint', self => createComputed(() => failed(self, false)?.message ?? ''));
   }
 
-  /** A number that a person changes may be on a slider. */
-  const slides = on !== undefined && Object.keys(settings).some(name => nodeOf(name)?.r === 'value' && formsOf(schema, settings[name] as number).some(form => /^(?:number|integer)$/.test(schema[form]?.t ?? '')));
+  /** A number that a person changes may be on a slider, and a list of what they choose on radio buttons. */
+  const keeps = on !== undefined && Object.keys(settings).some(name => nodeOf(name)?.r === 'value' && formsOf(schema, settings[name] as number).some(form => /^(?:number|integer|array)$/.test(schema[form]?.t ?? '')));
   return {
     render(context) {
       const props = Object.create(prototype) as Self['props'];
@@ -127,7 +141,8 @@ function compiled(schema: Schema, parts: Parts<never>): ComponentImplementation 
       const element = draw(props as never);
       return on === undefined ? element : dress(element, {}, element => {
         listen(on, self)(element);
-        if (slides) keepSliders(element);
+        keepPressable(element);
+        if (keeps) keepControls(element);
       });
     },
   };

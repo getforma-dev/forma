@@ -21,7 +21,7 @@
 // A name is compared with every key of `paths`, `imports` or `exports`. For a
 // table that no app has (20,000 `paths`) that takes seconds, and is left so.
 
-import { statSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import { parseJson } from './json.js';
@@ -50,6 +50,21 @@ export interface AppImports {
   (dir: string, specifier: string): Lead;
   /** Which of those the build keeps all the same in the files of a folder, by an option of tsconfig.json. */
   unusedKept(dir: string): readonly Unused[];
+  listed: Listed;
+  /** The package.json and config files that were read so far to lead them. */
+  configsRead(): string[];
+  /**
+   * The app's own package.json files that are not strict JSON (BB-266), by
+   * their real path: those read to lead the import `specifier` of a file, or,
+   * with no specifier, those of its folder and the folders above it.
+   */
+  notStrict(dir: string, specifier?: string): readonly NotStrict[];
+}
+
+export interface NotStrict {
+  file: string;
+  line: number;
+  column: number;
 }
 
 type Table = Record<string, unknown>;
@@ -59,12 +74,56 @@ const STRING = String.raw`("(?:\\[^]|[^"\\])*(?:"|\\?$))`;
 const COMMENTS = new RegExp(String.raw`${STRING}|//.*|/\*[^]*?(?:\*/|$)`, 'g');
 const TRAILING_COMMAS = new RegExp(String.raw`${STRING}|,(?=\s*[}\]])`, 'g');
 
+/** Where a JSON text stops being strict JSON, as npm and esbuild read it; null when it is. */
+export function jsonError(text: string): { line: number; column: number } | null {
+  try {
+    parseJson(text);
+    return null;
+  } catch (err) {
+    // Node tells the place of most errors. Of the others it is the first comment or trailing comma, else the file's start.
+    const told = / in JSON at position (\d+)/.exec(String(err))?.[1];
+    const extra = [COMMENTS, TRAILING_COMMAS].map((form) => [...text.matchAll(form)].find((m) => m[1] === undefined)?.index ?? Infinity);
+    const at = told !== undefined ? Number(told) : Math.min(...extra);
+    const before = text.slice(0, at === Infinity ? 0 : at).split('\n');
+    return { line: before.length, column: before[before.length - 1].length + 1 };
+  }
+}
+
 export function isFile(p: string): boolean {
   try {
     return statSync(p, { throwIfNoEntry: false })?.isFile() === true;
   } catch {
     return false;
   }
+}
+
+/** Whether the listing of a file's folder holds its name. */
+export type Listed = (file: string) => boolean;
+
+/**
+ * As esbuild finds a file (BB-280): it compares the last part of the path with
+ * the folder's listing, whatever the letter case, but in the Unicode form that
+ * is there. macOS opens the file by either form. A folder that cannot be listed
+ * counts as one that holds it. Each folder is listed once in the life of the
+ * function, one run of the layer.
+ */
+export function folderListings(): Listed {
+  const listings = new Map<string, Set<string> | null>();
+  const lower = (name: string) => name.replace(/./gsu, (c) => c.toLowerCase());
+  return (file) => {
+    const dir = path.dirname(file);
+    let names = listings.get(dir);
+    if (names === undefined) {
+      try {
+        names = new Set(readdirSync(dir));
+      } catch {
+        names = null;
+      }
+      listings.set(dir, names);
+    }
+    const name = path.basename(file);
+    return names === null || names.has(name) || [...names].some((other) => lower(other) === lower(name));
+  };
 }
 
 /** What esbuild adds to an import's path, in its order. */
@@ -142,10 +201,13 @@ interface Aliases {
 }
 
 /** Leads the imports of an app. What was read is kept for the life of the function, one run of the layer. */
-export function appImports(root: string, packages: LinkedPackages): AppImports {
+export function appImports(root: string, packages: LinkedPackages, listed: Listed = folderListings()): AppImports {
   const isTop = (dir: string) => dir === root || path.dirname(dir) === dir;
 
   const tables = new Map<string, Table | null>();
+  const manifests = new Map<string, NotStrict | null>();
+  /** What was read of `notStrict` since it was last emptied. */
+  const met = new Set<NotStrict>();
   /** The object in a JSON file inside the app root, which may hold comments and trailing commas; null when it is not there or was not read. */
   const table = (file: string): Table | null => {
     let found = tables.get(file);
@@ -157,14 +219,26 @@ export function appImports(root: string, packages: LinkedPackages): AppImports {
           const value: unknown = parseJson(read.text.replace(COMMENTS, '$1').replace(TRAILING_COMMAS, '$1'));
           if (isTable(value)) found = value;
         } catch {
-          // Not JSON: TypeScript, npm and esbuild say so.
+          // Not JSON: TypeScript says so of a config, and `notStrict` has a package.json.
         }
       }
       tables.set(file, found);
     }
     return found;
   };
-  const manifest = (folder: string) => table(path.join(folder, 'package.json'));
+  /** A folder's package.json, read to the end though it holds a comment or a trailing comma: where it leads is still known. */
+  const manifest = (folder: string): Table | null => {
+    const file = path.join(folder, 'package.json');
+    let bad = manifests.get(file);
+    if (bad === undefined) {
+      const read = !installed(folder) && isFile(file) ? readContained(root, file, CONFIG_FILE_CAP) : null;
+      const at = read?.ok ? jsonError(read.text) : null;
+      bad = at && { file: realOrNull(file) ?? file, ...at };
+      manifests.set(file, bad);
+    }
+    if (bad) met.add(bad);
+    return table(file);
+  };
   /** The folder of the nearest package.json, from a folder of the app up to its root. */
   const scopeOf = (dir: string): string | null => (manifest(dir) !== null ? dir : isTop(dir) ? null : scopeOf(path.dirname(dir)));
 
@@ -173,7 +247,8 @@ export function appImports(root: string, packages: LinkedPackages): AppImports {
     const real = realOrNull(p);
     return real !== null && !isInsideRel(path.relative(root, real));
   };
-  const fileOf = (base: string) => filesTried(base).find(isFile) ?? null;
+  const found = (file: string) => isFile(file) && listed(file);
+  const fileOf = (base: string) => filesTried(base).find(found) ?? null;
   /** The file of a folder: what its package.json's browser, module or main names, else its index. The folder itself, where its package.json is outside the app root. */
   const fileIn = (folder: string): string | null => {
     const own = manifest(folder);
@@ -198,7 +273,7 @@ export function appImports(root: string, packages: LinkedPackages): AppImports {
   /** The file of a package's folder that they give: they name it in full. */
   const exported = (folder: string, to: string | null): string | null => {
     const base = to?.startsWith('./') ? path.join(folder, to) : null;
-    const file = base === null ? undefined : [base, ...behindScript(base)].find(isFile);
+    const file = base === null ? undefined : [base, ...behindScript(base)].find(found);
     return file === undefined || DECLARATIONS.test(file) ? null : file;
   };
 
@@ -291,13 +366,33 @@ export function appImports(root: string, packages: LinkedPackages): AppImports {
     const file = exports !== null ? exported(folder, given(exports, `.${rest}`)) : rest ? at(path.join(folder, rest)) : fileIn(folder);
     return file !== null ? to(file, true) : installed(folder) ? null : { nowhere: 'file' };
   };
-  const leads = new Map<string, Lead>();
-  const known = (dir: string, specifier: string): Lead => {
+  const leads = new Map<string, { to: Lead; notStrict: NotStrict[] }>();
+  const known = (dir: string, specifier: string) => {
     const key = `${dir}\0${specifier}`;
-    if (!leads.has(key)) leads.set(key, lead(dir, specifier));
-    return leads.get(key)!;
+    let found = leads.get(key);
+    if (found === undefined) {
+      met.clear();
+      found = { to: lead(dir, specifier), notStrict: [...met] };
+      leads.set(key, found);
+    }
+    return found;
   };
-  return Object.assign(known, {
+  const above = new Map<string, readonly NotStrict[]>();
+  const notStrictAbove = (dir: string): readonly NotStrict[] => {
+    let found = above.get(dir);
+    if (found === undefined) {
+      met.clear();
+      manifest(dir);
+      const own = [...met];
+      found = isTop(dir) ? own : [...own, ...notStrictAbove(path.dirname(dir))];
+      above.set(dir, found);
+    }
+    return found;
+  };
+  return Object.assign((dir: string, specifier: string) => known(dir, specifier).to, {
+    listed,
+    configsRead: () => [...tables.keys()].filter(isFile),
+    notStrict: (dir: string, specifier?: string) => (specifier === undefined ? notStrictAbove(dir) : known(dir, specifier).notStrict),
     unusedKept(dir: string): Unused[] {
       const { verbatimModuleSyntax, importsNotUsedAsValues, preserveValueImports, jsxFactory = 'h', jsxFragmentFactory = 'Fragment', partial } = aliasesFor(dir) ?? {};
       if (verbatimModuleSyntax === true || importsNotUsedAsValues === 'preserve' || importsNotUsedAsValues === 'error') return ['value', 'type'];

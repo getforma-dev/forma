@@ -491,7 +491,7 @@ test('a dialog says that it closed only to the component it is in', async ({ pag
   await page.keyboard.press('Escape');
   await expect(page.locator('dialog')).toHaveCount(1);
   await page.getByRole('button', { name: 'Inner' }).click();
-  await page.locator('dialog dialog').getByRole('button', { name: 'Close' }).click();
+  await page.locator('dialog').last().getByRole('button', { name: 'Close' }).click();
   await expect(page.locator('dialog')).toHaveCount(1);
   await page.evaluate(() => { globalThis.gone = [new WeakRef(document.querySelector('dialog')!)]; });
   await page.getByRole('button', { name: 'Close' }).click();
