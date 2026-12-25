@@ -42,10 +42,11 @@ const MAX_KEY: usize = 200;
 ///
 /// Each level takes stack of the thread that answers the request. In an unoptimized build that is about 58 KiB for a
 /// component whose view has a list and a part that comes and goes around its child, as Tabs has: the walker's own
-/// 19 KiB for each of the three. Twelve of them take 670 KiB, and `tests/ssr.rs` holds the deepest surface to a
-/// thread of 1 MiB, the smallest that a server answers on: the main thread of a program on Windows. The walker
-/// itself would go to 64 levels, which are 21 such components. A surface that is deeper is left to the page, which
-/// draws 51 levels.
+/// 19 KiB for each of the three. Twelve of them take 700 KiB, and `tests/ssr/caps.rs` draws them on a thread of
+/// 1 MiB, the main thread of a program on Windows. What the innermost one asks for comes on top: calls and a
+/// template 100 deep with a pattern in them make it 1.4 MiB, and the same tests draw that on 2 MiB, which a worker
+/// of tokio has. An optimized build takes 0.15 MiB for the same. The walker itself would go to 64 levels, which are
+/// 21 such components. A surface that is deeper is left to the page, which draws 51 levels.
 pub(super) const MAX_DEPTH: usize = 12;
 
 /// The row of a template that a component stands in, or the root of the data.
