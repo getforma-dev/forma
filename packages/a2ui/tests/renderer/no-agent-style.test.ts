@@ -46,7 +46,7 @@ it('no string from a message reaches a style attribute or a class name', () => {
       for (const messages of [entry.messages, ...Object.values(WAYS).map(way => entry.messages.map(message => poison(message, '', way, count) as Entry['messages'][number]))]) {
         const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog], ...optionsFor('permissive') });
         const host = document.body.appendChild(document.createElement('main'));
-        renderSurfaces(processor, host);
+        const drawing = renderSurfaces(processor, host);
         // A theme is no part of 1.0. A processor that lets it through must not read it.
         const [create, ...rest] = messages as { createSurface: { [key: string]: Json } }[];
         processor.processMessages([{ ...create, createSurface: { ...create!.createSurface, theme: { primaryColor: `red;background:url(https://evil.example/${MARK})`, class: MARK } } }, ...rest]);
@@ -64,6 +64,7 @@ it('no string from a message reaches a style attribute or a class name', () => {
         }
         if (host.querySelector('[data-a2ui-id]')) drawn += 1;
         if (host.textContent.includes(MARK)) asText += 1;
+        drawing.dispose();
         host.remove();
       }
     }
