@@ -378,6 +378,9 @@ once more before its first words.
 - While a run is open in the same process, the answer is `THREAD_BUSY`: for a moment after a reload, and as long as your model takes when another
   tab has it. Each try counts as one of the 60 requests a minute, so the page waits longer each time. The
   [README of `@getforma/a2ui`](../../packages/a2ui/README.md#when-the-page-is-loaded-again-and-back-and-forward) has the loop.
+- **A page that your server draws from the thread** does not see an open run or an open question in what it was given.
+  `Thread::is_cut` and `Thread::interrupts` tell your handler, and it tells the page, which then asks as above. The handler
+  must not save the thread while it is cut: the open run could then not save its end.
 - It costs no budget, so it counts as one of the owner's 4 open runs until its last event is handed to the connection.
 - If a run was cut between the state and what is drawn from it, and the next one only asked a question, the replay ends with the
   question. What is drawn may then be older than the state, until the next run.
@@ -490,7 +493,7 @@ without a socket, and it holds what your handler writes to the rules of the prot
 
 ```toml
 [dev-dependencies]
-forma-ag-ui = { version = "0.1", features = ["testing"] }
+forma-ag-ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>", features = ["testing"] }
 ```
 
 ```rust

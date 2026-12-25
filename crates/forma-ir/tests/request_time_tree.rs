@@ -294,7 +294,7 @@ fn child_refusal(row: usize, reason: ListKeyReason) -> IrError {
 
 #[test]
 fn a_caller_whose_page_makes_the_text_nodes_gets_nothing_in_the_place_of_an_empty_text() {
-    let view = view("Label");
+    let view = view("label");
     let html = |holds: bool, words: &str| {
         let walked = walk_children(ArrangementLimits::default(), |children| {
             let mut component = label(&view, "a", words);

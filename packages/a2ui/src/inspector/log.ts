@@ -124,7 +124,9 @@ export class Kept<T extends { readonly seq: number; readonly text?: string }> {
       count += 1;
     }
     this.dropped += count;
-    const gone = this.items.splice(0, count);
+    const gone = this.items.slice(0, count);
+    // A new list, and never a shorter one: the rows of a tab read the old one until it is drawn again.
+    this.items = this.items.slice(count);
     this.#letGo?.(gone);
   }
 }

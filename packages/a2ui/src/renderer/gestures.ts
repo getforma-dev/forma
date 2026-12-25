@@ -11,7 +11,7 @@ const PICKED = /^(?:range|checkbox|radio|color|file|select)/;
 
 /** Listens to the events that the handlers name: on the element of an instance, and on a dialog of its own that is open. */
 export function listen(on: Handlers<never, never, never>, { context, props, bindings }: Self): (element: Element) => void {
-  /** The settings that a person is typing in, each with its field. */
+  /** The settings that a person is typing in, each with its field. The binding knows what of it was sent (`Typing` in context.ts). */
   const typing = new Map<string, HTMLInputElement>();
 
   const write = (event: Event, name: string, value: unknown): void => {

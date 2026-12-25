@@ -569,8 +569,25 @@ impl Thread {
         }
     }
 
-    /// Whether the last run stopped before its end, or an activity may not fit the state since one did.
-    pub(crate) fn is_cut(&self) -> bool {
+    /// Whether what the thread has may not be all: a run is open now, or the last one stopped before its end, and
+    /// what is drawn may not fit the state.
+    ///
+    /// For a handler that writes a page from the thread. Two things follow for it. The page asks for the thread once
+    /// more when it has loaded (`forwardedProps.forma.replay`), which waits for a run that is open. And the handler
+    /// saves nothing: a run that is open could then not save its end.
+    ///
+    /// ```
+    /// use forma_ag_ui::Thread;
+    ///
+    /// // What a page handler puts on the page, for the page's script.
+    /// fn asks_for_the_rest(thread: &Thread) -> bool {
+    ///     thread.is_cut() || !thread.interrupts().is_empty()
+    /// }
+    ///
+    /// assert!(!asks_for_the_rest(&Thread::default()));
+    /// ```
+    #[must_use]
+    pub fn is_cut(&self) -> bool {
         self.cut
     }
 

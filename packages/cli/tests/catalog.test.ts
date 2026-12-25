@@ -13,6 +13,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { REPO_ROOT } from '../scripts/bundle-knowledge.mjs';
 import { buildDiagnostics } from '../../../scripts/diagnostics-json.mjs';
 import { run } from '../src/cli.js';
+import { checkCommand } from '../src/commands/check.js';
 import { EXPLAIN_MAX_CHARS } from '../src/commands/explain.js';
 import { CATALOG_CATALOGUE } from '../src/core/catalog-codes.js';
 import { COMMANDS } from '../src/core/commands.js';
@@ -262,7 +263,7 @@ describe('forma catalog build and check', () => {
     for (const args of [['build'], ['check'], ['diff']]) {
       const { exit, json } = await door(none, args);
       expect(exit, args[0]).toBe(0);
-      expect(json.info, args[0]).toEqual(['build.ts names no A2UI catalog. One that is declared in a catalog.ts is named in the catalogs list of its build() call']);
+      expect(json.info, args[0]).toEqual(['build.ts names no A2UI catalog of its own. One that is declared in a catalog.ts is named in the catalogs list of its build() call']);
     }
     expect((await text(none, ['catalog', 'check'])).out.trim().split('\n')).toHaveLength(3);
 
@@ -349,6 +350,49 @@ describe('forma check, which runs no code of the app', () => {
     expect((await findings(root)).info).toContain('build.ts: catalogs is not a literal the check can read without running build.ts; it was skipped');
     write(path.join(admin, 'build.ts'), buildTs(''));
     expect(JSON.stringify(await findings(root))).not.toContain('catalog');
+  });
+});
+
+describe("the standard catalog in the list, '@getforma/a2ui/basic'", () => {
+  const LIST = "catalogs: ['src/a/catalog.ts', '@getforma/a2ui/basic', 'src/none.ts'],";
+  const AT = 'admin/build.ts:5:13 CHECK-001 catalogs names';
+  /** An app with that list, whose Forma packages all have this version. Any code of it that ran would end the test. */
+  function app(version: string, list = LIST): string {
+    const root = makeCheckApp(tempDir(), {}, buildTs(list));
+    makeStack(root, { core: version, build: version, compiler: version }, { 'forma-server': version, 'forma-ir': version });
+    const admin = path.join(root, 'admin');
+    write(path.join(admin, 'src/a/catalog.ts'), 'throw new Error("it ran");\n');
+    cpSync(path.join(packages, 'a2ui'), path.join(admin, 'node_modules/@getforma/a2ui'), { recursive: true });
+    const build = path.join(admin, 'node_modules/@getforma/build');
+    write(path.join(build, 'package.json'), JSON.stringify({ name: '@getforma/build', version, type: 'module', exports: { '.': './index.js', './catalogs': './index.js' } }));
+    write(path.join(build, 'index.js'), 'throw new Error("the build ran");\n');
+    return root;
+  }
+  /** By the CLI of the same version: any other refuses the app before it looks at the list. */
+  const check = async (version: string, list?: string): Promise<{ found: string[]; info: string }> => {
+    const { data } = (await checkCommand.run({ noTypes: true }, { cwd: app(version, list), cliVersion: version })) as { data: Answer };
+    return { found: (data.diagnostics as Answer[]).filter(({ message }) => String(message).startsWith('catalogs names')).map((d) => `${d.file}:${d.line}:${d.column} ${d.code} ${d.message}`), info: JSON.stringify(data.info) };
+  };
+
+  it('is passed over where the build of the app knows it, and what stands before and after it keeps its own finding', async () => {
+    for (const version of ['3.3.0', '3.3.0-rc.1', '3.10.2', '4.0.0']) expect((await check(version)).found, version).toEqual([`${AT} src/none.ts, which is not a file`]);
+  });
+
+  it('is a finding with an older build, which says what it needs', async () => {
+    for (const version of ['3.2.0', '3.2.9']) {
+      expect((await check(version)).found, version).toEqual([
+        `${AT} @getforma/a2ui/basic, which is not a file: as the name of the standard catalog it needs @getforma/build 3.3`,
+        `${AT} src/none.ts, which is not a file`,
+      ]);
+    }
+  });
+
+  it('is no catalog of the app: one that names nothing else has none to write or to compare', async () => {
+    const alone = await check('3.3.0', "catalogs: ['@getforma/a2ui/basic'],");
+    expect(alone.found).toEqual([]);
+    expect(alone.info).not.toContain('A2UI catalog');
+    const { exit, json } = await door(app('3.3.0', "catalogs: ['@getforma/a2ui/basic'],"), ['diff']);
+    expect([exit, json.info[0]]).toEqual([0, 'build.ts names no A2UI catalog of its own. One that is declared in a catalog.ts is named in the catalogs list of its build() call']);
   });
 });
 

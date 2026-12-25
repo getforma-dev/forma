@@ -321,6 +321,61 @@ fn what_a_served_surface_offers_is_kept_with_the_thread_outside_a_run() {
     let mut unchanged = loaded.clone();
     again.keep_in(&mut unchanged);
     assert_eq!(unchanged, loaded);
+
+    // Also when a run has sent changes since the last paint: how many there were is still what the thread has.
+    let mut changed = PageSurfaces::of_thread(&loaded);
+    let after = server.surface("orders", "another note");
+    let update = changed.show(Some(&surface), &after).expect("it fits");
+    let kind = json!(update.event().expect("a change"))["type"].clone();
+    assert_eq!(kind, "ACTIVITY_DELTA");
+    let mut thread = loaded;
+    changed.keep_in(&mut thread);
+    let before = thread.clone();
+    let mut again = PageSurfaces::of_thread(&thread);
+    again
+        .serve(&after, None, &server.views, &page("en-US"))
+        .expect("html");
+    again.keep_in(&mut thread);
+    assert_eq!(thread, before);
+}
+
+#[test]
+fn a_thread_keeps_what_its_last_64_surfaces_offer_and_one_that_is_in_use_stays() {
+    let server = Server::start();
+    let mut thread = Thread::default();
+    // A page handler: `id` is what the person opens.
+    let open = |thread: &mut Thread, id: &str| {
+        let mut surfaces = PageSurfaces::of_thread(thread);
+        let surface = server.surface(id, "note");
+        surfaces
+            .serve(&surface, None, &server.views, &page("en-US"))
+            .expect("html");
+        surfaces.keep_in(thread);
+    };
+    let press = |thread: &Thread, id: &str| {
+        let press = json!({ "name": "send_order", "surfaceId": id, "sourceComponentId": "send", "timestamp": "2026-12-25T10:00:00Z", "context": {} });
+        let mut surfaces = PageSurfaces::of_thread(thread);
+        decode_action(&press, surfaces.issued(), &server.catalogs).map(|action| action.name)
+    };
+    // One page that they come back to, and a page for each record.
+    open(&mut thread, "orders");
+    for record in 0..200 {
+        open(&mut thread, &format!("order-{record}"));
+        assert!(press(&thread, "orders").is_ok(), "after {record} records");
+        if record % 20 == 19 {
+            open(&mut thread, "orders");
+        }
+    }
+    let kept = json!(PageSurfaces::of_thread(&thread))["issued"]["surfaces"].clone();
+    assert_eq!(kept.as_object().expect("surfaces").len(), 64);
+    // The last 63 records stand beside the page they come back to.
+    assert!(press(&thread, "order-137").is_ok());
+    for gone in ["order-136", "order-0"] {
+        assert_eq!(press(&thread, gone), Err(ActionError::NotIssued));
+    }
+    // The surface is drawn again, as for every press that is refused, and then it counts.
+    open(&mut thread, "order-0");
+    assert!(press(&thread, "order-0").is_ok());
 }
 
 // ---------------------------------------------------------------------------

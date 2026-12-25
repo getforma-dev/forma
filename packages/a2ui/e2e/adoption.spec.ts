@@ -182,6 +182,45 @@ test('text typed before the scripts load is kept, with the focus and the caret',
   expect(await page.evaluate(() => taken.actions.map(({ context }) => context))).toEqual([{ note: 'two loaXves' }]);
 });
 
+for (const [name, press] of Object.entries({
+  mouse: (page: Page) => page.getByRole('button', { name: 'Send' }).click(),
+  keyboard: async (page: Page) => { await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); },
+})) test(`on a served page, words typed after the last press win over an answer that waited, and those that were sent do not: ${name}`, async ({ page }) => {
+  await arrive(page, await write(page, [[ORDERS]]), { script: false });
+  const note = page.getByLabel('Note');
+  await note.click();
+  await page.keyboard.type('tea');
+  await start(page);
+  await takeOver(page);
+  const answer = (value: string): Promise<void> => page.evaluate(value => taken.send(rig.messages.data('/note', value)), value);
+  const known = (): Promise<unknown> => page.evaluate(() => [taken.actions.map(({ context }) => context.note), taken.processor.surface('s')!.dataModel.get('/note')]);
+  // Typed before the scripts load, and the agent writes before they have pressed anything.
+  await answer('');
+  await expect(note).toHaveValue('tea');
+  await press(page);
+  expect(await known()).toEqual([['tea'], 'tea']);
+  await answer('');
+  await expect(note).toHaveValue('');
+  // Typed while the next answer is on its way.
+  await note.click();
+  await page.keyboard.type('bread');
+  await answer('');
+  await press(page);
+  expect(await known()).toEqual([['tea', 'bread'], 'bread']);
+  // Sent without leaving the field, and nothing typed since.
+  await note.fill('jam');
+  await page.getByRole('button', { name: 'Send' }).evaluate(button => { (button as HTMLElement).click(); });
+  await answer('');
+  await page.keyboard.press('Tab');
+  await expect(note).toHaveValue('');
+  expect(await known()).toEqual([['tea', 'bread', 'jam'], '']);
+  // In the field, and not a key.
+  await note.click();
+  await answer('from the agent');
+  await page.keyboard.press('Tab');
+  await expect(note).toHaveValue('from the agent');
+});
+
 test('what a person chose before the scripts load is chosen again: a check box, a slider, a text area, check boxes of a group, a select and a date', async ({ page }) => {
   const form = paint({
     dataModel: { agree: false, level: 3, story: 'Once', many: ['x'], drink: 'tea', day: '' },

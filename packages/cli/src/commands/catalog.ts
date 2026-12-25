@@ -78,7 +78,7 @@ const NEXT = {
 function readAll(ctx: CommandContext): { project: Project; config: BuildConfig | null; sources: CatalogSource[] | null; paths: PathContext } {
   const project = findProject(ctx.cwd);
   const config = readBuildConfig(project);
-  return { project, config, sources: catalogSources(config), paths: { root: project.root, aliases: rootAliases(ctx.cwd, project.root) } };
+  return { project, config, sources: catalogSources(config, project.npmDir), paths: { root: project.root, aliases: rootAliases(ctx.cwd, project.root) } };
 }
 
 function knownSources(sources: CatalogSource[] | null): CatalogSource[] {

@@ -38,6 +38,10 @@ test('an update that arrives while a person is changing one part waits until the
   await data(page, '2031-02-03');
   expect(await shown(page)).toBe('2025-07-20');
   await leave(page);
+  // They typed after their last action on the surface, so the date is theirs. The next one shows at once.
+  await expect(page.getByLabel('When')).toHaveValue('2025-07-20');
+  expect(await written(page)).toBe('2025-07-20');
+  await data(page, '2031-02-03');
   await expect(page.getByLabel('When')).toHaveValue('2031-02-03');
   expect(await written(page)).toBe('2031-02-03');
 });

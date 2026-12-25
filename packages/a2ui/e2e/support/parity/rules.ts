@@ -57,6 +57,14 @@ export const EMPTY_TEXT: Rule = {
   explains: ({ kind, name, to }) => kind === 'made' && name === '#text' && to === '',
 };
 
+/** The one thing that the HTML may have otherwise than the page describes it while it takes over. */
+export const IN_ANOTHER_SCRIPT: Rule = {
+  name: 'a label in another script than ASCII', section: 'SSR.md 2, "@accessibility"; D46',
+  why: 'Whether it is the name of the frame takes the tables of Unicode, which the crate does not have.',
+  explains: ({ component: id, name, from }, component, all) => labelOf(component) && isNothing(from) && /^(?:aria-label|alt|role)$/.test(name)
+    && all.some(write => write.component === id && write.name === 'aria-label' && write.from === null && !isAscii(write.to)),
+};
+
 export const RULES: readonly Rule[] = [
   {
     name: 'a late value', section: 'SSR.md 3',
@@ -65,10 +73,10 @@ export const RULES: readonly Rule[] = [
   },
   {
     name: 'a check rule that waits for the page', section: 'SSR.md 3',
-    why: 'A rule that reaches a late function is passed over, so the server shows the sentence of a rule after it.',
+    why: 'A rule that reaches a late function is passed over, so the server shows the sentence of a rule after it, or the one that the data brings for that rule.',
     explains({ kind, from }, component) {
       const rules = component?.['@checks'];
-      return kind === 'text' && Array.isArray(rules) && LATE.test(JSON.stringify(rules)) && rules.some(rule => isFields(rule) && (rule.message === undefined || clean(rule.message) === from));
+      return kind === 'text' && Array.isArray(rules) && LATE.test(JSON.stringify(rules)) && rules.some(rule => isFields(rule) && (rule.message === undefined || clean(rule.message) === from || (isFields(rule.condition) && '@path' in rule.condition)));
     },
   },
   {
@@ -87,11 +95,11 @@ export const RULES: readonly Rule[] = [
     explains: ({ kind, tag, name, from, to }) => kind === 'attribute' && /^(?:(?:img|video|audio)@(?:src|poster)|input@value)$/.test(`${tag}@${name}`) && from === null && !isPlain(to ?? ''),
   },
   {
-    name: 'a label in another script than ASCII', section: 'SSR.md 2, "@accessibility"; D46',
-    why: 'Whether it is the name of the frame takes the tables of Unicode, which the crate does not have.',
-    explains: ({ component: id, name, from }, component, all) => labelOf(component) && isNothing(from) && /^(?:aria-label|alt|role)$/.test(name)
-      && all.some(write => write.component === id && write.name === 'aria-label' && write.from === null && !isAscii(write.to)),
+    name: 'a second option where one can be chosen', section: 'DEFINITION.md 9, ChoicePicker',
+    why: 'Which of the options that the data names is the first takes JavaScript. The server marks each, and the page keeps the first.',
+    explains: ({ tag, name, from, to }, component) => typeOf(component) === 'ChoicePicker' && component?.variant !== 'multipleSelection' && `${tag}@${name}` === 'input@checked' && from === '' && to === null,
   },
+  IN_ANOTHER_SCRIPT,
   {
     name: 'the label of a picture as its `alt`', section: 'SSR.md 2, "@accessibility"',
     why: 'The view writes that attribute itself, and a server never writes over a view.',
@@ -120,17 +128,11 @@ export const RULES: readonly Rule[] = [
   },
 ];
 
-type Allowed = Pick<Rule, 'name' | 'why' | 'section'>;
-/** What the third comparison lets differ in where things stand, and in nothing else. */
-export const WORDS_OF_A_PICTURE: Allowed = {
-  name: 'the size of a picture that is not there', section: 'DEFINITION.md 8',
-  why: 'The page works out the `alt` of a picture. Chrome makes no room for the words of a picture without an address when they come later than the picture, in any page.',
-};
-/** What it lets differ in what a reader is told. No component of the Basic Catalog has it: its view writes a text, a space and an element side by side. */
-export const SPACE_BESIDE_A_MARK: Allowed = {
+/** What the third comparison lets differ in what a reader is told. No component of the Basic Catalog has it: its view writes a text, a space and an element side by side. */
+export const SPACE_BESIDE_A_MARK: Pick<Rule, 'name' | 'why' | 'section'> = {
   name: 'a space beside a marker', section: 'parity-rules.md, "The marker vocabulary"',
   why: 'The markers of a server stay in the page. Chrome leaves a space that stands after a comment out of what it tells a reader, in any page.',
 };
 
 /** The rule that explains a write, if there is one. */
-export const ruleFor = (write: Write, component: Fields | undefined, all: readonly Write[]): Rule | undefined => RULES.find(rule => rule.explains(write, component, all));
+export const ruleFor = (write: Write, component: Fields | undefined, all: readonly Write[], rules = RULES): Rule | undefined => rules.find(rule => rule.explains(write, component, all));

@@ -133,10 +133,7 @@ pub(crate) fn parse_pattern(pattern: &str) -> Result<Part, PatternRefusal> {
         looking: false,
         refused: Refused::default(),
     };
-    let parsed = parser.choice();
-    let whole = parsed
-        .filter(|_| parser.rest.is_empty())
-        .ok_or(PatternRefusal::UnsupportedSyntax)?;
+    let whole = parser.whole().ok_or(PatternRefusal::UnsupportedSyntax)?;
     let Refused { nested, adjacent } = parser.refused;
 
     let mut estimate = Estimate::default();
@@ -707,11 +704,22 @@ enum Escaped {
 }
 
 /// Reads ECMA-262's `Pattern` with the `u` flag, without what the dialect leaves out. Every method gives
-/// `None` for what does not parse. A pattern of 256 characters nests 128 deep at the most.
+/// `None` for what does not parse.
 struct Parser<'a> {
     rest: &'a [u32],
     looking: bool,
     refused: Refused,
+}
+
+/// A group whose `)` has not come, or the pattern itself.
+#[derive(Default)]
+struct Open {
+    /// The branches before the last `|`.
+    branches: Vec<Part>,
+    /// What the branch after it has so far.
+    items: Vec<Part>,
+    /// The sign of a lookahead: whether it is `(?=`.
+    looks: Option<bool>,
 }
 
 impl Parser<'_> {
@@ -734,24 +742,63 @@ impl Parser<'_> {
         found
     }
 
-    fn choice(&mut self) -> Option<Part> {
-        let mut branches = vec![self.sequence()?];
-        while self.eat('|') {
-            branches.push(self.sequence()?);
+    /// The groups that are open stand in a list and not on the stack. A pattern of 256 characters nests 127 of
+    /// them, and it is read where the stack is deepest: in a call, in a template, in a component of a surface.
+    fn whole(&mut self) -> Option<Part> {
+        let mut around = Vec::new();
+        let mut open = Open::default();
+        loop {
+            let (part, repeats) = match self.peek() {
+                None => return around.is_empty().then(|| self.close(open)),
+                Some('|') => {
+                    self.next();
+                    self.end_branch(&mut open);
+                    continue;
+                }
+                Some('(') => {
+                    self.next();
+                    let looks = self.sign()?;
+                    self.looking |= looks.is_some();
+                    let group = Open {
+                        looks,
+                        ..Open::default()
+                    };
+                    around.push(std::mem::replace(&mut open, group));
+                    continue;
+                }
+                Some(')') => {
+                    self.next();
+                    let group = std::mem::replace(&mut open, around.pop()?);
+                    let looks = group.looks;
+                    let inside = self.close(group);
+                    match looks {
+                        Some(wanted) => {
+                            self.looking = false;
+                            (Part::lookahead(inside, wanted), false)
+                        }
+                        None => (inside, true),
+                    }
+                }
+                Some(_) => self.single()?,
+            };
+            let part = self.repeated(part, repeats)?;
+            open.items.push(part);
         }
-        Some(Part::choice(branches))
     }
 
-    fn sequence(&mut self) -> Option<Part> {
-        let mut items = Vec::new();
-        while !matches!(self.peek(), None | Some('|' | ')')) {
-            items.push(self.repeated()?);
-        }
-        Some(Part::sequence(items, &mut self.refused.adjacent))
+    fn end_branch(&mut self, open: &mut Open) {
+        let items = std::mem::take(&mut open.items);
+        let branch = Part::sequence(items, &mut self.refused.adjacent);
+        open.branches.push(branch);
     }
 
-    fn repeated(&mut self) -> Option<Part> {
-        let (item, repeats) = self.single()?;
+    fn close(&mut self, mut open: Open) -> Part {
+        self.end_branch(&mut open);
+        Part::choice(open.branches)
+    }
+
+    /// A part with the quantifier after it. `repeats` says whether one may follow.
+    fn repeated(&mut self, item: Part, repeats: bool) -> Option<Part> {
         let (min, max) = match self.peek() {
             Some('*') => (0, ENDLESS),
             Some('+') => (1, ENDLESS),
@@ -794,11 +841,10 @@ impl Parser<'_> {
         number
     }
 
-    /// One part, and whether a quantifier may follow it.
+    /// One part that is no group, and whether a quantifier may follow it.
     fn single(&mut self) -> Option<(Part, bool)> {
         let before = self.rest;
         let set = match self.next()? {
-            '(' => return self.group(),
             '^' => {
                 let start = Part {
                     anchored: true,
@@ -824,27 +870,16 @@ impl Parser<'_> {
         Some((Part::character(set, written), true))
     }
 
-    /// What is after `(`.
-    fn group(&mut self) -> Option<(Part, bool)> {
-        let looks = if self.eat('?') {
-            match self.next()? {
-                ':' => None,
-                sign @ ('=' | '!') if !self.looking => Some(sign == '='),
-                _ => return None,
-            }
-        } else {
-            None
-        };
-        self.looking |= looks.is_some();
-        let inside = self.choice()?;
-        if !self.eat(')') {
-            return None;
+    /// What is after `(`: for a lookahead, whether it is `(?=`.
+    fn sign(&mut self) -> Option<Option<bool>> {
+        if !self.eat('?') {
+            return Some(None);
         }
-        if let Some(wanted) = looks {
-            self.looking = false;
-            return Some((Part::lookahead(inside, wanted), false));
+        match self.next()? {
+            ':' => Some(None),
+            sign @ ('=' | '!') if !self.looking => Some(Some(sign == '=')),
+            _ => None,
         }
-        Some((inside, true))
     }
 
     /// What is after `[`.
