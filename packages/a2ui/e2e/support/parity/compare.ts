@@ -72,7 +72,9 @@ export interface Compared {
   readonly refused?: string | undefined;
   /** What the paint beside the HTML has otherwise than the surface that the server was given. */
   readonly paint: string;
-  /** 1. The server's HTML as the parser reads it, against what the page describes. */
+  /** The server's HTML as the parser reads it. */
+  readonly tree: readonly Plain[];
+  /** 1. That tree against what the page describes. */
   readonly html: readonly Difference[];
   /** 2. What the takeover did. */
   readonly taken: Taken;
@@ -81,6 +83,4 @@ export interface Compared {
   readonly told: readonly (readonly [served: string, mounted: string])[];
   /** Whether a reader is told the same words with other spaces: `SPACE_BESIDE_A_MARK`. */
   readonly spaced: boolean;
-  /** Whether a picture that is not there stands for its description: `WORDS_OF_A_PICTURE`. */
-  readonly pictured: boolean;
 }

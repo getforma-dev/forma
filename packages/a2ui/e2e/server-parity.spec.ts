@@ -12,14 +12,14 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { Surface, Taken } from './pages/parity.js';
-import { htmlOf } from './pages/plain.js';
+import { htmlOf, type Plain } from './pages/plain.js';
 import type { Rig } from './pages/rig.js';
 import { readings } from './support/accessibility.js';
 import { HERE, expect, test } from './support/page.js';
 import { componentsOf, differences, type Compared } from './support/parity/compare.js';
-import { isFaulty, judge, shrink, spoiled } from './support/parity/faults.js';
+import { judge, shrink, spoiled, withEachAttribute, wrongInHtml, wrongInTakeover } from './support/parity/faults.js';
 import { random } from './support/parity/random.js';
-import { EMPTY_TEXT, RULES, SPACE_BESIDE_A_MARK, WORDS_OF_A_PICTURE, ruleFor } from './support/parity/rules.js';
+import { EMPTY_TEXT, RULES, SPACE_BESIDE_A_MARK, ruleFor } from './support/parity/rules.js';
 import { SETTINGS, answer, compare, go, unlike } from './support/parity/run.js';
 import { BASIC, startServer } from './support/parity/server.js';
 import { cases, examples, found, gallery, ownCatalogs, surface } from './support/parity/surfaces.js';
@@ -104,21 +104,82 @@ test('a surface that no parser keeps as it is written is drawn by the page', asy
   expect(problems.splice(0)).toEqual(['console: [forma] FORMA_E_HYDRATE_MARKER']);
 });
 
+/** What an agent says for a screen reader, all of it at once, on a component of each kind. */
+const SAID = surface('said', BASIC, [
+  { id: 'root', component: 'Column', children: ['words', 'field', 'picture', 'press', 'card'], '@accessibility': { label: 'Your order', live: 'polite' } },
+  { id: 'words', component: 'Text', text: 'Three', '@accessibility': { label: 'Three orders', description: ' Since Monday. ', hidden: true } },
+  { id: 'field', component: 'TextField', label: 'Name', value: { '@path': '/name' }, '@accessibility': { label: 'Your name', description: 'As on your card.' } },
+  { id: 'picture', component: 'Image', url: '/media/picture-96x96-150.svg', '@accessibility': { label: 'A hill', description: 'In the evening' } },
+  { id: 'press', component: 'Button', child: 'send', action: { event: { name: 'send' } }, '@accessibility': { label: 'Send the order', description: 'It costs nothing.' } }, { id: 'send', component: 'Text', text: 'Send' },
+  { id: 'card', component: 'Card', child: 'inside', '@accessibility': { description: 'Not for a reader', hidden: true } }, { id: 'inside', component: 'Text', text: 'Größe', '@accessibility': { label: 'Größe', description: 'in cm' } },
+]);
+
+test('the first comparison finds each attribute that is wrong, also one that the page would put right', async ({ page }) => {
+  // Core does not compare what the page does not describe, and the page writes over it. So no other comparison tells.
+  const missed: string[] = [];
+  let count = 0;
+  const all = await run(page, [SAID]);
+  for (const group of GROUPS.slice(0, 5)) all.push(...await resultsOf(group, page));
+  for (const { surface, tree } of all) {
+    expect(wrongInHtml(surface, differences(tree, tree))).toEqual([]);
+    withEachAttribute(tree, (kind, other) => {
+      count += 1;
+      if (wrongInHtml(surface, differences(other, tree)).length === 0) missed.push(`${kind} in ${surface.id}`);
+    });
+  }
+  console.log(`G5: ${count} attributes less, other or more, in ${all.length} surfaces`);
+  expect(missed).toEqual([]);
+  expect(count).toBeGreaterThan(10_000);
+});
+
+test('a picture without an address is as large as Chrome makes it, which hangs on how it came to be', async ({ page }) => {
+  // The comparisons give such a picture a size. If this fails, they need not any more.
+  const some = found().filter(({ id }) => ['found-picture-of-words', 'found-picture-that-opens', 'found-photo-of-late-words', 'found-picture-in-a-row'].includes(id));
+  expect(some).toHaveLength(4);
+  const drawn = server.draw(some);
+  for (const { surface: { id }, after } of await compare(page, some, drawn, false)) {
+    expect(after.filter(({ tag }) => tag === 'img').map(({ name }) => name), id).toEqual(['.place']);
+    expect(after.filter(({ name }) => name !== '.place'), id).toEqual([]);
+  }
+  for (const { surface: { id }, after } of await compare(page, some, drawn)) expect(after, id).toEqual([]);
+});
+
+test('the comparisons do not hang on how fast the machine is', async ({ page }) => {
+  await run(page, [SAID]);
+  // The page that mounted stands there now. A second later it says that something new is there.
+  const now = async (): Promise<unknown> => [await page.evaluate(() => rig.g5.shown()), await readings(page, 'Assistant')];
+  const before = await now();
+  await expect(page.locator('.a2ui-surface-news')).toHaveText(/new content/);
+  expect(await now()).toEqual(before);
+});
+
+test('random surfaces are valid, and most of them say something', () => {
+  const all = Array.from({ length: 3_000 }, (_, seed) => random(seed));
+  const drawn = server.draw(all);
+  expect(all.flatMap(({ id }) => drawn.get(id)?.refused ?? [])).toEqual([]);
+  expect(all.filter(each => componentsOf(each).size === 1).length).toBeLessThan(all.length / 5);
+  // Two options where one can be chosen, by what the server marked.
+  const isTwice = (html = ''): boolean => html.split('<fieldset').some(picker => (picker.match(/<input type="radio"[^>]* checked/g) ?? []).length > 1);
+  expect(all.filter(({ id }) => isTwice(drawn.get(id)?.html)).length).toBeGreaterThan(10);
+});
+
 test('each of the three comparisons finds every fault that is put in', async ({ page, problems }) => {
   const names = ['tabs-default', 'list-template', 'form-default', 'text-field-invalid', 'row-wide', 'image-default', 'button-disabled', 'choice-picker-default'];
   // Not the one that only a browser draws: all of it is new.
-  const some = [...gallery().filter(({ id }) => names.includes(id)), ...ownCatalogs().filter(({ id }) => id !== 'own-trend')];
+  const some = [...gallery().filter(({ id }) => names.includes(id)), ...ownCatalogs().filter(({ id }) => id !== 'own-trend'), SAID];
   const ids = some.map(({ id }) => id);
-  const components = new Map(some.map(each => [each.id, componentsOf(each)]));
+  const byId = new Map(some.map(each => [each.id, each]));
   const drawn = server.draw(some);
   const whole = some.map(({ id }) => drawn.get(id)?.html).join('');
-  const isExplained = (id: string, { writes = [], refusal }: Partial<Taken> = {}): boolean => refusal === undefined && writes.every(write => ruleFor(write, components.get(id)?.get(write.component ?? ''), writes) !== undefined);
+  // Each comparison judges as it does for the gate.
+  const isExplained = (id: string, taken: Taken = { nodes: 0, writes: [] }): boolean => wrongInTakeover(byId.get(id) as Surface, taken).length === 0;
   const found = { html: 0, takeover: 0, after: 0 };
   const missed: string[] = [];
 
   await go(page, whole);
   const trees = new Map(await page.evaluate(() => rig.g5.arrived()));
   const right = new Map(await page.evaluate(async settings => { rig.g5.take(settings); await rig.g5.settled(); return rig.g5.shown(); }, SETTINGS));
+  const isAnother = (id: string, after: ReadonlyMap<string, Plain[]>): boolean => differences(after.get(id) ?? [], right.get(id) ?? []).length > 0;
 
   // 1. In the HTML, against the page's tree: that is the one that arrived, as the tests above say.
   const [OPEN, CLOSE] = ['overflow-clip-margin: 4px;">', '</div><script type="application/json">'];
@@ -126,7 +187,7 @@ test('each of the three comparisons finds every fault that is put in', async ({ 
     const tree = trees.get(id)?.tree ?? [];
     const [before = '', after = ''] = (drawn.get(id)?.html ?? '').split(OPEN).map((part, at) => (at === 0 ? part + OPEN : CLOSE + part.split(CLOSE)[1]));
     return spoiled(tree, 3).map(({ kind, tree: other }) => {
-      if (differences(tree, other).length === 0) missed.push(`1: ${kind} in ${id}`);
+      if (wrongInHtml(byId.get(id) as Surface, differences(other, tree)).length === 0) missed.push(`1: ${kind} in ${id}`);
       else found.html += 1;
       return { id, kind, html: before + htmlOf(other) + after };
     });
@@ -145,7 +206,7 @@ test('each of the three comparisons finds every fault that is put in', async ({ 
     for (const { id, kind } of now) {
       if (!isExplained(id, taken.get(id))) found.takeover += 1;
       else if (!KEPT.includes(kind)) missed.push(`2: ${kind} in ${id}`);
-      else if (differences(after.get(id) ?? [], right.get(id) ?? []).length > 0) found.after += 1;
+      else if (isAnother(id, after)) found.after += 1;
       else if (kind !== 'no key') missed.push(`3: ${kind} in ${id}`);
     }
   }
@@ -167,7 +228,7 @@ test('each of the three comparisons finds every fault that is put in', async ({ 
       // What stands in a field is no write to the page, and a node like the one before it looks the same.
       if (!isExplained(id, taken as Taken)) found.takeover += 1;
       else if (kind !== 'another value in a field') missed.push(`2: ${kind}, meanwhile, in ${id}`);
-      if (differences(after.get(id) ?? [], right.get(id) ?? []).length > 0) found.after += 1;
+      if (isAnother(id, after)) found.after += 1;
       else if (kind !== 'another node in its place') missed.push(`3: ${kind}, meanwhile, in ${id}`);
     }
   }
@@ -260,7 +321,7 @@ test('nothing moves when the page takes over, but where a late value comes', asy
 
 test('the gate: the counts are those of the document, and each thing that a server leaves out is left out somewhere', async ({ page }) => {
   const document = readFileSync(resolve(import.meta.dirname, '../../../docs/design/agent-ui/CONFORMANCE.md'), 'utf8');
-  const used = new Map([...RULES, SPACE_BESIDE_A_MARK, WORDS_OF_A_PICTURE].map(({ name }) => [name, 0]));
+  const used = new Map([...RULES, SPACE_BESIDE_A_MARK].map(({ name }) => [name, 0]));
   /** For each component of the surfaces that somebody wrote: how many there are, those that the page wrote nothing in, and what it wrote in the others. */
   const late = new Map<string, { all: number; quiet: number; names: Set<string> }>();
   const sum = [0, 0, 0, 0, 0];
@@ -274,9 +335,8 @@ test('the gate: the counts are those of the document, and each thing that a serv
     const counts = [all.length, written.length, ...(['html', 'taken', 'after'] as const).map(part => written.filter(each => judge(each)[part].length === 0).length)];
     lines.push(`| ${group.row} | ${counts.join(' | ')} |`);
     for (const [at, count] of counts.entries()) sum[at] = (sum[at] ?? 0) + count;
-    for (const { surface, spaced, pictured, after, taken: { writes } } of written) {
+    for (const { surface, spaced, taken: { writes } } of written) {
       if (spaced) used.set(SPACE_BESIDE_A_MARK.name, (used.get(SPACE_BESIDE_A_MARK.name) ?? 0) + 1);
-      if (pictured && after.length > 0) used.set(WORDS_OF_A_PICTURE.name, (used.get(WORDS_OF_A_PICTURE.name) ?? 0) + 1);
       const components = componentsOf(surface);
       for (const write of writes) {
         const name = ruleFor(write, components.get(write.component ?? ''), writes)?.name;

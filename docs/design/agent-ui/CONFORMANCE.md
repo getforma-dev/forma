@@ -112,9 +112,9 @@ G5 (FORMA-513) is no suite of upstream. It asks whether a surface is the same fr
 
 | Comparison | What is held against what |
 |---|---|
-| The same HTML | The HTML as the browser parses it, against the tree that the page describes at the moment it takes over, node by node. And the paint beside it, against the surface that the server was given |
+| The same HTML | The HTML as the browser parses it, against the tree that the page describes at the moment it takes over, node by node. Only a label that is not ASCII may be missing, with the attributes that come with it. And the paint beside it, against the surface that the server was given |
 | Taken over | No surface is refused, no node goes or moves, and each write has a rule that explains it |
-| The same afterwards | The page a moment later against a page that only mounted: every element with its attributes, its texts, the state of a field, its place and its size, and what Chrome tells a screen reader |
+| The same afterwards | The page a moment later against a page that only mounted: every element with its attributes, its texts, the state of a field, its place and its size, and what Chrome tells a screen reader. A picture without an address gets one size on both, see below |
 
 Each must find no difference:
 
@@ -124,13 +124,14 @@ Each must find no difference:
 | Upstream's examples | 43 | 42 | 42 | 42 | 42 |
 | Upstream's cases for a renderer, after each step | 37 | 24 | 24 | 24 | 24 |
 | The catalogs of an application | 16 | 16 | 16 | 16 | 16 |
-| What random surfaces found, made small | 7 | 7 | 7 | 7 | 7 |
+| What random surfaces found, made small | 13 | 13 | 13 | 13 | 13 |
 | Random surfaces | 240 | 240 | 240 | 240 | 240 |
-| All | 497 | 480 | 480 | 480 | 480 |
+| All | 503 | 486 | 486 | 486 | 486 |
 
 - The server writes only a surface that is whole. The others are surfaces that are still arriving, that hold components nobody refers to, or that need a catalog, a component or a function that is not there.
-- **Random surfaces** are made from the documents of three catalogs, with bindings, templates with and without keys, checks, calls in calls, states, and texts in several scripts and with markup in them. The number of one is its seed. Each run takes the first 240. `FORMA_PARITY=1000` takes a thousand, or any other number. A surface with a difference is made as small as it goes before it is reported.
-- **The comparisons can fail.** A test puts faults into the HTML and into the page: an attribute more, less or other, a text, a marker, an order, a key, a node, or what stands in a field. The first comparison finds 671, the second 721 and the third 210, and none is missed. Core keeps three kinds by its contract, so the second cannot find them: an attribute that the page does not describe and rows in another order are found by the third, and rows without a key by the first.
+- **Random surfaces** are made from the documents of three catalogs, with bindings, templates with and without keys, checks, calls in calls, states, choices, and texts in several scripts and with markup in them. The number of one is its seed. Each run takes the first 240. `FORMA_PARITY=1000` takes a thousand, or any other number. A surface with a difference is made as small as it goes before it is reported.
+- **The comparisons can fail.** A test puts faults into the HTML and into the page: an attribute more, less or other, a text, a marker, an order, a key, a node, or what stands in a field. The first comparison finds 710, the second 762 and the third 222, and none is missed. Each judges as it does for the gate. Core keeps three kinds by its contract, so the second cannot find them: an attribute that the page does not describe and rows in another order are found by the third, and rows without a key by the first.
+- **Only the first comparison sees a wrong attribute that the page puts right**, such as an `aria-description`: core does not compare what the page does not describe. Until the page takes over, and with scripts off, a person is told the wrong thing. So the first comparison does not take what the page writes later for a reason, and a second test holds it to every attribute of every surface that somebody wrote: less, other, or one more, 34,044 faults in all.
 - A Button in a Button is the one arrangement that is refused on purpose: the parser takes the two apart ([SSR.md](SSR.md) section 2). The page then draws the surface itself, and a test holds that.
 
 **What a server leaves out** is a list in `packages/a2ui/e2e/support/parity/rules.ts`. Each entry has its reason and the section that decides it, and each is used by a surface above. Nothing else may differ.
@@ -139,6 +140,7 @@ Each must find no difference:
 |---|---|
 | What a late function gives, and the sentence of a check rule that reaches one | [SSR.md](SSR.md) section 3 |
 | A value that only the page works out (`inPage`) | [DEFINITION.md](DEFINITION.md) sections 8 and 9 |
+| The mark on every option but the first that the data chooses, where one can be chosen. The server marks each, so a browser shows the last one until the page takes over, and with scripts off | [DEFINITION.md](DEFINITION.md) section 9, ChoicePicker |
 | What only a page knows, such as whether a picture is there, and the words of the package | [SSR.md](SSR.md) section 2 |
 | An address of media that browsers read in more than one way, and the text node of an empty text | D50 in [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Of `@accessibility`: a label that is not ASCII, the label as the `alt` of a picture, words that are joined, and what the page takes away | [SSR.md](SSR.md) section 2, D46 |
@@ -146,7 +148,8 @@ Each must find no difference:
 | A component without a view | [SSR.md](SSR.md) section 2 |
 | Line ends other than a line feed, and the character 0 | [parity-rules.md](../../parity-rules.md), rule 1 |
 | For a screen reader, a space beside a marker: Chrome leaves out a space that stands after a comment. No component of the Basic Catalog has one there | [parity-rules.md](../../parity-rules.md), the marker vocabulary |
-| Where things stand, beside a picture that is not there and has a description: Chrome makes no room for the words of a picture without an address when they come later than the picture | [DEFINITION.md](DEFINITION.md) section 8, because the page works out the `alt` |
+
+**A picture without an address** has no size of its own. What Chrome draws in its place hangs on how the element came to be, in any page: it makes no room for words that come later than the picture, as the `alt` that the page works out does ([DEFINITION.md](DEFINITION.md) section 8), and it makes room for its sign of a broken picture when the element was in another document before, as one in a row that core copies from a template. So the third comparison gives such a picture a size, and everything around it is held to that. A test says when Chrome no longer needs it.
 
 **What came late, by component**, in all surfaces above but the random ones. "Without a write" are those in which the page wrote nothing when it took over, but for the place of an empty text, which nobody sees.
 
@@ -154,22 +157,22 @@ Each must find no difference:
 |---|---|---|---|
 | Amount | 2 | 1 | an element |
 | AudioPlayer | 12 | 0 | `aria-labelledby`, `data-state`, `hidden`, `lang`, `src`, a text |
-| Button | 94 | 89 | `aria-describedby`, `aria-description`, a text |
+| Button | 95 | 89 | `aria-describedby`, `aria-description`, a text |
 | Card | 116 | 116 | Nothing |
 | CheckBox | 17 | 16 | `aria-describedby`, `aria-description` |
-| ChoicePicker | 25 | 0 | `aria-describedby`, `aria-description`, `aria-label`, `aria-labelledby`, `id` |
+| ChoicePicker | 27 | 0 | `aria-describedby`, `aria-description`, `aria-label`, `aria-labelledby`, `checked`, `id` |
 | Column | 170 | 170 | Nothing |
 | DateTimeInput | 16 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `max`, `min`, `value`, a text |
 | Divider | 26 | 26 | Nothing |
 | Entry | 2 | 1 | a text |
 | Icon | 131 | 129 | `aria-hidden`, `d` |
-| Image | 53 | 1 | `alt`, `data-state`, `src` |
+| Image | 55 | 1 | `alt`, `data-state`, `src` |
 | Level | 1 | 0 | `step` |
 | List | 16 | 16 | Nothing |
-| Modal | 12 | 8 | `role`, `tabindex` |
-| Panels | 1 | 1 | Nothing |
+| Modal | 14 | 8 | `role`, `tabindex` |
+| Panels | 2 | 2 | Nothing |
 | PeriodPicker | 1 | 1 | Nothing |
-| Photo | 1 | 1 | Nothing |
+| Photo | 2 | 1 | `alt` |
 | Player | 1 | 1 | Nothing |
 | Popup | 1 | 1 | Nothing |
 | Reference | 1 | 1 | Nothing |
@@ -179,7 +182,7 @@ Each must find no difference:
 | Slider | 13 | 0 | `aria-describedby`, `aria-description`, `aria-valuetext`, `data-empty`, `step` |
 | SummaryTable | 1 | 1 | Nothing |
 | Tabs | 10 | 0 | `aria-controls`, `aria-labelledby`, `id` |
-| Text | 570 | 534 | a text |
+| Text | 573 | 537 | a text |
 | TextField | 35 | 24 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
 | Trend | 1 | 0 | an element |
 | Video | 11 | 1 | `data-state`, `hidden`, `lang`, `poster`, `src`, a text |

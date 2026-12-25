@@ -44,8 +44,9 @@ const stateOf = (element: Element): Record<string, string> => Object.fromEntries
   .filter(name => name in element).map(name => [`.${name}`, clean((element as unknown as Body)[name])]));
 
 /**
- * What stands on the page, whoever drew it: without the comments and the keys, which only a server's tree has, and with
- * one text where two stand side by side. Each element has its place in the frame and its size, in whole pixels.
+ * What stands on the page, whoever drew it: without the comments and the keys, which only a server's tree has, without
+ * the line that says that something is new, which comes a second later, and with one text where two stand side by side.
+ * Each element has its place in the frame and its size, in whole pixels.
  */
 function shown(nodes: Iterable<Node>, from?: DOMRect): Plain[] {
   const parts: Plain[] = [];
@@ -56,7 +57,7 @@ function shown(nodes: Iterable<Node>, from?: DOMRect): Plain[] {
       const last = parts.at(-1);
       if (typeof last === 'string') parts[parts.length - 1] = last + text;
       else if (text !== '') parts.push(text);
-    } else if (node instanceof Element && node.localName !== 'script') {
+    } else if (node instanceof Element && !node.matches('script, .a2ui-surface-news')) {
       const attributes = Object.fromEntries([...node.attributes].filter(({ name }) => name !== 'data-forma-key').map(({ name, value }) => [name.toLowerCase(), clean(value)]));
       const place = node.getBoundingClientRect();
       const { x, y } = from ?? place;
