@@ -6,7 +6,7 @@ signal that would leave the UI stuck on its first value. You can do this in
 the terminal or ask your editor for the same project map, diagnostics and
 diff. Only the CLI can apply the diff or run the app.
 
-**CLI 3.2.5** works with **Forma 3.2.x**, including the **3.2.0** starters.
+**CLI 3.2.6** works with **Forma 3.2.x**, including the **3.2.0** starters.
 It adds `forma add` and `scaffold`, the fifth read-only tool in the project's
 Model Context Protocol (MCP) server. The CLI and framework share a minor
 version and ship on separate schedules. A minor mismatch gives `CLI-001`.
@@ -25,7 +25,7 @@ In the app's `admin/` folder, next to `package.json`, pin the CLI and inspect
 the project.
 
 ```sh
-npm i -D -E @getforma/cli@3.2.5
+npm i -D -E @getforma/cli@3.2.6
 npx --offline --no-install @getforma/cli info
 ```
 
@@ -40,10 +40,10 @@ Omit `--agents claude` to use the CLI on its own, or
 [choose another editor](#connect-an-editor).
 
 ```sh
-npx -y @getforma/cli@3.2.5 new my-app --template minimal --agents claude
+npx -y @getforma/cli@3.2.6 new my-app --template minimal --agents claude
 cd my-app/admin
 npm ci
-npm i -D -E @getforma/cli@3.2.5
+npm i -D -E @getforma/cli@3.2.6
 npx --offline --no-install @getforma/cli info
 ```
 
@@ -359,10 +359,11 @@ verify findings also include a `doc.see` command such as
 
 When Forma dependencies are missing, run `npm ci` if the install directory
 contains a `package-lock.json` or `npm-shrinkwrap.json` that agrees with
-`package.json`. Otherwise run `npm install`. No install brings a Forma package
-that `package.json` does not declare: `CLI-003` then prints the line that adds
-it. A shared package or a monorepo root is no app of its own, so run `forma` in
-the app's folder.
+`package.json`. Otherwise run `npm install`. In an app that pnpm or yarn
+installed, use the command that the CLI prints: it is theirs. No install brings
+a Forma package that `package.json` does not declare: `CLI-003` then prints the
+line that adds it. A shared package or a monorepo root is no app of its own, so
+run `forma` in the app's folder.
 
 The printed command changes to the install directory when needed so npm can
 resolve workspace packages. For example, a stack app with an admin lockfile
@@ -640,7 +641,11 @@ snippet, except in the shell's text form, which prints all of it.
   page's entry, a relative import in its modules, or (a note) a navigation
   group's client; and an import that the build keeps of a file that esbuild has no
   loader for (`.svg`), wherever the file is and however the import is written, in
-  esbuild's words;
+  esbuild's words; and a file of the app that a browser page's build loads and
+  that the installed esbuild refuses by the loader of its extension: a syntax
+  error, JSX or types in a `.js` file, or JSON with a comment or a trailing
+  comma, which a `package.json` that the build of any page reads may not hold
+  either;
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
   `tsconfig.json` with `noEmit`, each error as `TS<number>` at file:line:col,
   warm on a second call in the same process; `--no-types` skips it. It uses
@@ -772,7 +777,7 @@ npm run bundle-knowledge -- --tag v3.2.0 --vendor-site <site checkout> --commit 
 `recipes/index.json` and rehashes the manifest (`--check` fails until you do).
 Each recipe stays within 1,200 tokens, estimated as ceil(characters / 4).
 
-`skills/forma-stack/SKILL.md` is the portable skill for 3.2.5: the install
+`skills/forma-stack/SKILL.md` is the portable skill for 3.2.6: the install
 lines, the CLI loop and the done rule.
 
 `templates/agents-block.md` and `templates/agents-block.v0.md` are the managed

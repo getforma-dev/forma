@@ -470,8 +470,8 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
     throw new CliRefusal('CLI-003', `${door.subject('page')} needs ${build === null || config === null ? buildRel : mainRel}, as create-app makes it`, ['forma docs recipes/add-page']);
   }
   refuseUnparsed(config);
-  const buildSource = tsSource(build);
-  const mainSource = rustSource(main);
+  const buildSource = tsSource(build.text);
+  const mainSource = rustSource(main.text);
   if (req.layout) {
     const navigation = /(^|[^A-Za-z])navigationGroups\s*:/m.test(buildSource.code.join('\n'));
     throw new CliRefusal('CLI-012', `a page inside a router layout (its navigation group's owners, navigation.ts and the branch in main.rs) is not generated${navigation ? '' : '; this app has no navigationGroups'}`, [ADD_LAYOUT]);
@@ -585,8 +585,8 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
     info,
     changes: [
       newFile(pageRel, page),
-      editedFile(buildRel, build, insert(build, buildIns)),
-      editedFile(mainRel, main, insert(main, mainIns)),
+      editedFile(buildRel, build, insert(build.text, buildIns)),
+      editedFile(mainRel, main, insert(main.text, mainIns)),
     ],
   };
 }

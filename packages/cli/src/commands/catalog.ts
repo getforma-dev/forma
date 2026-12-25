@@ -23,7 +23,7 @@ import type { CommandContext, CommandSpec } from '../core/commands.js';
 import { CLI_CATALOGUE, importInstalled, quietly, resolveInstalled } from '../core/compiler.js';
 import { readBuildConfig, type BuildConfig } from '../core/entries.js';
 import { execDisabled, NO_EXEC_ENV } from '../core/exec.js';
-import { findProject, leaveLaunchFolder, type Project } from '../core/project.js';
+import { findProject, leaveLaunchFolder, reinstallLine, type Project } from '../core/project.js';
 import { ANSWER_CAP, cap, capInfo, displayPath, findingLines, MESSAGE_CAP, PAGE_SIZE, projectPath, quote, quoteArg, renderDiagnostic, renderMessage, stripUnsafe, toJson, UNTRUSTED_BANNER, type CheckDiagnostic, type PathContext, type RawDiagnostic } from '../core/render.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
 import { findingExplainDoc } from './explain.js';
@@ -111,7 +111,7 @@ async function writeOrCheck(action: 'build' | 'check', since: string | undefined
     throw new UsageError(`git has no commit ${quoteArg(since)} here`, ['Fetch that commit first, or name another one']);
   }
 
-  const runs = await quietly(async () => (await loadRunner(project))(sources.map(({ file }) => file), { check: action === 'check' }));
+  const runs = await quietly(async () => (await loadRunner(project, ctx.cwd))(sources.map(({ file }) => file), { check: action === 'check' }));
   const diagnostics: RawDiagnostic[] = [];
   const info: string[] = [];
   runs.forEach((run, i) => {
@@ -142,10 +142,14 @@ const NOT_COMPARED = {
 } as const;
 
 /** `runCatalogs` of the app's own @getforma/build. */
-async function loadRunner(project: Project): Promise<RunCatalogs> {
-  const found = resolveInstalled(project.npmDir, '@getforma/build', false, './catalogs');
-  if (!found) throw new CliRefusal('CLI-003', '@getforma/build is not installed; run npm ci', ['npm ci']);
-  return (await importInstalled(found, '@getforma/build', project.npmDir)).runCatalogs as RunCatalogs;
+async function loadRunner(project: Project, cwd: string): Promise<RunCatalogs> {
+  const at = { project, cwd };
+  const found = resolveInstalled(project.npmDir, '@getforma/build', false, at, './catalogs');
+  if (!found) {
+    const { cause, run, next, why } = reinstallLine(project.npmDir, at);
+    throw new CliRefusal('CLI-003', `@getforma/build is not installed; ${cause}run ${run}${why}`, [next]);
+  }
+  return (await importInstalled(found, '@getforma/build', project.npmDir, at)).runCatalogs as RunCatalogs;
 }
 
 function result(action: 'build' | 'check', catalogs: CatalogsData['catalogs'], raw: RawDiagnostic[], info: string[], next: string[], paths: PathContext): { exit: ExitCode; data: CatalogsData } {

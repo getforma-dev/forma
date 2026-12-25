@@ -184,6 +184,19 @@ export function rangeAdmitsVersion(spec: string, version: string): boolean | nul
   });
 }
 
+/**
+ * Whether npm takes `version` for a dependency on `spec`; null where that is
+ * not known: `spec` is no range, or `version` no strict semver. As
+ * rangeAdmitsVersion, but for a range that takes everything (`*`, an empty
+ * one, `>=0`): there npm takes a prerelease too.
+ */
+export function npmAdmits(spec: string, version: string): boolean | null {
+  const fits = rangeAdmitsVersion(spec, version);
+  if (fits !== false) return fits;
+  if (!STRICT_SEMVER.test(version)) return null;
+  return spec.split('||').some((alt) => ['0.0.0', '999999999.0.0', '0.0.0-0'].map((v) => rangeAdmitsVersion(alt, v)).join() === 'true,true,false');
+}
+
 /** Match a Cargo requirement against the exact release named by a repair command. */
 export function cargoRangeAdmitsVersion(spec: string, version: string): boolean | null {
   if (spec.length > 200 || !STRICT_SEMVER.test(version)) return null;

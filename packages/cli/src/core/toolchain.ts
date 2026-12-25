@@ -49,14 +49,15 @@
 
 import { compilerInstalled, compilerReportsReactiveReads, loadCompiler, loadEsbuild, type CompilerFacts, type LoadedEsbuild } from './compiler.js';
 import { compilerWorker, type CompilerWorker } from './compiler-host.js';
+import type { RunsIn } from './project.js';
 import { typesWorker, type TypesWorker } from './types-host.js';
 import { loadTypeScript, type LoadedTypeScript } from './types.js';
 
 export interface Toolchain {
-  /** The app's compiler, or null with the reason (compiler.ts loadCompiler): a LoadedCompiler unless `worker` loaded it. */
-  compiler(npmDir: string): Promise<{ compiler: CompilerFacts | null; reason?: string }>;
+  /** The app's compiler, or null with the reason (compiler.ts loadCompiler): a LoadedCompiler unless `worker` loaded it. `at` is for the line of a refusal. */
+  compiler(npmDir: string, at?: RunsIn): Promise<{ compiler: CompilerFacts | null; reason?: string }>;
   /** The app's esbuild (compiler.ts loadEsbuild). */
-  esbuild(npmDir: string): Promise<LoadedEsbuild>;
+  esbuild(npmDir: string, at?: RunsIn): Promise<LoadedEsbuild>;
   /** The compiler's version when it reports BUILD-304 itself, else null (compiler.ts). */
   reactiveReads(npmDir: string): Promise<string | null>;
   /** The app's typescript, or null when it is not installed (types.ts loadTypeScript). */
@@ -153,15 +154,15 @@ export function sessionToolchain(opts: { worker?: boolean } = {}): Toolchain {
 
   const toolchain: Toolchain = {
     // With a worker, only the worker loads it: this thread could not load again one that failed (BB-113).
-    compiler: (npmDir) =>
+    compiler: (npmDir, at) =>
       once(
         compilers,
         npmDir,
-        () => (worker && compilerInstalled(npmDir) ? worker.compiler(npmDir) : loadCompiler(npmDir)),
+        () => (worker && compilerInstalled(npmDir) ? worker.compiler(npmDir, at) : loadCompiler(npmDir, at)),
         (loaded) => loaded.compiler !== null && !loaded.lost,
       ),
-    async esbuild(npmDir) {
-      const service = await once(esbuilds, npmDir, () => loadEsbuild(npmDir), () => true);
+    async esbuild(npmDir, at) {
+      const service = await once(esbuilds, npmDir, () => loadEsbuild(npmDir, at), () => true);
       services.add(service);
       const { stop: _serviceStop, ...loaded } = service;
       held++;

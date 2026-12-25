@@ -33,6 +33,7 @@ import { isInsideRel, MESSAGE_CAP, projectText, quoteArg, stripUnsafe } from './
 import { parseJson } from './json.js';
 import { embedFoldersIn, RUST_FILE_CAP, RUST_FILES_CAP } from './rust-scan.js';
 import { chooseBin, type CargoMeta } from './cargo-binary.js';
+import { unitKind, type UnitKind } from './cargo-units.js';
 
 export const VERIFY_CARGO_FAILED = 'VERIFY-002';
 
@@ -71,6 +72,8 @@ export interface CargoOutcome {
    * `cargo vendor` copied into the checkout keeps its registry id (BB-193).
    */
   pathManifests?: string[];
+  /** Each unit of a path package that cargo took for fresh and did not compile, with the files it says are that unit's (BB-278). */
+  reusedUnits?: ReusedUnit[];
   /** The bins of a build that names no default among several (BB-061): verify runs none, and `findings` says so. */
   undecided?: string[];
   /** What rustc printed of each error that points at no source (a link that failed): cargo gives it in its JSON only. */
@@ -101,12 +104,20 @@ function rustColumn(span: Span | undefined): number {
   return position === column ? units : column;
 }
 
+/** A unit that cargo reused, in its own words. */
+export interface ReusedUnit {
+  manifest: string;
+  kind: UnitKind;
+  files: string[];
+}
+
 interface CargoMessage {
   reason?: string;
   manifest_path?: string;
   package_id?: string;
   executable?: string | null;
   fresh?: boolean;
+  filenames?: unknown;
   target?: { name?: string; kind?: string[] };
   message?: { level?: string; message?: string; code?: { code?: string } | null; spans?: Span[]; rendered?: string; children?: Array<{ message?: string }> };
 }
@@ -338,7 +349,7 @@ function sameFile(a: string | undefined, b: string): boolean {
 }
 
 /** The most of one dep-info file read. */
-const DEP_INFO_CAP = 16 * 1024 * 1024;
+export const DEP_INFO_CAP = 16 * 1024 * 1024;
 /** The most of one Cargo.toml read, of the crate folders looked at, and of the folders walked under one crate's src/. */
 export const CARGO_TOML_CAP = 1_048_576;
 export const PATH_CRATES = 64;
@@ -396,42 +407,12 @@ export function builtElsewhere(debugDir: string, artifacts: readonly string[]): 
   return null;
 }
 
-/**
- * Whether a unit of a crate under `<debugDir>/deps` (`<name>-<hash>.d`, its
- * names as Rust writes them) was built in another folder (BB-193). A path
- * crate that is no package cargo was asked to build has no dep-info of its
- * own in debugDir, only in deps/. Asked only once builtElsewhere found the
- * target built elsewhere (the caller): a stale unit there cleans nothing on
- * a run that was built here.
- */
-export function depsBuiltElsewhere(debugDir: string): (names: readonly string[]) => boolean {
-  const deps = path.join(debugDir, 'deps');
-  let here: string;
-  let entries: string[];
-  try {
-    here = realpathSync.native(deps);
-    entries = readdirSync(deps);
-  } catch {
-    return () => false;
-  }
-  return (names) => {
-    const stems = new Set(names.map((n) => n.replace(/-/g, '_')));
-    for (const entry of entries) {
-      const m = /^(.+)-[0-9a-f]{1,64}\.d$/.exec(entry);
-      if (m === null || !stems.has(m[1])) continue;
-      const read = readRegular(path.join(deps, entry), DEP_INFO_CAP);
-      const target = read.ok ? depInfoTarget(read.text) : null;
-      if (target === null || !path.isAbsolute(target)) continue;
-      let real = path.dirname(target);
-      try {
-        real = realpathSync.native(real);
-      } catch {
-        // The folder it was built in is gone: its own spelling stands.
-      }
-      if (!sameFile(real, here)) return true;
-    }
-    return false;
-  };
+/** What tells the units of a package in a target folder: its name, its folder, and the names of its library and its bins. */
+export interface PackageUnits {
+  name: string;
+  dir: string;
+  lib: string | null;
+  bins: readonly string[];
 }
 
 // ── The TOML of a Cargo.toml and of a cargo config ──────────────────────────
@@ -777,6 +758,16 @@ function nameWhy(kind: 'package name' | 'name', v: TomlValue | undefined): strin
 export function crateArtifacts(dir: string, cargoToml: string): string[] {
   const doc = readToml(cargoToml);
   return doc ? artifactsOf(dir, doc) : [];
+}
+
+/** The package of the Cargo.toml in `dir` as unitOrigins asks for it; null when it holds none that can be read. */
+export function packageUnits(dir: string, cargoToml: string): PackageUnits | null {
+  const doc = readToml(cargoToml);
+  const name = doc && packageName(doc);
+  if (!doc || !name) return null;
+  const bins = artifactsOf(dir, { ...doc, lib: null, package: { ...tableOf(doc.package), autolib: false } });
+  const lib = artifactsOf(dir, doc).find((artifact) => !bins.includes(artifact));
+  return { name, dir, lib: lib?.slice('lib'.length) ?? null, bins };
 }
 
 /**
@@ -1407,6 +1398,10 @@ export function parseCargo(
         builtManifests.add(msg.manifest_path);
         // `path+file:///…#name@1.0.0` since cargo 1.77, `name 1.0.0 (path+file:///…)` before.
         if (/(?:^|\()path\+file:/.test(msg.package_id ?? '')) pathManifests.add(msg.manifest_path);
+      }
+      const files = Array.isArray(msg.filenames) ? msg.filenames.filter((f): f is string => typeof f === 'string') : [];
+      if (msg.fresh === true && files.length && typeof msg.manifest_path === 'string' && /(?:^|\()path\+file:/.test(msg.package_id ?? '')) {
+        (out.reusedUnits ??= []).push({ manifest: msg.manifest_path, kind: unitKind(msg.target?.kind ?? []), files });
       }
       if (msg.executable && msg.target?.kind?.includes('bin')) bins.push(msg);
     } else if (msg.reason === 'compiler-message' && msg.message?.level === 'error') {
