@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { campaign, type Random } from '../../../shared/fuzz.js';
+import { campaign, TIME_LIMIT, type Random } from '../../../shared/fuzz.js';
 import { LimitError } from '../../src/limits.js';
 import { SseDecoder } from '../../src/sse.js';
 import { frame } from '../support.js';
@@ -63,4 +63,4 @@ it('gives the same events, and stops at a cap, wherever the bytes are cut', asyn
     return !whole.over;
   });
   expect(events).toBeGreaterThan(100);
-});
+}, TIME_LIMIT);

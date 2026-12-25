@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { campaign, type Json } from '../../../shared/fuzz.js';
+import { campaign, TIME_LIMIT, type Json } from '../../../shared/fuzz.js';
 import { countValues } from '../../../shared/json.js';
 import { enforce, MalformedEventError } from '../../src/enforce.js';
 import type { JsonPatchOperation } from '../../src/index.js';
@@ -49,6 +49,8 @@ it('is applied whole or not at all, and changes nothing that it was given', asyn
       return false;
     }
     const { value } = result;
+    const names = operations.flatMap(({ path, from = '' }: { path: string; from?: string }) => `${path}/${from}`.split('/'));
+    expect(names.filter(name => ['__proto__', 'constructor', 'prototype'].includes(name)), 'a path through a prototype key').toEqual([]);
     // Each operation by itself, on what the ones before it left, as JSON that shares nothing.
     const each = operations.reduce<unknown>((held, operation) => {
       const next = applyPatch(JSON.parse(JSON.stringify(held)), [operation], LIMITS);
@@ -62,4 +64,4 @@ it('is applied whole or not at all, and changes nothing that it was given', asyn
     expect(applyPatch(value, [{ op: 'test', path: '', value: each } as JsonPatchOperation], { ...LIMITS, maxPatchedValues: 1e6 })).toEqual({ applied: true, value });
     return true;
   });
-});
+}, TIME_LIMIT);

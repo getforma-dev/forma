@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { campaign, type Json } from '../../../shared/fuzz.js';
+import { campaign, TIME_LIMIT, type Json } from '../../../shared/fuzz.js';
 import { A2uiError, DataModel, formatPointer, parsePointer } from '../../src/engine.js';
 import { gallery, isRecord, sharedCases } from './support.js';
 
@@ -60,7 +60,7 @@ it('stands where it was written, and tells exactly those who see a change', asyn
     }
     return isTaken;
   });
-});
+}, TIME_LIMIT);
 
 /** Whatever the order of the members. */
 function isSame(one: unknown, other: unknown): boolean {

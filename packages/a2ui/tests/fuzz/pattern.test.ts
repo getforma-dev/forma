@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { campaign, type Json } from '../../../shared/fuzz.js';
+import { campaign, TIME_LIMIT, type Json } from '../../../shared/fuzz.js';
 import { parsePattern } from '../../src/basic/regex.js';
 import { A2uiError } from '../../src/engine.js';
 import { read, isRecord } from './support.js';
@@ -40,4 +40,4 @@ it("gets the browser's answer for a short value, or one of the reasons of the st
     return true;
   });
   expect(matched).toBeGreaterThan(20);
-});
+}, TIME_LIMIT);

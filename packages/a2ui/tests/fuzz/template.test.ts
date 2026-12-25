@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { campaign } from '../../../shared/fuzz.js';
+import { campaign, TIME_LIMIT } from '../../../shared/fuzz.js';
 import { parseTemplate, type Part } from '../../src/engine/expression.js';
 import { MAX_EXPRESSION_LENGTH, MAX_EXPRESSION_OUTPUT, MAX_EXPRESSION_PARTS } from '../../src/engine/limits.js';
 import { A2uiError } from '../../src/engine.js';
@@ -50,4 +50,4 @@ it('is read into parts that say the same when they are written again, or refused
     if (again.length <= MAX_EXPRESSION_LENGTH) expect(parseTemplate(again)).toEqual(parts);
     return true;
   });
-});
+}, TIME_LIMIT);

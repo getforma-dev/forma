@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { campaign, type Json } from '../../../shared/fuzz.js';
+import { campaign, TIME_LIMIT, type Json } from '../../../shared/fuzz.js';
 import { FORMA_VALIDATION, MessageProcessor, PERMISSIVE_VALIDATION, STRICT_VALIDATION, type A2uiReport, type Catalog, type ValidationConfig } from '../../src/engine.js';
 import { catalogFromDocument } from '../../src/testing.js';
 import { basicCatalog } from '../conformance/catalogs.js';
@@ -68,4 +68,4 @@ it('is taken whole or changes nothing, one by one as in one list', async () => {
     expect(forma!.processor.activeSubscriptions()).toBe(0);
     return isTaken;
   });
-});
+}, TIME_LIMIT);

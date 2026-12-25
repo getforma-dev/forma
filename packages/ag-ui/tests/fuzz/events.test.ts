@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { campaign, type Json } from '../../../shared/fuzz.js';
+import { campaign, TIME_LIMIT, type Json } from '../../../shared/fuzz.js';
 import { enforce } from '../../src/enforce.js';
 import { activities, interrupts, metadata, snapshots, state, steps, text, tools, usage, type EventFamily, type RunStore } from '../../src/index.js';
 import { frame, respond } from '../support.js';
@@ -32,4 +32,4 @@ it('ends every run, however its events are broken, and says the same wherever th
     expect(Object.keys(Object.prototype)).toEqual([]);
     return whole.result.status === 'finished';
   });
-});
+}, TIME_LIMIT);

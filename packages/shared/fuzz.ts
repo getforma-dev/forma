@@ -6,7 +6,7 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 /** Texts that parsers read in a way of their own. */
 const TEXTS = [
   '', '/', '.', '~', '~0', '~1', '~01', '~2', '-', '0', '00', '1', '10000', '10001', '18446744073709551616', '/0', '/1/x', '/-', '//', '/a~1b',
-  '__proto__', 'constructor', 'prototype', '/__proto__/x', '@path', '@call', '@index', '@@path', 'root', 's', 'id', 'component', '1.0', 'true', 'null',
+  '__proto__', 'constructor', 'prototype', '/__proto__/x', '/constructor', '@path', '@call', '@index', '@@path', 'root', 's', 'id', 'component', '1.0', 'true', 'null',
   'é', '\u{1F600}', '\ud83d', '\0', '\u2028', '\n\n', 'data: x', '${/a}', '${', '\\${', '}', "'", 'javascript:alert(1)', '(a+)+$',
 ];
 /** Pieces of a pattern and of a template. */
@@ -162,18 +162,33 @@ const { env } = (globalThis as unknown as { process: { env: Record<string, strin
 const MAX_INPUT = 65_536;
 const MAX_DEPTH = 100;
 
+const SECONDS = Number(env.FUZZ_SECONDS ?? 1);
+
+/**
+ * The timeout of a test around one campaign, in milliseconds. A slow machine may take a minute more than it was
+ * given, and a finding is made small for half of one.
+ */
+export const TIME_LIMIT = (SECONDS + 120) * 1000;
+
+/** Where an error was thrown: the first line of its stack that is not a library's. */
+function placeOf(error: Error): string {
+  const lines = (error.stack ?? '').split('\n').filter(line => /^ +at /.test(line));
+  return lines.find(line => !/node_modules|node:/.test(line)) ?? '';
+}
+
 /** A run says nothing without so many inputs of each kind, those that are taken and those that are refused. */
 const ENOUGH = 50;
 
 /**
  * Holds `property` to every seed and then to changed ones, until the time is over: a moment, or `FUZZ_SECONDS`.
- * A slow machine takes longer, until it has seen enough. The property gives whether the input was taken, and throws when something does not hold. Then the input is made small, and
- * the error says it. `FUZZ_SEED` is the seed of the run. Without it every run is the same.
+ * A slow machine takes longer, until it has seen enough. The property gives whether the input was taken, and throws
+ * when something does not hold. Then the input is made small, as long as it fails at the same place, and the error
+ * says it and what it was at first. `FUZZ_SEED` is the seed of the run. Without it every run is the same.
  */
 export async function campaign<T extends Json>(seeds: readonly T[], property: (input: T, random: Random) => boolean | Promise<boolean>): Promise<void> {
   const seed = Number(env.FUZZ_SEED ?? 532);
   const random = new Random(seed);
-  const end = Date.now() + Number(env.FUZZ_SECONDS ?? 1) * 1000;
+  const end = Date.now() + SECONDS * 1000;
   const counts = { taken: 0, refused: 0 };
   const isOver = (): boolean => Date.now() >= end && (Math.min(counts.taken, counts.refused) >= ENOUGH || Date.now() >= end + 60_000);
   // What changed inputs change again. It grows, so that some are far from their seed.
@@ -199,17 +214,19 @@ export async function campaign<T extends Json>(seeds: readonly T[], property: (i
     } catch (error) {
       let small = input;
       let says = error as Error;
+      const place = placeOf(says);
       const until = Date.now() + 30_000;
       for (let isSmaller = true; isSmaller && Date.now() < until;) {
         isSmaller = false;
         for (const less of smaller(small)) {
           const failure = await run(less).then(() => undefined, (failure: unknown) => failure as Error);
-          if (failure === undefined || Date.now() >= until) continue;
+          if (failure === undefined || placeOf(failure) !== place || Date.now() >= until) continue;
           [small, says, isSmaller] = [less, failure, true];
           break;
         }
       }
-      throw new Error(`with FUZZ_SEED=${seed}, for ${JSON.stringify(small)}: ${says.message}`, { cause: says });
+      const first = small === input ? '' : `\nAt first the input was ${JSON.stringify(input)}`;
+      throw new Error(`with FUZZ_SEED=${seed}, for ${JSON.stringify(small)}: ${says.message}${first}`, { cause: says });
     }
   }
   if (Math.min(counts.taken, counts.refused) < ENOUGH) throw new Error(`${counts.taken} inputs were taken and ${counts.refused} refused, which says nothing`);

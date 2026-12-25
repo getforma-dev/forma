@@ -19,26 +19,46 @@ const read = path => JSON.parse(readFileSync(`${ROOT}${path}`, 'utf8'));
 const folder = path => readdirSync(`${ROOT}${path}`).filter(file => file.endsWith('.json')).map(file => read(`${path}/${file}`));
 const isObject = value => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const server = spawn('cargo', ['run', '--locked', '--quiet', '--release', '-p', 'forma-a2ui', '--example', 'verdicts'], { cwd: ROOT, stdio: ['pipe', 'pipe', 'inherit'] });
 /** Its lines. `readline` would also end one at U+2028. */
-async function* lines() {
+async function* linesOf(stream) {
   let rest = '';
-  for await (const chunk of server.stdout.setEncoding('utf8')) {
+  for await (const chunk of stream.setEncoding('utf8')) {
     const whole = (rest + chunk).split('\n');
     rest = whole.pop();
     yield* whole;
   }
 }
-const answers = lines();
+function start() {
+  const { stdin, stdout } = spawn('cargo', ['run', '--locked', '--quiet', '--release', '-p', 'forma-a2ui', '--example', 'verdicts'], { cwd: ROOT, stdio: ['pipe', 'pipe', 'inherit'] });
+  // It may be gone before it has read everything. `ask` says so.
+  stdin.on('error', () => {});
+  return { stdin, answers: linesOf(stdout) };
+}
+let server = start();
 after(() => server.stdin.end());
 
-/** What the server's side says about one input. */
-async function ask(input) {
+async function answerTo(input) {
   server.stdin.write(`${JSON.stringify(input)}\n`);
-  const { value, done } = await answers.next();
-  assert.equal(done, false, 'the server\'s side ended');
-  return JSON.parse(value);
+  const { value, done } = await server.answers.next();
+  return done ? undefined : JSON.parse(value);
 }
+
+/** The catalogs that the server's side has now. */
+let known = { catalogs: [] };
+
+/** What the server's side says about one input. When it ends there, the next input meets a new one, which knows the same. */
+async function ask(input) {
+  const answer = await answerTo(input);
+  if (answer === undefined) {
+    server = start();
+    await answerTo(known);
+    assert.fail('the server\'s side ended');
+  }
+  if (input.catalogs !== undefined) known = input;
+  return answer;
+}
+// Cargo may have to build it first, and no input is to wait for that.
+await ask(known);
 
 /** The input as it comes over the wire: half a character is none. */
 const wire = value => JSON.parse(wellFormed(JSON.stringify(value)));
@@ -75,6 +95,15 @@ function judged(messages, catalogs, validation) {
   });
   return wire({ verdicts, surfaces: Object.fromEntries(surfaces) });
 }
+
+test('an input that ends the server\'s side is the only one that fails', { timeout: 60_000 }, async () => {
+  const document = { catalogId: 'urn:test:one', protocolVersion: '1.0', components: { Mark: { type: 'object', properties: { component: { const: 'Mark' } } } } };
+  await ask({ catalogs: [document] });
+  // The example stops at a catalog that is none.
+  await assert.rejects(ask({ catalogs: [{}] }), /the server's side ended/);
+  const { forma } = await ask({ messages: [{ version: '1.0', createSurface: { surfaceId: 's', catalogId: 'urn:test:one', components: [{ id: 'root', component: 'Mark' }] } }] });
+  assert.deepEqual(forma.verdicts, [null]);
+});
 
 for (const { name, documents, lists } of groups) {
   test(`the page and the server give one answer to messages like those of ${name}`, { timeout: Infinity }, async () => {
@@ -119,6 +148,8 @@ test('the page and the server give one answer to a pattern', { timeout: Infinity
 
 test('the page and the server make the same of a patch', { timeout: Infinity }, async () => {
   const vectors = ['tests', 'spec_tests'].flatMap(file => read(`packages/ag-ui/tests/fixtures/json-patch/${file}.json`)).map(({ doc, patch }) => ({ doc, patch }));
+  // Its parent is there, so nothing but the rule about these names refuses it.
+  vectors.push({ doc: { a: { b: 1 } }, patch: [{ op: 'add', path: '/a/constructor', value: 1 }] });
   await campaign(vectors, async input => {
     if (!isObject(input) || input.doc === undefined || !Array.isArray(input.patch)) return false;
     const { doc, patch } = wire(input);

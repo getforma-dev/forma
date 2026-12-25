@@ -20,8 +20,11 @@ const MADE: { doc: Json; patch: Json[] } = {
   ],
 };
 
-/** The published vectors for JSON Patch, and one more. */
+/** Its parent is there, so nothing but the rule about these names refuses it. */
+const PROTOTYPE: { doc: Json; patch: Json[] } = { doc: { a: { b: 1 } }, patch: [{ op: 'add', path: '/a/constructor', value: 1 }] };
+
+/** The published vectors for JSON Patch, and two more. */
 export const vectors = (): { doc: Json; patch: Json[] }[] =>
-  [MADE, ...['tests', 'spec_tests'].flatMap(file => read(`packages/ag-ui/tests/fixtures/json-patch/${file}.json`) as { doc: Json; patch: Json[] }[]).map(({ doc, patch }) => ({ doc, patch }))];
+  [MADE, PROTOTYPE, ...['tests', 'spec_tests'].flatMap(file => read(`packages/ag-ui/tests/fixtures/json-patch/${file}.json`) as { doc: Json; patch: Json[] }[]).map(({ doc, patch }) => ({ doc, patch }))];
 
 export const isRecord = (value: unknown): value is Record<string, Json> => typeof value === 'object' && value !== null && !Array.isArray(value);

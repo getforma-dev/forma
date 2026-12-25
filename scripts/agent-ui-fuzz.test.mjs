@@ -16,6 +16,17 @@ test('every fuzz target of the agent UI has its seeds, its binary, its night and
   assert.deepEqual(all(read('fuzz/agent-ui/README.md').split('## The page')[0], /^\| `(\w+)` \|/gm), targets);
 });
 
+test('no property test of a page ends before its campaign, however long the night is', () => {
+  const files = ['ag-ui', 'a2ui'].flatMap(name => readdirSync(new URL(`../packages/${name}/tests/fuzz`, import.meta.url)).filter(file => file.endsWith('.test.ts')).map(file => `packages/${name}/tests/fuzz/${file}`));
+  assert.ok(files.length > 6);
+  for (const file of files) {
+    const text = read(file);
+    const tests = text.match(/^it\(/gm)?.length;
+    assert.ok(tests > 0, file);
+    assert.equal(text.match(/^\}, TIME_LIMIT\);$/gm)?.length, tests, `${file}: vitest's own timeout is shorter than FUZZ_SECONDS may be. Give TIME_LIMIT as the last argument of it()`);
+  }
+});
+
 test('the lockfile of the fuzz targets knows what the two crates depend on', () => {
   const packages = new Map(read('fuzz/agent-ui/Cargo.lock').split('[[package]]').map(block => [/name = "([^"]+)"/.exec(block)?.[1], block]));
   for (const crate of ['forma-a2ui', 'forma-ag-ui']) {
