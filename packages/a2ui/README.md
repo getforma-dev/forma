@@ -453,10 +453,10 @@ else: no agent, no server and no browser. In Vitest that is the environment `hap
 // total.test.ts, beside catalog.ts
 import { afterEach, expect, it } from 'vitest';
 import { basicCatalog } from '@getforma/a2ui/basic';
-import { drawSurface, type Screen } from '@getforma/a2ui/testing';
+import { drawSurface, type TestScreen } from '@getforma/a2ui/testing';
 import { catalog } from './generated/page.js';
 
-let screen: Screen;
+let screen: TestScreen;
 afterEach(() => screen.dispose());
 
 it('a total follows the data', async () => {
@@ -505,11 +505,11 @@ everything that was reported, and then none of it is thrown.
 ```ts
 // stage.ts, the script of stage.html
 import { basicCatalog } from '@getforma/a2ui/basic';
-import { drawSurface, type Screen } from '@getforma/a2ui/testing';
+import { drawSurface, type TestScreen } from '@getforma/a2ui/testing';
 import { catalog } from './generated/page.js';
 
 declare global {
-  var drawn: Screen;
+  var drawn: TestScreen;
   var draw: (surface: Parameters<typeof drawSurface>[1]) => Promise<void>;
 }
 globalThis.draw = async surface => { globalThis.drawn = await drawSurface([catalog, basicCatalog], surface); };

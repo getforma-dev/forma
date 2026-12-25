@@ -2,7 +2,7 @@
 import type { Schema } from '../../../shared/check.js';
 import { parseRecording } from '../../../shared/recording.js';
 import { PERMISSIVE_VALIDATION } from '../engine/validation.js';
-import { drawn, openScreen, type Screen, type ScreenOptions } from './screen.js';
+import { drawn, openScreen, type TestScreen, type ScreenOptions } from './screen.js';
 
 /** One change of the page. What it means is in inspector/engine.ts. */
 interface Action { readonly message?: unknown; readonly end?: string; readonly surfaceId?: string; readonly refused?: boolean }
@@ -26,7 +26,7 @@ const TABLE: Schema = [
  * exported, and `catalogs` are those that the page was built with. The clock, the language and the time zone are the
  * recording's. What the page reported is in `reports()`. Throws a TypeError for any other file.
  */
-export async function drawRecording(text: string, catalogs: Parameters<typeof openScreen>[0], options: Omit<ScreenOptions, 'now' | 'locale' | 'timeZone' | 'validation'> = {}): Promise<Screen> {
+export async function drawRecording(text: string, catalogs: Parameters<typeof openScreen>[0], options: Omit<ScreenOptions, 'now' | 'locale' | 'timeZone' | 'validation'> = {}): Promise<TestScreen> {
   const { startedAt, locale, timeZone, before, steps } = parseRecording(text, TABLE) as Recording;
   const start = Date.parse(startedAt) || 0;
   let clock = start;

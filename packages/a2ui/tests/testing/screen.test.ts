@@ -2,13 +2,13 @@
 import { afterEach, expect, it } from 'vitest';
 import { basicCatalog } from '../../src/basic.js';
 import type { Catalog, ComponentImplementation } from '../../src/index.js';
-import { drawRecording, drawSurface, openScreen, type Screen } from '../../src/testing.js';
+import { drawRecording, drawSurface, openScreen, type TestScreen } from '../../src/testing.js';
 import { catalog as reports } from '../fixtures/reports/generated/page.js';
 import { data, surface } from '../bridge/support.js';
 import { watched } from '../inspector/support.js';
 
-const screens: Screen[] = [];
-const kept = (screen: Screen): Screen => { screens.push(screen); return screen; };
+const screens: TestScreen[] = [];
+const kept = (screen: TestScreen): TestScreen => { screens.push(screen); return screen; };
 afterEach(() => { for (const screen of screens.splice(0)) screen.dispose(); });
 
 const PICKER = {
@@ -16,7 +16,7 @@ const PICKER = {
   periods: [{ name: 'Q1', from: '2026-01-01' }, { name: 'Q2', from: '2026-04-01' }],
   apply: { event: { name: 'compare', context: { periods: { '@path': '/chosen' }, mode: 'several', reason: 'They differ.' } } },
 };
-const boxes = (screen: Screen): boolean[] => [...screen.element('root').querySelectorAll<HTMLInputElement>('label input')].map(({ checked }) => checked);
+const boxes = (screen: TestScreen): boolean[] => [...screen.element('root').querySelectorAll<HTMLInputElement>('label input')].map(({ checked }) => checked);
 const text = (id: string, value: unknown) => ({ id, component: 'Text', text: value });
 
 it('a component draws what the agent sent, follows the data, and says what a person did', async () => {
@@ -47,9 +47,9 @@ it('an error that comes later is not lost: the next call throws it, or the end o
   const formatNumber = { ...basicCatalog.functions.formatNumber!, execute: () => { throw new Error('the disk is full'); } };
   const broken: Catalog<ComponentImplementation> = { ...basicCatalog, functions: { ...basicCatalog.functions, formatNumber } };
   const components = [{ id: 'root', component: 'Text', text: { '@call': 'formatNumber', args: { value: 1 } } }];
-  const open = (): Screen => openScreen(broken);
-  const send = (screen: Screen): void => screen.processor.processMessages([{ version: '1.0', createSurface: { surfaceId: 's', catalogId: broken.id, components } }]);
-  const calls: ((screen: Screen) => unknown)[] = [screen => screen.element('root'), screen => screen.data(), screen => screen.tree(), screen => screen.actions(), screen => screen.send(), screen => screen.write('/on', 1), screen => screen.dispose()];
+  const open = (): TestScreen => openScreen(broken);
+  const send = (screen: TestScreen): void => screen.processor.processMessages([{ version: '1.0', createSurface: { surfaceId: 's', catalogId: broken.id, components } }]);
+  const calls: ((screen: TestScreen) => unknown)[] = [screen => screen.element('root'), screen => screen.data(), screen => screen.tree(), screen => screen.actions(), screen => screen.send(), screen => screen.write('/on', 1), screen => screen.dispose()];
   for (const call of calls) {
     const screen = open();
     send(screen);

@@ -1,6 +1,6 @@
 // A page with an agent, as the README has it, that a test can mount the inspector beside. The test is the agent.
 import { activities, createAgUiClient, selectMessages, snapshots, state, text, tools, type RunAgentInput, type RunResult } from '@getforma/ag-ui';
-import { cut, refuse, scriptAgent, type Step } from '@getforma/ag-ui/testing';
+import { cut, refuse, scriptAgent, type ScriptStep } from '@getforma/ag-ui/testing';
 import { createSurfaceBridge } from '../../src/ag-ui.js';
 import { basicCatalog } from '../../src/basic.js';
 import { MessageProcessor, renderSurfaces, type A2uiReport, type SurfacesOptions, type UserAction } from '../../src/index.js';
@@ -31,7 +31,7 @@ function page(options: SurfacesOptions = { label: 'Reports assistant' }) {
     inspect: (): (() => void) => inspect({ processor, views, client, options }),
     /** One run. `end` is its last event, and `null` cuts it. A `response` takes the place of the stream. */
     async run(events: Body[], { end = { type: 'RUN_FINISHED' }, response, more = {} }: { end?: Body | null; response?: Response; more?: Partial<RunAgentInput> } = {}): Promise<RunResult> {
-      agent.answer(response ?? [...events, end ?? cut] as Step[]);
+      agent.answer(response ?? [...events, end ?? cut] as ScriptStep[]);
       const result = await client.run({ threadId: 'thread', runId: `run-${runs += 1}`, messages: [], ...await bridge.input(), ...more }, bridge.hooks(client.store));
       bridge.settled(result);
       return result;

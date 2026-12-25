@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { basicCatalog } from '../../src/basic.js';
 import type { Catalog, Component, ComponentImplementation } from '../../src/index.js';
-import { drawSurface, type Screen, type ViewNode } from '../../src/testing.js';
+import { drawSurface, type TestScreen, type ViewNode } from '../../src/testing.js';
 import { catalog as controls } from '../fixtures/controls/generated/page.js';
 import { optionsFor } from './options.js';
 
@@ -14,7 +14,7 @@ const at = (path: string): object => ({ '@path': path });
 const hint = (extension: unknown): object => ({ '@metadata': { extensions: { dev_getforma_key: extension } } });
 const BY_ID = hint({ version: 1, path: 'id' });
 
-const draw = (components: Component[], dataModel: Record<string, unknown>): Promise<Screen> => drawSurface(catalog, { dataModel, components }, optionsFor('permissive'));
+const draw = (components: Component[], dataModel: Record<string, unknown>): Promise<TestScreen> => drawSurface(catalog, { dataModel, components }, optionsFor('permissive'));
 
 /** A row with a text, its number, a field, and a list inside it that has no hint of its own. */
 const ROW = [
@@ -25,8 +25,8 @@ const ROW = [
 const list = (extra: object = BY_ID): object => ({ id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' }, ...extra });
 
 interface Item { id?: unknown; name: string; note: string; tags: string[] }
-const rowsOf = (screen: Screen): ViewNode[] => screen.tree().children!;
-const shown = (screen: Screen): unknown[] => rowsOf(screen).map(({ index, element }) => {
+const rowsOf = (screen: TestScreen): ViewNode[] => screen.tree().children!;
+const shown = (screen: TestScreen): unknown[] => rowsOf(screen).map(({ index, element }) => {
   const [name, number, , tags] = element!.children;
   return [index, name!.textContent, number!.textContent, element!.querySelector('input')!.value, [...tags!.children].map(tag => tag.textContent)];
 });

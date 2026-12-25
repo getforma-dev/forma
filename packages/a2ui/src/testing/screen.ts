@@ -26,7 +26,7 @@ export interface Which {
  * function is called next throws it, `dispose` too, so call that after each test. A test that expects one reads `reports()`
  * first.
  */
-export interface Screen {
+export interface TestScreen {
   readonly processor: MessageProcessor<ComponentImplementation>;
   /** The element that the surfaces are drawn in. */
   readonly host: HTMLElement;
@@ -59,7 +59,7 @@ const failure = (reports: readonly A2uiReport[]): Error => new Error(`${reports.
     .filter(Boolean).join('\n  ')).join('\n')}\nCall reports() first if the test expects this.`);
 
 /** A page without a surface, for a test that sends the messages itself. The first catalog is the page's preferred one. */
-export function openScreen(catalogs: Catalogs, { host = document.body.appendChild(document.createElement('main')), ...options }: ScreenOptions = {}): Screen {
+export function openScreen(catalogs: Catalogs, { host = document.body.appendChild(document.createElement('main')), ...options }: ScreenOptions = {}): TestScreen {
   const processor = new MessageProcessor<ComponentImplementation>({ ...options, catalogs: [catalogs].flat() });
   const reports: A2uiReport[] = [];
   const actions: UserAction[] = [];
@@ -142,7 +142,7 @@ const outline = ({ id, type, state, children = [] }: ViewNode, depth = 1): strin
  * Draws one surface as an agent would send it: its components, the first with the id "root", and its data. It is whole,
  * so a component that is named and not there is an error.
  */
-export async function drawSurface(catalogs: Catalogs, surface: Omit<CreateSurface, 'surfaceId' | 'catalogId'>, options?: ScreenOptions): Promise<Screen> {
+export async function drawSurface(catalogs: Catalogs, surface: Omit<CreateSurface, 'surfaceId' | 'catalogId'>, options?: ScreenOptions): Promise<TestScreen> {
   const screen = openScreen(catalogs, options);
   const [preferred] = screen.processor.catalogs;
   const sent = screen.send({ version: '1.0', createSurface: { surfaceId: 'surface', ...(preferred && { catalogId: preferred.id }), ...surface } });

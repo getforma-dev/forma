@@ -1,5 +1,5 @@
 import { activities, createAgUiClient, interrupts, selectActivities, snapshots, state, text, tools, type RunAgentInput, type RunResult } from '../../../ag-ui/src/index.js';
-import { cut, scriptAgent, type Step } from '../../../ag-ui/src/testing.js';
+import { cut, scriptAgent, type ScriptStep } from '../../../ag-ui/src/testing.js';
 import { createSurfaceBridge, type BridgeOptions, type BridgeRequest } from '../../src/ag-ui.js';
 import { functions } from '../../src/basic/functions.js';
 import { MessageProcessor, type A2uiReport, type Catalog, type ProcessorOptions, type UserAction } from '../../src/engine.js';
@@ -62,7 +62,7 @@ export function page({ options, bridging }: { options?: Partial<ProcessorOptions
     /** One request, as an application makes it, and its answer. */
     async run(answer: Answer | unknown[] = {}, request?: BridgeRequest, members: Partial<RunAgentInput> = {}): Promise<RunResult> {
       const { events = [], end, response } = Array.isArray(answer) ? { events: answer } : answer;
-      agent.answer(response ?? [...events, ...(end === undefined ? [] : [end ?? cut])] as Step[]);
+      agent.answer(response ?? [...events, ...(end === undefined ? [] : [end ?? cut])] as ScriptStep[]);
       const parts = await bridge.input(request);
       const result = await client.run({ threadId: 't', runId: `r${++runs}`, messages: [], ...parts, ...members }, bridge.hooks(client.store));
       bridge.settled(result);

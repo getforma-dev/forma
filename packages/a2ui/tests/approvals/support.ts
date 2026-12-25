@@ -2,14 +2,14 @@
 import { afterEach, expect, vi } from 'vitest';
 import { mirror } from '../../../ag-ui/src/forma.js';
 import { createAgUiClient, interrupts, resume, selectAnswerable, text, type Interrupt, type RunAgentInput, type RunResult } from '../../../ag-ui/src/index.js';
-import { scriptAgent, type Answer, type Step } from '../../../ag-ui/src/testing.js';
+import { scriptAgent, type Answer, type ScriptStep } from '../../../ag-ui/src/testing.js';
 import { renderInterrupts, type InterruptOptions } from '../../src/approvals.js';
 import { basicCatalog } from '../../src/basic.js';
 
 export type Asked = Partial<Interrupt> & { id: string };
-export const ask = (...list: Asked[]): Step => ({ type: 'RUN_FINISHED', outcome: { type: 'interrupt', interrupts: list.map(each => ({ reason: 'approval', ...each })) } });
-export const DONE: Step = { type: 'RUN_FINISHED' };
-export const BROKEN: Step = { type: 'RUN_ERROR', message: 'The model did not answer.' };
+export const ask = (...list: Asked[]): ScriptStep => ({ type: 'RUN_FINISHED', outcome: { type: 'interrupt', interrupts: list.map(each => ({ reason: 'approval', ...each })) } });
+export const DONE: ScriptStep = { type: 'RUN_FINISHED' };
+export const BROKEN: ScriptStep = { type: 'RUN_ERROR', message: 'The model did not answer.' };
 
 /** What the page told its developer. No test of a form expects any, but for the two that say so. */
 export const told: unknown[] = [];
@@ -17,7 +17,7 @@ globalThis.reportError = error => { told.push(error); };
 afterEach(() => { expect(told.splice(0)).toEqual([]); });
 
 /** An answer whose run begins at once, and whose events come when they are there. */
-export const held = (events: Promise<Step[]>): Answer => async function* () { yield* await events; };
+export const held = (events: Promise<ScriptStep[]>): Answer => async function* () { yield* await events; };
 
 export function openPage(options: Partial<InterruptOptions> = {}) {
   const agent = scriptAgent();

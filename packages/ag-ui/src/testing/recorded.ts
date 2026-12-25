@@ -2,7 +2,7 @@
 import type { Schema } from '../../../shared/check.js';
 import { parseRecording } from '../../../shared/recording.js';
 import type { Event as AgUiEvent, RunAgentInput } from '../generated/types.js';
-import { cut, hang, refuse, type Answer, type Step } from './agent.js';
+import { cut, hang, refuse, type Answer, type ScriptStep } from './agent.js';
 
 /** What of a run is needed here. */
 interface RecordedRun {
@@ -47,7 +47,7 @@ function answerOf({ status, failure, events, missing }: RecordedRun, sent: RunAg
   const end = isOver ? [] : [status === 'aborted' || status === 'open' || failure?.kind === 'timeout' ? hang : cut];
   // A run has another id each time, and what the page finds in the answer has to be its own.
   return ({ threadId, runId }) => [
-    ...events.map(({ event }): Step => {
+    ...events.map(({ event }): ScriptStep => {
       if (event.type !== 'RUN_STARTED' && event.type !== 'RUN_FINISHED') return event;
       return { ...event, threadId: event.threadId === sent.threadId ? threadId : event.threadId, runId: event.runId === sent.runId ? runId : event.runId };
     }),

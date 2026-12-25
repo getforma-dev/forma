@@ -101,7 +101,7 @@ All paths are under `packages/ag-ui/src/`.
 | `families/interrupts.ts` | Pending interrupts and the resume entries; lets go of a question that another page answered; what a form shows | `interrupts`, `selectInterrupts`, `selectAnswerable`, `resume`, `PendingInterrupt` | FORMA-472, FORMA-474, FORMA-517 |
 | `families/snapshots.ts`, `families/metadata.ts`, `families/usage.ts` | Three files: message snapshots reconciled by id; metadata, last write wins; token usage per provider and model | `snapshots`, `metadata`, `usage`, `selectUsage`, `RunUsage`, `TokenCounts` | FORMA-471 |
 | `forma.ts` | A tracked getter over the store | `mirror` | FORMA-473 |
-| `testing.ts`, `testing/agent.ts`, `testing/recorded.ts` | An agent that a test writes down, over the real framing; the runs of a recording as its answers (D48) | `scriptAgent`, `message`, `pause`, `cut`, `hang`, `refuse`, `Step`, `Script`, `Answer`, `ScriptedAgent`; `recordedAnswers` | FORMA-526 |
+| `testing.ts`, `testing/agent.ts`, `testing/recorded.ts` | An agent that a test writes down, over the real framing; the runs of a recording as its answers (D48) | `scriptAgent`, `message`, `pause`, `cut`, `hang`, `refuse`, `ScriptStep`, `Script`, `Answer`, `ScriptedAgent`; `recordedAnswers` | FORMA-526 |
 
 The schema calls the union of events `Event`, which is also the DOM's name. So the modules import it as `AgUiEvent`: `import type { Event as AgUiEvent } from './generated/types.js'`.
 
@@ -1112,11 +1112,11 @@ Cost if wrong: a page that freezes its client or its processor cannot be inspect
 
 ```ts
 // testing.ts, the entry ./testing of @getforma/a2ui, beside describeView and catalogFromDocument
-export function drawSurface(catalogs, surface: Omit<CreateSurface, 'surfaceId' | 'catalogId'>, options?: ScreenOptions): Promise<Screen>;
-export function openScreen(catalogs, options?: ScreenOptions): Screen;                     // no surface yet. `catalogs`: one, or a list with the preferred one first
-export function drawRecording(text: string, catalogs, options?): Promise<Screen>;          // throws a TypeError for any other file
+export function drawSurface(catalogs, surface: Omit<CreateSurface, 'surfaceId' | 'catalogId'>, options?: ScreenOptions): Promise<TestScreen>;
+export function openScreen(catalogs, options?: ScreenOptions): TestScreen;                     // no surface yet. `catalogs`: one, or a list with the preferred one first
+export function drawRecording(text: string, catalogs, options?): Promise<TestScreen>;          // throws a TypeError for any other file
 export function paint(messages: readonly AgentToRendererMessage[], messageId?: string);    // an ACTIVITY_SNAPSHOT
-export interface Screen {
+export interface TestScreen {
   processor: MessageProcessor<ComponentImplementation>; host: HTMLElement;
   send(...messages: AgentToRendererMessage[]): Promise<void>; write(path: string, value: unknown, surfaceId?: string): Promise<void>;
   element(id: string, which?: { surfaceId?: string; index?: number }): HTMLElement; data(path?: string, surfaceId?: string): unknown; tree(surfaceId?: string): ViewNode;
@@ -1124,7 +1124,7 @@ export interface Screen {
 }
 // testing.ts, the entry ./testing of @getforma/ag-ui
 export function scriptAgent(...answers: Answer[]): ScriptedAgent;                          // { fetch, requests, open, answer(...more) }
-export type Answer = Script | Response | ((request: RunAgentInput) => Script | Response | Promise<Script | Response>);   // Script: Iterable or AsyncIterable of Step
+export type Answer = Script | Response | ((request: RunAgentInput) => Script | Response | Promise<Script | Response>);   // Script: Iterable or AsyncIterable of ScriptStep
 export function recordedAnswers(text: string): Answer[];
 ```
 

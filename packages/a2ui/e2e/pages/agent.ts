@@ -3,7 +3,7 @@
 import { createSurfaceBridge } from '@getforma/a2ui/ag-ui';
 import type { MessageProcessor, UserAction } from '@getforma/a2ui';
 import { activities, createAgUiClient, selectMessages, snapshots, state, text, type RunAgentInput, type RunResult } from '@getforma/ag-ui';
-import { scriptAgent, type Step } from '@getforma/ag-ui/testing';
+import { scriptAgent, type ScriptStep } from '@getforma/ag-ui/testing';
 
 /** How a run ended, all that the agent has said so far, and what the reader did not like. */
 export interface Answered { status: string; said: unknown[]; warnings: readonly string[] }
@@ -13,7 +13,7 @@ export function converse(processor: MessageProcessor) {
   const pressed: UserAction[] = [];
   processor.onAction(action => pressed.push(action));
 
-  let respond: (events: Step[]) => void;
+  let respond: (events: ScriptStep[]) => void;
   const agent = scriptAgent();
   const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state()], fetch: agent.fetch });
 
@@ -36,7 +36,7 @@ export function converse(processor: MessageProcessor) {
       });
     },
     async answer(events: unknown[]): Promise<Answered> {
-      respond(events as Step[]);
+      respond(events as ScriptStep[]);
       const result = await run;
       bridge.settled(result);
       return { status: result.status, said: selectMessages(client.store).filter(({ role }) => role === 'assistant').map(({ content }) => content), warnings: client.store.warnings() };

@@ -4,14 +4,14 @@ import type { Event as AgUiEvent, RunAgentInput, RunFinishedEvent, RunStartedEve
 type WithoutIds<E extends { threadId: string; runId: string }> = Omit<E, 'threadId' | 'runId'> & Partial<Pick<E, 'threadId' | 'runId'>>;
 
 /** What an agent does next: it sends an event, or one of `pause`, `cut` and `hang`. The start and the end of a run get the ids of the request if they have none. */
-export type Step = Exclude<AgUiEvent, RunStartedEvent | RunFinishedEvent> | WithoutIds<RunStartedEvent> | WithoutIds<RunFinishedEvent> | Wire;
+export type ScriptStep = Exclude<AgUiEvent, RunStartedEvent | RunFinishedEvent> | WithoutIds<RunStartedEvent> | WithoutIds<RunFinishedEvent> | Wire;
 type Wire = { readonly wire: 'pause'; readonly ms: number } | { readonly wire: 'cut' } | { readonly wire: 'hang' };
 
 /**
  * The steps of one answer. They are what lies between the start and the end of a run, which are added. A list that
  * begins with `RUN_STARTED` is the whole of it, and goes out as it stands. An async generator is always put into a run.
  */
-export type Script = Iterable<Step> | AsyncIterable<Step>;
+export type Script = Iterable<ScriptStep> | AsyncIterable<ScriptStep>;
 
 /** The answer to one request, or what makes it of the request. One that throws is a connection that was never made. */
 export type Answer = Script | Response | ((request: RunAgentInput) => Script | Response | Promise<Script | Response>);
@@ -28,11 +28,11 @@ export interface ScriptedAgent {
 }
 
 /** The agent says nothing for so long. It waits with `setTimeout`, so the clock of your test runner moves it: a little further than the pause, because the reader waits a turn after it. */
-export const pause = (ms: number): Step => ({ wire: 'pause', ms });
+export const pause = (ms: number): ScriptStep => ({ wire: 'pause', ms });
 /** The connection is lost here. */
-export const cut: Step = { wire: 'cut' };
+export const cut: ScriptStep = { wire: 'cut' };
 /** Nothing more comes, and the connection stays open until the page lets go of it. */
-export const hang: Step = { wire: 'hang' };
+export const hang: ScriptStep = { wire: 'hang' };
 
 /** A whole message of the agent, in as many pieces as there are texts. */
 export const message = (messageId: string, ...texts: string[]): [TextMessageStartEvent, ...TextMessageContentEvent[], TextMessageEndEvent] => [
@@ -78,8 +78,8 @@ function requestIn(body: unknown): RunAgentInput | undefined {
 }
 
 /** The steps with the start and the end of the run, and with the ids of the request. */
-async function* whole({ threadId, runId }: RunAgentInput, script: Script): AsyncGenerator<Step> {
-  const start: Step = { type: 'RUN_STARTED', threadId, runId };
+async function* whole({ threadId, runId }: RunAgentInput, script: Script): AsyncGenerator<ScriptStep> {
+  const start: ScriptStep = { type: 'RUN_STARTED', threadId, runId };
   let isWhole: boolean | undefined;
   let isOver = false;
   // Whoever thinks before the first step has said that the run began.
@@ -93,7 +93,7 @@ async function* whole({ threadId, runId }: RunAgentInput, script: Script): Async
       isWhole = type === 'RUN_STARTED';
       if (!isWhole) yield start;
     }
-    yield type === 'RUN_STARTED' || type === 'RUN_FINISHED' ? { threadId, runId, ...step } as Step : step;
+    yield type === 'RUN_STARTED' || type === 'RUN_FINISHED' ? { threadId, runId, ...step } as ScriptStep : step;
     isOver = type === 'RUN_FINISHED' || type === 'RUN_ERROR';
   }
   if (isWhole === undefined) yield start;
@@ -101,7 +101,7 @@ async function* whole({ threadId, runId }: RunAgentInput, script: Script): Async
 }
 
 /** The bytes of the steps, as a server sends them. `left` is called once, when nobody reads or sends any more. */
-function play(steps: AsyncGenerator<Step>, signal: AbortSignal | null | undefined, left: () => void): ReadableStream<Uint8Array> {
+function play(steps: AsyncGenerator<ScriptStep>, signal: AbortSignal | null | undefined, left: () => void): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   let leave = (): void => undefined;
   const gone = new Promise<void>(resolve => { leave = resolve; });
