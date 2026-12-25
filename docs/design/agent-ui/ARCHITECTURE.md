@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D42, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D44, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -1451,10 +1451,10 @@ What `Validator` gives for a refused message:
   | A fault of the tree with more than one culprit: who may sit in whom, a cycle, `@index` outside a template, the depth, the number of nodes | The component that is named, and with it the place. This crate goes through the parents by sorted id, the browser in the order they arrived |
   | A `createSurface` with a fault in its data and another one | This crate reports the `DATA_ERROR`. The browser reports the fault of the component, or that the surface already exists |
 
-- **The verdict differs in one point, on purpose: a server is stricter with `format`.** It holds `uri` to the characters of RFC 3986, and it holds `date`, `time` and `date-time`. A page takes any address with a scheme and no white space, and reads the other three as notes. So a server refuses an `openUrl` with `https://é.example/a`, `https://a/%zz` or `https://a/{x}`, and a page takes it. What a server sends is still what a page takes. One rule for `uri` on both sides is still to be settled (FORMA-482).
+- **The verdict differs in two points, on purpose.** An id or a path of more than 1,024 bytes is refused here, and a page takes it as long as it is not drawn ([SECURITY.md](SECURITY.md), section 6). And a server is stricter with `format`. It holds `uri` to the characters of RFC 3986, and it holds `date`, `time` and `date-time`. A page takes any address with a scheme and no white space, and reads the other three as notes. So a server refuses an `openUrl` with `https://é.example/a`, `https://a/%zz` or `https://a/{x}`, and a page takes it. What a server sends is still what a page takes. One rule for `uri` on both sides is still to be settled (FORMA-482).
 - A `@path` or a `@call` where a catalog asks for an object of settings is refused here too, with the browser's code and place (4.6). The evaluator knows of each schema, with all it refers to and combines, whether it says nothing of an object, asks for settings or has a place for a binding.
 - `Validator` reads one message. What a page gets around it is for the application: `read_older_keys` for a message that another agent wrote with the older names, and each message of a `{"messages": [...]}` wrapper by itself. It has no budget for a call (4.4): the 200 messages that a server may send for one surface stay under the page's.
-- The two are also compared on generated messages: 27,469 from the published examples and schemas, and 30,000 short conversations with hidden bindings, metadata, the older names and wrappers in them, with two presets. Of 559,526 verdicts all agree but those on `format`, and so do the components that are stored. That run is made by hand when the rules change; the corpus holds what it found.
+- The two are also compared on generated messages: 27,469 from the published examples and schemas, and 30,000 short conversations with hidden bindings, metadata, the older names and wrappers in them, with two presets. Of 559,526 verdicts all agree but those on `format`, and so do the components that are stored. That run is made by hand when the rules change; the corpus holds what it found. `e2e/agent-ui/fuzz.test.mjs` asks both sides about changed messages in every run of the lane, and for longer every night (D44).
 - A message costs what it changes and what is above that in the tree. On an Apple M-series, release build, one text costs 2.3 µs and one place in the tree 4.2 µs, on 100 components and on 9,901 alike. Two kinds of message cost more, and the caps bound both: taking a branch out costs the size of the branch, and on a surface whose longest list could pass the node cap, each change of the tree and each write that brings a row is counted node by node, up to 10,000.
 - A surface holds its components as they were sent, and its data. A list holds only the items that were written, because one short message may write index 10,000 at each of many levels. The caps are the page's, counted as it counts them: 10,000 components, 10,000 drawn nodes, 32 surfaces.
 
@@ -1482,6 +1482,14 @@ What `Validator` gives for a refused message:
 | `server` | `src/server.rs`, and turns on `ssr` | `forma-server` | off |
 | `agent` | `src/agent/`. No network client, no async runtime, no name of a provider | | off |
 | `build` | `src/build.rs`, for a build script and the CLI | | off |
+
+**D44. A fuzz target is a property, and it lives with the tests of its crate (FORMA-532).** `tests/support/fuzz.rs` of each crate holds an input to it. libFuzzer calls that through `fuzz/agent-ui/`, and `tests/fuzz.rs` for a moment in each run of the tests, so a pull request needs neither a nightly compiler nor cargo-fuzz.
+
+- The crates have no feature and no module for it: the public API reaches every parser. `test` of JSON Patch asks what a guarded state is.
+- An input is changed as a tree of JSON. The seeds are read from the fixtures, and none is committed twice.
+- `fuzz/agent-ui/` is a crate of its own beside `fuzz/`. A release rehearsal builds `fuzz/` from packed crates, and these two are not packed yet.
+- What the page and the server both promise is asked of both, by `e2e/agent-ui/fuzz.test.mjs`. A path of JSON Patch through a prototype key is refused by the guard of a run as by the page (AS-18), and an argument of a call may be named `__proto__` on both sides, because the standard's rule for names allows it.
+- A page keeps a number exactly, so a server has to as well: `serde_json` reads with `float_roundtrip` in both crates. Without it one sum in twelve, such as 1.4000000000000001, became its neighbour, and a press that carried it back was refused.
 
 **D22. A type is generated if a vendored schema defines it. Whatever holds state or makes a decision is written by hand.** Generated in TypeScript and in Rust: from the AG-UI `schema.json`, every event, `RunAgentInput`, messages and content parts, tools, context, interrupts, resume entries, outcomes, token usage, the JSON Patch types and the reader's enforcement table; from the A2UI 1.0 schemas, the messages in both directions, the common types, the catalog definition, the capabilities, the returned data model and the 14 error codes; from the Basic Catalog document, its table and settings types, in TypeScript only, and what D23 lists for any catalog. Rust types omit an absent optional and never write `null`. Regenerating is a no-op, and a test holds that.
 
@@ -1658,4 +1666,4 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-520 | `src/replay.rs` over a `Thread`: snapshots at the head of a response (D31), which the page reads as ordinary snapshots | The `ThreadStore` trait, the reader |
 | FORMA-522 | New files `families/reasoning.ts` and `families/subagents.ts`, and reasoning chunks in `chunks.ts` | The other families, `sequence.ts` |
 | FORMA-523, FORMA-525 | `callFunction` when `execute` is absent. The inspector reads `onReport`, `SurfaceView.instances` and the bridge | The engine |
-| FORMA-532 | Fuzz targets over the public parsers: `SseDecoder`, `applyPatch`, `processMessages`, `parse_input` and the expression parser | Hand-written package sources |
+| FORMA-532 | Fuzz targets and property tests over the parsers, in `fuzz/agent-ui/`, `crates/*/tests/support/fuzz.rs` and `packages/*/tests/fuzz/` (D44) | Hand-written package sources, apart from the fix of what is found |

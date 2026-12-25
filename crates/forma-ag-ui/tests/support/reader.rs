@@ -367,34 +367,109 @@ impl Reader {
     }
 }
 
-/// The part of JSON Patch the tests send: members, whole values, and `-`.
-fn patched(document: &Value, patch: &Value) -> Result<Value, String> {
+/// What RFC 6902 makes of a document, written from its text: the plainest way, on a copy. No path may go
+/// through a prototype key (docs/design/agent-ui/SECURITY.md, AS-18).
+pub(crate) fn patched(document: &Value, patch: &Value) -> Result<Value, String> {
     let mut next = document.clone();
     for operation in patch.as_array().unwrap() {
-        let path = text(operation, "path");
-        let value = operation["value"].clone();
-        if path.is_empty() {
-            match text(operation, "op") {
-                "add" | "replace" => next = value,
-                op => return Err(format!("{op} at the root")),
-            }
-            continue;
+        let (path, from) = (text(operation, "path"), text(operation, "from"));
+        let mut names = path.split('/').chain(from.split('/'));
+        if names.any(|name| ["__proto__", "constructor", "prototype"].contains(&name)) {
+            return Err("a prototype key".into());
         }
-        let (parent, name) = path.rsplit_once('/').unwrap();
-        let parent = next.pointer_mut(parent).ok_or("no such parent")?;
-        if let (Some(list), "-") = (parent.as_array_mut(), name) {
-            list.push(value);
-            continue;
-        }
-        let object = parent.as_object_mut().ok_or("no such parent")?;
-        let known = object.contains_key(name);
+        let there = |document: &Value, path: &str| {
+            let is_index = |name: &str| name == "0" || !name.starts_with(['0', '+']);
+            let (parent, name) = path.rsplit_once('/').unwrap_or_default();
+            let in_list = document.pointer(parent).is_some_and(Value::is_array);
+            let found = document
+                .pointer(path)
+                .filter(|_| !in_list || is_index(name));
+            found.cloned().ok_or_else(|| format!("nothing at {path}"))
+        };
         match text(operation, "op") {
-            "add" => drop(object.insert(name.to_owned(), value)),
-            "replace" if known => drop(object.insert(name.to_owned(), value)),
-            "remove" if known => drop(object.remove(name)),
-            "test" if known && object[name] == value => {}
+            "add" => add(&mut next, path, operation["value"].clone())?,
+            "remove" => remove(&mut next, path)?,
+            "replace" if path.is_empty() => next = operation["value"].clone(),
+            "replace" => {
+                there(&next, path)?;
+                *next.pointer_mut(path).unwrap() = operation["value"].clone();
+            }
+            "move" => {
+                let value = there(&next, from)?;
+                if path.starts_with(&format!("{from}/")) {
+                    return Err("a value moves into itself".into());
+                }
+                if path != from {
+                    remove(&mut next, from)?;
+                    add(&mut next, path, value)?;
+                }
+            }
+            "copy" => {
+                let value = there(&next, from)?;
+                add(&mut next, path, value)?;
+            }
+            "test" if equal(&there(&next, path)?, &operation["value"]) => {}
             op => return Err(format!("{op} does not apply")),
         }
     }
     Ok(next)
+}
+
+fn add(document: &mut Value, path: &str, value: Value) -> Result<(), String> {
+    let Some((parent, name)) = path.rsplit_once('/') else {
+        *document = value;
+        return Ok(());
+    };
+    match document.pointer_mut(parent) {
+        Some(Value::Object(object)) => {
+            object.insert(name.replace("~1", "/").replace("~0", "~"), value);
+        }
+        Some(Value::Array(list)) if name == "-" => list.push(value),
+        Some(Value::Array(list)) => {
+            let at = name
+                .parse()
+                .ok()
+                .filter(|at: &usize| at.to_string() == name);
+            let at = at.filter(|at| *at <= list.len()).ok_or("no such place")?;
+            list.insert(at, value);
+        }
+        _ => return Err("no such parent".into()),
+    }
+    Ok(())
+}
+
+fn remove(document: &mut Value, path: &str) -> Result<(), String> {
+    let (parent, name) = path.rsplit_once('/').ok_or("the whole cannot go")?;
+    match document.pointer_mut(parent) {
+        Some(Value::Object(object)) => object
+            .remove(&name.replace("~1", "/").replace("~0", "~"))
+            .map(drop),
+        Some(Value::Array(list)) => {
+            let at = name
+                .parse()
+                .ok()
+                .filter(|at: &usize| at.to_string() == name);
+            at.filter(|at| *at < list.len())
+                .map(|at| drop(list.remove(at)))
+        }
+        _ => None,
+    }
+    .ok_or_else(|| format!("nothing at {path}"))
+}
+
+/// Numbers are equal by value.
+fn equal(one: &Value, other: &Value) -> bool {
+    match (one, other) {
+        (Value::Number(one), Value::Number(other)) => {
+            one == other || one.as_f64() == other.as_f64()
+        }
+        (Value::Array(one), Value::Array(other)) => {
+            one.len() == other.len() && one.iter().zip(other).all(|(one, other)| equal(one, other))
+        }
+        (Value::Object(one), Value::Object(other)) => {
+            let same = |(name, value)| other.get(name).is_some_and(|other| equal(value, other));
+            one.len() == other.len() && one.iter().all(same)
+        }
+        _ => one == other,
+    }
 }

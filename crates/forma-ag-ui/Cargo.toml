@@ -53,6 +53,10 @@ name = "cross_site"
 required-features = ["axum"]
 
 [[test]]
+name = "fuzz"
+required-features = ["axum"]
+
+[[test]]
 name = "input"
 required-features = ["axum"]
 

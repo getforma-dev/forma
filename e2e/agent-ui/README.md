@@ -42,6 +42,10 @@ origin be left out: `RunEndpoint::allow_requests_without_origin`.
 differ sends takes a page from one surface to the next. The example `differences` writes 6,000 pairs from a seed, and the
 engine of `@getforma/a2ui` applies them.
 
+`fuzz.test.mjs` asks the page and the server about the same changed inputs: which messages are taken and what the surfaces
+hold then, which patterns run, and what a patch makes of a state. The example `verdicts` is the server's side.
+[`fuzz/agent-ui/`](../../fuzz/agent-ui/README.md) has the rest.
+
 ## The pin
 
 `@ag-ui/client` is a development tool, installed here and nowhere else. It is 1.0.7 (2026-12-22). A release may follow
