@@ -32,7 +32,8 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   those in some emoji, or two spaces in a row. It named a folder that was not
   there.
 - `forma explain CLI-012` names both next lines that the refusal can print, each
-  with its case: a page that the browser renders, and a router layout.
+  with its case: a page that the browser renders, and a router layout. The
+  heading of `CLI-012` names both as well; it said "router layouts" only.
 - The CLI suggests `npm ci` only beside a lockfile that npm accepts, and
   `npm install` elsewhere: where `package-lock.json` is not JSON, for example
   with merge markers left in it, and where it lags an override, a package linked
