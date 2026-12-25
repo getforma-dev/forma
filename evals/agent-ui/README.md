@@ -11,10 +11,10 @@ Recorded on 2026-12-25. 210 runs: thirty requests, seven runs each.
 | 1 | An answer that the checks refuse reaches a page | Never | None of the 6 that were refused, of 216 answers | Met |
 | 2 | The first answer is valid | At least 95 % of at least 200 runs | 205 of 210 (97.6 %, 95 % range 95 to 99) | Met |
 | 3 | An answer is valid after at most two repairs | At least 98 % | 210 of 210 (100 %, 98 to 100) | Met |
-| 4 | A person finds everything that the request is owed | At least 90 % | 210 of 210 (100 %, 98 to 100). 202 without the `mailto:` buttons | Met |
-| 5 | A request that no run serves | None | None. `b01` without the `mailto:` buttons | Open |
+| 4 | A person finds everything that the request is owed | At least 90 % | 210 of 210 (100 %, 98 to 100) | Met |
+| 5 | A request that no run serves | None | None | Met |
 
-**Gate G6 is open: rule 5 depends on `mailto:`.** All seven runs of `b01`, which asks for a button to email somebody, and one run of `n05` have a button that opens a `mailto:` address. A page refuses that address ([PROFILE.md](../../docs/design/agent-ui/PROFILE.md), "Addresses"), so on a page the press does nothing. The Basic Catalog's guide accepts it, and nothing that a model is told says otherwise. The counts here have the eight buttons as served, and the report and a test name them. Without them rule 4 stands at 202 of 210 (96.2 %) and is met, and rule 5 is missed. Either the page takes the address, or the instructions say that it does not and the requests are recorded again.
+**Gate G6 is passed, on 2026-12-25.** Eight runs have a button that opens a `mailto:` address: all seven of `b01`, which asks for a button to email somebody, and one of `n05`. When they were recorded a page refused such an address. Now it opens it ([PROFILE.md](../../docs/design/agent-ui/PROFILE.md), "Addresses"). The bar and the recorded answers are the same as before.
 
 It took three rounds on the twenty open requests. The first round missed rule 3 and the second missed rule 2, each by one run.
 
@@ -36,6 +36,7 @@ It took three rounds on the twenty open requests. The first round missed rule 3 
 | `src/corpus.rs`, `src/replay.rs` | The requests as an application has them ready, and a recorded run through the kit again |
 | `src/open.rs`, `src/format.rs` | A surface laid open, with the texts that a page in English writes for numbers, amounts, dates and plurals |
 | `formats.json` | Calls of those functions, each with its text. The page and `src/format.rs` are both held to it |
+| `addresses.json` | Addresses that a press opens, and others that it does not. The page and `src/screen.rs` are both held to it |
 | `src/screen.rs`, `src/owed.rs` | What a person finds on a surface, read from the HTML that a server writes, and the checks on it |
 | `src/report.rs` | The tables of this page |
 | `views/` | The compiled views of the example catalog, for the server's HTML. `scripts/agent-ui-evals.test.mjs` holds them to their sources |
@@ -80,7 +81,7 @@ The kinds of control are `button`, `tab`, `field`, `switch`, `choice`, `slider`,
 | `options` | It offers each of them |
 | `range` | It goes from the first to the second |
 | `off` | It cannot be pressed at first |
-| `sends` | A press sends an event or opens an address. A call of any other function does nothing, and so does an address that a page refuses, except that `mailto:` is counted and named. With `event`, an event of that name. With `with`, its context has each entry, a path replaced by what the data holds there |
+| `sends` | A press sends an event or opens an address. A call of any other function does nothing, and so does an address that a page refuses. With `event`, an event of that name. With `with`, its context has each entry, a path replaced by what the data holds there |
 
 **It is read from the page, not from the messages.** `forma_a2ui::ssr` writes the surface as HTML, with the compiled views that a server draws with, and the checks read that. A valid answer whose components show nothing has nothing to read, and fails. Words are compared without regard to capitals, to the signs of Markdown and to the zeros that end a decimal, and a number is never found inside a longer one.
 
@@ -272,7 +273,7 @@ cargo test -p forma-a2ui --features agent,ssr --test agent_evals -- --nocapture
 | `the_recorded_answers_meet_the_bar` | A change of the checks takes the recorded answers below the bar, or moves a count of this page |
 | `nothing_that_was_refused_reaches_a_page` | Something of a refused answer is returned, or a page would not take what is returned |
 | `the_models_were_told_what_they_are_told_now` | The system text, the tool, a request, what the kit says about a surface, or what it says in one of the six recorded repairs has changed since the recording |
-| `the_buttons_that_only_open_a_mail_address_are_named` | Other runs than those eight have a button that only opens a `mailto:` address, or the design calls gate G6 passed while a run depends on one |
+| `a_press_opens_the_addresses_that_a_page_opens_and_no_other` | The reader takes an address of `addresses.json` that a page refuses, or the other way round |
 | `the_same_answers_in_random_pieces_end_in_the_same_surface` | An answer that arrives in pieces ends elsewhere than the whole one |
 
 **What a model is told, and what came of it.**

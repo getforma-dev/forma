@@ -148,18 +148,6 @@ pub fn tables(ran: &[Ran<'_>], each: bool) -> String {
         }
     );
 
-    let mails = ran.iter().filter(|ran| !ran.mails.is_empty());
-    let mails: Vec<&str> = mails.map(|ran| ran.name.as_str()).collect();
-    let _ = writeln!(
-        text,
-        "Counted, though a page refuses the address that the press opens (`mailto:`): {}",
-        if mails.is_empty() {
-            "none".to_owned()
-        } else {
-            mails.join(", ")
-        }
-    );
-
     if each {
         text.push_str("\n| Request | Valid at once | After the repairs | Everything owed |\n|---|---|---|---|\n");
         let mut by: BTreeMap<&str, Vec<&Ran<'_>>> = BTreeMap::new();

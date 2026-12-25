@@ -215,10 +215,7 @@ impl Screen {
             let call = &setting["functionCall"];
             if call["@call"] == "openUrl" {
                 let address = self.open.value(&call["args"]["url"]);
-                if address
-                    .as_str()
-                    .is_some_and(|url| opens(url) || is_mail(url))
-                {
+                if address.as_str().is_some_and(opens) {
                     sent.push((String::new(), Map::from_iter([("url".to_owned(), address)])));
                 }
             }
@@ -231,39 +228,52 @@ impl Screen {
         }
         sent
     }
-
-    /// The names of the buttons whose press only opens a `mailto:` address.
-    pub fn mails(&self) -> Vec<&str> {
-        let only_mail = |control: &&Control| {
-            let sent = self.sends(control);
-            let mail = |(_, context): &(String, Map<String, Value>)| {
-                let url = context.get("url").and_then(Value::as_str);
-                url.is_some_and(is_mail)
-            };
-            !sent.is_empty() && sent.iter().all(|sent| sent.0.is_empty() && mail(sent))
-        };
-        let controls = self.controls.iter().filter(only_mail);
-        controls.map(|control| control.name.as_str()).collect()
-    }
 }
 
-/// Whether a page opens an address: `checkAddress` of `packages/a2ui/src/engine/address.ts`, for what a person sees.
-fn opens(url: &str) -> bool {
-    let hidden = |one: char| one.is_whitespace() || one.is_control() || one == '\\';
+/// Whether a page opens an address: `checkAddress` of `packages/a2ui/src/engine/address.ts`. `addresses.json` holds the
+/// two together. The page also refuses a host that its browser cannot read, and rarer characters that nobody sees.
+pub fn opens(url: &str) -> bool {
+    let hidden = |one: char| {
+        one.is_whitespace()
+            || one.is_control()
+            || one == '\\'
+            || matches!(one, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}')
+    };
     let lower = url.to_ascii_lowercase();
-    let host = lower
-        .strip_prefix("https://")
-        .or_else(|| lower.strip_prefix("http://"))
-        .and_then(|rest| rest.split(['/', '?', '#']).next());
-    !url.contains(hidden)
-        && host
-            .is_some_and(|host| !host.is_empty() && !host.starts_with(':') && !host.contains('@'))
-}
-
-/// A page refuses `mailto:` too (`PROFILE.md`, "Addresses"), and the Basic Catalog's guide accepts it. No instruction
-/// says so to a model. The checks count such a press, and the report names each one: the README says what that hides.
-fn is_mail(url: &str) -> bool {
-    url.to_ascii_lowercase().starts_with("mailto:")
+    let Some((scheme, rest)) = lower.split_once(':').filter(|_| !url.contains(hidden)) else {
+        return false;
+    };
+    match scheme {
+        "http" | "https" => {
+            let host = rest.strip_prefix("//");
+            let host = host.and_then(|rest| rest.split(['/', '?', '#']).next());
+            host.is_some_and(|host| {
+                !host.is_empty() && !host.starts_with(':') && !host.contains('@')
+            })
+        }
+        "mailto" => {
+            let (recipients, fields) = match rest.split_once('?') {
+                Some((recipients, fields)) => (recipients, Some(fields)),
+                None => (rest, None),
+            };
+            let known = |field: &str| {
+                let name = field.split_once('=').map(|(name, _)| name);
+                name.is_some_and(|name| ["to", "cc", "bcc", "subject", "body"].contains(&name))
+            };
+            !rest.contains('#')
+                && !recipients.contains('&')
+                && fields.is_none_or(|fields| fields.split('&').all(known))
+        }
+        "tel" => {
+            let number = rest.strip_prefix('+').unwrap_or(rest);
+            let is_digit = |one: char| one.is_ascii_digit();
+            number.contains(is_digit)
+                && number
+                    .chars()
+                    .all(|one| is_digit(one) || "().-".contains(one))
+        }
+        _ => false,
+    }
 }
 
 /// The components that the root reaches. An update can leave one behind, because no message deletes a

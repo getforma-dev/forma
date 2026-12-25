@@ -573,7 +573,8 @@ fn a_valid_screen_that_hides_what_is_owed_or_whose_buttons_do_nothing_serves_not
             json!({ "value": "mailto:priya@example.com" }),
         ),
         function("required", json!({ "value": "priya@example.com" })),
-        open(json!("tel:+15550134")),
+        open(json!("tel:*21*15550134%23")),
+        open(json!("mailto:priya@example.com?attach=/etc/passwd")),
         open(json!("https://priya@example.com/")),
         open(json!({ "@path": "/nowhere" })),
     ];
@@ -586,17 +587,31 @@ fn a_valid_screen_that_hides_what_is_owed_or_whose_buttons_do_nothing_serves_not
         event("email", json!({})),
         open(json!({ "@path": "/to" })),
         open(json!("https://example.com/mail")),
+        open(json!("mailto:priya@example.com?subject=Hello")),
+        open(json!("tel:+15550134")),
     ];
     for action in live {
-        let screen = card(action.clone());
-        let missing = owed("b01", &screen);
+        let missing = owed("b01", &card(action.clone()));
         assert!(missing.is_empty(), "{action}: {missing:?}");
-        assert!(screen.mails().is_empty(), "{action}");
     }
-    // Counted, and named: see `the_buttons_that_only_open_a_mail_address_are_named`.
-    let mail = card(open(json!("mailto:priya@example.com")));
-    assert!(owed("b01", &mail).is_empty());
-    assert_eq!(mail.mails(), ["Email her"]);
+}
+
+/// `packages/a2ui/tests/functions/open-url.test.ts` holds the page to the same table.
+#[test]
+fn a_press_opens_the_addresses_that_a_page_opens_and_no_other() {
+    let table = json_of("evals/agent-ui/addresses.json");
+    let of = |list: &str| {
+        let addresses = table[list].as_array().expect("a list").iter();
+        let addresses: Vec<&str> = addresses.map(|one| one.as_str().expect("text")).collect();
+        assert!(addresses.len() > 5, "{list}");
+        addresses
+    };
+    for address in [of("web"), of("mailAndPhone")].concat() {
+        assert!(screen::opens(address), "{address:?}");
+    }
+    for address in of("refused") {
+        assert!(!screen::opens(address), "{address:?}");
+    }
 }
 
 /// Each row of a list has its own values, number, rules and press, also in a list of a list and behind a dialog.
@@ -827,28 +842,6 @@ fn the_recorded_answers_meet_the_bar() {
 
     // The README has these numbers. When one moves and the bar still holds, change it here and there.
     assert_eq!((runs, at_once, valid, served), (210, 205, 210, 210));
-}
-
-/// The page refuses `mailto:`, so these buttons do nothing on it, and the counts above have them as served. The README
-/// says so with these numbers. When a model is told, or a page takes the address, this list is empty. Until then the
-/// gate is open, and the table of gates may not call it passed.
-#[test]
-fn the_buttons_that_only_open_a_mail_address_are_named() {
-    let mut by: BTreeMap<&str, usize> = BTreeMap::new();
-    for one in ran().iter().filter(|one| !one.mails.is_empty()) {
-        assert!(one.serves(), "{} is counted", one.name);
-        *by.entry(one.request.id.as_str()).or_default() += 1;
-    }
-    assert_eq!(by, BTreeMap::from([("b01", 7), ("n05", 1)]));
-
-    let design = read("docs/design/agent-ui/README.md");
-    let gate = design.lines().find(|line| line.starts_with("| G6 |"));
-    let gate = gate.expect("the table of gates has G6");
-    assert!(
-        gate.contains("**Open: rule 5 depends on `mailto:`.**"),
-        "{gate}"
-    );
-    assert!(!gate.contains("Passed"), "{gate}");
 }
 
 /// What a surface holds, to compare two of them.

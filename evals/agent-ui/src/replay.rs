@@ -76,8 +76,6 @@ pub struct Ran<'a> {
     pub after: Validator,
     /// What the request is owed and the screen lacks. `Err` when there is no screen to read.
     pub missing: Result<Vec<String>, String>,
-    /// The buttons whose press only opens a `mailto:` address, which a page refuses.
-    pub mails: Vec<String>,
     /// Every call's tokens in, tokens out and seconds, as the provider counted them.
     pub cost: Vec<(u64, u64, f64)>,
 }
@@ -126,8 +124,6 @@ pub fn replay<'a>(corpus: &'a Corpus, stage: &Stage, run: &Value) -> Ran<'a> {
     } else {
         Screen::read(&after, &request.surface, stage)
     };
-    let mails = screen.as_ref().map(Screen::mails).unwrap_or_default();
-    let mails = mails.into_iter().map(str::to_owned).collect();
     let missing = screen.map(|screen| missing(&request.owed, &screen));
     let count = |call: &Value, name: &str| call[name].as_u64().unwrap_or_default();
     let calls = run["calls"].as_array().expect("calls").iter();
@@ -157,7 +153,6 @@ pub fn replay<'a>(corpus: &'a Corpus, stage: &Stage, run: &Value) -> Ran<'a> {
         before,
         after,
         missing,
-        mails,
     }
 }
 
