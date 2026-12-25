@@ -14,6 +14,9 @@ const MAX_COPIED: usize = 1 << 20;
 /// The largest state a page takes, by [`count_values`]. It sends it back with every request.
 pub(crate) const MAX_STATE: usize = 100_000;
 
+/// Names that JavaScript objects inherit.
+const PROTOTYPE_KEYS: [&str; 3] = ["__proto__", "constructor", "prototype"];
+
 #[derive(Debug, PartialEq)]
 pub(crate) enum PatchError {
     /// The operation at this place in the patch does not apply.
@@ -65,6 +68,15 @@ fn step(
         .map(Value::take)
         .unwrap_or_default();
     let path = tokens(text(operation, "path"));
+    let from = tokens(text(operation, "from"));
+    // A page does not apply such a patch, and would go on with another state than this one.
+    if [&path, &from]
+        .into_iter()
+        .flatten()
+        .any(|token| PROTOTYPE_KEYS.contains(&token.as_str()))
+    {
+        return Err("a path goes through a prototype key");
+    }
     match text(operation, "op") {
         "add" => insert(document, &path, value),
         "remove" => remove(document, &path).map(drop),
@@ -74,7 +86,6 @@ fn step(
             Ok(())
         }
         "move" => {
-            let from = tokens(text(operation, "from"));
             if path.len() > from.len() && path.starts_with(&from) {
                 return Err("a value cannot move into itself");
             }
@@ -85,7 +96,7 @@ fn step(
             insert(document, &path, moved)
         }
         "copy" => {
-            let source = find(document, &tokens(text(operation, "from")))?;
+            let source = find(document, &from)?;
             *budget = budget
                 .checked_sub(weight(source))
                 .ok_or("it copies too much data")?;
@@ -359,6 +370,33 @@ mod tests {
                 "{patch}"
             );
         }
+    }
+
+    /// Found by `e2e/agent-ui/fuzz.test.mjs`: the page passed over a change that this side had made.
+    #[test]
+    fn a_path_through_a_prototype_key_does_not_apply_as_on_the_page() {
+        let document = json!({"a": {"constructor": 1}, "list": [1]});
+        for patch in [
+            json!([{"op": "add", "path": "/prototype", "value": []}]),
+            json!([{"op": "add", "path": "/a/__proto__", "value": 1}]),
+            json!([{"op": "replace", "path": "/a/constructor", "value": 2}]),
+            json!([{"op": "remove", "path": "/a/constructor"}]),
+            json!([{"op": "test", "path": "/a/constructor", "value": 1}]),
+            json!([{"op": "copy", "from": "/a/constructor", "path": "/b"}]),
+            json!([{"op": "move", "from": "/a/constructor", "path": "/b"}]),
+        ] {
+            let refused = PatchError::Step(0, "a path goes through a prototype key");
+            let expected = Err((document.clone(), refused));
+            assert_eq!(
+                patched(document.clone(), patch.clone()),
+                expected,
+                "{patch}"
+            );
+        }
+        // Inside a value it is an ordinary member on both sides.
+        let whole = json!([{"op": "replace", "path": "/a", "value": {"constructor": 2}}]);
+        let changed = json!({"a": {"constructor": 2}, "list": [1]});
+        assert_eq!(patched(document, whole), Ok(changed));
     }
 
     #[test]
