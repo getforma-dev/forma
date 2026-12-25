@@ -30,3 +30,4 @@
 - `PageSurfaces::show` refuses a surface whose full paint is over 1,048,576 bytes, before anything is recorded and also when little of it changed: a page reads no larger event.
 - `PageSurfaces::show` sends a full paint once its changes since the last one hold more than 50,000 JSON values: a page refuses a change that fills an activity past 100,000. It counts from what the thread was shown.
 - `PageSurfaces` and `IssuedActions` read what a later version of this crate saved, so a release can be taken back.
+- The `eval` feature, off by default: `eval::resolve_dynamic` works out what a setting stands for, and `eval::evaluate_checks` what its check rules say, with the answers of a page. `fit` brings a value to its declared type, and `derive` adds the keys, states and rules of a view. Nine functions of the Basic Catalog run; what needs the browser's language data is late. One `Budget` holds the work of a drawing (FORMA-508).

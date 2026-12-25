@@ -1293,7 +1293,7 @@ The crate is not a second engine. It checks and builds what our own server sends
 | `src/check.rs` | One message, one component or one call against its catalog, with the verdicts of `engine/check.ts`; `Problem`, `refusal_of`; the older bare keys | FORMA-482; FORMA-555 adds `refusal_of` |
 | `src/capabilities.rs` | `ServedCatalogs`: the catalogs a page and the server have in common (FORMA-503). FORMA-479 adds the rest of what a page declares and the agent's own declaration, with `acceptsInlineCatalogs: false` | FORMA-503, FORMA-479 |
 | `src/validate.rs` | `Validator`, which holds each surface's state; `ValidationConfig` | FORMA-555 |
-| `src/regex.rs` | `check_pattern`: the dialect and the safety check of `regex`, as `basic/regex.ts` has them (D39) | FORMA-573 |
+| `src/regex.rs` | `check_pattern`: the dialect and the safety check of `regex`, as `basic/regex.ts` has them (D39) | FORMA-573; FORMA-508 keeps what a part matches, for `src/eval/pattern.rs` |
 | `src/topology.rs`, `src/data.rs` | The tree and the data of one surface, with the verdicts of `engine/topology.ts` and `engine/data-model.ts`. Private to the crate | FORMA-555 |
 | `src/surface.rs`, `src/diff.rs` | `Surface`: components with their actions, and data; `diff`, `Difference` (D21) | FORMA-483 |
 | `src/action.rs`, `src/returned_data.rs` | `read_message`; `IssuedActions`, `decode_action`, `DecodedAction`, `ActionError` (AS-10); `read_data_model` (AS-15) | FORMA-483 |
@@ -1514,7 +1514,7 @@ What `Validator` gives for a refused message:
 |---|---|---|---|
 | none | `generated`, `pointer`, `catalog`, `evaluator`, `check`, `validate`, `topology`, `data`, `surface`, `typed`, `diff`, `action`, `capabilities`, `regex` | serde, serde_json, unicode-ident, regex-lite | on |
 | `agui` | `src/agui.rs` | `forma-ag-ui` | off |
-| `eval` | `src/eval/` | | off |
+| `eval` | `src/eval/` | `ryu-js`, the crate that `forma-ir` writes numbers with | off |
 | `ssr` | `src/ssr.rs`, and turns on `eval` | `forma-ir` | off |
 | `server` | `src/server.rs`, and turns on `ssr` | `forma-server` | off |
 | `agent` | `src/agent/`. No network client, no async runtime, no name of a provider | | off |
@@ -1550,6 +1550,25 @@ What `Validator` gives for a refused message:
 - **A type is whole or it is any JSON.** An object gets the members of its `allOf`, of a `$ref`, and of what stands beside that. If a `oneOf`, an `anyOf` or an `if` adds members to those it always has, or to those of another such choice, no builder can say which belong together, so the setting takes any JSON and `Surface::component` checks it. A function keeps its builder, which then also takes an argument by its name.
 - **A catalog's sentences become comments as plain text.** Unescaped, `cargo test` would compile and run a code block that a catalog brought along.
 - The generated file uses no `unsafe` and no crate but this one. The version of the generator is that of the crate, because a build script takes both from one `Cargo.lock`.
+
+**D40. The server works out what the page works out, at the same cost, and borrows what it reads.** `src/eval/` is a second implementation of `engine/dynamic.ts`, `engine/functions.ts`, the nine computed functions of `basic/functions.ts` and `renderer/values.ts`.
+
+| File | One job |
+|---|---|
+| `eval/mod.rs` | `Evaluation`, `resolve_dynamic`, paths and `@index` |
+| `eval/functions.rs`, `eval/checks.rs` | Who may call and with what, and the nine functions; `evaluate_checks` |
+| `eval/template.rs`, `eval/pattern.rs` | The parts of a `${...}` template; the match of `regex` |
+| `eval/value.rs` | `Resolved`, and the text, the truth and the number of a value as JavaScript has them |
+| `eval/view.rs` | `fit`: a value in its declared type. `derive`: keys, states, `keyIn`, `when` and the first value of `inPage` |
+| `eval/budget.rs` | What one drawing and one binding may spend |
+
+- **What holds the two together** is `spec/agent-ui/corpus/expressions/`: cases written by hand, 21,000 random expressions, 25,000 patterns each against a value, and random props of a view. The page's answers are recorded, and what each expression cost is part of its answer. So the caps end the same expression on both sides.
+- **A resolved value borrows.** A binding costs one value whatever stands at its path. If the server copied that, 9,999 rows that each read one large list would copy it 9,999 times. The page hands a reference on, and so does `Resolved`.
+- **Late is said before anything else about a call but that its catalog has the function.** The page then needs no more than the name and the catalog to say the same (FORMA-511), and neither side has to check the arguments of a function that the server does not know. Cost if wrong: one more order to agree on, held by the corpus.
+- **Only the Basic Catalog's functions run**, told by the id of the catalog. An application's own `required` is its own code.
+- **A number is written by `ryu-js`**, as in `forma-ir`. Rust's own shortest form is another one for a tie, such as -270129723325078.625. A length is in units of UTF-16, and white space is JavaScript's.
+- **Half of a surrogate pair cannot come up.** `serde_json` refuses one in a text, so no data on a server holds it, and nothing that is computed cuts a text in two.
+- **A regex engine from elsewhere was no choice**: it could match the same, but not spend the same.
 
 **D25. The catalog loader has an evaluator of its own.** A catalog document is JSON Schema, so the Rust side needs one. It knows the keywords below and refuses a document with any other keyword or format, so no rule of a catalog is passed over. A `$ref` to a common type runs the generated table, so those types give the browser's issues.
 

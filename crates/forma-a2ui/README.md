@@ -247,6 +247,29 @@ validator.complete("main")?;      // the run ends: everything that was named mus
 | Cost | It follows the message, not the surface: a few microseconds for one changed component. Two kinds cost more, up to the caps: taking a branch out costs the size of the branch, and where the longest list could pass the node cap, the nodes are counted one by one |
 | To undo a run | Keep a clone from before it |
 
+## Work out what a page would show
+
+With the feature `eval`. A setting may be bound to the data or be a call. `resolve_dynamic` says what it stands for, with the answer of a page.
+
+```rust
+use forma_a2ui::eval::{resolve_dynamic, Budget, Evaluation};
+
+let budget = Budget::new();       // one for each drawing
+let evaluation = Evaluation { data: &data, catalogs, path: "/", index: None, budget: &budget };
+let greeting = json!({ "@call": "formatString", "args": { "value": "Hello, ${/user/name}!" } });
+let title = resolve_dynamic(&greeting, &evaluation);   // it borrows from the greeting and from the data
+assert_eq!(title.to_text(), "Hello, Ada!");
+```
+
+| | |
+|---|---|
+| Computed | `required`, `regex`, `length`, `numeric`, `email`, `formatString`, `and`, `or`, `not` |
+| Late: `null` here, and the page works it out | `formatNumber`, `formatCurrency`, `formatDate`, `pluralize`, which need the browser's language data, and every function of your own catalogs |
+| A failure | `null`, as in the page. `try_resolve_dynamic` says why |
+| Check rules | `evaluate_checks` |
+| The types and the rules of a view | `fit` and `derive` |
+| Caps | When `budget.is_spent()`, do not use the drawing. [SSR.md](../../docs/design/agent-ui/SSR.md), section 3, has the numbers |
+
 ## Let a model draw
 
 With the feature `agent`. The crate has no network client and knows no provider: the application calls its own model.

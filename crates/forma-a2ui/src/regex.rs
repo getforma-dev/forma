@@ -3,7 +3,7 @@
 //!
 //! The browser's side is `packages/a2ui/src/basic/regex.ts`, with the same rules and names. The fixture
 //! `packages/a2ui/tests/fixtures/regex.json` and upstream's recorded answers hold both to one verdict.
-//! Nothing is matched here.
+//! With the feature `eval`, `eval/pattern.rs` matches what is read here.
 
 use std::fmt;
 
@@ -14,7 +14,7 @@ use crate::check::nested_calls;
 /// The longest pattern, in code points.
 const MAX_PATTERN: usize = 256;
 /// The longest value that a page matches, in code points. The estimate is for one of this length.
-const MAX_VALUE: u64 = 4096;
+pub(crate) const MAX_VALUE: u64 = 4096;
 
 const MAX_CHOICES: u64 = 4096;
 const MAX_EMPTY_ROUNDS: u64 = 16;
@@ -25,7 +25,7 @@ const PLAIN_RUN: u64 = 16;
 const MAX_WORK: u64 = 4 * MAX_VALUE * MAX_VALUE;
 
 /// The upper bound of `*`, `+` and `{n,}`.
-const ENDLESS: u64 = u64::MAX;
+pub(crate) const ENDLESS: u64 = u64::MAX;
 
 const LAST: u32 = 0x0010_ffff;
 const DIGIT: &[(u32, u32)] = &[(0x30, 0x39)];
@@ -44,6 +44,15 @@ const SPACE: &[(u32, u32)] = &[
     (0xfeff, 0xfeff),
 ];
 const LINE_ENDS: &[(u32, u32)] = &[(0x0a, 0x0a), (0x0d, 0x0d), (0x2028, 0x2029)];
+
+/// Whether `\s` takes a character, and JavaScript's `trim`.
+#[cfg(feature = "eval")]
+pub(crate) fn is_space(character: char) -> bool {
+    let character = u32::from(character);
+    SPACE
+        .iter()
+        .any(|(first, last)| (*first..=*last).contains(&character))
+}
 
 /// Why a page refuses a pattern. [`word`](Self::word) is what its report says too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,6 +115,11 @@ impl std::error::Error for PatternRefusal {}
 ///
 /// Why a page refuses the pattern.
 pub fn check_pattern(pattern: &str) -> Result<(), PatternRefusal> {
+    parse_pattern(pattern).map(drop)
+}
+
+/// Reads a pattern that a page runs.
+pub(crate) fn parse_pattern(pattern: &str) -> Result<Part, PatternRefusal> {
     let characters: Vec<u32> = pattern
         .chars()
         .take(MAX_PATTERN + 1)
@@ -146,7 +160,7 @@ pub fn check_pattern(pattern: &str) -> Result<(), PatternRefusal> {
         adjacent.then_some(PatternRefusal::AdjacentOverlap),
         over.then_some(lone),
     ];
-    found.into_iter().flatten().next().map_or(Ok(()), Err)
+    found.into_iter().flatten().next().map_or(Ok(whole), Err)
 }
 
 /// The patterns in the `regex` calls of a component that a page refuses, each with its JSON Pointer
@@ -165,7 +179,7 @@ pub(crate) fn refused_in(component: &Value) -> Vec<(String, PatternRefusal)> {
 
 /// Characters, as ranges in order that do not touch.
 #[derive(Debug, Clone, Default)]
-struct Set(Vec<(u32, u32)>);
+pub(crate) struct Set(Vec<(u32, u32)>);
 
 impl Set {
     fn of(mut ranges: Vec<(u32, u32)>) -> Self {
@@ -198,6 +212,13 @@ impl Set {
 
     fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    #[cfg(feature = "eval")]
+    pub(crate) fn holds(&self, character: char) -> bool {
+        let character = u32::from(character);
+        let after = self.0.partition_point(|(first, _)| *first <= character);
+        after > 0 && self.0[after - 1].1 >= character
     }
 
     fn and(&self, other: &Self) -> Self {
@@ -238,8 +259,9 @@ impl Edge {
 }
 
 /// A part of a pattern, with what the safety check asks about it.
-struct Part {
-    kind: Kind,
+#[derive(Debug)]
+pub(crate) struct Part {
+    pub(crate) kind: Kind,
     /// The characters it can start with, end with, and take.
     first: Set,
     last: Set,
@@ -263,15 +285,34 @@ struct Part {
     tail: Edge,
 }
 
-enum Kind {
-    /// A character, an anchor, or nothing at all.
-    Step,
+/// What a part matches.
+#[derive(Debug)]
+#[cfg_attr(not(feature = "eval"), allow(dead_code))] // the safety check asks less than the match does
+pub(crate) enum Kind {
+    /// Nothing at all: it takes no character and looks at none.
+    Empty,
+    /// `^` and `$`.
+    Start,
+    End,
+    /// `\b`, or `\B` when it is not `at`.
+    Border {
+        at: bool,
+    },
+    /// One character of a set. `written` is the set as it stands in the pattern.
+    Character {
+        written: Box<[u32]>,
+        set: Set,
+    },
     Choice {
         branches: Vec<Part>,
         overlap: bool,
     },
     Sequence(Vec<Part>),
-    Lookahead(Box<Part>),
+    Lookahead {
+        inside: Box<Part>,
+        /// `(?=`, and not `(?!`.
+        wanted: bool,
+    },
     Repeat {
         inside: Box<Part>,
         min: u64,
@@ -333,19 +374,23 @@ impl Part {
         }
     }
 
-    fn character(set: Set) -> Self {
+    fn character(set: Set, written: &[u32]) -> Self {
+        let kind = Kind::Character {
+            written: written.into(),
+            set: set.clone(),
+        };
         Self {
             first: set.clone(),
             last: set.clone(),
             all: set,
             empty: false,
-            ..Self::new(Kind::Step)
+            ..Self::new(kind)
         }
     }
 
     fn choice(mut branches: Vec<Self>) -> Self {
         let Some(mut all) = branches.first().map(Self::facts) else {
-            return Self::new(Kind::Step);
+            return Self::new(Kind::Empty);
         };
         if branches.len() == 1 {
             return branches.remove(0);
@@ -375,7 +420,7 @@ impl Part {
     /// `adjacent` becomes true when two repeats after each other can take the same characters.
     fn sequence(mut items: Vec<Self>, adjacent: &mut bool) -> Self {
         let Some(mut all) = items.first().map(Self::facts) else {
-            return Self::new(Kind::Step);
+            return Self::new(Kind::Empty);
         };
         if items.len() == 1 {
             return items.remove(0);
@@ -406,14 +451,17 @@ impl Part {
         all
     }
 
-    fn lookahead(inside: Self) -> Self {
+    fn lookahead(inside: Self, wanted: bool) -> Self {
         Self {
             looks: true,
             endless: inside.endless,
             branches: inside.branches,
             repeats: inside.repeats,
             reason: inside.reason,
-            ..Self::new(Kind::Lookahead(Box::new(inside)))
+            ..Self::new(Kind::Lookahead {
+                inside: Box::new(inside),
+                wanted,
+            })
         }
     }
 
@@ -430,7 +478,7 @@ impl Part {
         let mut part = Self {
             endless: inside.endless || max == ENDLESS,
             empty: inside.empty || min == 0,
-            ..Self::new(Kind::Step)
+            ..Self::new(Kind::Empty)
         };
         // What is repeated zero times never runs.
         if max > 0 {
@@ -478,7 +526,7 @@ impl Part {
     /// What it says about itself, without what is in it.
     fn facts(&self) -> Self {
         Self {
-            kind: Kind::Step,
+            kind: Kind::Empty,
             first: self.first.clone(),
             last: self.last.clone(),
             all: self.all.clone(),
@@ -498,7 +546,11 @@ impl Part {
     /// `follow` is what can come after it, and `ahead` says whether a lookahead can.
     fn cost(&self, follow: &Set, ahead: bool, estimate: &mut Estimate) -> Cost {
         match &self.kind {
-            Kind::Step => STEP,
+            Kind::Empty
+            | Kind::Start
+            | Kind::End
+            | Kind::Border { .. }
+            | Kind::Character { .. } => STEP,
             Kind::Choice { branches, overlap } => {
                 let empties = branches.iter().filter(|branch| branch.empty).count();
                 let sum =
@@ -521,7 +573,7 @@ impl Part {
             }
             Kind::Sequence(items) => sequence_cost(items, follow, ahead, estimate),
             // It is left for good, so what is inside multiplies nothing after it.
-            Kind::Lookahead(inside) => {
+            Kind::Lookahead { inside, .. } => {
                 let Cost { work, choices, .. } = inside.cost(&Set::default(), false, estimate);
                 Cost {
                     work,
@@ -744,19 +796,20 @@ impl Parser<'_> {
 
     /// One part, and whether a quantifier may follow it.
     fn single(&mut self) -> Option<(Part, bool)> {
-        let part = match self.next()? {
+        let before = self.rest;
+        let set = match self.next()? {
             '(' => return self.group(),
             '^' => {
                 let start = Part {
                     anchored: true,
-                    ..Part::new(Kind::Step)
+                    ..Part::new(Kind::Start)
                 };
                 return Some((start, false));
             }
-            '$' => return Some((Part::new(Kind::Step), false)),
+            '$' => return Some((Part::new(Kind::End), false)),
             '\\' if matches!(self.peek(), Some('b' | 'B')) => {
-                self.next();
-                return Some((Part::new(Kind::Step), false));
+                let at = self.next() == Some('b');
+                return Some((Part::new(Kind::Border { at }), false));
             }
             '\\' => match self.escape(false)? {
                 Escaped::One(character) => Set(vec![(character, character)]),
@@ -767,28 +820,29 @@ impl Parser<'_> {
             '*' | '+' | '?' | '{' | '}' | ']' => return None,
             character => Set(vec![(character.into(), character.into())]),
         };
-        Some((Part::character(part), true))
+        let written = before.get(..before.len() - self.rest.len())?;
+        Some((Part::character(set, written), true))
     }
 
     /// What is after `(`.
     fn group(&mut self) -> Option<(Part, bool)> {
         let looks = if self.eat('?') {
             match self.next()? {
-                ':' => false,
-                '=' | '!' if !self.looking => true,
+                ':' => None,
+                sign @ ('=' | '!') if !self.looking => Some(sign == '='),
                 _ => return None,
             }
         } else {
-            false
+            None
         };
-        self.looking |= looks;
+        self.looking |= looks.is_some();
         let inside = self.choice()?;
         if !self.eat(')') {
             return None;
         }
-        if looks {
+        if let Some(wanted) = looks {
             self.looking = false;
-            return Some((Part::lookahead(inside), false));
+            return Some((Part::lookahead(inside, wanted), false));
         }
         Some((inside, true))
     }

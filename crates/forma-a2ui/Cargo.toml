@@ -23,6 +23,8 @@ serde_json.workspace = true
 unicode-ident = "1"
 # A catalog's `pattern`, matched in linear time without backtracking. No dependency of its own, and `\d` and `\w` mean ASCII, as in ECMA-262.
 regex-lite = "0.1.9"
+# Only behind the `eval` feature: a number as ECMAScript writes it, by the crate and the version that `forma-ir` writes it with.
+ryu-js = { version = "=1.0.3", optional = true }
 # Only behind the `agui` feature.
 forma-ag-ui = { version = "=0.1.0", path = "../forma-ag-ui", optional = true }
 
@@ -34,6 +36,8 @@ agui = ["dep:forma-ag-ui"]
 agent = []
 # Writes Rust builders from a catalog, for a build script.
 build = []
+# Works out bindings, functions and check rules, with the values that a page gives them.
+eval = ["dep:ryu-js"]
 
 [dev-dependencies]
 # Reads upstream's suites as YAML 1.2: `on` and `yes` are strings. Pure Rust, builds on 1.85, and is maintained.
@@ -53,8 +57,16 @@ name = "surface_server"
 required-features = ["agui"]
 
 [[example]]
+name = "dearest_drawing"
+required-features = ["eval"]
+
+[[example]]
 name = "write_builders"
 required-features = ["build"]
+
+[[test]]
+name = "eval"
+required-features = ["eval"]
 
 [[test]]
 name = "agent_kit"

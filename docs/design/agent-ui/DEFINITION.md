@@ -255,7 +255,7 @@ A view is markup and bindings in the compiler's admitted subset ([subset.md](../
 | `number`, `integer` | A finite number. Text that is a number counts, by the rule of the standard functions: `"1.5"`, not `"1.5 kg"`. An `integer` is whole, and `2.5` is none: nothing is rounded | its default, else absent |
 | `choice` | One of its values | its default, else absent |
 | `boolean` | By the standard's table, so another text is `false` | its default, else `false` |
-| `object`, a list | Always there. An entry that is null is left out. So is a row that is not an object, has no key or repeats one | absent fields; no entries |
+| `object`, a list | Always there. An entry that is null is left out. So is a row that is not an object, has no key or repeats one, and a plain entry that is bound to a place where nothing is. In a list of booleans that one is `false`, as in a setting | absent fields; no entries |
 | `child`, `children`, a list of `child` | The drawn components. Place it as `{props.child}` inside an element, also when it is a field of a row | nothing |
 | `action` | `true` when the agent set it | `false` |
 | `checks: true` | `invalid`: a rule of severity `error` failed. `error`: the message of the first one. `hint`: the message of the first failed `warning` or `info` | `false`, empty and empty |

@@ -94,12 +94,12 @@ The page compares the language, the time zone and the media list with its own: t
 | Functions | On the server | Why |
 |---|---|---|
 | `required`, `length`, `numeric`, `email`, `and`, `or`, `not`, `formatString` | Computed | The answer depends on the arguments alone |
-| `regex` | Computed, by a port of `basic/regex.ts`, whose check `src/regex.rs` has already. That file asks the browser's `RegExp` whether one character is in a class, so the port needs the same Unicode tables. If the shared corpus cannot hold it on three browsers (FORMA-534), it becomes late | The one at risk |
+| `regex` | Computed, by a port of the match in `basic/regex.ts`, over what `src/regex.rs` reads. No class of the dialect needs a table of Unicode: `\w`, `\d` and `\s` are fixed sets, and there is no `\p` and no flag. If the shared corpus cannot hold it on three browsers (FORMA-534), it becomes late | The one at risk |
 | `formatNumber`, `formatCurrency`, `formatDate`, `pluralize` | **Late** | They ask `Intl`, and its answer depends on the language data of each browser |
 | A function of an application's own catalog | **Late** | It is JavaScript |
 | `openUrl` | Fails on both sides while drawing: it needs a gesture (S) | |
 
-**A late function gives nothing until the page has taken over.** (F) A binding is a call with its arguments. One that reaches a late function stands for `null`, on the server and in the page while `adopting()` is true, and makes no report. A check rule that reaches one is passed over. When the page has taken over, each such binding is computed: one write of a text or an attribute for each.
+**A late function gives nothing until the page has taken over.** (F) A binding is a call with its arguments. One that reaches a late function stands for `null`, on the server and in the page while `adopting()` is true, and makes no report. A check rule that reaches one is passed over. **A call is late as soon as its catalog is found to have the function, before its arguments are looked at** (D40). A call that nobody may make while a surface is drawn, such as `openUrl`, fails instead. Only functions of the Basic Catalog are computed: one of the same name in another catalog is late. When the page has taken over, each such binding is computed: one write of a text or an attribute for each.
 
 - The block names the functions that were computed. So a server that learns one more needs no new version of the page, and a function that cannot be held to the browser is taken off the list.
 - **Cost.** A figure or a date that goes through one of the four is blank in the first HTML, and the page shifts when it comes. An application that wants it there writes the formatted text into the data, in its own code and language.
@@ -113,16 +113,49 @@ A few hundred bytes can ask for minutes: a template whose every row reads one la
 |---|---|---|---|
 | Of one binding, or of one check rule: calls and pattern work, nesting, the template it reads, the text it writes | 1,000; 100; 10,000; 100,000 | As `engine/dynamic.ts` does, with everything inside it included | The binding is `null`, or the rule has failed, on both sides: it depends on that binding alone |
 | **Of one drawing**: characters that functions work on | 10,000,000 | As the page does (`Budget.input`): across all bindings and all check rules | `render` refuses the surface |
-| Of one drawing: characters of text that properties hand to views, or that calls make on the way there | 10,000,000 | As the page does (`MAX_TEXT`). The templates that are read count here too | The same |
-| Of one drawing: JSON values that are resolved, brought to a type or judged as a rule | 1,000,000 | As the page does (`Budget.values`, FORMA-565), which leaves out one text that is brought to its type: there are no more of those than settings. Each value counts 1, a step of pattern work 10, a formatter or a pattern that is made and kept 50, and each member of a check result that the standard does not name 1 | The same |
+| Of one drawing: characters of text that properties hand to views, or that calls make on the way there | 10,000,000 | As the page does (`MAX_TEXT`), which gives back what a call made once its property is handed on. Here it stays counted. An entry of a list and a failed rule are one at least | The same |
+| Of one drawing: rows that the lists in settings hold | 10,000 | As the page does (`MAX_ROWS`), which leaves out what does not fit | The same |
+| Of one drawing: JSON values that are resolved, brought to a type or judged as a rule | 1,000,000 | As the page does (`Budget.values`, FORMA-565), which leaves out one text that is brought to its type: there are no more of those than settings. Each value counts 1, a step of pattern work 10, a formatter or a pattern that is made and kept 50, and each member of a check result that the standard does not name 1. Only the server counts more for what the table after this one names | The same |
 | Of one DOM id: characters of the way from the root | 1,024 | As the page does (`MAX_PATH`, FORMA-565), which goes on with a number | The same |
+
+Four things take a server time and count for nothing, or for less, in the page. So only the server adds to the values:
+
+| What | Values more |
+|---|---|
+| A path | 1 for each 128 bytes |
+| What a template writes | 1 for each 1,000 characters |
+| What is read before it is known whether a call may be made: the names of its arguments, the entries of a list among them, and the names in the calls that stand there. A late call and one that fails cost nothing else | 1 for each 128 bytes of names, where each name, argument and entry is 8 more, and an `@index` in the offset of another 56 more: each one is read through several rows of the schema table |
+| Work on a pattern | A quarter of it for each 1,024 characters of the value: a move goes over all of it |
 
 - **Why the surface and not the binding.** The page gives `null` to whatever comes after its shared cap is spent. Which binding that is depends on the order of drawing, and two sides cannot be held to one order. A refused surface is not served. Its place stays empty, and the page starts like one that draws in the browser only: with a request of its own.
 - **How it is held.** `render` makes one `Budget` for each surface, and every `Evaluation` borrows it. When it is spent, whatever is still asked for is `null` at once, and `render` returns `TooLarge`. Nothing of the surface is written to the response.
 - A character is a UTF-16 code unit, as in `length` of a JavaScript string. An argument that reaches a late function costs the same on both sides, because both stop there.
 - The page starts its own budget with the takeover, so what the server could draw, it can. The late bindings are computed in the same turn and share what is left, as they would in a page that only mounts.
-- The two caps on characters let through a template of 9,000 rows with a thousand check rules in each, or with a list of a thousand numbers in each: nothing in them is text. That is what the last cap is for. The page holds the same number, and leaves out what comes after it where the server refuses the surface. The number is chosen: a surface of 10,000 components with ten settings each takes a tenth of it. FORMA-508 measures the dearest message that passes, and lowers the number if it takes more than a second.
+- The two caps on characters let through a template of 9,000 rows with a thousand check rules in each, or with a list of a thousand numbers in each: nothing in them is text. That is what the last cap is for. The page holds the same number, and leaves out what comes after it where the server refuses the surface. The number is chosen: a surface of 10,000 components with ten settings each takes a tenth of it. The dearest drawings that we found to pass are in the table below. None takes a second, so the number stays.
 - The cap on the HTML does not replace these. Work that ends in `true`, or in a text that no view writes, adds nothing to it.
+
+**The dearest drawings.** A template repeats one component up to 9,999 times. Measured on 2026-12-24 in a release build on an Apple M-series that other work kept busy, the fastest of five: `cargo run --release -p forma-a2ui --features eval --example dearest_drawing`. The two rows with `@index` are the time of the thread alone, because the machine was busier then. The first pattern took 600 to 626 ms by that count.
+
+| Each row has | Rows that pass | ms |
+|---|---|---|
+| Ten bindings of a short text, for comparison | 9,999, all | 12 |
+| A call that fails before 1,155 `@index`, each 21 deep | 71 | 608 |
+| The pattern `^.{0,1000}` on 1,000 characters | 9,718 | 591 |
+| The pattern `^.{0,4094}` on 4,096 characters | 1,241 | 408 |
+| A template of 31 `@index`, each 20 deep | 1,024 | 366 |
+| The pattern `a{65536}` on 4,096 characters | 1,241 | 364 |
+| The pattern `(?:a{1}\|b){4096}` on 4,096 characters | 346 | 304 |
+| A hundred settings, each by a path of 1,000 characters | 1,250 | 294 |
+| A late call with 94,000 arguments | 62 | 186 |
+| The text of an object of 100,000 numbers | 24 | 159 |
+| A thousand calls in one `and`, then a list of 180,000 booleans | 69 | 150 |
+| A template that writes 100,000 characters too many | 9,615 | 148 |
+| A thousand calls in one `and` | 239 | 134 |
+| A template with 1,201 arguments in one call | 829 | 133 |
+| Repeats eight deep around a `\b`, on 4,095 characters | 2,398 | 132 |
+| A call that fails before one with 94,000 arguments | 98 | 123 |
+| A thousand check rules | 500 | 40 |
+| A list of 40,000 numbers | 24 | 9 |
 
 ## 4. How the page takes over (FORMA-511)
 
@@ -369,13 +402,19 @@ pub fn escape_text(out: &mut String, text: &str);   pub fn escape_attribute(out:
 // IrError gains NodeLimitExceeded { max }, ChildPositionLimitExceeded { max }, InvalidChild { row, reason }, InvalidChildPosition { slot_id }
 
 // crates/forma-a2ui/src/eval/, feature `eval` (FORMA-508): the names of engine/, in snake case
-pub struct Evaluation<'a> { pub surface: &'a SurfaceState, pub catalogs: &'a Scope<'a>, pub path: &'a str, pub index: Option<usize>, pub budget: &'a Budget }
+pub struct Evaluation<'a> { pub data: &'a Value, pub catalogs: Scope<'a>, pub path: &'a str, pub index: Option<usize>, pub budget: &'a Budget }   // data: `SurfaceState::data`, made once for a drawing
 pub struct Budget { /* private: counters in `Cell`s */ }   // what one drawing of a surface may still spend (section 3). One binding's own caps are kept inside
 impl Budget { pub fn new() -> Self; pub fn is_spent(&self) -> bool; }
-pub fn resolve_dynamic(value: &Value, evaluation: &Evaluation<'_>) -> Value;       // a binding that failed or is late, or that comes after the budget is spent, is `null`
-pub fn evaluate_checks(rules: &Value, evaluation: &Evaluation<'_>) -> CheckResults;
-pub fn to_text(value: &Value) -> String;   pub fn to_boolean(value: &Value) -> bool;
+pub enum Resolved<'a> { Nothing, Json(&'a Value), Made(Value), List(Vec<Resolved<'a>>), Object(Vec<(&'a str, Resolved<'a>)>) }   // what comes from the message or the data is borrowed (D40)
+impl Resolved<'_> { pub fn to_text(&self) -> Cow<'_, str>; pub fn to_boolean(&self) -> bool; pub fn to_json(&self) -> Value; }
+pub fn resolve_dynamic<'a>(value: &'a Value, evaluation: &Evaluation<'a>) -> Resolved<'a>;       // a binding that failed or is late, or that comes after the budget is spent, is `null`
+pub fn try_resolve_dynamic<'a>(value: &'a Value, evaluation: &Evaluation<'a>) -> Result<Resolved<'a>, Unresolved>;   // Late, Failed(Failure { code, message }) or Spent: for whoever records what was late
+pub fn evaluate_checks<'a>(rules: &'a Value, evaluation: &Evaluation<'a>) -> CheckResults<'a>;   // is_valid, and validation_results: message, severity, failure
+pub const UNCHECKED: &str;                 // what a page says of a rule that failed without a sentence of its own
 pub const COMPUTED: &[&str];               // what the block names
+pub struct Field { pub name: String, pub kind: Kind, pub default: Option<Value> }   // a declared type: Text, TextThat(passes), Number, Integer, Boolean, Choice, List, Rows { key, fields }, Object, Child
+pub fn fit(value: &Resolved<'_>, field: &Field, budget: &Budget) -> Option<Value>;  // DEFINITION.md section 7. `None` is absent
+pub fn derive(notes: &Value, props: &mut Map<String, Value>);                       // the states and the derived values. `notes`: the component's entry in server.json
 
 // crates/forma-a2ui/src/ssr.rs, feature `ssr` (FORMA-510)
 pub struct Views { /* private */ }         // the compiled views of one catalog, made before the server listens
@@ -395,7 +434,7 @@ pub fn with_surface(ctx: RenderCtx, place: &str, html: SurfaceHtml) -> Result<Re
 
 | Ticket | Builds | Corrections to its text |
 |---|---|---|
-| FORMA-508 | `eval/` as above, the types and texts of section 3, its caps, `keyIn` and `when`. The shared corpus marks each entry computed or late | Not "the 15 functions": nine are computed and four are late, and the test fixes no language and no time zone. Add the text of a value and the order of keys. Reading `server.json` is FORMA-510's |
+| FORMA-508 | `eval/` as above, the types and texts of section 3, its caps, `keyIn` and `when`. The shared corpus marks each entry computed or late. FORMA-510 makes the `Field`s of a component from its document | Not "the 15 functions": nine are computed and four are late. The corpus fixes the language and the time zone for the page's half, which computes the late ones too. Add the text of a value and the order of keys. Reading `server.json` is FORMA-510's |
 | FORMA-509 | In `forma-ir` alone: a walk of one component for a caller that arranges. The caller gives attributes for the root, and for the element with a mark, and names the slots that are child positions; the walker writes nothing for such a slot and asks the caller. All walks of one surface share one budget. The two escapers are exported, and `text_slots` finds the slots of the child positions and the elements around them, for the check of `Views` at startup | The walker composes as it is (spike). No token is put into finished HTML and replaced: a text equal to the token would be replaced by a child. No change to the compiler. The ticket's design check is answered in section 5: the contract of a page does not change |
 | FORMA-510 | `ssr.rs` as above: the frame, the tree, the block, the two caps on size, the `Budget` of each drawing, `Views` with its check at startup | `weight` is written. Add the block, `PageSurfaces::serve`, the placeholder, `@accessibility` and the caps. It needs FORMA-495 too. A surface that a model wrote needs a `Surface` made of its messages |
 | FORMA-511 | `adopt.ts`, `SurfaceBridge.served`, `Evaluation.computed`, `RenderContext.adopting()` | `hydrateSurfaces(processor, host, options)`, not `hydrateSurface(root, appliedOperations)`. A mismatch mounts the whole surface and names no component. It depends on FORMA-507 and FORMA-492, not on FORMA-510 |

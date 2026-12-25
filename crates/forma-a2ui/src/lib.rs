@@ -5,6 +5,7 @@
 //! surfaces of a page, and also sees what takes more than one message to see.
 //! [`ServedCatalogs::agree`] chooses the catalogs from what a page says it can draw.
 //! With the `agent` feature, the `agent` module has a model draw, and checks what it wrote.
+//! With the `eval` feature, the `eval` module works out what a binding stands for, as a page does.
 //!
 //! A [`Surface`] is built from components and data and becomes a message. [`diff`] says what to send when it
 //! changes, and [`decode_action`] reads what a person did on it.
@@ -55,6 +56,8 @@ mod catalog;
 mod check;
 mod data;
 mod diff;
+#[cfg(feature = "eval")]
+pub mod eval;
 mod evaluator;
 mod generated;
 pub mod pointer;
