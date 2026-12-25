@@ -80,6 +80,14 @@ fn refusal(views: Result<Views, Vec<ViewError>>) -> String {
 
 #[test]
 fn the_views_that_the_build_writes_pass_and_say_which_catalog_they_draw() {
+    // A server makes them once and draws with them on every thread.
+    fn shared<T: Send + Sync>() {}
+    shared::<Views>();
+    shared::<forma_a2ui::ssr::SurfaceHtml>();
+    shared::<forma_a2ui::ssr::Page>();
+    shared::<forma_a2ui::ssr::RenderError>();
+    shared::<ViewError>();
+
     let stage = Stage::new();
     assert_eq!(stage.views[0].catalog_id(), BASIC);
     assert_eq!(stage.views[1].catalog_id(), REPORTS);
