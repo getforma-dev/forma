@@ -1,6 +1,6 @@
 // The components of the request-time tree tests (FORMA-509). Each is compiled to a module of its own by emit.mjs.
 // A child position is a string setting placed as text: the server's caller names its slot, and fills it.
-import { createList, createShow, h } from '@getforma/core';
+import { createList, createShow, createSignal, h } from '@getforma/core';
 
 export function Card(props: { child: string }) {
   return <div class="card">{props.child}</div>;
@@ -42,4 +42,15 @@ export function Field(props: { label: string; value: string }) {
 // A child position where a browser reads text and keeps no element.
 export function Note(props: { child: string }) {
   return <label class="note"><textarea>{props.child}</textarea></label>;
+}
+
+// A child position in each branch of a conditional, and a setting with a default, which the module holds as a constant.
+export function Panel(props: { open: boolean; child: string; empty: string; title?: string }) {
+  const [title] = createSignal(props.title ?? 'Untitled');
+  return (
+    <section class="panel">
+      <h2>{() => title()}</h2>
+      {createShow(() => props.open, () => <div class="body">{props.child}</div>, () => <div class="empty">{props.empty}</div>)}
+    </section>
+  );
 }

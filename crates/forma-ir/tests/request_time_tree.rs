@@ -18,6 +18,7 @@ use forma_ir::{
 };
 use std::fmt::Write as _;
 use std::fs;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -335,7 +336,7 @@ fn a_nested_surface_with_a_list_renders_with_adoption_markers() {
 #[test]
 fn a_component_is_written_as_the_page_of_its_module_with_the_key_on_its_root() {
     let tabs = SlotValue::array(vec![tab("a", true, "<i>one</i>"), tab("b", false, "two")]);
-    let cases: [(&str, Vec<(&str, SlotValue)>); 8] = [
+    let cases: [(&str, Vec<(&str, SlotValue)>); 9] = [
         ("card", vec![("child", text("<!--f:l0-->"))]),
         (
             "column",
@@ -350,6 +351,7 @@ fn a_component_is_written_as_the_page_of_its_module_with_the_key_on_its_root() {
             vec![("label", text("Name")), ("value", text("\"Ada\""))],
         ),
         ("note", vec![("child", text("\nline"))]),
+        ("panel", vec![("open", SlotValue::Bool(true))]),
     ];
     for (name, named) in cases {
         let module = view(name);
@@ -442,6 +444,98 @@ fn a_child_position_in_a_row_of_the_components_own_list_is_asked_for_with_the_ro
     assert_eq!(output.html, expected);
     assert_eq!(output.html.matches("aria-label").count(), 1);
     assert_eq!(output.html.matches("data-id").count(), 1);
+}
+
+#[test]
+fn each_branch_of_a_conditional_asks_for_its_own_child_and_a_constant_keeps_its_place() {
+    let (panel, leaf) = (view("panel"), view("label"));
+    let positions = [slot(&panel, "child"), slot(&panel, "empty")];
+    let mut asked = Vec::new();
+    let output = walk_children(ArrangementLimits::default(), |root| {
+        for (key, open) in [("shown", true), ("bare", false)] {
+            // No title is set, so the default that the view gives stands
+            // there: a constant of the module, which no request brings.
+            let slots = values(
+                &panel,
+                &[
+                    ("open", SlotValue::Bool(open)),
+                    ("child", text("id of the child")),
+                    ("empty", text("id of the other")),
+                ],
+            );
+            let mut outer = Component::new(&panel, slots, key);
+            outer.child_slots = &positions;
+            root.component(outer, &mut |position, children| {
+                let SlotValue::Text(held) = position.value else {
+                    panic!("what the slot holds is handed over as it is");
+                };
+                asked.push((position.slot_id, held.clone()));
+                children.component(label(&leaf, "k", "x"), &mut nothing)
+            })?;
+        }
+        Ok(())
+    })
+    .expect("both panels render");
+    assert_eq!(
+        asked,
+        [
+            (positions[0], "id of the child".to_string()),
+            (positions[1], "id of the other".to_string()),
+        ]
+    );
+    let panel_of = |key: &str, class: &str| {
+        format!(
+            concat!(
+                r#"<section class="panel" data-forma-key="{}"><h2><!--f:t0-->Untitled<!--/f:t0--></h2>"#,
+                r#"<!--f:s0--><div class="{}"><!--f:l0-->"#,
+                r#"<span class="label" data-forma-key="k"><!--f:t0-->x<!--/f:t0--></span>"#,
+                "<!--/f:l0--></div><!--/f:s0--></section>"
+            ),
+            key, class
+        )
+    };
+    assert_eq!(
+        output.html,
+        format!(
+            "<!--f:l0-->{}{}<!--/f:l0-->",
+            panel_of("shown", "body"),
+            panel_of("bare", "empty")
+        )
+    );
+}
+
+#[test]
+fn a_child_slot_is_no_text_and_an_attribute_bound_to_it_still_has_its_value() {
+    // `<div title={c}>{c}</div>`
+    let ops = [
+        encode_open_tag(0, &[]),
+        vec![6, 1, 0, 0, 0, 0, 0],
+        vec![5, 0, 0, 0, 0],
+        encode_close_tag(0),
+    ]
+    .concat();
+    let module = IrModule::parse(&build_minimal_ir(
+        &["div", "title", "c"],
+        &[(0, 2, 1, 0, &[])],
+        &ops,
+        &[],
+    ))
+    .expect("a module");
+    let output = walk_children(ArrangementLimits::default(), |root| {
+        let mut slots = SlotData::new(1);
+        slots.set(0, text("\"held\" <b>"));
+        let mut outer = Component::new(&module, slots, "a");
+        outer.child_slots = &[0];
+        root.component(outer, &mut nothing)
+    })
+    .expect("it renders");
+    assert_eq!(
+        output.html,
+        concat!(
+            r#"<!--f:l0--><div data-forma-key="a" title="&quot;held&quot; &lt;b&gt;">"#,
+            "<!--f:l0--><!--/f:l0--></div><!--/f:l0-->"
+        )
+    );
 }
 
 /// The number of the conditional's markers in `tabs.ir`: the slot it reads.
@@ -656,8 +750,8 @@ fn each_limit_counts_the_whole_arrangement_and_ends_it_without_html() {
         whole.counts.nodes,
         whole.counts.list_iterations,
     );
-    // The outermost position, and one in each of the eight components that
-    // have one.
+    // The outermost position, and one in each of the six components that have
+    // one.
     let positions = whole.html.matches("<!--f:l0-->").count();
     assert_eq!(
         (bytes, nodes, rows, positions),
@@ -784,7 +878,7 @@ fn the_deepest_arrangement_fits_a_small_stack() {
 /// A spawned thread, and a worker of an async runtime, has 2 MiB unless it is
 /// given more. The deepest arrangement leaves a quarter of that to its caller
 /// in an unoptimized build, whose frames are many times larger (measured:
-/// 1,201 KiB), and seven eighths in an optimized one (measured: 113 KiB). The
+/// 1,201 KiB), and seven eighths in an optimized one (measured: 129 KiB). The
 /// deepest page, 64 conditionals one inside the other, takes 993 KiB and
 /// 33 KiB.
 const STACK: usize = if cfg!(debug_assertions) {
@@ -940,14 +1034,27 @@ fn a_child_position_where_no_element_can_stand_is_refused() {
     );
     assert_eq!(asked, 0, "the caller is not asked");
 
-    // By hand: in a select that is bound to a value, and before the element
-    // of an island. Slot 0 is the position, slot 1 the select's value.
-    let strings = ["select", "value", "div", "Widget"];
+    // By hand: in a select that is bound to a value; in an option of one
+    // whose value is its text, where a select without a value has taken the
+    // place of the first; and before the element of an island. Slot 0 is the
+    // position, slot 1 the select's value.
+    let strings = ["select", "value", "div", "Widget", "option"];
     let position = vec![5, 0, 0, 0, 0];
     let bound_select = [
         encode_open_tag(0, &[]),
         vec![6, 1, 0, 0, 0, 1, 0],
         position.clone(),
+        encode_close_tag(0),
+    ]
+    .concat();
+    let open_option = [
+        encode_open_tag(0, &[]),
+        vec![6, 1, 0, 0, 0, 1, 0],
+        encode_open_tag(4, &[]),
+        encode_open_tag(0, &[]),
+        position.clone(),
+        encode_close_tag(0),
+        encode_close_tag(4),
         encode_close_tag(0),
     ]
     .concat();
@@ -964,6 +1071,7 @@ fn a_child_position_where_no_element_can_stand_is_refused() {
     let slots: [Slot<'_>; 2] = [(0, 1, 1, 0, &[]), (1, 1, 1, 0, &[])];
     for (ops, islands) in [
         (bound_select, Vec::new()),
+        (open_option, Vec::new()),
         (island, vec![(0_u16, 1_u8, 0_u8, 3_u32, 7_u32, &[][..])]),
     ] {
         let module = IrModule::parse(&build_declared_fixture(&strings, &slots, &ops, &islands))
@@ -1051,6 +1159,60 @@ fn a_panic_of_the_caller_is_an_error_and_the_next_arrangement_renders() {
         "{failure}"
     );
     assert!(attempt(false).is_ok());
+}
+
+#[test]
+fn a_panic_that_the_caller_catches_itself_still_ends_the_arrangement() {
+    let (card, leaf) = (view("card"), view("label"));
+    let child = [slot(&card, "child")];
+    let outer = |key| {
+        let mut outer = Component::new(&card, SlotData::new_from_defaults(&card.slots), key);
+        outer.child_slots = &child;
+        outer
+    };
+    // A component whose own part panics, behind a caller who catches that and
+    // reports no error.
+    let attempt = |into: &mut Children<'_>| {
+        let caught = catch_unwind(AssertUnwindSafe(|| {
+            into.component(outer("inner"), &mut |_, _| panic!("the caller's own fault"))
+        }));
+        assert!(caught.is_err());
+    };
+    // In the outermost position, and in the position of a component. Half of
+    // a component is in the output, so there is no document.
+    let at_the_root = walk_children(ArrangementLimits::default(), |root| {
+        attempt(root);
+        Ok(())
+    });
+    let inside = walk_children(ArrangementLimits::default(), |root| {
+        root.component(outer("outer"), &mut |_, children| {
+            attempt(children);
+            Ok(())
+        })
+    });
+    for result in [at_the_root, inside] {
+        let error = refused(result);
+        assert!(matches!(error, IrError::Panicked { .. }), "{error}");
+    }
+
+    // A caller who goes on is told so, and nothing more is written.
+    let mut later = Ok(());
+    let failure = walk_children(ArrangementLimits::default(), |root| {
+        attempt(root);
+        later = root.component(label(&leaf, "after", "x"), &mut nothing);
+        Ok(())
+    })
+    .expect_err("the walk failed");
+    assert_eq!(later, Err(failure.error));
+    assert_eq!(failure.counts.list_iterations, 1);
+
+    // A panic of the caller's own code that never reached a component leaves
+    // the walk whole.
+    let output = walk_children(ArrangementLimits::default(), |root| {
+        assert!(catch_unwind(|| panic!("beside the walk")).is_err());
+        root.component(label(&leaf, "k", "x"), &mut nothing)
+    });
+    assert!(output.is_ok());
 }
 
 // ---------------------------------------------------------------------------

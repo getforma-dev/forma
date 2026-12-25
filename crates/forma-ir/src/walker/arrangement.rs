@@ -98,7 +98,8 @@ pub struct Component<'a> {
     /// The slots that are child positions. Where the module writes one of
     /// them as text, the walk asks the caller instead ([`text_slots`] finds
     /// them by name). Whatever such a slot holds is handed to the caller and
-    /// never written.
+    /// never written as text. An attribute that the module binds to the same
+    /// slot still gets the value.
     pub child_slots: &'a [u16],
     /// A mark and attributes for the element that carries it: the first
     /// element of the component's own markup with a static attribute of that
@@ -172,8 +173,10 @@ impl Seat for Placed<'_> {
     ) -> Result<(), IrError> {
         // Where the parser reads text and not markup, a marker would be shown
         // and an element lost. A bound select takes the options that follow
-        // for its own. An island that waits for its element would give its
-        // identity to a child's root.
+        // for its own, and an open option its text, also where a select
+        // inside the option has taken the place of the bound one. An island
+        // that waits for its element would give its identity to a child's
+        // root.
         if state.text_only.is_some()
             || state.select.is_some()
             || state.option_by_text.is_some()
@@ -190,18 +193,9 @@ impl Seat for Placed<'_> {
         // At a keyed row's own level a list is a range beside the row's root.
         state.note_row_level_content();
 
-        let limit = state.max_output_bytes;
-        push_checked(out, LIST_START, limit)?;
-        let mut children = Children {
-            out,
-            state,
-            depth,
-            seen: HashMap::new(),
-        };
+        let mut children = Children::open(out, state, depth)?;
         let filled = (self.fill)(ChildPosition { slot_id, value }, &mut children);
-        let Children { out, state, .. } = children;
-        settle(state, filled)?;
-        push_checked(out, LIST_END, limit)
+        children.close(filled)
     }
 
     /// To the root of the component, and to the first element of its own
@@ -234,6 +228,8 @@ pub struct Children<'w> {
     state: &'w mut WalkState,
     /// The depth of the range the position stands in.
     depth: usize,
+    /// The keyed rows that were open when the position was reached.
+    open_rows: usize,
     /// The keys of this position so far, each with the row that has it.
     seen: HashMap<Rc<str>, usize>,
 }
@@ -246,7 +242,45 @@ impl fmt::Debug for Children<'_> {
     }
 }
 
-impl Children<'_> {
+impl<'w> Children<'w> {
+    fn open(out: &'w mut String, state: &'w mut WalkState, depth: usize) -> Result<Self, IrError> {
+        push_checked(out, LIST_START, state.max_output_bytes)?;
+        let open_rows = state.keyed_rows.len();
+        Ok(Children {
+            out,
+            state,
+            depth,
+            open_rows,
+            seen: HashMap::new(),
+        })
+    }
+
+    /// End the position, with what the caller's function returned.
+    fn close(mut self, filled: Result<(), IrError>) -> Result<(), IrError> {
+        if let Err(error) = filled {
+            self.state.refused.get_or_insert(error);
+        }
+        self.standing()?;
+        push_checked(self.out, LIST_END, self.state.max_output_bytes)
+    }
+
+    /// The first refusal of the arrangement, if there is one.
+    ///
+    /// A component that has ended has taken its row away, whether it was
+    /// written or refused. A row too many is one that a panic went through and
+    /// a caller caught: half of a component stands in the output.
+    fn standing(&mut self) -> Result<(), IrError> {
+        if self.state.keyed_rows.len() != self.open_rows {
+            self.state.refused.get_or_insert_with(|| IrError::Panicked {
+                message: "inside a component, and the caller caught it".to_string(),
+            });
+        }
+        match &self.state.refused {
+            Some(refused) => Err(refused.clone()),
+            None => Ok(()),
+        }
+    }
+
     /// Walk one component as the next row of this position.
     ///
     /// `fill` is called for each child position the walk reaches inside the
@@ -256,15 +290,14 @@ impl Children<'_> {
     ///
     /// An error ends the whole arrangement: [`walk_children`] returns it
     /// even when the caller drops it here, and every later call returns it
-    /// again without writing.
+    /// again without writing. A panic that the caller catches around this
+    /// call ends it too, as [`IrError::Panicked`].
     pub fn component(
         &mut self,
         component: Component<'_>,
         fill: &mut dyn FnMut(ChildPosition<'_>, &mut Children<'_>) -> Result<(), IrError>,
     ) -> Result<(), IrError> {
-        if let Some(refused) = &self.state.refused {
-            return Err(refused.clone());
-        }
+        self.standing()?;
         let walked = self.place(component, fill);
         if let Err(error) = &walked {
             self.state.refused.get_or_insert_with(|| error.clone());
@@ -394,17 +427,6 @@ pub(super) fn island_name(module: &IrModule, id: u16) -> String {
         .map_or_else(|| format!("island {id}"), str::to_string)
 }
 
-/// What a caller's function returned, held to the first refusal of the walk.
-fn settle(state: &mut WalkState, filled: Result<(), IrError>) -> Result<(), IrError> {
-    if let Err(error) = filled {
-        state.refused.get_or_insert(error);
-    }
-    match &state.refused {
-        Some(refused) => Err(refused.clone()),
-        None => Ok(()),
-    }
-}
-
 /// Walk components that the caller arranges, and return their HTML.
 ///
 /// The result is one child position: the list markers, and between them a
@@ -483,17 +505,9 @@ pub fn walk_children(
             return Err(IrError::ChildPositionLimitExceeded { max: 0 });
         }
         state.child_positions = 1;
-        let limit = state.max_output_bytes;
-        push_checked(&mut out, LIST_START, limit)?;
-        let mut children = Children {
-            out: &mut out,
-            state: &mut state,
-            depth: 0,
-            seen: HashMap::new(),
-        };
+        let mut children = Children::open(&mut out, &mut state, 0)?;
         let filled = fill(&mut children);
-        settle(&mut state, filled)?;
-        push_checked(&mut out, LIST_END, limit)
+        children.close(filled)
     }));
     let counts = WalkCounts {
         nodes: state.nodes,

@@ -92,7 +92,7 @@ and its output.
 
 | | |
 |---|---|
-| A child position | A slot that the component writes as text, named in `Component::child_slots`. There the walk writes no text: it opens a keyed list and asks the caller. What the slot holds is handed to the caller and never written. `text_slots(&module)` finds such slots by the names of the component's source, and the elements around them |
+| A child position | A slot that the component writes as text, named in `Component::child_slots`. There the walk writes no text: it opens a keyed list and asks the caller. What the slot holds is handed to the caller and never written as text; an attribute bound to the same slot still gets the value. `text_slots(&module)` finds such slots by the names of the component's source, and the elements around them |
 | A component | One row of that list. It must render exactly one element, which carries `key` as `data-forma-key`, then the caller's `attributes`. `marked` gives attributes to the first element of its markup that has a static attribute of a given name. Two components of one position with one key are refused |
 | Limits | `ArrangementLimits`, for the whole arrangement: bytes, nodes, child positions and rows. It nests as deep as a page may: 64 levels. Any error ends the walk, and no HTML is returned |
 | A page | Renders byte for byte as before, through the code it ran before |
