@@ -47,6 +47,8 @@ function count(value: Json): number {
   return typeof value === 'object' && value !== null ? Object.values(value).reduce<number>((sum, item) => sum + count(item), 1) : 1;
 }
 
+const depth = (value: Json): number => (typeof value === 'object' && value !== null ? 1 + Object.values(value).reduce<number>((most, item) => Math.max(most, depth(item)), 0) : 0);
+
 /** The value with what `edit` makes of the part at this place in a walk. Nothing of `value` is changed. */
 function changeAt(value: Json, place: number, edit: (part: Json) => Json): Json {
   if (place === 0) return edit(value);
@@ -153,6 +155,13 @@ function* smaller(value: Json): Generator<Json> {
 
 const { env } = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process;
 
+/**
+ * The longest input, in characters of JSON, and the deepest: well past the caps of 50 and 64, and what every reader of
+ * JSON takes. A part that is put into itself doubles it, and four changes do that four times.
+ */
+const MAX_INPUT = 65_536;
+const MAX_DEPTH = 100;
+
 /** A run says nothing without so many inputs of each kind, those that are taken and those that are refused. */
 const ENOUGH = 50;
 
@@ -171,6 +180,7 @@ export async function campaign<T extends Json>(seeds: readonly T[], property: (i
   const pool: Json[] = [...seeds];
   for (let index = 0; index < seeds.length || !isOver(); index += 1) {
     const input = index < seeds.length ? seeds[index]! : mutate(random.oneOf(pool), random.oneOf(pool), random);
+    if (index >= seeds.length && (depth(input) > MAX_DEPTH || JSON.stringify(input).length > MAX_INPUT)) continue;
     // The numbers that the property asks for are those of this input, so that the small one gets the same.
     const own = 1 + random.below(2 ** 31);
     const run = async (value: Json): Promise<boolean> => {

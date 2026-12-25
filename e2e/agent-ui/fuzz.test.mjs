@@ -45,9 +45,6 @@ const wire = value => JSON.parse(wellFormed(JSON.stringify(value)));
 
 const depth = value => (typeof value === 'object' && value !== null ? 1 + Math.max(0, ...Object.values(value).map(depth)) : 0);
 
-/** Well past the caps of 50 and 64, and as deep as a line that `serde_json` reads. */
-const DEEPEST = 100;
-
 const BASIC = 'spec/vendor/a2ui/upstream/catalogs/basic/v1';
 const CORPUS = 'spec/agent-ui/corpus/validation';
 const files = readdirSync(`${ROOT}${CORPUS}`).filter(file => file.endsWith('.json')).map(name => ({ name, ...read(`${CORPUS}/${name}`) })).filter(({ cases }) => cases !== undefined);
@@ -84,7 +81,7 @@ for (const { name, documents, lists } of groups) {
     const catalogs = documents.map(catalogFromDocument);
     await ask({ catalogs: documents });
     await campaign(lists.filter(messages => JSON.stringify(messages).length < 20_000), async input => {
-      if (depth(input) > DEEPEST || !Array.isArray(input)) return false;
+      if (!Array.isArray(input)) return false;
       const messages = wire(input);
       const says = await ask({ messages });
       const page = { forma: judged(messages, catalogs, FORMA_VALIDATION), strict: judged(messages, catalogs, STRICT_VALIDATION) };
@@ -123,7 +120,7 @@ test('the page and the server give one answer to a pattern', { timeout: Infinity
 test('the page and the server make the same of a patch', { timeout: Infinity }, async () => {
   const vectors = ['tests', 'spec_tests'].flatMap(file => read(`packages/ag-ui/tests/fixtures/json-patch/${file}.json`)).map(({ doc, patch }) => ({ doc, patch }));
   await campaign(vectors, async input => {
-    if (depth(input) > DEEPEST || !isObject(input) || input.doc === undefined || !Array.isArray(input.patch)) return false;
+    if (!isObject(input) || input.doc === undefined || !Array.isArray(input.patch)) return false;
     const { doc, patch } = wire(input);
     const ids = { threadId: 't', runId: 'r' };
     const { fetch } = replayFetch([{ type: 'RUN_STARTED', ...ids }, { type: 'STATE_SNAPSHOT', snapshot: doc }, { type: 'STATE_DELTA', delta: patch }, { type: 'RUN_FINISHED', ...ids }]);
