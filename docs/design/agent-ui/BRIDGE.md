@@ -230,7 +230,7 @@ interface FormaProps {
   paint?: { version: 1 };
   /** "Give me the thread as you have it. This is not a run of the agent." */
   replay?: { version: 1 };
-  /** "Why each tool of mine ran whose result is in this request." By the id of the call. For the server's record only. */
+  /** "Why each tool of mine ran, or did not, whose call this request answers", also one that still runs and is answered as unfinished. By the id of the call. For the server's record only. */
   consent?: { version: 1; calls: Record<string, 'allowed' | 'scope' | 'readOnly' | 'refused' | 'unanswered' | 'failed' | 'notRun'> };
   /** A2UI's messages and metadata from page to agent. */
   a2ui?: {
