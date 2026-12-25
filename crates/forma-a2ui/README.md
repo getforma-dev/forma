@@ -212,11 +212,11 @@ async fn what_a_person_types_and_presses_is_on_the_list() {
 
 | | |
 |---|---|
-| `page.write(surface, path, value)` | The person types or chooses. The server hears of it with an action, and with each request if the surface sends its data |
+| `page.write(surface, path, value)` | The data at a path changes, as when the person types or chooses. The server hears of it with an action, and with each request if the surface sends its data. It does not look for a field that is bound there, so test in the page that yours writes where the action reads |
 | `page.pressing(surface, component)` | The request of a press, with the context worked out from the data. `raising(surface, component, setting, row)` is for a component with several actions, and for one in a list, whose row is a path such as `/items/0` |
 | `page.surface(id)` | The components and the data, for your assertions |
 | A message that a page would refuse | Fails the test with the component, the place and the reason. So does a surface that is not whole when its run has finished, and a press that no person could make, because a check rule stands against it |
-| What is not there | The functions that only a browser computes, such as `formatDate`. A press whose context needs one fails and says so. How a component looks is tested in the page: [`@getforma/a2ui/testing`](../../packages/a2ui/README.md#test-your-components) |
+| What is not there | The functions that only a browser computes, such as `formatDate`. A press whose context needs one fails and says so. How a component looks, and which data its field changes, is tested in the page: [`@getforma/a2ui/testing`](../../packages/a2ui/README.md#test-your-components) |
 
 ## Agree on a catalog with a page
 

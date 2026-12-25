@@ -16,7 +16,7 @@ use serde_json::{json, Map, Value};
 
 use crate::agui::{ACTION, ACTIVITY, FORMA, OPERATIONS, VERSION};
 use crate::capabilities::RENDERER_CAPABILITIES;
-use crate::eval::{evaluate_checks, try_resolve_dynamic, Budget, Evaluation};
+use crate::eval::{evaluate_checks, try_resolve_dynamic, Budget, Evaluation, Resolved};
 use crate::{Catalog, Problem, Scope, SurfaceState, ValidationConfig, Validator};
 
 /// A page that shows the surfaces of an agent, with these catalogs.
@@ -121,8 +121,11 @@ impl SurfacePage {
         self.shown.surface_ids()
     }
 
-    /// The person types or chooses: the data at `path` is this now. It goes to the server with an action, and with
-    /// each request if the surface was made to send its data.
+    /// Changes the data at `path`, as a field does that is bound to it when the person types or chooses. It goes to the
+    /// server with an action, and with each request if the surface was made to send its data.
+    ///
+    /// It does not look for the field: a path that none is bound to is written too. Whether a field writes where the
+    /// action reads is for a test of the page, with `@getforma/a2ui/testing`.
     ///
     /// # Panics
     ///
@@ -160,8 +163,9 @@ impl SurfacePage {
     ///
     /// # Panics
     ///
-    /// When a person could not raise it: there is no such component or action, a check rule stands against it, or a
-    /// part of its context cannot be worked out here because only the page has the function.
+    /// When a person could not raise it: there is no such component or action, a check rule stands against it, its
+    /// `userMessage` is no text, or a part of its context cannot be worked out here because only the page has the
+    /// function.
     #[must_use]
     pub fn raising(
         &self,
@@ -194,20 +198,31 @@ impl SurfacePage {
         let event = component[action]["event"].as_object();
         let event = event.unwrap_or_else(|| panic!("{component_id:?} has no event in {action:?}"));
         let resolve = |name: &str, value| match try_resolve_dynamic(value, &evaluation) {
-            Ok(value) => value.to_json(),
+            // As `resolveAction` of the browser's engine: what stands for nothing is left out, and `null` is a value.
+            Ok(Resolved::Nothing) => None,
+            Ok(value) => Some(value.to_json()),
             Err(why) => panic!("{name:?} of the action of {component_id:?} is not known: {why}"),
         };
         let context = event.get("context").and_then(Value::as_object);
         let context = context.into_iter().flatten();
         let context: Map<String, Value> = context
-            .map(|(name, value)| (name.clone(), resolve(name, value)))
+            .filter_map(|(name, value)| Some((name.clone(), resolve(name, value)?)))
             .collect();
         let mut action = json!({
             "name": event["name"], "surfaceId": surface_id, "sourceComponentId": component_id,
             "timestamp": rfc3339(SystemTime::now()), "context": context,
         });
-        if let Some(words) = event.get("userMessage") {
-            action["userMessage"] = resolve("userMessage", words);
+        let words = event.get("userMessage");
+        match words.and_then(|words| resolve("userMessage", words)) {
+            None | Some(Value::Null) => {}
+            Some(Value::String(words)) if words.is_empty() => {}
+            Some(words @ Value::String(_)) => action["userMessage"] = words,
+            Some(other) => panic!("the userMessage of {component_id:?} is no text: {other}"),
+        }
+        if let Some(named) = component.get("@catalogId").and_then(Value::as_str) {
+            if Some(named) != surface.catalog_id() {
+                action["catalogId"] = json!(named);
+            }
         }
         let mut input = self.page.request();
         input.forwarded_props = Some(json!({ACTION: {"userAction": action}}));

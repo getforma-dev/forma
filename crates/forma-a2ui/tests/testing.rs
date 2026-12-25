@@ -11,7 +11,7 @@ use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::Router;
 use forma_a2ui::testing::SurfacePage;
-use forma_a2ui::Catalog;
+use forma_a2ui::{decode_action, Catalog, IssuedActions};
 use forma_ag_ui::testing::TestPage;
 use forma_ag_ui::types::{Event, ResumeEntryStatus, RunAgentInput};
 use serde_json::{json, Value};
@@ -137,6 +137,10 @@ async fn a_recording_of_a_page_with_surfaces_is_sent_again() {
 
 /// A page whose agent draws these messages, whatever it is asked.
 fn drawn(messages: Value) -> SurfacePage {
+    drawn_with(messages, vec![basic()])
+}
+
+fn drawn_with(messages: Value, catalogs: Vec<Arc<Catalog>>) -> SurfacePage {
     let answer = move |body: String| async move {
         let input: RunAgentInput = serde_json::from_str(&body).expect("a request");
         let ids = json!({"threadId": input.thread_id, "runId": input.run_id});
@@ -155,7 +159,7 @@ fn drawn(messages: Value) -> SurfacePage {
         ([("content-type", "text/event-stream")], body).into_response()
     };
     let router = Router::new().route("/", post(answer));
-    SurfacePage::new(TestPage::new(router, "/"), vec![basic()])
+    SurfacePage::new(TestPage::new(router, "/"), catalogs)
 }
 
 fn screen(components: Value, data: Value) -> Value {
@@ -210,12 +214,47 @@ async fn what_the_test_sends_itself_goes_beside_what_the_page_says() {
     assert_eq!(dropped["value"]["dropped"][0]["name"], "mine");
 }
 
+/// `packages/a2ui/tests/testing/screen.test.ts` presses the same buttons in the page.
+#[tokio::test]
+async fn a_press_sends_what_the_page_sends_for_it() {
+    let file = include_str!("../../../packages/a2ui/tests/fixtures/presses.json");
+    let mut file: Value = serde_json::from_str(file).expect("JSON");
+    let mut other: Value = serde_json::from_str(server::CATALOG).expect("JSON");
+    other["catalogId"] = file["other"].take();
+    let catalogs = vec![
+        basic(),
+        Arc::new(Catalog::from_json(&other).expect("a catalog")),
+    ];
+    let mut messages = screen(file["components"].take(), file["dataModel"].take());
+    messages[0]["createSurface"]["surfaceId"] = json!("surface");
+    let mut page = drawn_with(messages, catalogs.clone());
+    page.run(page.saying("hello")).await.expect("a run");
+    let mut issued = IssuedActions::default();
+    issued.issue_state("surface", page.surface("surface"), false);
+
+    let actions = file["actions"].as_array().expect("a list");
+    assert_eq!(actions.len(), 8);
+    for expected in actions {
+        let id = expected["sourceComponentId"].as_str().expect("an id");
+        let mut sent = action_of(&page.pressing("surface", id));
+        decode_action(&sent, &issued, &catalogs).unwrap_or_else(|why| panic!("{id}: {why}"));
+        let time = sent.as_object_mut().expect("an action").remove("timestamp");
+        assert!(time.is_some_and(|time| time.is_string()), "{id}");
+        assert_eq!(&sent, expected);
+    }
+}
+
+fn action_of(input: &RunAgentInput) -> Value {
+    let props = input.forwarded_props.as_ref().expect("an action");
+    props["a2uiAction"]["userAction"].clone()
+}
+
 #[tokio::test]
 async fn a_press_is_what_a_person_could_do_and_nothing_else() {
     let send = |context: Value| json!({"event": {"name": "send", "context": context}});
     let rule = json!({"condition": {"@call": "required", "args": {"value": {"@path": "/name"}}}, "message": "Say who you are."});
     let components = json!([
-        {"id": "root", "component": "Column", "children": ["list", "go", "sum"]},
+        {"id": "root", "component": "Column", "children": ["list", "go", "sum", "say"]},
         {"id": "list", "component": "List", "children": {"path": "/rows", "componentId": "buy"}},
         {"id": "buy", "component": "Button", "child": "word", "action": send(json!({"what": {"@path": "id"}}))},
         {"id": "word", "component": "Text", "text": "Buy"},
@@ -223,6 +262,8 @@ async fn a_press_is_what_a_person_could_do_and_nothing_else() {
         {"id": "go_word", "component": "Text", "text": "Go"},
         {"id": "sum", "component": "Button", "child": "sum_word", "action": send(json!({"sum": {"@call": "formatNumber", "args": {"value": 1.5}}}))},
         {"id": "sum_word", "component": "Text", "text": "Sum"},
+        {"id": "say", "component": "Button", "child": "say_word", "action": {"event": {"name": "send", "userMessage": {"@path": "/rows"}}}},
+        {"id": "say_word", "component": "Text", "text": "Say"},
     ]);
     let data = json!({"rows": [{"id": "one"}, {"id": "two"}], "name": ""});
     let open = || async {
@@ -230,12 +271,8 @@ async fn a_press_is_what_a_person_could_do_and_nothing_else() {
         page.run(page.saying("hello")).await.expect("a run");
         page
     };
-    let action = |input: &RunAgentInput| {
-        let props = input.forwarded_props.as_ref().expect("an action");
-        props["a2uiAction"]["userAction"].clone()
-    };
     let mut page = open().await;
-    let bought = action(&page.raising("s", "buy", "action", "/rows/1"));
+    let bought = action_of(&page.raising("s", "buy", "action", "/rows/1"));
     assert_eq!(bought["context"], json!({"what": "two"}));
     assert_eq!(
         (
@@ -246,17 +283,18 @@ async fn a_press_is_what_a_person_could_do_and_nothing_else() {
         (&json!("send"), &json!("buy"), &json!("s"))
     );
     page.write("s", "/name", "Ada");
-    let went = action(&page.pressing("s", "go"));
+    let went = action_of(&page.pressing("s", "go"));
     assert_eq!(went["context"], json!({"name": "Ada"}));
 
     type Press = fn(&SurfacePage) -> RunAgentInput;
-    let refused: [(Press, &str); 6] = [
+    let refused: [(Press, &str); 7] = [
         (|page| page.pressing("s", "go"), "a person cannot use \"go\": "),
         (|page| page.pressing("s", "word"), "\"word\" has the actions []."),
         (|page| page.pressing("s", "gone"), "there is no component \"gone\" on \"s\". It has ["),
         (|page| page.pressing("t", "go"), "there is no surface \"t\". The page has [\"s\"]"),
         (|page| page.raising("s", "buy", "action", "/rows/2"), "there is no row at \"/rows/2\""),
         (|page| page.pressing("s", "sum"), "\"sum\" of the action of \"sum\" is not known: It reaches a function that only the page computes."),
+        (|page| page.pressing("s", "say"), "the userMessage of \"say\" is no text: [{\"id\":\"one\"}"),
     ];
     for (press, expected) in refused {
         let page = open().await;
