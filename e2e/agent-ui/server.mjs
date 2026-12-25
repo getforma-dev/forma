@@ -11,10 +11,17 @@ const RUNS = { crate: 'forma-ag-ui', features: 'axum', example: 'run_server' };
 /** A shopping list that the server draws in the page, and a plan that its recorded model draws. */
 export const SURFACES = { crate: 'forma-a2ui', features: 'agui,agent', example: 'surface_server' };
 
+/**
+ * A page whose first response shows the list: a whole application, which embeds the page that `served-page/build.mjs`
+ * built. It is a member of the workspace of the e2e lanes, so `manifest` names it.
+ */
+export const SERVED = { manifest: 'e2e/agent-ui/served-page/server/Cargo.toml', example: 'forma-e2e-served-page' };
+
 /** The path of the built example, which Cargo names itself: the target folder may be anywhere. */
-function build({ crate, features, example }) {
+function build({ crate, features, example, manifest }) {
+  const which = manifest ? ['--manifest-path', manifest] : ['-p', crate, '--features', features, '--example', example];
   const messages = execFileSync('cargo',
-    ['build', '--locked', '-p', crate, '--features', features, '--example', example, '--message-format', 'json-render-diagnostics'],
+    ['build', '--locked', ...which, '--message-format', 'json-render-diagnostics'],
     { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 64 * 1024 * 1024 });
   const built = messages.split('\n').filter(Boolean).map(line => JSON.parse(line)).find(({ target, executable }) => target?.name === example && executable);
   if (!built) throw new Error(`cargo built no ${example}`);

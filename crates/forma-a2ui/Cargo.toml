@@ -30,6 +30,11 @@ ryu-js = { version = "=1.0.3", optional = true }
 forma-ag-ui = { version = "=0.1.0", path = "../forma-ag-ui", optional = true }
 # Only behind the `ssr` feature: the walker that writes a page writes a surface. Without its defaults, so no logging crate.
 forma-ir = { version = "=3.2.0", path = "../forma-ir", optional = true, default-features = false }
+# Only behind the `server` feature: the page that a surface is put into, and the digest that `forma-server` holds a
+# file of the build to. Both digest crates are the ones it uses, at its versions.
+forma-server = { version = "=3.2.0", path = "../forma-server", optional = true }
+ring = { version = "0.17", optional = true }
+base64 = { version = "0.22", optional = true }
 
 [features]
 default = []
@@ -45,6 +50,8 @@ eval = ["dep:ryu-js"]
 ssr = ["eval", "dep:forma-ir"]
 # A page with surfaces for the tests of a handler. Not for a release build.
 testing = ["agui", "eval", "forma-ag-ui/testing"]
+# Puts that HTML into a page of forma-server, and finds the compiled views through the build's manifest.
+server = ["ssr", "dep:forma-server", "dep:ring", "dep:base64"]
 
 [dev-dependencies]
 # The fixture encoders, for views that no compiler would let through.
@@ -57,6 +64,8 @@ axum = { version = "0.8", default-features = false, features = ["http1", "tokio"
 # `sync` and `time` are for the recorded model of the example server, which writes its answer at the tick of a clock.
 tokio = { version = "1.37", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 tower = { version = "0.5", features = ["util"] }
+# The files of a build, as an application embeds them, for the tests of the `server` feature.
+rust-embed = "8"
 
 [[test]]
 name = "agui"
@@ -85,6 +94,10 @@ required-features = ["eval"]
 [[test]]
 name = "ssr"
 required-features = ["ssr", "agui"]
+
+[[test]]
+name = "server"
+required-features = ["server", "agui"]
 
 [[example]]
 name = "served_surface"

@@ -309,11 +309,15 @@ pub(crate) fn write_document_parts(
         )
     };
 
+    let lang = escape_dom_html(ctx.lang().unwrap_or("en"));
+
     // Every byte of the completed document, including state tags/envelope,
     // counts against the same response limit. Charge before allocating/copying
     // the final document; body walk counts remain a separate diagnostic.
     let fragments = [
-        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n",
+        "<!DOCTYPE html>\n<html lang=\"",
+        lang.as_str(),
+        "\">\n<head>\n",
         head.as_str(),
         if island_state.is_some() {
             "<script type=\"application/json\" data-island-state>"

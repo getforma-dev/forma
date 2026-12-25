@@ -8,6 +8,7 @@
 //! With the `eval` feature, the `eval` module works out what a binding stands for, as a page does.
 //! With the `ssr` feature, the `ssr` module writes a surface as HTML for the first response of a page.
 //! With the `testing` feature, `testing::SurfacePage` holds the surfaces of a handler in a test, and presses what is on them.
+//! With the `server` feature, the `server` module puts that HTML into a page of `forma-server`.
 //!
 //! A [`Surface`] is built from components and data and becomes a message. [`diff`] says what to send when it
 //! changes, and [`decode_action`] reads what a person did on it.
@@ -65,6 +66,8 @@ mod generated;
 pub mod pointer;
 mod regex;
 mod returned_data;
+#[cfg(feature = "server")]
+pub mod server;
 #[cfg(feature = "ssr")]
 pub mod ssr;
 mod surface;

@@ -680,9 +680,15 @@ async function run(asks: BridgeRequest = {}, more: Partial<RunRequest> = {}) {
 
 processor.onAction(action => void run({ action }));
 // A frame that was refused and that the page could not draw itself stays as the server wrote it, and cannot be used.
-// Nothing brings its surface but a request, so ask once for all of them.
-if (surfaces.served.some(({ surfaceId, refusal }) => refusal && !surfaces.view(surfaceId))) void run({ paint: true });
+// Nothing brings its surface but a request. Ask for the thread as the server has it, with its state: a paint is of
+// the state in the request, and a page that could not read the document has none to send. A thread that has had no
+// run brings no surface. Then a paint of the state there is does.
+const isMissing = () => surfaces.served.some(({ surfaceId, refusal }) => refusal && !surfaces.view(surfaceId));
+if (isMissing()) void run({ replay: true }).then(() => (isMissing() ? run({ paint: true }) : undefined));
 ```
+
+[`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page) is a whole application with this page: its build, the server
+that draws the surface into the first response, and what it does when no agent answers.
 
 `served` has one entry for each frame, in the order of the document:
 
@@ -697,6 +703,9 @@ if (surfaces.served.some(({ surfaceId, refusal }) => refusal && !surfaces.view(s
 
 | | |
 |---|---|
+| The page needs an island | Whatever it does. The build gives a page without one no script, and says no more than `no interactive region`: the surface is then shown and never becomes live |
+| Its size | With an island beside the surface `@getforma/build` stops with `BUILD-819`: the route has about 30,250 bytes gzip of `@getforma/core`, where a page may have 28,420 by default. Allow it for the route: `sizeBudgets: { version: 1, routes: { '/reports': { forma: { error: 31_000 } } } }` |
+| `threadId` | One of each person's own, never a constant. A page that stays open while somebody else signs in sends its state under the new cookie. The server refuses a thread that is not theirs |
 | Where to call it | In the page's entry, or in a `ref` or an effect. Never in the body of a component, and not for an element that is an island itself |
 | `host` | The element whose children the frames are, or a function that gives that element for a surface id. A frame anywhere else is not looked at |
 | How many | An engine holds 32 surfaces, so a document brings no more. The engine refuses the 33rd as it would in a stream |

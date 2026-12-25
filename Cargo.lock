@@ -356,9 +356,13 @@ name = "forma-a2ui"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64",
  "forma-ag-ui",
  "forma-ir",
+ "forma-server",
  "regex-lite",
+ "ring",
+ "rust-embed",
  "ryu-js",
  "serde",
  "serde_json",

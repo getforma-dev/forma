@@ -13,7 +13,8 @@ use forma_ag_ui::types::{
     ActivityDeltaEvent, ActivitySnapshotEvent, AddOperation, Event, JsonPatchOperation,
 };
 use forma_ag_ui::{
-    count_values, DefaultTrustPolicy, PersonAction, Rejection, Run, RunError, Sink, TrustedInput,
+    count_values, DefaultTrustPolicy, PersonAction, Rejection, Run, RunError, Sink, Thread,
+    TrustedInput,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -346,6 +347,23 @@ impl PageSurfaces {
     /// change, and before you send what [`show`](Self::show) or [`remove`](Self::remove) gave.
     pub fn keep<S: Sink>(&self, run: &mut Run<S>) {
         run.keep(KEPT, json!(self));
+    }
+
+    /// What a thread has kept, for a handler that has the thread and no run: the one that writes a page with
+    /// [`serve`](Self::serve). The default for a thread that has kept nothing.
+    ///
+    /// It holds what the surfaces offer and not the page as it was painted: a document that is loaded is a new
+    /// page.
+    #[must_use]
+    pub fn of_thread(thread: &Thread) -> Self {
+        let kept = thread.kept(KEPT).map(Self::deserialize);
+        kept.and_then(Result::ok).unwrap_or_default()
+    }
+
+    /// Keeps it with a thread outside a run, as [`keep`](Self::keep) does in one. **Save the thread before the
+    /// response leaves**: a press on a served button is taken only from a thread that has recorded it.
+    pub fn keep_in(&self, thread: &mut Thread) {
+        thread.keep(KEPT, json!(self));
     }
 
     /// What the surfaces offer: for [`IssuedActions::take_once`], and for a surface that something else sends.

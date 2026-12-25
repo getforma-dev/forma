@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { compileViews } from '../src/catalogs';
+import { BASIC_CATALOG, catalogProblems, compileViews, runCatalogs } from '../src/catalogs';
 import { build } from './helpers/named-build';
 import { watching } from './helpers/watch';
 import type { AssetManifest, BuildConfig } from '../src/types';
@@ -292,6 +292,97 @@ describe('the compiled views of a catalog', () => {
   }, 60_000);
 });
 
+/** Runs the build where the application is, as `tsx build.ts` does. */
+async function from<T>(folder: string, run: () => Promise<T>): Promise<T> {
+  const before = process.cwd();
+  process.chdir(folder);
+  try {
+    return await run();
+  } finally {
+    process.chdir(before);
+  }
+}
+
+/** An application whose page draws with `@getforma/a2ui/basic` and that declares no catalog. */
+function plainApplication() {
+  const { root, dist, write, read, config } = application();
+  rmSync(join(root, 'catalogs'), { recursive: true });
+  return { root, dist, write, read, config: { ...config, catalogs: [BASIC_CATALOG] } };
+}
+
+describe('the standard catalog by its name', () => {
+  it('gives an application with no catalog of its own the views and the notes of the Basic Catalog, and writes nothing else', async () => {
+    const { root, dist, write, config } = plainApplication();
+    write('node_modules/@getforma/a2ui/dist/views/Divider.ir', 'as it was released');
+    const beside = (): string[] => Object.keys(snapshot(root)).filter(file => !file.startsWith('dist'));
+    const before = beside();
+    const { manifest } = await from(root, () => build(config));
+
+    expect(Object.keys(manifest.catalogs!)).toEqual([BASIC]);
+    const { views, server } = manifest.catalogs![BASIC]!;
+    expect(Object.keys(views)).toHaveLength(18);
+    expect(server).toEqual(JSON.parse(readFileSync(join(A2UI, 'src/generated/basic-server.json'), 'utf8')));
+    for (const [name, file] of Object.entries(views)) {
+      const bytes = readFileSync(join(dist, file));
+      expect(file).toBe(`${name}.${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.ir`);
+      expect(manifest.assets[file]).toEqual({ immutable: true, integrity: digest(bytes) });
+    }
+    expect(readFileSync(join(dist, views.Divider!)).toString()).toBe('as it was released');
+    // No document is served, and nothing is written beside the application's files.
+    expect(Object.keys(manifest.assets).filter(file => file.endsWith('.json'))).toEqual([]);
+    expect(existsSync(join(dist, 'catalogs'))).toBe(false);
+    expect(beside()).toEqual(before);
+  });
+
+  it('changes nothing beside a catalog of the application, which brings the Basic Catalog already', async () => {
+    const { root, dist, config } = application();
+    await from(root, () => build(config));
+    const alone = snapshot(dist);
+    for (const catalogs of [[BASIC_CATALOG, ...config.catalogs!], [...config.catalogs!, BASIC_CATALOG, BASIC_CATALOG]]) {
+      await from(root, () => build({ ...config, catalogs }));
+      expect(snapshot(dist)).toEqual(alone);
+    }
+  });
+
+  it('the standard catalog by its name does nothing in a build without ssr, and the build says so', async () => {
+    const { root, dist, config } = plainApplication();
+    const { manifest: without } = await from(root, () => build({ ...config, ssr: false, catalogs: [] }));
+    const plain = snapshot(dist);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const { manifest } = await from(root, () => build({ ...config, ssr: false }));
+      expect(manifest.catalogs).toBeUndefined();
+      expect(manifest).toEqual(without);
+      expect(snapshot(dist)).toEqual(plain);
+      expect(warn.mock.calls.flat().filter(line => String(line).includes(BASIC_CATALOG))).toEqual([
+        `Warning: catalogs names '${BASIC_CATALOG}', which does nothing in a build without ssr: it brings the views of the Basic Catalog for a server that draws surfaces, and only a build with ssr writes for a server`,
+      ]);
+      // With ssr it says nothing, and an empty list is what it was: no member.
+      warn.mockClear();
+      expect((await from(root, () => build(config))).manifest.catalogs).toBeDefined();
+      expect((await from(root, () => build({ ...config, catalogs: [] }))).manifest.catalogs).toBeUndefined();
+      expect(warn.mock.calls.flat().filter(line => String(line).includes(BASIC_CATALOG))).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('is no file to check or to write: the list is right with it, a tool that writes catalogs passes over it, and without the package the build says what to install', async () => {
+    const { root, config } = application();
+    const [file] = config.catalogs!;
+    expect(catalogProblems([BASIC_CATALOG, file], () => false)).toEqual([]);
+    expect(catalogProblems(['@getforma/a2ui/other'], () => false)).toEqual(["catalogs names '@getforma/a2ui/other', which is not a file"]);
+    const runs = await runCatalogs([BASIC_CATALOG, file!]);
+    expect(runs.map(run => run.file)).toEqual([realpathSync(file!)]);
+    expect(await runCatalogs([BASIC_CATALOG])).toEqual([]);
+
+    const bare = plainApplication();
+    rmSync(join(bare.root, 'node_modules/@getforma/a2ui'), { recursive: true });
+    await expect(from(bare.root, () => build(bare.config))).rejects.toThrow(`BUILD-809 catalogs needs @getforma/a2ui, and none that can give a server the views of the Basic Catalog is found from the folder of the build. Install @getforma/a2ui in the application that has the catalog, or take '${BASIC_CATALOG}' out of catalogs`);
+    expect(existsSync(join(root, 'dist'))).toBe(false);
+  });
+});
+
 /**
  * What the Rust side loads (crates/forma-server/tests/catalog_views.rs) is what a build writes, on each system that runs this. The
  * first line of a dump is left out: it has the version of the writer, which a release moves and a reader accepts.
@@ -312,4 +403,33 @@ it('the output that the Rust tests load is the one that this build writes', asyn
       views: Object.entries(views).map(([name, file]) => [name, compiler.dumpFmir(readFileSync(join(from, file))).split('\n').slice(1)]) }));
   };
   expect(holds(committed), 'write it again with FORMA_WRITE_FIXTURE=1').toEqual(holds(dist));
+});
+
+/**
+ * The page that the Rust tests of `forma-a2ui`'s helper render (crates/forma-a2ui/tests/server.rs): a page with a place
+ * for a surface, in an application with no catalog of its own. Held to this build as the fixture above is.
+ */
+it('the page with a place that the Rust tests render is the one that this build writes', async () => {
+  const committed = resolve(__dirname, '../../../crates/forma-a2ui/tests/fixtures/served-page');
+  const { root, dist, write, config } = plainApplication();
+  write('src/orders.ts', "import { mount } from '@getforma/core';\nimport { OrdersPage } from './OrdersPage';\nmount(() => OrdersPage(), '#app');\n");
+  write('src/OrdersPage.ts', "import { h } from '@getforma/core';\nexport function OrdersPage() { return h('main', null, h('h1', null, 'Orders'), h('div', { 'data-forma-place': 'orders' })); }\n");
+  await from(root, () => build({ ...config, app: 'shop', entryPoints: [{ entry: join(root, 'src/orders.ts'), outfile: 'orders.js' }], routes: { '/orders': { js: ['orders'], css: [] } } }));
+  const files = (from_: string): string[] => Object.keys(snapshot(from_)).filter(file => /(?:\.ir|^manifest\.json)$/.test(file));
+  if (process.env.FORMA_WRITE_FIXTURE === '1') {
+    rmSync(committed, { recursive: true, force: true });
+    for (const file of files(dist)) cpSync(join(dist, file), join(committed, file));
+  }
+  const holds = (from_: string) => {
+    const { catalogs, routes } = JSON.parse(readFileSync(join(from_, 'manifest.json'), 'utf8')) as AssetManifest;
+    const dump = (file: string): string[] => compiler.dumpFmir(readFileSync(join(from_, file))).split('\n').slice(1);
+    return {
+      routes: Object.entries(routes).map(([route, { js, ir }]) => ({ route, js, page: dump(ir!) })),
+      catalogs: Object.entries(catalogs!).map(([id, { views, server }]) => ({ id, server, views: Object.entries(views).map(([name, file]) => [name, dump(file)]) })),
+    };
+  };
+  expect(holds(committed), 'write it again with FORMA_WRITE_FIXTURE=1').toEqual(holds(dist));
+  expect(files(committed)).toHaveLength(20);
+  expect(holds(dist).routes.map(({ route, js }) => ({ route, js }))).toEqual([{ route: '/orders', js: [] }]);
+  expect(holds(dist).catalogs.map(({ id }) => id)).toEqual([BASIC]);
 });
