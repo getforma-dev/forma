@@ -330,6 +330,10 @@ export function unitSources(debugDir: string, workspace: string, packages: reado
   }
   const scripts = shared ? list(path.join(debugDir, 'build')) : [];
   const targetDir = path.dirname(debugDir);
+  const otherEmbed = (bytes: Buffer, dir: string): string | null => {
+    const evidence = embedEvidence(bytes, embedFoldersOf([dir]), { own: packages.map((p) => p.dir) });
+    return evidence.kind === 'elsewhere' ? evidence.otherCrate : null;
+  };
   const rust = (name: string) => name.replace(/-/g, '_');
   return (pkg: { name: string; dir: string; lib: string | null; bins: readonly string[] }): UnitSource => {
     const libFiles = pkg.lib === null ? [] : [...(libs.get(rust(pkg.lib))?.values() ?? [])];
@@ -347,8 +351,8 @@ export function unitSources(debugDir: string, workspace: string, packages: reado
     for (const file of files) {
       const read = readBinary(file);
       if (read.ok && holdsPathIn(read.bytes, pkg.dir, besides)) continue;
-      // A bin holds the paths of what it links too, so only a library's say whose it is.
-      const other = read.ok && libFiles.includes(file) && !rel.startsWith('..') ? otherWorkspace(read.bytes, rel, workspace) : null;
+      // A bin holds the paths of what it links too, so of its paths only that of its #[folder] says whose it is.
+      const other = !read.ok || rel.startsWith('..') ? null : libFiles.includes(file) ? otherWorkspace(read.bytes, rel, workspace) : otherEmbed(read.bytes, pkg.dir);
       if (other !== null) return { kind: 'elsewhere', other };
       unsaid = true;
     }
