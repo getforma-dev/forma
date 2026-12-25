@@ -89,7 +89,7 @@ import { appCrates, type AppCrate } from '../core/crates.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { changedInputs, inBuildWorking, inputsChanged, outsideCargo, runChanges, snapshotInputs, type InputSnapshot, type InputSources, type Unwatched } from '../core/inputs.js';
 import { bundleCodes, loadBundle } from '../core/knowledge.js';
-import { CONFIG_FILE_CAP, findProject, notReadReason, npxLine, readJsonFile, readRegular, reinstallLine, restoreCommand, serverNear, type Project } from '../core/project.js';
+import { CONFIG_FILE_CAP, findProject, linkNote, notReadReason, npxLine, ownInstall, readJsonFile, readRegular, reinstallLine, restoreCommand, serverNear, type Project } from '../core/project.js';
 import {
   cap,
   CHECK_NEXT,
@@ -497,8 +497,8 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
     const refusal = npmFailed ? null : localRefusal(`${r.stderr}\n${r.stdout}`);
     if (npmFailed || refusal) {
       st.steps.build = 'failed';
-      st.diagnostics.push(refusal ? localRefusalFinding('build', refusal) : cliFinding('CLI-010', 'build', `npm run ${script} failed on the network or a permission`));
-      st.next.push(refusal ? VERIFY_NEXT.sandbox(level) : VERIFY_NEXT.npmCiIn(inNpmFolder(project), restoreCommand(project.npmDir, env).line));
+      st.diagnostics.push(refusal ? localRefusalFinding('build', refusal) : cliFinding('CLI-010', 'build', `npm run ${script} failed on the network or a permission${linkNote(project.npmDir, '; ')}`));
+      st.next.push(refusal ? VERIFY_NEXT.sandbox(level) : VERIFY_NEXT.npmCiIn(inNpmFolder(project), ownInstall(project.npmDir, restoreCommand(project.npmDir, env).line)));
       return false;
     }
   }
