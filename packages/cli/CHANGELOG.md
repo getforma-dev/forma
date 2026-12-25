@@ -93,9 +93,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   app, such as those in `.claude/worktrees/`, or of any cargo target folder. An
   edit or a build there made the run `stale`.
 - `forma verify` says `stale` when a file outside `admin/` that the build reads
-  changed while it ran: one of a linked package, or one that a relative import or
-  a path of `tsconfig.json` leads to. It said done. Where it cannot follow an
-  import there, an info line says that the files were not watched.
+  changed after the build: one of a linked package, or one that a relative import
+  or a path of `tsconfig.json` leads to. It said done. One that changed while the
+  build ran may be the build's own work, so an info line names it. Another line
+  says where `verify` could not follow an import to such files.
 
 ## [3.2.5]
 

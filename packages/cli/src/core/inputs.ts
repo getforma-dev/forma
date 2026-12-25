@@ -6,7 +6,9 @@
 //   node_modules, the build's own output and the working folders an
 //   interrupted build leaves beside it; and the files outside it that the
 //   pages' imports lead to, with the package.json and tsconfig.json files that
-//   lead there (BB-290): see frontendFiles;
+//   lead there (BB-290): see frontendFiles. Of these, only a change after the
+//   build has ended counts: a monorepo's build script often builds the shared
+//   package first (runChanges);
 // - the cargo step reads Cargo.toml, Cargo.lock, build.rs, the cargo config
 //   and the sources cargo's own record names: the dep-info of the root crate's
 //   targets (target/debug/<name>.d lists every source and include file rustc
@@ -40,6 +42,8 @@ export interface InputStamp {
   hash: string;
   /** Set when only the dep-info, or an import of the pages, names the file: nothing else would have found it before that did. */
   listed?: true;
+  /** Set on a file outside the npm folder that is an input by the pages' imports. */
+  outside?: true;
 }
 export type InputSnapshot = Map<string, InputStamp>;
 
@@ -265,7 +269,7 @@ export function snapshotInputs(root: string, skip: readonly string[] = [], sourc
     written.some((w) => under(w, file)) || writtenReal.some((w) => under(w, real)) || working(written, file) || working(writtenReal, real);
   /** The real path of every file stamped: one reached again through a link is the same input. */
   const stamped = new Set<string>();
-  const add = (file: string, real: string, listed: boolean) => {
+  const add = (file: string, real: string, listed: boolean, outside = false) => {
     each();
     if (out.size >= SNAPSHOT_CAP || out.has(file) || stamped.has(real) || isWritten(file, real)) return;
     // The bounded read: a regular file only, so a FIFO at an input's name is never opened to block (BB-026).
@@ -281,7 +285,7 @@ export function snapshotInputs(root: string, skip: readonly string[] = [], sourc
       }
     } else return; // Gone or not a regular file: not stamped, so a file that was there before counts as changed.
     stamped.add(real);
-    out.set(file, listed ? { ...stamp, listed: true } : stamp);
+    out.set(file, { ...stamp, ...(listed ? { listed: true } : {}), ...(outside ? { outside: true } : {}) });
   };
   const walk = (start: string, take: (file: string) => boolean, leave: readonly string[], notInput: (dir: string) => boolean) => {
     const realStart = realish(start);
@@ -341,10 +345,10 @@ export function snapshotInputs(root: string, skip: readonly string[] = [], sourc
   if (npmDir) walk(npmDir, () => true, [], isWorktree);
   // cargo and the imports name a file by the root's real path: under a root spelled through a link it is the same file.
   const realBase = realish(base);
-  const addListed = (file: string) => add(realBase !== base && under(realBase, file) ? path.join(base, path.relative(realBase, file)) : file, file, true);
+  const addListed = (file: string, outside = false) => add(realBase !== base && under(realBase, file) ? path.join(base, path.relative(realBase, file)) : file, file, true, outside);
   if (npmDir) {
     const real = realish(npmDir);
-    for (const file of frontendFiles(real, [...out.keys()].filter((f) => under(npmDir, f)), each, sources.unwatched ?? (() => {}))) addListed(file);
+    for (const file of frontendFiles(real, [...out.keys()].filter((f) => under(npmDir, f)), each, sources.unwatched ?? (() => {}))) addListed(file, !under(real, file));
   }
   if (sources.rust !== false) for (const listed of record.files ?? []) addListed(path.normalize(listed));
   return out;
@@ -366,6 +370,19 @@ export function changedInputs(before: InputSnapshot, after: InputSnapshot): stri
     if (!after.has(file) && (!stamp.listed || !existsSync(file))) changed.push(file);
   }
   return changed.sort();
+}
+
+/**
+ * What changed in a run, by its snapshots before it, when the frontend build
+ * had ended (null when it did not end) and after it. A file outside the npm
+ * folder that changed while the build ran may be the build's own work: it is in
+ * `duringBuild`, and in `changed` only when it changed after that (BB-290).
+ */
+export function runChanges(before: InputSnapshot, built: InputSnapshot | null, after: InputSnapshot): { changed: string[]; duringBuild: string[] } {
+  const ended = built ?? after;
+  const outside = (file: string) => [after, ended, before].some((snapshot) => snapshot.get(file)?.outside === true);
+  const changed = [...changedInputs(before, after).filter((file) => !outside(file)), ...changedInputs(ended, after).filter(outside)].sort();
+  return { changed, duringBuild: changedInputs(before, ended).filter((file) => outside(file) && !changed.includes(file)) };
 }
 
 export function inputsChanged(before: InputSnapshot, after: InputSnapshot): boolean {

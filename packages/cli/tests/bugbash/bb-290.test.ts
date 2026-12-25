@@ -84,6 +84,44 @@ describe.skipIf(process.platform === 'win32')('BB-290: verify', () => {
     expect(r.data.info).toContain('inputs changed while verify ran: shared/ui.ts');
   }, 60_000);
 
+  // In a monorepo the app's build script often builds the shared package first: its output is new on every run.
+  const BUILT = "const n = require('fs');\nn.mkdirSync('../packages/ui/dist', { recursive: true });\nn.writeFileSync('../packages/ui/dist/index.js', 'export const at = ' + process.hrtime.bigint() + 'n;');\n";
+  const DURING = (names: string) => `${names} changed while the build ran`;
+  const during = (info: string[]) => info.filter((line) => line.includes('changed while the build ran'));
+
+  it('is not stale by what the build itself wrote outside the npm folder, on any run, and says so', async () => {
+    const root = app("import '../../../packages/ui/dist/index.js';\n");
+    write(at(root, 'build-fake.cjs'), BUILT + WRITES_MANIFEST());
+    for (const run of [1, 2, 3]) {
+      const r = await verify(root, 'build');
+      expect(r, `run ${run}`).toMatchObject({ exit: 0, data: { stale: false, steps: { build: 'ok' } } });
+      // The first run made the file: there was none that changed.
+      expect(during(r.data.info), `run ${run}`).toEqual(run === 1 ? [] : [expect.stringContaining(DURING('packages/ui/dist/index.js'))]);
+    }
+    // The same file edited after the build is stale, and is named there alone.
+    const r = await verify(root, 'full', stubCargo(`echo '// edit' >> packages/ui/dist/index.js\n${FAILS}`));
+    expect(r.data.stale).toBe(true);
+    expect(r.data.info).toContain('inputs changed while verify ran: packages/ui/dist/index.js');
+    expect(during(r.data.info)).toEqual([]);
+  }, 60_000);
+
+  it('names three files that changed while the build ran, then how many more; the same bytes written again are no change', async () => {
+    const names = ['a', 'b', 'c', 'd', 'e'];
+    const root = app(names.map((n) => `import '../../../shared/${n}';\n`).join('') + "import '../../../shared/ui';\n");
+    for (const n of names) write(path.join(root, `shared/${n}.ts`), 'export {};\n');
+    write(at(root, 'build-fake.cjs'), `for (const n of ${JSON.stringify(names)}) require('fs').appendFileSync('../shared/' + n + '.ts', '// more\\n');\nrequire('fs').writeFileSync('../shared/ui.ts', 'export {};\\n');\n${WRITES_MANIFEST()}`);
+    const r = await verify(root, 'build');
+    expect(r.data.stale).toBe(false);
+    expect(during(r.data.info)).toEqual([expect.stringContaining(DURING('shared/a.ts, shared/b.ts, shared/c.ts and 2 more'))]);
+  }, 60_000);
+
+  it('a file in the npm folder that the build wrote anew is stale, as it was', async () => {
+    const root = app('export {};\n');
+    write(at(root, 'src/made.ts'), 'export {};\n');
+    write(at(root, 'build-fake.cjs'), `require('fs').appendFileSync('src/made.ts', '// more\\n');\n${WRITES_MANIFEST()}`);
+    expect((await verify(root, 'build')).data).toMatchObject({ stale: true });
+  }, 60_000);
+
   it('names a file outside the app root by its place alone', async () => {
     const root = app("import '@acme/far';\n");
     const far = path.join(root, '..', `${path.basename(root)}-far`);
