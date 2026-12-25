@@ -363,6 +363,26 @@ function everInstalled(npmDir: string): boolean {
 }
 
 /**
+ * BB-282: the step for an app that yarn installed with Plug'n'Play, which
+ * leaves no node_modules, so that no install brings what forma reads; null for
+ * any other app. .pnp.cjs stands in the npm folder, or at the workspace's root
+ * beside yarn.lock. Existence only: nothing above the app is read.
+ */
+export function plugAndPlayStep(project: Project): string | null {
+  const has = (dir: string, ...names: string[]) => names.some((name) => isFile(path.join(dir, name)));
+  const { npmDir } = project;
+  // A finished install in node_modules, or a lockfile of npm's or pnpm's: .pnp.cjs is a stray.
+  if (has(path.join(npmDir, 'node_modules'), ...Object.values(INSTALL_RECORDS).flat()) || has(npmDir, 'package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml')) return null;
+  const folder = npmFolderName(project);
+  if (has(npmDir, '.pnp.cjs')) return `Set nodeLinker: node-modules in ${project.mode === 'stack' ? folder : ''}.yarnrc.yml, then run yarn install in ${folder}`;
+  for (let dir = npmDir, below = ''; dir !== below; below = dir, dir = path.dirname(dir)) {
+    if (!has(dir, 'yarn.lock')) continue;
+    return has(dir, '.pnp.cjs') ? "Set nodeLinker: node-modules in the .yarnrc.yml beside the workspace's yarn.lock, then run yarn install there" : null;
+  }
+  return null;
+}
+
+/**
  * Whether yarn 1 is the yarn that runs in the app: its commands take flags that
  * later ones refuse. Its lockfile alone does not say so (BB-281): an app keeps
  * it until the first install of a later yarn, and npm writes that form too.
@@ -599,6 +619,15 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   const server = serverNear(project);
   if (server !== null) info.push(server.line);
   const missing = partial ? [] : REQUIRED.filter((name) => versions[name] === undefined);
+  const step = missing.length > 0 ? plugAndPlayStep(project) : null;
+  if (step !== null) {
+    throw new CliRefusal(
+      'CLI-003',
+      `forma reads ${project.mode === 'stack' ? 'admin/node_modules' : "the app root's node_modules"} only, and yarn installed this app with Plug'n'Play, which keeps its packages elsewhere; follow the next line`,
+      [step],
+      { dir: project.npmDir, untrusted_fields: ['dir'] },
+    );
+  }
   if (missing.length > 0) {
     const dev = includeDev(project.npmDir);
     const why = leftOut(dev);

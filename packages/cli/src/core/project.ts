@@ -13,7 +13,7 @@ import { CliRefusal, isPermissionError } from './codes.js';
 import { parseJson } from './json.js';
 import { lockIncomplete } from './npm-lock.js';
 import { isInsideRel, projectText, quoteArg } from './render.js';
-import { isYarn1, lockAccepts, packageManager } from './versions.js';
+import { isYarn1, lockAccepts, packageManager, plugAndPlayStep } from './versions.js';
 
 export type ProjectMode = 'stack' | 'ts-only';
 
@@ -487,6 +487,17 @@ export function restoreCommand(npmDir: string, env: NodeJS.ProcessEnv = process.
 /** A command for the app's npm folder, for the folder the command ran in: npm finds the other by a flag, pnpm and yarn from inside it. */
 export function installerLine(project: Project, cwd: string, command: string): string {
   return command.startsWith('npm ') ? npmLine(project, cwd, command.slice('npm '.length)) : fromNpmDir(project, cwd, command);
+}
+
+/**
+ * The lines that bring the app its CLI where forma runs: `add`, or without one
+ * the app's own install. After an install with Plug'n'Play neither does, so its
+ * step stands in or follows (BB-282).
+ */
+export function installLines(project: Project, cwd: string, add?: string): string[] {
+  const step = plugAndPlayStep(project);
+  if (add !== undefined) return [installerLine(project, cwd, add), ...(step === null ? [] : [step])];
+  return [step ?? installerLine(project, cwd, restoreCommand(project.npmDir).line)];
 }
 
 /**

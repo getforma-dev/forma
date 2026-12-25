@@ -34,7 +34,7 @@ import { escapeInvisible, projectText, quoteArg, stripUnsafe } from './render.js
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
 import { addCli, assertVersionsMatch, hoistedNext, installedAbove, lockedVersions, majorMinor, nextLinesFor, olderVersion, ownPackageDir, packageManager, projectMinor, readVersions, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
-import { declaresPackage, installerLine, notReadInfo, npxLine, readContained, readJsonFile, reinstallLine, restoreCommand, type Project } from './project.js';
+import { declaresPackage, installerLine, installLines, notReadInfo, npxLine, readContained, readJsonFile, reinstallLine, type Project } from './project.js';
 import { npmAdmits, rangeAdmitsMinor } from './semver-range.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop', 'cursor', 'vscode'] as const;
@@ -793,17 +793,16 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   // The block's commands need the CLI (BB-172). Install a declared package with the app's other dependencies.
   // Of a package.json that does not parse that is not known: npm's own words on it are what helps.
   const declared = declaresPackage(path.join(root, 'admin', 'package.json'), (name) => name === '@getforma/cli');
-  const install = addCli(npmDir, opts.cliVersion);
+  // Written for the folder the command ran in (BB-082): plain npm in admin/, --prefix admin at the root.
+  const cwd = opts.cwd ?? root;
+  const install = () => installLines(project, cwd, addCli(npmDir, opts.cliVersion));
   // Reads the lockfile, so only where it is printed.
-  const restore = () => restoreCommand(npmDir).line;
-  let line: string | null;
-  if (opts.check) line = client === undefined || cli ? null : declared === null ? restore() : install;
-  else line = declared === false ? install : cli ? null : declared && bringsOtherCli(project, opts.cliVersion) ? install : restore();
+  const restore = () => installLines(project, cwd);
   // In a workspace that hoists Forma, npm ci changes nothing: the version gate's own line stands in (BB-196).
   const hoisted = hoistedNext(npmDir);
-  const lines = hoisted === null ? (line === null ? [] : [line]) : opts.check && client === undefined ? [] : hoisted.map((args) => `npm ${args}`);
-  // Written for the folder the command ran in (BB-082): plain npm in admin/, --prefix admin at the root.
-  for (const command of lines) next.push(installerLine(project, opts.cwd ?? root, command));
+  if (hoisted !== null) next.push(...(opts.check && client === undefined ? [] : hoisted.map((args) => installerLine(project, cwd, `npm ${args}`))));
+  else if (opts.check) next.push(...(client === undefined || cli ? [] : declared === null ? restore() : install()));
+  else next.push(...(declared === false ? install() : cli ? [] : declared && bringsOtherCli(project, opts.cliVersion) ? install() : restore()));
   // Last: the merge takes the shipped skill from the CLI that a line above may install.
   next.push(...byHand);
   return { block: stampOf(block.split('\n')[0]), files, steps, entry, next, info };
