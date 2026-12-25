@@ -24,7 +24,7 @@ string or a pending checklist does not authorize publication.
 
 3.2.N (N≥1) is the `@getforma/cli` bridge line. The [compiler exception](#compiler-321-exception) is separate. The
 [CLI changelog](../packages/cli/CHANGELOG.md) links the published packages
-and source tags for 3.2.1, 3.2.2 and 3.2.3. The coordinated framework baseline stays at 3.2.0.
+and source tags for 3.2.1 to 3.2.5. The coordinated framework baseline stays at 3.2.0.
 From 3.3.0 the coordinated set is nine packages.
 
 - **Bridge releases.** `@getforma/cli@3.2.N` holds only `packages/cli`, with its
@@ -37,26 +37,48 @@ From 3.3.0 the coordinated set is nine packages.
   `cli-qualify` requires the tag to be `cli-v3.2.N` (N≥1) on a commit on main,
   with `packages/cli/package.json` at `3.2.N`, then runs
   `node packages/cli/scripts/qualify-bridge.mjs --tag cli-v3.2.N`: the locked
-  install with scripts off, the build and `npm pack`, then on the packed tarball
+  install with scripts off, the build and the pack, then on the packed tarball
   the shrinkwrap, no locked runtime install script, the dated dependency budget,
-  no runtime MCP SDK, the third-party notices, `npm audit signatures` on a clean
-  install, the bundled `knowledge/3.2.0` check and the bug bash
+  no runtime MCP SDK, the third-party notices, a clean install from a registry
+  as users do it, `npm audit signatures` on the locked graph, the bundled
+  `knowledge/3.2.0` check and the bug bash
   (`packages/cli/scripts/e2e.mjs`, every app; a missing harness fails). Then
   `cli-publish`, behind the `npm-publish` environment, checks the tarball's
   SHA-256 and runs `npm publish <tarball> --provenance --access public`. Pull
   requests that touch `packages/cli` run the same qualification in the
   `cli-bridge` workflow on Linux, Windows and macOS, with the bug bash limited
   to the minimal app.
+- **The published lock.** The committed `packages/cli/npm-shrinkwrap.json` also
+  locks the development tools, which `npm ci` needs in this repository. npm 11
+  and older install every entry of a published lock for each user of the
+  package. So the release packs with `packCli`
+  (`packages/cli/scripts/e2e-npm.mjs`), which keeps the runtime entries only.
+  Never publish what a plain `npm pack` writes there: 3.2.1, 3.2.2 and 3.2.3
+  did, and each install brought over 400 MB of tools with npm 11 (FORMA-550).
+  An install of the `.tgz` file does not show this: npm reads a dependency's
+  lock only when the package comes from a registry. npm 12 does not read
+  `npm-shrinkwrap.json` at all, so run the release check with npm 11 or older
+  (FORMA-561).
 - **Procedure for a bridge release.**
   1. The bug bash gate (plan D35): the packed tarball's bash is dry for two
      rounds, and for 3.2.2 and later it re-runs the earlier stages' e2e.
      For 3.2.1 only, the release owner accepted the fourteen completed
      rounds on 2026-12-12. The last round found one defect, fixed in #285.
+     For 3.2.4 only, the owner accepted one round on 2026-12-24 that confirmed
+     nine defects: 3.2.4 has the program files of 3.2.3, so none was new, and
+     it stopped the downloads of FORMA-550. The nine are for 3.2.5.
+     For 3.2.5 only, the owner accepted two rounds of the same day. The first
+     confirmed twelve defects, all fixed before the second. The second
+     confirmed fifteen, none of them worse than in 3.2.4. They are for 3.2.6.
      Two consecutive dry rounds are still required to close the bug bash
      and to qualify each later bridge release.
   2. Bump `packages/cli/package.json` (and its shrinkwrap root) to `3.2.N` on
      main; `cli-bridge` and `node packages/cli/scripts/qualify-bridge.mjs` pass
-     on that commit.
+     on that commit. When main holds CLI changes for a framework version that
+     is not released, start a branch at an earlier main commit, bump there, run
+     the three CLI workflows on it by hand, and bring it into main with a merge
+     commit, never a squash. 3.2.4 and 3.2.5 were released this way. The commit
+     to tag is then the last one of that branch.
   3. Tag that exact main commit `cli-v3.2.N` and push the tag. Never retag.
      The `npm-publish` environment must allow `cli-v*` tags, and `cli-v*` tags
      carry the same admin-only tag rule as `v*`.
@@ -104,7 +126,62 @@ From 3.3.0 the coordinated set is nine packages.
   fixes ship with the next coordinated release. Never use a 3.2.N version with
   `release-set.mjs version`.
 - **3.3.0.** From 3.3.0 the coordinated set is nine packages: the eight above
-  plus `@getforma/cli`.
+  plus `@getforma/cli`. `release-set.mjs` must then pack the CLI with `packCli`.
+
+## The experimental agent UI line
+
+`@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui` are workspace
+members on their own 0.x versions. They are not in the coordinated set: no `v*` tag
+packs, records, audits or publishes them. Until their first release they are
+`"private": true` in npm and `publish = false` in Cargo.
+
+- **One list.** [`scripts/experimental-line.mjs`](../scripts/experimental-line.mjs)
+  names the four. `scripts/agent-ui-inventory.test.mjs` fails when a workspace
+  member is in neither line or in both, and when a coordinated package depends on
+  an experimental one.
+- **Preparing a coordinated version.** `release-set.mjs version` leaves the four
+  versions alone. It rewrites only the two npm packages' `@getforma/core` peer
+  range, as it does the router's, because `npm ci` refuses a workspace whose peer
+  range excludes the core beside it.
+- **Renewing the scheduler profiles.** `release-set.mjs version` now rewrites
+  `packages/ag-ui/package.json` and `packages/a2ui/package.json`. When the reviewed
+  profiles in `scripts/check-scheduler-inputs.json` are next renewed, add both paths to
+  its `versionFiles` in the same change. Without them a pre-release and its final are
+  refused as differing in a non-version input. They cannot be added earlier, because
+  the 3.2 profiles do not contain the files.
+- **Gates.** `npm run check` builds and tests the four with everything else, then
+  checks types, packed exports, sizes, the source rules and an install of the packed
+  archives. CI adds the Rust 1.85 floor, Windows, 32-bit and `cargo-deny`.
+- **Sizes.** `scripts/agent-ui-size.mjs` holds each public entry to its line in
+  `scripts/agent-ui-size.json` and both packages together to 68,500 B gzip. To accept
+  growth, run it with `--write` and commit the changed lines; the ceiling does not move.
+
+### Use before the first release
+
+Nothing is on a registry. An application packs the npm packages from a named commit
+and commits the archives:
+
+```sh
+git clone https://github.com/getforma-dev/forma.git && cd forma
+git checkout <commit>
+npm ci --ignore-scripts
+npm run build
+mkdir -p <application>/vendor
+npm pack --pack-destination <application>/vendor -w packages/ag-ui -w packages/a2ui
+cd <application>
+npm install ./vendor/getforma-ag-ui-0.1.0.tgz ./vendor/getforma-a2ui-0.1.0.tgz
+```
+
+npm cannot install one folder of a git repository, so a git address does not work for
+these two. Cargo can, so the crates need only the commit:
+
+```toml
+[dependencies]
+forma-ag-ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>" }
+forma-a2ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>" }
+```
+
+Name the commit beside the archives: the version stays 0.1.0 while the code changes.
 
 ## Compiler 3.2.1 exception
 

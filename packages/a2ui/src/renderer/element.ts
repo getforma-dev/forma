@@ -1,0 +1,72 @@
+// The one element of a component, which the renderer adds to after the component has made it.
+import { isObject } from '../engine/json.js';
+
+/** Which component an element is. The server writes it too. */
+export const ID = 'data-a2ui-id';
+
+/** Whether an element, or something around it, is in a set. */
+export function isIn(set: { has(element: Element): boolean }, element: Element | null): boolean {
+  for (let at = element; at !== null; at = at.parentElement) if (set.has(at)) return true;
+  return false;
+}
+
+/**
+ * Adds attributes to what a component returned, and calls `ready` with the element once it is there. Throws when that is
+ * not one element.
+ */
+export function dress(node: unknown, attributes: Readonly<Record<string, string>>, ready?: (element: Element) => void): Node {
+  if (node instanceof Element) {
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+    ready?.(node);
+    return node;
+  }
+  // While core takes over a server's HTML, h() gives a description of the element. Core has no public way to add to one.
+  if (isObject(node) && node.type === 'element') {
+    const props = node.props as Readonly<Record<string, unknown>> | null;
+    const ref = ready && ((element: Element): void => {
+      if (typeof props?.ref === 'function') props.ref(element);
+      ready(element);
+    });
+    return { ...node, props: { ...props, ...attributes, ...(ref && { ref }) } } as unknown as Node;
+  }
+  throw new TypeError('A component must return one element.');
+}
+
+/**
+ * What stands for a button because the agent may put a button there, or only a text or a picture. A view marks it with
+ * `data-press`, directly in its element. While nothing in it can take the focus it is itself a button, for the keyboard
+ * and for a screen reader. While it is empty, because what belongs there has not arrived, there is nothing to press.
+ */
+export function keepPressable(element: Element): void {
+  const mark = element.querySelector<HTMLElement>(':scope > [data-press]');
+  if (mark === null) return;
+  const look = (): void => {
+    const isButton = mark.querySelector(`:scope > [${ID}]`) !== null && [...mark.querySelectorAll<HTMLElement>('*')].every(({ tabIndex }) => tabIndex < 0);
+    for (const [name, value] of [['role', 'button'], ['tabindex', '0']] as const) {
+      if (isButton) mark.setAttribute(name, value);
+      else mark.removeAttribute(name);
+    }
+  };
+  look();
+  new MutationObserver(look).observe(mark, { childList: true, subtree: true });
+  mark.addEventListener('keydown', event => {
+    if (event.target !== mark || (event.key !== 'Enter' && event.key !== ' ')) return;
+    event.preventDefault();
+    mark.click();
+  });
+}
+
+/**
+ * Keeps the controls inside an element as they were given last, where the browser changes one because of something else
+ * and core writes only what is new. It moves a slider into its range, and nothing moves it back when the range changes.
+ * And of two chosen checkboxes that become radio buttons it lets one go, which is not always the one that the view does.
+ */
+export function keepControls(element: Element): void {
+  new MutationObserver(changes => {
+    for (const { target } of changes) {
+      if (!(target instanceof HTMLInputElement)) continue;
+      if (target.type === 'range') target.value = target.getAttribute('value') ?? '';
+      if (target.type === 'radio' || target.type === 'checkbox') target.checked = target.hasAttribute('checked');
+    }
+  }).observe(element, { subtree: true, attributeFilter: ['min', 'max', 'step', 'type'] });
+}

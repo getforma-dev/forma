@@ -1,0 +1,139 @@
+{
+ "conformance/core/composition_constraints.yaml": [
+  "test_composition_surface_implicit_parent_container",
+  "test_composition_dropped_child_is_not_checked_against_surface",
+  "test_composition_dropped_child_is_not_checked_against_surface_when_references_may_dangle"
+ ],
+ "conformance/core/error_responses.yaml": [
+  "test_error_response_update_components_buffered_streaming_non_strict"
+ ],
+ "conformance/core/functions.yaml": [
+  "test_function_pluralize_categories"
+ ],
+ "conformance/core/message_processor_v1_0.yaml": [
+  "test_v10_create_surface_optional_catalog_id",
+  "test_expanded_node_limit_at_limit",
+  "test_v10_create_surface_with_metadata_extensions",
+  "test_v10_component_catalog_override",
+  "test_batch_message_array_and_wrapper",
+  "test_permissive_mode_allows_orphan_components",
+  "test_permissive_mode_allows_dangling_references",
+  "test_composition_constraints_preserved_on_partial_parent_update",
+  "test_v10_components_naming_catalogs_on_surface_without_default",
+  "test_v10_component_from_named_catalog_with_closed_schema_accepted",
+  "test_v10_function_call_naming_catalog_with_valid_args",
+  "test_v10_strict_function_call_to_schema_only_function_of_surface_catalog",
+  "test_v10_function_call_without_catalog_id_uses_surface_default",
+  "test_v10_index_function_on_surface_without_default",
+  "test_v10_index_function_on_surface_with_default",
+  "test_v10_nested_call_in_args_naming_its_catalog",
+  "test_v10_calls_in_lists_naming_their_catalog",
+  "test_v10_call_to_undeclared_function_without_strict_mode_accepted",
+  "test_v10_update_components_replaces_component_metadata",
+  "test_v10_permissive_incremental_streaming_out_of_order_before_root",
+  "test_v10_at_prefixed_envelope_coexists_with_custom_component_properties",
+  "test_v10_legacy_catalog_id_routes_by_default_catalog_schema",
+  "test_v10_legacy_catalog_id_routes_when_target_declares_non_string_catalog_id",
+  "test_v10_at_catalog_id_routes_when_target_declares_optional_custom_catalog_id",
+  "test_v10_at_metadata_with_omitted_optional_custom_metadata_property",
+  "test_v10_custom_envelope_properties_on_flat_component_schema",
+  "test_v10_inline_catalog_id_and_metadata_standard_only_beside_inline_id"
+ ],
+ "conformance/core/reserved_keys.yaml": [
+  "test_reserved_at_path_valid",
+  "test_reserved_at_call_valid",
+  "test_reserved_at_call_index",
+  "test_plain_object_with_literal_path_and_call",
+  "test_plain_object_escaped_doubled_at_key"
+ ],
+ "conformance/core/validator_v1_0.yaml": [
+  "test_v10_topology_template_child_reachable",
+  "test_v10_component_nesting_depth_within_limit",
+  "test_v10_multi_surface_independent_roots",
+  "test_v10_incremental_update_without_root",
+  "test_v10_topology_component_id_array_child_reachable",
+  "test_v10_incremental_update_same_component_id_across_messages",
+  "test_v10_component_nesting_depth_at_limit",
+  "test_v10_nested_function_calls_within_global_depth",
+  "test_v10_nested_function_calls_at_global_depth_limit",
+  "test_v10_uax31_astral_plane_identifier_accepted",
+  "test_v10_validate_at_prefixed_component_envelope_mixins"
+ ],
+ "specification/v1_0/test/cases/button_checks.json": [
+  "Button with nested valid checks",
+  "Button with variant 'primary'",
+  "Button with variant 'borderless'",
+  "Button action with optional userMessage (literal and path binding)"
+ ],
+ "specification/v1_0/test/cases/checkable_components.json": [
+  "TextField with valid checks",
+  "ChoicePicker with valid checks",
+  "Slider with valid checks",
+  "CheckBox with valid checks",
+  "DateTimeInput with valid checks",
+  "TextField with regex validation",
+  "TextField with min/max length validation",
+  "Slider with min/max numeric validation",
+  "TextField with complex logic checks (AND/OR/NOT)",
+  "TextField with check without static message (valid)",
+  "ChoicePicker with length validation (exactly 2)",
+  "Slider with valid steps property"
+ ],
+ "specification/v1_0/test/cases/contact_form_example_test.json": [
+  "Contact Form Example: Create Surface",
+  "Contact Form Example: Update Components",
+  "Contact Form Example: Update Data Model"
+ ],
+ "specification/v1_0/test/cases/dynamic_value_validation.json": [
+  "DynamicValue: Valid literal string",
+  "DynamicValue: Valid literal number",
+  "DynamicValue: Valid literal boolean",
+  "DynamicValue: Valid literal array",
+  "DynamicValue: Valid literal object",
+  "DynamicValue: Valid DataBinding",
+  "DynamicValue: Valid FunctionCall",
+  "DynamicValue: Valid plain object containing literal path and call keys",
+  "DynamicValue: Valid plain object with escaped @@path key"
+ ],
+ "specification/v1_0/test/cases/function_catalog_validation.json": [
+  "required: Valid call",
+  "regex: Valid call",
+  "length: Valid min",
+  "length: Valid max",
+  "length: Valid literal array",
+  "numeric: Valid range",
+  "email: Valid call",
+  "formatString: Valid call",
+  "formatNumber: Valid args",
+  "formatCurrency: Valid args",
+  "formatDate: Valid args",
+  "pluralize: Valid args",
+  "openUrl: Valid call in Action",
+  "and: Valid call",
+  "or: Valid call",
+  "not: Valid call",
+  "@index: Valid call"
+ ],
+ "specification/v1_0/test/cases/icon_checks.json": [
+  "Icon: Valid standard icon string",
+  "Icon: Valid custom SVG icon with literal svgPath string",
+  "Icon: Valid custom SVG icon with data bound svgPath path",
+  "Icon: Valid data bound Icon.name"
+ ],
+ "specification/v1_0/test/cases/initial_state_validation.json": [
+  "Valid createSurface with both components list and dataModel update",
+  "Valid createSurface with only components list",
+  "Valid createSurface with only dataModel update",
+  "Valid createSurface without catalogId",
+  "Valid createSurface with metadata.extensions",
+  "Valid createSurface with non-ASCII Unicode UAX #31 extension keys",
+  "Valid component with @metadata.extensions in createSurface",
+  "Valid component with @accessibility attributes"
+ ],
+ "specification/v1_0/test/cases/tabs_checks.json": [
+  "Tabs with valid tabs array"
+ ],
+ "specification/v1_0/test/cases/text_variants.json": [
+  "Text with valid variant 'caption'"
+ ]
+}

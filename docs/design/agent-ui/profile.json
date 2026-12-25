@@ -1,0 +1,3446 @@
+{
+  "$comment": "What Forma does with each part of A2UI 1.0 and AG-UI 1.0. Edited by hand; then run: node scripts/agent-ui-profile.mjs --write. PROFILE.md explains the words, CONFORMANCE.md how a harness uses it.",
+  "standards": {
+    "a2ui": {
+      "version": "1.0",
+      "root": "spec/vendor/a2ui/upstream"
+    },
+    "ag-ui": {
+      "version": "1.0",
+      "root": "spec/vendor/ag-ui/upstream"
+    }
+  },
+  "sides": {
+    "engine": "@getforma/a2ui without a browser",
+    "renderer": "@getforma/a2ui drawing in a browser",
+    "validator": "forma-a2ui, the Rust crate: catalog loader, validator and decoder",
+    "reader": "@getforma/ag-ui",
+    "producer": "forma-ag-ui, the Rust crate"
+  },
+  "gates": {
+    "G1": "FORMA-474",
+    "G2": "FORMA-485",
+    "adapter": "FORMA-498",
+    "catalogs": "FORMA-503"
+  },
+  "versions": {
+    "supported": [
+      "1.0"
+    ],
+    "anyVersion": [
+      "data_model",
+      "resolve_path"
+    ],
+    "feature": "a2ui-old-versions"
+  },
+  "suites": [
+    {
+      "path": "conformance/core/accessibility.yaml",
+      "protocol": "a2ui",
+      "tests": "The accessibility settings on the drawn tree: label, description, live, hidden, inferred labels and roles",
+      "cases": 7,
+      "unlabelled": "1.0",
+      "rules": "permissive",
+      "sides": {
+        "renderer": {
+          "owner": "FORMA-495",
+          "gate": "adapter"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/actions.yaml",
+      "protocol": "a2ui",
+      "tests": "What an action becomes when a person uses a component: name, context, user message, metadata, local functions",
+      "cases": 18,
+      "unlabelled": "1.0",
+      "rules": "permissive",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-476",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/adapter_conformance.yaml",
+      "protocol": "a2ui",
+      "tests": "A surface drawn, updated, used and removed, step by step",
+      "cases": 22,
+      "unlabelled": "1.0",
+      "rules": "permissive",
+      "sides": {
+        "renderer": {
+          "owner": "FORMA-498",
+          "gate": "adapter"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/add_catalog.yaml",
+      "protocol": "a2ui",
+      "tests": "Adding a catalog to a processor that already runs",
+      "cases": 4,
+      "unlabelled": "1.0",
+      "rules": "permissive",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-476",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/agent_function_routing.yaml",
+      "protocol": "a2ui",
+      "tests": "A function the page does not have is called on the agent",
+      "cases": 43,
+      "unlabelled": "1.0",
+      "rules": "permissive",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-523",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/agent_to_renderer.yaml",
+      "protocol": "a2ui",
+      "tests": "The message schema an SDK generates from its own models equals the published one",
+      "cases": 4,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {
+        "engine": {
+          "owner": "FORMA-475",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/catalog.yaml",
+      "protocol": "a2ui",
+      "tests": "Reading, writing, deriving and checking catalog documents",
+      "cases": 79,
+      "unlabelled": "1.0",
+      "rules": "strict",
+      "reading": "On the engine only the cases that judge component instances run: the harness generates the validator from the case's catalog, as a build does. On the validator a document that names no version is read as 1.0, and `matchesBuiltinCatalog` compares the loaded document with the names in upstream's implementation guide, because the crate has no catalog built in.",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-477",
+          "gate": "G2"
+        },
+        "validator": {
+          "owner": "FORMA-482",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/common_types.yaml",
+      "protocol": "a2ui",
+      "tests": "The shared types: ids, extensions, dynamic values, function calls, child lists",
+      "cases": 24,
+      "unlabelled": "1.0",
+      "rules": "strict",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-477",
+          "gate": "G2"
+        },
+        "validator": {
+          "owner": "FORMA-482",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/composition_constraints.yaml",
+      "protocol": "a2ui",
+      "tests": "Which component may sit inside which",
+      "cases": 10,
+      "unlabelled": "1.0",
+      "rules": "strict",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-554",
+          "gate": "G2"
+        },
+        "validator": {
+          "owner": "FORMA-555",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/data_context.yaml",
+      "protocol": "a2ui",
+      "tests": "Relative and absolute paths",
+      "cases": 11,
+      "unlabelled": "v0.9",
+      "rules": null,
+      "sides": {
+        "engine": {
+          "owner": "FORMA-476",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/data_deletion.yaml",
+      "protocol": "a2ui",
+      "tests": "A null value deletes",
+      "cases": 7,
+      "unlabelled": "1.0",
+      "rules": "strict",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-476",
+          "gate": "G2"
+        },
+        "validator": {
+          "owner": "FORMA-555",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/data_model.yaml",
+      "protocol": "a2ui",
+      "tests": "The data model: read, write, delete, notify",
+      "cases": 52,
+      "unlabelled": "v0.9",
+      "rules": null,
+      "sides": {
+        "engine": {
+          "owner": "FORMA-476",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/data_model_pointers.yaml",
+      "protocol": "a2ui",
+      "tests": "JSON Pointer edge cases on a surface",
+      "cases": 7,
+      "unlabelled": "1.0",
+      "rules": "strict",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-476",
+          "gate": "G2"
+        },
+        "validator": {
+          "owner": "FORMA-555",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/error_responses.yaml",
+      "protocol": "a2ui",
+      "tests": "The error report each refusal sends to the agent: code, surface, path",
+      "cases": 24,
+      "unlabelled": "1.0",
+      "rules": "strict",
+      "reading": "One case names the 0.9 Basic Catalog, which is not vendored. The harness registers an empty catalog with that id and version.",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-554",
+          "gate": "G2"
+        },
+        "validator": {
+          "owner": "FORMA-555",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/expressions.yaml",
+      "protocol": "a2ui",
+      "tests": "The formatString template language, and its coercions",
+      "cases": 111,
+      "unlabelled": "1.0",
+      "rules": "strict",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-556",
+          "gate": "G2"
+        }
+      },
+      "reading": "The six `validate` cases go through `formatString`. Two of them expect the step to refuse a bad template: `test_expression_parser_syntax_error_unclosed_brace` and `test_expression_parser_max_depth_exceeded_error`. For these two the harness resolves every bound property after the step, and the first error report is the step's error ([ARCHITECTURE.md](ARCHITECTURE.md), section 4.6)."
+    },
+    {
+      "path": "conformance/core/functions.yaml",
+      "protocol": "a2ui",
+      "tests": "What each standard function returns, and which catalog a call runs in",
+      "cases": 160,
+      "unlabelled": "1.0",
+      "rules": "strict",
+      "reading": "In 1.0 the five check functions return an object with `valid`. An unlabelled case that expects true or false is compared with that member. One case names the 0.9 Basic Catalog: register an empty catalog with that id and version.",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-478",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/index_function.yaml",
+      "protocol": "a2ui",
+      "tests": "@index inside and outside a list template",
+      "cases": 4,
+      "unlabelled": "1.0",
+      "rules": "strict",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-478",
+          "gate": "G2"
+        },
+        "renderer": {
+          "owner": "FORMA-486",
+          "gate": "adapter"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/message_processor_scaling.yaml",
+      "protocol": "a2ui",
+      "tests": "Many small messages cost time in proportion to their number",
+      "cases": 3,
+      "unlabelled": "1.0",
+      "rules": "permissive",
+      "reading": "Timing cases: run apart from the other tests, one at a time. `args.validation_config` names the rules.",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-554",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/message_processor_v0_8.yaml",
+      "protocol": "a2ui",
+      "tests": "The message processor, protocol 0.8",
+      "cases": 9,
+      "unlabelled": "v0.8",
+      "rules": "permissive",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-476",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/message_processor_v0_9.yaml",
+      "protocol": "a2ui",
+      "tests": "The message processor, protocol 0.9",
+      "cases": 48,
+      "unlabelled": "v0.9",
+      "rules": "permissive",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-476",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/message_processor_v1_0.yaml",
+      "protocol": "a2ui",
+      "tests": "The message processor, protocol 1.0: lifecycle, batches, catalogs, calls, metadata, reports",
+      "cases": 87,
+      "unlabelled": "1.0",
+      "rules": "permissive",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-476",
+          "gate": "G2"
+        },
+        "validator": {
+          "owner": "FORMA-555",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/multi_catalog.yaml",
+      "protocol": "a2ui",
+      "tests": "Which catalog a component or a call belongs to",
+      "cases": 8,
+      "unlabelled": "1.0",
+      "rules": "strict",
+      "reading": "A `select_catalog` case becomes a processor holding `supportedCatalogIds`, a surface with `defaultCatalogId`, and one message with the components.",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-480",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/node_resolution.yaml",
+      "protocol": "a2ui",
+      "tests": "Upstream's tree of resolved node objects: identity, callbacks, disposal",
+      "cases": 34,
+      "unlabelled": "1.0",
+      "rules": "permissive",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-476",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/reserved_keys.yaml",
+      "protocol": "a2ui",
+      "tests": "Keys that start with @, and how to escape them",
+      "cases": 10,
+      "unlabelled": "1.0",
+      "rules": "strict",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-477",
+          "gate": "G2"
+        },
+        "validator": {
+          "owner": "FORMA-555",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/rpc_functions.yaml",
+      "protocol": "a2ui",
+      "tests": "Function calls between renderer and agent",
+      "cases": 38,
+      "unlabelled": "1.0",
+      "rules": "permissive",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-523",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/url_security_policy.yaml",
+      "protocol": "a2ui",
+      "tests": "Upstream's draft policy for addresses",
+      "cases": 47,
+      "unlabelled": "1.0",
+      "rules": "permissive",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-478",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/validation_result.yaml",
+      "protocol": "a2ui",
+      "tests": "Checks on a component and their results",
+      "cases": 7,
+      "unlabelled": "1.0",
+      "rules": "strict",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-478",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/validator_v0_8.yaml",
+      "protocol": "a2ui",
+      "tests": "Message validation, protocol 0.8",
+      "cases": 27,
+      "unlabelled": "v0.8",
+      "rules": "strict",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-554",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/validator_v0_9.yaml",
+      "protocol": "a2ui",
+      "tests": "Message validation, protocol 0.9",
+      "cases": 40,
+      "unlabelled": "v0.9",
+      "rules": "strict",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-554",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/core/validator_v1_0.yaml",
+      "protocol": "a2ui",
+      "tests": "Message validation, protocol 1.0: schema, ids, tree, depth, calls",
+      "cases": 50,
+      "unlabelled": "1.0",
+      "rules": "strict",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-554",
+          "gate": "G2"
+        },
+        "validator": {
+          "owner": "FORMA-555",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/adapter/adapter_conformance_v0_9.yaml",
+      "protocol": "a2ui",
+      "tests": "The adapter cases, lowered to protocol 0.9",
+      "cases": 16,
+      "unlabelled": "v0.9",
+      "rules": "permissive",
+      "sides": {
+        "renderer": {
+          "owner": "FORMA-498",
+          "gate": "adapter"
+        }
+      }
+    },
+    {
+      "path": "conformance/adapter/markdown_subset.yaml",
+      "protocol": "a2ui",
+      "tests": "The rich text subset in Text",
+      "cases": 7,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {
+        "renderer": {
+          "owner": "FORMA-489",
+          "gate": "adapter"
+        }
+      }
+    },
+    {
+      "path": "conformance/e2e/login_form_action.yaml",
+      "protocol": "a2ui",
+      "tests": "A whole conversation: messages, the drawn tree, input, what is sent back",
+      "cases": 1,
+      "unlabelled": "1.0",
+      "rules": "permissive",
+      "reading": "The renderer's half: feed each turn's `expectWire` messages. The agent's half parses upstream's text formats and is not run.",
+      "sides": {
+        "renderer": {
+          "owner": "FORMA-498",
+          "gate": "adapter"
+        }
+      }
+    },
+    {
+      "path": "conformance/e2e/missing_surface_error.yaml",
+      "protocol": "a2ui",
+      "tests": "A whole conversation: messages, the drawn tree, input, what is sent back",
+      "cases": 1,
+      "unlabelled": "1.0",
+      "rules": "permissive",
+      "reading": "The renderer's half: feed each turn's `expectWire` messages. The agent's half parses upstream's text formats and is not run.",
+      "sides": {
+        "renderer": {
+          "owner": "FORMA-498",
+          "gate": "adapter"
+        }
+      }
+    },
+    {
+      "path": "conformance/e2e/newsletter_signup.yaml",
+      "protocol": "a2ui",
+      "tests": "A whole conversation: messages, the drawn tree, input, what is sent back",
+      "cases": 1,
+      "unlabelled": "1.0",
+      "rules": "permissive",
+      "reading": "The renderer's half: feed each turn's `expectWire` messages. The agent's half parses upstream's text formats and is not run.",
+      "sides": {
+        "renderer": {
+          "owner": "FORMA-498",
+          "gate": "adapter"
+        }
+      }
+    },
+    {
+      "path": "conformance/e2e/restaurant_list_booking.yaml",
+      "protocol": "a2ui",
+      "tests": "A whole conversation: messages, the drawn tree, input, what is sent back",
+      "cases": 1,
+      "unlabelled": "1.0",
+      "rules": "permissive",
+      "reading": "The renderer's half: feed each turn's `expectWire` messages. The agent's half parses upstream's text formats and is not run.",
+      "sides": {
+        "renderer": {
+          "owner": "FORMA-498",
+          "gate": "adapter"
+        }
+      }
+    },
+    {
+      "path": "conformance/e2e/v0_9_1/login_form_action.yaml",
+      "protocol": "a2ui",
+      "tests": "The same conversation, lowered to protocol 0.9.1",
+      "cases": 1,
+      "unlabelled": "v0.9",
+      "rules": "permissive",
+      "sides": {
+        "renderer": {
+          "owner": "FORMA-498",
+          "gate": "adapter"
+        }
+      }
+    },
+    {
+      "path": "conformance/e2e/v0_9_1/missing_surface_error.yaml",
+      "protocol": "a2ui",
+      "tests": "The same conversation, lowered to protocol 0.9.1",
+      "cases": 1,
+      "unlabelled": "v0.9",
+      "rules": "permissive",
+      "sides": {
+        "renderer": {
+          "owner": "FORMA-498",
+          "gate": "adapter"
+        }
+      }
+    },
+    {
+      "path": "conformance/e2e/v0_9_1/newsletter_signup.yaml",
+      "protocol": "a2ui",
+      "tests": "The same conversation, lowered to protocol 0.9.1",
+      "cases": 1,
+      "unlabelled": "v0.9",
+      "rules": "permissive",
+      "sides": {
+        "renderer": {
+          "owner": "FORMA-498",
+          "gate": "adapter"
+        }
+      }
+    },
+    {
+      "path": "conformance/e2e/v0_9_1/restaurant_list_booking.yaml",
+      "protocol": "a2ui",
+      "tests": "The same conversation, lowered to protocol 0.9.1",
+      "cases": 1,
+      "unlabelled": "v0.9",
+      "rules": "permissive",
+      "sides": {
+        "renderer": {
+          "owner": "FORMA-498",
+          "gate": "adapter"
+        }
+      }
+    },
+    {
+      "path": "conformance/agent/agent_functions.yaml",
+      "protocol": "a2ui",
+      "tests": "Functions an agent offers, and how an agent reads what a page sends",
+      "cases": 64,
+      "unlabelled": "1.0",
+      "rules": null,
+      "reading": "The decoder cases run: `callbacks` says which kinds the server reads.",
+      "sides": {
+        "validator": {
+          "owner": "FORMA-483",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/agent/renderer_state.yaml",
+      "protocol": "a2ui",
+      "tests": "The agent's mirror of a page's surfaces, turn by turn, with rollback",
+      "cases": 28,
+      "unlabelled": "1.0",
+      "rules": "strict",
+      "reading": "One turn is one run: it is closed after its messages. For a `direct_json` turn the harness takes the JSON between the tags.",
+      "sides": {
+        "validator": {
+          "owner": "FORMA-555",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/agent/renderer_capabilities.yaml",
+      "protocol": "a2ui",
+      "tests": "Reading the capabilities a page declares",
+      "cases": 25,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {
+        "validator": {
+          "owner": "FORMA-479",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/agent/catalog_resolution.yaml",
+      "protocol": "a2ui",
+      "tests": "Agreeing on catalogs",
+      "cases": 28,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {
+        "validator": {
+          "owner": "FORMA-503",
+          "gate": "catalogs"
+        }
+      }
+    },
+    {
+      "path": "conformance/agent/renderer_function_calls.yaml",
+      "protocol": "a2ui",
+      "tests": "Calling a page's function from the agent",
+      "cases": 30,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {
+        "validator": {
+          "owner": "FORMA-523",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "conformance/agent/atom/compiler.yaml",
+      "protocol": "a2ui",
+      "tests": "The experimental Atom format",
+      "cases": 7,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/builder/builder.yaml",
+      "protocol": "a2ui",
+      "tests": "Upstream's Python builder API",
+      "cases": 22,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/catalog_provider.yaml",
+      "protocol": "a2ui",
+      "tests": "Upstream's catalog providers (files and overrides)",
+      "cases": 10,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/catalog_transformer.yaml",
+      "protocol": "a2ui",
+      "tests": "Pruning a catalog before it reaches a prompt",
+      "cases": 15,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/direct_json/compiler.yaml",
+      "protocol": "a2ui",
+      "tests": "One JSON block of model text to messages, with repair",
+      "cases": 39,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/direct_json/decompiler.yaml",
+      "protocol": "a2ui",
+      "tests": "Messages back to JSON text for prompt examples",
+      "cases": 11,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/direct_json/prompt_generator.yaml",
+      "protocol": "a2ui",
+      "tests": "Upstream's prompt text for direct JSON",
+      "cases": 15,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/direct_json/response_parser.yaml",
+      "protocol": "a2ui",
+      "tests": "Finding tagged JSON blocks in model text",
+      "cases": 36,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/direct_json/response_streaming.yaml",
+      "protocol": "a2ui",
+      "tests": "The same, chunk by chunk",
+      "cases": 140,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/direct_json/scaling.yaml",
+      "protocol": "a2ui",
+      "tests": "Time to parse direct JSON",
+      "cases": 7,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/elemental/compiler.yaml",
+      "protocol": "a2ui",
+      "tests": "The experimental Elemental format",
+      "cases": 8,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/experimental/catalog_inspector.yaml",
+      "protocol": "a2ui",
+      "tests": "Upstream's catalog inspector",
+      "cases": 17,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/express/compiler.yaml",
+      "protocol": "a2ui",
+      "tests": "The Express notation to messages",
+      "cases": 140,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/express/decompiler.yaml",
+      "protocol": "a2ui",
+      "tests": "Messages to Express",
+      "cases": 52,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/express/prompt_generator.yaml",
+      "protocol": "a2ui",
+      "tests": "Upstream's prompt text for Express",
+      "cases": 32,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/express/response_parser.yaml",
+      "protocol": "a2ui",
+      "tests": "Finding Express blocks in model text",
+      "cases": 39,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/express/response_streaming.yaml",
+      "protocol": "a2ui",
+      "tests": "The same, chunk by chunk",
+      "cases": 47,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/express/scaling.yaml",
+      "protocol": "a2ui",
+      "tests": "Time to compile Express",
+      "cases": 1,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/legacy/inference_format.yaml",
+      "protocol": "a2ui",
+      "tests": "The interface before the current SDK",
+      "cases": 22,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/legacy/parser.yaml",
+      "protocol": "a2ui",
+      "tests": "The interface before the current SDK",
+      "cases": 23,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/legacy/streaming_parser.yaml",
+      "protocol": "a2ui",
+      "tests": "The interface before the current SDK",
+      "cases": 88,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/macros/macros.yaml",
+      "protocol": "a2ui",
+      "tests": "Upstream's Python macros",
+      "cases": 70,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/multi_catalog_formats.yaml",
+      "protocol": "a2ui",
+      "tests": "Both text formats with several catalogs",
+      "cases": 36,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/request_processor.yaml",
+      "protocol": "a2ui",
+      "tests": "Upstream's request facade",
+      "cases": 29,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/skill.yaml",
+      "protocol": "a2ui",
+      "tests": "Skill files generated from a catalog",
+      "cases": 23,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/agent/streamed_answer.yaml",
+      "protocol": "a2ui",
+      "tests": "Upstream's helper for an app that is agent and renderer at once",
+      "cases": 6,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/extensions/a2a/a2a_integration.yaml",
+      "protocol": "a2ui",
+      "tests": "The A2A binding",
+      "cases": 11,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "conformance/extensions/adk/adk_extensions.yaml",
+      "protocol": "a2ui",
+      "tests": "Google's Agent Development Kit",
+      "cases": 8,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {}
+    },
+    {
+      "path": "specification/v1_0/test/cases/agent_capabilities.json",
+      "protocol": "a2ui",
+      "tests": "What an agent declares about itself",
+      "cases": 3,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {
+        "validator": {
+          "owner": "FORMA-479",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "specification/v1_0/test/cases/button_checks.json",
+      "protocol": "a2ui",
+      "tests": "Button with checks",
+      "cases": 8,
+      "unlabelled": "1.0",
+      "rules": "streaming",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-477",
+          "gate": "G2"
+        },
+        "validator": {
+          "owner": "FORMA-482",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "specification/v1_0/test/cases/call_agent_function_message.json",
+      "protocol": "a2ui",
+      "tests": "The call to an agent function",
+      "cases": 8,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {
+        "validator": {
+          "owner": "FORMA-523",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "specification/v1_0/test/cases/call_function_message.json",
+      "protocol": "a2ui",
+      "tests": "The call to a renderer function",
+      "cases": 8,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {
+        "validator": {
+          "owner": "FORMA-523",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "specification/v1_0/test/cases/catalog_schema_relaxation.json",
+      "protocol": "a2ui",
+      "tests": "What a catalog document may hold",
+      "cases": 7,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {
+        "validator": {
+          "owner": "FORMA-482",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "specification/v1_0/test/cases/checkable_components.json",
+      "protocol": "a2ui",
+      "tests": "Every input with checks",
+      "cases": 15,
+      "unlabelled": "1.0",
+      "rules": "streaming",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-477",
+          "gate": "G2"
+        },
+        "validator": {
+          "owner": "FORMA-482",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "specification/v1_0/test/cases/composition_constraints.json",
+      "protocol": "a2ui",
+      "tests": "Allowed parents and children in a catalog document",
+      "cases": 6,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {
+        "validator": {
+          "owner": "FORMA-482",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "specification/v1_0/test/cases/contact_form_example_test.json",
+      "protocol": "a2ui",
+      "tests": "One complete form",
+      "cases": 3,
+      "unlabelled": "1.0",
+      "rules": "streaming",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-477",
+          "gate": "G2"
+        },
+        "validator": {
+          "owner": "FORMA-482",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "specification/v1_0/test/cases/dynamic_value_validation.json",
+      "protocol": "a2ui",
+      "tests": "Bindings, calls and literals in dynamic values",
+      "cases": 12,
+      "unlabelled": "1.0",
+      "rules": "streaming",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-477",
+          "gate": "G2"
+        },
+        "validator": {
+          "owner": "FORMA-482",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "specification/v1_0/test/cases/function_catalog_validation.json",
+      "protocol": "a2ui",
+      "tests": "The arguments of each standard function",
+      "cases": 49,
+      "unlabelled": "1.0",
+      "rules": "streaming",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-477",
+          "gate": "G2"
+        },
+        "validator": {
+          "owner": "FORMA-482",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "specification/v1_0/test/cases/function_definitions.json",
+      "protocol": "a2ui",
+      "tests": "Function declarations in a catalog document",
+      "cases": 9,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {
+        "validator": {
+          "owner": "FORMA-482",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "specification/v1_0/test/cases/function_response.json",
+      "protocol": "a2ui",
+      "tests": "The answer to a function call",
+      "cases": 10,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {
+        "validator": {
+          "owner": "FORMA-523",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "specification/v1_0/test/cases/icon_checks.json",
+      "protocol": "a2ui",
+      "tests": "Icon names",
+      "cases": 6,
+      "unlabelled": "1.0",
+      "rules": "streaming",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-477",
+          "gate": "G2"
+        },
+        "validator": {
+          "owner": "FORMA-482",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "specification/v1_0/test/cases/initial_state_validation.json",
+      "protocol": "a2ui",
+      "tests": "createSurface with components and data",
+      "cases": 22,
+      "unlabelled": "1.0",
+      "rules": "streaming",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-477",
+          "gate": "G2"
+        },
+        "validator": {
+          "owner": "FORMA-482",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "specification/v1_0/test/cases/renderer_messages.json",
+      "protocol": "a2ui",
+      "tests": "Actions and errors as the agent receives them",
+      "cases": 12,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {
+        "validator": {
+          "owner": "FORMA-483",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "specification/v1_0/test/cases/tabs_checks.json",
+      "protocol": "a2ui",
+      "tests": "Tabs need at least one tab",
+      "cases": 2,
+      "unlabelled": "1.0",
+      "rules": "streaming",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-477",
+          "gate": "G2"
+        },
+        "validator": {
+          "owner": "FORMA-482",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "specification/v1_0/test/cases/text_variants.json",
+      "protocol": "a2ui",
+      "tests": "Text variants",
+      "cases": 3,
+      "unlabelled": "1.0",
+      "rules": "streaming",
+      "sides": {
+        "engine": {
+          "owner": "FORMA-477",
+          "gate": "G2"
+        },
+        "validator": {
+          "owner": "FORMA-482",
+          "gate": "G2"
+        }
+      }
+    },
+    {
+      "path": "spec/1.0/conformance/streams",
+      "protocol": "ag-ui",
+      "tests": "One event stream each, and what a client must do with it",
+      "cases": 68,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {
+        "reader": {
+          "owner": "FORMA-474",
+          "gate": "G1"
+        }
+      }
+    },
+    {
+      "path": "spec/1.0/fixtures",
+      "protocol": "ag-ui",
+      "tests": "One JSON document per case against one definition of the schema, valid or invalid",
+      "cases": 219,
+      "unlabelled": "1.0",
+      "rules": null,
+      "sides": {
+        "reader": {
+          "owner": "FORMA-465",
+          "gate": "G1"
+        },
+        "producer": {
+          "owner": "FORMA-465",
+          "gate": "G1"
+        }
+      },
+      "reading": "These cases judge the generated check table, not what the reader does with an issue. An unknown property counts as a refusal here, although the reader strips it with a warning and goes on. `AgentCapabilities` and its parts have a table of their own, which only tests load. In Rust the crate's table answers, because a serde type passes over an unknown member. The `.expect.json` beside an invalid case gives the keyword and the place."
+    }
+  ],
+  "features": [
+    {
+      "id": "a2ui-surfaces",
+      "protocol": "a2ui",
+      "title": "Surfaces: create, update components, update data, delete",
+      "status": "adopt",
+      "use": "The dashboard",
+      "rule": null,
+      "ticket": [
+        "FORMA-476",
+        "FORMA-486"
+      ],
+      "upstream": [
+        "F-CORE-01",
+        "F-CORE-02",
+        "F-CORE-04",
+        "F-CORE-43",
+        "F-RND-01",
+        "F-RND-21",
+        "F-BP-02",
+        "F-BP-08",
+        "F-BP-16"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/message_processor_v1_0.yaml"
+        },
+        {
+          "suite": "conformance/core/adapter_conformance.yaml"
+        },
+        {
+          "suite": "conformance/e2e/login_form_action.yaml"
+        },
+        {
+          "suite": "conformance/e2e/v0_9_1/login_form_action.yaml"
+        },
+        {
+          "suite": "conformance/e2e/missing_surface_error.yaml"
+        },
+        {
+          "suite": "conformance/e2e/v0_9_1/missing_surface_error.yaml"
+        },
+        {
+          "suite": "conformance/e2e/newsletter_signup.yaml"
+        },
+        {
+          "suite": "conformance/e2e/v0_9_1/newsletter_signup.yaml"
+        },
+        {
+          "suite": "conformance/e2e/restaurant_list_booking.yaml"
+        },
+        {
+          "suite": "conformance/e2e/v0_9_1/restaurant_list_booking.yaml"
+        },
+        {
+          "suite": "conformance/adapter/adapter_conformance_v0_9.yaml"
+        },
+        {
+          "suite": "conformance/core/message_processor_v0_8.yaml"
+        },
+        {
+          "suite": "conformance/core/message_processor_v0_9.yaml"
+        },
+        {
+          "suite": "conformance/core/adapter_conformance.yaml",
+          "sides": [
+            "renderer"
+          ],
+          "cases": [
+            "tree_hierarchy_declared_order",
+            "single_message_v10_surface_render",
+            "teardown_unmount_releases_subscriptions",
+            "delete_surface_unmounts_view",
+            "removed_components_release_subscriptions"
+          ],
+          "ticket": "FORMA-486"
+        }
+      ]
+    },
+    {
+      "id": "a2ui-component-list",
+      "protocol": "a2ui",
+      "title": "The flat component list, ids, child lists and templates",
+      "status": "adopt",
+      "use": "The dashboard",
+      "rule": "Children are matched by position, as the standard defines",
+      "ticket": [
+        "FORMA-476",
+        "FORMA-490"
+      ],
+      "upstream": [
+        "F-CORE-11",
+        "F-CORE-13",
+        "F-RND-02",
+        "F-RND-03",
+        "F-BP-04"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/adapter_conformance.yaml",
+          "sides": [
+            "renderer"
+          ],
+          "cases": [
+            "dynamic_repeater_list_insert_delete_reorder_and_index",
+            "tabs_switch_content",
+            "modal_open_shows_content"
+          ],
+          "ticket": "FORMA-490"
+        }
+      ]
+    },
+    {
+      "id": "a2ui-data-model",
+      "protocol": "a2ui",
+      "title": "The data model and bindings by JSON Pointer",
+      "status": "adopt",
+      "use": "The dashboard",
+      "rule": null,
+      "ticket": [
+        "FORMA-476"
+      ],
+      "upstream": [
+        "F-CORE-03",
+        "F-CORE-14",
+        "F-CORE-15",
+        "F-CORE-16",
+        "F-CORE-18",
+        "F-CORE-40",
+        "F-RND-04"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/data_model.yaml"
+        },
+        {
+          "suite": "conformance/core/data_context.yaml"
+        },
+        {
+          "suite": "conformance/core/data_deletion.yaml"
+        },
+        {
+          "suite": "conformance/core/data_model_pointers.yaml"
+        }
+      ]
+    },
+    {
+      "id": "a2ui-two-way-binding",
+      "protocol": "a2ui",
+      "title": "Inputs that write back to the data model",
+      "status": "adopt",
+      "use": "Approvals",
+      "rule": null,
+      "ticket": [
+        "FORMA-491",
+        "FORMA-492"
+      ],
+      "upstream": [
+        "F-CORE-17",
+        "F-CORE-41",
+        "F-RND-05",
+        "F-BP-05"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/adapter_conformance.yaml",
+          "sides": [
+            "renderer"
+          ],
+          "cases": [
+            "two_way_binding_control_write_updates_dependents"
+          ],
+          "ticket": "FORMA-491"
+        },
+        {
+          "suite": "conformance/core/adapter_conformance.yaml",
+          "sides": [
+            "renderer"
+          ],
+          "cases": [
+            "two_way_binding_inputs_checkbox_choice_slider_datetime"
+          ],
+          "ticket": "FORMA-492"
+        }
+      ]
+    },
+    {
+      "id": "a2ui-actions",
+      "protocol": "a2ui",
+      "title": "Actions and error reports to the agent",
+      "status": "adopt",
+      "use": "The dashboard",
+      "rule": "Our own server accepts only an action it issued for that surface. The browser engine does not restrict action names.",
+      "ticket": [
+        "FORMA-476",
+        "FORMA-483"
+      ],
+      "upstream": [
+        "F-CORE-23",
+        "F-CORE-26",
+        "F-CORE-42",
+        "F-RND-06",
+        "F-BP-06",
+        "F-AGT-57",
+        "F-AGT-58"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/actions.yaml"
+        },
+        {
+          "suite": "specification/v1_0/test/cases/renderer_messages.json"
+        },
+        {
+          "suite": "conformance/agent/agent_functions.yaml",
+          "sides": [
+            "validator"
+          ],
+          "cases": [
+            "test_process_action_with_its_callback",
+            "test_process_error_with_its_callback",
+            "test_process_malformed_action_with_its_callback",
+            "test_process_message_with_an_unknown_key",
+            "test_process_message_with_extra_key_without_callback",
+            "test_process_message_without_a_version",
+            "test_process_message_with_another_version"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a2ui-functions",
+      "protocol": "a2ui",
+      "title": "Functions and expressions (the 15 standard functions)",
+      "status": "adapt",
+      "use": "Approvals, the dashboard",
+      "rule": "Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes only a complete http or https address: see \"Addresses\". `regex` applies the safety check of A2UI `c2e13e5a`, with the work budget of upstream's own package. Syntax that the text allows and that package refuses, such as `[^]` and `\\ud83d\\ude00`, is matched.",
+      "ticket": [
+        "FORMA-478",
+        "FORMA-556",
+        "FORMA-573"
+      ],
+      "upstream": [
+        "F-CORE-19",
+        "F-CORE-20",
+        "F-CORE-21",
+        "F-CORE-22",
+        "F-CORE-28",
+        "F-CORE-30",
+        "F-CORE-34",
+        "F-RND-07",
+        "F-RND-08",
+        "F-RND-11"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/functions.yaml"
+        },
+        {
+          "suite": "conformance/core/expressions.yaml"
+        },
+        {
+          "suite": "conformance/core/expressions.yaml",
+          "sides": [
+            "engine"
+          ],
+          "cases": [
+            "test_expression_parser_string_interpolation_multiple_bindings",
+            "test_expression_parser_escaped_interpolation_sequence",
+            "test_expression_parser_nested_function_call",
+            "test_expression_parser_data_type_coercion_matrix",
+            "test_expression_parser_syntax_error_unclosed_brace",
+            "test_expression_parser_max_depth_exceeded_error"
+          ],
+          "ticket": "FORMA-478"
+        },
+        {
+          "suite": "conformance/core/index_function.yaml"
+        },
+        {
+          "suite": "conformance/core/message_processor_v1_0.yaml",
+          "sides": [
+            "engine"
+          ],
+          "cases": [
+            "test_v10_function_call_naming_catalog_without_that_function_errors",
+            "test_v10_function_call_naming_catalog_with_invalid_args_errors",
+            "test_v10_function_call_naming_unknown_catalog_errors",
+            "test_v10_function_call_with_empty_catalog_id_errors",
+            "test_v10_function_call_without_catalog_id_to_unknown_function_errors",
+            "test_v10_function_call_without_catalog_id_on_surface_without_default_errors",
+            "test_v10_nested_call_in_args_resolves_its_own_catalog",
+            "test_v10_nested_call_in_args_on_surface_without_default_errors",
+            "test_v10_call_in_index_args_is_checked",
+            "test_v10_call_in_index_args_on_surface_without_default_errors",
+            "test_v10_call_in_list_without_catalog_id_uses_surface_default",
+            "test_v10_call_in_list_with_invalid_args_errors",
+            "test_v10_undefined_system_function_errors",
+            "test_v10_function_call_with_empty_name_errors",
+            "test_v10_call_without_catalog_id_on_surface_without_default_errors_without_strict_mode",
+            "test_v10_call_naming_unknown_catalog_errors_without_strict_mode",
+            "test_v10_call_with_non_string_catalog_id_errors"
+          ]
+        },
+        {
+          "suite": "conformance/core/actions.yaml",
+          "sides": [
+            "engine"
+          ],
+          "cases": [
+            "test_action_v10_event_with_at_path_and_at_call_context",
+            "test_action_function_call_local_mutation_no_event_dispatched",
+            "test_action_function_call_open_url_with_user_activation_allowed",
+            "test_action_function_call_open_url_without_user_activation_denied",
+            "test_action_function_call_execution_error"
+          ]
+        },
+        {
+          "suite": "conformance/core/adapter_conformance.yaml",
+          "sides": [
+            "renderer"
+          ],
+          "cases": [
+            "action_execution_event_vs_local_function_call",
+            "user_activation_gated_function_gesture_vs_programmatic"
+          ],
+          "ticket": "FORMA-491"
+        }
+      ]
+    },
+    {
+      "id": "a2ui-checks",
+      "protocol": "a2ui",
+      "title": "Checks on inputs and their results",
+      "status": "adopt",
+      "use": "Approvals",
+      "rule": null,
+      "ticket": [
+        "FORMA-478",
+        "FORMA-492"
+      ],
+      "upstream": [
+        "F-CORE-27",
+        "F-RND-09"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/validation_result.yaml"
+        },
+        {
+          "suite": "conformance/core/adapter_conformance.yaml",
+          "sides": [
+            "renderer"
+          ],
+          "cases": [
+            "validation_results_error_disables_warning_allows"
+          ],
+          "ticket": "FORMA-492"
+        }
+      ]
+    },
+    {
+      "id": "a2ui-validation",
+      "protocol": "a2ui",
+      "title": "Message validation",
+      "status": "adapt",
+      "use": "Everything we draw or send",
+      "rule": "Set rule by rule: see \"Validation, rule by rule\"",
+      "ticket": [
+        "FORMA-477",
+        "FORMA-554",
+        "FORMA-482",
+        "FORMA-555"
+      ],
+      "upstream": [
+        "F-CORE-07",
+        "F-CORE-09",
+        "F-CORE-12",
+        "F-CORE-38",
+        "F-CORE-46",
+        "F-AGT-10",
+        "F-AGT-37",
+        "F-AGT-56",
+        "F-AGT-63"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/validator_v0_8.yaml"
+        },
+        {
+          "suite": "conformance/core/validator_v0_9.yaml"
+        },
+        {
+          "suite": "conformance/core/validator_v1_0.yaml"
+        },
+        {
+          "suite": "conformance/core/error_responses.yaml"
+        },
+        {
+          "suite": "conformance/core/composition_constraints.yaml"
+        },
+        {
+          "suite": "conformance/core/reserved_keys.yaml"
+        },
+        {
+          "suite": "conformance/core/message_processor_scaling.yaml"
+        },
+        {
+          "suite": "conformance/core/common_types.yaml"
+        },
+        {
+          "suite": "conformance/agent/renderer_state.yaml"
+        },
+        {
+          "suite": "specification/v1_0/test/cases/button_checks.json"
+        },
+        {
+          "suite": "specification/v1_0/test/cases/checkable_components.json"
+        },
+        {
+          "suite": "specification/v1_0/test/cases/contact_form_example_test.json"
+        },
+        {
+          "suite": "specification/v1_0/test/cases/dynamic_value_validation.json"
+        },
+        {
+          "suite": "specification/v1_0/test/cases/function_catalog_validation.json"
+        },
+        {
+          "suite": "specification/v1_0/test/cases/icon_checks.json"
+        },
+        {
+          "suite": "specification/v1_0/test/cases/initial_state_validation.json"
+        },
+        {
+          "suite": "specification/v1_0/test/cases/tabs_checks.json"
+        },
+        {
+          "suite": "specification/v1_0/test/cases/text_variants.json"
+        },
+        {
+          "suite": "conformance/core/message_processor_v1_0.yaml",
+          "sides": [
+            "engine"
+          ],
+          "cases": [
+            "test_batch_duplicate_component_ids_in_same_message_error",
+            "test_v10_call_validation_config_relaxes_strict_processor",
+            "test_v10_call_validation_config_tightens_permissive_processor",
+            "test_v10_call_validation_config_leaves_out_rules_as_strict",
+            "test_global_recursion_depth_limit_exceeded_error",
+            "test_v10_create_surface_theme_rejected_strict",
+            "test_v10_component_update_without_catalog_id_uses_surface_default",
+            "test_v10_component_naming_catalog_is_checked_against_that_catalog",
+            "test_batch_atomic_rollback_on_candidate_topology_cycle",
+            "test_expanded_node_limit_dag_bomb_error",
+            "test_expanded_node_limit_at_limit",
+            "test_expanded_node_limit_one_past_limit_error"
+          ],
+          "ticket": "FORMA-554"
+        }
+      ]
+    },
+    {
+      "id": "a2ui-catalog-agreement",
+      "protocol": "a2ui",
+      "title": "The capabilities report, the returned data model and catalog agreement",
+      "status": "adopt",
+      "use": "A platform card",
+      "rule": "A catalog's id is an address that carries its version. A published catalog never changes: any other content, a better sentence included, gets a new id. A page lists the ids it was built with, preferred first. The server draws with the first one it also has, and keeps serving an older id for a window its application states. If it has none, the run fails with `CATALOG_NOT_FOUND`.",
+      "ticket": [
+        "FORMA-479",
+        "FORMA-503"
+      ],
+      "upstream": [
+        "F-CORE-10",
+        "F-CORE-31",
+        "F-CORE-32",
+        "F-AGT-17",
+        "F-AGT-18",
+        "F-AGT-59"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/agent/renderer_capabilities.yaml"
+        },
+        {
+          "suite": "conformance/agent/catalog_resolution.yaml"
+        },
+        {
+          "suite": "specification/v1_0/test/cases/agent_capabilities.json"
+        },
+        {
+          "suite": "conformance/core/message_processor_v1_0.yaml",
+          "sides": [
+            "engine"
+          ],
+          "cases": [
+            "test_v10_get_renderer_capabilities",
+            "test_v10_get_renderer_capabilities_inline_catalogs",
+            "test_v10_get_renderer_data_model_includes_surface_without_default"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a2ui-inline-catalogs-out",
+      "protocol": "a2ui",
+      "title": "The page describes its catalogs to the agent in band",
+      "status": "adopt",
+      "use": "A platform card, the dashboard with a model",
+      "rule": "Only the catalogs the page was built with",
+      "ticket": [
+        "FORMA-479"
+      ],
+      "covers": []
+    },
+    {
+      "id": "a2ui-inline-catalogs-in",
+      "protocol": "a2ui",
+      "title": "A server accepts a catalog that a foreign renderer describes",
+      "status": "decline",
+      "use": null,
+      "rule": null,
+      "ticket": [],
+      "reason": "Our server builds only from catalogs it was compiled with, so it never reads a catalog document from a request.",
+      "reopens": "A named integration whose components our server cannot know in advance.",
+      "covers": [
+        {
+          "suite": "conformance/agent/renderer_capabilities.yaml",
+          "sides": [
+            "validator"
+          ],
+          "cases": [
+            "v1.0 reads inlineCatalogs with empty supportedCatalogIds",
+            "entry with inline catalog missing catalogId raises CatalogError",
+            "entry with inline catalog containing unresolvable local ref raises CatalogError",
+            "v1.0 entry with v0.9 inline catalog raises CatalogError",
+            "entry with non-string inline catalog protocolVersion raises CatalogError"
+          ]
+        },
+        {
+          "suite": "conformance/agent/catalog_resolution.yaml",
+          "sides": [
+            "validator"
+          ],
+          "cases": [
+            "test_inline_catalog_is_accepted",
+            "test_inline_catalog_alone_is_enough",
+            "test_several_inline_catalogs",
+            "test_inline_catalog_without_catalog_id_is_an_error",
+            "test_inline_catalog_with_empty_catalog_id_is_an_error",
+            "test_rejected_inline_catalog_without_catalog_id_is_an_error",
+            "test_inline_catalog_entry_that_is_not_an_object_is_an_error",
+            "test_inline_catalog_matching_active_registered_id_keeps_registered",
+            "test_duplicate_inline_catalog_ids_keep_first",
+            "test_inline_catalog_with_unresolvable_local_ref_is_an_error",
+            "test_rejected_inline_catalog_with_unresolvable_local_ref_is_an_error",
+            "test_inline_catalog_with_resolvable_local_def_ref_is_accepted",
+            "test_inline_catalogs_are_not_transformed"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a2ui-custom-catalogs",
+      "protocol": "a2ui",
+      "title": "Custom catalogs as JSON Schema",
+      "status": "adopt",
+      "use": "The dashboard, a platform card",
+      "rule": "Declared once, generated",
+      "ticket": [
+        "FORMA-482",
+        "FORMA-488"
+      ],
+      "upstream": [
+        "F-CORE-08",
+        "F-CORE-44",
+        "F-RND-19"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/catalog.yaml"
+        },
+        {
+          "suite": "specification/v1_0/test/cases/catalog_schema_relaxation.json"
+        },
+        {
+          "suite": "specification/v1_0/test/cases/composition_constraints.json"
+        },
+        {
+          "suite": "specification/v1_0/test/cases/function_definitions.json"
+        },
+        {
+          "suite": "conformance/core/catalog.yaml",
+          "sides": [
+            "engine"
+          ],
+          "cases": [
+            "test_v10_published_basic_catalog_validates_function_calls",
+            "test_v10_published_basic_catalog_rejects_function_call_extra_key",
+            "test_v10_published_basic_catalog_requires_text_field_value",
+            "test_v10_published_basic_catalog_validates_nested_calls",
+            "test_v10_published_basic_catalog_rejects_nested_call_bad_identifiers",
+            "test_v10_catalog_from_json_leaf_defs"
+          ],
+          "ticket": "FORMA-477"
+        }
+      ]
+    },
+    {
+      "id": "a2ui-basic-catalog",
+      "protocol": "a2ui",
+      "title": "The Basic Catalog, 18 components",
+      "status": "adopt",
+      "use": "Approvals, a platform card; all 18 for the upstream listing",
+      "rule": null,
+      "ticket": [
+        "FORMA-489",
+        "FORMA-490",
+        "FORMA-491",
+        "FORMA-492"
+      ],
+      "upstream": [
+        "F-CORE-35",
+        "F-RND-12",
+        "F-RND-13",
+        "F-RND-14",
+        "F-BP-15"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/adapter_conformance.yaml",
+          "sides": [
+            "renderer"
+          ],
+          "cases": [
+            "media_components_bind_url_and_name"
+          ],
+          "ticket": "FORMA-489"
+        },
+        {
+          "suite": "conformance/core/adapter_conformance.yaml",
+          "sides": [
+            "renderer"
+          ],
+          "cases": [
+            "divider_and_slider_datetime_render",
+            "type_change_under_same_id_resets_view_state"
+          ],
+          "ticket": "FORMA-492"
+        }
+      ]
+    },
+    {
+      "id": "a2ui-accessibility",
+      "protocol": "a2ui",
+      "title": "Accessibility settings",
+      "status": "adopt",
+      "use": "Everything we draw",
+      "rule": "Target: WCAG 2.2 level AA",
+      "ticket": [
+        "FORMA-495"
+      ],
+      "upstream": [
+        "F-CORE-33",
+        "F-RND-15",
+        "F-BP-07"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/accessibility.yaml"
+        },
+        {
+          "suite": "conformance/core/adapter_conformance.yaml",
+          "sides": [
+            "renderer"
+          ],
+          "cases": [
+            "accessibility_attributes_and_implicit_label_override"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a2ui-styling",
+      "protocol": "a2ui",
+      "title": "Styling through `--a2ui-*` properties and the host classes",
+      "status": "adapt",
+      "use": "Everything we draw",
+      "rule": "Defaults come from Forma's tokens. No theme is read from a message.",
+      "ticket": [
+        "FORMA-496"
+      ],
+      "upstream": [
+        "F-BP-14"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/adapter_conformance.yaml",
+          "sides": [
+            "renderer"
+          ],
+          "cases": [
+            "v10_theme_dropped_in_permissive_mode_renders_like_none"
+          ],
+          "ticket": "FORMA-486"
+        }
+      ]
+    },
+    {
+      "id": "a2ui-rich-text",
+      "protocol": "a2ui",
+      "title": "Rich text in Text",
+      "status": "adapt",
+      "use": "Everything we draw",
+      "rule": "Text nodes by default. An optional entry builds DOM nodes from a small subset. Never an HTML string.",
+      "ticket": [
+        "FORMA-489"
+      ],
+      "upstream": [
+        "F-RND-16"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/adapter/markdown_subset.yaml"
+        }
+      ]
+    },
+    {
+      "id": "a2ui-media-addresses",
+      "protocol": "a2ui",
+      "title": "Media and image addresses",
+      "status": "adapt",
+      "use": "Everything we draw",
+      "rule": "http, https, or a relative path on the same host, under the page's policy: see \"Addresses\"",
+      "ticket": [
+        "FORMA-489"
+      ],
+      "covers": []
+    },
+    {
+      "id": "a2ui-typing-wins",
+      "protocol": "a2ui",
+      "title": "An update to a field the person is editing",
+      "status": "adapt",
+      "use": "Approvals",
+      "rule": "Applied when they leave the field, so typing is never overwritten",
+      "ticket": [
+        "FORMA-492"
+      ],
+      "covers": []
+    },
+    {
+      "id": "a2ui-metadata",
+      "protocol": "a2ui",
+      "title": "Metadata and extensions",
+      "status": "adopt",
+      "use": "Every Forma addition",
+      "rule": "Forma's keys start with `dev_getforma_`. Unknown keys are kept and ignored.",
+      "ticket": [
+        "FORMA-480"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/message_processor_v1_0.yaml",
+          "sides": [
+            "engine"
+          ],
+          "cases": [
+            "test_v10_create_surface_metadata_extension_key_must_be_identifier",
+            "test_v10_create_surface_metadata_only_holds_extensions",
+            "test_v10_update_components_stores_component_metadata",
+            "test_v10_update_components_replaces_component_metadata",
+            "test_v10_update_components_metadata_extension_key_must_be_identifier",
+            "test_v10_update_components_metadata_extension_key_must_be_identifier_on_update",
+            "test_v10_inline_catalog_id_and_metadata_standard_only_beside_inline_id",
+            "test_v10_update_components_omitted_metadata_clears_component_metadata",
+            "test_v10_update_components_stores_at_prefixed_component_metadata"
+          ]
+        },
+        {
+          "suite": "conformance/core/actions.yaml",
+          "sides": [
+            "engine"
+          ],
+          "cases": [
+            "test_action_event_with_dispatch_metadata",
+            "test_action_event_dispatch_metadata_invalid_uax31_key_error",
+            "test_action_event_without_dispatch_metadata_has_none"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a2ui-transition-forms",
+      "protocol": "a2ui",
+      "title": "The batch wrapper, the older catalog key and catalog version checks",
+      "status": "adopt",
+      "use": "The upstream listing",
+      "rule": "Small, and the 1.0 suites require them of every renderer",
+      "ticket": [
+        "FORMA-480",
+        "FORMA-498"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/multi_catalog.yaml"
+        },
+        {
+          "suite": "conformance/core/message_processor_v1_0.yaml",
+          "sides": [
+            "engine"
+          ],
+          "cases": [
+            "test_v10_components_naming_catalogs_on_surface_without_default",
+            "test_v10_component_from_named_catalog_with_closed_schema_accepted",
+            "test_v10_index_function_on_surface_without_default",
+            "test_v10_component_with_non_string_catalog_id_errors",
+            "test_v10_component_catalog_override",
+            "test_v10_legacy_catalog_id_routes_by_default_catalog_schema",
+            "test_v10_legacy_catalog_id_routes_when_target_declares_non_string_catalog_id",
+            "test_v10_function_call_without_catalog_id_uses_surface_default",
+            "test_v10_calls_in_lists_naming_their_catalog",
+            "test_v10_update_components_rejects_null_legacy_catalog_id",
+            "test_v10_component_update_without_catalog_id_on_surface_without_default_errors",
+            "test_batch_message_array_and_wrapper",
+            "test_v10_update_components_mismatched_catalog_protocol_version_error",
+            "test_v10_call_naming_catalog_of_other_protocol_version_errors"
+          ]
+        },
+        {
+          "suite": "conformance/core/adapter_conformance.yaml",
+          "sides": [
+            "renderer"
+          ],
+          "cases": [
+            "multi_catalog_mixed_surface_rendering"
+          ],
+          "ticket": "FORMA-498"
+        },
+        {
+          "suite": "conformance/core/error_responses.yaml",
+          "sides": [
+            "engine"
+          ],
+          "cases": [
+            "test_error_response_create_surface_incompatible_catalog_version"
+          ]
+        },
+        {
+          "suite": "conformance/core/functions.yaml",
+          "sides": [
+            "engine"
+          ],
+          "cases": [
+            "test_evaluate_function_v10_catalog_of_other_protocol_version_errors"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a2ui-late-components",
+      "protocol": "a2ui",
+      "title": "Components that arrive late, are unknown or form a cycle",
+      "status": "adopt",
+      "use": "The dashboard with a model",
+      "rule": null,
+      "ticket": [
+        "FORMA-497"
+      ],
+      "upstream": [
+        "F-RND-17",
+        "F-BP-03"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/adapter_conformance.yaml",
+          "sides": [
+            "renderer"
+          ],
+          "cases": [
+            "progressive_arrival_placeholder_upgrade_in_place",
+            "fallback_states_unknown_type_and_cyclic_diagnostics"
+          ],
+          "ticket": "FORMA-486"
+        }
+      ]
+    },
+    {
+      "id": "a2ui-ag-ui-binding",
+      "protocol": "a2ui",
+      "title": "The AG-UI binding",
+      "status": "adopt",
+      "use": "All of them",
+      "rule": "Written as our own contract",
+      "ticket": [
+        "FORMA-461",
+        "FORMA-484"
+      ],
+      "upstream": [
+        "F-CORE-36"
+      ],
+      "covers": []
+    },
+    {
+      "id": "a2ui-direct-json",
+      "protocol": "a2ui",
+      "title": "Direct JSON from a model",
+      "status": "adopt",
+      "use": "The dashboard with a model",
+      "rule": "Asked for as a typed tool call, then validated and repaired on the server",
+      "ticket": [
+        "FORMA-514",
+        "FORMA-516"
+      ],
+      "upstream": [
+        "F-AGT-09"
+      ],
+      "covers": []
+    },
+    {
+      "id": "a2ui-direct-json-text",
+      "protocol": "a2ui",
+      "title": "Direct JSON as tagged text in a reply",
+      "status": "later",
+      "use": null,
+      "rule": null,
+      "ticket": [
+        "FORMA-514"
+      ],
+      "reason": "The suites parse a model's prose: tags around JSON, and repair of text that is almost JSON. Our model kit asks for a typed tool call, whose arguments arrive as JSON.",
+      "reopens": "FORMA-514 chooses text replies for a provider without tool calls, or FORMA-516 streams from text.",
+      "upstream": [
+        "F-AGT-07",
+        "F-AGT-08",
+        "F-AGT-19",
+        "F-AGT-20",
+        "F-AGT-44",
+        "F-AGT-45"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/agent/direct_json/compiler.yaml"
+        },
+        {
+          "suite": "conformance/agent/direct_json/response_parser.yaml"
+        },
+        {
+          "suite": "conformance/agent/direct_json/response_streaming.yaml"
+        },
+        {
+          "suite": "conformance/agent/direct_json/scaling.yaml"
+        }
+      ]
+    },
+    {
+      "id": "a2ui-express",
+      "protocol": "a2ui",
+      "title": "The compact Express format",
+      "status": "later",
+      "use": null,
+      "rule": null,
+      "ticket": [
+        "FORMA-515"
+      ],
+      "reason": "It saves tokens only if a model writes it as reliably as JSON. That is decided with our own numbers.",
+      "reopens": "The comparison in FORMA-515 favours it.",
+      "upstream": [
+        "F-AGT-21",
+        "F-AGT-22",
+        "F-AGT-23",
+        "F-AGT-24",
+        "F-AGT-46",
+        "F-AGT-47",
+        "F-AGT-51",
+        "F-AGT-52",
+        "F-AGT-53"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/agent/express/compiler.yaml"
+        },
+        {
+          "suite": "conformance/agent/express/decompiler.yaml"
+        },
+        {
+          "suite": "conformance/agent/express/prompt_generator.yaml"
+        },
+        {
+          "suite": "conformance/agent/express/response_parser.yaml"
+        },
+        {
+          "suite": "conformance/agent/express/response_streaming.yaml"
+        },
+        {
+          "suite": "conformance/agent/express/scaling.yaml"
+        },
+        {
+          "suite": "conformance/agent/renderer_state.yaml",
+          "sides": [
+            "validator"
+          ],
+          "cases": [
+            "test_renderer_state_express_retains_state_across_turns",
+            "test_renderer_state_express_unknown_surface_rejected",
+            "test_renderer_state_express_failed_turn_rolls_back_state",
+            "test_renderer_state_express_delete_then_recreate_surface",
+            "test_renderer_state_express_index_at_root_rejected",
+            "test_renderer_state_shared_template_and_static_child_index_rejected",
+            "test_renderer_state_template_and_nested_static_child_index_accepted_and_orphan_preserved"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a2ui-url-policy",
+      "protocol": "a2ui",
+      "title": "The address policy upstream is still drafting",
+      "status": "later",
+      "use": null,
+      "rule": null,
+      "ticket": [
+        "FORMA-478"
+      ],
+      "reason": "It is an upstream proposal with its own policy object, host lists and rewriting. No upstream core harness runs the suite yet. Ours is fixed: see \"Addresses\".",
+      "reopens": "Upstream adopts the proposal (#4045).",
+      "upstream": [
+        "F-CORE-47"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/url_security_policy.yaml"
+        }
+      ]
+    },
+    {
+      "id": "a2ui-function-calls",
+      "protocol": "a2ui",
+      "title": "Function calls between renderer and agent",
+      "status": "later",
+      "use": null,
+      "rule": null,
+      "ticket": [
+        "FORMA-523"
+      ],
+      "reason": "No Forma use needs them. A call to a function the page does not have is reported as an error.",
+      "reopens": "A named use.",
+      "upstream": [
+        "F-CORE-05",
+        "F-CORE-06",
+        "F-CORE-24",
+        "F-CORE-25",
+        "F-CORE-29",
+        "F-CORE-39",
+        "F-RND-10",
+        "F-AGT-11",
+        "F-AGT-41",
+        "F-AGT-42",
+        "F-AGT-60",
+        "F-AGT-61"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/rpc_functions.yaml"
+        },
+        {
+          "suite": "conformance/core/agent_function_routing.yaml"
+        },
+        {
+          "suite": "conformance/agent/renderer_function_calls.yaml"
+        },
+        {
+          "suite": "conformance/agent/agent_functions.yaml"
+        },
+        {
+          "suite": "specification/v1_0/test/cases/call_agent_function_message.json"
+        },
+        {
+          "suite": "specification/v1_0/test/cases/call_function_message.json"
+        },
+        {
+          "suite": "specification/v1_0/test/cases/function_response.json"
+        },
+        {
+          "suite": "conformance/core/error_responses.yaml",
+          "cases": [
+            "test_error_response_call_renderer_function_missing_call_function",
+            "test_error_response_call_renderer_function_non_object_args",
+            "test_error_response_call_renderer_function_missing_catalog_id"
+          ]
+        },
+        {
+          "suite": "conformance/core/adapter_conformance.yaml",
+          "sides": [
+            "renderer"
+          ],
+          "cases": [
+            "agent_function_action_failure_reports_expression_error"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a2ui-mcp",
+      "protocol": "a2ui",
+      "title": "The MCP binding",
+      "status": "later",
+      "use": null,
+      "rule": null,
+      "ticket": [
+        "FORMA-524"
+      ],
+      "reason": "No host is named.",
+      "reopens": "A named host and a named use.",
+      "covers": []
+    },
+    {
+      "id": "a2ui-old-versions",
+      "protocol": "a2ui",
+      "title": "Protocol versions before 1.0",
+      "status": "decline",
+      "use": null,
+      "rule": null,
+      "ticket": [],
+      "reason": "Forma speaks 1.x only. A second dialect would touch every rule of the engine.",
+      "reopens": "A named integration needs 0.9.1.",
+      "upstream": [
+        "F-RND-18",
+        "F-BP-09",
+        "F-AGT-25"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/actions.yaml",
+          "sides": [
+            "engine"
+          ],
+          "cases": [
+            "test_action_event_with_data_binding",
+            "test_action_event_with_relative_scope",
+            "test_action_direct_name_shorthand"
+          ]
+        },
+        {
+          "suite": "conformance/core/catalog.yaml",
+          "cases": [
+            "test_catalog_from_json_override_catalog_id"
+          ]
+        },
+        {
+          "suite": "conformance/core/message_processor_v1_0.yaml",
+          "sides": [
+            "engine"
+          ],
+          "cases": [
+            "test_v10_get_renderer_data_model_excludes_surface_without_default_from_v09",
+            "test_v10_get_renderer_data_model_filters_by_surface_protocol_version"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a2ui-catalog-objects",
+      "protocol": "a2ui",
+      "title": "Upstream's catalog objects: adding one at run time, serializing, deriving, flattening",
+      "status": "decline",
+      "use": null,
+      "rule": null,
+      "ticket": [],
+      "reason": "They are methods of upstream's SDK. Our catalogs are fixed when an app is built, and the published document is the source, so there is nothing to write back.",
+      "reopens": "An app needs a catalog that is not known when it is built.",
+      "upstream": [
+        "F-CORE-37"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/add_catalog.yaml"
+        },
+        {
+          "suite": "conformance/core/catalog.yaml",
+          "actions": [
+            "to_json",
+            "round_trip",
+            "validation_schema",
+            "derive"
+          ]
+        },
+        {
+          "suite": "conformance/core/catalog.yaml",
+          "sides": [
+            "engine"
+          ],
+          "actions": [
+            "from_json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a2ui-surface-catalog-list",
+      "protocol": "a2ui",
+      "title": "A list of supported catalogs on one surface",
+      "status": "decline",
+      "use": null,
+      "rule": null,
+      "ticket": [],
+      "reason": "No 1.0 message carries such a list. A catalog built for another version is refused when a component or a call names it, and other cases test that.",
+      "reopens": "A message gains the list.",
+      "covers": [
+        {
+          "suite": "conformance/core/multi_catalog.yaml",
+          "cases": [
+            "test_multi_catalog_version_mismatch_error"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a2ui-other-published-catalogs",
+      "protocol": "a2ui",
+      "title": "The other catalogs upstream publishes (Foundation, MCP, VegaChart, Minimal)",
+      "status": "decline",
+      "use": null,
+      "rule": null,
+      "ticket": [],
+      "reason": "We vendor and support the Basic Catalog only.",
+      "reopens": "A Forma app needs one of them.",
+      "covers": [
+        {
+          "suite": "conformance/core/catalog.yaml",
+          "sides": [
+            "validator"
+          ],
+          "cases": [
+            "test_v10_published_foundation_catalog_is_self_contained",
+            "test_v10_published_mcp_catalog_is_self_contained",
+            "test_v10_published_vegachart_catalog_is_self_contained"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a2ui-schemas-from-models",
+      "protocol": "a2ui",
+      "title": "Schemas generated from an SDK's own models",
+      "status": "decline",
+      "use": null,
+      "rule": null,
+      "ticket": [],
+      "reason": "Ours go the other way: types and validators are generated from the published schemas, so there is no second schema to compare.",
+      "reopens": "We ever write a type by hand that the schemas define.",
+      "covers": [
+        {
+          "suite": "conformance/core/agent_to_renderer.yaml"
+        },
+        {
+          "suite": "conformance/core/common_types.yaml",
+          "cases": [
+            "test_v10_common_types_schema_matches_specification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a2ui-node-tree",
+      "protocol": "a2ui",
+      "title": "Upstream's tree of node objects",
+      "status": "decline",
+      "use": null,
+      "rule": "The coercion rules only this suite states have our own 1.0 tests: see CONFORMANCE.md",
+      "ticket": [],
+      "reason": "The cases count callbacks on node objects. Forma resolves inside the renderer, on signals, and has no such objects. 26 of the 34 cases also run on a 0.9.1 catalog.",
+      "reopens": "A second renderer needs a tree it can draw from.",
+      "upstream": [
+        "F-CORE-45",
+        "F-BP-01"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/core/node_resolution.yaml"
+        }
+      ]
+    },
+    {
+      "id": "a2ui-custom-elements",
+      "protocol": "a2ui",
+      "title": "Lit's universal custom elements",
+      "status": "decline",
+      "use": null,
+      "rule": null,
+      "ticket": [],
+      "reason": "They exist to share components between Lit, React and Angular. Forma draws with its own renderer.",
+      "reopens": "A Forma page has to host a component that exists only as an upstream element.",
+      "upstream": [
+        "F-RND-20",
+        "F-BP-10",
+        "F-BP-11",
+        "F-BP-12",
+        "F-BP-13"
+      ],
+      "covers": []
+    },
+    {
+      "id": "a2ui-server-scope",
+      "protocol": "a2ui",
+      "title": "What a page does, asked of our server",
+      "status": "decline",
+      "use": null,
+      "rule": null,
+      "ticket": [],
+      "reason": "The Rust crate checks what we send. It has no reports to make, no settings per call and no batch wrapper to read. It always refuses an unknown component or function, and accepts a component an earlier message left behind, because the protocol has no message that deletes one.",
+      "reopens": "The gateway (FORMA-521) needs one of them to read a remote agent.",
+      "covers": [
+        {
+          "suite": "conformance/core/message_processor_v1_0.yaml",
+          "sides": [
+            "validator"
+          ],
+          "cases": [
+            "test_v10_get_renderer_capabilities",
+            "test_v10_get_renderer_capabilities_inline_catalogs",
+            "test_v10_get_renderer_data_model_includes_surface_without_default",
+            "test_v10_get_renderer_data_model_excludes_surface_without_default_from_v09",
+            "test_v10_get_renderer_data_model_filters_by_surface_protocol_version",
+            "test_batch_message_array_and_wrapper",
+            "test_v10_call_validation_config_relaxes_strict_processor",
+            "test_v10_call_validation_config_tightens_permissive_processor",
+            "test_v10_call_validation_config_leaves_out_rules_as_strict",
+            "test_v10_component_catalog_override",
+            "test_v10_call_to_undeclared_function_without_strict_mode_accepted"
+          ]
+        },
+        {
+          "suite": "conformance/core/composition_constraints.yaml",
+          "sides": [
+            "validator"
+          ],
+          "cases": [
+            "test_composition_dropped_child_is_reported_as_orphan"
+          ]
+        },
+        {
+          "suite": "conformance/core/reserved_keys.yaml",
+          "sides": [
+            "validator"
+          ],
+          "cases": [
+            "test_escaped_doubled_at_unescaping",
+            "test_escaped_doubled_at_metadata_unescaping"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a2ui-shared-surfaces",
+      "protocol": "a2ui",
+      "title": "A surface that one agent creates and another updates",
+      "status": "decline",
+      "use": null,
+      "rule": null,
+      "ticket": [],
+      "reason": "Our server updates only the surfaces it created, so it always knows their catalog and their tree.",
+      "reopens": "Two agents share one surface behind the gateway (FORMA-521).",
+      "covers": [
+        {
+          "suite": "conformance/agent/renderer_state.yaml",
+          "sides": [
+            "validator"
+          ],
+          "cases": [
+            "test_renderer_state_assumes_unknown_surface_when_asked",
+            "test_renderer_state_does_not_assume_a_surface_the_payload_deleted",
+            "test_renderer_state_accepts_a_dangling_reference_on_an_assumed_surface",
+            "test_renderer_state_rejects_creating_an_assumed_surface_again",
+            "test_renderer_state_does_not_assume_a_surface_deleted_in_an_earlier_turn",
+            "test_renderer_state_forgets_a_delete_that_was_rolled_back",
+            "test_renderer_state_keeps_the_catalog_it_guessed_for_an_assumed_surface",
+            "test_renderer_state_makes_an_assumed_surface_on_the_given_catalog",
+            "test_renderer_state_rejects_an_assumed_surface_whose_given_catalog_is_not_active",
+            "test_renderer_state_runs_a_nested_call_in_the_given_catalog",
+            "test_renderer_state_rejects_a_nested_call_the_given_catalog_does_not_declare"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a2ui-agent-sdk",
+      "protocol": "a2ui",
+      "title": "Upstream's agent SDK: providers, pruning, prompts, skills, builders, macros, request facade",
+      "status": "decline",
+      "use": null,
+      "rule": null,
+      "ticket": [],
+      "reason": "The suites test the SDK's own classes and prompt text, not what travels on the wire. Our model kit (FORMA-514) has its own tests.",
+      "reopens": "We publish an agent SDK that claims to match it.",
+      "upstream": [
+        "F-AGT-01",
+        "F-AGT-02",
+        "F-AGT-03",
+        "F-AGT-04",
+        "F-AGT-05",
+        "F-AGT-06",
+        "F-AGT-12",
+        "F-AGT-13",
+        "F-AGT-14",
+        "F-AGT-15",
+        "F-AGT-16",
+        "F-AGT-26",
+        "F-AGT-38",
+        "F-AGT-39",
+        "F-AGT-40",
+        "F-AGT-48",
+        "F-AGT-49",
+        "F-AGT-50",
+        "F-AGT-54",
+        "F-AGT-55"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/agent/atom/compiler.yaml"
+        },
+        {
+          "suite": "conformance/agent/elemental/compiler.yaml"
+        },
+        {
+          "suite": "conformance/agent/experimental/catalog_inspector.yaml"
+        },
+        {
+          "suite": "conformance/agent/builder/builder.yaml"
+        },
+        {
+          "suite": "conformance/agent/macros/macros.yaml"
+        },
+        {
+          "suite": "conformance/agent/catalog_provider.yaml"
+        },
+        {
+          "suite": "conformance/agent/catalog_transformer.yaml"
+        },
+        {
+          "suite": "conformance/agent/direct_json/decompiler.yaml"
+        },
+        {
+          "suite": "conformance/agent/direct_json/prompt_generator.yaml"
+        },
+        {
+          "suite": "conformance/agent/legacy/inference_format.yaml"
+        },
+        {
+          "suite": "conformance/agent/legacy/parser.yaml"
+        },
+        {
+          "suite": "conformance/agent/legacy/streaming_parser.yaml"
+        },
+        {
+          "suite": "conformance/agent/multi_catalog_formats.yaml"
+        },
+        {
+          "suite": "conformance/agent/request_processor.yaml"
+        },
+        {
+          "suite": "conformance/agent/skill.yaml"
+        },
+        {
+          "suite": "conformance/agent/streamed_answer.yaml"
+        },
+        {
+          "suite": "conformance/agent/renderer_state.yaml",
+          "sides": [
+            "validator"
+          ],
+          "cases": [
+            "test_renderer_state_commit_returns_touched_and_tracks_surface_catalogs",
+            "test_renderer_state_commit_empty_payload_is_noop",
+            "test_renderer_state_commit_rolls_back_surface_catalogs_on_topology_error",
+            "test_renderer_state_surface_catalogs_tracks_defaultless_v1_surface"
+          ]
+        },
+        {
+          "suite": "conformance/agent/catalog_resolution.yaml",
+          "sides": [
+            "validator"
+          ],
+          "cases": [
+            "test_resolved_catalog_is_the_transformed_one",
+            "test_absent_capabilities_activate_the_transformed_catalogs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a2ui-a2a",
+      "protocol": "a2ui",
+      "title": "The A2A binding",
+      "status": "decline",
+      "use": null,
+      "rule": null,
+      "ticket": [],
+      "reason": "Forma has no A2A surface.",
+      "reopens": "A named need.",
+      "upstream": [
+        "F-AGT-27",
+        "F-AGT-28",
+        "F-AGT-29",
+        "F-AGT-30",
+        "F-AGT-31",
+        "F-AGT-32"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/extensions/a2a/a2a_integration.yaml"
+        }
+      ]
+    },
+    {
+      "id": "a2ui-adk",
+      "protocol": "a2ui",
+      "title": "The bridge to Google's Agent Development Kit",
+      "status": "decline",
+      "use": null,
+      "rule": null,
+      "ticket": [],
+      "reason": "It is glue for one Python framework.",
+      "reopens": "Never expected: an ADK agent reaches Forma through AG-UI.",
+      "upstream": [
+        "F-AGT-33",
+        "F-AGT-34",
+        "F-AGT-35",
+        "F-AGT-36",
+        "F-AGT-62",
+        "F-AGT-64"
+      ],
+      "covers": [
+        {
+          "suite": "conformance/extensions/adk/adk_extensions.yaml"
+        }
+      ]
+    },
+    {
+      "id": "agui-lifecycle",
+      "protocol": "ag-ui",
+      "title": "The run lifecycle and steps",
+      "status": "adopt",
+      "use": "The dashboard, platform progress",
+      "rule": "The Rust builder cannot emit an illegal order",
+      "ticket": [
+        "FORMA-466",
+        "FORMA-469"
+      ],
+      "covers": [
+        {
+          "suite": "spec/1.0/conformance/streams",
+          "ticket": "FORMA-469"
+        },
+        {
+          "suite": "spec/1.0/conformance/streams",
+          "cases": [
+            "conformant-run-is-quiet"
+          ],
+          "ticket": "FORMA-473"
+        }
+      ]
+    },
+    {
+      "id": "agui-schema",
+      "protocol": "ag-ui",
+      "title": "Every event and message shape",
+      "status": "adopt",
+      "use": "All of them",
+      "rule": "Generated from the official schema. What is unknown is stripped with a warning; what is known and malformed is fatal.",
+      "ticket": [
+        "FORMA-465"
+      ],
+      "covers": [
+        {
+          "suite": "spec/1.0/fixtures"
+        },
+        {
+          "suite": "spec/1.0/conformance/streams",
+          "cases": [
+            "reasoning-message-wrong-role-fatal",
+            "subagent-started-missing-name-fatal"
+          ],
+          "ticket": "FORMA-469"
+        }
+      ]
+    },
+    {
+      "id": "agui-text",
+      "protocol": "ag-ui",
+      "title": "Text messages and chunks",
+      "status": "adopt",
+      "use": "The dashboard with a model",
+      "rule": null,
+      "ticket": [
+        "FORMA-469",
+        "FORMA-470"
+      ],
+      "covers": [
+        {
+          "suite": "spec/1.0/conformance/streams",
+          "cases": [
+            "chunk-conflicting-role-fatal",
+            "chunk-conflicting-tool-name-fatal",
+            "chunk-expansion-assembles",
+            "chunk-repeat-identical-accepted",
+            "custom-closes-chunk-stream-fatal",
+            "first-chunk-missing-id-fatal",
+            "first-tool-chunk-missing-name-fatal",
+            "raw-does-not-close-chunk-stream"
+          ],
+          "ticket": "FORMA-470"
+        }
+      ]
+    },
+    {
+      "id": "agui-tool-calls",
+      "protocol": "ag-ui",
+      "title": "Tool calls, chunks and results",
+      "status": "adopt",
+      "use": "Page tools, approvals",
+      "rule": null,
+      "ticket": [
+        "FORMA-470"
+      ],
+      "covers": [
+        {
+          "suite": "spec/1.0/conformance/streams",
+          "cases": [
+            "tool-call-triad-assembles",
+            "tool-result-file-source-passes-through",
+            "tool-result-parts-mint-tool-message"
+          ],
+          "ticket": "FORMA-470"
+        }
+      ]
+    },
+    {
+      "id": "agui-page-tools",
+      "protocol": "ag-ui",
+      "title": "Tools the page runs",
+      "status": "adapt",
+      "use": "Approvals",
+      "rule": "A registry the page controls. Side effects need consent. The server accepts a result only for a call it issued.",
+      "ticket": [
+        "FORMA-467",
+        "FORMA-470",
+        "FORMA-518"
+      ],
+      "covers": []
+    },
+    {
+      "id": "agui-state",
+      "protocol": "ag-ui",
+      "title": "State snapshots and changes",
+      "status": "adopt",
+      "use": "The dashboard",
+      "rule": "A complete JSON Patch that refuses prototype keys",
+      "ticket": [
+        "FORMA-473"
+      ],
+      "covers": [
+        {
+          "suite": "spec/1.0/conformance/streams",
+          "cases": [
+            "state-delta-applies",
+            "state-delta-unappliable-warns-and-keeps",
+            "state-delta-unknown-op-dropped",
+            "state-falsy-snapshot-applies",
+            "state-null-snapshot-applies",
+            "state-snapshot-replaces",
+            "open-object-patch-op-extras"
+          ],
+          "ticket": "FORMA-473"
+        }
+      ]
+    },
+    {
+      "id": "agui-message-snapshots",
+      "protocol": "ag-ui",
+      "title": "Message snapshots",
+      "status": "adopt",
+      "use": "Threads that survive a reload",
+      "rule": null,
+      "ticket": [
+        "FORMA-471"
+      ],
+      "covers": [
+        {
+          "suite": "spec/1.0/conformance/streams",
+          "cases": [
+            "messages-snapshot-reconciles-by-id",
+            "unknown-part-in-message-list"
+          ],
+          "ticket": "FORMA-471"
+        }
+      ]
+    },
+    {
+      "id": "agui-activity",
+      "protocol": "ag-ui",
+      "title": "Activity snapshots and changes",
+      "status": "adopt",
+      "use": "All of them",
+      "rule": "They carry A2UI",
+      "ticket": [
+        "FORMA-469",
+        "FORMA-484"
+      ],
+      "covers": [
+        {
+          "suite": "spec/1.0/conformance/streams",
+          "cases": [
+            "activity-delta-missing-target-tolerated",
+            "activity-replace-false-preserves",
+            "activity-snapshot-then-delta"
+          ],
+          "ticket": "FORMA-469"
+        }
+      ]
+    },
+    {
+      "id": "agui-metadata",
+      "protocol": "ag-ui",
+      "title": "Metadata and token usage",
+      "status": "adopt",
+      "use": "Cost tracking",
+      "rule": null,
+      "ticket": [
+        "FORMA-471"
+      ],
+      "covers": [
+        {
+          "suite": "spec/1.0/conformance/streams",
+          "cases": [
+            "metadata-merges-last-write-wins",
+            "open-metadata-preserved",
+            "tool-call-metadata-lands-on-the-call"
+          ],
+          "ticket": "FORMA-471"
+        }
+      ]
+    },
+    {
+      "id": "agui-interrupts",
+      "protocol": "ag-ui",
+      "title": "Interrupts and resume",
+      "status": "adapt",
+      "use": "Approvals, platform progress",
+      "rule": "The approval state is held by the server",
+      "ticket": [
+        "FORMA-472",
+        "FORMA-517"
+      ],
+      "covers": [
+        {
+          "suite": "spec/1.0/conformance/streams",
+          "cases": [
+            "run-finished-interrupt-outcome-accepted"
+          ],
+          "ticket": "FORMA-469"
+        }
+      ]
+    },
+    {
+      "id": "agui-version",
+      "protocol": "ag-ui",
+      "title": "Version declaration",
+      "status": "adopt",
+      "use": "All of them",
+      "rule": "A newer minor is survived with a warning",
+      "ticket": [
+        "FORMA-471",
+        "FORMA-474"
+      ],
+      "covers": [
+        {
+          "suite": "spec/1.0/conformance/streams",
+          "cases": [
+            "current-peer-declares-protocol-version",
+            "producer-declares-same-version-quiet"
+          ],
+          "ticket": "FORMA-469"
+        },
+        {
+          "suite": "spec/1.0/conformance/streams",
+          "cases": [
+            "producer-declares-newer-version-warns",
+            "producer-declares-uninterpretable-version-warns"
+          ],
+          "ticket": "FORMA-471"
+        }
+      ]
+    },
+    {
+      "id": "agui-sse",
+      "protocol": "ag-ui",
+      "title": "HTTP with SSE",
+      "status": "adopt",
+      "use": "All of them",
+      "rule": "Same origin only",
+      "ticket": [
+        "FORMA-466",
+        "FORMA-469"
+      ],
+      "covers": []
+    },
+    {
+      "id": "agui-run-request",
+      "protocol": "ag-ui",
+      "title": "What a run request may carry",
+      "status": "adapt",
+      "use": "All of them",
+      "rule": "History comes from the server's store. State, tools, context and forwarded properties are untrusted.",
+      "ticket": [
+        "FORMA-467"
+      ],
+      "covers": []
+    },
+    {
+      "id": "agui-limits",
+      "protocol": "ag-ui",
+      "title": "Reader limits",
+      "status": "adapt",
+      "use": "All of them",
+      "rule": "Caps on line, event and buffer sizes and on events per response",
+      "ticket": [
+        "FORMA-469"
+      ],
+      "covers": []
+    },
+    {
+      "id": "agui-raw-custom",
+      "protocol": "ag-ui",
+      "title": "Raw and custom events",
+      "status": "adopt",
+      "use": "All of them",
+      "rule": "Passed through",
+      "ticket": [
+        "FORMA-469"
+      ],
+      "covers": [
+        {
+          "suite": "spec/1.0/conformance/streams",
+          "cases": [
+            "raw-and-custom-pass-through"
+          ],
+          "ticket": "FORMA-469"
+        }
+      ]
+    },
+    {
+      "id": "agui-reasoning",
+      "protocol": "ag-ui",
+      "title": "Reasoning, including the encrypted value",
+      "status": "later",
+      "use": null,
+      "rule": "Checked against the schema, then passed through unreduced",
+      "ticket": [
+        "FORMA-522"
+      ],
+      "reason": "Only a remote agent sends it, and none is named.",
+      "reopens": "The gateway (FORMA-521) or a named agent.",
+      "covers": [
+        {
+          "suite": "spec/1.0/conformance/streams",
+          "cases": [
+            "reasoning-discipline-verified",
+            "reasoning-span-and-message"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agui-subagents",
+      "protocol": "ag-ui",
+      "title": "Subagents",
+      "status": "later",
+      "use": null,
+      "rule": "Checked against the schema, then passed through unreduced",
+      "ticket": [
+        "FORMA-522"
+      ],
+      "reason": "Only a remote agent sends them, and none is named.",
+      "reopens": "The gateway (FORMA-521) or a named agent.",
+      "covers": [
+        {
+          "suite": "spec/1.0/conformance/streams",
+          "cases": [
+            "run-finished-with-active-subagent-fatal",
+            "subagent-attribution-mismatch-fatal",
+            "subagent-finished-unstarted-fatal",
+            "subagent-terminal-closes-open-chunk-stream",
+            "subagent-unannounced-attribution-accepted"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agui-capabilities",
+      "protocol": "ag-ui",
+      "title": "Declared capabilities",
+      "status": "later",
+      "use": null,
+      "rule": null,
+      "ticket": [
+        "FORMA-522"
+      ],
+      "reason": "Our page is built with our server, so it knows what the server can do.",
+      "reopens": "The gateway (FORMA-521) or a named agent.",
+      "covers": []
+    },
+    {
+      "id": "agui-protobuf",
+      "protocol": "ag-ui",
+      "title": "The protobuf binding",
+      "status": "decline",
+      "use": null,
+      "rule": null,
+      "ticket": [],
+      "reason": "It is optional upstream, and SSE is always required.",
+      "reopens": "A measured need.",
+      "covers": []
+    },
+    {
+      "id": "agui-websocket",
+      "protocol": "ag-ui",
+      "title": "A WebSocket transport",
+      "status": "decline",
+      "use": null,
+      "rule": null,
+      "ticket": [],
+      "reason": "Upstream does not specify one.",
+      "reopens": "Upstream specifies one.",
+      "covers": []
+    },
+    {
+      "id": "agui-old-peers",
+      "protocol": "ag-ui",
+      "title": "Shims for peers older than 1.0",
+      "status": "decline",
+      "use": null,
+      "rule": null,
+      "ticket": [],
+      "reason": "Forma speaks 1.x only. The specification allows a client to translate for an older peer (MAY), and recommends translating a retired shape until its translation expires (SHOULD). We depart from that recommendation: a retired event is dropped with a warning, like any unknown one.",
+      "reopens": "A named peer older than 1.0.",
+      "covers": [
+        {
+          "suite": "spec/1.0/conformance/streams",
+          "cases": [
+            "era-0-0-39-flattens-content",
+            "era-0-0-45-thinking-translated",
+            "era-0-0-47-upgrades-binary-content",
+            "era-0-0-57-subagent-dropped-with-warning",
+            "era-current-peer-keeps-modern-content",
+            "era-pinned-peer-omits-protocol-version"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agui-role-fatal",
+      "protocol": "ag-ui",
+      "title": "An unknown message role ends the run",
+      "status": "decline",
+      "use": null,
+      "rule": null,
+      "ticket": [],
+      "reason": "The corpus says this stream pins a gap of the reference client: the specification wants the unknown value stripped. We follow the specification.",
+      "reopens": "Upstream changes the rule or the stream.",
+      "covers": [
+        {
+          "suite": "spec/1.0/conformance/streams",
+          "cases": [
+            "unknown-enum-value-role-fatal"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "forma-changes-only",
+      "protocol": "ag-ui",
+      "title": "Updates that send only what changed",
+      "status": "addition",
+      "use": "The dashboard",
+      "rule": null,
+      "ticket": [
+        "FORMA-484"
+      ],
+      "where": "The request's `forwardedProps.forma.surface`, naming the surface and what the page already shows",
+      "versionField": "`forwardedProps.forma.surface.version`",
+      "peer": "Ignores it and sends full paints",
+      "discussion": "JSON Patch for updates (#1316)",
+      "covers": []
+    },
+    {
+      "id": "forma-full-paint-after-failure",
+      "protocol": "ag-ui",
+      "title": "A run that does not finish makes the next request a full paint",
+      "status": "addition",
+      "use": "The dashboard",
+      "rule": null,
+      "ticket": [
+        "FORMA-484"
+      ],
+      "where": "Nothing on the wire: the page leaves `forwardedProps.forma.surface` out",
+      "versionField": "Not needed",
+      "peer": "Is not affected",
+      "covers": []
+    },
+    {
+      "id": "forma-paint",
+      "protocol": "ag-ui",
+      "title": "Draw the state I sent: Undo",
+      "status": "addition",
+      "use": "The dashboard",
+      "rule": null,
+      "ticket": [
+        "FORMA-484"
+      ],
+      "where": "The request's `forwardedProps.forma.paint`",
+      "versionField": "`forwardedProps.forma.paint.version`",
+      "peer": "Ignores it, and may answer the last message again",
+      "covers": []
+    },
+    {
+      "id": "forma-a2ui-messages",
+      "protocol": "ag-ui",
+      "title": "A2UI's reports, capabilities and data model on the way to the agent",
+      "status": "addition",
+      "use": "The dashboard, a platform card",
+      "rule": null,
+      "ticket": [
+        "FORMA-479",
+        "FORMA-484"
+      ],
+      "where": "The request's `forwardedProps.forma.a2ui`, under A2UI's own names. The same name is reserved for a custom event to the page",
+      "versionField": "`forwardedProps.forma.a2ui.version`",
+      "peer": "Ignores it. It still reads the preferred catalog from the context entry upstream's middleware uses",
+      "covers": []
+    },
+    {
+      "id": "forma-replay",
+      "protocol": "ag-ui",
+      "title": "Replay after a reload",
+      "status": "addition",
+      "use": "Threads that survive a reload",
+      "rule": null,
+      "ticket": [
+        "FORMA-520"
+      ],
+      "where": "The request's `forwardedProps.forma.replay` asks for it. The answer is snapshots, from the server's store. A page whose messages show that it missed something gets them without asking, at the head of its next run",
+      "versionField": "`forwardedProps.forma.replay.version`, and `metadata.forma.version` on the snapshot of a conversation that is not whole",
+      "peer": "A client reads ordinary snapshots. An agent ignores the ask, and may answer the last message again",
+      "discussion": "Reconnect and replay (#4620)",
+      "covers": []
+    },
+    {
+      "id": "forma-step-details",
+      "protocol": "ag-ui",
+      "title": "Step details for the inspector",
+      "status": "addition",
+      "use": "The dashboard",
+      "rule": null,
+      "ticket": [
+        "FORMA-525"
+      ],
+      "where": "`metadata.forma` on step events",
+      "versionField": "`metadata.forma.version`",
+      "peer": "Ignores it",
+      "covers": []
+    },
+    {
+      "id": "forma-input-dropped",
+      "protocol": "ag-ui",
+      "title": "What the trust policy dropped",
+      "status": "addition",
+      "use": "All of them",
+      "rule": null,
+      "ticket": [
+        "FORMA-467"
+      ],
+      "where": "A custom event named `forma.input.dropped`",
+      "versionField": "`value.version`",
+      "peer": "Passes it through or ignores it",
+      "covers": []
+    },
+    {
+      "id": "forma-placeholder-hint",
+      "protocol": "a2ui",
+      "title": "The placeholder hint",
+      "status": "addition",
+      "use": "The dashboard with a model",
+      "rule": null,
+      "ticket": [
+        "FORMA-497"
+      ],
+      "where": "Component metadata: `@metadata.extensions.dev_getforma_placeholder`, whose `lines` says how high each child will be, by its id",
+      "versionField": "`version` inside the entry",
+      "peer": "Keeps it and ignores it",
+      "discussion": "Missing components while streaming (#2013)",
+      "covers": []
+    },
+    {
+      "id": "forma-key-hint",
+      "protocol": "a2ui",
+      "title": "The key hint for list children",
+      "status": "addition",
+      "use": "The dashboard",
+      "rule": null,
+      "ticket": [
+        "FORMA-490"
+      ],
+      "where": "Component metadata: `@metadata.extensions.dev_getforma_key`, whose `path` names the field of a row",
+      "versionField": "`version` inside the entry",
+      "peer": "Ignores it and matches by position",
+      "discussion": "Unkeyed children (#1745)",
+      "covers": []
+    },
+    {
+      "id": "forma-action-list",
+      "protocol": "a2ui",
+      "title": "The actions a component can raise",
+      "status": "addition",
+      "use": "The dashboard with a model",
+      "rule": null,
+      "ticket": [
+        "FORMA-488"
+      ],
+      "where": "The catalog document: `metadata.extensions.dev_getforma_actions` on a component",
+      "versionField": "`version` inside the entry",
+      "peer": "Ignores it",
+      "covers": []
+    },
+    {
+      "id": "forma-server-rendering",
+      "protocol": "a2ui",
+      "title": "The server-rendering handshake",
+      "status": "addition",
+      "use": "The dashboard",
+      "rule": null,
+      "ticket": [
+        "FORMA-507",
+        "FORMA-511"
+      ],
+      "where": "A JSON block in the frame of a surface that the server drew, with the paint beside the HTML ([SSR.md](SSR.md) 4.1)",
+      "versionField": "`v` in the block",
+      "peer": "Is not involved: it draws from the stream as usual",
+      "covers": []
+    },
+    {
+      "id": "forma-catalog-ids",
+      "protocol": "a2ui",
+      "title": "Catalog ids",
+      "status": "addition",
+      "use": "The dashboard, a platform card",
+      "rule": null,
+      "ticket": [
+        "FORMA-503"
+      ],
+      "where": "Addresses under `https://getforma.dev/a2ui/catalogs/`",
+      "versionField": "The version is part of the address",
+      "peer": "Treats them as any custom catalog",
+      "covers": []
+    }
+  ]
+}

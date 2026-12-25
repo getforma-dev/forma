@@ -49,7 +49,7 @@ end
   options = (setup.first || {}).fetch('with', {})
   failures << "#{file}/#{name}: literal maintenance Node differs from the pin" unless setup.length == 1 && options['node-version'] == pin && !options.key?('node-version-file')
 end
-%w[core compiler build router create-app].each do |name|
+%w[core compiler build router create-app ag-ui a2ui].each do |name|
   pkg = JSON.parse(File.read(File.join(root, "packages/#{name}/package.json")))
   failures << "#{name}: engines.node must equal the tested floor" unless pkg.dig('engines', 'node') == ">=#{lines.min}"
 end
@@ -67,7 +67,7 @@ failures << 'Node setup does not use the matrix version' unless steps.any? { |s|
 end
 msrv = jobs.fetch('msrv', {})
 actual = msrv.dig('strategy', 'matrix', 'include')
-expected = %w[forma-ir forma-ir-derive forma-server].map do |name|
+expected = %w[forma-ir forma-ir-derive forma-server forma-ag-ui forma-a2ui].map do |name|
   manifest = File.read(File.join(root, "crates/#{name}/Cargo.toml"))
   version = manifest.match(/^rust-version\s*=\s*"([^"]+)"/)&.captures&.first
   abort "#{name}: missing declared rust-version" unless version
@@ -81,4 +81,4 @@ failures << 'MSRV setup does not install the declared floor' unless msrv_steps.a
   failures << "missing mandatory MSRV check: #{command}" unless msrv_steps.any? { |s| s['run'] == command && !s.key?('if') && !s.key?('continue-on-error') }
 end
 abort failures.join("\n") unless failures.empty?
-puts "Toolchain policy: maintenance Node #{pin}, private range, four published floors, dated matrix, and three locked/fresh MSRV checks agree."
+puts "Toolchain policy: maintenance Node #{pin}, private range, published floors, dated matrix, and #{expected.length} locked/fresh MSRV checks agree."

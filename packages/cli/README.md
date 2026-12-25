@@ -6,7 +6,7 @@ signal that would leave the UI stuck on its first value. You can do this in
 the terminal or ask your editor for the same project map, diagnostics and
 diff. Only the CLI can apply the diff or run the app.
 
-**CLI 3.2.3** works with **Forma 3.2.x**, including the **3.2.0** starters.
+**CLI 3.2.6** works with **Forma 3.2.x**, including the **3.2.0** starters.
 It adds `forma add` and `scaffold`, the fifth read-only tool in the project's
 Model Context Protocol (MCP) server. The CLI and framework share a minor
 version and ship on separate schedules. A minor mismatch gives `CLI-001`.
@@ -25,7 +25,7 @@ In the app's `admin/` folder, next to `package.json`, pin the CLI and inspect
 the project.
 
 ```sh
-npm i -D -E @getforma/cli@3.2.3
+npm i -D -E @getforma/cli@3.2.6
 npx --offline --no-install @getforma/cli info
 ```
 
@@ -40,10 +40,10 @@ Omit `--agents claude` to use the CLI on its own, or
 [choose another editor](#connect-an-editor).
 
 ```sh
-npx -y @getforma/cli@3.2.3 new my-app --template minimal --agents claude
+npx -y @getforma/cli@3.2.6 new my-app --template minimal --agents claude
 cd my-app/admin
 npm ci
-npm i -D -E @getforma/cli@3.2.3
+npm i -D -E @getforma/cli@3.2.6
 npx --offline --no-install @getforma/cli info
 ```
 
@@ -210,7 +210,9 @@ approval, trust and autostart settings to you. Start a new session after
 changing the config. If the client disabled the entry, re-enable it first.
 `agents --client claude --check` reports missing or stale files without
 writing them. Add `--skill` during setup to copy the optional `forma-stack`
-skill for any client in the table except Claude Desktop.
+skill for any client in the table except Claude Desktop. A copy that another
+CLI release wrote counts as stale. Forma overwrites no skill copy, and the
+printed next step says how to refresh it.
 
 ### Five things to ask your agent
 
@@ -229,6 +231,9 @@ Before adding the repairs page, try this prompt.
 | Read the project's bundled island recipe | `docs` | `{"target":"recipes/add-island"}` |
 | Preview an island once the page exists | `scaffold` | `{"kind":"island","name":"ArrivalCount","page":"repairs"}` |
 
+In an app with an A2UI catalog, `catalog_diff` says what changed since its last
+release.
+
 The client starts a local process and communicates over standard input and
 output. From the app root the command is
 `node admin/node_modules/@getforma/cli/bin/forma.js mcp`. Clients can also
@@ -240,7 +245,7 @@ its own editor or shell permissions.
 
 For reference work, append `--docs-only` after `mcp` in the client arguments
 and start a fresh session. `docs` and `explain` work without loading the
-compiler or app code. The other three tools stay listed and return `CLI-005`.
+compiler or app code. The other tools stay listed and return `CLI-005`.
 
 ## Verify the change
 
@@ -274,6 +279,9 @@ forma add page <name> --route <path>    # preview a server-rendered page
 forma add island <Name> --page <page>   # preview an interactive island
 forma agents [--client <client>]        # write rules and configure a client
 forma new <name> --template minimal|native-router|dashboard [--agents <client>]
+forma catalog build                     # write the files of the app's A2UI catalogs
+forma catalog check                     # find what is out of date, or changed after its release
+forma catalog diff [<old> [<new>]]      # what changed for a page and for a model
 forma mcp                               # start the read-only server over stdio
 ```
 
@@ -285,7 +293,47 @@ Use `--help` for a command's flags, `--json` for structured output and
 - `forma verify full --timeout <seconds>` changes the 540-second default.
 - `forma docs --search <words>` searches the bundled guides. `forma docs recipes`
   lists the eight recipes.
+- `forma catalog` is for an app that declares [A2UI catalogs](#a2ui-catalogs).
 - `info`, `check` and `docs` accept `--cursor <n>` to continue a long response.
+
+### A2UI catalogs
+
+An A2UI catalog lists the components an agent may draw with. The app declares it
+in a `catalog.ts`, and names that file in the `catalogs` list of `build.ts`. It
+needs `@getforma/a2ui`, which is experimental. An app without a catalog gets one
+sentence that says so.
+
+| Command | What it does |
+| --- | --- |
+| `forma catalog build` | Writes `generated/` beside each `catalog.ts`, as the frontend build does. |
+| `forma catalog check` | Writes nothing. It finds a declaration that is refused, files that are out of date, a published catalog that changed without a new id, and a released document that was edited or deleted. |
+| `forma catalog diff` | Compares two documents, and says whether a page built with the older one can draw what a newer server may send. |
+
+`build` and `check` run the app's `catalog.ts`. `FORMA_CLI_NO_EXEC=1` turns both
+off. `forma check` reads the list and runs nothing. They run that file in their own
+process, so it must only declare. One that calls `process.exit(0)` ends the command
+with status 0 and no answer, a timer that it leaves open keeps the command running,
+and what it writes with `process.stdout.write` stands before the answer.
+
+A released document is kept in `published/v1.json` beside `catalog.ts`. If someone
+edits or deletes that file, only git can tell. So `forma catalog check` compares the
+folder with the last commit, and says so when there is none. In CI the files are the
+last commit, so name the branch that the change goes to, and fetch it first:
+
+```sh
+git fetch --depth=1 origin main
+npx --offline --no-install @getforma/cli catalog check --since FETCH_HEAD
+```
+
+The files must hold that branch too, as the merge commit of a GitHub pull request does.
+Otherwise a version released there in the meantime reads as gone.
+
+`forma catalog diff` compares the newest released version with
+`generated/catalog.json`. Name one or two documents to compare others, each by its
+version (`v1`), its id or its path. An agent has the same as the MCP tool
+`catalog_diff`. It reads only the two documents. So it knows the key of a list by the
+sentence that `rows` adds to it, "No two rows share it.", and knows nothing of `keys`,
+`state` and `derive`, which are not in a document.
 
 ## Exit statuses
 
@@ -308,14 +356,25 @@ verify findings also include a `doc.see` command such as
 `forma explain CHECK-102`.
 
 When Forma dependencies are missing, run `npm ci` if the install directory
-contains `package-lock.json` or `npm-shrinkwrap.json`. Otherwise run `npm install`.
+contains a `package-lock.json` or `npm-shrinkwrap.json` that agrees with
+`package.json`. Otherwise run `npm install`. In an app that pnpm or yarn
+installed, use the command that the CLI prints: it is theirs. No install brings
+a Forma package that `package.json` does not declare: `CLI-003` then prints the
+line that adds it. A shared package or a monorepo root is no app of its own, so
+run `forma` in the app's folder.
+
 The printed command changes to the install directory when needed so npm can
 resolve workspace packages. For example, a stack app with an admin lockfile
-prints `cd admin && npm ci` at the app root.
+prints `cd admin && npm ci` at the app root. Forma's build packages and the
+CLI are dev dependencies. Where npm leaves those out, for example with
+`NODE_ENV=production` or with `omit=dev` in `.npmrc`, each npm install command
+that the CLI suggests ends with `--include=dev`. The program of esbuild is an
+optional dependency. Where npm's variables or the app's `.npmrc` leave those out,
+for example with `omit=optional`, the command ends with `--include=optional`.
 
 | Code | Exit | Meaning | Next |
 | --- | --- | --- | --- |
-| `CLI-001` | 3 | Version mismatch | `npm i -D -E @getforma/cli@<version>` |
+| `CLI-001` | 3 | Version mismatch | `npm i -D -E @getforma/cli@<version> --include=dev` |
 | `CLI-002` | 2 | Path outside the root or not resolvable | Check the path and use a file in the app |
 | `CLI-003` | 3 | No app or missing dependencies | Check the working directory and restore the app dependencies |
 | `CLI-004` | 2 | Ambiguous edit target | Check the named file and place the snippet by hand if supplied |
@@ -336,6 +395,18 @@ prints `cd admin && npm ci` at the app root.
 | `CLI-019` | 3 | Permission denied (cannot read or write here) | Fix the permissions on that path, or pick another path |
 | `CLI-021` | 2 | Cannot edit this file safely (not UTF-8 text, or larger than forma reads) | Save `<file>` as UTF-8 text under 4 MiB (1 MiB for `forma add`), then re-run |
 
+`forma catalog` reports what is wrong with a catalog as an error, and exits 2.
+`forma explain` and [DIAGNOSTICS.md](https://github.com/getforma-dev/forma/blob/main/docs/DIAGNOSTICS.md#catalog-diagnostics)
+explain each code.
+
+| Code | Meaning |
+| --- | --- |
+| `FORMA_E_CATALOG_DECLARATION` | The declaration of a catalog is refused |
+| `FORMA_E_CATALOG_PUBLISHED` | A published catalog changed without a new id |
+| `FORMA_E_CATALOG_OUTDATED` | The generated files of a catalog are out of date |
+| `FORMA_E_CATALOG_RELEASE_EDITED` | A released catalog document was edited |
+| `FORMA_E_CATALOG_RELEASE_GONE` | A released catalog document is gone |
+
 When a build, server or route check fails without a more specific Forma
 code, `forma verify` reports a `VERIFY` finding and exits 2.
 
@@ -352,7 +423,11 @@ code, `forma verify` reports a `VERIFY` finding and exits 2.
 Run these commands in `packages/cli` in the
 [Forma repository](https://github.com/getforma-dev/forma/tree/main/packages/cli).
 This package has its own `npm-shrinkwrap.json`, CI job and test suites
-outside the root npm workspaces.
+outside the root npm workspaces. Use npm 11 or older here, because npm 12
+does not read `npm-shrinkwrap.json`. The committed lock includes the
+development tools and the published one leaves them out. To make the
+package as it is published, run
+`node scripts/qualify-bridge.mjs --skip-e2e --out <folder>`, not `npm pack`.
 
 ```sh
 npm ci --ignore-scripts
@@ -374,6 +449,7 @@ npm test -- mcp parity mcp-budget        # MCP results and CLI parity
 npm test -- mcp-flags mcp-nonet          # binding, docs-only mode and network checks
 npm test -- verify lifecycle exec-guard  # parsers and process lifecycle
 npm test -- agents new                   # agent configuration and new apps
+npm test -- catalog                      # A2UI catalogs, with the generator bundled from its source
 npm test -- scaffold-                    # page and island diffs by template
 node scripts/e2e.mjs                     # packed CLI and MCP tools in fresh 3.2.0 apps
 node scripts/agent-e2e.mjs               # scripted terminal and MCP sessions
@@ -392,8 +468,8 @@ node scripts/check-skill.mjs
 
 #### Project MCP server
 
-The `forma-stack` server exposes `info`, `check`, `explain`, `docs` and
-`scaffold`. The path of the installed CLI selects the app, independently
+The `forma-stack` server exposes `info`, `check`, `explain`, `docs`,
+`scaffold` and `catalog_diff`. The path of the installed CLI selects the app, independently
 of the client's working directory. A client launched at the app root can
 use `node admin/node_modules/@getforma/cli/bin/forma.js mcp`. Other clients
 can supply the absolute path to the same file. There is no `--root` option.
@@ -413,8 +489,8 @@ call abandons a bundle at its deadline or meets a service that died (at once
 when no other call holds the service, otherwise when the last one lets go);
 the next call starts a new one (D57, D65d). `forma mcp --docs-only`
 serves `explain` and `docs` only and loads no compiler, TypeScript or app code;
-`check`, `info` and `scaffold` stay listed and answer `CLI-005`. The first two
-give shell instructions. For `scaffold`, the command opens help. Follow the
+`check`, `info`, `scaffold` and `catalog_diff` stay listed and answer `CLI-005`. The
+first two give shell instructions. For the others, the command opens help. Follow the
 working directory in the message. For a check with
 a server log, run the local CLI from the app root so the relative log path
 still points to the same file. If the message asks for the original path,
@@ -451,7 +527,10 @@ and writes none. No approval, trust or autostart setting is ever written.
 `--skill` copies the bundled `forma-stack` skill to where the client reads
 project skills: `.claude/skills/forma-stack/` for claude,
 `.agents/skills/forma-stack/` for codex and cursor, `.github/skills/forma-stack/` for vscode; claude-desktop has none. `--check` writes
-nothing and exits 2 when a file is missing or stale. It runs nothing.
+nothing and exits 2 when a file is missing or stale. With or without `--skill`,
+a named client's skill copy whose install lines name another CLI version is
+stale too. One that differs from the shipped skill in another way is an `info` line, and
+`CLI-009` with `--skill`. It runs nothing.
 
 `forma new <name> --template minimal|native-router|dashboard [--agents <client>]`
 (step 3.3) runs the exact `@getforma/create-app@3.2.0` this package depends on,
@@ -493,7 +572,9 @@ missing or repeated one is `CLI-004`, whose snippet is the whole page, part by
 part. A name that the code of the page uses and `src/main.rs` does not import
 is `CLI-004` too, with the same snippet. So is an `Arc::new(AppState {` literal
 that is not below `pages.finalize()` in its block, since the bind put in before
-that line declares what the literal reads. The page takes minimal's shape,
+that line declares what the literal reads. Where `Cargo.toml` has no
+`forma-ir`, which the code of the page uses, the snippet has a part for it: the
+`cargo add` line that adds it. The page takes minimal's shape,
 which reads its route's mode from the manifest, where the code of `src/main.rs`
 (without its comments and strings) has all of minimal's marks of it
 (`Option<PageHandle<`, `manifest.route(`, `RouteMode::`, `PageConfig {`,
@@ -545,15 +626,24 @@ snippet, except in the shell's text form, which prints all of it.
 - `lint` (`src/core/lint.ts`): `CHECK-101`, a signal or memo that can change
   read once as a JSX child or non-event attribute (the rule of the 3.3
   compiler's `BUILD-304`, skipped when the installed compiler has it), on every
-  entry and the modules it imports (one outside the app root is named in an info
-  line, not read); `CHECK-102` (a note), a mounted SSR page
+  entry and the modules it imports, by a relative path, an alias of
+  `tsconfig.json` or the name of a package that npm links from inside the app
+  (`src/core/app-imports.ts`; an import that the build drops, such as one whose
+  names are used only as types, is not followed; a module, a folder or a linked
+  package outside the app root is named in an info line, not read, and so is an
+  import that leads to no file); `CHECK-102` (a note), a mounted SSR page
   missing from `ssrEntryPoints`; `CHECK-103` at the parser location when `build.ts` has a syntax error (exit 2), or a note for a valid `build.ts` whose
   entries are not a plain literal, or that has no `entryPoints`, so the check
   could not find the pages without running it and points to `forma verify build`;
   `CHECK-001` when a declared page entry is a directory or its path goes through a dangling link or link loop. An entry outside the app root keeps the containment skip. The same code reports a file that the build will open and that is not there: a browser
   page's entry, a relative import in its modules, or (a note) a navigation
-  group's client; and a relative import the build keeps of a file esbuild has
-  no loader for (`.svg`), in esbuild's words;
+  group's client; and an import that the build keeps of a file that esbuild has no
+  loader for (`.svg`), wherever the file is and however the import is written, in
+  esbuild's words; and a file of the app that a browser page's build loads and
+  that the installed esbuild refuses by the loader of its extension: a syntax
+  error, JSX or types in a `.js` file, or JSON with a comment or a trailing
+  comma, which a `package.json` that the build of any page reads may not hold
+  either;
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
   `tsconfig.json` with `noEmit`, each error as `TS<number>` at file:line:col,
   warm on a second call in the same process; `--no-types` skips it. It uses
@@ -593,6 +683,24 @@ in one info line.
 and warnings (`CHECK-102`, `CHECK-103`, `CHECK-001` of a navigation group's
 client, a non-strict compiler note, a TypeScript warning) are listed, but the
 check exits 0 with `ok: true` (`done` stays false).
+
+#### A2UI catalogs
+
+`forma catalog` is built in `src/commands/catalog.ts`. `build` and `check` call
+`runCatalogs` of the app's own `@getforma/build/catalogs`, which bundles and runs each
+`catalog.ts` and calls `writeCatalog` of the app's own `@getforma/a2ui`, so the CLI
+holds no copy of either. This is the app's own code, in this process. `check` then asks
+git for the released documents of a commit (`src/core/catalog-history.ts`): `rev-parse`,
+`ls-tree` and `cat-file` only, which run no hook and no filter. For both reasons the
+command is in `EXEC_ALLOWED`, and has no MCP tool.
+
+`diff` (`src/core/catalog-diff.ts`) reads two documents inside the app root and runs
+nothing, so the MCP tool `catalog_diff` is the same code. It says that an older page draws
+a change only where everything the newer document allows was allowed before. Its test
+holds that against the check that a page runs on a message.
+
+The five codes and their words are in `src/core/catalog-codes.ts`. A test holds them equal
+to `docs/DIAGNOSTICS.md`.
 
 #### Project inspection
 
@@ -667,7 +775,7 @@ npm run bundle-knowledge -- --tag v3.2.0 --vendor-site <site checkout> --commit 
 `recipes/index.json` and rehashes the manifest (`--check` fails until you do).
 Each recipe stays within 1,200 tokens, estimated as ceil(characters / 4).
 
-`skills/forma-stack/SKILL.md` is the portable skill for 3.2.3: the install
+`skills/forma-stack/SKILL.md` is the portable skill for 3.2.6: the install
 lines, the CLI loop and the done rule.
 
 `templates/agents-block.md` and `templates/agents-block.v0.md` are the managed

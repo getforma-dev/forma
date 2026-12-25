@@ -307,3 +307,26 @@ packages/cli/tests/goldens/** text eol=lf -whitespace
 # The inventory comparison hashes the original crate and the reviewed GitHub asset.
 scripts/fixtures/forma-ir-derive-0.0.0.crate binary
 docs/release/forma-ir-derive-0.0.0.inventory.json text eol=lf
+
+# The vendored agent UI standards are compared with MANIFEST.sha256 byte for byte
+# (scripts/agent-ui-vendor.test.mjs), so checkout must never rewrite them.
+spec/vendor/*/upstream/** -text linguist-vendored
+spec/vendor/*/MANIFEST.sha256 text eol=lf
+
+# The tests of agent UI read committed files line by line or compare them byte for
+# byte: the snippets of a README, the examples of a design document, generated
+# catalogs, declarations that a test edits, the trace of the benchmark. A model also gets some of them as
+# they are (crates/forma-a2ui/src/agent/rules.md).
+/packages/ag-ui/** text eol=lf
+/packages/a2ui/** text eol=lf
+/crates/forma-ag-ui/** text eol=lf
+/crates/forma-a2ui/** text eol=lf
+/docs/design/agent-ui/** text eol=lf
+/spec/agent-ui/** text eol=lf
+/bench/agent-ui/** text eol=lf
+# The pictures that the gallery's tests compare are no text: a rule that rewrote a line ending in one would break it.
+/packages/a2ui/e2e/pixels/** binary
+
+# The AG-UI frames are compared with the encoder's output byte for byte
+# (crates/forma-ag-ui/tests/sse.rs), and an event stream ends its lines in LF.
+crates/forma-ag-ui/tests/fixtures/*.sse text eol=lf

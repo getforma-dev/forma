@@ -1,0 +1,30 @@
+[
+  {
+    "version": "v0.9",
+    "updateComponents": {
+      "surfaceId": "conformance",
+      "components": [
+        {
+          "component": "Text",
+          "id": "panel__text_1",
+          "text": "First Item"
+        },
+        {
+          "component": "Text",
+          "id": "panel__text_2",
+          "text": "Second Item"
+        },
+        {
+          "component": "Column",
+          "id": "panel__column_1",
+          "children": ["panel__text_1", "panel__text_2"]
+        },
+        {
+          "component": "Card",
+          "id": "panel",
+          "child": "panel__column_1"
+        }
+      ]
+    }
+  }
+]

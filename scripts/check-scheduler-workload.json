@@ -35,7 +35,7 @@
     },
     {
       "id": "s08",
-      "label": "cargo test --locked -p forma-server --all-features"
+      "label": "cargo test --locked -p forma-server --all-features, and the agent UI crates"
     },
     {
       "id": "s09",
@@ -47,7 +47,7 @@
     },
     {
       "id": "s11",
-      "label": "npm run build (compiler, build, core, router, create-app)"
+      "label": "npm run build (compiler, build, core, router, ag-ui, a2ui, create-app)"
     },
     {
       "id": "s12",
@@ -128,6 +128,14 @@
     {
       "id": "s31",
       "label": "N3: actual indexed public-set timing, serial Chromium"
+    },
+    {
+      "id": "s32",
+      "label": "agent UI: types, packed public exports, sizes, source guard, inventory and vendored specs, the renderer in Chromium"
+    },
+    {
+      "id": "s33",
+      "label": "agent UI: the official AG-UI schema and client against our producer and reader"
     }
   ],
   "serial": [
@@ -162,13 +170,17 @@
     "s28",
     "s29",
     "s30",
-    "s31"
+    "s31",
+    "s32",
+    "s33"
   ],
   "beforeFork": [
     "s07",
     "s08",
     "scheduler-controls",
     "s20",
+    "s32",
+    "s33",
     "s22",
     "s23",
     "s24",

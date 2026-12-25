@@ -1,0 +1,95 @@
+{
+  "name": "@getforma/a2ui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A2UI 1.0 for Forma: draw a screen an agent composed, from the components your page was built with",
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "types": "./dist/index.d.ts",
+  "module": "./dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./engine": {
+      "types": "./dist/engine.d.ts",
+      "default": "./dist/engine.js"
+    },
+    "./basic": {
+      "types": "./dist/basic.d.ts",
+      "default": "./dist/basic.js"
+    },
+    "./basic.css": "./dist/basic.css",
+    "./ag-ui": {
+      "types": "./dist/ag-ui.d.ts",
+      "default": "./dist/ag-ui.js"
+    },
+    "./approvals": {
+      "types": "./dist/approvals.d.ts",
+      "default": "./dist/approvals.js"
+    },
+    "./define": {
+      "types": "./dist/define.d.ts",
+      "default": "./dist/define.js"
+    },
+    "./build": {
+      "types": "./dist/build.d.ts",
+      "default": "./dist/build.js"
+    },
+    "./inspector": {
+      "types": "./dist/inspector.d.ts",
+      "default": "./dist/inspector.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.e2e.json",
+    "test": "vitest run",
+    "test:browser": "playwright test",
+    "test:pixels": "playwright test --config playwright.pixels.config.ts",
+    "gallery": "node gallery/serve.mjs",
+    "check:pack": "publint && attw --pack . --profile esm-only --exclude-entrypoints ./basic.css"
+  },
+  "peerDependencies": {
+    "@getforma/ag-ui": "^0.1.0",
+    "@getforma/core": "^3.2.0"
+  },
+  "peerDependenciesMeta": {
+    "@getforma/ag-ui": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
+    "@getforma/compiler": "^3.2.0",
+    "axe-core": "4.14.0",
+    "happy-dom": "^21.0.4",
+    "publint": "^0.3.23",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.11"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "author": "Forma <victor@getforma.dev>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getforma-dev/forma.git",
+    "directory": "packages/a2ui"
+  }
+}

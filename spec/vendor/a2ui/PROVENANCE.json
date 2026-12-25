@@ -1,0 +1,24 @@
+{
+  "name": "a2ui",
+  "standard": "A2UI 1.0",
+  "repository": "https://github.com/a2ui-project/a2ui",
+  "commit": "c2e13e5a6018f0a4305a808212bcfe155e8262e0",
+  "committed": "2026-12-23T15:32:21-08:00",
+  "retrieved": "2026-12-24",
+  "license": "Apache-2.0",
+  "licenseFile": "upstream/LICENSE",
+  "include": [
+    "LICENSE",
+    "blueprints/README.md",
+    "blueprints/features/",
+    "blueprints/modules/",
+    "catalogs/basic/v1/",
+    "conformance/",
+    "specification/v1_0/"
+  ],
+  "exclude": [
+    ".gitignore",
+    "package.json",
+    "pyproject.toml"
+  ]
+}

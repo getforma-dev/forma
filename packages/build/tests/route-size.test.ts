@@ -18,6 +18,7 @@ import { build } from './helpers/named-build';
 import { generateManifest } from '../src/manifest';
 import type { EntryProducts } from '../src/entry-products';
 import {
+  AGENT_UI_CEILING_GZIP,
   CANVAS_JAVASCRIPT_CEILING_GZIP,
   FORMA_CODE_CEILING_GZIP,
   PAGE_JAVASCRIPT_CEILING_GZIP,
@@ -115,6 +116,83 @@ function route(name: string, routeClass: RouteClass, { forma = 0, application = 
     : [];
   return assembleRoute(name, routeClass, canvas, files, worker > 0 ? bytesOf(worker) : none);
 }
+
+describe('the agent UI packages have an allowance of their own (FORMA-459)', () => {
+  const agentRoute = (agentUi: number, forma: number, application: number, routeClass: RouteClass = 'islands', canvas = false) =>
+    assembleRoute('/chat', routeClass, canvas, [
+      { file: 'chat.abc12345.js', ...bytesOf(forma + agentUi + application), forma: bytesOf(forma), agentUi: bytesOf(agentUi) },
+    ]);
+
+  it('measures both packages apart from core and raises only the JavaScript ceiling of the route that bundles them', async () => {
+    const { root, dist, config } = fixture();
+    const agentUiPad = 6000, protocolPad = 2000;
+    standIn(root, '@getforma/a2ui', padding(agentUiPad, 11));
+    standIn(root, '@getforma/ag-ui', padding(protocolPad, 12));
+    writeFileSync(
+      join(root, 'src/about.ts'),
+      'import { h, PAD as CORE } from "@getforma/core"; import { PAD as A2UI } from "@getforma/a2ui"; import { PAD as AG_UI } from "@getforma/ag-ui";\n' +
+        'globalThis.surface = [h, CORE, A2UI, AG_UI];',
+    );
+    const lines: string[] = [];
+    const log = console.log;
+    console.log = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
+    let result;
+    try { result = await build(config); } finally { console.log = log; }
+    const surface = result.sizes.find((size) => size.route === '/about')!;
+    expect(surface.agentUi!.raw).toBeGreaterThanOrEqual(agentUiPad + protocolPad);
+    expect(surface.agentUi!.raw).toBeLessThan(agentUiPad + protocolPad + 200);
+    expect(surface.forma.raw).toBeGreaterThanOrEqual(CORE_PAD);
+    expect(surface.forma.raw).toBeLessThan(CORE_PAD + 200);
+    expect(surface.forma.gzip + surface.agentUi!.gzip + surface.application.gzip).toBe(surface.gzip);
+    expect(surface.agentUi!.gzip).toBeLessThan(68_500);
+    expect(surface.ceilings).toEqual({ forma: 28_420, javascript: 76_800 + surface.agentUi!.gzip, agentUi: 68_500 });
+    expect(surface.budget!.metrics.agentUi).toMatchObject({ actual: surface.agentUi!.gzip, effective: { warning: 61_650, error: 68_500 }, severity: 'ok' });
+    expect(lines.join('\n')).toMatch(/\/about +whole-page mount +Forma [\d,]+ of 28,420 B +agent UI [\d,]+ of 68,500 B +JavaScript [\d,]+ of [\d,]+ B/);
+    expect(lines.join('\n')).toContain(` of ${(76_800 + surface.agentUi!.gzip).toLocaleString('en-US')} B`);
+
+    // The other routes of the same application carry no trace of it.
+    const report = JSON.parse(readFileSync(join(dist, 'size-report.json'), 'utf8'));
+    expect(report.routes.filter((size: object) => JSON.stringify(size).includes('agentUi')).map((size: { route: string }) => size.route)).toEqual(['/about']);
+    expect(report.ceilings).toEqual(LIMITS);
+  });
+
+  it('passes at both ceilings and fails one byte over either, naming the figure', () => {
+    expect(AGENT_UI_CEILING_GZIP).toBe(68_500);
+    expect(agentRoute(68_500, 28_420, 0).exceeded).toEqual([]);
+    const agentUi = agentRoute(68_501, 28_420, 0);
+    expect(agentUi.exceeded).toEqual(['agentUi']);
+    expect(routeSizeFailure([agentUi])!.message).toContain('/chat (islands) agent UI code 68,501 B against 68,500 B (chat.abc12345.js)');
+    // Neither allowance can be spent on the other's code.
+    const forma = agentRoute(1, 28_421, 0);
+    expect(forma.exceeded).toEqual(['forma']);
+    expect(routeSizeFailure([forma])!.message).toContain('Forma code 28,421 B against 28,420 B');
+  });
+
+  it('adds the measured agent UI bytes, up to 68,500 B, to the JavaScript ceiling of every class that may ship any', () => {
+    expect(agentRoute(68_500, 0, 76_800).exceeded).toEqual([]);
+    expect(agentRoute(68_500, 0, 76_801).exceeded).toEqual(['javascript']);
+    // One byte of agent UI code makes room for one byte, not for 68,500 B of the application's own.
+    expect(agentRoute(1, 0, 76_800).exceeded).toEqual([]);
+    expect(agentRoute(1, 0, 76_801).exceeded).toEqual(['javascript']);
+    for (const [routeClass, canvas] of [['islands', false], ['islands', true], ['whole-page-mount', false], ['navigation-group', false]] as const) {
+      const plain = routeCeilings(routeClass, canvas);
+      expect(plain).not.toHaveProperty('agentUi');
+      for (const [measured, added] of [[0, 0], [20_000, 20_000], [68_500, 68_500], [68_501, 68_500]] as const) {
+        expect(routeCeilings(routeClass, canvas, measured)).toEqual({ forma: plain.forma, javascript: plain.javascript + added, agentUi: 68_500 });
+      }
+    }
+    expect(routeCeilings('no-interactive-region', false, 1_000)).toEqual({ forma: 0, javascript: 0 });
+    expect(agentRoute(1, 0, 0, 'no-interactive-region').exceeded).toContain('javascript');
+  });
+
+  it('fails a build whose agent UI code is over the allowance', async () => {
+    const { root, dist, config } = fixture();
+    standIn(root, '@getforma/a2ui', padding(120_000, 13));
+    writeFileSync(join(root, 'src/about.ts'), 'import { PAD } from "@getforma/a2ui"; globalThis.surface = PAD;');
+    await expect(build(config)).rejects.toThrow(/BUILD-819 .*: \/about \(whole-page mount\) agent UI code [\d,]+ B against 68,500 B/);
+    expect(existsSync(dist)).toBe(false);
+  });
+});
 
 describe('the size report per route (FORMA-021, FORMA-190)', () => {
   it('holds optional router code to the same Forma ceiling as core', async () => {

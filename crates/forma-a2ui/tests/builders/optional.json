@@ -1,0 +1,12 @@
+{
+  "protocolVersion": "1.0",
+  "catalogId": "https://example.com/catalogs/optional/v1/catalog.json",
+  "components": {},
+  "functions": {
+    "now": {
+      "type": "object", "returnType": "string",
+      "properties": { "@call": { "const": "now" }, "args": { "type": "object", "properties": { "zone": { "type": "string" } } } },
+      "required": ["@call"]
+    }
+  }
+}

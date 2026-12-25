@@ -1,0 +1,72 @@
+name: Weekly agent UI upstream report
+
+# FORMA-458, FORMA-481. Compares the vendored A2UI and AG-UI sources with
+# upstream, tries our generators and gates on what is newer, and keeps one open
+# issue up to date. It moves no pin and changes no file. What it fetches is data:
+# only our own code runs, in a copy, without the job's token or environment.
+on:
+  schedule:
+    - cron: '23 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: agent-ui-upstream
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: github.repository == 'getforma-dev/forma'
+    runs-on: ubuntu-24.04
+    # Measured on an Apple M-series, with nothing built: 35 s for the report. The install and the first build of the crates come on top.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - name: Install the locked test tools
+        run: npm ci --ignore-scripts
+      - name: Build what the gates import
+        run: npm run build -w packages/core
+      - name: Fetch the locked crates, because the rehearsal has no network
+        run: cargo fetch --locked
+      - name: Compare with each default branch and newest tag, and rehearse what is newer
+        run: |
+          node scripts/agent-ui-sync.mjs --weekly > "$RUNNER_TEMP/report.md"
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Open or update the one report issue
+        # The only step that holds the job token. The report reaches it as a file.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: 'Agent UI standards: upstream report'
+        run: |
+          number=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq 'map(select(.pull_request == null and .title == env.TITLE)) | .[0].number // empty')
+          if [ -n "$number" ]; then
+            # GitHub notifies nobody of an edited body, so a new decision is also a comment.
+            # The report's last line is the decision, in our own words only.
+            previous=$(gh api "repos/$GITHUB_REPOSITORY/issues/$number" --jq .body)
+            decision=$(tail -n 1 "$RUNNER_TEMP/report.md")
+            if [ "$(tail -n 1 <<< "$previous" | tr -d '\r')" != "$decision" ]; then
+              gh api --silent --method POST "repos/$GITHUB_REPOSITORY/issues/$number/comments" -f "body=$decision"
+            fi
+            gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/$number" -F "body=@$RUNNER_TEMP/report.md"
+          elif [ "$(head -n 1 "$RUNNER_TEMP/report.md")" != '<!-- agent-ui-sync: no change -->' ]; then
+            gh api --silent --method POST "repos/$GITHUB_REPOSITORY/issues" -f "title=$TITLE" -F "body=@$RUNNER_TEMP/report.md"
+          fi
+      - name: Fail when a comparison could not be made
+        run: |
+          if [ "$(head -n 1 "$RUNNER_TEMP/report.md")" = '<!-- agent-ui-sync: incomplete -->' ]; then
+            echo '::error::A comparison with upstream failed. The report names it.'
+            exit 1
+          fi

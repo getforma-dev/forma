@@ -148,6 +148,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   mkdirSync(evidence); // Evidence must be fresh and outside root Playwright output.
   const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT }).toString().split('\0').filter(Boolean);
   const products = ['packages/core/dist', 'packages/compiler/dist', 'packages/build/dist', 'packages/router/dist',
+    'packages/ag-ui/dist', 'packages/a2ui/dist',
     'packages/core/e2e/fixtures', 'e2e/fixtures/formajs-runtime.global.js', 'e2e/fixtures/formajs.global.js',
     'e2e/ssr/out', 'e2e/frame/out', 'e2e/skew/out'];
   // Fixture-app test rebuilds are B-owned. CLI dist, npm tarballs/caches,

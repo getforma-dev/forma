@@ -14,6 +14,8 @@ export function generateManifest(
   products: EntryProducts = new Map(),
   identity?: string,
   retained: ReadonlySet<string> = new Set(),
+  /** Catalog documents, by their path under outputDir: the only files that are not directly in it. */
+  documents: Iterable<string> = [],
 ): { manifest: AssetManifest; warnings: string[]; classes: Record<string, RouteClass> } {
   const distDir = config.outputDir;
   const BUDGET_THRESHOLD = config.budgetThreshold ?? 200_000;
@@ -135,7 +137,7 @@ export function generateManifest(
   const immutable = new Set(Object.entries(assets).filter(([logical, file]) => logical !== file).map(([, file]) => file));
   if (!config.watch) for (const file of graphFiles) immutable.add(file);
   const metadata: Record<string, AssetMetadata> = {};
-  for (const file of readdirSync(distDir).sort()) {
+  for (const file of [...readdirSync(distDir), ...documents].sort()) {
     if (file === 'manifest.json' || file === 'size-report.json' || file === 'sw.js' || /\.(?:br|gz)$/.test(file)) continue;
     if (!statSync(join(distDir, file)).isFile()) continue;
     // A retained file (retention.ts) is the previous release's, kept for tabs still open

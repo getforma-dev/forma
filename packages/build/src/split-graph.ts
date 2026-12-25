@@ -10,6 +10,18 @@ export interface SplitGraph {
   files: Set<string>;
 }
 
+/** The graphs of one build as one: what the manifest, the worker and the size
+ * report read. */
+export function mergeGraphs(graphs: Iterable<SplitGraph>): SplitGraph {
+  const merged: SplitGraph = { assets: {}, staticDependencies: {}, files: new Set() };
+  for (const graph of graphs) {
+    Object.assign(merged.assets, graph.assets);
+    Object.assign(merged.staticDependencies, graph.staticDependencies);
+    for (const file of graph.files) merged.files.add(file);
+  }
+  return merged;
+}
+
 /** esbuild hashes depend on linked chunks. Renaming those files afterward breaks
  * both static and dynamic imports; preserve this graph as one immutable unit. */
 export function splitGraph(meta: Metafile, entries: BuildEntry[], outputDir: string,

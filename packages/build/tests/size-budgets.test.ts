@@ -83,6 +83,20 @@ describe('versioned application size budgets', () => {
     expect(() => applySizeBudgets([size], policy({ warning: 100_000 }), 'application')).toThrow('effective warning');
     expect(size.javascript.gzip).toBe(1);
   });
+  it('applies an agentUi threshold only to a route that bundles agent UI code', () => {
+    const plain = route(100, 200), surface = assembleRoute('/chat', 'islands', false, [{ file: 'chat.hash.js', ...bytes(1_200), forma: bytes(100), agentUi: bytes(1_000) }]);
+    const config: SizeBudgets = { version: 1, defaults: { agentUi: { warning: 500, error: 900 } } };
+    validateSizeBudgets(config, ['/', '/chat']);
+    applySizeBudgets([plain, surface], config, 'application');
+    expect(plain.budget!.metrics).not.toHaveProperty('agentUi');
+    expect(plain.budget!.severity).toBe('ok');
+    expect(surface.budget!.metrics.agentUi).toMatchObject({ actual: 1_000, estimated: true, source: 'application', severity: 'error', errorExcess: 100 });
+    expect(routeSizeFailure([plain, surface])?.message).toContain('/chat (islands) agent UI code 1,000 B against 900 B');
+    expect(routeSizeFailure([plain, surface])?.message).not.toContain('/ (');
+    applySizeBudgets([surface], config, 'framework');
+    expect(surface.budget!.metrics.agentUi).toMatchObject({ source: 'framework', effective: { error: 68_500 }, severity: 'ok' });
+    expect(() => validateSizeBudgets({ version: 1, defaults: { agentUI: { error: 10 } } }, ['/'])).toThrow('BUILD-826');
+  });
   it('requires an explicit valid qualification selector', () => {
     expect(sizePolicyFromEnvironment(undefined)).toBe('application');
     expect(sizePolicyFromEnvironment('framework')).toBe('framework');

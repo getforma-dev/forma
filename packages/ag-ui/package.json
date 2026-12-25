@@ -1,0 +1,61 @@
+{
+  "name": "@getforma/ag-ui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AG-UI 1.0 for Forma: read an agent's event stream in the browser, with no dependencies",
+  "type": "module",
+  "sideEffects": false,
+  "types": "./dist/index.d.ts",
+  "module": "./dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./forma": {
+      "types": "./dist/forma.d.ts",
+      "default": "./dist/forma.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check:pack": "publint && attw --pack . --profile esm-only"
+  },
+  "peerDependencies": {
+    "@getforma/core": "^3.2.0"
+  },
+  "peerDependenciesMeta": {
+    "@getforma/core": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
+    "publint": "^0.3.23",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.11"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "author": "Forma <victor@getforma.dev>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getforma-dev/forma.git",
+    "directory": "packages/ag-ui"
+  }
+}

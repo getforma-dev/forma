@@ -1,0 +1,27 @@
+{
+  "name": "ag-ui",
+  "standard": "AG-UI 1.0",
+  "repository": "https://github.com/ag-ui-protocol/ag-ui",
+  "commit": "27a19ff166d0765ce710e331e14e3a10d70aea64",
+  "committed": "2026-12-17T20:18:39-08:00",
+  "retrieved": "2026-12-23",
+  "license": "MIT",
+  "licenseFile": "upstream/LICENSE",
+  "packages": {
+    "@ag-ui/a2ui-middleware": "0.0.16"
+  },
+  "include": [
+    "LICENSE",
+    "docs/LICENSE",
+    "docs/spec/1.0/",
+    "middlewares/a2ui-middleware/",
+    "spec/1.0/"
+  ],
+  "exclude": [
+    ".gitignore",
+    "package.json",
+    "tsconfig.json",
+    "tsup.config.ts",
+    "vitest.config.ts"
+  ]
+}

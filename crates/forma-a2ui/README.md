@@ -1,0 +1,299 @@
+# forma-a2ui
+
+The server side of A2UI 1.0: it builds a screen from a component catalog, checks it
+before it is sent, and sends only what changed.
+
+**Experimental and unpublished.** The browser side is
+[`@getforma/a2ui`](../../packages/a2ui/README.md).
+
+Before the first release, depend on a commit you name:
+
+```toml
+[dependencies]
+forma-a2ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>" }
+```
+
+## Build a surface, and send only what changed
+
+```rust
+use forma_a2ui::{diff, Difference, Surface};
+use serde_json::json;
+
+let mut surface = Surface::new("orders", &catalogs)?;      // the page's catalogs, the surface's own first
+surface
+    .component("root", "Column", json!({ "children": ["total", "send"] }))?
+    .component("total", "Text", json!({ "text": { "@path": "/total" } }))?
+    .component("send", "Button", json!({
+        "child": "label",
+        "action": { "event": { "name": "send_order", "context": { "order": 7, "note": { "@path": "/note" } } } }
+    }))?
+    .component("label", "Text", json!({ "text": "Send" }))?
+    .data("/total", json!("3 orders"))?;
+let message = surface.paint()?;                            // one createSurface
+
+match diff(&shown, &surface)? {                            // the page has `shown`
+    Difference::Changes(messages) => { /* apply to the surface that is there */ }
+    Difference::FullPaint(message) => { /* replaces it */ }
+}
+```
+
+| | |
+|---|---|
+| A mistake | Found at the line that makes it. `paint` reports what only the whole can show, such as a child that never came |
+| Data | Written where it changed. A member of an object that did not change is not sent again, also in the rows of a list, because a person may have typed into it. It is when a list gets longer or shorter, or when the choice is a full paint, which sends all of the data. Give every path that an input is bound to a first value, such as `""`: the differ cannot know what was typed at a path that the data does not name, and may delete it |
+| A row more | With rows as components, the list of ids and the new row. With rows in the data, one write at the end of a list, and in the middle the rows after it too |
+| A full paint | When the changes would be more bytes, more than 200 messages, or refused by the page that shows the old surface |
+
+**Rows that move.** Say which field is the key of a row, on the component that holds the template. Then the page keeps what a
+person is doing in a row when the list changes its order. Without it rows are matched by their place. The builders below have
+no method for it, so write that one component as JSON:
+
+```rust
+surface.component("orders", "List", json!({
+    "children": { "path": "/orders", "componentId": "order" },
+    "@metadata": { "extensions": { "dev_getforma_key": { "version": 1, "path": "id" } } }
+}))?;
+```
+
+### With builders from the catalog
+
+The feature `build` writes a builder for each component and function of a catalog. A misspelled component, setting, choice
+or declared event does not compile then, and neither does a required setting that was forgotten.
+
+```toml
+[build-dependencies]
+forma-a2ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>", features = ["build"] }
+```
+
+```rust
+// build.rs
+fn main() -> std::io::Result<()> {
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_default());
+    forma_a2ui::build::write_builders("catalogs/reports/generated/catalog.json", out.join("reports.rs"))
+}
+```
+
+```rust
+mod reports {
+    include!(concat!(env!("OUT_DIR"), "/reports.rs"));
+}
+use forma_a2ui::typed::path;
+use reports::{SummaryTable, SummaryTableRows, SummaryTableSelect};
+
+let rows = totals.iter().map(|it| SummaryTableRows::new().id(&it.id).label(&it.name).total(it.total));
+surface.add("root", SummaryTable::new()
+    .title("Sales by region")
+    .rows(rows.collect::<Vec<_>>())
+    .selected(path("/region"))
+    .select(SummaryTableSelect::new()))?;                  // the event `select_row`, with what is at /region
+```
+
+| | |
+|---|---|
+| A setting | Takes a value. Where the catalog allows it, also a `path` in the data or a call, such as `call::FormatDate::new().value(path("/at")).format("d MMM")` |
+| A list of components | `.children(["total", "send"])`, or `.children(path("/items").each("item"))` for one component for each item |
+| An action | `Event::new("send").context("note", path("/note"))`, or a call. When the catalog declares the event, only that one fits. It binds its context to what the settings are bound to |
+| `add` | Ends in `component`, so the same check holds what a type cannot say: a range, a format, an id that is there twice |
+| Two catalogs, or two versions of one | A module for each. `add` names the catalog of a component that is not of the surface's own |
+| A name that Rust has taken | `r#type`, `self_`. A name that cannot stand in Rust, or two that become the same, fail the build with their place in the document |
+| Without a build script | Call `write_builders("catalog.json", "src/reports.rs")` from a small binary of your own, and commit the file. In a checkout of this repository there is one: `cargo run -p forma-a2ui --features build --example write_builders -- catalog.json reports.rs` |
+
+[`examples/builders/basic.rs`](examples/builders/basic.rs) is the file for the Basic Catalog.
+
+## Take what a person did
+
+```rust
+use forma_a2ui::{decode_action, IssuedActions};
+
+issued.issue(&surface);                                    // kept with the thread, after each surface that is sent
+
+let action = decode_action(&user_action, &issued, &catalogs)?;
+if action.name == "send_order" {
+    issued.take_once(&action)?;                            // where a retry must not run it twice
+    let order: Order = serde_json::from_value(Value::Object(action.context))?;
+}
+```
+
+`IssuedActions` is plain data. Only what a surface of this thread offers now is taken, with the context it was offered
+with. What the server wrote out comes back as the server wrote it. **What it bound is user input**, and whether this
+person may do it is for the application to decide. `read_data_model` reads the data a page returns, for surfaces built with
+`send_data_model` and no others.
+
+## In the runs of forma-ag-ui
+
+The feature `agui` carries surfaces in the runs of [`forma-ag-ui`](../forma-ag-ui/README.md). The page's half is
+`@getforma/a2ui/ag-ui`. [`examples/surface_server.rs`](examples/surface_server.rs) is a whole server: a shopping list with
+a field and a button, which these lines are from.
+
+```rust
+let policy = allow_surfaces(DefaultTrustPolicy::new().allow_state(reads_as::<Shopping>));
+```
+
+A handler reads what the page says before the run starts. The thread keeps the `PageSurfaces`, so they go when it is
+deleted or expires.
+
+```rust
+// What this visitor's thread has kept. A thread id alone says nothing: anyone can send it.
+let surfaces = PageSurfaces::of(request.input());
+// An HTTP 422 when the page has none of these catalogs.
+let page = PageRequest::read(request.input(), &app.served, &surfaces, SystemTime::now())?;
+```
+
+The run finds out what the request is for, and what the page shows:
+
+```rust
+// What the page shows, when it asks for changes only. It can say anything, so this may find nothing.
+let shown = page.shown("shopping").and_then(read);
+let old = shown.and_then(|shown| screen(&page.catalogs, &shown, draft).ok());
+
+// What was taken away in a run that the page lost. This server takes nothing away, and yours may.
+for gone in surfaces.remove_again(page) {
+    gone.send(&mut run).await?;
+}
+```
+
+```rust
+match &page.asks {
+    Asks::Action(action) if action.name == "add" => {
+        bought = action.context.get("name").and_then(Value::as_str);
+        draft = "";
+    }
+    Asks::Question => bought = input.question().and_then(words),
+    // `Paint`, and `Refused`: the page gets the surface as it is.
+    _ => {}
+}
+```
+
+Then it takes the page to the next surface. That is a change if the page asked for one, and a full paint if not:
+
+```rust
+let new = screen(&page.catalogs, &shopping, draft).map_err(Failed::Surface)?;
+let update = surfaces.show(old.as_ref(), &new).map_err(Failed::Surface)?;
+surfaces.keep(&mut run); // before the page can press anything on it
+update.send(&mut run).await?;
+```
+
+| | |
+|---|---|
+| `screen` | One function from a state to a surface. The state of the request makes the new one, and the state that the page names makes the old one, so the server needs no copy of what it sent |
+| Keep before you send | A page that loses the connection still shows the old surface. When the new one is kept first, a button that it does not have any more cannot be used twice |
+| `Asks::Refused` | Someone used what this thread does not offer now, as on an old page or after a restart. Do nothing of it, and draw the surface. After a restart the next press is taken. If the page shows a button of an earlier release, the next press is refused too and brings the whole new surface, and the one after it is taken |
+| `surfaces.remove`, `remove_again` | `remove` takes a surface off the page. A full paint of the others does not, so a removal that a lost connection swallowed has to be sent again. `remove_again` gives those at the start of each run, until the page says that it has everything |
+| A surface that a run of another tab took away | Stays on this one until its next run, which brings it the thread. What is pressed on it is refused. What a run without words took away can stay longer, so say something in a run that takes a surface away |
+| Another layout in a new release | An open page gets the changes of the data and keeps the earlier layout, unless a press on it is refused. To bring it the new one, put a number into the state that you raise with the layout, and pass no `old` for a state with another number |
+| A surface that is too large | `show` refuses one whose full paint is over 1,048,576 bytes, also when little of it changed: a page reads no larger event, and one that lost the connection needs all of it. Nothing is recorded then. Show fewer rows |
+| What a person typed | `page.data`, for a surface built with `send_data_model`. Build both surfaces with it, and the text stays, also through a full paint |
+| A page that was loaded again | Asks with `bridge.input({ replay: true })`. The endpoint gives it the conversation, the state and the surfaces from the thread, and your code does not run. The next change is a small one |
+| A page that missed a run, or a second tab | Gets the same at the head of its next run, and the state of the thread instead of its own. `page.shown` is `None`, so it is painted in full |
+| A long life | After 256 messages with changes, or changes of more than 50,000 JSON values in one run, a surface is painted in full. So a page always takes the next change, and what a thread keeps of a surface has a bound |
+| `page.errors`, `page.ignored` | For your log: what the page could not draw, and what of the request was not taken. Neither fails the run |
+| Every other client | Gets full paints that are right on their own. Nothing is said only in Forma's additions |
+
+## Agree on a catalog with a page
+
+```rust
+use forma_a2ui::ServedCatalogs;
+
+// Version 2 is new. Pages built with version 1 are served for another month.
+let served = ServedCatalogs::new(vec![v2]).older(v1, end_of_the_month);
+
+// `capabilities` is the page's `a2uiRendererCapabilities`, or `None` when it sent none.
+let catalogs = served.agree(capabilities, SystemTime::now())?;   // Err: CATALOG_NOT_FOUND
+let scope = Scope::new(&catalogs, Some(catalogs[0].id()));       // the page's preferred one
+```
+
+An older version goes only to a page that names it. A catalog that a page describes itself is never read.
+`catalogs` is empty only when the server has none and the page stated no preference.
+
+## Check a message before it is sent
+
+```rust
+use std::sync::Arc;
+use forma_a2ui::{check_message, Catalog, Scope};
+
+let catalogs = [Arc::new(Catalog::from_json(&document)?)];   // once, when the server starts
+let scope = Scope::new(&catalogs, Some(catalogs[0].id()));   // the surface's catalogId
+for problem in check_message(&message, &scope) {
+    eprintln!("{} (component {:?})", problem, problem.component_id);
+}
+```
+
+| | |
+|---|---|
+| A catalog | The JSON Schema document of A2UI 1.0. A `$ref` leads to a leaf definition in the document or to the standard's common types. Nothing is fetched |
+| Keywords | `type`, `const`, `enum`, `properties`, `required`, `additionalProperties`, `unevaluatedProperties`, `items`, `$ref`, `allOf`, `anyOf`, `oneOf`, `not`, `if`/`then`/`else`, the bounds on numbers, lengths and items, `pattern`, and the formats `uri`, `date`, `time`, `date-time`. A document with any other is refused |
+| A problem | The standard's error code, a JSON Pointer such as `/components/0/text`, the component's id, and a sentence without any data value |
+| What it does not see | Rules that need the state of the surface: missing and duplicate ids, cycles, and who may sit in whom. A `Validator` sees them |
+
+## Hold the surfaces of a page
+
+```rust
+use forma_a2ui::{ValidationConfig, Validator};
+
+let mut validator = Validator::new(catalogs, ValidationConfig::outgoing());   // one for each page
+for message in &messages {
+    validator.check(message)?;    // send it only after this
+}
+validator.complete("main")?;      // the run ends: everything that was named must be there
+```
+
+| | |
+|---|---|
+| A refused message | Changes nothing. The error is a list of problems, and `refusal_of` makes the one report of it that a page would send |
+| While a run is open | A child, the root, or the way to a component may still be missing. `complete` reports what is |
+| Left behind | A component that a later message took out of the tree is no problem: no message can delete one |
+| Another agent's messages | `ValidationConfig::forma()` also lets through what a newer 1.x peer adds, as a Forma page does |
+| Caps | Those of a page: 50 levels, 10,000 components and 10,000 drawn nodes in a surface, 32 surfaces |
+| Cost | It follows the message, not the surface: a few microseconds for one changed component. Two kinds cost more, up to the caps: taking a branch out costs the size of the branch, and where the longest list could pass the node cap, the nodes are counted one by one |
+| To undo a run | Keep a clone from before it |
+
+## Let a model draw
+
+With the feature `agent`. The crate has no network client and knows no provider: the application calls its own model.
+
+```rust
+use forma_a2ui::agent::{Drawing, Message, ModelKit, Provider};
+
+// Once, when the server starts: the document, and the `instructions.md` generated with it.
+let kit = ModelKit::new(&document, include_str!("../catalogs/reports/generated/instructions.md"))?
+    .with("You help people read their reports.");
+
+// For each request. `page` is the Validator that holds what this page shows.
+let drawing = Drawing::new("main", vec![Message::User(question)]).with_data(report);
+let mut attempts = Vec::new();
+let drawn = kit.draw(&my_model, &mut page, &drawing, &mut attempts).await;
+for attempt in &attempts {
+    log::info!("{attempt}");                 // refused ["VALIDATION_FAILED"], 8434 tokens in, 4480 out
+}
+for message in drawn? { /* send it */ }
+```
+
+`my_model` implements `Provider`: it sends `request.system`, `request.tool` and `request.messages`, and gives back the tool calls as text, whether the answer was cut off, and the tokens.
+
+| | |
+|---|---|
+| What the model is told | The rules that hold for every catalog, the catalog's `instructions.md`, and what the application adds in its code. All three are `&'static str`: text that arrives while the server runs does not fit into the system role |
+| What is checked | The whole answer, against the surfaces of the page and as if it were already sent. The finished surface must have a root, and everything it names |
+| A wrong answer | Goes back with the code, the place and what the instructions say of that setting, at most twice. JSON that cannot be read and an answer that was cut off get a short message of their own |
+| Messages before the wrong one | Undone with it. An answer is drawn whole or not at all, so nothing has to be taken back from a page |
+| The application's data | `with_data` puts it under `/app` in the surface's data. The model gets names, types and lengths, and no value. It can bind to it, cannot write there, and a binding to a place that is not there is refused. Names are told, up to 100 in one object, so do not use a person's data as names. The text has at most 16 KB: data that needs more, also without its names, is told as `any` |
+| What a person types over it | An input may be bound under `/app`. The page then has what was typed, and `page` on the server has your value. Each `with_data` sends the data again, also when it is the same, and so takes back what was typed. Leave `with_data` out to keep it. What comes back from under `/app` is the person's: check it like any input |
+| Size | Each message fits into one event, with the application's data in it. Data that does not fit alone is a `DrawError::Application`, before any call |
+| Refused from a model | `sendDataModel`, `metadata`, a catalog the page does not have, another surface than the one asked for, `deleteSurface`, and calls of functions as messages. The application asks for `sendDataModel` itself, with `with_send_data_model` |
+| The record | `Attempt`: tokens counted as AG-UI counts them, and codes. No `Debug` or `Display` of the kit shows what was said: `DrawError` prints its kind and the codes. The sentences and the provider's error are in the variant |
+
+**What it does not see.** A valid screen can mislead: a wrong word, a figure the model wrote itself, or a button that says "Cancel" and raises `delete_all`. An event may have any name. So decide on the name and the context of an action when it arrives, never on what the button said, and place the figures yourself.
+
+### The tool's schema, and strict modes
+
+`request.tool.parameters` is a JSON Schema made from the document, with every component and setting. For the Basic Catalog it has 12 KB; the document has 28. The sentences are left out, because the instructions have them. It guides the model and is not the judge. Do not turn on a provider's strict mode for it. Such modes take a part of JSON Schema, which differs from one to the next, and these things are usually outside it:
+
+| Rule | In the schema | Held by |
+|---|---|---|
+| Optional settings, objects with any names (`dataModel`, `context`, `args`) | Yes. Strict modes often want every property required and every object closed | The validator |
+| `not`, `if`, `then`, `else`, and exactly one of several forms | Left out, or as "any of them". The format of a date in `DateTimeInput` is such a rule. Where one of them may describe further settings, the object is left open | The validator, with an example in the instructions |
+| The arguments of a function | Only the names of the functions | The validator |
+| Ids that exist and are used once, a root, no cycle, who may sit in whom | JSON Schema cannot say it | The validator |
+| The surface, the data under `/app` | JSON Schema cannot say it | The kit |
+
+`Recorded` answers from a list, so an application tests its own prompts without a key.

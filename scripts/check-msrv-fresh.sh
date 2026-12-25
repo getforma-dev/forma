@@ -4,7 +4,7 @@
 set -euo pipefail
 crate=${1:?usage: check-msrv-fresh.sh crate rust-version}
 floor=${2:?usage: check-msrv-fresh.sh crate rust-version}
-case "$crate" in forma-ir|forma-ir-derive|forma-server) ;; *) exit 2 ;; esac
+case "$crate" in forma-ir|forma-ir-derive|forma-server|forma-ag-ui|forma-a2ui) ;; *) exit 2 ;; esac
 [[ "$floor" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || exit 2
 repo=$(git rev-parse --show-toplevel)
 cd "$repo"
@@ -25,7 +25,7 @@ export CARGO_BUILD_JOBS=3
 CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo +stable generate-lockfile 2>&1 | tee resolve.log
 grep -qx 'version = 3' Cargo.lock || { echo 'fresh resolver changed the old-Cargo lock format' >&2; exit 1; }
 cargo "+$floor" check -p "$crate" --all-targets --locked 2>&1 | tee check.log
-if [[ "$crate" == forma-server ]]; then
+if [[ "$crate" == forma-server || "$crate" == forma-ag-ui || "$crate" == forma-a2ui ]]; then
   cargo "+$floor" check -p "$crate" --all-targets --all-features --locked 2>&1 | tee check-all-features.log
 fi
 cd "$repo"

@@ -35,14 +35,15 @@ import { join, extname, basename, dirname, sep, resolve } from 'node:path';
 import { brotliCompressSync, gzipSync, constants } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { catalogProblems, writeCatalogs, type Catalogs } from './catalogs.js';
 import { APP_NAME, serviceWorkerSource } from './service-worker.js';
-import { splitGraph, type SplitGraph } from './split-graph.js';
+import { mergeGraphs, splitGraph, type SplitGraph } from './split-graph.js';
 import { entryProducts, browserEntries, type EntryProduct, type EntryProducts } from './entry-products.js';
 import { createStagingDirectory, replaceDirectory, writeFileAtomic, publishOutputFiles, symlinkedOutputProblem } from './output.js';
 import { computeIdentity, DEV_IDENTITY, identityBanner, type IdentityFile } from './identity.js';
 import { readPreviousDist, retainFrom, type PreviousRelease } from './retention.js';
 import { FRAME_RUNTIME_ASSET, readFrameRuntime, type FrameRuntime } from './preview-frame.js';
-import { REPORT_CEILINGS, formatSizeReport, frameSize, routeSizeFailure, routeSizes, serializeSizeReport, workerSize, type BuildTimes, type SizeReport } from './route-size.js';
+import { REPORT_CEILINGS, formatSizeReport, frameSize, routeParts, routeSizeFailure, routeSizes, serializeSizeReport, workerSize, type BuildTimes, type SizeReport } from './route-size.js';
 import { assertNoServerFunctions, serverDirectiveGuard } from './server-directives.js';
 import {
   DiagnosticsCollector,
@@ -386,7 +387,18 @@ function validateConfig(config: BuildConfig): void {
         `entryPoints: outfile '${entry.outfile}' must end in .js (routes and the SSR page name are derived from it)`,
       );
     }
+    // A JavaScript config is not type checked: a string here would read as on.
+    // Verified by: packages/build/tests/isolated-entry.test.ts > "refuses an isolated value that is not a boolean, before anything is written"
+    const isolated: unknown = entry.isolated;
+    if (isolated !== undefined && typeof isolated !== 'boolean') {
+      problems.push(
+        `entryPoints: isolated of '${entry.outfile}' is ${shown(isolated)}: use true to keep the entry out of the shared chunks, or leave it out`,
+      );
+    }
   }
+
+  // Verified by: packages/build/tests/surface-catalogs.test.ts > "a configuration that cannot be right is refused before anything is written"
+  problems.push(...catalogProblems(config.catalogs, file => isInsideOutputDir(file, config.outputDir)));
 
   const jsBases = new Set(
     config.entryPoints.map((e) => basename(e.outfile, '.js')),
@@ -699,6 +711,8 @@ export async function build(userConfig: BuildConfig): Promise<BuildResult> {
   ];
   const compatibility = () => { checkProjectCompatibility(project, writers, config.ssr === true); };
   const compatibilityWarnings = checkProjectCompatibility(project, writers, config.ssr === true);
+  // A page imports what is written from a catalog, so this comes before every bundle, the checks in memory included.
+  const catalogs = config.catalogs?.length ? await writeCatalogs(config.catalogs, config.watch === true) : undefined;
   const legacyImports = config.formaAlias ? new Set<string>() : undefined;
   await assertNoServerFunctions(config, sharedOptions(config), legacyImports);
   // What the config itself deprecates, each said once per build() call,
@@ -718,12 +732,12 @@ export async function build(userConfig: BuildConfig): Promise<BuildResult> {
   const frame = config.previewFrame === true
     ? await readFrameRuntime(config, sharedOptions(config), config.strict === true)
     : undefined;
-  if (config.watch) return withDeprecations(await buildInto(config, config.outputDir, frame, compiler, compatibility));
+  if (config.watch) return withDeprecations(await buildInto(config, config.outputDir, frame, compiler, compatibility, undefined, catalogs));
 
   const staging = createStagingDirectory(config.outputDir);
   let result: BuildResult;
   try {
-    result = await buildInto({ ...config, outputDir: staging }, config.outputDir, frame, compiler, compatibility, previous);
+    result = await buildInto({ ...config, outputDir: staging }, config.outputDir, frame, compiler, compatibility, previous, catalogs);
   } catch (err) {
     rmSync(staging, { recursive: true, force: true });
     throw err;
@@ -740,7 +754,7 @@ export async function build(userConfig: BuildConfig): Promise<BuildResult> {
  * the preview frame's runtime, already read and checked, when `previewFrame`
  * is on.
  */
-async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRuntime | undefined, compiler: typeof import('@getforma/compiler') | undefined, compatibility: () => void, previous?: PreviousRelease): Promise<BuildResult> {
+async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRuntime | undefined, compiler: typeof import('@getforma/compiler') | undefined, compatibility: () => void, previous?: PreviousRelease, catalogs?: Catalogs): Promise<BuildResult> {
   const distDir = config.outputDir;
   const createdDir = !existsSync(distDir);
 
@@ -765,6 +779,24 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
 
     // ── Font copying ──────────────────────────────────────────────────
     copyFonts(config);
+
+    // ── Catalog documents (catalogs, FORMA-500) ───────────────────────
+    // Each at the path its id names, so whatever serves the output serves it there. Watch mode puts them there again
+    // on each save, and the manifest records their new bytes.
+    // Verified by: packages/build/tests/surface-catalogs.test.ts > "the document is served at the address its id names, through the manifest"
+    let documents: ReadonlyMap<string, Buffer> = new Map();
+    let refreshDevManifest = (): void => {};
+    if (catalogs) {
+      catalogs.onWritten = () => {
+        documents = catalogs.documents();
+        for (const [path, bytes] of documents) {
+          mkdirSync(dirname(join(distDir, path)), { recursive: true });
+          writeFileAtomic(join(distDir, path), bytes);
+        }
+        refreshDevManifest();
+      };
+      catalogs.onWritten();
+    }
 
     // ── The preview frame's runtime (previewFrame, FORMA-175) ─────────
     // Core's bytes as they are, under the name forma-server reads from the
@@ -813,10 +845,19 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       if (typeof formaSsrPlugin !== 'function') throw new Error('BUILD-809 installed compiler has no supported formaSsrPlugin');
     }
 
+    // `codeSplitting` bundles one graph for the entries that share chunks and
+    // one for each isolated entry (FORMA-501), so an isolated entry can move no
+    // code between the files the other routes load.
+    // Verified by: packages/build/tests/isolated-entry.test.ts > "adding an isolated entry leaves every other route byte-identical"
+    const sharedEntries = config.entryPoints.filter(entry => !entry.isolated);
+    const splitGraphs: BuildEntry[][] = config.codeSplitting
+      ? [sharedEntries, ...config.entryPoints.filter(entry => entry.isolated).map(entry => [entry])].filter(entries => entries.length > 0)
+      : [];
+
     // Only colliding explicit Browser roots need a second module identity.
     // Imports below the entry remain in the same graph, including core.
-    const nativeClients=new Set(config.ssr?config.entryPoints.filter(entry=>entry.ssr!==false).map(entry=>realpathSync(entry.entry)):[]);
-    const browserAliases=new Map(config.codeSplitting?config.entryPoints.filter(entry=>entry.ssr===false&&nativeClients.has(realpathSync(entry.entry)))
+    const nativeClients=new Set(config.ssr?sharedEntries.filter(entry=>entry.ssr!==false).map(entry=>realpathSync(entry.entry)):[]);
+    const browserAliases=new Map(config.codeSplitting?sharedEntries.filter(entry=>entry.ssr===false&&nativeClients.has(realpathSync(entry.entry)))
       .map(entry=>[entry.outfile,{path:`forma-browser-entry:${entry.outfile}`,entryPoint:entry.entry}]):[]);
     const graphEntries=new Map([...browserAliases].map(([outfile,alias])=>[outfile,alias.path]));
 
@@ -854,20 +895,21 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
           ? [...browserAliases.values()].filter(alias=>realpathSync(alias.entryPoint)===realpathSync(entry.entry)) : [],
         ...options,
       })) : [];
-    // One shared graph (`codeSplitting`), or one bundle per entry; both passes
-    // of a production build, and watch mode's split build, take their options
+    // One split graph (`codeSplitting`), or one bundle per entry; both passes
+    // of a production build, and watch mode's split builds, take their options
     // from these.
-    const splitOptionsFor = (options: Partial<esbuild.BuildOptions>, plugin: SsrPluginShared): esbuild.BuildOptions => ({
+    const splitOptionsFor = (entries: readonly BuildEntry[], options: Partial<esbuild.BuildOptions>, plugin: SsrPluginShared): esbuild.BuildOptions => ({
       ...options,
-      entryPoints: config.entryPoints.map(entry => ({ in: browserAliases.get(entry.outfile)?.path ?? entry.entry, out: basename(entry.outfile, '.js') })),
+      entryPoints: entries.map(entry => ({ in: browserAliases.get(entry.outfile)?.path ?? entry.entry, out: basename(entry.outfile, '.js') })),
       outdir: distDir,
       splitting: true,
       metafile: true,
       write: false,
       entryNames: '[name].[hash]',
-      chunkNames: 'chunk.[hash]',
+      // Named apart, so an isolated chunk whose bytes match a shared one is still its own file.
+      chunkNames: entries[0]?.isolated ? `${basename(entries[0].outfile, '.js')}-chunk.[hash]` : 'chunk.[hash]',
       assetNames: 'asset.[hash]',
-      plugins: [...(options.plugins ?? []), ...ssrPluginsFor(config.entryPoints, plugin), ...(config.clientTemplates ? [compiler!.formaClientPlugin()] : []), jsxNamespaceFallback()],
+      plugins: [...(options.plugins ?? []), ...ssrPluginsFor(entries, plugin), ...(config.clientTemplates ? [compiler!.formaClientPlugin()] : []), jsxNamespaceFallback()],
     });
     const entryOptionsFor = (entry: BuildEntry, options: Partial<esbuild.BuildOptions>, plugin: SsrPluginShared): esbuild.BuildOptions => ({
       ...options,
@@ -913,8 +955,8 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
           for (const file of outputs) files.push({ name: basename(file.path), bytes: file.contents });
         };
         await withoutIrChatter(async () => {
-          if (config.codeSplitting && config.entryPoints.length) {
-            take(classify(await esbuild.build(splitOptionsFor(quietBase, noDiagnostics)), config.entryPoints).outputs);
+          if (splitGraphs.length) {
+            for (const entries of splitGraphs) take(classify(await esbuild.build(splitOptionsFor(entries, quietBase, noDiagnostics)), entries).outputs);
           } else {
             const results = await Promise.all(ordinaryEntries.map(async entry =>
               classify(await esbuild.build(entryOptionsFor(entry, quietBase, noDiagnostics)), [entry]).outputs));
@@ -929,6 +971,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
           if (name === FRAME_RUNTIME_ASSET || !statSync(join(distDir, name)).isFile()) continue;
           files.push({ name, bytes: readFileSync(join(distDir, name)) });
         }
+        for (const [name, bytes] of documents) files.push({ name, bytes });
         identity = computeIdentity({
           writers: [
             { name: '@getforma/build', version: BUILD_WRITER_VERSION },
@@ -942,7 +985,6 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       }
     }
     const shared = sharedOptions(config, compatibility, identity);
-    const splitOptions = splitOptionsFor(shared, pluginShared);
 
     // ── Build entries ─────────────────────────────────────────────────
     if (config.watch) {
@@ -954,7 +996,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       const firstManifest = new Promise<ReturnType<typeof generateManifest>>(resolve => { ready = resolve; });
       const writeDevManifest = (): ReturnType<typeof generateManifest> | undefined => {
         let result: ReturnType<typeof generateManifest>;
-        try { result = generateManifest(config, { ...graph?.assets, ...irAssets, ...frameAssets }, graph?.staticDependencies, graph?.files, products); }
+        try { result = generateManifest(config, { ...graph?.assets, ...irAssets, ...frameAssets }, graph?.staticDependencies, graph?.files, products, undefined, undefined, documents.keys()); }
         catch (error) {
           if (!(error as Error).message.startsWith('BUILD-817')) throw error;
           console.warn(`Dev manifest not published: ${(error as Error).message}; waiting for valid output`);
@@ -968,6 +1010,8 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
         ready(result);
         return result;
       };
+      // Before the first complete manifest, that one will list them.
+      refreshDevManifest = () => { if (lastManifest) writeDevManifest(); };
 
       const acceptedGraphs = new Map<string, SplitGraph>();
       const acceptedProducts = new Map<string, EntryProducts>();
@@ -987,11 +1031,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
         const nextProducts = new Map([...acceptedProducts,...initialProducts]); nextProducts.set(key,candidates);
         const combinedProducts = new Map<string, EntryProduct>();
         for (const current of nextProducts.values()) for (const [name, product] of current) combinedProducts.set(name,product);
-        const combined:SplitGraph={assets:{},staticDependencies:{},files:new Set()};
-        for(const current of nextGraphs.values()){
-          Object.assign(combined.assets,current.assets);Object.assign(combined.staticDependencies,current.staticDependencies);
-          for(const file of current.files)combined.files.add(file);
-        }
+        const combined=mergeGraphs(nextGraphs.values());
         const outputs=classified.outputs.map(file=>{
           if(!file.path.endsWith('.ir'))return {path:file.path,contents:file.contents};
           const logical=basename(file.path),name=logical.slice(0,-3)+'.'+createHash('sha256').update(file.contents).digest('hex')+'.ir';
@@ -1003,7 +1043,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
           // bytes under a previous URL, even in the unlikely event of a hash collision.
           for(const file of outputs)if(existsSync(file.path)&&!readFileSync(file.path).equals(file.contents))throw new Error(`generation filename collision: ${file.path}`);
           publishOutputFiles(outputs,()=>{
-            try {accepted=generateManifest(config,{...combined.assets,...nextIr,...frameAssets},combined.staticDependencies,combined.files,combinedProducts);}
+            try {accepted=generateManifest(config,{...combined.assets,...nextIr,...frameAssets},combined.staticDependencies,combined.files,combinedProducts,undefined,undefined,documents.keys());}
             catch(error){
               if(!lastManifest&&(error as Error).message.startsWith('BUILD-817'))return [];
               throw error;
@@ -1047,9 +1087,9 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       let cycleStarted=performance.now();
       const clock:esbuild.Plugin={name:'forma-paired-clock',setup(builder){builder.onStart(()=>{cycleStarted=performance.now();});}};
 
-      if (config.codeSplitting && config.entryPoints.length) {
+      if (splitGraphs.length) for (const entries of splitGraphs) {
         const recovery=watchSourceRecovery();
-        const watchOptions=splitOptionsFor(shared,{...pluginShared,onSourcesChanged:()=>recovery.changed()});
+        const watchOptions=splitOptionsFor(entries,shared,{...pluginShared,onSourcesChanged:()=>recovery.changed()});
         let firstBuilt!:()=>void;const firstBuild=new Promise<void>(resolve=>{firstBuilt=resolve;});
         const ctx = recovery.attach(await esbuild.context({
           ...watchOptions,
@@ -1059,7 +1099,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
             setup(builder) {
               builder.onEnd(result => {
                 firstBuilt();
-                try { if (!result.errors.length && result.metafile) publishWatch(result,'split',config.entryPoints); }
+                try { if (!result.errors.length && result.metafile) publishWatch(result,entries===sharedEntries?'split':entries[0]!.outfile,entries); }
                 finally { rewriteWatchReport(); }
               });
             },
@@ -1120,17 +1160,21 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
     // their hashed names (FORMA-180 F3).
     const metafiles: esbuild.Metafile[] = [];
     const buildFailures: unknown[] = [];
-    if (config.codeSplitting && config.entryPoints.length) {
-      try {
-        const result = await esbuild.build(splitOptions);
-        const classified = classify(result, config.entryPoints);
-        publishOutputFiles(classified.outputs);
-        metafiles.push(classified.metafile);
-        graph = classified.nextGraph; products = classified.candidates;
-        for (const entry of config.entryPoints) {
-          if (config.serverInlined?.includes(entry.outfile)) cpSync(join(distDir, graph.assets[entry.outfile]), join(distDir, entry.outfile));
-        }
-      } catch (error) { buildFailures.push(error); }
+    if (splitGraphs.length) {
+      const built: SplitGraph[] = [];
+      for (const entries of splitGraphs) {
+        try {
+          const result = await esbuild.build(splitOptionsFor(entries, shared, pluginShared));
+          const classified = classify(result, entries);
+          publishOutputFiles(classified.outputs);
+          metafiles.push(classified.metafile);
+          built.push(classified.nextGraph); products = new Map([...products, ...classified.candidates]);
+          for (const entry of entries) {
+            if (config.serverInlined?.includes(entry.outfile)) cpSync(join(distDir, classified.nextGraph.assets[entry.outfile]), join(distDir, entry.outfile));
+          }
+        } catch (error) { buildFailures.push(error); }
+      }
+      graph = mergeGraphs(built);
     } else {
       const attempts = await Promise.allSettled(
         ordinaryEntries.map(async (entry) => {
@@ -1200,7 +1244,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
     mark('compress');
 
     // ── Manifest generation ───────────────────────────────────────────
-    const { manifest, warnings, classes } = generateManifest(config, assets, graph?.staticDependencies, graph?.files, products, identity, retained);
+    const { manifest, warnings, classes } = generateManifest(config, assets, graph?.staticDependencies, graph?.files, products, identity, retained, documents.keys());
     if (duplicateCore) warnings.push(`${duplicateCore.code}: ${duplicateCore.message}`);
     mark('manifest');
 
@@ -1234,7 +1278,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       times,
     };
     console.log(`\n${formatSizeReport(sizeReport).join('\n')}`);
-    const overCeiling = routeSizeFailure(sizes);
+    const overCeiling = routeSizeFailure(sizes, size => routeParts(size, metafiles, assets));
     // Retain measurements outside the staged product even if publication is refused.
     mkdirSync(dirname(config.sizeReportJson!), { recursive: true });
     writeFileAtomic(config.sizeReportJson!, serializeSizeReport(sizeReport));

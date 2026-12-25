@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- FORMA-489: `PolicyExtensions::media_src` adds a source for audio and video.
+  The strict policy names no `media-src`, so they load from nowhere until a route
+  names a source, the application's own origin (`'self'`) included. A source is
+  held to the rules of `img_src`. The default policy is unchanged.
+
 - FORMA-384: optional `json` feature (off by default; turns on forma-ir's).
   `RenderError`, `IrLoadError`, `HeadLinkError` and `FrameError` implement
   `serde::Serialize` and gain `to_json()`, one line with stable fields: `code`,

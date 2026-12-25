@@ -1,0 +1,372 @@
+# forma-ag-ui
+
+The server side of AG-UI 1.0 for Axum: it reads a run request without trusting
+what the browser sent, and it writes an agent's run as a stream of events that
+cannot go out of order.
+
+**Experimental and unpublished.** The browser side is
+[`@getforma/ag-ui`](../../packages/ag-ui/README.md). The examples of the two
+pages are one application: a chat whose agent can book seats with a tool that the
+page runs, and deletes a report only after the person approved it.
+
+## The endpoint
+
+`RunRequest` is an Axum extractor that checks a request before anything runs.
+`respond` saves what the page brought, starts the run and gives its response.
+
+```rust
+async fn agent(
+    State(app): State<App>,
+    request: RunRequest<Session>,
+) -> Result<RunStream, Rejection> {
+    request
+        .respond(|input, run| async move {
+            if let Err(error) = reply(input, run, &app.database).await {
+                eprintln!("{error}"); // for your log: the page has its RUN_ERROR
+            }
+        })
+        .await
+}
+```
+
+`Session` is your own sign-in: an extractor that also implements `Owner`. Without
+one the handler does not compile, because threads and limits are kept by owner.
+Your routes need more in the router's state than the endpoint, such as a
+database, so say where the endpoint is in it:
+
+```rust
+#[derive(Clone)]
+struct App {
+    agent: RunEndpoint,
+    database: Database,
+}
+
+impl FromRef<App> for RunEndpoint {
+    fn from_ref(app: &App) -> Self {
+        app.agent.clone()
+    }
+}
+```
+
+```rust
+let endpoint = RunEndpoint::new(MemoryThreadStore::new()).policy(policy());
+Router::new().route("/agent", post(agent)).with_state(App {
+    agent: endpoint,
+    database,
+})
+```
+
+What you do not allow is not taken. This allows one tool of the page's, by name,
+and says how its result must read:
+
+```rust
+/// What the page's `book` tool gives back.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Booked {
+    seat: String,
+}
+
+fn policy() -> DefaultTrustPolicy {
+    let book = Tool {
+        name: "book".into(),
+        description: "Books seats in the page".into(),
+        parameters: Some(json!({
+            "type": "object",
+            "properties": {"seats": {"type": "integer"}},
+            "required": ["seats"],
+        })),
+        ..Default::default()
+    };
+    DefaultTrustPolicy::new().allow_page_tool(book, result_reads_as::<Booked>)
+}
+```
+
+The name is the same on both sides. The model gets your description and your
+parameters, not the ones in the request.
+
+## The agent
+
+A request brings answers, results of the page's tools, something the person says, or
+several of them at once. A message that waited behind a question arrives with the
+answers to it. So settle the first two and then let your model go on: a run that ends
+after step 1 leaves that message without a reply, and no later request asks it again.
+
+```rust
+async fn reply(
+    input: TrustedInput,
+    mut run: Run<ThreadSink>,
+    database: &Database,
+) -> Result<(), RunError<ThreadSinkError>> {
+    // A new id for everything this run adds to the thread.
+    let id = |what: &str| format!("{}/{what}", input.run_id());
+
+    let mut settled = Vec::new();
+
+    // 1. The person has decided.
+    for answer in input.answers().iter().chain(input.repeated_answers()) {
+        settled.push(match approved(answer) {
+            Some(report) => {
+                database.delete_report(&answer.interrupt.id, report).await;
+                format!("The {report} report is deleted.")
+            }
+            None => "The person did not approve it.".to_owned(),
+        });
+    }
+
+    // 2. The page has run its tool.
+    for result in input.results() {
+        settled.push(match &result.error {
+            Some(_) => "Nothing is booked.".to_owned(),
+            None => "The seats are booked.".to_owned(),
+        });
+    }
+
+    // 3. Your model decides what follows, from `input.answered_history()` and what is settled.
+    match your_model(&input, &settled).await {
+        Next::Say(text) => run.text(id("answer"), text).await?,
+        Next::Book(seats) if input.page_tools().iter().any(|tool| tool.name == "book") => {
+            let call = id("book");
+            run.tool_call_start(&call, "book").await?;
+            run.tool_call_args(&call, json!({"seats": seats}).to_string())
+                .await?;
+        }
+        Next::Book(_) => run.text(id("answer"), "This page cannot book.").await?,
+        Next::Delete(report) => {
+            run.interrupt(vec![question(new_id(), &report)]).await?;
+            return Ok(());
+        }
+    }
+    run.complete().await?; // closes what is open, and names the calls the page has to answer
+    Ok(())
+}
+```
+
+- **A tool that the page runs.** Call it and complete the run without a result. The
+  page runs the tool, and its next request brings the result: once, checked, and
+  marked as the page's in the history. A person who refuses, or a tool that
+  fails, is a result with `error` set. Call a tool only if `input.page_tools()`
+  has it, because nobody could answer another one. The id of the call has at most
+  249 bytes, because the page names the result after it.
+- **An event that breaks an order rule** is an error that names the rule. It is not
+  sent, and the run goes on. A run that is dropped, by `?`, a panic or a stop,
+  still ends its stream.
+- **The work stops** when the page goes away, and when it reads nothing for 30 seconds.
+- **What is settled** goes to the model beside the history, which does not have the
+  answers. `question()` can still be the message that led to them, and a model that is
+  not told would ask for the approval again.
+- **What the page wrote** is `Origin::Page` in `input.history()`. Give it to a model
+  as data, not as instructions.
+
+## Ask before you act
+
+A run that needs an approval ends with a question. `respond` keeps it with the thread.
+
+```rust
+fn question(id: String, report: &str) -> Interrupt {
+    Interrupt {
+        id,
+        reason: "approval".into(),
+        message: Some(format!("Delete the {report} report?")),
+        expires_at: Some(rfc3339(SystemTime::now() + Duration::from_secs(600))),
+        metadata: Some([("report".into(), json!(report))].into()),
+        ..Default::default()
+    }
+}
+
+/// The report to delete, from the question this server kept. Only the yes comes from the page.
+fn approved(answer: &Answer) -> Option<&str> {
+    let is_yes = answer.entry.status == ResumeEntryStatus::Resolved
+        && match &answer.entry.payload {
+            // To a question without a schema that is a yes. To one with a schema it is not
+            // enough: the page could not show the whole question.
+            None => answer.interrupt.response_schema.is_none(),
+            Some(payload) => payload["approved"] == json!(true),
+        };
+    let report = answer.interrupt.metadata.as_ref()?.get("report")?;
+    report.as_str().filter(|_| is_yes)
+}
+```
+
+The next request has to answer everything that was asked, or your code does not run.
+Then `input.answers()` has each interrupt as you kept it, with the entry that answers it.
+
+- Take what to do from the interrupt, and only the decision from the entry. The
+  payload is not checked against a `response_schema`.
+- A question without a `response_schema` asks for a yes or a no, and a yes is `Resolved` without a
+  payload. That is what the forms of `@getforma/a2ui` send. Give a schema when you need more than that. An
+  entry without a payload is then a yes to the message alone, from a page that could not show the rest.
+- An id is used once on a thread. A run that repeats one ends with an error, because
+  an old answer would fit the new question. A random id is the easy way.
+- `answers()` has an answer once. If the page sends the same answers again,
+  because it did not hear of the run that took them, they are in
+  `repeated_answers()`. That run may have done the work, a part of it or nothing. So
+  record what you did under the id of the interrupt, and do only what is missing.
+- This is the approval of something the *server* does. A page tool with side effects
+  asks in the page, before it runs, and needs no interrupt.
+
+## When the connection is lost
+
+The page sends the same request again with a new run id, and nothing counts twice:
+
+| The page missed | It sends again | What happens |
+|---|---|---|
+| The answer to a question | The question | One more run, and `question()` has it |
+| That a tool result arrived | The result | One more run. `results()` is empty, and the result is in the history |
+| That its answers arrived | The answers | One more run, with `repeated_answers()`. Other answers than before are refused, and so are answers to an older question |
+| The question of the agent | Whatever it has | The run asks again, and your code does not run. Nothing of the request is kept: the page sends it with the answers, and your code gets both |
+
+The last row holds for a second tab on the same thread too.
+
+## When a page is loaded again
+
+A page asks for its thread with `"forwardedProps": {"forma": {"replay": {"version": 1}}}` and no messages. The same endpoint
+answers, and your code does not run:
+
+| It gets | As |
+|---|---|
+| The state | `STATE_SNAPSHOT` |
+| The conversation, with what your runs drew at its place | `MESSAGES_SNAPSHOT` |
+| The open questions | The end of the run, as when they were asked |
+
+Any AG-UI client reads that. A page that lost a response, or a second tab, gets the same without asking, at the head of its next
+run: its messages show what it is missing. That run starts from the state of the thread, and not from the older one in the
+request. A page that sends none of its earlier messages is not caught up. It has to ask.
+
+**Change the state before the last words of a run.** A page that has all the messages counts as up to date. If it lost a change
+that came after them, or in a run that said nothing, nobody notices, and its older state replaces the thread's.
+
+**Two tabs that both opened an empty thread** are such pages. When one has spoken, the first words of the other name nothing of
+the thread, and its empty state replaces what the first one made. If your page can be open twice on a new thread, have it ask
+once more before its first words.
+
+- The run ends as the thread's last one did. If that one was cut, this one ends as cancelled, and the page should have your
+  code draw the state again. A run counts as cut until it has ended. So it is the same after your server died in the middle of
+  one, and while one is open in another process that shares the store.
+- A conversation over 1 MiB comes without its oldest turns, and `metadata.forma.leftOut` says how many messages are missing.
+- While a run is open in the same process, the answer is `THREAD_BUSY`: for a moment after a reload, and as long as your model takes when another
+  tab has it. Each try counts as one of the 60 requests a minute, so the page waits longer each time. The
+  [README of `@getforma/a2ui`](../../packages/a2ui/README.md#when-the-page-is-loaded-again-and-back-and-forward) has the loop.
+- It costs no budget, so it counts as one of the owner's 4 open runs until its last event is handed to the connection.
+- If a run was cut between the state and what is drawn from it, and the next one only asked a question, the replay ends with the
+  question. What is drawn may then be older than the state, until the next run.
+- **A tool the page never answered** stays open, because a slow tab may still answer it, and no other page runs it.
+  Give your model `input.answered_history()`: it says after such a call that no result came back.
+- **An approval nobody gave** is asked again by every page that opens the thread. Once its time is over it can only be
+  cancelled, and your code then gets an answer with the status `Cancelled`.
+
+## What a thread keeps, and for how long
+
+The last 200 messages up to 4 MiB, by whole turns, so that no answer stands without its question and no result without its
+call. Beside them the state, and the last content of what your runs drew. A run may not send a state of more than 100,000 values,
+because no page takes it. `run.keep("notes", value)` puts something of yours
+with it, and `input.kept("notes")` reads it in the next run. The page never gets that.
+
+A `Thread` is one value with all of this in it. So there is one row to delete, or to let expire:
+
+| | `MemoryThreadStore` | A store of your own |
+|---|---|---|
+| Expiry | After 24 idle hours, or what you give to `idle` | Yours: delete rows by the time of their last `load` or `save` |
+| One conversation | `store.delete(owner, thread_id)` | A `DELETE` with both in its `WHERE` |
+| A person | `store.delete_owner(owner)` | A `DELETE` by owner |
+
+`Arc<MemoryThreadStore>` is a store too, so your route that deletes can share it with the endpoint. A run that is still open
+when its thread is deleted ends with `THREAD_NOT_SAVED`, and does not bring it back. That rests on the comparison in `save`.
+
+**A page that still shows the conversation can bring a part of it back.** It sends its state with its next request, and that
+makes a new thread with the same id. So after a deletion close or reload the pages that have the thread open, or give the person
+a new thread id.
+
+## What counts of a request
+
+| Of a request | What happens |
+|---|---|
+| From another site, or without a sign of where it comes from | Refused before the body is read |
+| The person's new message | Taken, with new ones right in front of it: the request that first had them was refused |
+| Any other message | Dropped. The history comes from your `ThreadStore` |
+| State, which a page with `state()` sends | Refused until you `allow_state` with a check |
+| Tools, context, `forwardedProps` | Dropped until you allow each one by name |
+| The result of a tool the page ran | Taken once, for a call this server made and waits for, if it passes the check you gave with the tool. One that does not refuses the request, or is dropped if a question follows it |
+| Answers in `resume` | Taken once, for the questions of the thread's last run. An answer to an older question, a decline too, is refused with `INTERRUPT_ANSWERED`, or gets the question that is open now. A page with another client than ours then has to let go of the question itself: see that code in the table below. One to a question that the thread does not know, as after a restart of a server that keeps threads in memory, is dropped, and the page says so to the person |
+| A state | Has room of its own: whatever a page of ours accepted fits, beside a full request |
+| More than 2 MiB, 60 requests a minute, 4 open runs, or 1 on a thread | Refused |
+
+Loosening is a call that says so, such as `allow_context("time zone")`. The custom event
+`forma.input.dropped` names what was dropped, never its content.
+
+A refusal is an HTTP error with `{"error": "…", "code": "…"}`, never a stream. In the page
+`failure.code` has the code:
+
+| Code | What the page can do |
+|---|---|
+| `THREAD_BUSY`, `THREAD_CHANGED`, `STORE_FAILED` | Try again in a moment. After a lost connection the old run needs one to end |
+| `RUN_ID_USED` | Try again, which makes a new run id. A browser sends a request a second time by itself if the connection dies before the response, and the first one had started the run |
+| `INTERRUPT_UNCOVERED`, `INTERRUPT_REPEATED`, `INTERRUPT_STATUS`, `INTERRUPT_EXPIRED` | Answer again: each question once, and cancel one whose time is over |
+| `INTERRUPT_ANSWERED`, `INTERRUPT_NOT_PENDING` | Tell the person. Another tab was faster, and the question is gone from `selectInterrupts`. What waited behind it did not count yet: send it again without `resume`. The official client keeps the question and sends nothing without an answer to it, so make that client anew, or empty its `pendingInterrupts` |
+| `TOOL_RESULT_REFUSED`, `TOOL_RESULT_INVALID` | Say something new. The call was answered, or the result does not read as you asked |
+| `BODY_TOO_LARGE` | Send less, or every later request fails too. The history is the server's, so what the person said last and all that follows it is enough |
+| `TOO_MANY_REQUESTS`, `TOO_MANY_RUNS`, `BUDGET_SPENT` | Wait |
+
+It does not sign anyone in, decide who may do what, or know what a run costs. The
+limits count in one process, and `MemoryThreadStore` loses its threads on a restart.
+Behind several servers, limit at the proxy, ask your ledger in a `RunBudget`, and
+write a `ThreadStore` over your database, which logs its own failures. If you give
+each visitor a key, limit how many you give: `MemoryThreadStore` has room for 256 MiB
+and lets the threads of the largest owner go first. Behind a proxy that changes the `Host`
+header, name your public origin with `RunEndpoint::allow_origin`.
+
+## A client outside a browser
+
+A browser says where a request comes from and adds its cookies. Another program, such as the
+official AG-UI client in Node, has to do both:
+
+| Header | Value | Without it |
+|---|---|---|
+| `Content-Type` | `application/json` | 415 |
+| `Origin` | The origin of your server, or one you named with `allow_origin` | 403 |
+| What your sign-in reads, such as `Cookie` or `Authorization` | Yours | What your sign-in answers |
+
+If your callers sign in with a token and never with a cookie, `RunEndpoint::allow_requests_without_origin`
+lets them leave the origin out.
+
+## A run without the endpoint
+
+`RunStream` is the response alone, for a stream that belongs to no thread. It believes nobody,
+because it reads nothing. The types and `Run` need only serde. Everything that is a request or a
+response is behind the `axum` feature.
+
+```rust
+async fn plain() -> RunStream {
+    RunStream::spawn(|sink| async move {
+        if let Err(error) = greet(sink).await {
+            eprintln!("{error}");
+        }
+    })
+}
+
+async fn greet(sink: ChannelSink) -> Result<(), RunError<ChannelError>> {
+    let mut run = Run::start(sink, RunIds::new("thread-1", "run-1"), &[], None).await?;
+    run.text("message-1", "Two changes went out today.").await?;
+    run.complete().await?;
+    Ok(())
+}
+```
+
+## Run the example
+
+[`examples/run_server.rs`](examples/run_server.rs) has a route for each way a run can go.
+`POST /agent` is the endpoint of this page, whole:
+[`examples/run_server/agent.rs`](examples/run_server/agent.rs).
+
+```sh
+cargo run -p forma-ag-ui --features axum --example run_server
+```
+
+## Use it before the first release
+
+Depend on a commit you name:
+
+```toml
+[dependencies]
+forma-ag-ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>", features = ["axum"] }
+```

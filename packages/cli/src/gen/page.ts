@@ -25,9 +25,11 @@ import { lstatSync } from 'node:fs';
 import path from 'node:path';
 import { parseExpression } from '@babel/parser';
 import { CliRefusal, UsageError } from '../core/codes.js';
+import { dependsOn } from '../core/crates.js';
 import { entriesUnknown, pagesUnread, type BuildConfig } from '../core/entries.js';
 import { projectPath, projectText } from '../core/render.js';
 import { routeRegistered, routeShape, scanRust } from '../core/rust-scan.js';
+import { majorMinor, ownVersion } from '../core/versions.js';
 import { ANCHORS, blockEnd, entryIndent, entryPlace, indentOf, itemStart, matches, type Anchor, type AnchorMiss, type Block, type RustSource, type Source } from './anchors.js';
 import type { Door } from './door.js';
 import { editedFile, lineStarts, newFile, type Edit, type FileChange } from './diff.js';
@@ -289,8 +291,8 @@ const WHERE = {
   handler: 'a new handler function, beside the others',
 };
 
-/** A css list of build.ts that a refusal may hold, which says nothing of project text: plain names. */
-const PLAIN_LIST = "\\[(?:'[\\w.-]{1,40}'(?:, )?){0,4}\\]";
+/** A css list of build.ts that a refusal may hold, which says nothing of project text: plain names, in either quotes. */
+const PLAIN_LIST = `\\[(?:(?:'[\\w.-]{1,40}'|"[\\w.-]{1,40}")(?:, )?){0,4}\\]`;
 const PLAIN_CSS = new RegExp(`\\bcss: (${PLAIN_LIST})`);
 
 /**
@@ -468,8 +470,8 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
     throw new CliRefusal('CLI-003', `${door.subject('page')} needs ${build === null || config === null ? buildRel : mainRel}, as create-app makes it`, ['forma docs recipes/add-page']);
   }
   refuseUnparsed(config);
-  const buildSource = tsSource(build);
-  const mainSource = rustSource(main);
+  const buildSource = tsSource(build.text);
+  const mainSource = rustSource(main.text);
   if (req.layout) {
     const navigation = /(^|[^A-Za-z])navigationGroups\s*:/m.test(buildSource.code.join('\n'));
     throw new CliRefusal('CLI-012', `a page inside a router layout (its navigation group's owners, navigation.ts and the branch in main.rs) is not generated${navigation ? '' : '; this app has no navigationGroups'}`, [ADD_LAYOUT]);
@@ -546,6 +548,10 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
         { file: buildRel, where: WHERE.entryPoints, lines: [`    ${entryLine}`] },
         { file: buildRel, where: WHERE.routes, ...(cssNote ? { note: cssNote } : {}), lines: [`    ${routeLine(plainCss ?? '[]')}`] },
         { file: buildRel, where: WHERE.ssrEntryPoints, lines: [`    ${ssrLine}`] },
+        // PAGE_IMPORTS' other crates are in every template's Cargo.toml; the dashboard's has no forma-ir (BB-245).
+        ...(dependsOn(root, 'forma-ir') === false
+          ? [{ file: 'Cargo.toml', where: 'which has no forma-ir, a crate that the code below uses: add it with this command, in the app root', lines: [`cargo add forma-ir@^${majorMinor(ownVersion())}.0`] }]
+          : []),
         ...(uses.length === 0 ? [] : [{ file: mainRel, where: WHERE.imports, lines: uses }]),
         { file: mainRel, where: 'above struct AppState', lines: parts.struct },
         { file: mainRel, where: WHERE.field, lines: [`    ${parts.field}`] },
@@ -579,8 +585,8 @@ export function planPage(root: string, config: BuildConfig | null, req: PageRequ
     info,
     changes: [
       newFile(pageRel, page),
-      editedFile(buildRel, build, insert(build, buildIns)),
-      editedFile(mainRel, main, insert(main, mainIns)),
+      editedFile(buildRel, build, insert(build.text, buildIns)),
+      editedFile(mainRel, main, insert(main.text, mainIns)),
     ],
   };
 }

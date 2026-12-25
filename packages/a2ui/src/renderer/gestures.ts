@@ -1,0 +1,97 @@
+// What a person does to a compiled component: which part of it was touched, and what its handler may do about it.
+import { runWithOwner, untrack } from '@getforma/core';
+import type { Self } from './compiled.js';
+import { ID } from './element.js';
+import type { Gesture, Handlers } from './parts.js';
+
+type Handler = (gesture: Gesture<object, Record<string, unknown>, string>) => void;
+
+/** What a person picks rather than types. It has no half-written text to spare, and follows the data at once. */
+const PICKED = /^(?:range|checkbox|radio|color|file|select)/;
+
+/** Listens to the events that the handlers name: on the element of an instance, and on a dialog of its own that is open. */
+export function listen(on: Handlers<never, never, never>, { context, props, bindings }: Self): (element: Element) => void {
+  /** The settings that a person is typing in, each with its field. */
+  const typing = new Map<string, HTMLInputElement>();
+
+  const write = (event: Event, name: string, value: unknown): void => {
+    // A setting that no view has read yet has its binding from here on.
+    untrack(() => props[name]);
+    const binding = bindings.get(name);
+    if (binding === undefined) return;
+    const target = event.target as HTMLInputElement;
+    const typed = event.type === 'input' && hasFocus(target) && !PICKED.test(target.type);
+    if (typed && !typing.has(name)) {
+      typing.set(name, target);
+      binding.editing(true);
+      whenLeft(target, () => {
+        typing.delete(name);
+        if (binding.editing(false)) target.value = given(target);
+      });
+    }
+    const field = typing.get(name);
+    if (!binding.set(value) || field === undefined) return;
+    // What was written may say less than what was typed: "1." is on its way to "1.5", and the view must not make it "1".
+    // What another event writes, such as Enter to clear, is the component's own doing, and the field shows it at once.
+    // One field may write several settings. The first is the one that it shows: the others say nothing about the field.
+    if (binding.editing(true, typed ? target.value : undefined) && [...typing].find(([, each]) => each === field)?.[0] === name) field.value = given(field);
+  };
+
+  // One function for each event, so that a dialog which is opened again does not hear it twice.
+  const heard = (Object.entries(on) as [string, Handler][]).map(([type, handle]) => [type, (event: Event): void => {
+    const { own, key } = touched(event.target as Element | null, event.currentTarget as Element);
+    // It is heard on the way down, because it does not bubble. So whoever is around the dialog hears it too.
+    if (type === 'close' && !own) return;
+    // What a handler opens must outlive it, and what it reads is no reason to run anything again.
+    untrack(() => runWithOwner(null, () => handle({
+      event, props, key,
+      set: (name, value) => write(event, name, value),
+      raise: (name, how) => context.action(name)(event, how),
+      openDialog(dialog) {
+        if (dialog !== null) hear(dialog);
+        context.openDialog(dialog);
+      },
+    })));
+  }] as const);
+  const hear = (element: Element): void => { for (const [type, listener] of heard) element.addEventListener(type, listener, type === 'close'); };
+  return hear;
+}
+
+/** Whether an event came from the component's own markup, and the nearest `data-key` there. A mark in a component inside it is that one's. */
+function touched(target: Element | null, element: Element): { own: boolean; key: string | undefined } {
+  let own = true;
+  let key: string | undefined;
+  for (let at = target; at !== null; at = at.parentElement) {
+    key ??= at.getAttribute('data-key') ?? undefined;
+    if (at === element) break;
+    if (at.hasAttribute(ID)) {
+      own = false;
+      key = undefined;
+    }
+  }
+  return { own, key };
+}
+
+/**
+ * What the view gave a field last. The view may have had that value since before the person typed, and core writes only
+ * what changes, so the field is told again. Core keeps it in the attribute, or in a `<textarea>` as its text.
+ */
+const given = (field: HTMLInputElement): string => field.getAttribute('value') ?? field.defaultValue;
+
+const hasFocus = (field: Element): boolean => (field.getRootNode() as Document | ShadowRoot).activeElement === field;
+
+/**
+ * Calls `then` once when the focus has gone from a field. Not when the window loses it, or when a list moves the field and
+ * the renderer puts the focus back: that is over in the microtask. A field that is taken off the page may not say that
+ * it lost the focus, so the next one that gets it tells.
+ */
+function whenLeft(field: Element, then: () => void): void {
+  const root = field.getRootNode();
+  const over = new AbortController();
+  const look = (): void => queueMicrotask(() => {
+    if (over.signal.aborted || hasFocus(field)) return;
+    over.abort();
+    then();
+  });
+  for (const type of ['focusout', 'focusin']) root.addEventListener(type, look, { signal: over.signal });
+}

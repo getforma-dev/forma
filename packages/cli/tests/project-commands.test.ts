@@ -17,7 +17,7 @@ const spec = (name: string, caps: AnyCommandSpec['caps'], mcpTool?: string): Any
 
 describe('command table', () => {
   it('ships info, read-only and served by MCP, and the table passes the guard', () => {
-    expect(COMMANDS.map((c) => c.name)).toEqual(['info', 'check', 'explain', 'docs', 'mcp', 'verify', 'agents', 'new', 'add', 'scaffold']);
+    expect(COMMANDS.map((c) => c.name)).toEqual(['info', 'check', 'explain', 'docs', 'mcp', 'verify', 'agents', 'new', 'add', 'scaffold', 'catalog', 'catalog_diff']);
     expect(COMMANDS[0].caps).toEqual({ writes: false, execs: false });
     expect(commandTableProblems(COMMANDS)).toEqual([]);
   });
@@ -32,11 +32,11 @@ describe('command table', () => {
     expect(commandTableProblems([spec('agents', { writes: true, execs: false })])).toEqual([]);
   });
 
-  it('guard: only verify, new, upgrade and dev may execute', () => {
-    expect([...EXEC_ALLOWED].sort()).toEqual(['dev', 'new', 'upgrade', 'verify']);
+  it('guard: only verify, new, upgrade, dev and catalog may execute', () => {
+    expect([...EXEC_ALLOWED].sort()).toEqual(['catalog', 'dev', 'new', 'upgrade', 'verify']);
     for (const name of EXEC_ALLOWED) expect(commandTableProblems([spec(name, { writes: true, execs: true })])).toEqual([]);
     expect(commandTableProblems([spec('info', { writes: false, execs: true })])).toEqual([
-      'info: only verify, new, upgrade, dev may execute',
+      'info: only verify, new, upgrade, dev, catalog may execute',
     ]);
     expect(commandTableProblems([spec('info', { writes: false, execs: false }), spec('info', { writes: false, execs: false })])).toEqual([
       'info: duplicate command name',

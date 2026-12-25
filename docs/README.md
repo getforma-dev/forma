@@ -5,7 +5,7 @@ coordinates eight framework packages, including the optional router. Use
 matching framework versions and commit both npm and Cargo lockfiles for a
 native app.
 
-[CLI 3.2.3](../packages/cli/README.md) ships separately. In the
+[CLI 3.2.5](../packages/cli/README.md) ships separately. In the
 [repair shop tutorial](https://getforma.dev/docs/3.2/agents/), preview a
 route across TypeScript and Rust, make an island respond to a click and
 check the result in the running app. Follow along in your terminal or ask
@@ -38,6 +38,18 @@ an editor for a preview with Forma's read-only MCP tools.
 - [Response policy and Trusted Types](TRUSTED-TYPES.md): typed responses and raw-HTML trust boundaries.
 - [Ownership invariant](INV1.md): isolation and cleanup obligations.
 - [Security and support](../SECURITY.md): reporting and supported release lines.
+
+## Design records
+
+- [Client router](design/router/README.md): the decisions behind `@getforma/router`,
+  with its [acceptance matrix](design/router/acceptance-matrix-design.md).
+- [Agent UI](design/agent-ui/README.md): A2UI 1.0 and AG-UI 1.0 as four optional,
+  experimental packages. The charter and decisions, the
+  [building contract](design/agent-ui/ARCHITECTURE.md), the
+  [profile](design/agent-ui/PROFILE.md) of what Forma adopts, the
+  [bridge](design/agent-ui/BRIDGE.md) between the two standards, the
+  [threat model](design/agent-ui/SECURITY.md) and the
+  [acceptance matrix](design/agent-ui/acceptance-matrix.md).
 
 ## Contribute and verify
 

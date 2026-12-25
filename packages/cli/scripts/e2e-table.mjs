@@ -76,8 +76,8 @@ export const COMMAND_APPS = Object.freeze({
   add: Object.freeze(['minimal', 'native-router']),
 });
 
-/** The tools that only the mcp door has: the shell's `forma add` gives scaffold's diff (step 6.3). */
-export const MCP_ONLY = Object.freeze(['scaffold']);
+/** The tools that only the mcp door has: the shell's `forma add` gives scaffold's diff (step 6.3), and `forma catalog diff` catalog_diff's answer. */
+export const MCP_ONLY = Object.freeze(['scaffold', 'catalog_diff']);
 
 // ---------------------------------------------------------------------------
 // Plants: faults written into an app for one row and undone after it. Each
@@ -350,6 +350,17 @@ export const PLANTS = Object.freeze({
   },
   // forma add page (FORMA-379): main.rs edited by hand, so the route anchor is gone (CLI-004).
   'main-rs-no-favicon-route': (fx) => fx.replace('src/main.rs', '        .route("/favicon.ico", get(favicon))\n', ''),
+  // FORMA-504: build.ts names an A2UI catalog, and the app has no @getforma/a2ui.
+  'catalog-without-its-package': (fx) => {
+    fx.write('admin/src/notes/catalog.ts', 'export default {};\n');
+    fx.replace('admin/build.ts', "outputDir: 'dist',", "outputDir: 'dist',\n  catalogs: ['src/notes/catalog.ts'],");
+  },
+  // Two documents of a catalog: the newer one allows another word.
+  'two-catalog-documents': (fx) => {
+    const document = (version, words) => JSON.stringify({ catalogId: `https://example.com/catalogs/notes/${version}/catalog.json`, components: { Note: { type: 'object', properties: { tone: { type: 'string', enum: words } } } } });
+    fx.write('v1.json', document('v1', ['good']));
+    fx.write('v2.json', document('v2', ['good', 'bad']));
+  },
   // Its list of the pages Rust renders on one line, where forma add page finds no place for one (CLI-004).
   'ssr-entries-on-one-line': (fx) =>
     fx.replace('admin/build.ts', /ssrEntryPoints: \{([^}]*)\}/, (_, inner) => `ssrEntryPoints: { ${inner.trim().replace(/\s+/g, ' ')} }`),
@@ -407,8 +418,8 @@ const ADD_DIFF = [
 ];
 /** Everything forma agents may write, removed before and after each agents row. */
 const AGENTS_FILES = ['AGENTS.md', 'CLAUDE.md', '.mcp.json', 'admin/.mcp.json', '.claude', '.cursor', '.agents', '.github/skills'];
-/** The 3.2.3 block's first line (templates/agents-block.md). */
-const BLOCK_BEGIN = '<!-- BEGIN:forma-agent-rules 3.2.0 cli=3.2.3 -->';
+/** The 3.2.6 block's first line (templates/agents-block.md). */
+const BLOCK_BEGIN = '<!-- BEGIN:forma-agent-rules 3.2.0 cli=3.2.6 -->';
 /** Plan §8 loop (a)'s done line, last in forma new's next[] (D57). */
 const VERIFY_FULL_NEXT = 'npx --offline --no-install @getforma/cli verify full';
 /** The MCP door is on (D56): what forma agents and forma new write for claude, and its launch line there (D39). */
@@ -1063,7 +1074,7 @@ main.push(
       exit: 2,
       codes: ['CLI-012'],
       text: [
-        "forma: CLI-012 Shape the generator does not cover (router layouts): a page inside a router layout (its navigation group's owners, navigation.ts and the branch in main.rs) is not generated",
+        "forma: CLI-012 Shape the generator does not cover (a browser page or a router layout): a page inside a router layout (its navigation group's owners, navigation.ts and the branch in main.rs) is not generated",
         'next: forma docs recipes/add-layout',
       ],
       files: { absent: ['admin/src/settings'] },
@@ -1097,6 +1108,25 @@ main.push(
     id: 'ts-only/add/CLI-003',
     app: 'ts-only', door: 'cli-text', launch: 'npx', command: 'add', args: ADD_ARGS,
     expect: { exit: 3, codes: ['CLI-003'], text: ['forma add needs a Forma Stack app', 'next: cd to a Forma Stack app root'] },
+  },
+  // forma catalog (FORMA-504). The published templates name no catalog, and
+  // the packages that write one are not published yet: tests/catalog.test.ts
+  // has the app with one.
+  ...PRIMARY_APPS.map((app) => ({
+    id: `${app}/catalog/check/clean`,
+    app, door: 'cli-json', launch: 'node', command: 'catalog', args: ['check'],
+    expect: { exit: 0, json: { schema: 'forma-catalog/1', equal: { ok: true, done: false, action: 'check', total: 0 }, contains: { info: ['build.ts names no A2UI catalog'] } }, forbid: [NO_ABS_PATH] },
+  })),
+  {
+    id: 'minimal/catalog/build/CLI-003',
+    app: 'minimal', door: 'cli-text', launch: 'npx', command: 'catalog', args: ['build'], plant: 'catalog-without-its-package',
+    expect: { exit: 3, codes: ['CLI-003'], text: ['this app has no @getforma/a2ui that can write one', 'next: Install @getforma/a2ui in admin/'], files: { absent: ['admin/src/notes/generated'] }, forbid: [NO_ABS_PATH] },
+  },
+  {
+    // From the app root, where the two paths start.
+    id: 'minimal/catalog/diff',
+    app: 'minimal', door: 'cli-text', launch: 'node', command: 'catalog', args: ['diff', 'v1.json', 'v2.json'], plant: 'two-catalog-documents',
+    expect: { exit: 0, text: [BANNER, 'Note.tone can now be "bad" (an older page may refuse it)', 'an older page may refuse what a server with the newer document sends'], forbid: [NO_ABS_PATH] },
   },
   // forma new (#250): from the packed tarball in an empty folder, the app and
   // the claude agent files, next[] in loop (a)'s order ending with verify full.
@@ -1213,6 +1243,22 @@ main.push(
     id: 'minimal/mcp/scaffold/write',
     app: 'minimal', door: 'mcp', launch: 'node', command: 'scaffold', args: [], arguments: { ...SCAFFOLD_ARGS, write: true },
     expect: { exit: 2, json: USAGE_JSON, text: ['unknown argument write'], files: { absent: ['admin/src/settings'] } },
+  },
+  // The tool catalog_diff (FORMA-504): forma catalog diff's answer, and its refusal.
+  {
+    id: 'minimal/mcp/catalog_diff',
+    app: 'minimal', door: 'mcp', launch: 'node', command: 'catalog_diff', args: [], arguments: {},
+    expect: { exit: 0, json: { schema: 'forma-catalog-diff/1', equal: { ok: true, done: false, total: 0, from: null }, contains: { info: ['build.ts names no A2UI catalog'] }, firstKeys: DONE_NEXT }, forbid: [NO_ABS_PATH] },
+  },
+  {
+    id: 'minimal/mcp/catalog_diff/files',
+    app: 'minimal', door: 'mcp', launch: 'node', command: 'catalog_diff', args: [], arguments: { old: 'v1.json', new: 'v2.json' }, plant: 'two-catalog-documents',
+    expect: { exit: 0, json: { schema: 'forma-catalog-diff/1', equal: { ok: true, older_page: 'refuses', total: 1, 'changes.0.where': 'Note.tone' }, firstKeys: DONE_NEXT }, forbid: [NO_ABS_PATH] },
+  },
+  {
+    id: 'minimal/mcp/catalog_diff/version',
+    app: 'minimal', door: 'mcp', launch: 'node', command: 'catalog_diff', args: [], arguments: { old: 'v7' },
+    expect: { exit: 2, json: USAGE_JSON, text: ['no catalog of build.ts has a released v7'] },
   },
   // The MCP check tool takes the same log, by a path inside the root (D59).
   {
@@ -1808,7 +1854,7 @@ const adversarial = [
   {
     id: 'mismatch/info/core-3.1',
     app: 'core-3.1', door: 'cli-json', launch: 'npx', command: 'info', args: [],
-    expect: { exit: 3, codes: ['CLI-001'], json: { ...INFO_JSON, equal: { match: false, code: 'CLI-001', 'versions.core': '3.1.0' } }, text: ['UPGRADING-3.2.md', 'npm i -D -E @getforma/cli@3.2.3'] },
+    expect: { exit: 3, codes: ['CLI-001'], json: { ...INFO_JSON, equal: { match: false, code: 'CLI-001', 'versions.core': '3.1.0' } }, text: ['UPGRADING-3.2.md', 'npm i -D -E @getforma/cli@3.2.6'] },
   },
   {
     id: 'mismatch/check/core-3.1',

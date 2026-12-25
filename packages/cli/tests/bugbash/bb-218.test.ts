@@ -18,7 +18,8 @@ import { makeStack, tempDir, write } from '../fixtures.js';
 
 /** A package-lock.json (lockfile 3) that gives @getforma/cli at `version`. */
 function lockCli(root: string, version: string): void {
-  const packages = { '': { name: 'admin' }, 'node_modules/@getforma/cli': { version } };
+  // It holds what makeStack's package.json declares, as an npm that wrote it would.
+  const packages = { '': { name: 'admin' }, 'node_modules/@getforma/core': { version: '3.2.0' }, 'node_modules/@getforma/cli': { version } };
   write(path.join(root, 'admin', 'package-lock.json'), JSON.stringify({ name: 'admin', lockfileVersion: 3, requires: true, packages }));
 }
 

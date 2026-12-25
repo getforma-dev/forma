@@ -33,7 +33,7 @@ vi.mock('node:module', async (original) => {
 });
 
 const BIN = fileURLToPath(new URL('../../bin/forma.js', import.meta.url));
-const REAL = new CliRefusal('CLI-003', "part of @getforma/cli's install is missing or broken; run npm ci in the folder whose node_modules holds it");
+const REAL = new CliRefusal('CLI-003', "part of @getforma/cli's install is missing or broken; run npm ci --include=dev in the folder whose node_modules holds it");
 
 /** The launcher in an install whose dist/ holds `dist`, run with `args`. */
 function forma(dist: Record<string, string>, ...args: string[]): { status: number | null; stdout: string; stderr: string } {

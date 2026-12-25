@@ -23,6 +23,8 @@ export interface AppCrates {
   crates: AppCrate[];
   /** What was not read, so that a crate may be missing from `crates`: one short line each. */
   unread: string[];
+  /** Whether a Cargo.toml that was read leads to a crate that is not in `crates`: one outside the root, or one that the scan does not follow. */
+  more: boolean;
 }
 
 /** The crates of the app at `root`, a real path. */
@@ -31,6 +33,7 @@ export function appCrates(root: string): AppCrates {
   const renamed: Array<[string, string]> = [];
   const unread: string[] = [];
   let outside = false;
+  let more = false;
   const queue = [root];
   for (const dir of queue) {
     const file = path.join(dir, 'Cargo.toml');
@@ -55,9 +58,13 @@ export function appCrates(root: string): AppCrates {
     for (const [name, rel] of renamedCrates(doc).slice(0, PATH_CRATES)) renamed.push([rustName(name), path.resolve(dir, rel)]);
     const notes: string[] = [];
     const named = crateFolders(dir, doc, notes);
-    if (notes.length || named.length > PATH_CRATES) unread.push(`${shown} names crates that the scan does not follow`);
+    if (notes.length || named.length > PATH_CRATES) {
+      unread.push(`${shown} names crates that the scan does not follow`);
+      more = true;
+    }
     for (const rel of named.slice(0, PATH_CRATES)) {
       const real = realInside(root, path.resolve(dir, rel));
+      more ||= real === 'unread' || real === 'outside';
       if (real === 'unread') unread.push(`${projectPath(path.resolve(dir, rel), { root })} could not be read`);
       else if (real === 'outside') {
         if (!outside) unread.push('a crate outside the app was not read');
@@ -65,7 +72,7 @@ export function appCrates(root: string): AppCrates {
       } else if (real !== null && !queue.includes(real)) {
         if (queue.length > PATH_CRATES) {
           unread.push(`more than ${PATH_CRATES} crates; ${projectPath(real, { root })} and later ones were not read`);
-          return { crates, unread };
+          return { crates, unread, more: true };
         }
         queue.push(real);
       }
@@ -75,7 +82,16 @@ export function appCrates(root: string): AppCrates {
     const real = realInside(root, folder);
     crates.find((c) => c.dir === real)?.names.push(name);
   }
-  return { crates, unread };
+  return { crates, unread, more };
+}
+
+/** Whether the package of the app at `root` depends on `crate`, under any name; null when its Cargo.toml was not read. */
+export function dependsOn(root: string, crate: string): boolean | null {
+  const read = readInside(root, path.join(root, 'Cargo.toml'));
+  const doc = typeof read === 'string' ? null : readToml(read.text);
+  if (doc === null) return null;
+  const dependencies = [doc, ...Object.values(tableOf(doc.target))].flatMap((table) => Object.entries(tableOf(tableOf(table).dependencies)));
+  return dependencies.some(([name, dependency]) => (textIn(dependency, 'package') ?? name) === crate);
 }
 
 const tableOf = (v: TomlValue | undefined): TomlTable => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {});

@@ -14,12 +14,20 @@ import type { RustSource, Source } from './anchors.js';
 /** The most of one file that forma add reads: what forma's own readers of build.ts and main.rs take. */
 export const SOURCE_CAP = 1024 * 1024;
 
+/** A file's text without its byte order mark, and the mark ('' when it has none): editedFile writes both back (BB-261). */
+export interface SourceText {
+  mark: string;
+  text: string;
+}
+
+const MARK = '\uFEFF';
+
 /**
- * The text of `rel` under `root`; null when it is not there. CLI-017 on a
+ * The text of `rel` under `root`, its byte order mark apart; null when it is not there. CLI-017 on a
  * link, CLI-019 where it may not be read, CLI-021 when it is not UTF-8 text
  * or is over SOURCE_CAP.
  */
-export function readSource(root: string, rel: string): string | null {
+export function readSource(root: string, rel: string): SourceText | null {
   const bytes = readSafeBytes(root, rel, SOURCE_CAP);
   if (bytes === null) return null;
   const fault = bytes === TOO_LARGE ? 'larger than 1 MiB' : !isUtf8(bytes) || bytes.includes(0) ? 'not UTF-8 text' : null;
@@ -27,7 +35,8 @@ export function readSource(root: string, rel: string): string | null {
     const shown = projectText(rel);
     throw new CliRefusal('CLI-021', `${shown} is ${fault}, so forma adds nothing to it and wrote nothing`, [`Save ${shown} as UTF-8 text under 1 MiB, then re-run`]);
   }
-  return bytes.toString('utf8');
+  const text = bytes.toString('utf8');
+  return text.startsWith(MARK) ? { mark: MARK, text: text.slice(MARK.length) } : { mark: '', text };
 }
 
 /** Whether a text uses CRLF line endings (most of its line breaks are CRLF). */

@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { CRATES, NPM, ROOT, SEMVER, json, digest, run, assertReleaseSet, assertMilestoneReady } from './release-set.mjs';
+import { COORDINATED_CARGO_SELECTION } from './experimental-line.mjs';
 
 export function verifyIdentity(set, dir) {
   assert.equal(set.schema, 1);
@@ -133,7 +134,7 @@ export async function main() {
   if (registry === 'crates') {
     assert.equal(run('rustc', ['--version'], ROOT, { env }).trim(), set.toolchain, 'repack toolchain changed');
     assert.equal(digest(join(ROOT, 'Cargo.lock')), digest(join(dir, 'Cargo.lock')), 'recorded Cargo.lock differs from tagged lock');
-    run('cargo', ['package', '--workspace', '--no-verify', '--locked'], ROOT, { env });
+    run('cargo', ['package', ...COORDINATED_CARGO_SELECTION, '--no-verify', '--locked'], ROOT, { env });
     for (const p of set.packages.filter(p => p.registry === 'crates')) {
       assert.equal(digest(join(ROOT, 'target/package', p.file)), p.sha256, `${p.file}: repack differs from tested bytes`);
     }

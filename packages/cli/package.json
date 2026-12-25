@@ -1,6 +1,6 @@
 {
   "name": "@getforma/cli",
-  "version": "3.2.3",
+  "version": "3.2.6",
   "description": "The forma command for Forma Stack applications and the coding agents that work in them.",
   "license": "MIT",
   "type": "module",
@@ -56,7 +56,7 @@
   },
   "overrides": {
     "esbuild": "0.28.1",
-    "vite": "7.3.7"
+    "vite": "7.3.8"
   },
   "allowScripts": {
     "esbuild@0.28.1": true,

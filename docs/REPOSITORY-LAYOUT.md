@@ -9,10 +9,18 @@ in `e2e/`, and verification and release tooling in `scripts/`. Each package
 and crate has its own README.
 
 [`packages/cli`](../packages/cli/README.md) ships separately as
-[`@getforma/cli` 3.2.3](https://www.npmjs.com/package/@getforma/cli/v/3.2.3).
+[`@getforma/cli` 3.2.5](https://www.npmjs.com/package/@getforma/cli/v/3.2.5).
 It contains the `forma` command, the project MCP server and the managed
 `AGENTS.md` block. It stays outside the root npm workspaces until 3.3.0,
 with its own `npm-shrinkwrap.json` and CI job.
+
+Four more packages are experimental and unpublished: `packages/ag-ui`,
+`packages/a2ui`, `crates/forma-ag-ui` and `crates/forma-a2ui`. They carry two
+outside standards for interfaces made by agents, and they are versioned on their
+own 0.x line. The standards' schemas and test suites are copied, unedited and
+checksummed, in [`spec/vendor/`](../spec/vendor/README.md).
+[`bench/agent-ui/`](../bench/agent-ui/README.md) compares the second with the
+official renderers. The other renderers are installed only when a person starts it.
 
 ## Public documentation and internal records
 

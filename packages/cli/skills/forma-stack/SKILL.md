@@ -10,17 +10,17 @@ training data: read the rules and docs below before writing Forma code, and
 trust `forma` output over memory. Never change Forma versions. Never run
 `npx forma` or install `forma`: that unscoped npm package is not Forma.
 
-## 1. The tool: @getforma/cli 3.2.3
+## 1. The tool: @getforma/cli 3.2.6
 
 Use these lines exactly: never `@latest`, a version range, a bare `npx forma`, or
 `npm exec` without `--offline`.
 
 | Case | Line |
 |---|---|
-| Existing 3.2.0 app | `cd admin && npm i -D -E @getforma/cli@3.2.3 && npx --offline --no-install @getforma/cli agents --client claude` |
+| Existing 3.2.0 app | `cd admin && npm i -D -E @getforma/cli@3.2.6 && npx --offline --no-install @getforma/cli agents --client claude` |
 | Shell in `admin/` | `npx --offline --no-install @getforma/cli <cmd>` |
 | Shell at the app root | `node admin/node_modules/@getforma/cli/bin/forma.js <cmd>` |
-| Empty directory | `npx -y @getforma/cli@3.2.3 new <name> --template minimal --agents claude` |
+| Empty directory | `npx -y @getforma/cli@3.2.6 new <name> --template minimal --agents claude` |
 
 Below, `forma <cmd>` means the line for a shell in `admin/`. If a listed CLI
 is missing, run `npm ci --include=dev` in the npm project that owns its lockfile
@@ -32,7 +32,7 @@ MCP clients: `forma agents --client claude` (or `cursor`, `vscode`) writes the
 project's MCP entry under the `forma-stack` key; Claude Code's launches
 `{"command":"node","args":["admin/node_modules/@getforma/cli/bin/forma.js","mcp"]}`.
 With `codex` or `claude-desktop` it prints the entry for your own config. The
-read-only tools (`info`, `check`, `explain`, `docs`, `scaffold`) arrive in the
+read-only tools (`info`, `check`, `explain`, `docs`, `scaffold`, `catalog_diff`) arrive in the
 next session started at the app root; approve the server when the client asks.
 
 ## 2. Start from the app's AGENTS.md block

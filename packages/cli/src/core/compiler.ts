@@ -30,7 +30,7 @@ import { CliRefusal } from './codes.js';
 import type { CatalogueEntry, CatalogueLookup, RawDiagnostic } from './render.js';
 import type { SsrEntry } from './entries.js';
 import { LOAD_GUARD, loadGuardPlugin, SOURCE_FILE_CAP, type OddFile, type OddWhy } from './source-guard.js';
-import { outsideModulesRefusal, readJsonFile, readRegular } from './project.js';
+import { outsideModulesRefusal, readJsonFile, readRegular, reinstallLine, type RunsIn } from './project.js';
 import { projectText } from './render.js';
 import { shownVersion, versionInText } from './versions.js';
 
@@ -114,12 +114,12 @@ function readPackageJson(dir: string): Record<string, unknown> | null {
   return read.ok && read.value !== null && typeof read.value === 'object' ? (read.value as Record<string, unknown>) : null;
 }
 
-/** The ESM entry a package declares: exports['.'].import (or a string export), else `main` when allowed. */
-export function importTarget(pkg: Record<string, unknown>, allowMain: boolean): string | null {
+/** The ESM entry a package declares: exports['.'].import (or a string export), else `main` when allowed; or that of another `entry`. */
+export function importTarget(pkg: Record<string, unknown>, allowMain: boolean, entry = '.'): string | null {
   const exp = pkg.exports;
-  if (typeof exp === 'string') return exp;
+  if (typeof exp === 'string') return entry === '.' ? exp : null;
   if (exp !== null && typeof exp === 'object') {
-    const dot = (exp as Record<string, unknown>)['.'];
+    const dot = (exp as Record<string, unknown>)[entry];
     if (typeof dot === 'string') return dot;
     if (dot !== null && typeof dot === 'object') {
       const imp = (dot as Record<string, unknown>).import;
@@ -135,21 +135,28 @@ export function importTarget(pkg: Record<string, unknown>, allowMain: boolean): 
   return null;
 }
 
+/** CLI-003 for a package that cannot be used as it is installed: `what`, the install that restores it, then `after` in the message. */
+function reinstall(npmDir: string, at: RunsIn | undefined, what: string, detail?: Record<string, unknown>, after = ''): CliRefusal {
+  const { cause, run, next, why } = reinstallLine(npmDir, at);
+  return new CliRefusal('CLI-003', `${what}; ${cause}run ${run}${after}${why}`, [next], detail);
+}
+
 /**
  * Resolves `node_modules/<name>`'s entry file and checks that its real path lies
  * under the real path of `npmDir/node_modules`; refuses with CLI-002 otherwise.
  * Returns null when the package is not installed.
  */
-export function resolveInstalled(npmDir: string, name: string, allowMain: boolean): { file: string; version: string } | null {
+export function resolveInstalled(npmDir: string, name: string, allowMain: boolean, at?: RunsIn, entry = '.'): { file: string; version: string } | null {
   const nodeModules = path.join(npmDir, 'node_modules');
   const pkgDir = path.join(nodeModules, ...name.split('/'));
   if (!existsSync(path.join(pkgDir, 'package.json'))) return null;
   const pkg = readPackageJson(pkgDir);
-  if (!pkg) throw new CliRefusal('CLI-003', `${name} in node_modules has an unreadable package.json; run npm ci`, ['npm ci']);
-  const target = importTarget(pkg, allowMain);
-  if (!target) {
-    throw new CliRefusal('CLI-003', `${name} in node_modules declares no ESM entry (exports['.'].import); run npm ci`, ['npm ci']);
+  if (!pkg) throw reinstall(npmDir, at, `${name} in node_modules has an unreadable package.json`);
+  const target = importTarget(pkg, allowMain, entry);
+  if (!target && entry !== '.') {
+    throw new CliRefusal('CLI-003', `the installed ${name} ${versionInText(String(pkg.version))} has no ${name}${entry.slice(1)}, which this command needs`, [`Update ${name} to a version that has it`]);
   }
+  if (!target) throw reinstall(npmDir, at, `${name} in node_modules declares no ESM entry (exports['.'].import)`);
   let file: string;
   let realModules: string;
   try {
@@ -161,9 +168,7 @@ export function resolveInstalled(npmDir: string, name: string, allowMain: boolea
     const gone = code === 'ENOENT' || code === 'ENOTDIR';
     const why = gone ? 'is missing from node_modules' : `could not be resolved in node_modules (${typeof code === 'string' && /^E[A-Z0-9_]{1,30}$/.test(code) ? code : 'error'})`;
     // The target is text from the installed package.json (BB-043, BB-120).
-    throw new CliRefusal('CLI-003', `${name}'s entry ${projectText(target, 80)} ${why}; run npm ci`, ['npm ci'], {
-      untrusted_fields: ['message'],
-    });
+    throw reinstall(npmDir, at, `${name}'s entry ${projectText(target, 80)} ${why}`, { untrusted_fields: ['message'] });
   }
   const rel = path.relative(realModules, file);
   if (rel === '' || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
@@ -213,6 +218,12 @@ const MESSAGE_FIXES: readonly { code: string; message: string; fix: string }[] =
     message: 'owner reuse key requires',
     fix: "render_owner's reuse key (its third argument) is 1 to 128 of A-Z a-z 0-9 - _ . : (no / or space): a fixed name per owner, never the route path.",
   },
+  {
+    // forma-server 3.2.0's check of a layout's outlet div.
+    code: 'RENDER-601',
+    message: 'owner outlet must be',
+    fix: `The outlet in the layout's page file is exactly <div data-forma-outlet="main"></div>, with no other attribute, no children and not inside an island; put a class on an element around it.`,
+  },
 ];
 
 /** `entry` with the fix line of the rule its finding's message names first (MESSAGE_FIXES). */
@@ -242,11 +253,11 @@ function errorClass(err: unknown): string {
  * internal error. Only the error's class is named: its message carries the
  * absolute path of the file.
  */
-export async function importInstalled(found: { file: string }, name: string): Promise<Record<string, unknown>> {
+export async function importInstalled(found: { file: string }, name: string, npmDir: string, at?: RunsIn): Promise<Record<string, unknown>> {
   try {
     return (await import(pathToFileURL(found.file).href)) as Record<string, unknown>;
   } catch (err) {
-    throw new CliRefusal('CLI-003', `the installed ${name} failed to load (${errorClass(err)}); run npm ci`, ['npm ci']);
+    throw reinstall(npmDir, at, `the installed ${name} failed to load (${errorClass(err)})`);
   }
 }
 
@@ -260,10 +271,10 @@ export function compilerInstalled(npmDir: string): boolean {
  * template: the layer is n/a, D15). Also null when the installed compiler has
  * no formaSsrPlugin, with the reason.
  */
-export async function loadCompiler(npmDir: string): Promise<{ compiler: LoadedCompiler | null; reason?: string }> {
-  const found = resolveInstalled(npmDir, '@getforma/compiler', false);
+export async function loadCompiler(npmDir: string, at?: RunsIn): Promise<{ compiler: LoadedCompiler | null; reason?: string }> {
+  const found = resolveInstalled(npmDir, '@getforma/compiler', false, at);
   if (!found) return { compiler: null, reason: NOT_INSTALLED };
-  const mod = await importInstalled(found, '@getforma/compiler');
+  const mod = await importInstalled(found, '@getforma/compiler', npmDir, at);
   if (typeof mod.formaSsrPlugin !== 'function') {
     return { compiler: null, reason: `the installed @getforma/compiler ${versionInText(found.version)} has no formaSsrPlugin` };
   }
@@ -292,7 +303,7 @@ export async function compilerReportsReactiveReads(npmDir: string): Promise<stri
   try {
     const found = resolveInstalled(npmDir, '@getforma/compiler', false);
     if (!found) return null;
-    const mod = await importInstalled(found, '@getforma/compiler');
+    const mod = await importInstalled(found, '@getforma/compiler', npmDir);
     return typeof mod.analyzeReactiveReadsFrom === 'function' ? found.version || 'installed' : null;
   } catch {
     // A compiler that cannot be loaded covers nothing; the compiler layer
@@ -302,15 +313,13 @@ export async function compilerReportsReactiveReads(npmDir: string): Promise<stri
 }
 
 /** The app's own esbuild, from its node_modules (a direct devDependency of every template). */
-export async function loadEsbuild(npmDir: string): Promise<LoadedEsbuild> {
-  const found = resolveInstalled(npmDir, 'esbuild', true);
-  if (!found) {
-    throw new CliRefusal('CLI-003', 'esbuild is not installed beside @getforma/compiler; run npm ci', ['npm ci'], { dir: npmDir, untrusted_fields: ['dir'] });
-  }
-  const mod = (await importInstalled(found, 'esbuild')) as Record<string, unknown> & { default?: Record<string, unknown> };
+export async function loadEsbuild(npmDir: string, at?: RunsIn): Promise<LoadedEsbuild> {
+  const found = resolveInstalled(npmDir, 'esbuild', true, at);
+  if (!found) throw reinstall(npmDir, at, 'esbuild is not installed beside @getforma/compiler', { dir: npmDir, untrusted_fields: ['dir'] });
+  const mod = (await importInstalled(found, 'esbuild', npmDir, at)) as Record<string, unknown> & { default?: Record<string, unknown> };
   const build = (mod.build ?? mod.default?.build) as EsbuildBuild | undefined;
   const stop = (mod.stop ?? mod.default?.stop) as (() => unknown) | undefined;
-  if (typeof build !== 'function') throw new CliRefusal('CLI-003', 'the installed esbuild has no build(); run npm ci', ['npm ci']);
+  if (typeof build !== 'function') throw reinstall(npmDir, at, 'the installed esbuild has no build()');
   const transform = (mod.transform ?? mod.default?.transform) as EsbuildTransform | undefined;
   return { version: found.version, file: found.file, build, ...(typeof transform === 'function' ? { transform } : {}), ...(typeof stop === 'function' ? { stop } : {}) };
 }
@@ -534,13 +543,8 @@ function serviceErrno(thrown: unknown, late: unknown): string | undefined {
 }
 
 /** The refusal for a build service that failed; names an errno when there is one, never a path. */
-export function serviceRefusal(errno: string | undefined, npmDir: string): CliRefusal {
-  return new CliRefusal(
-    'CLI-003',
-    `esbuild's build service did not run${errno ? ` (${errno})` : ''}, so no page was checked; run npm ci, then forma check again`,
-    ['npm ci'],
-    { dir: npmDir },
-  );
+export function serviceRefusal(errno: string | undefined, npmDir: string, at?: RunsIn): CliRefusal {
+  return reinstall(npmDir, at, `esbuild's build service did not run${errno ? ` (${errno})` : ''}, so no page was checked`, { dir: npmDir }, ', then forma check again');
 }
 
 /** Errors carried by a rejected esbuild.build (or by any thrown error). */
@@ -598,6 +602,8 @@ export interface EntryBounds {
    * worker); absent, the rejection's own text is all there is.
    */
   lateError?: () => Promise<unknown>;
+  /** Where forma runs, for the line of a refusal. */
+  at?: RunsIn;
 }
 
 export interface RunBounds {
@@ -607,6 +613,7 @@ export interface RunBounds {
   onStalled?: OnStalled;
   onMachine?: OnMachine;
   lateError?: () => Promise<unknown>;
+  at?: RunsIn;
 }
 
 /** Whether an esbuild error is the load guard's refusal: reported through OnUnread, never a finding. */
@@ -726,7 +733,7 @@ export async function checkEntry(
       return [];
     }
     // The environment: the command refuses.
-    throw serviceRefusal(errno, npmDir);
+    throw serviceRefusal(errno, npmDir, bounds.at);
   }
   if (thrown !== null) {
     // The machine's state, not the page's: the page is skipped with an info
@@ -816,13 +823,16 @@ export type TransformVerdict = { verdict: 'rejected'; line: number; column: numb
 /** The most of one source file esbuild's transform is given: the lint pass's own cap. */
 const TRANSFORM_FILE_CAP = 4 * 1024 * 1024;
 
-/** esbuild's loader for a source file: the widest one its extension allows, so only a real syntax error is rejected. */
+/** The loader that the app's build gives a file by its extension, as esbuild does: only .jsx and .tsx hold JSX, and JSON is strict. */
+const TRANSFORM_LOADERS: Readonly<Record<string, string>> = { '.js': 'js', '.mjs': 'js', '.cjs': 'js', '.jsx': 'jsx', '.ts': 'ts', '.mts': 'ts', '.cts': 'ts', '.tsx': 'tsx', '.json': 'json' };
+
 function transformLoader(file: string): string | null {
-  const ext = path.extname(file).toLowerCase();
-  if (ext === '.ts' || ext === '.mts' || ext === '.cts') return 'ts';
-  if (ext === '.tsx') return 'tsx';
-  if (ext === '.js' || ext === '.mjs' || ext === '.cjs' || ext === '.jsx') return 'jsx';
-  return null;
+  let real = file;
+  try {
+    // The build loads a link as the file that it leads to.
+    real = realpathSync.native(file);
+  } catch { /* It is not there: the read says so. */ }
+  return TRANSFORM_LOADERS[path.extname(real).toLowerCase()] ?? null;
 }
 
 /**
@@ -895,6 +905,7 @@ export async function checkEntriesWith(run: RunEntry, entries: SsrEntry[], bound
       },
       ...(bounds.onMachine ? { onMachine: bounds.onMachine } : {}),
       ...(bounds.lateError ? { lateError: bounds.lateError } : {}),
+      ...(bounds.at ? { at: bounds.at } : {}),
     };
     for (const d of await run(entry, entryBounds)) {
       const k = key(d);

@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, copyFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { selectRun, checkJobs } from './check-release-ci.mjs';
+import { EXPERIMENTAL_CRATES } from './experimental-line.mjs';
 import { registryStatus, waitForPackage, npmPublishArgs, cargoPublishArgs } from './release-publish.mjs';
 import { ROOT, SEMVER, assertReleaseSet, stageCargoLock, stageNpmLock, stageTemplates, versionFiles, compatibilityPeer, templateRequirement, digest, run, json, packCargoWorkspace, milestoneOf, releaseMilestone, assertMilestoneReady, MILESTONES } from './release-set.mjs';
 
@@ -299,7 +300,11 @@ test('version preparation remains valid under the actual internal dependency gua
         mkdirSync(join(full, '..'), { recursive: true });
         writeFileSync(full, text);
       }
-      for (const crate of ['forma-ir', 'forma-ir-derive', 'forma-server']) {
+      for (const crate of EXPERIMENTAL_CRATES) {
+        mkdirSync(join(dir, 'crates', crate), { recursive: true });
+        copyFileSync(join(ROOT, 'crates', crate, 'Cargo.toml'), join(dir, 'crates', crate, 'Cargo.toml'));
+      }
+      for (const crate of ['forma-ir', 'forma-ir-derive', 'forma-server', ...EXPERIMENTAL_CRATES]) {
         const source = join(dir, 'crates', crate, 'src');
         mkdirSync(source, { recursive: true });
         writeFileSync(join(source, 'lib.rs'), '');

@@ -1,0 +1,214 @@
+{
+  "Image": {
+    "derive": {
+      "alt": {
+        "inPage": ""
+      }
+    }
+  },
+  "Icon": {
+    "derive": {
+      "path": {
+        "inPage": ""
+      }
+    }
+  },
+  "Tabs": {
+    "keys": {
+      "tabs": "@index"
+    },
+    "state": {
+      "open": "0"
+    },
+    "derive": {
+      "tabs.selected": {
+        "keyIn": "open"
+      },
+      "tabs.state": {
+        "when": "tabs.selected",
+        "cases": {
+          "true": "true",
+          "false": "false"
+        }
+      },
+      "tabs.tabindex": {
+        "when": "tabs.selected",
+        "cases": {
+          "true": 0,
+          "false": -1
+        }
+      },
+      "tabs.tab": {
+        "inPage": ""
+      },
+      "tabs.panel": {
+        "inPage": ""
+      }
+    }
+  },
+  "Modal": {
+    "state": {
+      "open": false,
+      "title": ""
+    }
+  },
+  "TextField": {
+    "state": {
+      "stage": ""
+    },
+    "derive": {
+      "multiline": {
+        "when": "variant",
+        "cases": {
+          "shortText": false,
+          "longText": true,
+          "number": false,
+          "obscured": false
+        }
+      },
+      "secret": {
+        "when": "variant",
+        "cases": {
+          "shortText": false,
+          "longText": false,
+          "number": false,
+          "obscured": true
+        }
+      },
+      "keyboard": {
+        "when": "variant",
+        "cases": {
+          "shortText": "text",
+          "longText": "text",
+          "number": "decimal",
+          "obscured": "text"
+        }
+      },
+      "wrong": {
+        "inPage": false
+      },
+      "problem": {
+        "inPage": ""
+      },
+      "advice": {
+        "inPage": ""
+      },
+      "quiet": {
+        "inPage": ""
+      }
+    }
+  },
+  "ChoicePicker": {
+    "keys": {
+      "options": "value"
+    },
+    "state": {
+      "filter": ""
+    },
+    "derive": {
+      "group": {
+        "inPage": ""
+      },
+      "picked": {
+        "inPage": ""
+      },
+      "options.named": {
+        "keyIn": "value"
+      },
+      "options.spare": {
+        "inPage": false
+      },
+      "options.chosen": {
+        "when": "options.named",
+        "cases": {
+          "true": {
+            "when": "options.spare",
+            "cases": {
+              "true": false,
+              "false": true
+            }
+          },
+          "false": false
+        }
+      },
+      "options.hidden": {
+        "inPage": false
+      },
+      "type": {
+        "when": "variant",
+        "cases": {
+          "multipleSelection": "checkbox",
+          "mutuallyExclusive": "radio"
+        }
+      },
+      "role": {
+        "when": "variant",
+        "cases": {
+          "multipleSelection": "group",
+          "mutuallyExclusive": "radiogroup"
+        }
+      }
+    }
+  },
+  "Slider": {
+    "derive": {
+      "step": {
+        "inPage": "any"
+      },
+      "empty": {
+        "inPage": false
+      },
+      "said": {
+        "inPage": ""
+      }
+    }
+  },
+  "DateTimeInput": {
+    "state": {
+      "stage": "",
+      "form": ""
+    },
+    "derive": {
+      "type": {
+        "when": "enableDate",
+        "cases": {
+          "true": {
+            "when": "enableTime",
+            "cases": {
+              "true": "datetime-local",
+              "false": "date"
+            }
+          },
+          "false": {
+            "when": "enableTime",
+            "cases": {
+              "true": "time",
+              "false": "date"
+            }
+          }
+        }
+      },
+      "shown": {
+        "inPage": ""
+      },
+      "earliest": {
+        "inPage": ""
+      },
+      "latest": {
+        "inPage": ""
+      },
+      "wrong": {
+        "inPage": false
+      },
+      "problem": {
+        "inPage": ""
+      },
+      "advice": {
+        "inPage": ""
+      },
+      "quiet": {
+        "inPage": ""
+      }
+    }
+  }
+}

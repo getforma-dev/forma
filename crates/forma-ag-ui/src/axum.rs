@@ -1,0 +1,755 @@
+//! The run request as an Axum extractor.
+
+use std::collections::BTreeSet;
+use std::fmt;
+use std::future::poll_fn;
+use std::pin::pin;
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use axum::body::Body;
+use axum::extract::{FromRef, FromRequest, FromRequestParts, Request};
+use axum::http::request::Parts;
+use axum::http::uri::Authority;
+use axum::http::{header, HeaderMap, HeaderName, Method, StatusCode};
+use axum::response::{IntoResponse, Response};
+use futures_core::Stream;
+use serde_json::{json, Value};
+use tokio::time::timeout;
+
+use crate::channel::{ChannelError, ChannelSink, RunStream};
+use crate::input::parse_input;
+use crate::limits::{Gate, Lease, Limits, RunBudget, Slot};
+use crate::record::{Open, Place, Record, ThreadSink};
+use crate::replay;
+use crate::run::{Run, RunError, RunIds, Sink};
+use crate::store::{id_of, StoreError, Thread, ThreadStore};
+use crate::trust::{
+    dropped_value, Admitted, DefaultTrustPolicy, Dropped, DroppedKind, TrustPolicy, TrustedInput,
+    INPUT_DROPPED,
+};
+use crate::types::{Event, Message};
+use crate::Rejection;
+
+/// Who is asking. The application implements it for what its own sign-in
+/// extracts from a request, such as a session.
+///
+/// Threads, limits and tool results are kept by this key. There is no default,
+/// and [`RunRequest`] does not compile without one. An application without
+/// accounts gives each visitor a key it made and signed, or one fixed key if
+/// all of them may read each other's threads.
+///
+/// ```
+/// use axum::extract::FromRequestParts;
+/// use axum::http::{request::Parts, StatusCode};
+/// use forma_ag_ui::Owner;
+///
+/// struct Session { user_id: u64 }
+///
+/// impl<S: Sync> FromRequestParts<S> for Session {
+///     type Rejection = StatusCode;
+///     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, StatusCode> {
+///         // Your own sign-in. Never a header the browser may set as it likes.
+/// #       let _ = parts;
+///         Err(StatusCode::UNAUTHORIZED)
+///     }
+/// }
+///
+/// impl Owner for Session {
+///     fn owner_key(&self) -> String {
+///         self.user_id.to_string()
+///     }
+/// }
+/// ```
+pub trait Owner {
+    /// The key of this owner. It is never sent to the page. An empty one is refused.
+    fn owner_key(&self) -> String;
+}
+
+/// What a run route needs, kept in the router's state: the thread store and the
+/// rules. It starts strict. Each `allow_` method lets more in.
+///
+/// Clones share the store and the counters.
+///
+/// An application whose state holds more, such as the database its sign-in
+/// needs, says where the endpoint is in it. Without this the compiler only says
+/// that the function is no `Handler`:
+///
+/// ```
+/// use axum::extract::FromRef;
+/// use forma_ag_ui::RunEndpoint;
+/// # #[derive(Clone)] struct Database;
+///
+/// #[derive(Clone)]
+/// struct App { agent: RunEndpoint, database: Database }
+///
+/// impl FromRef<App> for RunEndpoint {
+///     fn from_ref(app: &App) -> Self {
+///         app.agent.clone()
+///     }
+/// }
+/// # use axum::{extract::{FromRequestParts, State}, http::{request::Parts, StatusCode}};
+/// # use axum::{routing::post, Router};
+/// # use forma_ag_ui::{MemoryThreadStore, Owner, Rejection, RunRequest, RunStream};
+/// # struct Session;
+/// # impl FromRequestParts<App> for Session {
+/// #     type Rejection = StatusCode;
+/// #     async fn from_request_parts(_: &mut Parts, app: &App) -> Result<Self, StatusCode> {
+/// #         let _ = &app.database;
+/// #         Ok(Self)
+/// #     }
+/// # }
+/// # impl Owner for Session { fn owner_key(&self) -> String { "u-1".into() } }
+/// # async fn agent(_: State<App>, request: RunRequest<Session>) -> Result<RunStream, Rejection> {
+/// #     request.respond(|_, _| async {}).await
+/// # }
+/// # let agent_endpoint = RunEndpoint::new(MemoryThreadStore::new());
+/// # let _: Router = Router::new()
+/// #     .route("/agent", post(agent))
+/// #     .with_state(App { agent: agent_endpoint, database: Database });
+/// ```
+#[derive(Clone)]
+pub struct RunEndpoint {
+    store: Arc<dyn ThreadStore>,
+    policy: Arc<dyn TrustPolicy>,
+    budget: Option<Arc<dyn RunBudget>>,
+    limits: Limits,
+    gate: Arc<Gate>,
+    origins: Vec<WebOrigin>,
+    unmarked: bool,
+}
+
+impl fmt::Debug for RunEndpoint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RunEndpoint")
+            .field("limits", &self.limits)
+            .field("origins", &self.origins)
+            .field("unmarked", &self.unmarked)
+            .finish_non_exhaustive()
+    }
+}
+
+impl RunEndpoint {
+    /// An endpoint with the strict policy and the default limits.
+    pub fn new(store: impl ThreadStore + 'static) -> Self {
+        Self {
+            store: Arc::new(store),
+            policy: Arc::new(DefaultTrustPolicy::new()),
+            budget: None,
+            limits: Limits::default(),
+            gate: Arc::default(),
+            origins: Vec::new(),
+            unmarked: false,
+        }
+    }
+
+    /// Sets what of a request is taken.
+    #[must_use]
+    pub fn policy(mut self, policy: impl TrustPolicy + 'static) -> Self {
+        self.policy = Arc::new(policy);
+        self
+    }
+
+    /// Sets who is asked before each run.
+    #[must_use]
+    pub fn budget(mut self, budget: impl RunBudget + 'static) -> Self {
+        self.budget = Some(Arc::new(budget));
+        self
+    }
+
+    /// Sets the limits.
+    #[must_use]
+    pub fn limits(mut self, limits: Limits) -> Self {
+        self.limits = limits;
+        self
+    }
+
+    /// Lets pages of one more origin start runs, such as
+    /// `https://admin.example.com`. Text that is not an origin, such as `*` or
+    /// `null`, allows nothing.
+    ///
+    /// Behind a proxy that changes the `Host` header, name your own public
+    /// origin here. The endpoint sends no CORS header, so a page of another
+    /// origin also needs a CORS layer of yours.
+    #[must_use]
+    pub fn allow_origin(mut self, origin: &str) -> Self {
+        self.origins.extend(WebOrigin::parse(origin));
+        self
+    }
+
+    /// Lets requests in that carry neither `Origin` nor `Sec-Fetch-Site`. Every
+    /// current browser sends one of them, so these come from other programs. Use
+    /// it when callers sign in with a token and not with a cookie.
+    #[must_use]
+    pub fn allow_requests_without_origin(mut self) -> Self {
+        self.unmarked = true;
+        self
+    }
+
+    /// What is decided before anything of the body is read.
+    fn check_head(&self, parts: &Parts) -> Result<(), Rejection> {
+        if parts.method != Method::POST {
+            return Err(Rejection::Method);
+        }
+        if !self.is_same_site(parts) {
+            return Err(Rejection::CrossSite);
+        }
+        let content_type = one(&parts.headers, &header::CONTENT_TYPE).flatten();
+        let essence = content_type.and_then(|text| text.split(';').next());
+        if !essence.is_some_and(|text| text.trim().eq_ignore_ascii_case("application/json")) {
+            return Err(Rejection::ContentType);
+        }
+        Ok(())
+    }
+
+    /// Whether the browser says that a page of this origin sent the request, or a
+    /// page of an origin on the list. A page cannot write either header itself.
+    fn is_same_site(&self, parts: &Parts) -> bool {
+        const FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
+        let (Some(origin), Some(site)) = (
+            one(&parts.headers, &header::ORIGIN),
+            one(&parts.headers, &FETCH_SITE),
+        ) else {
+            return false; // a header that is there twice, or is no text
+        };
+        let from = origin.and_then(WebOrigin::parse);
+        if from
+            .as_ref()
+            .is_some_and(|from| self.origins.contains(from))
+        {
+            return true;
+        }
+        match (site, origin) {
+            // The browser compared the origins itself, so no proxy is in the way.
+            // `same-site` is another subdomain, which may be someone else's.
+            (Some(site), _) => site == "same-origin",
+            // Older browsers, and pages without TLS.
+            (None, Some(_)) => from.is_some_and(|from| from.is_host_of(parts)),
+            (None, None) => self.unmarked,
+        }
+    }
+}
+
+/// The one value of a header, or `Some(None)` without it. `None` if it is there
+/// twice or is not text: two readers could see two values.
+fn one<'a>(headers: &'a HeaderMap, name: &HeaderName) -> Option<Option<&'a str>> {
+    let mut values = headers.get_all(name).iter();
+    let first = values.next().map(|value| value.to_str().ok());
+    match (first, values.next()) {
+        (None, _) => Some(None),
+        (Some(text), None) => text.map(Some),
+        (Some(_), Some(_)) => None,
+    }
+}
+
+/// `https://app.example`, with the port it stands for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct WebOrigin {
+    is_tls: bool,
+    host: String,
+    port: u16,
+}
+
+impl WebOrigin {
+    fn parse(text: &str) -> Option<Self> {
+        let (scheme, rest) = text.split_once("://")?;
+        let is_tls = match scheme {
+            "https" => true,
+            "http" => false,
+            _ => return None,
+        };
+        let authority: Authority = rest.parse().ok()?;
+        Self::new(is_tls, &authority)
+    }
+
+    fn new(is_tls: bool, authority: &Authority) -> Option<Self> {
+        let port = match (authority.port_u16(), authority.port()) {
+            (Some(port), _) => port,
+            (None, None) if is_tls => 443,
+            (None, None) => 80,
+            (None, Some(_)) => return None,
+        };
+        let is_plain = !authority.as_str().contains('@') && !authority.host().is_empty();
+        is_plain.then(|| Self {
+            is_tls,
+            host: authority.host().to_ascii_lowercase(),
+            port,
+        })
+    }
+
+    /// Whether the request was sent to this origin.
+    ///
+    /// The server may stand behind a proxy that ends TLS, so it does not know the
+    /// scheme, and an `http` page of the same host passes. It does not when the
+    /// proxy says that the request came over TLS. The headers a proxy adds are
+    /// used for this alone, because a client can write them too.
+    fn is_host_of(&self, parts: &Parts) -> bool {
+        let Some(authority) = parts.uri.authority().cloned().or_else(|| {
+            let host = one(&parts.headers, &header::HOST)??;
+            host.parse().ok()
+        }) else {
+            return false;
+        };
+        let forwarded = HeaderName::from_static("x-forwarded-proto");
+        let came_over_tls = parts.uri.scheme_str() == Some("https")
+            || parts.headers.get_all(forwarded).iter().any(|value| {
+                let text = value.to_str().unwrap_or_default();
+                text.split(',').any(|scheme| scheme.trim() == "https")
+            });
+        (self.is_tls || !came_over_tls) && Self::new(self.is_tls, &authority).as_ref() == Some(self)
+    }
+}
+
+/// A run request that has passed every check. `O` says who is asking.
+///
+/// Take it as the last argument of a handler and answer with
+/// [`respond`](Self::respond):
+///
+/// ```
+/// use axum::{routing::post, Router};
+/// use forma_ag_ui::{MemoryThreadStore, RunEndpoint, RunRequest, RunStream, Rejection};
+/// # use axum::{extract::FromRequestParts, http::{request::Parts, StatusCode}};
+/// # struct Session;
+/// # impl<S: Sync> FromRequestParts<S> for Session {
+/// #     type Rejection = StatusCode;
+/// #     async fn from_request_parts(_: &mut Parts, _: &S) -> Result<Self, StatusCode> { Ok(Self) }
+/// # }
+/// # impl forma_ag_ui::Owner for Session { fn owner_key(&self) -> String { "u-1".into() } }
+///
+/// async fn agent(request: RunRequest<Session>) -> Result<RunStream, Rejection> {
+///     request
+///         .respond(|input, mut run| async move {
+///             let answer = format!("answer-to-{}", input.run_id());
+///             if run.text(answer, "Two changes went out today.").await.is_ok() {
+///                 let _ = run.complete().await;
+///             }
+///         })
+///         .await
+/// }
+///
+/// let app: Router = Router::new()
+///     .route("/agent", post(agent))
+///     .with_state(RunEndpoint::new(MemoryThreadStore::new()));
+/// ```
+///
+/// Without an owner it does not compile:
+///
+/// ```compile_fail,E0107
+/// # use forma_ag_ui::RunRequest;
+/// async fn agent(request: RunRequest) {}
+/// ```
+///
+/// # What is checked, in this order
+///
+/// 1. The method, the site it came from and the content type.
+/// 2. The owner, by the application's own extractor.
+/// 3. How often this owner asks.
+/// 4. The size of the body, the time it takes, its depth and its shape.
+/// 5. That the thread has no open run, and the owner not too many.
+/// 6. The thread from the store, and the [`TrustPolicy`].
+/// 7. The answers to what the thread's last run stopped to ask.
+/// 8. The [`RunBudget`].
+///
+/// A request that fails one gets a [`Rejection`], and nothing of it is kept.
+///
+/// # A page that does not know what was asked
+///
+/// The end of a run can get lost, and a second tab never had it. So a request
+/// that says nothing about the open interrupts is not refused: its run asks them
+/// again, and your code does not run. Nothing of the request is kept but the run
+/// id. The page sends its messages again with the answers.
+///
+/// # A page that does not have the conversation
+///
+/// The messages of a request say what the page holds. If something is missing among
+/// them that was said after the oldest one, or is cut short there, the page lost a
+/// response or is another tab. Its run then begins with the thread as
+/// snapshots: the state, the messages and the activities. The run starts from that
+/// state, and not from the one in the request, which is older.
+///
+/// A page that was just opened asks for the snapshots alone, with
+/// `"forwardedProps": {"forma": {"replay": {"version": 1}}}`. Your code does not
+/// run, no budget is asked and nothing is saved. The answer ends as the last run
+/// did: with its questions, as cancelled if it was stopped, or as a success. A
+/// thread that is not there gives an empty conversation. The response counts as an
+/// open run of its owner until its last event is handed to the connection.
+#[derive(Debug)]
+pub struct RunRequest<O> {
+    /// Who is asking, as the application's extractor made it.
+    pub owner: O,
+    input: TrustedInput,
+    ids: RunIds,
+    dropped: Option<Value>,
+    /// What the page does not have yet.
+    head: Vec<Event>,
+    thread: Thread,
+    revision: Option<u64>,
+    store: Arc<dyn ThreadStore>,
+    /// `None` for a page that asks for the thread alone: no run is open, and nothing is saved.
+    lease: Option<Lease>,
+    /// For a response that asked no budget: it counts as a run until its last event is
+    /// handed to the connection.
+    slot: Option<Arc<Slot>>,
+    key: String,
+}
+
+impl fmt::Debug for dyn ThreadStore {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ThreadStore")
+    }
+}
+
+impl<S, O> FromRequest<S> for RunRequest<O>
+where
+    S: Send + Sync,
+    RunEndpoint: FromRef<S>,
+    O: Owner + FromRequestParts<S> + Send,
+{
+    /// A [`Rejection`], or the one of the owner's extractor.
+    type Rejection = Response;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Response> {
+        let endpoint = RunEndpoint::from_ref(state);
+        let (mut parts, body) = request.into_parts();
+        endpoint
+            .check_head(&parts)
+            .map_err(IntoResponse::into_response)?;
+        let owner = O::from_request_parts(&mut parts, state)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        Self::check(endpoint, owner, &parts.headers, body)
+            .await
+            .map_err(IntoResponse::into_response)
+    }
+}
+
+impl<O: Owner> RunRequest<O> {
+    async fn check(
+        endpoint: RunEndpoint,
+        owner: O,
+        headers: &HeaderMap,
+        body: Body,
+    ) -> Result<Self, Rejection> {
+        let limits = &endpoint.limits;
+        let key = owner.owner_key();
+        if key.is_empty() {
+            return Err(Rejection::NoOwner);
+        }
+        endpoint.gate.request(&key, limits)?;
+        let body = read(body, headers, limits).await?;
+        let mut request = parse_input(&body, limits)?;
+        drop(body);
+
+        let lease = endpoint.gate.run(&key, &request.thread_id, limits)?;
+        let stored = endpoint
+            .store
+            .load(&key, &request.thread_id)
+            .await
+            .map_err(refusal)?;
+        let (mut thread, revision) = match stored {
+            Some(stored) => (stored.thread, Some(stored.revision)),
+            None => (Thread::default(), None),
+        };
+        let ids = RunIds {
+            thread_id: request.thread_id.clone(),
+            run_id: request.run_id.clone(),
+            parent_run_id: request.parent_run_id.clone(),
+        };
+        let resume = request.resume.take().unwrap_or_default();
+        let is_replay = replay::is_asked(&mut request);
+        let has_tools = request
+            .tools
+            .as_ref()
+            .is_some_and(|tools| !tools.is_empty())
+            || request.messages.iter().any(|message| match message {
+                Message::Tool(_) => true,
+                Message::Assistant(message) => message.tool_calls.is_some(),
+                _ => false,
+            });
+        let ids_on_the_page = request.messages.iter().filter_map(id_of);
+        let named: BTreeSet<String> = ids_on_the_page.map(str::to_owned).collect();
+        let is_behind = is_replay || thread.says_more_than(&request.messages, has_tools);
+        let own = if is_behind {
+            replay::only_on_the_page(&request.messages, &thread)
+        } else {
+            Vec::new()
+        };
+        if is_replay {
+            if thread.has_run(&ids.run_id) {
+                return Err(Rejection::RunIdUsed);
+            }
+            // The policy still says what the application hears of the page.
+            request.messages.clear();
+            request.state = None;
+        }
+        let mut asked = match request.messages.last() {
+            Some(Message::User(message)) => Some(message.id.clone()),
+            _ => None,
+        };
+        let mut admitted = endpoint.policy.admit(request, &thread)?;
+        if let Some(state) = thread.state().filter(|_| is_behind) {
+            admitted.state = state.clone();
+        }
+        let last_state = thread.state().cloned();
+        let page_is_current = !is_behind && !thread.is_cut();
+        let input = |thread: &Thread, admitted: Admitted| TrustedInput {
+            thread_id: ids.thread_id.clone(),
+            run_id: ids.run_id.clone(),
+            history: thread.entries().to_vec(),
+            asked: None,
+            results: Vec::new(),
+            page_tools: admitted.page_tools,
+            state: admitted.state,
+            context: admitted.context,
+            forwarded_props: admitted.forwarded_props,
+            answers: Vec::new(),
+            repeated_answers: Vec::new(),
+            activities: thread.activities().cloned().collect(),
+            kept: thread.all_kept().clone(),
+            last_state,
+            page_is_current,
+        };
+        if is_replay {
+            return Ok(Self {
+                owner,
+                input: input(&thread, admitted),
+                ids,
+                dropped: None,
+                head: replay::snapshots(&thread, own, &[], &named),
+                thread,
+                revision,
+                store: endpoint.store,
+                lease: None,
+                slot: Some(lease.slot()),
+                key,
+            });
+        }
+        let taken = thread.answer(&resume, SystemTime::now())?;
+        let ignored = taken.ignored.iter();
+        admitted
+            .dropped
+            .extend(ignored.map(|id| Dropped::new(DroppedKind::ResumeEntry, id)));
+        let asks_again = !thread.interrupts().is_empty();
+        if asks_again {
+            asked = None;
+            admitted.messages.clear();
+        }
+        let mut brought = Vec::new();
+        let mut results = Vec::new();
+        for message in &admitted.messages {
+            brought.extend(id_of(message).map(str::to_owned));
+            if let Message::Tool(result) = message {
+                results.push(result.id.clone());
+            }
+        }
+        let messages = std::mem::take(&mut admitted.messages);
+        thread.begin(&ids.run_id, messages)?;
+        let own = if asks_again { own } else { Vec::new() };
+        let head = if is_behind {
+            replay::snapshots(&thread, own, &brought, &named)
+        } else {
+            Vec::new()
+        };
+        // To ask again costs nothing, and the page could not go on without it.
+        if let Some(budget) = endpoint.budget.as_ref().filter(|_| !asks_again) {
+            if !budget.allow(&key, &ids.thread_id).await {
+                return Err(Rejection::BudgetSpent);
+            }
+        }
+        let dropped = dropped_value(&admitted.dropped);
+        Ok(Self {
+            owner,
+            input: TrustedInput {
+                asked,
+                results,
+                answers: taken.answers,
+                repeated_answers: taken.repeated,
+                ..input(&thread, admitted)
+            },
+            ids,
+            dropped,
+            head,
+            thread,
+            revision,
+            store: endpoint.store,
+            slot: asks_again.then(|| lease.slot()),
+            lease: Some(lease),
+            key,
+        })
+    }
+}
+
+impl<O> RunRequest<O> {
+    /// What the server takes from the request. A handler can look at it and
+    /// still answer with an HTTP error. Nothing has been kept by then.
+    pub fn input(&self) -> &TrustedInput {
+        &self.input
+    }
+
+    /// Saves what the page brought to the thread, starts the run and gives its
+    /// response. `work` writes the run, as with [`RunStream::spawn`].
+    ///
+    /// The run has sent `RUN_STARTED` when `work` gets it, and the custom event
+    /// [`INPUT_DROPPED`] if anything was dropped. Its messages are saved in the
+    /// thread by the [`ThreadSink`], and so is what it stops to ask. If the page
+    /// has to be asked again first, or asks for the conversation alone, `work` is
+    /// not called.
+    ///
+    /// # Errors
+    ///
+    /// When the thread cannot be saved. No run has started then.
+    pub async fn respond<W, F>(self, work: W) -> Result<RunStream, Rejection>
+    where
+        W: FnOnce(TrustedInput, Run<ThreadSink>) -> F + Send + 'static,
+        F: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let Self {
+            input,
+            ids,
+            dropped,
+            head,
+            mut thread,
+            revision,
+            store,
+            lease,
+            slot,
+            key: owner,
+            ..
+        } = self;
+        let Some(lease) = lease else {
+            return Ok(RunStream::spawn(move |page| async move {
+                // On an error the page is gone.
+                let _ = restate(page, ids, head, &thread).await;
+            })
+            .holding(slot));
+        };
+        let asks_again = thread.interrupts().to_vec();
+        // Until the run has ended, what the store has is a run that was cut. If this process
+        // dies now, nobody else would say so, and the page would take the thread for whole.
+        let was_cut = thread.set_cut(asks_again.is_empty() || thread.is_cut());
+        let revision = store
+            .save(&owner, &ids.thread_id, revision, &thread)
+            .await
+            .map_err(refusal)?;
+        thread.set_cut(was_cut);
+        if asks_again.is_empty() {
+            thread.set_state(input.state.clone());
+        }
+        let page_tools: Vec<String> = input
+            .page_tools
+            .iter()
+            .map(|tool| tool.name.clone())
+            .collect();
+        let open = Open {
+            record: Record::new(thread, &page_tools),
+            place: Place {
+                store,
+                owner,
+                thread_id: ids.thread_id.clone(),
+                revision,
+            },
+            lease,
+        };
+        Ok(RunStream::spawn(move |page| async move {
+            let sink = ThreadSink::new(page, open);
+            let state = Some(input.state.clone());
+            // On an error the run is dropped, which ends the stream.
+            let Ok(mut run) = Run::start(sink, ids, &page_tools, state).await else {
+                return;
+            };
+            if send_all(&mut run, head).await.is_err() {
+                return;
+            }
+            if let Some(sink) = run.sink_mut() {
+                sink.is_restating = false;
+            }
+            if let Some(names) = dropped {
+                if run.custom(INPUT_DROPPED, names).await.is_err() {
+                    return;
+                }
+            }
+            if !asks_again.is_empty() {
+                // On an error the run is dropped, which ends the stream.
+                let _ = run.interrupt(asks_again).await;
+                return;
+            }
+            work(input, run).await;
+        })
+        .holding(slot))
+    }
+}
+
+/// Gives a page the thread as it is, in a run that ends as the thread's last one did.
+async fn restate(
+    page: ChannelSink,
+    ids: RunIds,
+    head: Vec<Event>,
+    thread: &Thread,
+) -> Result<(), RunError<ChannelError>> {
+    let mut run = Run::start(page, ids, &[], None).await?;
+    send_all(&mut run, head).await?;
+    if !thread.interrupts().is_empty() {
+        run.interrupt(thread.interrupts().to_vec()).await?;
+    } else if thread.is_cut() {
+        run.cancel().await?;
+    } else {
+        run.complete().await?;
+    }
+    Ok(())
+}
+
+/// Sends what the page does not have. One that the guard refuses is left out: the
+/// conversation goes on, and the page is told the rest.
+async fn send_all<S: Sink>(run: &mut Run<S>, events: Vec<Event>) -> Result<(), RunError<S::Error>> {
+    for event in events {
+        if let Err(error @ RunError::Sink(_)) = run.emit(event).await {
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+fn refusal(error: StoreError) -> Rejection {
+    match error {
+        StoreError::Conflict => Rejection::ThreadChanged,
+        StoreError::Failed(_) => Rejection::StoreFailed,
+    }
+}
+
+/// Reads the body within its size and its time.
+async fn read(body: Body, headers: &HeaderMap, limits: &Limits) -> Result<Vec<u8>, Rejection> {
+    let declared = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|length| length.to_str().ok()?.parse::<u64>().ok());
+    if declared.is_some_and(|length| length > limits.body_bytes as u64) {
+        return Err(Rejection::BodyTooLarge);
+    }
+    let whole = async {
+        let mut chunks = pin!(body.into_data_stream());
+        let mut bytes = Vec::new();
+        while let Some(chunk) = poll_fn(|cx| chunks.as_mut().poll_next(cx)).await {
+            let chunk = chunk.map_err(|_| Rejection::BodyUnreadable)?;
+            if chunk.len() > limits.body_bytes - bytes.len() {
+                return Err(Rejection::BodyTooLarge);
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
+    };
+    timeout(limits.body_time, whole)
+        .await
+        .unwrap_or(Err(Rejection::BodyTooSlow))
+}
+
+impl IntoResponse for Rejection {
+    fn into_response(self) -> Response {
+        let status = StatusCode::from_u16(self.status()).unwrap_or(StatusCode::BAD_REQUEST);
+        let body = json!({"error": self.message(), "code": self.code()}).to_string();
+        let headers = [
+            ("content-type", "application/json"),
+            ("cache-control", "no-store"),
+            ("x-content-type-options", "nosniff"),
+        ];
+        (status, headers, body).into_response()
+    }
+}

@@ -1,0 +1,29 @@
+[
+  {
+    "version": "v0.9",
+    "updateComponents": {
+      "surfaceId": "conformance",
+      "components": [
+        {
+          "component": "Text",
+          "id": "accessible_button__btn_label",
+          "text": "Submit"
+        },
+        {
+          "component": "Button",
+          "id": "accessible_button",
+          "child": "accessible_button__btn_label",
+          "action": {
+            "event": {
+              "name": "submit_application"
+            }
+          },
+          "accessibility": {
+            "label": "Submit Application",
+            "description": "Transmits all form entries to the review server"
+          }
+        }
+      ]
+    }
+  }
+]

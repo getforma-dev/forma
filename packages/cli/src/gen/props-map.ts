@@ -116,7 +116,8 @@ export function planProps(spec: string | undefined, structName: string, source: 
   const idents = [...body.matchAll(/^ {4}pub ((?:r#)?[a-z_][a-z0-9_]*): /gm)].map((m) => m[1]!);
   if (idents.length !== parsed.length) throw new Error('the emitted struct does not have one field per prop');
   const fields = parsed.map(({ name, type }, i) => ({ name, ts: TYPES[type]!.ts, rust: TYPES[type]!.rust, ident: idents[i]! }));
-  return { fields, rustStruct: body };
+  // A page with no props declares no type for the emitter's comment to name (BB-260).
+  return { fields, rustStruct: fields.length > 0 ? body : body.replace(/^\/\/\/ TypeScript: (\S+).*/, '/// $1 takes no props') };
 }
 
 /** The Rust value a generated handler passes for a field until the app computes a real one. */

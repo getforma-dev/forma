@@ -1,5 +1,7 @@
 # Forma
 
+**Website: [getforma.dev](https://getforma.dev)**
+
 [![CI](https://github.com/getforma-dev/forma/actions/workflows/ci.yml/badge.svg)](https://github.com/getforma-dev/forma/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
@@ -84,10 +86,10 @@ counter, with line breaks added and four `data-forma-*` attributes left out:
 You need Node.js 22+ and Rust 1.85+.
 
 ```sh
-npx -y @getforma/cli@3.2.3 new my-app --template minimal
+npx -y @getforma/cli@3.2.5 new my-app --template minimal
 cd my-app/admin
 npm ci
-npm i -D -E @getforma/cli@3.2.3
+npm i -D -E @getforma/cli@3.2.5
 npx --offline --no-install @getforma/cli verify full
 ```
 
@@ -210,7 +212,7 @@ set stays compatible. The full index is in the [documentation](docs/README.md).
 
 ## Work with a coding agent
 
-[`@getforma/cli` 3.2.3](https://www.npmjs.com/package/@getforma/cli/v/3.2.3)
+[`@getforma/cli` 3.2.5](https://www.npmjs.com/package/@getforma/cli/v/3.2.5)
 ships separately. It includes a local Model Context Protocol (MCP) server with
 five read-only tools, so an editor or agent can see the project before it
 changes anything: which routes exist, which Rust type feeds each page, what a
@@ -279,7 +281,9 @@ Cross-framework performance campaigns, competitor applications and historical
 Grand Prix results live in the independent
 [Forma Grand Prix laboratory](https://github.com/getforma-dev/forma-grandprix).
 Its workflows run there against exact Forma source revisions. Framework unit,
-integration and focused regression checks remain in this repository.
+integration and focused regression checks remain in this repository. So does the
+[comparison of the experimental A2UI renderer](bench/agent-ui/README.md), because
+a decision of its plan depends on it.
 
 `packages/` and `crates/` hold the implementation; `e2e/` holds cross-package
 fixtures; `docs/` holds guides, contracts and retained evidence. The former

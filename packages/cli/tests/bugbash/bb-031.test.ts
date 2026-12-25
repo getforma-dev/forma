@@ -92,7 +92,7 @@ describe('a build service that failed is not a finding against the page (BB-031)
         (err: unknown) => ({ err }),
       );
       expect(outcome).not.toHaveProperty('found');
-      expect((outcome as { err: { code?: string; exit?: number; next?: string[] } }).err).toMatchObject({ code: 'CLI-003', exit: 3, next: ['npm ci'] });
+      expect((outcome as { err: { code?: string; exit?: number; next?: string[] } }).err).toMatchObject({ code: 'CLI-003', exit: 3, next: ['npm install'] });
       // The dead service is given up, so the next call of a session starts a new one.
       expect(state.abandons).toBe(1);
     });

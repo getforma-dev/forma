@@ -135,6 +135,48 @@ With `ssr: true`, an entry can set `ssr: false` to keep only that route browser-
 Watch builds keep stable entry URLs, regenerate chunk mappings, and remove old
 successful-graph chunks after rebuilding instead of accumulating them on disk.
 
+### Keep one entry out of the shared graph
+
+In a split build every entry is in one graph, so a new page can move code out of
+the files that other, unedited pages load and into chunks they must now fetch.
+Mark the new entry `isolated: true` to keep it out:
+
+```ts
+await build({
+  app: "my-app",
+  codeSplitting: true,
+  entryPoints: [
+    { entry: "src/home.ts", outfile: "home.js" },
+    { entry: "src/board.ts", outfile: "board.js" },
+    { entry: "src/assistant.ts", outfile: "assistant.js", isolated: true },
+  ],
+  routes: {
+    "/": { js: ["home"], css: [] },
+    "/board": { js: ["board"], css: [] },
+    "/assistant": { js: ["assistant"], css: [] },
+  },
+  outputDir: "dist",
+});
+```
+
+| | An isolated entry |
+|---|---|
+| Other routes | Load the same scripts, byte for byte, as without it. Only the build's identity and the file names that hash it change, as they do after any edit, and the worker's table lists the new files |
+| Its own scripts | Hold a copy of everything it uses, `@getforma/core` included. Its `import()` calls stay separate chunks, named `assistant-chunk.<hash>.js`. No other route loads them |
+| Cost | The copy: a visitor of `/` and `/assistant` downloads the shared code twice |
+| Everything else | As any split entry: manifest, preloads, worker, identity, size gates, server rendering, licence comments, watch mode |
+| Without `codeSplitting` | No effect: every entry is already its own bundle |
+
+A module that both sides import runs once in each, so a page that lists an
+isolated entry beside another entry has two copies of core and of any shared
+state. Give an isolated entry its own route.
+
+**The limit.** Isolation works between navigation groups, not inside one. All the
+routes of a group are bundled into one script, so an isolated owner is refused
+with `BUILD-827`. Put the page outside the group to keep its code apart. A build
+with navigation groups cannot use `codeSplitting`, so a page outside a group is
+already its own bundle and needs no `isolated`.
+
 ### Verified on-demand asset caching
 
 Production builds default to `serviceWorker: 'on-demand'`. Installation downloads
@@ -311,6 +353,14 @@ remain the class ceilings below.
 | `navigation-group` | A compiler-checked native owner in an explicitly built closed group | 40,708 B (ordinary core ceiling + prospective 12 KiB increment) | 64 KiB (65,536 B), including the worker; canvas does not raise it |
 | `whole-page-mount` | An entry declared `ssr: false`, or any route of an application built without `ssr` | 28,420 B | as `islands` |
 
+A route that bundles `@getforma/ag-ui` or `@getforma/a2ui` has one more figure. Their
+code is Forma's too, but it is held to its own 68,500 B, reported as `agentUi`. Such a
+route still has its class's allowance for core and the router, and its ceiling for all
+JavaScript is higher by the agent UI bytes it measures, up to 68,500 B: an `islands`
+route with 20,000 B of agent UI code is held to 96,800 B. The application's own code
+gains no room. A route that bundles neither is measured and reported as if the
+allowance did not exist.
+
 The [3.1 performance decision](../../docs/release/3.1-PERFORMANCE-TRADEOFFS.md)
 raises the Forma-code ceiling by 320 bytes from 28,100 B to 28,420 B for the
 selected effect implementation. The indexed route measures 28,304 B; all total
@@ -370,9 +420,11 @@ sizeBudgets: {
 sizeReportJson: "evidence/size-report.json",
 ```
 
-The two metrics are `forma` (estimated bundled Forma gzip contribution) and
+The metrics are `forma` (estimated bundled Forma gzip contribution) and
 `javascript` (all cold-route JavaScript gzip bytes, including the registered
-worker). Thresholds are nonnegative safe integer bytes, gzip level 9. A value
+worker). A route that bundles an agent UI package also has `agentUi` (the estimated
+gzip contribution of the two packages); on any other route that metric has no effect.
+Thresholds are nonnegative safe integer bytes, gzip level 9. A value
 **equal** to a threshold is permitted; strictly greater warns or fails. An
 explicit `{ warning: 80_000, error: null }` is warning-only and builds successfully.
 At least one threshold is required per configured metric. Omitted `error` uses
@@ -385,7 +437,10 @@ Precedence is route metric, application default metric, class default. A route
 metric replaces that entire metric's application rule; its omitted fields use
 class defaults as above. There are no wildcard routes. Class defaults retain
 28,420 B ordinary Forma, 75 KiB page and 365 KiB canvas error limits; the verified
-navigation group retains its separate 40,708 B / 64 KiB defaults. No-JavaScript
+navigation group retains its separate 40,708 B / 64 KiB defaults. A route that
+bundles an agent UI package adds 68,500 B for that code, and the bytes measured of it
+to its JavaScript limit; a threshold for `javascript` alone is checked against the
+lower limit first, so state its `error` when `warning` is above it. No-JavaScript
 routes always enforce zero, whatever the configuration.
 
 The default early warning is 90% of the class error ceiling. This is a headroom
@@ -436,7 +491,7 @@ policy; do not keep raising it until a build passes.
 
 | Step | What happens |
 |------|-------------|
-| **Validate** | Rejects an unknown `serviceWorker` value, an `app` name forma-server cannot take, a `previewFrame` that is not a boolean, two entries sharing an `outfile`, an `outfile` that is a path (or `forma-runtime.js`, in any case, with `previewFrame`), a route naming an asset no entry produces, a route missing its `js` or `css` list, or an `outputDir` that is itself a symbolic link or junction (`BUILD-824`, below), before touching `outputDir`; with `previewFrame`, finds the core the bundles import and reads and checks its frame runtime (`BUILD-805` to `BUILD-807`, and `BUILD-823` when it cannot be minified) |
+| **Validate** | Rejects an unknown `serviceWorker` value, an `app` name forma-server cannot take, a `previewFrame` that is not a boolean, two entries sharing an `outfile`, an `outfile` that is a path (or `forma-runtime.js`, in any case, with `previewFrame`), a route naming an asset no entry produces, a route missing its `js` or `css` list, an `isolated` that is not a boolean, or an `outputDir` that is itself a symbolic link or junction (`BUILD-824`, below), before touching `outputDir`; with `previewFrame`, finds the core the bundles import and reads and checks its frame runtime (`BUILD-805` to `BUILD-807`, and `BUILD-823` when it cannot be minified) |
 | **Frame runtime** | (Optional, `previewFrame: true`) Writes the `dist/formajs-frame.global.js` of the `@getforma/core` the bundles import, minified (core's file stays readable; watch mode copies it unchanged), as `forma-runtime.js`, hashed with the other assets and left uncompressed |
 | **Bundle** | esbuild bundles each entry point with JSX transform (`jsxFactory: "h"`) |
 | **CSS** | Runs Tailwind CLI or concatenates CSS files |
@@ -445,7 +500,7 @@ policy; do not keep raising it until a build passes.
 | **Manifest** | Writes schema 2: writer/app/build, aliases, route modes and filename-keyed immutable/SHA-384 metadata |
 | **SSR** | (Optional) Emits one `<page>.ir` FMIR binary per entry for Rust server-side rendering |
 | **Budget** | Warns if route brotli size exceeds threshold (default 200KB) |
-| **Size report** | Per route: its class (no interactive region, islands, whole-page mount, authenticated navigation group), what it loads cold in raw, gzip -9 and Brotli bytes, Forma's code (`@getforma/core`, `@getforma/router` and `alien-signals` as bundled, attributed from the bundler's metafile, plus the identity banner Forma's build writes at the top of every JavaScript file) beside the application's, and the generated `sw.js` a route with JavaScript registers; with `previewFrame`, a frame-document row; the build's times by phase. Printed, returned as `BuildResult.sizeReport` (`BuildResult.sizes` is its routes), and written without the times as `size-report.json` beside the manifest (forma-server never serves it). **The gate:** a route over its class's ceiling fails the build with `BUILD-819` before assets are published, retaining its external report and naming the route, its class and bytes (DR-35 and the 3.1 performance decision; application policy is configurable as above, framework qualification stays fixed): Forma's code at most 28,420 B gzip -9; all of a route's JavaScript at most 75 KiB, or 365 KiB if the route is declared `canvas: true`; none at all on a route with no interactive region. Verified navigation groups have the separate fixed 40,708 B Forma / 64 KiB total class above |
+| **Size report** | Per route: its class (no interactive region, islands, whole-page mount, authenticated navigation group), what it loads cold in raw, gzip -9 and Brotli bytes, Forma's code (`@getforma/core`, `@getforma/router` and `alien-signals` as bundled, attributed from the bundler's metafile, plus the identity banner Forma's build writes at the top of every JavaScript file) beside the application's, and the generated `sw.js` a route with JavaScript registers; with `previewFrame`, a frame-document row; the build's times by phase. Printed, returned as `BuildResult.sizeReport` (`BuildResult.sizes` is its routes), and written without the times as `size-report.json` beside the manifest (forma-server never serves it). **The gate:** a route over its class's ceiling fails the build with `BUILD-819` before assets are published, retaining its external report and naming the route, its class and bytes (DR-35 and the 3.1 performance decision; application policy is configurable as above, framework qualification stays fixed): Forma's code at most 28,420 B gzip -9; all of a route's JavaScript at most 75 KiB, or 365 KiB if the route is declared `canvas: true`; none at all on a route with no interactive region. Verified navigation groups have the separate fixed 40,708 B Forma / 64 KiB total class above. A route that bundles `@getforma/ag-ui` or `@getforma/a2ui` has another 68,500 B for that code, and the bytes measured of it, up to that figure, added to its JavaScript limit |
 | **Swap in** | A production build writes all of the above into a staging directory beside `outputDir` (`.<name>.forma-staging-…`) and swaps it in only when every step has succeeded: a build that fails part way leaves `outputDir` exactly as the last good build left it, so the application never embeds half a build. Watch mode publishes browser outputs only after a successful build and replaces files by rename; failed compatibility checks preserve the previous outputs |
 
 **A symlinked `outputDir` is refused (`BUILD-824`).** The swap renames a real directory over `outputDir`, which over a link would replace the link and leave the previous build in its target, where whatever serves the link keeps reading it (watch mode removes the link when it empties `outputDir`). Neither mode follows the link: the build fails first, before staging, deleting or writing anything, naming the link and the directory it points at, and the link and its target are left as they were. Set `outputDir` to the target, or build into a real directory and copy it where the link points. A link that points at nothing is refused too. Only `outputDir` itself is checked: a symlinked directory above it (`/var` on macOS, `link/dist` with `link` a symlink) is followed, and the output is swapped in beside `outputDir` inside the directory the link names. A mount point (a container volume) is not a link and still has its contents replaced in place.
@@ -489,6 +544,7 @@ const config: BuildConfig = {
   // security: true,                  // This release fixes a vulnerability: retain nothing (or FORMA_SECURITY_RELEASE=1)
   previewFrame: false,                // true: write core's frame runtime, minified, as forma-runtime.js (forma-server's PageResponse::frame)
   clientTemplates: false,             // opt in for frequently created lists; requires compiler/core support, keeps all route size budgets
+  // catalogs: ["src/catalogs/reports/catalog.ts"], // A2UI catalogs to write and serve (experimental); see "A2UI catalogs"
   watch: false,                       // Rebuild on change; writes a dev manifest and, with ssr, each page's .ir
   budgetThreshold: 200_000,           // Warn at 200KB brotli per route
   formaAlias: "@getforma/core",       // What bare 'formajs' imports resolve to
@@ -506,6 +562,45 @@ do not repeat it. Erased TypeScript imports and re-exports are included. A
 `build()` call with no legacy imports is quiet, including its initial watch
 build. The alias still resolves as configured; omitting it does not make the
 unavailable bare package resolve.
+
+### A2UI catalogs (`catalogs`, experimental)
+
+A catalog lists the components an agent may draw with. An application declares
+one in a `catalog.ts` with `@getforma/a2ui/define`, and names the file here:
+
+```ts
+await build({
+  // ...
+  catalogs: ["src/catalogs/reports/catalog.ts"],
+});
+```
+
+| When | What happens |
+|---|---|
+| Before anything is bundled | The catalog's `generated/` folder is written beside the file: its document, types, page, server notes and text for a model. A file that is right is left alone |
+| In the output | The document is at the path its id names. `https://example.com/catalogs/reports/v1/catalog.json` is `dist/catalogs/reports/v1/catalog.json`, and is in the manifest's `assets` with its digest. So is each released document kept in `published/` beside the file |
+| On a save, in watch mode | The same again. A save that is refused is printed, and the files written last stay in use |
+| When a catalog is refused | The build fails with `file:line:column  what is wrong`, and the previous output stays |
+
+The files are written by the application's own `@getforma/a2ui`, which this
+package does not depend on. Without one the build stops with `BUILD-809`.
+`@getforma/a2ui` is not on npm yet: its
+[README](https://github.com/getforma-dev/forma/tree/main/packages/a2ui#readme)
+says where it stands.
+A build without `catalogs` writes what it always did.
+
+`forma catalog build` writes the same files without a build, and `forma catalog check`
+finds what is out of date or changed after its release. Both call
+`runCatalogs(files, { check })` of `@getforma/build/catalogs`.
+
+With forma-server, one route serves the documents:
+
+```rust
+async fn catalog(uri: Uri, headers: HeaderMap) -> Response {
+    serve_asset::<Assets>(Path(uri.path().trim_start_matches('/').to_owned()), headers).await
+}
+let app = app.route("/catalogs/{*path}", get(catalog));
+```
 
 ### Retention: a tab opened before a deploy
 
@@ -562,6 +657,7 @@ dist/
 ├── home.m3n4o5p6.ir          # FMIR binary (if ssr: true)
 ├── forma-runtime.y5z6a7b8.js # Core's preview-frame runtime, minified and uncompressed (if previewFrame: true)
 ├── inter.woff2                # Copied fonts (never hashed)
+├── catalogs/reports/v1/catalog.json # An A2UI catalog, at the path of its id (if catalogs is set)
 ├── sw.js                      # Service worker (generated last, never hashed)
 └── manifest.json              # Asset manifest (generated last, never compressed)
 ```
