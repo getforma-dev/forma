@@ -246,8 +246,8 @@ export interface RunState {
   cargoWrites?: string[];
   /** The workspace target confirmed by Cargo before either build (BB-231, BB-232). */
   workspaceTarget?: string;
-  /** What the units in the target folder said, before the build, of where they were compiled (BB-278). */
-  origins?: UnitOrigins;
+  /** Reads what the units in the target folder say, as they are now, of where they were compiled (BB-278). */
+  readOrigins?: () => UnitOrigins;
   /** The app's Rust sources as scanned after the build: the dist step's scan, read again by the probe (rustScanOf). */
   rustScan?: RustScan;
 }
@@ -838,8 +838,8 @@ async function depInfoPlan(
   // With a build for a named target, what runs in the build (a proc macro, a build script) is in the host's folder.
   const at = cargoTargetDir(project.root, env);
   const host = !('unknown' in at) && at.sub !== '' ? [realDir(path.join(debugDir, '..', '..', 'debug'))] : [];
-  const origins = unitOrigins([debugDir, ...host], workspace, packages, !isInsideRel(path.relative(workspace, debugDir)));
-  st.origins = origins;
+  st.readOrigins = () => unitOrigins([debugDir, ...host], workspace, packages, !isInsideRel(path.relative(workspace, debugDir)));
+  const origins = st.readOrigins();
   const crates = plan.kind === 'here' ? [] : [...plan.crates];
   const seeds = crates.length;
   let origin = plan.kind === 'here' ? null : targetOwner(plan.from);
@@ -1045,6 +1045,25 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
   st.cargoWrites = meta?.writes ?? st.cargoWrites;
   const crate = rootCrate(project);
   const outcome = parseCargo(r.stdout, r.stderr, r.code, project.root, crate, r.signal, meta);
+  // BB-278: cargo names each unit that it did not compile. One that nothing has shown to be from this checkout, wherever
+  // this cargo keeps it, is built again: its crate first, then, where a clean by name left it, everything. Before that no
+  // result stands, nor does an error, which another checkout's crate can cause. The units are read now: while cargo
+  // waited for the lock, another checkout may have built the one that verify looked at before.
+  const origins = st.readOrigins?.() ?? unitOrigins([], realDir(meta?.workspaceRoot ?? project.root), [], true);
+  const unproven = [...new Set((outcome.reusedUnits ?? []).filter((unit) => !origins.proven(unit)).map((unit) => unit.manifest))];
+  if (unproven.length && !session.abortedBy) {
+    const tries = again?.unproven ?? 0;
+    const names = unproven.map((manifest) => packageNameAt(manifest));
+    if (tries === 2) {
+      st.steps.cargo = 'failed';
+      st.diagnostics.push({ layer: 'rust', code: VERIFY_CARGO_FAILED, severity: 'error', file: '', line: 0, column: 0, message: `cargo still reuses crates after cargo clean, and they do not say which checkout built them (${projectText(names.filter((n) => n !== null).join(', '), 160)})` });
+      st.next.push(VERIFY_NEXT.cleanFailed);
+      return null;
+    }
+    const crates = tries === 0 && names.every((name) => name !== null) ? names : [];
+    if (!(await ownTarget(project, session, env, st, { crates, origin: null, cratesOnly: true }))) return null;
+    return cargoLevel(project, session, env, st, { meta, unproven: crates.length ? 1 : 2 });
+  }
   if (r.code !== 0) st.printed = { step: 'cargo', lines: cargoLines(r.stderr, outcome.printed) };
   if (outcome.environment) {
     st.steps.cargo = 'failed';
@@ -1063,23 +1082,6 @@ async function cargoLevel(project: Project, session: ProcessSession, env: NodeJS
     st.steps.cargo = 'failed';
     st.diagnostics.push({ layer: 'rust', code: VERIFY_CARGO_FAILED, severity: 'error', file: '', line: 0, column: 0, message: 'cargo built no binary for the root package' });
     return null;
-  }
-  // BB-278: cargo names each unit that it did not compile. One that nothing has shown to be from this checkout, wherever
-  // this cargo keeps it, is built again: its crate first, then, where a clean by name left it, everything.
-  const origins = st.origins ?? unitOrigins([], realDir(meta?.workspaceRoot ?? project.root), [], true);
-  const unproven = [...new Set((outcome.reusedUnits ?? []).filter((unit) => !origins.proven(unit)).map((unit) => unit.manifest))];
-  if (unproven.length && !session.abortedBy) {
-    const tries = again?.unproven ?? 0;
-    const names = unproven.map((manifest) => packageNameAt(manifest));
-    if (tries === 2) {
-      st.steps.cargo = 'failed';
-      st.diagnostics.push({ layer: 'rust', code: VERIFY_CARGO_FAILED, severity: 'error', file: '', line: 0, column: 0, message: `cargo still reuses crates after cargo clean, and they do not say which checkout built them (${projectText(names.filter((n) => n !== null).join(', '), 160)})` });
-      st.next.push(VERIFY_NEXT.cleanFailed);
-      return null;
-    }
-    const crates = tries === 0 && names.every((name) => name !== null) ? names : [];
-    if (!(await ownTarget(project, session, env, st, { crates, origin: null, cratesOnly: true }))) return null;
-    return cargoLevel(project, session, env, st, { meta, unproven: crates.length ? 1 : 2 });
   }
   st.steps.cargo = 'ok';
   // The binary itself says where it was built (BB-060).

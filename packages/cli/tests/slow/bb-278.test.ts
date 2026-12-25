@@ -4,7 +4,7 @@
 // full must not. No crate has a dependency, so no network is needed.
 
 import { spawnSync } from 'node:child_process';
-import { cpSync, realpathSync, utimesSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, realpathSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -164,11 +164,49 @@ describe.skipIf(process.platform === 'win32')('BB-278: no stale crate of another
   it('a build folder of its own (build.build-dir), which verify does not look in: cargo names what it reuses', async () => {
     const main = built();
     const at = feature(main, 'crates/shop/src/lib.rs');
+    // No copied unit in target/ gives it away before the build.
+    rmSync(path.join(at, 'target'), { recursive: true });
     const own = { ...env, CARGO_BUILD_BUILD_DIR: path.join(realpathSync.native(tempDir()), 'units') };
     cargo(main, ['build'], own);
     const now = new Date();
     utimesSync(path.join(at, 'apps/bakery/src/main.rs'), now, now);
     cargo(at, ['build', '--locked'], own);
     expect((await verify(at, own)).rust.join('\n')).toContain('E0308');
+  }, 300_000);
+
+  it('code that is right, and a member of another checkout that lacks what it calls: done, not a build that failed', async () => {
+    const main = built();
+    const own = { ...env, CARGO_BUILD_BUILD_DIR: path.join(realpathSync.native(tempDir()), 'units') };
+    const at = feature(main, null);
+    rmSync(path.join(at, 'target'), { recursive: true });
+    write(path.join(at, 'crates/shop/src/lib.rs'), 'pub fn n() -> u32 { extra() }\npub fn extra() -> u32 { 5 }\n');
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(path.join(at, 'crates/shop/src/lib.rs'), old, old);
+    cargo(main, ['build'], own);
+    write(path.join(at, 'apps/bakery/src/main.rs'), 'fn main() { println!("{}", bakery::n() + shop::extra() + apart::n()); }\n');
+    // cargo itself takes main's shop here, which has no extra().
+    expect(spawnSync('cargo', ['build', '--locked'], { cwd: at, env: own, encoding: 'utf8' }).stderr).toContain('E0425');
+    const r = await verify(at, own);
+    expect(r.rust).toEqual([]);
+    expect(r.clean).toEqual([expect.stringContaining('-p shop')]);
+    // An error of its own is still reported.
+    write(path.join(at, 'apps/bakery/src/main.rs'), 'fn main() { shop::nowhere(); }\n');
+    expect((await verify(at, own)).rust.join('\n')).toContain('E0425');
+  }, 300_000);
+
+  it('another checkout that builds while cargo waits for the lock: its crate is not taken for the one looked at before', async () => {
+    const main = built();
+    const at = feature(main, null);
+    const shared = { ...env, CARGO_TARGET_DIR: path.join(realpathSync.native(tempDir()), 'shared') };
+    expect((await verify(at, shared)).rust).toEqual([]);
+    write(path.join(at, 'crates/shop/src/lib.rs'), BROKEN);
+    // The first cargo build of verify finds the lock held: main compiles its newer shop first.
+    const bin = realpathSync.native(tempDir());
+    const real = spawnSync('sh', ['-c', 'command -v cargo'], { env, encoding: 'utf8' }).stdout.trim();
+    write(path.join(bin, 'cargo'), `#!/bin/sh\nif [ "$1" = build ] && [ ! -e '${bin}/once' ]; then\n  touch '${bin}/once'\n  sleep 1\n  touch '${main}/crates/shop/src/lib.rs'\n  (cd '${main}' && '${real}' build) >/dev/null 2>&1\nfi\nexec '${real}' "$@"\n`);
+    chmodSync(path.join(bin, 'cargo'), 0o755);
+    const r = await verify(at, { ...shared, PATH: `${bin}${path.delimiter}${process.env.PATH}` });
+    expect(existsSync(path.join(bin, 'once'))).toBe(true);
+    expect(r.rust.join('\n')).toContain('E0308');
   }, 300_000);
 });
