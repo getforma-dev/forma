@@ -30,7 +30,7 @@ import path from 'node:path';
 import { parseExpression } from '@babel/parser';
 import { CliRefusal } from './codes.js';
 import { mcpDoor } from './release.js';
-import { projectText, quoteArg, stripUnsafe } from './render.js';
+import { escapeInvisible, projectText, quoteArg, stripUnsafe } from './render.js';
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
 import { assertVersionsMatch, hoistedNext, installedAbove, lockedVersions, majorMinor, nextLinesFor, olderVersion, ownPackageDir, projectMinor, readVersions, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
@@ -81,7 +81,7 @@ export interface ClientEntry {
   client: Client;
   /** Where the user puts it (a user-level config forma never writes). */
   file: string;
-  /** The entry to paste. */
+  /** The entry to paste: the app's own path, with nothing invisible in it but as the format's escape. */
   text: string;
 }
 
@@ -452,7 +452,7 @@ function userEntry(client: Client, root: string): ClientEntry | null {
     return {
       client,
       file: '~/.codex/config.toml',
-      text: [`[mcp_servers.${SERVER_KEY}]`, 'command = "node"', `args = [${JSON.stringify(bin)}, "mcp"]`].join('\n'),
+      text: [`[mcp_servers.${SERVER_KEY}]`, 'command = "node"', `args = [${escapeInvisible(JSON.stringify(bin), 'toml')}, "mcp"]`].join('\n'),
     };
   }
   if (client === 'claude-desktop') {
@@ -462,7 +462,7 @@ function userEntry(client: Client, root: string): ClientEntry | null {
         : process.platform === 'darwin'
           ? '~/Library/Application Support/Claude/claude_desktop_config.json'
           : '~/.config/Claude/claude_desktop_config.json';
-    return { client, file, text: `"${SERVER_KEY}": ${JSON.stringify({ command: 'node', args: [bin, 'mcp'] })}` };
+    return { client, file, text: `"${SERVER_KEY}": ${escapeInvisible(JSON.stringify({ command: 'node', args: [bin, 'mcp'] }), 'json')}` };
   }
   return null;
 }

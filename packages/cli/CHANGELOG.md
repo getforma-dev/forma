@@ -14,6 +14,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   which were there.
 - `VERIFY-001` gives the error of a build script that threw. Where the source
   line that Node.js prints above it held `Error:`, it gave that line.
+- The entry that `forma agents --client codex` and `--client claude-desktop`
+  print has the app's true path when it holds invisible characters, such as
+  those in some emoji, or two spaces in a row. It named a folder that was not
+  there.
 
 ## [3.2.5]
 
