@@ -29,3 +29,23 @@ test('the compiled views of the workshop catalog are what its sources compile to
   assert.deepEqual(readdirSync(VIEWS).sort(), [...names.map(name => `${name}.ir`), 'manifest.json'].sort());
   for (const name of names) assert(readFileSync(join(VIEWS, `${name}.ir`)).equals(modules.get(name)), `${name}.ir is not the module of ${name}.tsx: write the views again`);
 });
+
+test('the requests are thirty: ten of the study, ten for the Basic Catalog, ten for an application, half of the new ones held back', () => {
+  const requests = json(resolve(ROOT, 'evals/agent-ui/requests.json'));
+  const count = holds => requests.filter(holds).length;
+  assert.equal(requests.length, 30);
+  assert.equal(new Set(requests.map(({ id }) => id)).size, 30);
+  assert.deepEqual(['study', 'basic', 'application'].map(kind => count(request => request.kind === kind)), [10, 10, 10]);
+  // The study's are in its words, and open: their answers of 2026-12-23 are in the repository.
+  const study = new Map(json(resolve(ROOT, 'spec/agent-ui/corpus/model/requests.json')).map(({ id, ask }) => [id, ask]));
+  for (const { id, ask, held } of requests.filter(({ kind }) => kind === 'study')) assert.deepEqual([ask, held], [study.get(id), false], id);
+  assert.deepEqual(['basic', 'application'].map(kind => count(request => request.kind === kind && request.held)), [5, 5]);
+  assert.ok(count(({ shown }) => shown !== undefined) >= 8, 'eight change a screen that is up');
+  assert.ok(count(({ data }) => data !== undefined) >= 8, 'eight have data that the application places');
+  // Each is owed something, in the four checks there are.
+  const kinds = check => Object.keys(check).filter(key => ['reads', 'lacks', 'control', 'either'].includes(key));
+  for (const { id, owed } of requests) {
+    assert.ok(owed.length > 0, id);
+    for (const check of owed.flatMap(check => [check, ...(check.either ?? []).flat()])) assert.equal(kinds(check).length, 1, `${id}: ${JSON.stringify(check)}`);
+  }
+});
