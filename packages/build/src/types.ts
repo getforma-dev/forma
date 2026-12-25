@@ -152,6 +152,13 @@ export interface BuildConfig {
    * manifest's `catalogs` with those of the Basic Catalog, which `@getforma/a2ui`
    * brings compiled. A view that cannot be drawn on a server fails the build with
    * the compiler's diagnostic, unless its component is marked `browserOnly`.
+   *
+   * An application with no catalog of its own, whose page draws with
+   * `@getforma/a2ui/basic`, names that here in place of a file:
+   * `catalogs: ['@getforma/a2ui/basic']`. With `ssr` the manifest then lists the
+   * Basic Catalog's views for its server. No file is written and no document is
+   * served. Beside a `catalog.ts` the name changes nothing, and without `ssr` it
+   * does nothing, which the build says.
    */
   catalogs?: readonly string[];
   /** Directory containing .woff2 font files to copy */

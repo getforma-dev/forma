@@ -610,9 +610,30 @@ the build with the compiler's diagnostic. Change the view, or mark its component
 the server leaves its place to the page. A `forma-server` that does not know the member
 ignores it.
 
+**An application with no catalog of its own** draws with the Basic Catalog alone: its
+page imports `@getforma/a2ui/basic`. It names the same in place of a file, and with
+`ssr: true` its manifest lists the views of the Basic Catalog for its server:
+
+```ts
+await build({
+  // ...
+  ssr: true,
+  catalogs: ["@getforma/a2ui/basic"],
+});
+```
+
+| | With `'@getforma/a2ui/basic'` in `catalogs` |
+|---|---|
+| With `ssr: true` | `catalogs` in the manifest has the Basic Catalog: its 18 views, each a file of `assets`, and its notes. They are the ones the `@getforma/a2ui` brings that is installed where the build runs |
+| Written | No `generated/` folder, and no document in the output: the page has the catalog in its script |
+| Beside a `catalog.ts` | Nothing changes. An application with a catalog has the Basic Catalog already |
+| Without `ssr` | Nothing, and the build says so. An empty `catalogs` stays what it was |
+| Without `@getforma/a2ui` | `BUILD-809`, as for a `catalog.ts` |
+
 `forma catalog build` writes the same files without a build, and `forma catalog check`
 finds what is out of date or changed after its release. Both call
-`runCatalogs(files, { check })` of `@getforma/build/catalogs`.
+`runCatalogs(files, { check })` of `@getforma/build/catalogs`, which passes over
+`'@getforma/a2ui/basic'` (`BASIC_CATALOG`): it has no files.
 
 With forma-server, one route serves the documents:
 

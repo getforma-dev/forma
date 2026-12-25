@@ -35,7 +35,7 @@ import { join, extname, basename, dirname, sep, resolve } from 'node:path';
 import { brotliCompressSync, gzipSync, constants } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { catalogProblems, writeCatalogs, type Catalogs } from './catalogs.js';
+import { BASIC_CATALOG, catalogProblems, writeCatalogs, type Catalogs } from './catalogs.js';
 import { APP_NAME, serviceWorkerSource } from './service-worker.js';
 import { mergeGraphs, splitGraph, type SplitGraph } from './split-graph.js';
 import { entryProducts, browserEntries, type EntryProduct, type EntryProducts } from './entry-products.js';
@@ -715,6 +715,8 @@ export async function build(userConfig: BuildConfig): Promise<BuildResult> {
   const compatibilityWarnings = checkProjectCompatibility(project, writers, config.ssr === true);
   // A page imports what is written from a catalog, so this comes before every bundle, the checks in memory included.
   const catalogs = config.catalogs?.length ? await writeCatalogs(config.catalogs, config.watch === true) : undefined;
+  // Verified by: packages/build/tests/catalog-views.test.ts > "the standard catalog by its name does nothing in a build without ssr, and the build says so"
+  if (config.catalogs?.includes(BASIC_CATALOG) && !config.ssr) console.warn(`Warning: catalogs names '${BASIC_CATALOG}', which does nothing in a build without ssr: it brings the views of the Basic Catalog for a server that draws surfaces, and only a build with ssr writes for a server`);
   const legacyImports = config.formaAlias ? new Set<string>() : undefined;
   await assertNoServerFunctions(config, sharedOptions(config), legacyImports);
   // What the config itself deprecates, each said once per build() call,

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- FORMA-512: `catalogs: ['@getforma/a2ui/basic']` (experimental) is how an application with no catalog of its own asks for what a server draws the Basic Catalog with. With `ssr` the manifest's `catalogs` then lists the 18 views and the notes that the installed `@getforma/a2ui` brings. No file is written and no document is served. Beside a `catalog.ts` the name changes nothing, and without `ssr` it does nothing, which the build says. `@getforma/build/catalogs` exports the name as `BASIC_CATALOG`, and `runCatalogs` passes over it. A build that does not name it writes the same bytes as before.
 - FORMA-525: a production build says when a page names `@getforma/a2ui/inspector`, whose panel is only in watch mode (experimental).
 - FORMA-570: with `ssr` and `catalogs` (experimental), the build compiles each view of a catalog to a module of its own and lists it in the manifest's new member `catalogs`, under the catalog's id and with its `server.json`. The Basic Catalog's come compiled with `@getforma/a2ui`. A view that a server cannot draw fails the build with the compiler's diagnostic, unless its component is `browserOnly`. `@getforma/build/catalogs` exports `compileViews`. The manifest stays schema 2: an older `forma-server` ignores the member. A build without `catalogs` writes the same bytes as before.
 - FORMA-504: `@getforma/build/catalogs` exports `runCatalogs(files, { check })` (experimental), which writes an application's A2UI catalogs without a build, or says what writing them would change. `forma catalog` uses it.
