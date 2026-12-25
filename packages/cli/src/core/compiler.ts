@@ -824,6 +824,7 @@ function transformLoader(file: string): string | null {
   if (ext === '.ts' || ext === '.mts' || ext === '.cts') return 'ts';
   if (ext === '.tsx') return 'tsx';
   if (ext === '.js' || ext === '.mjs' || ext === '.cjs' || ext === '.jsx') return 'jsx';
+  if (ext === '.json') return 'json';
   return null;
 }
 

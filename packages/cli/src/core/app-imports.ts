@@ -59,6 +59,21 @@ const STRING = String.raw`("(?:\\[^]|[^"\\])*(?:"|\\?$))`;
 const COMMENTS = new RegExp(String.raw`${STRING}|//.*|/\*[^]*?(?:\*/|$)`, 'g');
 const TRAILING_COMMAS = new RegExp(String.raw`${STRING}|,(?=\s*[}\]])`, 'g');
 
+/** Where a JSON text stops being strict JSON, as npm and esbuild read it; null when it is. */
+export function jsonError(text: string): { line: number; column: number } | null {
+  try {
+    parseJson(text);
+    return null;
+  } catch (err) {
+    // Node tells the place of most errors. Of the others it is the first comment or trailing comma, else the file's start.
+    const told = / in JSON at position (\d+)/.exec(String(err))?.[1];
+    const extra = [COMMENTS, TRAILING_COMMAS].map((form) => [...text.matchAll(form)].find((m) => m[1] === undefined)?.index ?? Infinity);
+    const at = told !== undefined ? Number(told) : Math.min(...extra);
+    const before = text.slice(0, at === Infinity ? 0 : at).split('\n');
+    return { line: before.length, column: before[before.length - 1].length + 1 };
+  }
+}
+
 export function isFile(p: string): boolean {
   try {
     return statSync(p, { throwIfNoEntry: false })?.isFile() === true;
