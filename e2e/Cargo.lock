@@ -148,6 +148,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "forma-a2ui"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "forma-ag-ui",
+ "forma-ir",
+ "forma-server",
+ "regex-lite",
+ "ring",
+ "ryu-js",
+ "serde",
+ "serde_json",
+ "unicode-ident",
+]
+
+[[package]]
+name = "forma-ag-ui"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-core",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "forma-e2e-frame"
 version = "0.0.0"
 dependencies = [
@@ -166,6 +193,21 @@ dependencies = [
  "forma-server",
  "rust-embed",
  "serde_json",
+]
+
+[[package]]
+name = "forma-e2e-served-page"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "forma-a2ui",
+ "forma-ag-ui",
+ "forma-ir",
+ "forma-server",
+ "rust-embed",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -484,6 +526,12 @@ checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
 ]
+
+[[package]]
+name = "regex-lite"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
 
 [[package]]
 name = "ring"
