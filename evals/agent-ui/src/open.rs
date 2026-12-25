@@ -280,11 +280,11 @@ impl Open {
             "formatDate" => format::date(&argument("value"), &words("format")),
             "pluralize" => {
                 let number = number_of(&argument("value"));
-                let exact = [("zero", 0.0), ("one", 1.0), ("two", 2.0)];
-                let form = exact.iter().find(|(_, value)| Some(*value) == number);
+                // 0, 1 and 2 pick their form by the number. English has the form `one` for -1 too, and `other` for the rest.
+                let forms = [("zero", 0.0), ("one", 1.0), ("one", -1.0), ("two", 2.0)];
+                let form = forms.iter().find(|(_, value)| Some(*value) == number);
                 let form = form.map(|(name, _)| argument(name));
                 let form = form.filter(|form| !form.is_null());
-                // English has one form for 1 and another for the rest.
                 Some(text_of(&form.unwrap_or_else(|| argument("other"))))
             }
             _ => return None,

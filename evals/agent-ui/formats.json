@@ -37,6 +37,8 @@
  [{ "@call": "pluralize", "args": { "value": 0, "other": "some" } }, "some"],
  [{ "@call": "pluralize", "args": { "value": 2, "two": "a pair", "few": "a few", "other": "some" } }, "a pair"],
  [{ "@call": "pluralize", "args": { "value": 1, "other": "some" } }, "some"],
+ [{ "@call": "pluralize", "args": { "value": -1, "one": "one down", "other": "some" } }, "one down"],
+ [{ "@call": "pluralize", "args": { "value": -2, "two": "a pair", "other": "some" } }, "some"],
  [{ "@call": "formatString", "args": { "value": "Total: ${formatCurrency(value: 52.9, currency: 'EUR')} for ${2} ${pluralize(value: 2, one: 'mug', other: 'mugs')}" } }, "Total: €52.90 for 2 mugs"]
  ]
 }

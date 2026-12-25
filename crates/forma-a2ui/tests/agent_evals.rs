@@ -830,7 +830,8 @@ fn the_recorded_answers_meet_the_bar() {
 }
 
 /// The page refuses `mailto:`, so these buttons do nothing on it, and the counts above have them as served. The README
-/// says so with these numbers. When a model is told, or a page takes the address, this list is empty.
+/// says so with these numbers. When a model is told, or a page takes the address, this list is empty. Until then the
+/// gate is open, and the table of gates may not call it passed.
 #[test]
 fn the_buttons_that_only_open_a_mail_address_are_named() {
     let mut by: BTreeMap<&str, usize> = BTreeMap::new();
@@ -839,6 +840,15 @@ fn the_buttons_that_only_open_a_mail_address_are_named() {
         *by.entry(one.request.id.as_str()).or_default() += 1;
     }
     assert_eq!(by, BTreeMap::from([("b01", 7), ("n05", 1)]));
+
+    let design = read("docs/design/agent-ui/README.md");
+    let gate = design.lines().find(|line| line.starts_with("| G6 |"));
+    let gate = gate.expect("the table of gates has G6");
+    assert!(
+        gate.contains("**Open: rule 5 depends on `mailto:`.**"),
+        "{gate}"
+    );
+    assert!(!gate.contains("Passed"), "{gate}");
 }
 
 /// What a surface holds, to compare two of them.

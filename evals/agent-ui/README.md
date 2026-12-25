@@ -12,9 +12,9 @@ Recorded on 2026-12-25. 210 runs: thirty requests, seven runs each.
 | 2 | The first answer is valid | At least 95 % of at least 200 runs | 205 of 210 (97.6 %, 95 % range 95 to 99) | Met |
 | 3 | An answer is valid after at most two repairs | At least 98 % | 210 of 210 (100 %, 98 to 100) | Met |
 | 4 | A person finds everything that the request is owed | At least 90 % | 210 of 210 (100 %, 98 to 100). 202 without the `mailto:` buttons | Met |
-| 5 | A request that no run serves | None | None. `b01` without the `mailto:` buttons | Met only if those count |
+| 5 | A request that no run serves | None | None. `b01` without the `mailto:` buttons | Open |
 
-**Gate G6 is passed if a `mailto:` button counts, and that is open.** All seven runs of `b01`, which asks for a button to email somebody, and one run of `n05` have a button that opens a `mailto:` address. A page refuses that address ([PROFILE.md](../../docs/design/agent-ui/PROFILE.md), "Addresses"), so on a page the press does nothing. The Basic Catalog's guide accepts it, and nothing that a model is told says otherwise. The counts here have the eight buttons as served, and the report and a test name them. Without them rule 4 stands at 202 of 210 (96.2 %) and is met, and rule 5 is missed. Either the page takes the address, or the instructions say that it does not and the requests are recorded again.
+**Gate G6 is open: rule 5 depends on `mailto:`.** All seven runs of `b01`, which asks for a button to email somebody, and one run of `n05` have a button that opens a `mailto:` address. A page refuses that address ([PROFILE.md](../../docs/design/agent-ui/PROFILE.md), "Addresses"), so on a page the press does nothing. The Basic Catalog's guide accepts it, and nothing that a model is told says otherwise. The counts here have the eight buttons as served, and the report and a test name them. Without them rule 4 stands at 202 of 210 (96.2 %) and is met, and rule 5 is missed. Either the page takes the address, or the instructions say that it does not and the requests are recorded again.
 
 It took three rounds on the twenty open requests. The first round missed rule 3 and the second missed rule 2, each by one run.
 
@@ -207,7 +207,7 @@ Rules 1 to 3 are the bar that the model study proposed. Rules 4 and 5 were propo
 
 A list is written before the first answer to its request. Afterwards it changes only when it contradicts the request itself, such as a sum that is wrong, or when a review finds that it lets a bad screen pass, and this page names each such change.
 
-A review after the final round found four lists that did. They were made stricter with the answers in sight, so they are no longer blind. The recorded answers all meet them, and the served counts of all three rounds are the same with them.
+A review after the final round found nine lists that did. They were made stricter with the answers in sight, so they are no longer blind. The recorded answers all meet them, and the served counts of all three rounds are the same with them.
 
 | List | What changed |
 |---|---|
@@ -272,7 +272,7 @@ cargo test -p forma-a2ui --features agent,ssr --test agent_evals -- --nocapture
 | `the_recorded_answers_meet_the_bar` | A change of the checks takes the recorded answers below the bar, or moves a count of this page |
 | `nothing_that_was_refused_reaches_a_page` | Something of a refused answer is returned, or a page would not take what is returned |
 | `the_models_were_told_what_they_are_told_now` | The system text, the tool, a request, what the kit says about a surface, or what it says in one of the six recorded repairs has changed since the recording |
-| `the_buttons_that_only_open_a_mail_address_are_named` | Other runs than those eight have a button that only opens a `mailto:` address |
+| `the_buttons_that_only_open_a_mail_address_are_named` | Other runs than those eight have a button that only opens a `mailto:` address, or the design calls gate G6 passed while a run depends on one |
 | `the_same_answers_in_random_pieces_end_in_the_same_surface` | An answer that arrives in pieces ends elsewhere than the whole one |
 
 **What a model is told, and what came of it.**
