@@ -35,7 +35,7 @@ import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-wr
 import { assertVersionsMatch, hoistedNext, installedAbove, lockedVersions, majorMinor, nextLinesFor, olderVersion, ownPackageDir, projectMinor, readVersions, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
 import { declaresPackage, includeDev, notReadInfo, npmInstallVerb, npmLine, npxLine, readContained, readJsonFile, reinstallLine, type Project } from './project.js';
-import { rangeAdmitsMinor } from './semver-range.js';
+import { npmAdmits, rangeAdmitsMinor } from './semver-range.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop', 'cursor', 'vscode'] as const;
 export type Client = (typeof CLIENTS)[number];
@@ -565,14 +565,14 @@ function installedCore(root: string): string | null {
   return isPlainObject(pkg) && typeof pkg.version === 'string' ? pkg.version : null;
 }
 
-/** The range admin/package.json declares for @getforma/core, or null when it declares none. */
-function declaredRange(root: string): string | null {
+/** The range admin/package.json declares for a package, @getforma/core if none is named, or null when it declares none. */
+function declaredRange(root: string, name = '@getforma/core'): string | null {
   const read = readJsonFile(path.join(root, 'admin', 'package.json'));
   const pkg = read.ok ? read.value : null;
   if (!isPlainObject(pkg)) return null;
   for (const field of ['dependencies', 'devDependencies']) {
     const deps = pkg[field];
-    const spec = isPlainObject(deps) ? deps['@getforma/core'] : undefined;
+    const spec = isPlainObject(deps) ? deps[name] : undefined;
     if (typeof spec === 'string') return aliasedRange(spec);
   }
   return null;
@@ -642,6 +642,19 @@ function newerStampInfo(root: string, cliVersion: string): string[] {
   const stamped = blockCli(root);
   if (stamped === null || !olderVersion(cliVersion, stamped)) return [];
   return [`the block in AGENTS.md was written by a newer @getforma/cli (cli=${projectText(stamped, 60)}); this CLI, ${cliVersion}, writes its own block`];
+}
+
+/**
+ * Whether the app's own install brings a CLI other than `cliVersion` (BB-268),
+ * so that the rules written now would not fit it: by the lockfile, where what
+ * it gives is in the declared range, else by that range. A request that is no
+ * range is not known to.
+ */
+function bringsOtherCli(project: Project, cliVersion: string): boolean {
+  const range = declaredRange(project.root, '@getforma/cli') ?? '';
+  const locked = (lockedVersions(project, 'npm-shrinkwrap.json') ?? lockedVersions(project))?.('@getforma/cli') ?? null;
+  if (locked !== null && npmAdmits(range, locked) !== false) return locked !== cliVersion;
+  return npmAdmits(range, cliVersion) === false;
 }
 
 // ---------------------------------------------------------------------------
@@ -782,7 +795,7 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   const restore = `${npmInstallVerb(npmDir)}${dev}`;
   let line: string | null;
   if (opts.check) line = client === undefined || cli ? null : declared === null ? restore : install;
-  else line = declared === false ? install : cli ? null : restore;
+  else line = declared === false ? install : cli ? null : declared && bringsOtherCli(project, opts.cliVersion) ? install : restore;
   // In a workspace that hoists Forma, npm ci changes nothing: the version gate's own line stands in (BB-196).
   const hoisted = hoistedNext(npmDir);
   const lines = hoisted === null ? (line === null ? [] : [line]) : opts.check && client === undefined ? [] : hoisted;

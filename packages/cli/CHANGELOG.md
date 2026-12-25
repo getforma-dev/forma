@@ -22,6 +22,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   and has no program of esbuild for this machine, `forma check` and
   `forma verify` say so and give `npx -y npm@11 install`, which completes it.
   They suggested `npm ci`, which changed nothing.
+- `npx @getforma/cli agents` in an app that pins another CLI version, and has
+  none installed, gives the line that installs the version its rules are for. It
+  gave `npm ci`, which installed the pinned one, and the rules did not fit it.
 
 ## [3.2.5]
 
