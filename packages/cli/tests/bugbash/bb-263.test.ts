@@ -38,6 +38,7 @@ describe('BB-263: a lockfile that is not complete below package.json', () => {
     ['an override of a package that only a peer asks for', { dependencies: { kit: '1.0.0' }, overrides: { react: '18.2.0' } }, { 'node_modules/kit': { version: '1.0.0', peerDependencies: { react: '^18' } }, 'node_modules/react': { version: '18.3.1', peer: true } }],
     ['a nested one that is out of the range', APP, { ...LOCKED, 'node_modules/debug/node_modules/ms': { version: '2.0.0' } }],
     ["another platform's esbuild program", { dependencies: { esbuild: '0.28.1' } }, { 'node_modules/esbuild': { version: '0.28.1', optionalDependencies: { '@esbuild/aix-ppc64': '0.28.1', '@esbuild/linux-x64': '0.28.1' } }, 'node_modules/@esbuild/linux-x64': { version: '0.28.1', optional: true } }],
+    ['a package that is lost below one that brings a shrinkwrap', { dependencies: { cli: '1.0.0' } }, { 'node_modules/cli': { version: '1.0.0', hasShrinkwrap: true, dependencies: { prompts: '^2.4.2' } }, 'node_modules/cli/node_modules/prompts': { version: '2.4.2', dependencies: { kleur: '^3.0.3' } } }],
     ['an override that no copy fits', { ...APP, overrides: { ms: '2.1.2' } }, LOCKED],
     ['an override that a nested copy does not fit', { ...APP, overrides: { ms: '2.1.3' } }, { ...LOCKED, 'node_modules/debug/node_modules/ms': { version: '2.1.4' } }],
     ['a linked package that gained a dependency', LINKS, KIT, { 'packages/kit': { dependencies: { clsx: '^2.0.0' } } }],
@@ -58,6 +59,7 @@ describe('BB-263: a lockfile that is not complete below package.json', () => {
     ['a plain override and a nested one of the same name', { ...APP, overrides: { ms: '2.1.3', debug: { ms: '2.0.0' } } }, { ...LOCKED, 'node_modules/ms': { version: '2.0.0' } }],
     ['an override for some versions, one by reference, one by another name', { ...APP, overrides: { 'ms@^2': '2.0.0', debug: '$debug', nanoid: 'npm:ms@2' } }, { ...LOCKED, 'node_modules/ms': { version: '2.0.0' }, 'node_modules/nanoid': { version: '9.0.0' } }],
     ['an override of a copy that a package bundles, or that comes with a shrinkwrap', { ...APP, overrides: { zod: '4.0.0' } }, { ...LOCKED, 'node_modules/zod': { version: '3.0.0', inBundle: true }, 'node_modules/cli': { version: '1.0.0', hasShrinkwrap: true }, 'node_modules/cli/node_modules/zod': { version: '4.6.7' } }],
+    ["what a package with a shrinkwrap asks for itself, which npm takes from the shrinkwrap, and a range or an override below it", { dependencies: { cli: '1.0.0' }, overrides: { kleur: '4.0.0' } }, { 'node_modules/cli': { version: '1.0.0', hasShrinkwrap: true, dependencies: { zod: '4.6.7', prompts: '^2.4.2' } }, 'node_modules/cli/node_modules/prompts': { version: '2.4.2', dependencies: { kleur: '^3.0.3', sisteransi: '^1.0.5' } }, 'node_modules/cli/node_modules/kleur': { version: '3.0.3' }, 'node_modules/cli/node_modules/sisteransi': { version: '2.0.0' } }],
     ['an override beside a linked package, below which npm keeps a copy as it is', { dependencies: { ...LINKS.dependencies, ms: '^2.1.3' }, overrides: { ms: '^2.1.3' } }, { ...KIT, 'node_modules/ms': { version: '2.1.3' }, 'packages/kit/node_modules/ms': { version: '2.0.0' } }],
     ['peers', { dependencies: { kit: '1.0.0' } }, { 'node_modules/kit': { version: '1.0.0', peerDependencies: { react: '^19' } } }],
     ['a bundled package', { dependencies: { kit: '1.0.0' } }, { 'node_modules/kit': { version: '1.0.0', dependencies: { ms: '^2' }, bundleDependencies: ['ms'] } }],
@@ -69,6 +71,15 @@ describe('BB-263: a lockfile that is not complete below package.json', () => {
     ['a linked package outside the npm folder', { dependencies: { kit: 'file:../kit' } }, { 'node_modules/kit': { resolved: '../kit', link: true }, '../kit': { version: '1.0.0', dependencies: { clsx: '^2.0.0' } } }],
   ])('%s: npm ci', (_name, pkg, packages, more) => {
     expect(npmInstallVerb(files(tempDir(), pkg, packages, more))).toBe('ci');
+  });
+
+  it('a lockfile of 5,000 packages is judged at once', () => {
+    const name = (i: number) => `node_modules/p${i % 5000}`;
+    const packages = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [name(i), { version: '1.2.3', dependencies: Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`p${(i * 5 + n) % 5000}`, `^1.${n % 3}.0 || >=1.2.${n % 4} <3`])) }]));
+    const dir = files(tempDir(), { dependencies: { p0: '^1.0.0' } }, packages);
+    const start = performance.now();
+    expect(npmInstallVerb(dir)).toBe('ci');
+    expect(performance.now() - start).toBeLessThan(500);
   });
 
   it("the repository's own lockfiles, which npm ci accepts: npm ci", () => {

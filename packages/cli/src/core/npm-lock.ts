@@ -13,7 +13,19 @@ import { npmAdmits } from './semver-range.js';
 type Fields = Record<string, unknown>;
 
 const record = (value: unknown): Fields => (value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Fields) : {});
-const isRange = (spec: unknown): spec is string => typeof spec === 'string' && npmAdmits(spec, '0.0.0') !== null;
+type Admits = typeof npmAdmits;
+const isRange = (spec: unknown, admits: Admits): spec is string => typeof spec === 'string' && admits(spec, '0.0.0') !== null;
+
+/** npmAdmits that keeps its answers: the packages of a lockfile ask for the same few ranges again and again. */
+function keptAdmits(): Admits {
+  const kept = new Map<string, boolean | null>();
+  return (spec, version) => {
+    const key = `${version} ${spec}`;
+    let answer = kept.get(key);
+    if (answer === undefined) kept.set(key, (answer = npmAdmits(spec, version)));
+    return answer;
+  };
+}
 
 /** The key of the locked package that `from` gets for `name`: the nearest node_modules, from its own upwards. */
 function lookUp(packages: Fields, from: string, name: string): string | null {
@@ -25,13 +37,13 @@ function lookUp(packages: Fields, from: string, name: string): string | null {
 }
 
 /** Every package name that package.json's `overrides` names at any depth, with its range where a plain name-to-range entry is all there is on it, else null. */
-function overridesOf(overrides: unknown): Map<string, string | null> {
+function overridesOf(overrides: unknown, admits: Admits): Map<string, string | null> {
   const found = new Map<string, string | null>();
   const walk = (level: Fields, top: boolean): void => {
     for (const [key, value] of Object.entries(level)) {
       if (key === '.') continue;
       const name = key.replace(/(?<=.)@.*$/, '');
-      const plain = top && name === key && isRange(value) && !['', '*'].includes(value.trim());
+      const plain = top && name === key && isRange(value, admits) && !['', '*'].includes(value.trim());
       found.set(name, plain && !found.has(name) ? value : null);
       walk(record(value), false);
     }
@@ -48,12 +60,13 @@ function overridesOf(overrides: unknown): Map<string, string | null> {
  * `manifest` gives the package.json of a linked folder, null when not read.
  */
 export function lockIncomplete(packages: Fields, declared: readonly string[], overrides: unknown, manifest: (folder: string) => unknown): boolean {
-  const overridden = overridesOf(overrides);
+  const admits = keptAdmits();
+  const overridden = overridesOf(overrides, admits);
   /** Whether npm refuses the locked package at `key` for `range`. */
   const misfits = (key: string, range: string): boolean => {
     const { version, name, link } = record(packages[key]);
     // An entry with a name is an alias's.
-    return typeof version === 'string' && name === undefined && link !== true && npmAdmits(range, version) === false;
+    return typeof version === 'string' && name === undefined && link !== true && admits(range, version) === false;
   };
   const seen = new Set<string>();
   const queue: string[] = [];
@@ -63,15 +76,15 @@ export function lockIncomplete(packages: Fields, declared: readonly string[], ov
     seen.add(key);
     queue.push(key);
   };
-  /** Whether the lockfile lacks what `pkg` at `key` asks for; what it holds is given to `found`. */
-  const lacks = (key: string, pkg: Fields, needs: Fields, found: (key: string) => void): boolean => {
+  /** Whether the lockfile lacks what `pkg` at `key` asks for, `anyVersion` or one in the range; what it holds is given to `found`. */
+  const lacks = (key: string, pkg: Fields, needs: Fields, found: (key: string) => void, anyVersion = false): boolean => {
     const bundled = pkg.bundleDependencies ?? pkg.bundledDependencies;
     return Object.entries(needs).some(([need, range]) => {
       if (bundled === true || (Array.isArray(bundled) && bundled.includes(need))) return false;
       const at = lookUp(packages, key, need);
       if (at !== null) found(at);
-      if (!isRange(range) || record(pkg.acceptDependencies)[need] !== undefined) return false;
-      return at === null || (record(packages[at]).inBundle !== true && !overridden.has(need) && misfits(at, range));
+      if (!isRange(range, admits) || record(pkg.acceptDependencies)[need] !== undefined) return false;
+      return at === null || (!anyVersion && record(packages[at]).inBundle !== true && !overridden.has(need) && misfits(at, range));
     });
   };
 
@@ -85,17 +98,26 @@ export function lockIncomplete(packages: Fields, declared: readonly string[], ov
     const at = lookUp(packages, '', name);
     if (at !== null) visit(at);
   }
+  /** The folders of the packages that bring a shrinkwrap. */
+  const wraps: string[] = [];
   for (const key of queue) {
     const pkg = record(packages[key]);
-    // Neither the overrides nor the ranges reach a package that brings a shrinkwrap, or what it wraps.
-    if (pkg.hasShrinkwrap === true) continue;
+    const needs = { ...record(pkg.dependencies), ...record(pkg.optionalDependencies) };
+    // What a package with a shrinkwrap asks for itself npm takes from the shrinkwrap, whatever the lockfile holds.
+    if (pkg.hasShrinkwrap === true) {
+      wraps.push(`${key}/`);
+      lacks(key, pkg, needs, visit, true);
+      continue;
+    }
+    // Neither the overrides nor the ranges reach what it wraps, but npm misses an entry there.
+    const wrapped = wraps.some((folder) => key.startsWith(folder));
     const override = overridden.get(key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length));
-    if (typeof override === 'string' && misfits(key, override)) return true;
+    if (typeof override === 'string' && !wrapped && misfits(key, override)) return true;
     for (const peer of Object.keys(record(pkg.peerDependencies))) {
       const at = lookUp(packages, key, peer);
       if (at !== null) visit(at);
     }
-    if (lacks(key, pkg, { ...record(pkg.dependencies), ...record(pkg.optionalDependencies) }, visit)) return true;
+    if (lacks(key, pkg, needs, visit, wrapped)) return true;
   }
   return false;
 }

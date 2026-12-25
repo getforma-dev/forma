@@ -794,10 +794,11 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   // Of a package.json that does not parse that is not known: npm's own words on it are what helps.
   const declared = declaresPackage(path.join(root, 'admin', 'package.json'), (name) => name === '@getforma/cli');
   const install = addCli(npmDir, opts.cliVersion);
-  const restore = restoreCommand(npmDir).line;
+  // Reads the lockfile, so only where it is printed.
+  const restore = () => restoreCommand(npmDir).line;
   let line: string | null;
-  if (opts.check) line = client === undefined || cli ? null : declared === null ? restore : install;
-  else line = declared === false ? install : cli ? null : declared && bringsOtherCli(project, opts.cliVersion) ? install : restore;
+  if (opts.check) line = client === undefined || cli ? null : declared === null ? restore() : install;
+  else line = declared === false ? install : cli ? null : declared && bringsOtherCli(project, opts.cliVersion) ? install : restore();
   // In a workspace that hoists Forma, npm ci changes nothing: the version gate's own line stands in (BB-196).
   const hoisted = hoistedNext(npmDir);
   const lines = hoisted === null ? (line === null ? [] : [line]) : opts.check && client === undefined ? [] : hoisted.map((args) => `npm ${args}`);
