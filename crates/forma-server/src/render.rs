@@ -113,7 +113,8 @@ impl RenderCtx {
     /// [`RenderError::Place`] names the place. A page whose handler names no place keeps every byte.
     ///
     /// It is for markup that a checked writer made and that belongs to this one response, such as a surface an
-    /// agent drew for this person (`forma_a2ui::server::with_surface`). An island of the page cannot be put on
+    /// agent drew for this person (`with_surface` of the crate `forma-a2ui`, which is experimental and unpublished).
+    /// An island of the page cannot be put on
     /// the place or around it: the page's own markup does not describe what stands in it.
     ///
     /// **Native navigation.** An owner is sent in two forms. In a full document its places are filled. In the
@@ -122,6 +123,24 @@ impl RenderCtx {
     /// imports: no navigation loads another.
     ///
     /// Like every raw entry, each call site belongs on the application's raw-entry allowlist (`forma-raw-lint`).
+    ///
+    /// ```
+    /// use forma_server::{RawHtml, RenderCtx};
+    ///
+    /// // The page has <div data-forma-place="orders"></div>. `written` escapes what it was given.
+    /// fn written(note: &str) -> String {
+    ///     let mut html = String::from("<p>");
+    ///     forma_ir::escape_text(&mut html, note);
+    ///     html + "</p>"
+    /// }
+    ///
+    /// let ctx = RenderCtx::new()
+    ///     .with_title("Bestellungen")
+    ///     .with_lang("de")
+    ///     .with_place("orders", RawHtml::trusted(written("3 < 4")));
+    /// assert_eq!(ctx.lang(), Some("de"));
+    /// // Then `orders.render(&props, &ctx)?`, as for any page.
+    /// ```
     ///
     /// Verified by: crates/forma-server/tests/internal_renderer/places.rs > "a_place_holds_what_the_handler_gave_it_and_the_rest_of_the_page_keeps_every_byte"
     #[must_use]
@@ -135,6 +154,10 @@ impl RenderCtx {
 
     /// The language of this response, for `<html lang>`: a BCP 47 tag such as `de` or `pt-BR`, escaped as an
     /// attribute. Without this call the document says `en`, as every document did before.
+    /// [`with_place`](Self::with_place) has an example with both.
+    ///
+    /// It sets no direction. For a language that is written from the right, such as `ar`, the page's own markup says
+    /// so: `dir="rtl"` on an element around what is in that language.
     ///
     /// **Native navigation.** Any owner may name the language of a full document, and two owners that name
     /// different ones are refused (`RENDER-601`). The answer to a navigation carries no language: the document

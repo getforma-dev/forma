@@ -8,13 +8,19 @@ import { basename, join, relative } from 'node:path';
 import type { CompilerDiagnostic } from './diagnostics.js';
 import type { CatalogManifest } from './types.js';
 
-/** What is used of `@getforma/compiler`, which is an optional peer: the caller has loaded it. */
+/**
+ * What is used of `@getforma/compiler`, which is an optional peer: the caller has loaded it.
+ * @internal
+ */
 export interface ViewCompiler {
   collectDiagnostics<T>(run: () => T): { result: T; diagnostics: CompilerDiagnostic[] };
   generateRealIr(entry: string): { readonly binary: Uint8Array } | null;
 }
 
-/** The modules by the component's name, without those that the compiler refused, and all that it said. */
+/**
+ * The modules by the component's name, without those that the compiler refused, and all that it said.
+ * @internal
+ */
 export interface CompiledViews {
   readonly modules: ReadonlyMap<string, Uint8Array>;
   readonly diagnostics: readonly CompilerDiagnostic[];
@@ -24,6 +30,10 @@ export interface CompiledViews {
  * Compiles each file as the component it is named after. `near` is a folder that can be written to, on the drive of the
  * files: the compiler starts at an entry on disk and follows relative imports only. Nothing stays there, and nothing of
  * its path is in a module.
+ *
+ * Exported for the build and the tests of this repository's own `@getforma/a2ui`, and no promise to anyone else: an
+ * application names `catalogs` in its build.
+ * @internal
  */
 export function compileViews(compiler: ViewCompiler, files: readonly string[], near: string): CompiledViews {
   const modules = new Map<string, Uint8Array>();
