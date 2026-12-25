@@ -45,7 +45,7 @@ it('the page of the README compiles against the two packages', () => {
 it('the lines for the inspector take the place of the one that draws, and compile', () => {
   const [panel, player] = [...readFileSync(at('../../README.md'), 'utf8').split('## See what the agent sent')[1]!.split('\n## ')[0]!.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code]) => code!);
   const [imports, lines] = [panel!, player!].map(code => [code.match(/^import .*$/gm)!.join('\n'), code.replace(/^import .*$/gm, '')]).reduce(([a, b], [c, d]) => [`${a}\n${c}`, `${b}${d}`]);
-  const draws = /^renderSurfaces\(.*\n/m;
+  const draws = /^export const views = renderSurfaces\(.*\n/m;
   expect(CODE).toMatch(draws);
   const page = CODE.replace(draws, '').replace(/^(?=const bridge)/m, () => `${lines}\ndeclare const text: string;\n`).replace(/^(?=const threadId)/m, () => `${imports}\n`).replace("state, text, type", 'state, text as words, type').replace('text(), activities()', 'words(), activities()');
   expect(errorsOf(page)).toEqual([]);
@@ -116,7 +116,7 @@ interface Page {
 
 /** The page, run as it stands in the README. */
 function open(code: string): Promise<Page> {
-  const { outputText } = ts.transpileModule(code.replace(/^import .*$/gm, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } });
+  const { outputText } = ts.transpileModule(code.replace(/^import .*$/gm, '').replace(/^export (?=const )/gm, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } });
   document.body.innerHTML = '<main></main>';
   const names = { ...agUi, ...a2ui, ...basic, ...bridging } as Fields;
   const used = Object.keys(names).filter(name => new RegExp(`\\b${name}\\b`).test(outputText) && !new RegExp(`const ${name}\\b`).test(outputText));

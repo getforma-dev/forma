@@ -287,7 +287,7 @@ import { basicCatalog } from '@getforma/a2ui/basic';
 
 const threadId = crypto.randomUUID();
 const processor = new MessageProcessor({ catalogs: [basicCatalog] });
-renderSurfaces(processor, document.querySelector('main')!, { label: 'Reports assistant' });
+export const views = renderSurfaces(processor, document.querySelector('main')!, { label: 'Reports assistant' });
 const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state()] });
 const bridge = createSurfaceBridge(processor);
 
@@ -399,7 +399,7 @@ first one: which message was refused, at which place, with the value that is the
 import { inspect } from '@getforma/a2ui/inspector';
 
 const options = { label: 'Reports assistant' };
-const views = renderSurfaces(processor, document.querySelector('main')!, options);
+export const views = renderSurfaces(processor, document.querySelector('main')!, options);
 const takeAway = inspect({ processor, views, client, options });
 ```
 
@@ -456,8 +456,8 @@ import { basicCatalog } from '@getforma/a2ui/basic';
 import { drawSurface, type TestScreen } from '@getforma/a2ui/testing';
 import { catalog } from './generated/page.js';
 
-let screen: TestScreen;
-afterEach(() => screen.dispose());
+let screen: TestScreen | undefined;
+afterEach(() => screen?.dispose());
 
 it('a total follows the data', async () => {
   screen = await drawSurface(catalog, {
@@ -495,10 +495,21 @@ it('the agent hears what was typed when the button is pressed', async () => {
 | `screen.element(id)`, `data(path)`, `tree()` | What a person sees, what the page holds, and every component with what became of it. Of several with one id, say which: `element('row', { index: 1 })`, `{ surfaceId: 'orders' }` |
 | `screen.actions()` | What the page would tell the agent, the oldest first |
 
-**What the page reports as an error fails the test**, with the code, the component and the place in the message: a value of
-the wrong type, a component that never came, one that threw. If it happens after a press, the next call of the screen
-throws it, or `dispose()`. So call `dispose()` after each test. For a test that expects an error, `reports()` gives
-everything that was reported, and then none of it is thrown.
+**What the page reports as an error fails the test**, with the code, the component and the place in the message: a setting
+of the wrong type, a component that never came, one that threw. One that throws only when its data changes fails it too, with
+what was thrown and without its name. If it happens after a press, the next call of the screen throws it, or `dispose()`.
+For a test that expects an error, `reports()` gives everything that was reported, and then none of it is thrown.
+
+**A value of the wrong type in the data is only a warning**, as on the page: the component is drawn without it, and the test
+passes. To be sure that there was none, look at what is drawn, or end the test with `expect(screen.reports()).toEqual([])`.
+
+**Take every surface off the page after its test.** A surface has timers, and in Node they outlive the document of the test
+file. One that goes off then fails the whole run, on a slow machine only, with `document is not defined`.
+
+| The surface came from | Take it away with |
+|---|---|
+| `drawSurface`, `openScreen` or `drawRecording` | `screen.dispose()`, which also throws an error that came late |
+| `renderSurfaces`, in your test or in a page that it loads | `dispose()` of what `renderSurfaces` returned |
 
 **In a browser**, with Playwright, the same functions run on a page that only your tests have:
 
@@ -555,14 +566,21 @@ inspector. To give the same run to your whole page, with its client, take
 [`recordedAnswers`](../ag-ui/README.md#test-your-page-without-an-agent) of `@getforma/ag-ui/testing`.
 
 **Your whole page** is tested with an agent that you write down, `scriptAgent` of the same entry. `paint(messages)` makes the
-event that carries a surface. The page here is the one of [the section above](#carry-it-on-ag-ui):
+event that carries a surface. The page here is the one of [the section above](#carry-it-on-ag-ui), which exports its `views`
+so that the test can take them away:
 
 ```ts
 // page.test.ts, beside page.ts
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { message, scriptAgent } from '@getforma/ag-ui/testing';
 import { basicCatalog } from '@getforma/a2ui/basic';
 import { paint } from '@getforma/a2ui/testing';
+
+let page: typeof import('./page.js') | undefined;
+afterEach(() => {
+  page?.views.dispose();
+  vi.unstubAllGlobals();
+});
 
 it('the page draws what the agent paints, and the next request says what it shows', async () => {
   const total = { id: 'root', component: 'Button', child: 'word', action: { event: { name: 'refresh' } } };
@@ -571,13 +589,12 @@ it('the page draws what the agent paints, and the next request says what it show
   vi.stubGlobal('fetch', agent.fetch);
   document.body.innerHTML = '<main></main>';
 
-  await import('./page.js');
+  page = await import('./page.js');
   const main = document.querySelector('main')!;
   expect(main.textContent).toContain('4 orders');
   main.querySelector('button')!.click();
   await vi.waitFor(() => expect(agent.requests).toHaveLength(2));
   expect(agent.requests[1]?.forwardedProps).toMatchObject({ a2uiAction: { userAction: { name: 'refresh' } }, forma: { surface: { surfaceId: 'orders' } } });
-  vi.unstubAllGlobals();
 });
 ```
 

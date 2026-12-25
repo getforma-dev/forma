@@ -1,4 +1,5 @@
 // The surfaces that an agent's messages come to, on the page of a test.
+import { onError } from '@getforma/core';
 import type { Catalog } from '../engine/catalog.js';
 import type { A2uiReport } from '../engine/errors.js';
 import { MessageProcessor, type ProcessorOptions } from '../engine/processor.js';
@@ -42,7 +43,7 @@ export interface TestScreen {
   tree(surfaceId?: string): ViewNode;
   /** What the page would tell the agent that a person did, the oldest first. */
   actions(): UserAction[];
-  /** Everything that the page reported, warnings too. */
+  /** Everything that the page reported, warnings too, and what reached `onError` of `@getforma/core`, such as what a component throws when its data changes. That one names no surface. */
   reports(): A2uiReport[];
   /** Takes the screen off the page. */
   dispose(): void;
@@ -55,7 +56,7 @@ export const drawn = (): Promise<void> => new Promise(resolve => queueMicrotask(
 
 /** The one error of these helpers for what the page reported. */
 const failure = (reports: readonly A2uiReport[]): Error => new Error(`${reports.map(({ code, message, surfaceId, path, componentId, detail }) =>
-  [`The page reported ${code}: ${message}`, `surface "${surfaceId}"`, componentId !== undefined && `component "${componentId}"`, path !== undefined && `at ${path}`, detail !== undefined && `thrown: ${String(detail)}`]
+  [`The page reported ${code}: ${message}`, surfaceId !== '' && `surface "${surfaceId}"`, componentId !== undefined && `component "${componentId}"`, path !== undefined && `at ${path}`, detail !== undefined && `thrown: ${String(detail)}`]
     .filter(Boolean).join('\n  ')).join('\n')}\nCall reports() first if the test expects this.`);
 
 /** A page without a surface, for a test that sends the messages itself. The first catalog is the page's preferred one. */
@@ -66,6 +67,12 @@ export function openScreen(catalogs: Catalogs, { host = document.body.appendChil
   let read = 0;
   processor.onReport(report => reports.push(report));
   processor.onAction(action => actions.push(action));
+  // What a component throws in an effect, or in a later run of a binding, reaches nobody but core's handler.
+  const stop = onError((detail, { source } = {}) => {
+    // A value that is worked out from the data is told of once, and again by each binding that reads it.
+    if (reports.slice(read).some(report => report.detail === detail)) return;
+    reports.push({ code: 'EXECUTION_ERROR', level: 'error', origin: 'renderer', message: `An error reached onError of @getforma/core${source === undefined ? '' : ` (${source})`}.`, surfaceId: '', detail });
+  });
   const views = renderSurfaces(processor, host, options);
 
   /** Throws what nobody has read yet. */
@@ -128,6 +135,7 @@ export function openScreen(catalogs: Catalogs, { host = document.body.appendChil
     dispose() {
       views.dispose();
       processor.dispose();
+      stop();
       host.remove();
       settled();
     },

@@ -3,7 +3,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
-import { afterAll, expect, it } from 'vitest';
+import { afterAll, expect, it, vi } from 'vitest';
 import { writeExamples } from './examples.js';
 
 const at = (file: string): string => resolve(import.meta.dirname, file).replaceAll('\\', '/');
@@ -23,7 +23,6 @@ function errorsOf(files: string[]): string[] {
 const TESTS = ['total.test.ts', 'orders.test.ts', 'page.test.ts'];
 const { folder, remove } = await writeExamples();
 afterAll(remove);
-for (const name of TESTS) await import(/* @vite-ignore */ pathToFileURL(join(folder, name)).href);
 
 it('the examples of the README compile in an application', () => {
   const files = [...TESTS, 'page.ts', 'stage.ts', 'total.spec.ts'].map(name => join(folder, name));
@@ -33,3 +32,23 @@ it('the examples of the README compile in an application', () => {
   writeFileSync(join(folder, 'wrong.ts'), "import { drawSurface } from '@getforma/a2ui/testing';\ndrawSurface().nothing;");
   expect(errorsOf([join(folder, 'wrong.ts')]).join()).toContain('Expected 2-3 arguments');
 });
+
+// They come last: what is slow between a test and the look at its timers would hide them.
+for (const name of TESTS) {
+  await import(/* @vite-ignore */ pathToFileURL(join(folder, name)).href);
+
+  // As on a slow machine, where the document goes and the process stays. close-page.ts, which drops the timers of this
+  // package's own tests, does so only after the last test of a file. An application has no such file.
+  it(`${name} leaves nothing on the page that goes on without it`, async () => {
+    const errors: unknown[] = [];
+    const hear = (error: unknown): void => { errors.push(error); };
+    process.on('uncaughtException', hear);
+    vi.stubGlobal('document', undefined);
+    vi.stubGlobal('Text', undefined);
+    // The longest timer of a surface that nobody touches is one second: a control that has no name.
+    await new Promise(resolve => setTimeout(resolve, 1_500));
+    vi.unstubAllGlobals();
+    process.off('uncaughtException', hear);
+    expect(errors).toEqual([]);
+  });
+}
