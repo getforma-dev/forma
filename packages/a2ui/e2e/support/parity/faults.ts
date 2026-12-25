@@ -1,28 +1,37 @@
 // What gate G5 says is wrong with a surface, a smaller surface with the same fault, and faults that are put in on
 // purpose, to see that each of the three comparisons finds them.
 import { isFields, type Fields } from '../../../tests/conformance/suites.js';
-import type { Surface, Write } from '../../pages/parity.js';
+import type { Surface, Taken, Write } from '../../pages/parity.js';
 import { isBox, type Box, type Plain } from '../../pages/plain.js';
 import { componentsOf, dataOf, type Compared, type Difference } from './compare.js';
-import { ruleFor } from './rules.js';
+import { IN_ANOTHER_SCRIPT, ruleFor, type Rule } from './rules.js';
 
 /** A place that differs, as the write that would make it the same. */
 const asWrite = ({ component, tag, name, from, to }: Difference): Write => ({ ...(component !== undefined && { component }), tag, class: '', kind: name === '#text' ? 'text' : name === '#nodes' ? 'made' : 'attribute', name, from, to });
 
 export interface Judged { readonly html: string[]; readonly taken: string[]; readonly after: string[] }
 
-/** What no rule explains, by comparison. */
-export function judge({ surface, paint, html, taken, after, told, pictured }: Compared): Judged {
+function unexplained(surface: Surface, writes: readonly Write[], rules?: readonly Rule[]): string[] {
   const components = componentsOf(surface);
-  const unexplained = (writes: readonly Write[]): string[] => writes.filter(write => ruleFor(write, components.get(write.component ?? ''), writes) === undefined)
+  return writes.filter(write => ruleFor(write, components.get(write.component ?? ''), writes, rules) === undefined)
     .map(({ component, tag, kind, name, from, to }) => `${component ?? 'the frame'}: ${kind} ${name} of <${tag}>, ${JSON.stringify(from)} to ${JSON.stringify(to)}`);
-  return {
-    html: [...(paint === '' ? [] : [`another paint: ${paint}`]), ...unexplained(html.map(asWrite))],
-    taken: [...(taken.refusal === undefined ? [] : [`refused: ${taken.refusal}`]), ...unexplained(taken.writes)],
-    after: [...after.filter(({ name }) => !(pictured && name === '.place')).map(({ at, name, from, to }) => `${at} ${name}: ${JSON.stringify(from)}, and mounted ${JSON.stringify(to)}`), ...told.map(([one, other]) => `a reader says ${JSON.stringify(one)}, and mounted ${JSON.stringify(other)}`)],
-  };
 }
-export const isFaulty = (compared: Compared): boolean => compared.refused === undefined && Object.values(judge(compared)).some(faults => faults.length > 0);
+
+/**
+ * 1. What is wrong in the HTML. What the page writes later is no reason here: the page describes none of that yet. And no
+ * other comparison sees an attribute that core does not compare and the page then puts right.
+ */
+export const wrongInHtml = (surface: Surface, html: readonly Difference[]): string[] => unexplained(surface, html.map(asWrite), [IN_ANOTHER_SCRIPT]);
+
+/** 2. What is wrong in the takeover. */
+export const wrongInTakeover = (surface: Surface, { refusal, writes }: Taken): string[] => [...(refusal === undefined ? [] : [`refused: ${refusal}`]), ...unexplained(surface, writes)];
+
+/** What no rule explains, by comparison. */
+export const judge = ({ surface, paint, html, taken, after, told }: Compared): Judged => ({
+  html: [...(paint === '' ? [] : [`another paint: ${paint}`]), ...wrongInHtml(surface, html)],
+  taken: wrongInTakeover(surface, taken),
+  after: [...after.map(({ at, name, from, to }) => `${at} ${name}: ${JSON.stringify(from)}, and mounted ${JSON.stringify(to)}`), ...told.map(([one, other]) => `a reader says ${JSON.stringify(one)}, and mounted ${JSON.stringify(other)}`)],
+});
 
 /** Every value that is one step smaller: without one member or entry, with a text of one letter, or with what a component holds in its place. */
 function* smaller(value: unknown, held: (id: string) => readonly string[] = () => []): Generator<unknown> {
@@ -136,4 +145,28 @@ export function spoiled(tree: readonly Plain[], most: number): Fault[] {
     return true;
   });
   return found;
+}
+
+/** What a server could put on the element of a component that core does not compare. */
+const MORE: Readonly<Record<string, string>> = { 'aria-hidden': 'true', inert: '', 'aria-describedby': 'nowhere', 'aria-labelledby': 'nowhere', 'aria-description': 'More', role: 'none', lang: 'xx' };
+
+/** Gives to `each` the tree with one attribute less, other or more, for every attribute of every element. It is the same tree each time, and whole again in the end. */
+export function withEachAttribute(tree: readonly Plain[], each: (kind: string, tree: readonly Plain[]) => void): void {
+  const copy = structuredClone(tree) as Plain[];
+  for (const { attributes } of every(copy)) {
+    const id = attributes['data-a2ui-id'] ?? '';
+    const put = (kind: string, name: string, value: string | undefined): void => {
+      const own = attributes[name];
+      if (value === undefined) delete attributes[name];
+      else attributes[name] = value;
+      each(`${kind} ${name} ${id}`, copy);
+      if (own === undefined) delete attributes[name];
+      else attributes[name] = own;
+    };
+    for (const [name, value] of Object.entries(attributes)) {
+      put('no', name, undefined);
+      put('another', name, `${value} x`);
+    }
+    if (id !== '') for (const [name, value] of Object.entries(MORE)) if (!(name in attributes)) put('one more:', name, value);
+  }
 }

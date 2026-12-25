@@ -125,9 +125,24 @@ export function found(): Surface[] {
     basic('address-with-dots', [{ id: 'root', component: 'Column', children: ['image', 'own', 'film', 'sound'] }, { ...image, url: '/x/../media/picture-96x96-150.svg' }, { id: 'own', component: 'Image', url: at('/address') }, { id: 'film', component: 'Video', url: './media/tone.wav', posterUrl: '/media/größe.svg' }, { id: 'sound', component: 'AudioPlayer', url: `${HERE}/media/%2E/tone.wav` }], { address: '/media/[1]/größe.svg' }),
     // Not a fault: the rule that is asked first is late, so the sentence of the second one stands there until the page has asked it.
     basic('late-rule', [button('words', { '@checks': [{ condition: { '@call': 'email', args: { value: { '@call': 'formatNumber', args: { value: 1 } } } }, message: 'The first' }, { condition: { '@call': 'not', args: { value: true } }, message: 'The second' }] }), { id: 'words', component: 'Text', text: 'Send' }]),
+    // The same, and the data brings the sentence of the second rule.
+    basic('late-rule-and-data', [button('words', { '@checks': [{ condition: { '@call': 'email', args: { value: { '@call': 'formatNumber', args: { value: 1 } } } }, message: 'The first' }, { condition: at('/state'), message: 'The second' }] }), { id: 'words', component: 'Text', text: 'Send' }], { state: { valid: false, message: 'From the data' } }),
     // Not to be mended here either: Chrome makes no room for the words of a picture that has no address, when they come after it.
     basic('picture-of-words', [button('words'), { id: 'words', component: 'Image', url: at('/nothing'), description: 'A long description' }]),
+    basic('picture-that-opens', [{ id: 'root', component: 'Modal', trigger: 'image', content: 'words' }, { ...image, url: at('/nothing'), description: 'Open' }, { id: 'words', component: 'Text', text: 'Hello' }]),
+    surface('found-photo-of-late-words', CONTROLS, [{ id: 'root', component: 'Photo', source: '', words: late }], { number: 1234.5 }),
+    // Nor this: the picture was in another document before, because a row of Panels is copied from a template. Chrome makes room for its sign of a broken picture then.
+    surface('found-picture-in-a-row', CONTROLS, [
+      { id: 'root', component: 'Panels', panels: [{ id: 'a', title: 'One', body: 'modal' }] },
+      { id: 'modal', component: 'Modal', '@catalogId': BASIC, trigger: 'picture', content: 'words' }, { id: 'picture', component: 'Image', '@catalogId': BASIC, url: 'https://elsewhere.example/a.png' }, text('words', 'Open'),
+    ]),
+    // By decision: the data names two options where one can be chosen, and which of them is the first only the page works out.
+    ...(['checkbox', 'chips'] as const).map(displayStyle => basic(`two-chosen-${displayStyle}`, [{ id: 'root', component: 'ChoicePicker', displayStyle, options: ['a', 'b', 'c'].map(value => ({ label: value.toUpperCase(), value })), value: at('/chosen') }], { chosen: ['b', 'a'] })),
     // What stands around a label is no reason to leave the label to the page.
     basic('label-with-spaces', [{ ...button('words'), '@accessibility': { label: '\u00a0Send\ufeff' } }, { id: 'words', component: 'Text', text: 'Send' }]),
+    // The page writes the words of a picture late, and the button was not told of it. Its own words stand apart then, and only a page that mounted read them again.
+    ...([['described', { description: 'It costs nothing.' }], ['empty', {}]] as const).map(([id, said]) => basic(`picture-between-words-${id}`, [
+      button('row', { '@accessibility': said }), { id: 'row', component: 'Row', children: ['buy', 'image', 'milk'] }, { id: 'buy', component: 'Text', text: 'Buy' }, { ...image, description: 'fresh' }, { id: 'milk', component: 'Text', text: 'milk' },
+    ])),
   ];
 }

@@ -363,7 +363,7 @@ Measured on one surface: a Card, a Column, a List from a template (each row a Ro
 
 | Script | gzip, the prototype | gzip, as built (FORMA-511) | Allowance |
 |---|---|---|---|
-| `@getforma/a2ui/adopt`, with 4.4 in it | 1,116 | 1,572, added to a page that has everything else. 1,927 since FORMA-513, with the form of an address and the places of empty texts (D50) | **2,000**, with a ratchet of its own. Not in the 68,500 |
+| `@getforma/a2ui/adopt`, with 4.4 in it | 1,116 | 1,572, added to a page that has everything else. 1,934 since FORMA-513, with the form of an address and the places of empty texts (D50) | **2,000**, with a ratchet of its own. Not in the 68,500 |
 | Core's strict adoption, on a page that has no island | 14,198 | 14,444 | Core is not counted. A page with an island has it already |
 | `Evaluation.computed`, in `engine/` | under 100 | 52 in the entry `./engine` | In the engine's line |
 | The rest of what a page pays that does not import `./adopt` | not counted | 139 more on the page of the gate, which grows by 191 in all: the frame that `mount.ts` takes in place of making one, the kernel's second look at what a server left out, the mark of a component without a view, a late binding that computes again, and `SurfaceBridge.served` | From the reserve of the 68,500 |

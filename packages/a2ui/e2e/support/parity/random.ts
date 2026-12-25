@@ -29,6 +29,14 @@ const CALLS: Record<string, readonly string[]> = {
 };
 /** A button in a button is no HTML that a parser keeps, so what holds one is put in no button. The case has a surface of its own. */
 const HOLDS_BUTTON = new Set(['Button', 'Tabs', 'Modal', 'Popup', 'Sections', 'PeriodPicker', 'SummaryTable']);
+/** Where a component says what is chosen, and what of: `[chosen, list, name of an entry]`. */
+const CHOICES: Readonly<Record<string, readonly [string, string, string]>> = { ChoicePicker: ['value', 'options', 'value'], PeriodPicker: ['chosen', 'periods', 'name'] };
+
+/** Whether a catalog lets a component stand in a parent. */
+const mayStandIn = (component: object | undefined, parent: string): boolean => {
+  const { allowedParents } = component as { allowedParents?: string[] };
+  return allowedParents === undefined || allowedParents.includes(parent);
+};
 
 /** The schemas that hold the settings of a component. */
 const partsOf = ({ allOf, ...schema }: Fields): Fields[] => (Array.isArray(allOf) ? (allOf as Fields[]).filter(each => !('$ref' in each)) : [schema]);
@@ -59,7 +67,7 @@ export function random(seed: number): Surface {
   let names = 0;
   let left = 6 + below(30);
   /** What may stand in another place once more: a component that is whole, for the same data. */
-  const whole: { id: string; data: Data; holdsButton: boolean }[] = [];
+  const whole: { id: string; data: Data; holdsButton: boolean; of: object | undefined }[] = [];
 
   /** Binds to a new place in the data, which gets what `make` gives, or now and then something else or nothing. */
   function bind(data: Data, make: () => unknown): Fields {
@@ -145,8 +153,8 @@ export function random(seed: number): Surface {
   function children(place: Place): unknown {
     const deeper = { ...place, depth: place.depth + 1 };
     if (chance(0.7)) {
-      const ids = Array.from({ length: below(4) }, () => {
-        const again = whole.filter(({ data, holdsButton }) => data === place.data && !(holdsButton && place.inButton));
+      const ids = Array.from({ length: chance(0.1) ? 0 : 1 + below(3) }, () => {
+        const again = whole.filter(({ data, holdsButton, of }) => data === place.data && !(holdsButton && place.inButton) && mayStandIn(of, place.parent));
         return again.length > 0 && chance(0.1) ? pick(again).id : component(deeper);
       });
       return ids;
@@ -165,19 +173,24 @@ export function random(seed: number): Surface {
   function component(place: Place): string {
     left -= 1;
     const isLast = left <= 0 || place.depth >= 6;
-    const usableOf = ({ components }: CatalogDocument): string[] => Object.keys(components).filter(name => {
-      const { allowedParents } = components[name] as { allowedParents?: string[] };
-      return !(allowedParents && !allowedParents.includes(place.parent)) && !(isLast && takesChildren(components[name] as Fields)) && !(place.inButton && HOLDS_BUTTON.has(name));
-    });
+    const usableOf = ({ components }: CatalogDocument): string[] => Object.keys(components)
+      .filter(name => mayStandIn(components[name], place.parent) && !(isLast && takesChildren(components[name] as Fields)) && !(place.inButton && HOLDS_BUTTON.has(name)));
     const from = own !== basic && usableOf(own).length > 0 && chance(0.5) ? own : basic;
     const usable = usableOf(from);
-    // What holds others is chosen more often as long as there is room.
+    // What holds others is chosen more often as long as there is room, and nearly always for the root: it is the whole surface.
     const holding = usable.filter(name => takesChildren(from.components[name] as Fields));
-    const name = holding.length > 0 && chance(place.depth < 2 ? 0.8 : 0.4) ? pick(holding) : pick(usable);
+    const name = holding.length > 0 && chance(place.depth === 0 ? 0.95 : place.depth < 2 ? 0.8 : 0.4) ? pick(holding) : pick(usable);
     const id = place.parent === 'Surface' ? 'root' : `${pick(IDS)}${names += 1}`;
     const start = components.length;
     const inside = { ...place, parent: name, inButton: place.inButton || name === 'Button' };
     const settings = Object.assign({}, ...partsOf(from.components[name] as Fields).map(schema => objectOf(schema, inside, name))) as Fields;
+    // Mostly what the list has, and now and then more than one where one can be chosen.
+    const [chosen = '', list = '', entry = ''] = CHOICES[name] ?? [];
+    const known = Array.isArray(settings[list]) ? (settings[list] as Fields[]).map(each => each[entry]) : [];
+    if (known.length > 0 && chance(0.8)) {
+      const make = (): unknown[] => Array.from({ length: pick([0, 1, 1, 2, 3]) }, () => pick(known));
+      settings[chosen] = chance(0.8) ? bind(place.data, make) : make();
+    }
     // A weight is for what stands in a Row or a Column.
     if (!/^(?:Row|Column)$/.test(place.parent)) delete settings.weight;
     const isChecked = JSON.stringify(from.components[name]).includes('/Checkable"');
@@ -188,7 +201,7 @@ export function random(seed: number): Surface {
       ...(chance(0.2) && { '@accessibility': { ...(chance(0.7) && { label: value({ $ref: '/DynamicString' }, { ...inside, depth: 8 }, 'label') }), ...(chance(0.4) && { description: value({ $ref: '/DynamicString' }, { ...inside, depth: 8 }, 'description') }), ...(chance(0.2) && { live: pick(['off', 'polite', 'assertive']) }), ...(chance(0.15) && { hidden: value({ $ref: '/DynamicBoolean' }, { ...inside, depth: 8 }, 'hidden') }) } }),
       ...(template && chance(0.5) && { '@metadata': { extensions: { dev_getforma_key: { version: 1, path: pick(['id', 'id', 'id', 'nothing', '.']) } } } }),
     });
-    whole.push({ id, data: place.data, holdsButton: components.slice(start).some(each => HOLDS_BUTTON.has(each.component)) });
+    whole.push({ id, data: place.data, of: from.components[name], holdsButton: components.slice(start).some(each => HOLDS_BUTTON.has(each.component)) });
     return id;
   }
 
