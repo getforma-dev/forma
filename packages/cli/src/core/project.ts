@@ -472,16 +472,18 @@ function foreignLock(npmDir: string): string | null {
 /**
  * The command that installs the app's packages again, for its npm folder, by
  * whoever installed them (BB-276), with the flag for dev dependencies where
- * they are left out, and `why` for a message's end. yarn 1 believes its record
- * of the last install unless it is told to look at the files.
+ * they are left out, and `why` for a message's end. yarn 1, pnpm 11 and later
+ * believe their record of the last install unless they are told to look at the
+ * files: pnpm's flag is for a `gone` package beside that record (BB-284).
  */
-export function restoreCommand(npmDir: string, env: NodeJS.ProcessEnv = process.env): { line: string; why: string } {
+export function restoreCommand(npmDir: string, env: NodeJS.ProcessEnv = process.env, gone = true): { line: string; why: string } {
   const by = packageManager(npmDir);
   const flags = includeDev(npmDir, env);
   if (by === 'npm') return { line: `npm ${npmInstallVerb(npmDir)}${flags}`, why: leftOut(flags) };
   const yarn1 = by === 'yarn' && isYarn1(npmDir);
   const dev = !flags.includes('=dev') ? '' : by === 'pnpm' ? ' --prod=false' : yarn1 ? ' --production=false' : '';
-  return { line: `${by} install${yarn1 ? ' --check-files' : ''}${dev}`, why: dev === '' ? '' : ` (${by} can leave out dev dependencies)` };
+  const look = yarn1 ? ' --check-files' : by === 'pnpm' && gone && existsSync(path.join(npmDir, 'node_modules', '.modules.yaml')) ? ' --force' : '';
+  return { line: `${by} install${look}${dev}`, why: dev === '' ? '' : ` (${by} can leave out dev dependencies)` };
 }
 
 /** A command for the app's npm folder, for the folder the command ran in: npm finds the other by a flag, pnpm and yarn from inside it. */
@@ -507,14 +509,15 @@ export function installLines(project: Project, cwd: string, add?: string): strin
  * `next` changes to it, and `why` for the message's end. Without `at` forma
  * runs in the npm folder. `cause` is what the message says before the line: an
  * npm lockfile of another platform, which npm 11 completes with its versions
- * kept.
+ * kept. `gone`: a package is missing or broken, not only of another version.
  */
 export function reinstallLine(
   npmDir: string,
   at?: RunsIn,
   env: NodeJS.ProcessEnv = process.env,
+  gone = true,
 ): { line: string; next: string; run: string; why: string; cause: string } {
-  const restore = restoreCommand(npmDir, env);
+  const restore = restoreCommand(npmDir, env, gone);
   const foreign = packageManager(npmDir) === 'npm' ? foreignLock(npmDir) : null;
   const line = foreign === null ? restore.line : `npx -y npm@11 install${includeDev(npmDir, env)}`;
   const next = at === undefined ? line : fromNpmDir(at.project, at.cwd, line);

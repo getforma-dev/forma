@@ -748,7 +748,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   const list = named.join(', ');
   const stale = cliMinor !== null ? staleInstall(project, mismatched, cliMinor) : null;
   if (stale) {
-    const install = reinstallLine(project.npmDir, { project, cwd });
+    const install = reinstallLine(project.npmDir, { project, cwd }, process.env, false);
     const message = `Installed ${list} ${named.length > 1 ? 'are' : 'is'} older than what ${stale} in ${where} gives (Forma ${cliMinor}.x): the install is stale; ${install.cause}run ${install.line} in ${where}`;
     return { versions: full, match: false, mismatched, next: [install.next], message, ...extra };
   }
