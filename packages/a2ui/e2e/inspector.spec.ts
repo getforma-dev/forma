@@ -60,7 +60,7 @@ async function exported(page: Page, isWhole: boolean): Promise<string> {
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export to a file' }).click()]);
   return textOf(download);
 }
-const surfaces = (page: Page): Promise<string[]> => page.evaluate(() => [...document.querySelectorAll('.a2ui-surface')].map(({ outerHTML }) => outerHTML));
+const surfaces = (page: Page): Promise<string[]> => page.evaluate(() => bench.drawn(document));
 
 test('says what each message built anew, changed in place and left alone', async ({ page }) => {
   await start(page);
@@ -200,7 +200,7 @@ test('a recorded run replays to the same DOM', async ({ page }) => {
     const player = bench.replay(recording, host, { catalogs: [bench.basicCatalog] });
     const at = async (position: number): Promise<string[]> => {
       await player.go(position);
-      return [...host.querySelectorAll('.a2ui-surface')].map(({ outerHTML }) => outerHTML);
+      return bench.drawn(host);
     };
     const [all, back]: string[][][] = [[], []];
     for (let position = 0; position <= player.length; position += 1) all!.push(await at(position));
@@ -243,7 +243,7 @@ test('a run that reads more than one turn of a page may is replayed whole', asyn
     const player = bench.replay(bench.readRecording(text), host, { catalogs: [bench.basicCatalog] });
     void player.go(60);
     await player.go(player.length);
-    return [player.position, player.length, host.querySelector('.a2ui-surface')!.outerHTML, host.querySelector('input')!.checked] as const;
+    return [player.position, player.length, bench.drawn(host)[0], host.querySelector('input')!.checked] as const;
   }, text);
   expect(drawn).toEqual([121, 121, shown[0], true]);
 });
@@ -259,7 +259,7 @@ test('every entry of the gallery replays to the same DOM after each message', as
     };
     for (const { id, messages, ended } of entries) {
       const set = bench.page();
-      const html = (host: Element): string => [...host.querySelectorAll('.a2ui-surface')].map(({ outerHTML }) => outerHTML).join('\n');
+      const html = (host: Element): string => bench.drawn(host).join('\n');
       let text = '';
       // The file as the button gives it, without the browser's download.
       const { createObjectURL } = URL;
@@ -315,7 +315,7 @@ test('the replay stands in a page of its own, forwards and back, and a file open
   await list(page, 'Runs').getByRole('option', { name: /run-1/ }).click();
   await page.getByRole('button', { name: 'Replay' }).click();
   const frame = page.frameLocator('iframe[title="The replay"]');
-  const inFrame = (): Promise<string[]> => frame.locator('body').evaluate(body => [...body.querySelectorAll('.a2ui-surface')].map(({ outerHTML }) => outerHTML));
+  const inFrame = (): Promise<string[]> => page.evaluate(() => bench.drawn(document.querySelector('forma-a2ui-inspector')!.shadowRoot!.querySelector('iframe')!.contentDocument!));
   const status = page.getByRole('tabpanel').getByRole('status');
   await expect(status).toHaveText('Step 5 of 5');
   expect(await inFrame()).toEqual(shown);

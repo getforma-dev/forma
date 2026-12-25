@@ -437,7 +437,8 @@ await player.go(player.length); // or any step before it
 ```
 
 A recording has the messages, what a person changed in the data, and when each run ended. It does not have what only the
-page knew, such as which tab was open or where the focus was.
+page knew, such as which tab was open or where the focus was. What a screen reader is told of new content follows a timer, in
+a replay as on the page.
 
 ## When the page is loaded again, and Back and Forward
 

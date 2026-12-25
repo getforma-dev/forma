@@ -54,6 +54,16 @@ const events = {
   add: (messageId: string, ...sent: Body[]): Body => ({ type: 'ACTIVITY_DELTA', messageId, activityType: 'a2ui-surface', patch: sent.map(value => ({ op: 'add', path: '/a2ui_operations/-', value })) }),
 };
 
-export const bench = { page, messages, events, inspect, readRecording, replay, basicCatalog, MessageProcessor, renderSurfaces };
+/**
+ * The surfaces in a place, as text. Without the line that tells a screen reader of new content: it comes and goes by a
+ * timer, a while after what it is about.
+ */
+const drawn = (root: ParentNode): string[] => [...root.querySelectorAll('.a2ui-surface')].map(surface => {
+  const copy = surface.cloneNode(true) as Element;
+  for (const news of copy.querySelectorAll('.a2ui-surface-news')) news.remove();
+  return copy.outerHTML;
+});
+
+export const bench = { drawn, page, messages, events, inspect, readRecording, replay, basicCatalog, MessageProcessor, renderSurfaces };
 export type Bench = typeof bench;
 Object.assign(globalThis, { bench });
