@@ -2,7 +2,7 @@
   "name": "agent-ui-bench-contestants",
   "private": true,
   "description": "What the benchmark compares with. Installed on demand by run.mjs, with install scripts off, and read only by a bundler. No other package.json names any of it.",
-  "dependencies": {
+  "devDependencies": {
     "@a2ui/lit": "0.17.3",
     "@a2ui/markdown-it": "0.2.7",
     "@a2ui/react": "0.17.3",
