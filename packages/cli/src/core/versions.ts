@@ -362,8 +362,35 @@ function everInstalled(npmDir: string): boolean {
   return false;
 }
 
-/** Whether yarn 1 wrote the app's yarn.lock: its commands take flags that later ones refuse. */
+/**
+ * BB-282: the step for an app that yarn installed with Plug'n'Play, which
+ * leaves no node_modules, so that no install brings what forma reads; null for
+ * any other app. .pnp.cjs stands in the npm folder, or at the workspace's root
+ * beside yarn.lock. Existence only: nothing above the app is read.
+ */
+export function plugAndPlayStep(project: Project): string | null {
+  const has = (dir: string, ...names: string[]) => names.some((name) => isFile(path.join(dir, name)));
+  const { npmDir } = project;
+  // A finished install in node_modules, or a lockfile of npm's or pnpm's: .pnp.cjs is a stray.
+  if (has(path.join(npmDir, 'node_modules'), ...Object.values(INSTALL_RECORDS).flat()) || has(npmDir, 'package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml')) return null;
+  const folder = npmFolderName(project);
+  if (has(npmDir, '.pnp.cjs')) return `Set nodeLinker: node-modules in ${project.mode === 'stack' ? folder : ''}.yarnrc.yml, then run yarn install in ${folder}`;
+  for (let dir = npmDir, below = ''; dir !== below; below = dir, dir = path.dirname(dir)) {
+    if (!has(dir, 'yarn.lock')) continue;
+    return has(dir, '.pnp.cjs') ? "Set nodeLinker: node-modules in the .yarnrc.yml beside the workspace's yarn.lock, then run yarn install there" : null;
+  }
+  return null;
+}
+
+/**
+ * Whether yarn 1 is the yarn that runs in the app: its commands take flags that
+ * later ones refuse. Its lockfile alone does not say so (BB-281): an app keeps
+ * it until the first install of a later yarn, and npm writes that form too.
+ */
 export function isYarn1(npmDir: string): boolean {
+  const pinned = readJson(path.join(npmDir, 'package.json'))?.packageManager;
+  if (typeof pinned === 'string' && /^yarn@(?![01]\.)/.test(pinned)) return false;
+  if (['.yarnrc.yml', 'node_modules/.yarn-state.yml'].some((name) => existsSync(path.join(npmDir, name)))) return false;
   const lock = readContained(npmDir, path.join(npmDir, 'yarn.lock'), CARGO_LOCK_CAP);
   return lock.ok && lock.text.includes('# yarn lockfile v1');
 }
@@ -592,6 +619,15 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   const server = serverNear(project);
   if (server !== null) info.push(server.line);
   const missing = partial ? [] : REQUIRED.filter((name) => versions[name] === undefined);
+  const step = missing.length > 0 ? plugAndPlayStep(project) : null;
+  if (step !== null) {
+    throw new CliRefusal(
+      'CLI-003',
+      `forma reads ${project.mode === 'stack' ? 'admin/node_modules' : "the app root's node_modules"} only, and yarn installed this app with Plug'n'Play, which keeps its packages elsewhere; follow the next line`,
+      [step],
+      { dir: project.npmDir, untrusted_fields: ['dir'] },
+    );
+  }
   if (missing.length > 0) {
     const dev = includeDev(project.npmDir);
     const why = leftOut(dev);
@@ -712,7 +748,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   const list = named.join(', ');
   const stale = cliMinor !== null ? staleInstall(project, mismatched, cliMinor) : null;
   if (stale) {
-    const install = reinstallLine(project.npmDir, { project, cwd });
+    const install = reinstallLine(project.npmDir, { project, cwd }, process.env, false);
     const message = `Installed ${list} ${named.length > 1 ? 'are' : 'is'} older than what ${stale} in ${where} gives (Forma ${cliMinor}.x): the install is stale; ${install.cause}run ${install.line} in ${where}`;
     return { versions: full, match: false, mismatched, next: [install.next], message, ...extra };
   }

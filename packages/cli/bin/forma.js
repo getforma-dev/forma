@@ -64,6 +64,16 @@ function otherInstaller(dir) {
   if (has("pnpm-lock.yaml") && (!npm || has("node_modules/.modules.yaml"))) return "pnpm";
   return has("yarn.lock") && (!npm || has("node_modules/.yarn-integrity", "node_modules/.yarn-state.yml")) ? "yarn" : null;
 }
+function isYarn1(dir) {
+  if ([".yarnrc.yml", "node_modules/.yarn-state.yml"].some((name) => fileExists(path.join(dir, name)))) return false;
+  let pinned;
+  try {
+    pinned = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")).packageManager;
+  } catch {
+  }
+  if (typeof pinned === "string" && /^yarn@(?![01]\.)/.test(pinned)) return false;
+  return readFileSync(path.join(dir, "yarn.lock"), "utf8").includes("# yarn lockfile v1");
+}
 var launchDirectory;
 try {
   launchDirectory = process.cwd();
@@ -103,7 +113,7 @@ function recoveryIn(target, folder, other) {
   const next = [];
   if (!portable) next.push(`Open the ${other === null ? "npm " : ""}project that owns this install in your terminal`);
   if (other !== null) {
-    const flags = other === "pnpm" ? " --force --prod=false" : readFileSync(path.join(target, "yarn.lock"), "utf8").includes("# yarn lockfile v1") ? " --check-files --production=false" : "";
+    const flags = other === "pnpm" ? " --force --prod=false" : isYarn1(target) ? " --check-files --production=false" : "";
     next.push(`${other} ${other === "pnpm" ? "--dir" : "--cwd"} ${prefix} install${flags}`);
     return { message: message.replace("npm project", "project"), next };
   }

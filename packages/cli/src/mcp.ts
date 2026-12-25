@@ -42,7 +42,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolRequest, ty
 import { z } from 'zod';
 import { CliRefusal, CODES, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
-import { declaresPackage, findProject, installerLine, leaveLaunchFolder, readJsonFile, restoreCommand, type Project } from './core/project.js';
+import { declaresPackage, findProject, installLines, leaveLaunchFolder, readJsonFile, restoreCommand, type Project } from './core/project.js';
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { quietWhenReaderGoes, readerGone } from './core/reader-gone.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
@@ -201,8 +201,8 @@ function installThenLaunch({ cwd, cliVersion }: Started): string[] | undefined {
   // Where a workspace hoists Forma, a plain install puts the CLI above admin/ too: the version gate's own line stands in, or none (BB-195, BB-196).
   const hoisted = hoistedNext(project.npmDir);
   if (hoisted?.length === 0) return [];
-  const install = !declared ? addCli(project.npmDir, cliVersion, hoisted !== null) : hoisted === null ? restoreCommand(project.npmDir).line : `npm ${hoisted[0]}`;
-  return [installerLine(project, cwd, install), launch];
+  const add = !declared ? addCli(project.npmDir, cliVersion, hoisted !== null) : hoisted === null ? undefined : `npm ${hoisted[0]}`;
+  return [...installLines(project, cwd, add), launch];
 }
 
 /**
