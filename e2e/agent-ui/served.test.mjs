@@ -187,7 +187,7 @@ test('Back and Forward bring the list as it is now, and it can be used', async (
   await person.context.close();
 });
 
-test('a second tab is served what the first one did, and each tab goes on from the list that it shows', async () => {
+test('a second tab is served what the first one did, and a press in the older tab acts on the list as the server has it', async () => {
   const person = await visitor();
   const first = await person.open();
   await first.add('Milk');
@@ -196,14 +196,14 @@ test('a second tab is served what the first one did, and each tab goes on from t
   assert.deepEqual(await second.rows(), ['Milk']);
   await second.add('Eggs');
   assert.deepEqual(await second.rows(), ['Milk', 'Eggs']);
-  // The state is the page's in this application, so a tab adds to the list that it shows, and what it shows after a
-  // press is what the thread has. A list that tabs share is kept by the server, which then serves no state.
+  // The list is the server's, and no page sends it. The first tab still shows one row. Its press adds to the list of
+  // the thread, and does not save what the tab shows over what the second tab did.
   assert.deepEqual(await first.rows(), ['Milk']);
   await first.add('Bread');
-  assert.deepEqual(await first.rows(), ['Milk', 'Bread']);
+  assert.deepEqual(await first.rows(), ['Milk', 'Eggs', 'Bread']);
   const third = await person.open();
   assert.deepEqual(await third.served(), TAKEN_OVER);
-  assert.deepEqual(await third.rows(), ['Milk', 'Bread']);
+  assert.deepEqual(await third.rows(), ['Milk', 'Eggs', 'Bread']);
   assert.deepEqual(person.problems, []);
   await person.context.close();
 });
@@ -464,7 +464,7 @@ test('a page that is loaded in the middle of a run waits for it, and nothing tha
     const second = await person.open({ isWhole: false });
     await second.told('^The assistant is still working on the list\\.');
     assert.deepEqual(await second.rows(), ['Milk', 'Eggs'], 'what the thread had before the run');
-    // Its list is an old one, so a press is not sent.
+    // It still waits for its thread, so a press is not sent.
     const asked = [];
     second.page.on('request', request => { if (request.url().endsWith('/agent')) asked.push(request.postDataJSON().forwardedProps); });
     await second.page.locator('[data-a2ui-id="draft"] input').fill('Tea');
@@ -472,7 +472,9 @@ test('a page that is loaded in the middle of a run waits for it, and nothing tha
     stepped.step();
     await second.ready();
     assert.deepEqual(await second.rows(), ['Milk', 'Eggs', 'Bread']);
-    assert(asked.length > 0 && asked.every(({ a2uiAction, forma }) => a2uiAction === undefined && forma.replay), JSON.stringify(asked));
+    // No press went out: the page asked for its thread, and then for the list as it is now.
+    assert(asked.length > 0 && asked.every(({ a2uiAction, forma }) => a2uiAction === undefined && (forma.replay || forma.paint)), JSON.stringify(asked));
+    assert(asked.some(({ forma }) => forma.replay), JSON.stringify(asked));
     const [kept, all] = await second.kept();
     assert.equal(kept, all, 'the nodes of the server stay');
     assert.equal(await second.notice(), '');
@@ -495,41 +497,41 @@ test('a page that is loaded in the middle of a run waits for it, and nothing tha
     assert.deepEqual(await second.rows(), all6);
     const third = await person.open();
     assert.deepEqual(await third.rows(), all6);
-    assert.equal(await third.page.getAttribute('main', 'data-behind'), null);
-    assert.equal(await third.page.getAttribute('main', 'data-runs'), null, 'a page that is not behind asks for nothing');
+    assert.equal(await third.page.locator('[data-forma-thread]').count(), 1);
+    assert.equal(await third.page.getAttribute('[data-forma-thread]', 'data-more'), null);
+    assert.equal(await third.page.getAttribute('main', 'data-runs'), null, 'a page whose document has all of it asks for nothing');
     await person.context.close();
   } finally {
     await stepped.stop();
   }
 });
 
-test('a page whose thread did not come sends nothing of its old list, and says so at each press until it is loaded again', async () => {
+test('a page whose thread did not come says so, sends no list of its own, and its next press acts on the list of the thread', async () => {
   const person = await visitor();
   const first = await person.open();
   await first.add('Milk');
-  // As the server marks a page that is loaded while a run is open. Its request for the thread gets a 502.
+  // As the server marks a page whose thread has more than its document shows. Its request for the thread gets a 502.
   const asked = [];
   const behind = await person.open({
-    change: html => { const changed = html.replace('<main ', '<main data-behind '); assert.notEqual(changed, html); return changed; },
-    agent: route => { asked.push(route.request().postDataJSON().forwardedProps); return route.fulfill({ status: 502, body: 'Bad Gateway' }); },
+    change: html => { const changed = html.replace('<template data-forma-thread', '<template data-more data-forma-thread'); assert.notEqual(changed, html); return changed; },
+    agent: route => { asked.push(route.request().postDataJSON()); return route.fulfill({ status: 502, body: 'Bad Gateway' }); },
   });
-  const whole = /^This may not be the whole list, so it cannot be changed right now\./;
-  assert.match(await behind.notice(), whole);
+  assert.match(await behind.notice(), /^This may not be everything\. Load the page again to see all of it\./);
+  assert.equal(await behind.page.getByRole('button', { name: 'Load the page again' }).count(), 1);
   await first.add('Jam');
   await behind.page.unroute('**/agent');
-  behind.page.on('request', request => { if (request.url().endsWith('/agent')) asked.push(request.postDataJSON().forwardedProps); });
-  await behind.page.locator('[data-a2ui-id="draft"] input').fill('Salt');
-  await behind.page.locator('[data-a2ui-id="add"]').click();
-  assert.match(await behind.notice(), whole);
-  await behind.enter('Tea');
-  assert.match(await behind.notice(), whole);
-  assert.deepEqual(asked.map(({ forma }) => forma.replay !== undefined), [true], 'one request, for the thread');
-  await behind.page.unroute('**/list');
-  await behind.page.getByRole('button', { name: 'Load the page again' }).click();
-  await behind.page.waitForFunction(() => document.querySelector('main')?.dataset.served && !document.querySelector('main').hasAttribute('data-behind'));
-  assert.deepEqual(await behind.rows(), ['Milk', 'Jam']);
+  behind.page.on('request', request => { if (request.url().endsWith('/agent')) asked.push(request.postDataJSON()); });
+  // The page shows one row and the thread has two. The list is the server's, so the press is not held back: it adds
+  // to the two, and the page is sent all of it.
+  assert.deepEqual(await behind.rows(), ['Milk']);
   await behind.add('Salt');
   assert.deepEqual(await behind.rows(), ['Milk', 'Jam', 'Salt']);
+  assert.equal(await behind.notice(), '');
+  assert.deepEqual(asked.map(({ forwardedProps: { forma, a2uiAction } }) => (forma.replay ? 'thread' : a2uiAction ? 'press' : 'other')), ['thread', 'press']);
+  assert(asked.every(request => !('state' in request)), 'no request carries a state');
+  const third = await person.open();
+  assert.deepEqual(await third.rows(), ['Milk', 'Jam', 'Salt']);
+  assert.deepEqual(person.problems.filter(problem => !/502/.test(problem)), []);
   await person.context.close();
 });
 
@@ -541,19 +543,19 @@ test('a page that one person left open cannot put their list into the list of th
   await left.ready();
   // Somebody else signs in on the same browser, in another tab.
   await alice.context.addCookies([{ name: 'visitor', value: 'bob', url: server.origin }]);
-  const thread = tab => tab.page.getAttribute('main', 'data-thread');
+  const thread = tab => tab.page.getAttribute('[data-forma-thread]', 'data-forma-thread');
   const first = await alice.open();
   assert.deepEqual(await first.rows(), []);
   assert.notEqual(await thread(first), await thread(left));
 
   await left.add('Milk');
-  await left.page.waitForFunction(() => document.querySelector('#notice').textContent !== '');
+  await left.told('^This page is out of date\\.');
   assert.deepEqual(await left.rows(), ['A secret'], 'nothing was added');
   // Also a request that names the thread of the one before, with nothing else of theirs, is refused.
   const answers = await first.page.evaluate(async ids => Promise.all(ids.map(async threadId => {
     const input = { threadId, runId: crypto.randomUUID(), messages: [], tools: [], context: [], state: {}, forwardedProps: { forma: { replay: { version: 1 } } } };
     const response = await fetch('/agent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
-    return [response.status, (await response.text()).includes('OTHER_VISITOR')];
+    return [response.status, (await response.text()).includes('THREAD_NOT_YOURS')];
   })), [await thread(left), 'shopping']);
   assert.deepEqual(answers, [[403, true], [403, true]]);
 
@@ -569,6 +571,6 @@ test('a page that one person left open cannot put their list into the list of th
   await alice.context.close();
 });
 
-test('the tests of the server pass, which are about a stored list that this version cannot read, a page that is loaded in the middle of a run, and how much a list may hold', () => {
+test('the tests of the server pass, which are about a stored list that this version cannot read, a page that is loaded in the middle of a run, a state that a page sends, and how much a list holds', () => {
   execFileSync('cargo', ['test', '--locked', '--manifest-path', SERVED.manifest], { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] });
 });

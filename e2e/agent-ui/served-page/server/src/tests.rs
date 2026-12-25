@@ -1,5 +1,6 @@
 //! What a browser cannot bring about here, or not say of the server: a thread that another release of the application
-//! wrote, what a thread has after a page was loaded in the middle of a run, and how much a list may hold.
+//! wrote, what a thread has after a page was loaded in the middle of a run, a state that a page sends, and how much a
+//! list holds.
 
 use std::future::poll_fn;
 use std::pin::Pin;
@@ -7,18 +8,27 @@ use std::pin::Pin;
 use axum::body::{to_bytes, Body, HttpBody};
 use axum::http::header::{CONTENT_TYPE, COOKIE, ORIGIN};
 use axum::http::Request;
+use forma_a2ui::conversation::{ThreadId, REFUSED};
+use forma_ag_ui::{Thread, ThreadStore};
+use serde_json::{json, Value};
 use tower::ServiceExt;
 
+use super::agent::{CLEAR, MAX_ITEMS, MAX_NAME};
 use super::*;
 
 const HERE: &str = "http://127.0.0.1:1";
 
+fn ann() -> Visitor {
+    Visitor("ann".to_owned())
+}
+
 /// A server whose visitor `ann` has a thread with this state, and the id of that thread.
 async fn server_with(state: &Value) -> (App, String) {
     let app = start(HERE).expect("the build is right");
-    let id = app.ids.of(&Visitor("ann".to_owned()));
+    let id = ThreadId::of(&ann(), "shopping").to_string();
     let thread: Thread = serde_json::from_value(json!({ "state": state })).expect("a thread");
-    let saved = app.threads.save("ann", &id, None, &thread).await;
+    let store = app.talk.endpoint().store();
+    let saved = store.save("ann", &id, None, &thread).await;
     saved.expect("the store has room");
     (app, id)
 }
@@ -38,18 +48,18 @@ async fn list(app: &App) -> (StatusCode, String) {
     send(app, request.body(Body::empty()).expect("a request")).await
 }
 
-/// `ann` says `words` on a page that has this state. A page without a state sends `{}`. One that has had a run and
-/// shows the surface of it `asks_for_changes`.
+/// `ann` says `words`. `state` is what the page sends as its state, which a page of this application never does.
+/// A page that has all of the run `after`, and shows the surface of it, asks for changes.
 fn says(
     app: &App,
     thread_id: &str,
-    state: Value,
+    state: Option<Value>,
     words: &str,
-    asks_for_changes: bool,
+    after: Option<&str>,
 ) -> Request<Body> {
-    let catalog = app.catalogs[0].id();
+    let catalog = app.talk.catalogs()[0].id();
     let mut body = json!({
-        "threadId": thread_id, "runId": format!("run-{words}"), "tools": [], "context": [], "state": state,
+        "threadId": thread_id, "runId": format!("run-{words}"), "tools": [], "context": [],
         "messages": [{ "id": format!("message-{words}"), "role": "user", "content": words }],
         "forwardedProps": {
             "forma": {
@@ -57,7 +67,11 @@ fn says(
             },
         },
     });
-    if asks_for_changes {
+    if let Some(state) = state {
+        body["state"] = state;
+    }
+    if let Some(after) = after {
+        body["parentRunId"] = json!(format!("run-{after}"));
         body["forwardedProps"]["forma"]["surface"] =
             json!({ "version": 1, "surfaceId": "shopping" });
     }
@@ -70,8 +84,8 @@ fn says(
     request.expect("a request")
 }
 
-async fn say(app: &App, thread_id: &str, state: Value, words: &str) -> (StatusCode, String) {
-    send(app, says(app, thread_id, state, words, false)).await
+async fn say(app: &App, thread_id: &str, words: &str) -> (StatusCode, String) {
+    send(app, says(app, thread_id, None, words, None)).await
 }
 
 /// A run whose page is still reading it.
@@ -98,11 +112,14 @@ impl Open {
     }
 }
 
-const BEHIND: &str = " data-behind";
-const NO_SURFACE: &str = r#"<div data-forma-place="list"></div>"#;
+/// The place says that the thread has more than the document shows, and the page asks for it.
+const MORE: &str = " data-more></template>";
+/// A place that the server left without its surface.
+const NO_SURFACE: &str = r#"<div data-forma-place="list"><template data-forma-thread="#;
 
 async fn stored(app: &App, id: &str) -> Value {
-    let stored = app.threads.load("ann", id).await.expect("the store works");
+    let store = app.talk.endpoint().store();
+    let stored = store.load("ann", id).await.expect("the store works");
     let thread = stored.expect("the thread is there").thread;
     thread.state().expect("it has a state").clone()
 }
@@ -115,48 +132,64 @@ async fn a_stored_list_that_this_version_cannot_read_is_not_shown_as_empty_and_n
     // The page is sent without a surface, and so without an empty list that a press would add to.
     let (status, html) = list(&app).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(html.contains(NO_SURFACE), "{html}");
+    assert!(html.contains(NO_SURFACE) && html.contains(MORE), "{html}");
 
-    // Neither a page without a state nor one that was opened before the other release gets to the list.
-    for state in [json!({}), json!({ "items": ["Eggs"] })] {
-        let (status, answer) = say(&app, &id, state, "Bread").await;
+    // Neither a page without a state nor one that sends a list of its own gets to the list.
+    for state in [None, Some(json!({})), Some(json!({ "items": ["Eggs"] }))] {
+        let (status, answer) = send(&app, says(&app, &id, state, "Bread", None)).await;
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{answer}");
-        assert!(answer.contains("LIST_UNREADABLE"), "{answer}");
+        assert!(answer.contains("STATE_UNREADABLE"), "{answer}");
         assert!(!answer.contains("Party"), "{answer}");
     }
     assert_eq!(stored(&app, &id).await, later);
 }
 
 #[tokio::test]
-async fn a_page_without_a_state_goes_on_from_the_list_of_the_thread() {
+async fn a_request_goes_on_from_the_list_of_the_thread_whatever_state_its_page_sends() {
     let (app, id) = server_with(&json!({ "items": ["Milk"] })).await;
     let (status, html) = list(&app).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(html.contains("Milk"), "{html}");
+    assert!(html.contains("Milk") && !html.contains(MORE), "{html}");
+    // The list is in the document as text, and not once more as a state for the page to send back.
+    assert!(!html.contains(r#""shows""#), "{html}");
 
-    let (status, answer) = say(&app, &id, json!({}), "Bread").await;
-    assert_eq!(status, StatusCode::OK, "{answer}");
-    assert_eq!(
-        stored(&app, &id).await,
-        json!({ "items": ["Milk", "Bread"] })
-    );
+    // No state, as a page of this application, and then the states of pages that it does not have: an older tab,
+    // somebody else's list, more than any list holds, and no list at all. None is refused, and none is read.
+    let long = "x".repeat(MAX_NAME + 1);
+    let states = [
+        None,
+        Some(json!({})),
+        Some(json!({ "items": [] })),
+        Some(json!({ "items": ["A secret of somebody else"] })),
+        Some(json!({ "items": vec!["x"; MAX_ITEMS + 1] })),
+        Some(json!({ "items": [long] })),
+        Some(json!("no list")),
+    ];
+    let mut items = vec!["Milk".to_owned()];
+    for (n, state) in states.into_iter().enumerate() {
+        let words = format!("thing {n}");
+        let (status, answer) = send(&app, says(&app, &id, state, &words, None)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        items.push(words);
+        assert_eq!(stored(&app, &id).await, json!({ "items": items }));
+    }
 }
 
 #[tokio::test]
 async fn a_page_that_is_loaded_in_the_middle_of_a_run_costs_the_run_nothing() {
-    let (mut app, id) = server_with(&json!({ "items": [] })).await;
+    let (app, id) = server_with(&json!({ "items": [] })).await;
     let steps = Arc::new(Semaphore::new(2));
-    app.steps = Some(Arc::clone(&steps));
+    assert!(app.talk.app().steps.set(Arc::clone(&steps)).is_ok());
     // The first page records what the surface offers, and the first run paints.
     let (_, html) = list(&app).await;
-    assert!(!html.contains(BEHIND) && !html.contains(NO_SURFACE));
-    let (_, answer) = say(&app, &id, json!({ "items": [] }), "Milk").await;
+    assert!(!html.contains(MORE) && !html.contains(NO_SURFACE));
+    let (_, answer) = say(&app, &id, "Milk").await;
     assert!(answer.contains("ACTIVITY_SNAPSHOT"), "{answer}");
 
-    // Two runs that send changes: before the first of them the thread has had none, and then it has.
+    // Two runs that send changes, to a page that has the run before each.
     let mut items = vec!["Milk"];
     for words in ["Eggs", "Bread"] {
-        let request = says(&app, &id, json!({ "items": items }), words, true);
+        let request = says(&app, &id, None, words, items.last().copied());
         let mut run = Open::begin(&app, request).await;
         run.until("RUN_STARTED").await;
         for sent in ["", "ACTIVITY_DELTA"] {
@@ -167,18 +200,20 @@ async fn a_page_that_is_loaded_in_the_middle_of_a_run_costs_the_run_nothing() {
             // Another tab. It shows what the thread has, and says that this is not all.
             let (status, html) = list(&app).await;
             assert_eq!(status, StatusCode::OK);
-            assert!(html.contains(BEHIND), "{html}");
+            assert!(html.contains(MORE), "{html}");
             assert!(html.contains("Milk") && !html.contains(words), "{html}");
         }
         steps.add_permits(1);
         run.until("RUN_FINISHED").await;
         items.push(words);
         assert_eq!(stored(&app, &id).await, json!({ "items": items }));
-        // The end of the run is the last that was saved, also after one more load.
-        let saved = app.threads.load("ann", &id).await.expect("it works");
+        // The end of the run is the last that was saved, also after one more load. Words were said on this thread,
+        // so its page asks for them.
+        let store = app.talk.endpoint().store();
+        let saved = store.load("ann", &id).await.expect("it works");
         let (_, html) = list(&app).await;
-        assert!(html.contains(words) && !html.contains(BEHIND), "{html}");
-        let after = app.threads.load("ann", &id).await.expect("it works");
+        assert!(html.contains(words) && html.contains(MORE), "{html}");
+        let after = store.load("ann", &id).await.expect("it works");
         assert_eq!(
             after.map(|stored| stored.revision),
             saved.map(|stored| stored.revision)
@@ -189,48 +224,53 @@ async fn a_page_that_is_loaded_in_the_middle_of_a_run_costs_the_run_nothing() {
 #[tokio::test]
 async fn a_page_that_would_offer_something_new_while_a_run_is_open_leaves_without_its_surface() {
     // The thread is of a release that offered nothing.
-    let (mut app, id) = server_with(&json!({ "items": ["Milk"] })).await;
+    let (app, id) = server_with(&json!({ "items": ["Milk"] })).await;
     let steps = Arc::new(Semaphore::new(0));
-    app.steps = Some(Arc::clone(&steps));
-    let request = says(&app, &id, json!({ "items": ["Milk"] }), "Eggs", false);
-    let mut run = Open::begin(&app, request).await;
+    assert!(app.talk.app().steps.set(Arc::clone(&steps)).is_ok());
+    let mut run = Open::begin(&app, says(&app, &id, None, "Eggs", None)).await;
     run.until("RUN_STARTED").await;
 
     let (status, html) = list(&app).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(html.contains(NO_SURFACE) && html.contains(BEHIND), "{html}");
+    assert!(html.contains(NO_SURFACE) && html.contains(MORE), "{html}");
 
     steps.add_permits(2);
     run.until("RUN_FINISHED").await;
     let both = json!({ "items": ["Milk", "Eggs"] });
     assert_eq!(stored(&app, &id).await, both);
     let (_, html) = list(&app).await;
-    assert!(html.contains("Eggs") && !html.contains(BEHIND), "{html}");
+    assert!(
+        html.contains("Eggs") && !html.contains(NO_SURFACE),
+        "{html}"
+    );
 }
 
 #[tokio::test]
-async fn a_visitor_does_not_decide_how_much_the_server_draws() {
+async fn the_agent_keeps_to_its_own_bounds_and_a_full_list_says_so_and_can_still_be_cleared() {
     let (app, id) = server_with(&json!({ "items": ["Milk"] })).await;
+    // A name is cut to its length.
     let long = "x".repeat(MAX_NAME + 1);
-    for items in [vec!["x"; MAX_ITEMS + 1], vec![long.as_str()]] {
-        let (status, answer) = say(&app, &id, json!({ "items": items }), "Eggs").await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert!(answer.contains("STATE_REFUSED"), "{answer}");
-    }
-    let kept = json!({ "items": ["Milk"] });
-    assert_eq!(stored(&app, &id).await, kept);
-
-    // The agent holds to the bounds too, or the page could not send what it was given.
-    let (status, answer) = say(&app, &id, kept, &long).await;
+    let (status, answer) = say(&app, &id, &long).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
     let last = stored(&app, &id).await["items"][1].clone();
     assert_eq!(last, json!("x".repeat(MAX_NAME)));
+
+    // A list that is full takes nothing more. The run ends in order, and tells the page why with a code.
     let full = json!({ "items": vec!["x"; MAX_ITEMS] });
-    let (status, answer) = say(&app, &id, full.clone(), "Tea").await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(answer.contains("LIST_FULL"), "{answer}");
+    let (app, id) = server_with(&full).await;
+    let (status, answer) = say(&app, &id, "Tea").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        answer.contains(REFUSED) && answer.contains(r#""code":"LIST_FULL""#),
+        "{answer}"
+    );
+    assert!(
+        answer.contains("RUN_FINISHED") && !answer.contains(r#""name":"Tea""#),
+        "{answer}"
+    );
+    assert_eq!(stored(&app, &id).await, full);
     // It can still be cleared.
-    let (status, answer) = say(&app, &id, full, CLEAR).await;
+    let (status, answer) = say(&app, &id, CLEAR).await;
     assert_eq!(status, StatusCode::OK);
     assert!(answer.contains("Clear the list?"), "{answer}");
 }

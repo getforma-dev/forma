@@ -1,7 +1,7 @@
 // The page, as the server draws it. What it does for the surface is one line: the place.
 import { activateIslands, createSignal, h, mount } from '@getforma/core';
 // The script of the page runs first: it takes the surface over before anything else of the page starts.
-import { say } from './assistant';
+import { talk } from './assistant';
 
 /** A person can also tell the agent what to buy. An island, as any part of a page that listens. */
 function Say() {
@@ -16,7 +16,7 @@ function Say() {
         const field = (event.currentTarget as HTMLFormElement).elements.namedItem('words') as HTMLInputElement;
         const words = field.value;
         // The words stay until the agent has them, and what was typed meanwhile stays too.
-        if (await say(words) && field.value === words) field.value = '';
+        if ((await talk.say(words)).kind === 'done' && field.value === words) field.value = '';
       }}
     >
       <label for="words">Or tell the assistant what to buy</label>
@@ -26,11 +26,11 @@ function Say() {
   );
 }
 
-function ListPage(props: { thread: string; behind: boolean }) {
-  // The place is one empty element, outside every island. The server puts the surface into it, and the script of
-  // the page takes it over there.
+function ListPage() {
+  // The place is one empty element, outside every island. The server puts the surface into it, with the thread
+  // that it belongs to, and the script of the page takes it over there.
   return (
-    <main data-thread={props.thread} data-behind={props.behind}>
+    <main>
       <h1>Shopping</h1>
       <div data-forma-place="list"></div>
       <Say />
@@ -42,4 +42,4 @@ function ListPage(props: { thread: string; behind: boolean }) {
 
 await activateIslands({ Say });
 // The server uses this call to find the page, and takes it out of what a browser loads.
-mount(() => ListPage({ thread: '', behind: false }), '#app');
+mount(() => ListPage(), '#app');
