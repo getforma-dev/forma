@@ -112,6 +112,10 @@ function recoveryIn(target, folder, other) {
   const npm = `npm --prefix ${prefix}`;
   const next = [];
   if (!portable) next.push(`Open the ${other === null ? "npm " : ""}project that owns this install in your terminal`);
+  const modules = path.join(target, "node_modules");
+  if (lstatSync(modules, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    next.push(`node -e "fs.unlinkSync(process.argv[1])" ${prefix === "." ? '"node_modules"' : `"${folder}/node_modules"`}`);
+  }
   if (other !== null) {
     const flags = other === "pnpm" ? " --force --prod=false" : isYarn1(target) ? " --check-files --production=false" : "";
     next.push(`${other} ${other === "pnpm" ? "--dir" : "--cwd"} ${prefix} install${flags}`);

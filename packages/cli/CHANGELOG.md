@@ -67,6 +67,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - For an app that yarn installed with Plug'n'Play, `CLI-003` says that the CLI
   reads `node_modules` only and how to switch yarn to it. It called Forma not
   installed, and the `yarn install` that it suggested changed nothing.
+- Where the app's `node_modules` is a link to another folder, as in a git
+  worktree that shares another checkout's packages, each suggested install
+  command first removes the link, and the message says so. The `npm ci` that it
+  suggested emptied the other checkout's `node_modules`.
 - Where `package-lock.json` was made on another platform, as npm 10 writes one,
   and has no program of esbuild for this machine, `forma check` and
   `forma verify` say so and give `npx -y npm@11 install`, which completes it.
@@ -82,8 +86,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   every crate of the workspace and of the app that was built in another folder,
   also when the app itself was built here since the copy, and names the first
   eight. It said done of crates that do not compile here. The same holds for a
-  `CARGO_TARGET_DIR` that several checkouts share. There, a crate that does not
-  say where it was built, such as one with a build script, is built again in
+  `CARGO_TARGET_DIR` or a cargo `build-dir` that several checkouts share, also
+  where the other checkout's crate made the build fail. There, a crate that does
+  not say where it was built, such as one with a build script, is built again in
   each run.
 - `VERIFY-001` gives what a build script threw, whatever it threw: a string, an
   object, or an error with a name of its own. The message was
@@ -102,6 +107,14 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   `` import(`./i18n/${lang}.json`) ``, `forma check` says that it did not check
   the files that match, and that `forma verify build` builds them. It said
   nothing of them.
+- `forma verify` no longer counts the files of another git worktree inside the
+  app, such as those in `.claude/worktrees/`, or of any cargo target folder. An
+  edit or a build there made the run `stale`.
+- `forma verify` says `stale` when a file outside `admin/` that the build reads
+  changed after the build: one of a linked package, or one that a relative import
+  or a path of `tsconfig.json` leads to. It said done. One that changed while the
+  build ran may be the build's own work, so an info line names it. Another line
+  says where `verify` could not follow an import to such files.
 
 ## [3.2.5]
 

@@ -469,6 +469,34 @@ function foreignLock(npmDir: string): string | null {
   return isFile(path.join(npmDir, 'npm-shrinkwrap.json')) ? 'npm-shrinkwrap.json' : 'package-lock.json';
 }
 
+/** Removes a linked node_modules, on Windows a junction too: the link itself, never what it points to. On a real folder it fails. */
+const UNLINK = `node -e "fs.unlinkSync('node_modules')"`;
+
+/** Whether the npm folder's own node_modules is a link, as a worktree that shares another checkout's install has it. */
+function modulesLinked(npmDir: string): boolean {
+  try {
+    return lstatSync(path.join(npmDir, 'node_modules')).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * BB-289: a command that installs in the app's npm folder, for a line that
+ * forma prints. Through a linked node_modules npm ci empties the other folder,
+ * and pnpm and yarn write there, so the link goes first. Every such line comes
+ * through here; a list of them only with its first.
+ */
+export function ownInstall(npmDir: string, command: string): string {
+  return modulesLinked(npmDir) ? `${UNLINK} && ${command}` : command;
+}
+
+/** What the message beside such a line says, between `before` and `after`; empty where node_modules is no link. */
+export function linkNote(npmDir: string, before = '', after = ''): string {
+  const stack = path.basename(npmDir) === 'admin' && isStackRoot(path.dirname(npmDir));
+  return modulesLinked(npmDir) ? `${before}${stack ? 'admin/' : ''}node_modules is a link to another folder, and the next line gives this app an install of its own${after}` : '';
+}
+
 /**
  * The command that installs the app's packages again, for its npm folder, by
  * whoever installed them (BB-276), with the flag for dev dependencies where
@@ -482,12 +510,13 @@ export function restoreCommand(npmDir: string, env: NodeJS.ProcessEnv = process.
   if (by === 'npm') return { line: `npm ${npmInstallVerb(npmDir)}${flags}`, why: leftOut(flags) };
   const yarn1 = by === 'yarn' && isYarn1(npmDir);
   const dev = !flags.includes('=dev') ? '' : by === 'pnpm' ? ' --prod=false' : yarn1 ? ' --production=false' : '';
-  const look = yarn1 ? ' --check-files' : by === 'pnpm' && gone && existsSync(path.join(npmDir, 'node_modules', '.modules.yaml')) ? ' --force' : '';
+  const look = yarn1 ? ' --check-files' : by === 'pnpm' && gone && !modulesLinked(npmDir) && existsSync(path.join(npmDir, 'node_modules', '.modules.yaml')) ? ' --force' : '';
   return { line: `${by} install${look}${dev}`, why: dev === '' ? '' : ` (${by} can leave out dev dependencies)` };
 }
 
-/** A command for the app's npm folder, for the folder the command ran in: npm finds the other by a flag, pnpm and yarn from inside it. */
-export function installerLine(project: Project, cwd: string, command: string): string {
+/** A command that installs in the app's npm folder, for the folder the command ran in: npm finds the other by a flag, pnpm and yarn from inside it. */
+export function installerLine(project: Project, cwd: string, install: string): string {
+  const command = ownInstall(project.npmDir, install);
   return command.startsWith('npm ') ? npmLine(project, cwd, command.slice('npm '.length)) : fromNpmDir(project, cwd, command);
 }
 
@@ -509,7 +538,7 @@ export function installLines(project: Project, cwd: string, add?: string): strin
  * `next` changes to it, and `why` for the message's end. Without `at` forma
  * runs in the npm folder. `cause` is what the message says before the line: an
  * npm lockfile of another platform, which npm 11 completes with its versions
- * kept. `gone`: a package is missing or broken, not only of another version.
+ * kept, or a linked node_modules (BB-289). `gone`: a package is missing or broken, not only of another version.
  */
 export function reinstallLine(
   npmDir: string,
@@ -519,14 +548,14 @@ export function reinstallLine(
 ): { line: string; next: string; run: string; why: string; cause: string } {
   const restore = restoreCommand(npmDir, env, gone);
   const foreign = packageManager(npmDir) === 'npm' ? foreignLock(npmDir) : null;
-  const line = foreign === null ? restore.line : `npx -y npm@11 install${includeDev(npmDir, env)}`;
+  const line = ownInstall(npmDir, foreign === null ? restore.line : `npx -y npm@11 install${includeDev(npmDir, env)}`);
   const next = at === undefined ? line : fromNpmDir(at.project, at.cwd, line);
   return {
     line,
     next,
     run: next === line ? line : `${line} in ${npmFolderName(at!.project)}`,
     why: restore.why,
-    cause: foreign === null ? '' : `${foreign} was made on another platform and has no @esbuild package for this machine; `,
+    cause: `${foreign === null ? '' : `${foreign} was made on another platform and has no @esbuild package for this machine; `}${linkNote(npmDir, '', '; ')}`,
   };
 }
 
@@ -740,7 +769,7 @@ function denialPoint(from: string, name: string): string | null {
 export function outsideModulesRefusal(npmDir: string, name: string, real: string): CliRefusal {
   if (!real.split(path.sep).includes('.pnpm')) return new CliRefusal('CLI-002', `${name} resolves outside the app's node_modules; it is not loaded`, []);
   const stack = path.basename(npmDir) === 'admin' && isStackRoot(path.dirname(npmDir));
-  const then = 'in pnpm-workspace.yaml (the path from that file), then run pnpm install --config.confirmModulesPurge=false';
+  const then = `in pnpm-workspace.yaml (the path from that file), then run ${ownInstall(npmDir, 'pnpm install --config.confirmModulesPurge=false')}`;
   return new CliRefusal(
     'CLI-002',
     `pnpm keeps ${name} outside ${stack ? 'admin/node_modules' : "the app's node_modules"}; forma does not load it from there`,

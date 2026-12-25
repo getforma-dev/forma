@@ -132,6 +132,13 @@ interface RequiredImport {
   unused?: Unused;
 }
 
+/** An import by a pattern, and the text that it starts with. */
+interface PatternImport {
+  line: number;
+  column: number;
+  start: string;
+}
+
 interface FileAnalysis {
   findings: ReactiveReadFinding[];
   /** What this file imports or re-exports at runtime: each specifier that the build does not drop. */
@@ -139,7 +146,7 @@ interface FileAnalysis {
   /** Those of them that the build must resolve, or it fails (BB-169), and the unused ones; none of a file that was not read. */
   required?: RequiredImport[];
   /** Where it imports by a pattern, for which the build takes every file that matches (BB-287). */
-  patterns?: Array<{ line: number; column: number }>;
+  patterns?: PatternImport[];
   /** Where core's mount() is called, if anywhere. */
   mount: { line: number; column: number } | null;
   /** Where this parser stopped on the file (BB-073): it has no findings because it was not read, not because it is clean. */
@@ -582,12 +589,12 @@ function knownStart(node: Node): { text: string; whole: boolean } {
   return { text, whole: parts.length > 0 };
 }
 
-/** Whether esbuild takes what an import() or a require() is given for a pattern of files: it starts with ./ or ../ and is not known in full. */
-function isPattern(node: Node): boolean {
+/** What esbuild takes for patterns of files in what an import() or a require() is given, by their starts: each has ./ or ../ in front and is not known in full. */
+function patternStarts(node: Node): string[] {
   const at = unwrap(node);
-  if (at?.type === 'ConditionalExpression') return isPattern(at.consequent) || isPattern(at.alternate);
+  if (at?.type === 'ConditionalExpression') return [...patternStarts(at.consequent), ...patternStarts(at.alternate)];
   const { text, whole } = knownStart(at);
-  return !whole && /^\.\.?\//.test(text);
+  return !whole && /^\.\.?\//.test(text) ? [text] : [];
 }
 
 /** The syntax that the build's loader takes for a file's extension, beyond JavaScript's own (transformLoader, compiler.ts). */
@@ -632,7 +639,7 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     const options = call.options ?? call.arguments?.[1];
     if (typeof value !== 'string') {
       // In a branch that is not taken as well: esbuild expands a pattern before it drops the code.
-      if (arg?.loc && (!options || options.type === 'ObjectExpression') && isPattern(arg)) patterns.push({ line: arg.loc.start.line, column: arg.loc.start.column + 1 });
+      if (arg?.loc && (!options || options.type === 'ObjectExpression')) for (const start of patternStarts(arg)) patterns.push({ line: arg.loc.start.line, column: arg.loc.start.column + 1, start });
       return;
     }
     imports.push(value);
@@ -796,6 +803,8 @@ const NO_CODE = /\.(?:css|json|txt)$/;
  * the file, so the compiler layer does not read it.
  */
 export interface WalkHooks {
+  /** Each file inside the root, but an installed package's, that the walk reads or that an import of one leads to, by its real path (BB-290). */
+  onFile?: (real: string) => void;
   /** A relative import that resolves to no file, in a module that was read (BB-169). */
   onUnresolved?: (file: string, at: RequiredImport, byName: boolean) => void;
   /** An import that the build keeps, of a file that it has no loader for (BB-184, BB-257), in a module that was read. */
@@ -806,7 +815,7 @@ export interface WalkHooks {
   /** A .json file inside the app root, by its real path, that the build loads as JSON (BB-265). */
   onJson?: (real: string, byName: boolean) => void;
   /** An import by a pattern, whose files the walk does not read (BB-287). */
-  onPattern?: (file: string, at: { line: number; column: number }, byName: boolean) => void;
+  onPattern?: (file: string, at: PatternImport, byName: boolean) => void;
   /** A package.json of the app that the build reads for the page and that is not strict JSON (BB-266). */
   onManifest?: (at: NotStrict) => void;
   onUnparsed?: (file: string, at: { line: number; column: number }, byName: boolean) => void;
@@ -849,6 +858,7 @@ export function reactiveReadsFrom(
     // As the build has it: one module however it is reached, and its imports are from where it really is.
     if (modules.has(real)) continue;
     modules.add(real);
+    hooks.onFile?.(real);
     const dir = path.dirname(real);
     const analysis = readAnalysis(file, real);
     if ('why' in analysis) {
@@ -868,8 +878,9 @@ export function reactiveReadsFrom(
       if (lead !== null && 'file' in lead && isFile(lead.file) && leads.listed(lead.file)) {
         const loaded = at.attributes ? null : unloadable(lead.file);
         if (loaded !== null) hooks.onNoLoader?.(file, at, loaded, byName || lead.byName);
-        const own = built ? inApp(lead.file, root) : null;
-        if (own !== null) {
+        const own = inApp(lead.file, root);
+        if (own !== null) hooks.onFile?.(own);
+        if (built && own !== null) {
           if (path.extname(own) === '.json' && (!at.attributes || at.type === 'json')) hooks.onJson?.(own, byName || lead.byName);
           leads.notStrict(path.dirname(own)).forEach((bad) => hooks.onManifest?.(bad));
         }

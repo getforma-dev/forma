@@ -51,6 +51,8 @@ export interface AppImports {
   /** Which of those the build keeps all the same in the files of a folder, by an option of tsconfig.json. */
   unusedKept(dir: string): readonly Unused[];
   listed: Listed;
+  /** The package.json and config files that were read so far to lead them. */
+  configsRead(): string[];
   /**
    * The app's own package.json files that are not strict JSON (BB-266), by
    * their real path: those read to lead the import `specifier` of a file, or,
@@ -389,6 +391,7 @@ export function appImports(root: string, packages: LinkedPackages, listed: Liste
   };
   return Object.assign((dir: string, specifier: string) => known(dir, specifier).to, {
     listed,
+    configsRead: () => [...tables.keys()].filter(isFile),
     notStrict: (dir: string, specifier?: string) => (specifier === undefined ? notStrictAbove(dir) : known(dir, specifier).notStrict),
     unusedKept(dir: string): Unused[] {
       const { verbatimModuleSyntax, importsNotUsedAsValues, preserveValueImports, jsxFactory = 'h', jsxFragmentFactory = 'Fragment', partial } = aliasesFor(dir) ?? {};

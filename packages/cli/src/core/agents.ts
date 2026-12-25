@@ -34,7 +34,7 @@ import { escapeInvisible, projectText, quoteArg, stripUnsafe } from './render.js
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
 import { addCli, assertVersionsMatch, hoistedNext, installedAbove, lockedVersions, majorMinor, nextLinesFor, olderVersion, ownPackageDir, packageManager, projectMinor, readVersions, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
-import { declaresPackage, installerLine, installLines, notReadInfo, npxLine, readContained, readJsonFile, reinstallLine, type Project } from './project.js';
+import { declaresPackage, installerLine, installLines, linkNote, notReadInfo, npxLine, readContained, readJsonFile, reinstallLine, type Project } from './project.js';
 import { npmAdmits, rangeAdmitsMinor } from './semver-range.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop', 'cursor', 'vscode'] as const;
@@ -609,7 +609,7 @@ function refuseDeclared(root: string, cliMinor: string | null): void {
       ? `admin/package.json pins @getforma/core ${verdict.only}.x`
       : // The range as declared (BB-043's class): quoteArg keeps its spaces and names what cannot be seen.
         `admin/package.json declares @getforma/core ${quoteArg(spec)}, which cannot resolve to ${cliMinor}.x`;
-  throw new CliRefusal('CLI-001', `${where}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`, nextLinesFor(verdict.nearest, path.join(root, 'admin')));
+  throw new CliRefusal('CLI-001', `${where}; this CLI writes the Forma ${cliMinor}.x rules; ${linkNote(path.join(root, 'admin'), '', '; ')}run the next line in admin/`, nextLinesFor(verdict.nearest, path.join(root, 'admin')));
 }
 
 /** The cli= version of the one block in AGENTS.md, or null when there is no such block or stamp. */
@@ -800,9 +800,13 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   const restore = () => installLines(project, cwd);
   // In a workspace that hoists Forma, npm ci changes nothing: the version gate's own line stands in (BB-196).
   const hoisted = hoistedNext(npmDir);
-  if (hoisted !== null) next.push(...(opts.check && client === undefined ? [] : hoisted.map((args) => installerLine(project, cwd, `npm ${args}`))));
-  else if (opts.check) next.push(...(client === undefined || cli ? [] : declared === null ? restore() : install()));
-  else next.push(...(declared === false ? install() : cli ? [] : declared && bringsOtherCli(project, opts.cliVersion) ? install() : restore()));
+  let installs: string[];
+  if (hoisted !== null) installs = opts.check && client === undefined ? [] : hoisted.map((args) => installerLine(project, cwd, `npm ${args}`));
+  else if (opts.check) installs = client === undefined || cli ? [] : declared === null ? restore() : install();
+  else installs = declared === false ? install() : cli ? [] : declared && bringsOtherCli(project, opts.cliVersion) ? install() : restore();
+  next.push(...installs);
+  const link = installs.length > 0 ? linkNote(npmDir) : '';
+  if (link !== '') info.push(link);
   // Last: the merge takes the shipped skill from the CLI that a line above may install.
   next.push(...byHand);
   return { block: stampOf(block.split('\n')[0]), files, steps, entry, next, info };
