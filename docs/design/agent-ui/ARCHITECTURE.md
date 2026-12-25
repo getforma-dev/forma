@@ -100,7 +100,8 @@ All paths are under `packages/ag-ui/src/`.
 | `parameters.ts` | A tool's `parameters` as a table for `check` | `readParameters` | FORMA-470 |
 | `families/interrupts.ts` | Pending interrupts and the resume entries; lets go of a question that another page answered; what a form shows | `interrupts`, `selectInterrupts`, `selectAnswerable`, `resume`, `PendingInterrupt` | FORMA-472, FORMA-474, FORMA-517 |
 | `families/snapshots.ts`, `families/metadata.ts`, `families/usage.ts` | Three files: message snapshots reconciled by id; metadata, last write wins; token usage per provider and model | `snapshots`, `metadata`, `usage`, `selectUsage`, `RunUsage`, `TokenCounts` | FORMA-471 |
-| `forma.ts`, `testing.ts` | A tracked getter over the store; fixture replay | `mirror`; `replayFetch` | FORMA-473; FORMA-469 starts `testing.ts` and FORMA-526 completes it |
+| `forma.ts` | A tracked getter over the store | `mirror` | FORMA-473 |
+| `testing.ts`, `testing/agent.ts`, `testing/recorded.ts` | An agent that a test writes down, over the real framing; the runs of a recording as its answers (D48) | `scriptAgent`, `message`, `pause`, `cut`, `hang`, `refuse`, `ScriptStep`, `Script`, `Answer`, `ScriptedAgent`; `recordedAnswers` | FORMA-526 |
 
 The schema calls the union of events `Event`, which is also the DOM's name. So the modules import it as `AgUiEvent`: `import type { Event as AgUiEvent } from './generated/types.js'`.
 
@@ -977,7 +978,8 @@ All paths are under `packages/a2ui/src/`.
 | `inspector/scrub.ts`, `inspector/words.ts` | The stand-ins of an exported file; the words of the standards that stay in it | FORMA-525 |
 | `inspector/panel.ts`, `inspector/desk.ts`, `inspector/{runs,events,messages,surfaces,problems,replay}-tab.ts`, `inspector/frame.ts` | The panel, what its tabs share, each tab, and the page of its own in which a replay stands | FORMA-525 |
 | `inspector/parts.ts`, `inspector/style.ts`, `inspector/surfaces.ts`, `inspector/explain.ts` | The list that draws only the rows in sight, and a value as a tree; the look; what a surface shows and reads; what each code means | FORMA-525 |
-| `testing/` | The conformance helpers, `describeView` and the catalog loader from JSON Schema (`catalogFromDocument`) | FORMA-476 and FORMA-486 start it, FORMA-526 completes it |
+| `testing/catalog.ts` | The catalog loader from JSON Schema, `catalogFromDocument`. `describeView` is in `renderer/describe.ts` | FORMA-476, FORMA-486 |
+| `testing/screen.ts`, `testing/recorded.ts`, `testing/paint.ts` | `openScreen` and `drawSurface`, the surfaces of a test on a page, whose errors fail it; `drawRecording`, the same from a file of the inspector; `paint`, the event that carries a surface (D48). They import `engine/`, `renderer/`, and of `bridge/` the one function in `carriage.ts` that writes the event | FORMA-526 |
 
 **D16. One view per file, four tickets by set.** Each component is `basic/<Name>.tsx`: a compiled view, with its handlers and `inPage` functions. FORMA-486 wrote six of them, with only the settings that its cases need, and the other twelve were `pending` for the generator until FORMA-489 to FORMA-492 wrote them. Each of those tickets added its own files and touched nothing else, so the four were built at once. [DEFINITION.md](DEFINITION.md) section 9 says how. FORMA-478 creates `basic/functions.ts`, and `basic/index.ts` joins its `functions`. Code that a view's handlers share goes beside it, in `basic/<name>-values.ts`: a name that differs from the view's only in case is refused, because macOS takes one for the other.
 
@@ -1108,6 +1110,41 @@ export interface Replay { length: number; position: number; go(position: number)
 
 Cost if wrong: a page that freezes its client or its processor cannot be inspected. An application whose own code puts a function before the same methods keeps it, because each inspector takes back only its own. A hook is then one subscription in `processMessages` and one in `run`, and nothing of the panel changes.
 
+```ts
+// testing.ts, the entry ./testing of @getforma/a2ui, beside describeView and catalogFromDocument
+export function drawSurface(catalogs, surface: Omit<CreateSurface, 'surfaceId' | 'catalogId'>, options?: ScreenOptions): Promise<TestScreen>;
+export function openScreen(catalogs, options?: ScreenOptions): TestScreen;                     // no surface yet. `catalogs`: one, or a list with the preferred one first
+export function drawRecording(text: string, catalogs, options?): Promise<TestScreen>;          // throws a TypeError for any other file
+export function paint(messages: readonly AgentToRendererMessage[], messageId?: string);    // an ACTIVITY_SNAPSHOT
+export interface TestScreen {
+  processor: MessageProcessor<ComponentImplementation>; host: HTMLElement;
+  send(...messages: AgentToRendererMessage[]): Promise<void>; write(path: string, value: unknown, surfaceId?: string): Promise<void>;
+  element(id: string, which?: { surfaceId?: string; index?: number }): HTMLElement; data(path?: string, surfaceId?: string): unknown; tree(surfaceId?: string): ViewNode;
+  actions(): UserAction[]; reports(): A2uiReport[]; dispose(): void;
+}
+// testing.ts, the entry ./testing of @getforma/ag-ui
+export function scriptAgent(...answers: Answer[]): ScriptedAgent;                          // { fetch, requests, open, answer(...more) }
+export type Answer = Script | Response | ((request: RunAgentInput) => Script | Response | Promise<Script | Response>);   // Script: Iterable or AsyncIterable of ScriptStep
+export function recordedAnswers(text: string): Answer[];
+```
+
+**D48. A test speaks the protocol, on one clock, and an error that nobody asked about fails it.** The kits are for whoever builds an application with an agent and wants to know, without a model, that their components, their page and their endpoint work (FORMA-526).
+
+| Question | Decision |
+|---|---|
+| Where the scripted agent stands | In place of `fetch`, with the real framing. So the client, the bridge and the page's own code all run, and any other AG-UI client can be tested with it |
+| What it adds | The start and the end of a run, with the ids of the request. A list that begins with `RUN_STARTED` goes out as it stands, so a stream with a mistake in it can be written too |
+| Whose clock | The test runner's. A pause is a `setTimeout`, as the reader's own timeouts are. A clock of the kit would move the agent and not the page, and a test of a timeout would then say something that no page does |
+| When a screen is asked | After a turn: what goes wrong while a component draws is reported a moment later. So `drawSurface`, `send` and `write` are awaited, and each throws what was reported by then. What comes later, after a press, is thrown by the next call or by `dispose`. `reports()` is the way to expect an error |
+| Which errors a screen hears | What the page reports, and what reaches `onError` of `@getforma/core`: a component that throws in an effect or in a later run of a binding is told to nobody else. `reports()` has it as `EXECUTION_ERROR`, without a surface and a component, which core does not know. A warning throws nothing |
+| When a page is taken down | By the test, with `dispose()` of the screen or of what `renderSurfaces` returned. The timers of a surface outlive the document of a test file in Node, and the kit cannot know of a page that somebody mounted without it. The examples of the README are tests of this package, and one that leaves a surface behind fails |
+| What a recording is on the page | Two things. `recordedAnswers` gives the run to the whole page, and `drawRecording` draws where the surfaces ended, with what a person typed. Neither imports `inspector/`, which only its own entry may name, so each reads the file with a table of the members it needs, through `packages/shared/recording.ts` |
+| What the server's page is | `TestPage` of `forma-ag-ui` with the messages, the state and the ids that `@getforma/ag-ui` would send, and `SurfacePage` of `forma-a2ui` with the page's half of the bridge. Both put a page together with the crates' own `Thread` and `Validator`. `Sequencer` holds each answer to the rules without being asked, and the stream is framed as `SseDecoder` frames it. One that has not ended after `responseTimeoutMs` of the client fails the test, where it would hang. A press says what `resolveAction` says, which one file of presses, `packages/a2ui/tests/fixtures/presses.json`, holds on both sides. `write` changes the data and looks for no field: which path a component writes is in its view, and the server has none. |
+| What a recording is on the server | `TestPage::replay` sends its requests again. The ids that a server gives out are matched by their order, and each run has to end in the same way. The words are not compared: another model, or a file with stand-ins, says others |
+| What reaches a page | Nothing. No page entry imports a testing module, a test on the bundle of all page entries holds that, and the Forma build says so for a page that names one |
+
+Cost if wrong: `Sequencer` also guards `Run`, so a mistake in it would let both sides pass. The crate's own tests therefore keep a second reader that is written from the text of the standard, and `e2e/agent-ui` holds the servers to the official client. A test that wants the time between recorded events has to write its pauses itself.
+
 **The application starts runs, not the bridge.** It subscribes to `onAction`, ignores a press while a run is open, and calls `client.run` with what `bridge.input({ action })` returns. `input` is a promise because the capabilities may load a catalog document.
 
 ## 7. `forma-ag-ui`
@@ -1122,6 +1159,7 @@ Cost if wrong: a page that freezes its client or its processor cannot be inspect
 | `src/trust.rs`, `src/store.rs` | `TrustPolicy`, `DefaultTrustPolicy`, `Admitted`, `TrustedInput`, `Dropped`, `reads_as`, `result_reads_as`; `Thread`, `Entry`, `Origin`, `ThreadStore`, `Stored`, `StoreError`, `MemoryThreadStore` | FORMA-467; FORMA-520 adds the state, the activities and what a run keeps to `Thread` |
 | `src/replay.rs` | A thread as snapshots, and the request that asks for them. Private, behind the `axum` feature | FORMA-520 |
 | `src/record.rs` | `ThreadSink`, the sink of a run on a stored thread: what goes to the page also goes into the thread. Behind the `axum` feature | FORMA-467 |
+| `src/testing/` | `TestPage`, `Refused`: a page for the tests of a handler, and a recorded run sent again (D48). Behind the `testing` feature, which turns on `axum` | FORMA-526 |
 | `src/interrupt.rs`, `src/audit.rs` | The interrupt outcome and the check of a resuming request, which a `Thread` keeps and asks; `AuditSink` and the default that writes log lines | FORMA-472, and FORMA-474 joins it to the thread, FORMA-517 adds the approval state; FORMA-519 |
 | `src/axum.rs` | `RunRequest`, the extractor; `RunEndpoint`, what a route needs; `Owner`; the refusal of cross-site requests | FORMA-467 |
 | `examples/run_server.rs`, `examples/run_server/agent.rs` | The server the verification lane starts, with one route for each way a run can go; the guarded `POST /agent`, with two page tools and an approval | FORMA-466. FORMA-468 adds the scenarios it needs; FORMA-467 and FORMA-474 |
@@ -1313,6 +1351,7 @@ The crate is not a second engine. It checks and builds what our own server sends
 | `src/surface.rs`, `src/diff.rs` | `Surface`: components with their actions, and data; `diff`, `Difference` (D21) | FORMA-483 |
 | `src/action.rs`, `src/returned_data.rs` | `read_message`; `IssuedActions`, `decode_action`, `DecodedAction`, `ActionError` (AS-10); `read_data_model` (AS-15) | FORMA-483 |
 | `src/agui.rs` | The carriage of [BRIDGE.md](BRIDGE.md): `PageRequest`, what a request says about the page's surfaces; `PageSurfaces` and `SurfaceUpdate`, what takes the page to the next one | FORMA-484; FORMA-516 adds `page`, `add`, `written` and `unwritten`, for a surface that is written while its run is open |
+| `src/testing.rs` | `SurfacePage`: a `TestPage` that holds surfaces, types and presses (D48) | FORMA-526 |
 | `src/eval/`, `src/ssr/`, `src/server.rs` | Bindings and the functions that need no language data, with the browser's answers; a checked surface as HTML, with the paint beside it; the helper for a `forma-server` page. Their exports are in [SSR.md](SSR.md) section 10 | FORMA-508; FORMA-510; FORMA-512 |
 | `src/agent/` | The model kit. `rules.md` is the text that holds for every catalog; `tool.rs` the tool's schema; `model.rs` `Provider` and the messages; `draw.rs` `ModelKit`, `Drawing` and the loop; `answer.rs` what a model may send; `repair.rs` the report to it; `shape.rs` data without its values; `usage.rs` tokens; `recorded.rs` a provider for tests. For a screen that arrives while the model writes (D47): `stream.rs` `StreamingProvider`, `Piece` and the loop of `ModelKit::stream`; `reader.rs` what is complete in a text that is still arriving; `settle.rs` what takes a page from the surface it shows to another one; `rules-streaming.md` the two sentences that only a streaming kit adds | FORMA-514; FORMA-516 adds the four of D47 |
 | `src/build.rs`, `src/build/` | A catalog document to Rust builders: `shape.rs` reads the schemas, `names.rs` makes the names and comments, `build.rs` writes the file | FORMA-502 |
@@ -1576,6 +1615,7 @@ What `Validator` gives for a refused message:
 | `server` | `src/server.rs`, and turns on `ssr` | `forma-server` | off |
 | `agent` | `src/agent/`. No network client, no async runtime, no name of a provider | | off |
 | `build` | `src/build.rs`, for a build script and the CLI | | off |
+| `testing` | `src/testing.rs`, and turns on `agui` and `eval` | `forma-ag-ui` with its `testing` | off |
 
 **D41. The walker draws an arrangement itself, and asks its caller only what stands where (FORMA-509).** A surface is made of components that are compiled and loaded before the server listens, as a page is. Which of them stand where is decided for each request. `forma_ir::walk_children` walks one after another into one output and under one budget. So the HTML of a surface is written by the code that writes a page: its escaping, its value rules, its markers and its keyed rows. The exports are in [SSR.md](SSR.md) section 10.
 

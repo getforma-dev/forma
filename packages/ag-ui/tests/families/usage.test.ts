@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createAgUiClient, selectUsage, usage, type TokenUsage } from '../../src/index.js';
-import { replayFetch } from '../../src/testing.js';
+import { scriptAgent } from '../../src/testing.js';
 import { worked } from '../processor-time.js';
 import { FINISHED, REQUEST, STARTED, frame, respond } from '../support.js';
 
@@ -59,7 +59,7 @@ describe('token usage', () => {
 
   it('is that of the last run, and starts anew with each request', async () => {
     const second = [STARTED, finished(LARGE), { ...STARTED, runId: 'r2' }, { ...finished(SMALL), runId: 'r2' }];
-    const client = createAgUiClient({ url: '/run', families: [usage()], fetch: replayFetch([STARTED, finished(LARGE)], second, [STARTED]).fetch });
+    const client = createAgUiClient({ url: '/run', families: [usage()], fetch: scriptAgent([STARTED, finished(LARGE)], second, [STARTED]).fetch });
     const totals: (number | undefined)[] = [];
     for (const runId of ['r1', 'r2', 'r3']) {
       await client.run({ ...REQUEST, runId });

@@ -23,11 +23,15 @@ serde_json.workspace = true
 axum = { version = "0.8", default-features = false, optional = true }
 futures-core = { version = "0.3", default-features = false, optional = true }
 tokio = { version = "1.37", default-features = false, features = ["rt", "sync", "time"], optional = true }
+# Only behind the `testing` feature: the trait that a router is called by. Axum has it already.
+tower-service = { version = "0.3", optional = true }
 
 [features]
 default = []
 # A run as an Axum response, through a bounded channel.
 axum = ["dep:axum", "dep:futures-core", "dep:tokio"]
+# A page for the tests of a handler. Not for a release build.
+testing = ["axum", "dep:tower-service"]
 
 [dev-dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
@@ -65,7 +69,11 @@ required-features = ["axum"]
 
 [[test]]
 name = "readme"
-required-features = ["axum"]
+required-features = ["testing"]
+
+[[test]]
+name = "testing"
+required-features = ["testing"]
 
 [[test]]
 name = "replay"

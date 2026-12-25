@@ -334,6 +334,12 @@ impl Record {
         }
     }
 
+    /// The thread with all that the events said, as a page holds it.
+    #[cfg(feature = "testing")]
+    pub(crate) fn into_thread(self) -> Thread {
+        self.thread
+    }
+
     /// Why the thread cannot take this event.
     fn refuses(&self, event: &Event) -> Option<ThreadSinkError> {
         if let Event::ToolCallResult(event) = event {
@@ -380,7 +386,7 @@ impl Record {
         Some(ThreadSinkError::IdUsed { id })
     }
 
-    fn take(&mut self, event: &Event) {
+    pub(crate) fn take(&mut self, event: &Event) {
         match event {
             Event::TextMessageStart(event) => self.open_text(
                 &event.message_id,

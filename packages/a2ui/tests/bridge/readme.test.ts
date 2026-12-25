@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as agUi from '../../../ag-ui/src/index.js';
+import { refuse, scriptAgent, type Answer } from '../../../ag-ui/src/testing.js';
 import * as bridging from '../../src/ag-ui.js';
 import * as basic from '../../src/basic.js';
 import * as a2ui from '../../src/index.js';
@@ -44,7 +45,7 @@ it('the page of the README compiles against the two packages', () => {
 it('the lines for the inspector take the place of the one that draws, and compile', () => {
   const [panel, player] = [...readFileSync(at('../../README.md'), 'utf8').split('## See what the agent sent')[1]!.split('\n## ')[0]!.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code]) => code!);
   const [imports, lines] = [panel!, player!].map(code => [code.match(/^import .*$/gm)!.join('\n'), code.replace(/^import .*$/gm, '')]).reduce(([a, b], [c, d]) => [`${a}\n${c}`, `${b}${d}`]);
-  const draws = /^renderSurfaces\(.*\n/m;
+  const draws = /^export const views = renderSurfaces\(.*\n/m;
   expect(CODE).toMatch(draws);
   const page = CODE.replace(draws, '').replace(/^(?=const bridge)/m, () => `${lines}\ndeclare const text: string;\n`).replace(/^(?=const threadId)/m, () => `${imports}\n`).replace("state, text, type", 'state, text as words, type').replace('text(), activities()', 'words(), activities()');
   expect(errorsOf(page)).toEqual([]);
@@ -115,7 +116,7 @@ interface Page {
 
 /** The page, run as it stands in the README. */
 function open(code: string): Promise<Page> {
-  const { outputText } = ts.transpileModule(code.replace(/^import .*$/gm, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } });
+  const { outputText } = ts.transpileModule(code.replace(/^import .*$/gm, '').replace(/^export (?=const )/gm, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } });
   document.body.innerHTML = '<main></main>';
   const names = { ...agUi, ...a2ui, ...basic, ...bridging } as Fields;
   const used = Object.keys(names).filter(name => new RegExp(`\\b${name}\\b`).test(outputText) && !new RegExp(`const ${name}\\b`).test(outputText));
@@ -123,10 +124,6 @@ function open(code: string): Promise<Page> {
   return start(...used.map(name => names[name]));
 }
 
-const answer = ({ threadId, runId }: agUi.RunAgentInput, events: readonly Fields[]): Response => new Response(
-  [{ type: 'RUN_STARTED', threadId, runId }, ...events, { type: 'RUN_FINISHED', threadId, runId }].map(event => `data: ${JSON.stringify(event)}\n\n`).join(''),
-  { headers: { 'Content-Type': 'text/event-stream' } },
-);
 const painted = (n: number): Fields => snapshot([create('s', { sendDataModel: true }), components([label('root', { '@path': '/n' })]), data('/', { n })]);
 
 it.each([
@@ -140,16 +137,17 @@ it.each([
   const recent = (): number => counted.filter(at => Date.now() - at < 60_000).length;
   const asked: Fields[] = [];
   let most = 0;
-  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
-    const input = JSON.parse(String(init.body)) as agUi.RunAgentInput;
-    const refuse = (status: number, code: string): Response => new Response(JSON.stringify({ error: 'No.', code }), { status, headers: { 'Content-Type': 'application/json' } });
+  const serve: Answer = ({ forwardedProps }) => {
+    agent.answer(serve);
     if (recent() >= 60) return refuse(429, 'TOO_MANY_REQUESTS');
     counted.push(Date.now());
     if (before === 0) most = Math.max(most, recent());
     if (Date.now() - begun < busyFor) return refuse(409, 'THREAD_BUSY');
-    asked.push((input.forwardedProps as Fields).forma as Fields);
-    return answer(input, [painted(1)]);
-  });
+    asked.push((forwardedProps as Fields).forma as Fields);
+    return [painted(1)];
+  };
+  const agent = scriptAgent(serve);
+  vi.stubGlobal('fetch', agent.fetch);
   const opening = open(CODE.replace(FIRST, lines[0]!));
   await vi.advanceTimersByTimeAsync(Math.max(busyFor, 60_000) + 6_000);
   const { processor, bridge } = await opening;
@@ -159,15 +157,8 @@ it.each([
 });
 
 it('the page of the README paints, takes changes, sends a press once and undoes', async () => {
-  const requests: agUi.RunAgentInput[] = [];
-  const answers: Fields[][] = [
-    [painted(1)],
-    [append([data('/n', 2)])], [append([data('/n', 1)])],
-  ];
-  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
-    const input = JSON.parse(String(init.body)) as agUi.RunAgentInput;
-    return answer(input, answers[requests.push(input) - 1]!);
-  });
+  const { fetch, requests } = scriptAgent([painted(1)], [append([data('/n', 2)])], [append([data('/n', 1)])]);
+  vi.stubGlobal('fetch', fetch);
   const { run, processor, bridge } = await open(CODE);
   const model = processor.surface('s')!.dataModel;
   const words = (): string | null => document.querySelector('main')!.textContent;

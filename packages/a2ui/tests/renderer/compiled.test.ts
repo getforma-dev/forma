@@ -1,8 +1,8 @@
 import { createList, h } from '@getforma/core';
 import { afterEach, expect, it } from 'vitest';
-import { coerce, createCatalog, MessageProcessor, renderSurfaces, type A2uiReport, type ComponentImplementation } from '../../src/index.js';
+import { coerce, createCatalog } from '../../src/index.js';
 import { functions } from '../../src/basic/functions.js';
-import { catalogFromDocument } from '../../src/testing.js';
+import { catalogFromDocument, openScreen } from '../../src/testing.js';
 import { optionsFor } from './options.js';
 
 const shared = (name: string): object => ({ $ref: `common_types.json#/$defs/${name}` });
@@ -23,14 +23,10 @@ const { schema, at } = Table!.table;
 const catalog = createCatalog({ id, schema, functions: { formatString: counted }, document: async () => ({}), components: { Table: { at, draw, keys: { rows: 'id' } } } });
 
 function page(properties: object, dataModel: object) {
-  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog], ...optionsFor('permissive') });
-  const host = document.body.appendChild(document.createElement('main'));
-  const reports: A2uiReport[] = [];
-  processor.onReport(report => reports.push(report));
-  renderSurfaces(processor, host);
+  const { processor, host, reports } = openScreen(catalog, optionsFor('permissive'));
   processor.processMessages({ version: '1.0', createSurface: { surfaceId: 's', catalogId: id, dataModel, components: [{ id: 'root', component: 'Table', ...properties }] } });
   const texts = (selector: string): string[] => [...host.querySelectorAll(selector)].map(({ textContent }) => textContent ?? '');
-  return { processor, texts, reports: async () => { await null; return reports.map(({ code, componentId }) => [code, componentId]); } };
+  return { processor, texts, reports: async () => { await null; return reports().map(({ code, componentId }) => [code, componentId]); } };
 }
 afterEach(() => document.body.replaceChildren());
 

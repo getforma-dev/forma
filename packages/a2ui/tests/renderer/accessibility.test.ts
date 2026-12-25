@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { basicCatalog } from '../../src/basic.js';
-import { MessageProcessor, renderSurfaces, type A2uiReport, type ComponentImplementation } from '../../src/index.js';
 import { attributesOf, nameOf, settingsOf, wordsIn, type Attributes, type Settings } from '../../src/renderer/accessibility.js';
+import { openScreen } from '../../src/testing.js';
 import { optionsFor } from './options.js';
 
 type Body = Record<string, unknown>;
@@ -12,15 +12,12 @@ interface Sent extends Omit<Row, 'settings'> { frame: string; sent: Body }
 const { rows, nameless, sent } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../fixtures/accessibility.json'), 'utf8')) as { rows: Row[]; nameless: string[]; sent: Sent[] };
 
 function draw(components: Body[], dataModel: Body = {}, label?: string) {
-  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [basicCatalog], ...optionsFor('permissive') });
-  const host = document.body.appendChild(document.createElement('main'));
-  const reports: A2uiReport[] = [];
-  processor.onReport(report => reports.push(report));
-  const drawn = renderSurfaces(processor, host, label === undefined ? {} : { label });
+  const { processor, host, reports, dispose } = openScreen(basicCatalog, { ...optionsFor('permissive'), ...(label !== undefined && { label }) });
+  // In one turn, and not as the kit sends: what a reader hears has to be there when the call is over.
   const send = (operation: string, body: Body): void => processor.processMessages({ version: '1.0', [operation]: { surfaceId: 's', ...body } });
   send('createSurface', { catalogId: basicCatalog.id, dataModel, components });
   return {
-    send, reports, dispose: drawn.dispose,
+    send, reports, dispose,
     data: (path: string, value: unknown) => send('updateDataModel', { path, value }),
     find: (selector: string) => host.querySelector<HTMLElement>(selector)!,
   };
@@ -315,7 +312,7 @@ it('a control that ends up without a name is a warning in development, and one t
     { id: 'late', component: 'Slider', max: 3, value: 1, label: at('/late') }, { id: 'named', component: 'Slider', max: 3, value: 1, ...said({ label: 'Level' }) }, { id: 'image', component: 'Image', url: '/a.png' },
   ]);
   data('/late', 'It came');
-  expect(reports).toEqual([]);
+  expect(reports()).toEqual([]);
   await vi.advanceTimersByTimeAsync(1_100);
-  expect(reports.map(({ componentId, level, path }) => [componentId, level, path])).toEqual(['picker', 'slider', 'film', 'button'].map(id => [id, 'warning', '/@accessibility/label']));
+  expect(reports().map(({ componentId, level, path }) => [componentId, level, path])).toEqual(['picker', 'slider', 'film', 'button'].map(id => [id, 'warning', '/@accessibility/label']));
 });

@@ -598,16 +598,22 @@ function partName(input: string, packages: Map<string, string | undefined>): str
 }
 
 /**
- * What the build says when a page still names the inspector of `@getforma/a2ui`. A production build resolves that entry
- * to one that does nothing, so nobody downloads a panel for development, and whoever wonders where it is reads why.
+ * What the build says when a page still names an entry of the agent UI packages that is for development. A production
+ * build resolves the inspector to one that does nothing, so nobody downloads a panel, and whoever wonders where it is
+ * reads why. The testing entries have no such file: a page that names one has all of it.
  *
  * Verified by: packages/build/tests/route-size.test.ts > "says that the inspector of @getforma/a2ui is not in a production build of a page that names it"
+ * and > "says that a page has a testing entry in it"
  */
-export function inspectorNotice(metafiles: readonly Metafile[]): string | undefined {
+export function developmentNotices(metafiles: readonly Metafile[]): string[] {
   const packages = new Map<string, string | undefined>();
   const inputs = metafiles.flatMap(({ outputs }) => Object.values(outputs)).flatMap((output) => Object.entries(output.inputs));
-  if (!inputs.some(([input, { bytesInOutput }]) => bytesInOutput > 0 && partName(input, packages) === '@getforma/a2ui/dist/inspector.js')) return undefined;
-  return 'The inspector of @getforma/a2ui is not in this build: inspect() does nothing in production. It is there in watch mode.';
+  const named = new Set(inputs.filter(([, { bytesInOutput }]) => bytesInOutput > 0).map(([input]) => partName(input, packages)));
+  return [
+    ...(named.has('@getforma/a2ui/dist/inspector.js') ? ['The inspector of @getforma/a2ui is not in this build: inspect() does nothing in production. It is there in watch mode.'] : []),
+    ...['@getforma/a2ui', '@getforma/ag-ui'].filter((name) => named.has(`${name}/dist/testing.js`))
+      .map((name) => `${name}/testing is in this build, and every visitor downloads it. It is for tests: import it only from files that no page imports.`),
+  ];
 }
 
 /** How many parts a failure names. */

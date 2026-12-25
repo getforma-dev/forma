@@ -1,5 +1,5 @@
 import { createAgUiClient, selectPendingToolCalls, text, tools, type RunRequest, type ToolMessage, type ToolRegistry } from '../../src/index.js';
-import { replayFetch } from '../../src/testing.js';
+import { scriptAgent, type Answer } from '../../src/testing.js';
 import { REQUEST } from '../support.js';
 
 export const call = (id: string, name: string, json = '{"amount":2}'): unknown[] => [
@@ -9,8 +9,8 @@ export const answers = (messages: readonly { role: string }[] | undefined) => (m
 export const saysWhy = (id: string, error: string): ToolMessage => ({ id: `${id}-result`, role: 'tool', toolCallId: id, content: error, error });
 
 /** A page with a registry, and a server that gives one list of events for each request. */
-export function page(registry: ToolRegistry, ...responses: unknown[][]) {
-  const replay = replayFetch(...responses);
+export function page(registry: ToolRegistry, ...responses: Answer[]) {
+  const replay = scriptAgent(...responses);
   const client = createAgUiClient({ url: '/run', families: [text(), tools(registry)], fetch: replay.fetch });
   let count = 0;
   return {

@@ -47,7 +47,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 
-const CATALOG: &str =
+pub(crate) const CATALOG: &str =
     include_str!("../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json");
 
 /// Written by the generator with the catalog. Yours is `generated/instructions.md` of your own catalog.
@@ -307,7 +307,7 @@ impl Drop for Cost {
 /// Stands in for a model: the recorded answer, a piece at each tick of its clock. Yours calls your provider.
 struct Slowly(Arc<Clock>);
 
-enum Clock {
+pub(crate) enum Clock {
     Every(Duration),
     /// One tick for each line on the standard input.
     Lines(tokio::sync::Mutex<UnboundedReceiver<()>>),
@@ -479,25 +479,13 @@ impl Owner for Visitor {
     }
 }
 
-#[tokio::main]
-async fn main() -> io::Result<()> {
+/// The routes of the server.
+pub(crate) fn router(clock: Clock) -> io::Result<Router> {
     let document = serde_json::from_str(CATALOG)?;
     // A kit whose drawings arrive in parts tells its model the order that shows something early.
     let kit = ModelKit::new(&document, INSTRUCTIONS).map_err(io::Error::other)?;
     let kit = kit.streaming();
     let catalog = Arc::clone(kit.catalog());
-    let clock = if std::env::var_os("STEP").is_some() {
-        let (ticks, lines) = unbounded_channel();
-        // The thread ends with the process, or when nothing reads its ticks any more.
-        std::thread::spawn(move || {
-            io::stdin()
-                .lines()
-                .all(|line| line.is_ok() && ticks.send(()).is_ok())
-        });
-        Clock::Lines(tokio::sync::Mutex::new(lines))
-    } else {
-        Clock::Every(Duration::from_millis(60))
-    };
     let policy = allow_surfaces(DefaultTrustPolicy::new().allow_state(reads_as::<Shopping>));
     let locate = Tool {
         name: "locate".to_owned(),
@@ -514,15 +502,31 @@ async fn main() -> io::Result<()> {
         kit: Arc::new(kit),
         model: Arc::new(Slowly(Arc::new(clock))),
     };
-    let app = Router::new()
+    Ok(Router::new()
         .route("/agent", post(agent))
         .route("/threads/{id}", delete(forget))
-        .with_state(app);
+        .with_state(app))
+}
+
+#[tokio::main]
+async fn main() -> io::Result<()> {
+    let clock = if std::env::var_os("STEP").is_some() {
+        let (ticks, lines) = unbounded_channel();
+        // The thread ends with the process, or when nothing reads its ticks any more.
+        std::thread::spawn(move || {
+            io::stdin()
+                .lines()
+                .all(|line| line.is_ok() && ticks.send(()).is_ok())
+        });
+        Clock::Lines(tokio::sync::Mutex::new(lines))
+    } else {
+        Clock::Every(Duration::from_millis(60))
+    };
     let port = std::env::var("PORT").unwrap_or_else(|_| "0".to_owned());
     let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{port}")).await?;
     #[allow(clippy::print_stdout)] // the caller reads the address here
     {
         println!("listening on http://{}", listener.local_addr()?);
     }
-    axum::serve(listener, app).await
+    axum::serve(listener, router(clock)?).await
 }

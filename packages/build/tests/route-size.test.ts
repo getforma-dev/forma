@@ -210,6 +210,32 @@ describe('the agent UI packages have an allowance of their own (FORMA-459)', () 
     expect(await said('if (process.env.NODE_ENV !== "production") void import("@getforma/a2ui/inspector").then(({ inspect }) => inspect({}));')).not.toContain('inspector');
   });
 
+  it('says that a page has a testing entry in it', async () => {
+    const said = async (source: string): Promise<string[]> => {
+      const { root, config } = fixture();
+      for (const name of ['@getforma/a2ui', '@getforma/ag-ui']) {
+        standIn(root, name, padding(100, 14));
+        const dir = join(root, 'node_modules', name);
+        mkdirSync(join(dir, 'dist'));
+        // The entry as the package has it.
+        const entry = JSON.parse(readFileSync(join(__dirname, '../..', name.replace('@getforma/', ''), 'package.json'), 'utf8')).exports['./testing'];
+        writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, type: 'module', exports: { '.': './index.js', './testing': entry } }));
+        writeFileSync(join(dir, 'dist/testing.js'), 'export const helper = () => "for a test";');
+      }
+      writeFileSync(join(root, 'src/about.ts'), source);
+      const lines: string[] = [];
+      const log = console.log;
+      console.log = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
+      try { await build(config); } finally { console.log = log; }
+      return lines.filter((line) => line.includes('/testing')).map((line) => line.trim().split(',')[0]!);
+    };
+    expect(await said('import { helper } from "@getforma/a2ui/testing"; globalThis.help = helper;')).toEqual(['@getforma/a2ui/testing is in this build']);
+    expect(await said('import { helper } from "@getforma/ag-ui/testing"; globalThis.help = helper;')).toEqual(['@getforma/ag-ui/testing is in this build']);
+    expect(await said('import * as agUi from "@getforma/ag-ui"; import * as a2ui from "@getforma/a2ui"; globalThis.page = [agUi, a2ui];')).toEqual([]);
+    // One that is named and not used is not in the page.
+    expect(await said('import { helper } from "@getforma/a2ui/testing"; globalThis.page = 1;')).toEqual([]);
+  });
+
   it('fails a build whose agent UI code is over the allowance', async () => {
     const { root, dist, config } = fixture();
     standIn(root, '@getforma/a2ui', padding(120_000, 13));
