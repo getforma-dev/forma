@@ -98,7 +98,10 @@ and its output.
 | A page | Renders byte for byte as before, through the code it ran before |
 
 `escape_text` and `escape_attribute` are the walker's own escapers, for a caller
-that writes HTML around what the walker gave it.
+that writes HTML around what the walker gave it. `elements(&module)` gives every
+element of a component's own markup with the attributes that it writes and
+binds, for a caller that adds some: an attribute of a name that the element has
+already is written a second time, and a browser keeps the first.
 
 ## FMIR v3
 

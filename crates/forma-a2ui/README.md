@@ -270,6 +270,43 @@ assert_eq!(title.to_text(), "Hello, Ada!");
 | The types and the rules of a view | `fit` and `derive` |
 | Caps | When `budget.is_spent()`, do not use the drawing. [SSR.md](../../docs/design/agent-ui/SSR.md), section 3, has the numbers |
 
+## Write a surface into the first response
+
+With the feature `ssr`. `render` writes a surface as HTML, so a page shows it before any script runs, and takes it over with `hydrateSurfaces` of `@getforma/a2ui/adopt` without making a node. The walker of `forma-ir` writes each component from its compiled view, as it writes a page.
+
+```rust
+use forma_a2ui::ssr::{render, Page, Views};
+
+// Before the server listens: the views that the build compiled for the catalog, with its notes for the server.
+let views = [Views::new(Arc::clone(&catalog), &server, modules).map_err(|errors| errors[0].to_string())?];
+
+// For a request: what the page will draw with, and the surface.
+let page = Page {
+    locale: "en".to_owned(),
+    time_zone: None,
+    media_origins: vec!["https://shop.example".to_owned()],
+    label: "Assistant".to_owned(),
+    address: Some("https://shop.example/orders".to_owned()),
+};
+let html = render(&surface, &views, &page)?;
+document.push_str(html.as_str());   // into the element that the page gives `hydrateSurfaces` as the host
+```
+
+A Forma build with `ssr` writes one compiled module for each view and names them in its manifest, under the id of the catalog, with the notes (`server.json`) beside them. `Views::new` takes both and checks every view against the document of its catalog. A view that a server cannot draw as a page draws it stops the start, and no request.
+
+| | |
+|---|---|
+| The HTML | The frame with the application's label, the components as the page has them at the moment it takes over, and a block with the one message that paints the surface. Every text of an agent is escaped by the walker, and the block holds no `<` |
+| What waits for the page | A function that needs the browser's language data (`formatNumber`, `formatCurrency`, `formatDate`, `pluralize`) and every function of your own catalogs: the text is empty at first. A value that only the page works out, such as the path of an icon. A component without a view, which is an empty hidden box |
+| Media | An address is written only if `media_origins` allows it, because a browser loads it before any script of the page has looked. The list has no default. A relative address continues `address`, and is left out without one |
+| `@accessibility` | The label and the description go on the element that the view marks with `data-control`, `live` and `hidden` on the component's. A label that is not ASCII, or beside a frame whose label is not, comes when the page has taken over |
+| With `agui` | `PageSurfaces::serve` writes the same HTML and records what the surface offers, so a press on a served button is taken. Keep it before you answer |
+| Errors | `RenderError`: `Surface` with what a page would refuse, `View` with the id of a component that the views cannot draw, `TooLarge`. Nothing is written then, and the page draws the surface from the stream |
+| Caps | 2,097,152 bytes of HTML, 1,048,576 bytes of the block, the budget of one drawing (`eval`), 100,000 places in the data, 12 levels of components, and a DOM id of 1,024 characters. [SSR.md](../../docs/design/agent-ui/SSR.md) has the reasons |
+| A page that is stored | The HTML holds one person's data. Send `Cache-Control: no-store` with it |
+
+`Surface::from_messages` makes a surface of what a model wrote: one `createSurface`, and the `updateComponents` and `updateDataModel` that follow for it.
+
 ## Let a model draw
 
 With the feature `agent`. The crate has no network client and knows no provider: the application calls its own model.

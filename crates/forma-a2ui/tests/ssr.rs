@@ -1078,6 +1078,63 @@ fn a_press_on_a_served_button_is_taken_and_one_that_was_never_served_is_refused(
     );
 }
 
+/// Each line of the README stands in this test, so it compiles and does what it says.
+#[test]
+fn the_example_of_the_readme_runs() -> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::Arc;
+
+    use forma_a2ui::ssr::{Page, Views};
+
+    let document = support::basic_document();
+    let catalog = Arc::new(forma_a2ui::Catalog::from_json(&document)?);
+    let (server, modules) = support::built(BASIC);
+    let mut surface = Surface::new("orders", &[Arc::clone(&catalog)])
+        .map_err(|problems| problems[0].to_string())?;
+    surface
+        .component("root", "Text", json!({ "text": "3 orders" }))
+        .map_err(|problems| problems[0].to_string())?;
+    let mut document = String::from("<main>");
+
+    #[rustfmt::skip]
+    let views = [Views::new(Arc::clone(&catalog), &server, modules).map_err(|errors| errors[0].to_string())?];
+    let page = Page {
+        locale: "en".to_owned(),
+        time_zone: None,
+        media_origins: vec!["https://shop.example".to_owned()],
+        label: "Assistant".to_owned(),
+        address: Some("https://shop.example/orders".to_owned()),
+    };
+    let html = render(&surface, &views, &page)?;
+    document.push_str(html.as_str());
+    assert!(
+        document.starts_with(r#"<main><section class="a2ui-surface" data-a2ui-surface="orders""#)
+    );
+    assert!(document.contains("3 orders"));
+
+    let readme = std::fs::read_to_string(support::root().join("crates/forma-a2ui/README.md"))?;
+    let (_, section) = readme
+        .split_once("## Write a surface into the first response")
+        .ok_or("the section")?;
+    let (_, code) = section.split_once("```rust\n").ok_or("its example")?;
+    let (code, _) = code.split_once("```").ok_or("its end")?;
+    let here = include_str!("ssr.rs");
+    let lines = code.lines().map(|line| match line.split_once("   // ") {
+        Some((line, _)) => line.trim(),
+        None => line.trim(),
+    });
+    let lines: Vec<&str> = lines
+        .filter(|line| !line.is_empty() && !line.starts_with("use ") && !line.starts_with("// "))
+        .collect();
+    assert_eq!(lines.len(), 10);
+    for line in lines {
+        assert!(
+            here.lines().any(|known| known.trim() == line),
+            "not in this test: {line}"
+        );
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // The gallery
 // ---------------------------------------------------------------------------

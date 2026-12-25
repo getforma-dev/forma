@@ -5,6 +5,8 @@
 //! template (each row a Row of two Texts), a field and a Button, with 10, 100 and 1,000 rows, which are 36, 306 and
 //! 3,006 components. It prints the fastest of 200 drawings of each, and the bytes of the HTML and of the block.
 
+#![allow(clippy::print_stdout)] // it reports to whoever runs it
+
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;

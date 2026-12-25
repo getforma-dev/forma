@@ -12,9 +12,9 @@ use forma_ir::parser::test_helpers::{
 };
 use forma_ir::props::BoundProps;
 use forma_ir::{
-    escape_attribute, escape_text, text_slots, walk_children, walk_to_html, walk_to_html_counted,
-    ArrangementLimits, ChildPosition, Children, Component, IrError, IrModule, ListKeyReason,
-    SlotData, SlotSource, SlotType, SlotValue, WalkFailure, WalkLimits, WalkOutput,
+    elements, escape_attribute, escape_text, text_slots, walk_children, walk_to_html,
+    walk_to_html_counted, ArrangementLimits, ChildPosition, Children, Component, IrError, IrModule,
+    ListKeyReason, SlotData, SlotSource, SlotType, SlotValue, WalkFailure, WalkLimits, WalkOutput,
 };
 use std::fmt::Write as _;
 use std::fs;
@@ -646,6 +646,49 @@ fn text_slots_names_each_place_by_its_source_and_the_elements_around_it() {
     if let Ok(module) = IrModule::parse(&cut) {
         assert!(matches!(
             text_slots(&module),
+            Err(IrError::BufferTooShort { .. })
+        ));
+    }
+}
+
+#[test]
+fn elements_says_what_a_module_writes_on_each_element_and_what_it_binds_there() {
+    // `<label class="field"><span>…</span><input data-control="" value={() => props.value} /></label>`
+    let field = view("field");
+    let all = elements(&field).expect("a readable module");
+    let seen: Vec<(&str, Vec<&str>, Vec<&str>)> = all
+        .iter()
+        .map(|element| {
+            let fixed = element.attributes.iter().map(|(name, _)| *name).collect();
+            let bound = element.bound.iter().map(|(name, _)| *name).collect();
+            (element.tag, fixed, bound)
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("label", vec!["class"], vec![]),
+            ("span", vec![], vec![]),
+            ("input", vec!["data-control"], vec!["value"]),
+        ]
+    );
+    assert_eq!(all[0].attributes, [("class", "field")]);
+    assert_eq!(all[2].bound, [("value", slot(&field, "value"))]);
+
+    // Every element, whichever way a conditional goes, and in a row of a list once. The first one is the root.
+    let tabs = view("tabs");
+    let tags: Vec<&str> = elements(&tabs)
+        .expect("a readable module")
+        .iter()
+        .map(|element| element.tag)
+        .collect();
+    assert_eq!(tags, ["div", "div", "button", "div", "div"]);
+
+    // A module cut short is an error and never a wrong answer.
+    let cut = build_minimal_ir(&["p"], &[(0, 0, 1, 0, &[])], &[5, 0, 0], &[]);
+    if let Ok(module) = IrModule::parse(&cut) {
+        assert!(matches!(
+            elements(&module),
             Err(IrError::BufferTooShort { .. })
         ));
     }

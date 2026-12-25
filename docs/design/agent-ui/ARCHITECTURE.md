@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D45, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D46, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -1313,7 +1313,7 @@ The crate is not a second engine. It checks and builds what our own server sends
 | `src/surface.rs`, `src/diff.rs` | `Surface`: components with their actions, and data; `diff`, `Difference` (D21) | FORMA-483 |
 | `src/action.rs`, `src/returned_data.rs` | `read_message`; `IssuedActions`, `decode_action`, `DecodedAction`, `ActionError` (AS-10); `read_data_model` (AS-15) | FORMA-483 |
 | `src/agui.rs` | The carriage of [BRIDGE.md](BRIDGE.md): `PageRequest`, what a request says about the page's surfaces; `PageSurfaces` and `SurfaceUpdate`, what takes the page to the next one | FORMA-484 |
-| `src/eval/`, `src/ssr.rs`, `src/server.rs` | Bindings and the functions that need no language data, with the browser's answers; a checked surface as HTML, with the paint beside it; the helper for a `forma-server` page. Their exports are in [SSR.md](SSR.md) section 10 | FORMA-508; FORMA-510; FORMA-512 |
+| `src/eval/`, `src/ssr/`, `src/server.rs` | Bindings and the functions that need no language data, with the browser's answers; a checked surface as HTML, with the paint beside it; the helper for a `forma-server` page. Their exports are in [SSR.md](SSR.md) section 10 | FORMA-508; FORMA-510; FORMA-512 |
 | `src/agent/` | The model kit. `rules.md` is the text that holds for every catalog; `tool.rs` the tool's schema; `model.rs` `Provider` and the messages; `draw.rs` `ModelKit`, `Drawing` and the loop; `answer.rs` what a model may send; `repair.rs` the report to it; `shape.rs` data without its values; `usage.rs` tokens; `recorded.rs` a provider for tests | FORMA-514; FORMA-516 adds `agent/stream.rs` |
 | `src/build.rs`, `src/build/` | A catalog document to Rust builders: `shape.rs` reads the schemas, `names.rs` makes the names and comments, `build.rs` writes the file | FORMA-502 |
 | `src/typed.rs` | What generated builders are made of, and what a caller hands to them: `path`, `Event`, `Check`, `Accessibility` | FORMA-502 |
@@ -1530,7 +1530,7 @@ What `Validator` gives for a refused message:
 | none | `generated`, `pointer`, `catalog`, `evaluator`, `check`, `validate`, `topology`, `data`, `surface`, `typed`, `diff`, `action`, `capabilities`, `regex` | serde, serde_json, unicode-ident, regex-lite | on |
 | `agui` | `src/agui.rs` | `forma-ag-ui` | off |
 | `eval` | `src/eval/` | `ryu-js`, the crate that `forma-ir` writes numbers with | off |
-| `ssr` | `src/ssr.rs`, and turns on `eval` | `forma-ir` | off |
+| `ssr` | `src/ssr/`, and turns on `eval` | `forma-ir`, without its default features | off |
 | `server` | `src/server.rs`, and turns on `ssr` | `forma-server` | off |
 | `agent` | `src/agent/`. No network client, no async runtime, no name of a provider | | off |
 | `build` | `src/build.rs`, for a build script and the CLI | | off |
@@ -1552,6 +1552,34 @@ What `Validator` gives for a refused message:
 - **Stack.** The smallest stack of a thread that holds the deepest arrangement, 63 components one inside the other around the 64th, is 129 KiB in an optimized build and 1,201 KiB in an unoptimized one. For the deepest page, 64 conditionals one inside the other, it is 33 KiB and 993 KiB. A test holds the deepest arrangement to 256 KiB and 1,536 KiB, which leaves the caller a quarter of the 2 MiB of a spawned thread in an unoptimized build. What the caller's own function takes between two components comes on top, 63 times at most.
 - **Not taken.** A token in the HTML that is replaced afterwards, because a text equal to it would become a child. A value of its own kind for a child position, because `SlotValue` is a public enum that cannot grow in a minor version. A change to the compiler, because a string setting placed as text says enough.
 - **Cost if wrong.** Everything is added to `forma-ir`, and `Component`, `ChildPosition`, `TextSlot` and `ArrangementLimits` can grow without a break. If the caller's part has the wrong shape, it changes before the crate's next minor version is published, and no page is touched.
+
+**D46. A server writes what it is sure that a page would write, and leaves the rest to the page (FORMA-510).** `src/ssr/` draws the tree that `renderer/kernel.ts` has at the moment a page takes over. Where it cannot know what the page would do, it writes less or refuses the surface, and never more: a page takes HTML over or draws the surface itself, but it does not take away what a server should not have written.
+
+| File | One job |
+|---|---|
+| `ssr/mod.rs` | `render`, the frame, the block, the caps on size, `Page`, `SurfaceHtml`, `RenderError` |
+| `ssr/views.rs` | `Views::new`: each compiled view against the document of its catalog and the notes for the server |
+| `ssr/settings.rs` | The types of a component's settings, read from the document as `build/read.ts` reads them |
+| `ssr/draw.rs` | Which component stands where: keys, rows of a template, values, DOM ids |
+| `ssr/accessibility.rs`, `ssr/address.rs` | The table of D33; which address of media may stand in HTML |
+| `ssr/box.ir` | The empty hidden `div` of a component without a view, compiled from `tests/fixtures/box/box.tsx` |
+
+| Concern | Decision | Cost if wrong |
+|---|---|---|
+| The types of the settings | Read from the catalog document at startup. A shape that no view can draw (any value, several shapes, a list of lists) is refused there, as the generator refuses it | A catalog that the generator takes and this reader does not stops the server at its start, with the name of the setting |
+| What holds the reader to the generator | The values that each module declares (its props schema, which the compiler wrote from the generated types) are the settings of the document, the states and the derived values of the notes, `domId`, and `invalid`, `error` and `hint` for a component with check rules, each of the same type. So a view that was built from another document, or other notes, stops the start. That is what "bound before the server listens" is for a view, which has no Rust type | A check that is too strict refuses a view that would have drawn |
+| What a view says on an element | `forma_ir::elements` reads it at startup: the name of the root and of the element with `data-control`, and the attributes that the view writes or binds there. A view that marks elements of several kinds is refused: only one is there at a time, and a server names it before it knows which | One function more in a published crate. It reads, and changes nothing that was there |
+| An attribute that the view has already | Not added: one that stands in the view comes first, where a browser keeps it, and one that the view binds is compared by the page (measured: `alt` on a picture refused the surface). The page writes it when it has taken over | A name or a role that comes a moment later |
+| A label that may be the frame's | Compared exactly where both are ASCII. Any other label is left to the page, which compares by NFKC. That needs the tables of Unicode: one more dependency, which this slice did not take without a word | A label in another script is not in the first HTML. The page writes it when it takes over |
+| Media | Only an address that every browser reads as it is written, held to the list by origin and path. A relative address continues `Page::address`, and is left out without it. No URL parser is taken in for it | An address that a browser reads otherwise is left out, and the page draws that surface itself |
+| What a page would leave out | The server refuses the whole surface where the page leaves out a part and reports it: a budget that is spent, more than 100,000 places read, a DOM id past 1,024 characters. The places are counted for each read, where the page counts once for a setting | A surface between the two counts is drawn by the page only |
+| Depth | 12 levels of components. A level takes 58 KiB of stack in an unoptimized build where the view has a list and a conditional around its child, as Tabs has. Twelve take 670 KiB, and a test draws them on a thread of 1 MiB, the main thread of a program on Windows. The gallery's deepest surface has 9 | A deeper surface is not served. The number is one constant |
+| A child in a row of a list | The row's field holds the way to it (`tabs/0/child`), which the walker hands back, and the id is what the setting holds there after it is resolved, as on the page. A component that stands inside itself for the same data is not drawn, as on the page | |
+| `weight` | Only for a component of the Basic Catalog, whose page draws it | An application that declares the Basic Catalog itself has no such style in its page |
+| A component without a view | An embedded module of 151 bytes, so that the walker writes the box too. `Views::new` reads it once | |
+
+- **Not taken.** A URL parser and Unicode normalization as dependencies: each would make more surfaces adoptable and neither changes what is safe. A second HTML writer for the box and the frame's attributes: the walker and its two escapers write all of it.
+- **Measured against the page** (the first run of FORMA-513, in Chrome): of the gallery's 154 entries the server writes 151, and the three others are surfaces that are still arriving. The page takes all 151 over with no node made, moved or lost but those that only a page has. 132 have the tree that the page itself describes while it takes over, attribute for attribute, and the other 19 differ by what an agent says with `@accessibility`, which the page's own maker of served HTML leaves to the server.
 
 **D22. A type is generated if a vendored schema defines it. Whatever holds state or makes a decision is written by hand.** Generated in TypeScript and in Rust: from the AG-UI `schema.json`, every event, `RunAgentInput`, messages and content parts, tools, context, interrupts, resume entries, outcomes, token usage, the JSON Patch types and the reader's enforcement table; from the A2UI 1.0 schemas, the messages in both directions, the common types, the catalog definition, the capabilities, the returned data model and the 14 error codes; from the Basic Catalog document, its table and settings types, in TypeScript only, and what D23 lists for any catalog. Rust types omit an absent optional and never write `null`. Regenerating is a no-op, and a test holds that.
 
@@ -1738,7 +1766,7 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-501, FORMA-512 | The build keeps a surface's entry out of the shared chunks. The helper for a `forma-server` page is `src/server.rs` of `forma-a2ui`, behind the feature `server`: a published crate cannot depend on one that is not. `forma-server` gains a place in a page for reviewed HTML, and `lang` | The packages, the crates' default features |
 | FORMA-506, FORMA-507 | Design notes beside this file. A new catalog is a new `Catalog`, in its own package | `basic/` |
 | FORMA-513 | Compares the page of `src/ssr.rs` with the browser's tree while it takes over, and the page after that with one that only mounted, node by node, over the gallery's corpus. Reads the renderer through `describeView` | Hand-written package sources |
-| FORMA-508 to FORMA-510 | `src/eval/` and `src/ssr.rs`, with the key and mark of section 5. `ssr.rs` reads keys, state and the two rules of `server.json`, and draws `inPage` values as their first value and a late function as nothing ([SSR.md](SSR.md) sections 2 and 3). It makes one `Budget` for each drawing, which every evaluation shares, and refuses a surface that spends it. `PageSurfaces` gains `serve`. FORMA-509 is in `forma-ir` | `validate.rs` |
+| FORMA-508 to FORMA-510 | `src/eval/` and `src/ssr/` (D46), with the key and mark of section 5. `ssr/` reads keys, state and the two rules of `server.json`, and draws `inPage` values as their first value and a late function as nothing ([SSR.md](SSR.md) sections 2 and 3). It makes one `Budget` for each drawing, which every evaluation shares, and refuses a surface that spends it. `PageSurfaces` gains `serve`. FORMA-509 is in `forma-ir` | `validate.rs` |
 | FORMA-511 | `adopt/surfaces.ts`, the entry `./adopt`, which hands the tree of `drawRoot` to core's strict adoption. Core adopts a tree whole or not at all: on a mismatch the surface is mounted over the server's HTML. It adds `SurfaceBridge.served` (D45), and `Evaluation.computed` for the functions that wait until the page has taken over ([SSR.md](SSR.md) section 4). `mount.ts` takes a frame in place of making one, and the kernel makes anew, when the page has taken over, what a server left out or drew as an empty box | The lists of `kernel.ts` |
 | FORMA-514, FORMA-516 | `src/agent/`, which takes a catalog's `instructions.md` as built-in text and adds the rules every catalog shares. It calls `Validator::check` for each message and `complete` at the end | `validate.rs` |
 | FORMA-517 | `approvals/forms.ts`, over a getter of `PendingInterrupt` and a catalog that the application gives (D38). The approval state stays in `src/interrupt.rs`. Only `TrustedInput::answers()` approves, and each entry in it once | What `interrupts()` lets out |

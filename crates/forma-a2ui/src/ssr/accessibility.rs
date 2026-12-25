@@ -38,11 +38,11 @@ pub(super) fn kind_of(tag: &str) -> (bool, bool) {
     (tag == "img" || tag == "svg", NAMELESS.contains(&tag))
 }
 
+/// Attributes to add to an element, each with its value.
+pub(super) type Attributes = Vec<(&'static str, String)>;
+
 /// The attributes for the component's element, and for its control: the rows of the table that add one.
-pub(super) fn attributes_of(
-    settings: &Settings,
-    named: Named<'_>,
-) -> (Vec<(&'static str, String)>, Vec<(&'static str, String)>) {
+pub(super) fn attributes_of(settings: &Settings, named: Named<'_>) -> (Attributes, Attributes) {
     let mut control = Vec::new();
     let is_named = settings.label.is_some();
     if let Some(label) = &settings.label {

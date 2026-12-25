@@ -239,7 +239,7 @@ pub(crate) fn written(
                 | IrError::NodeLimitExceeded { .. }
                 | IrError::ChildPositionLimitExceeded { .. }
                 | IrError::ListBudgetExceeded { .. }
-                | IrError::RecursionLimitExceeded { .. } => RenderError::TooLarge,
+                | IrError::RecursionLimitExceeded => RenderError::TooLarge,
                 _ => RenderError::View {
                     component_id: drawing.blamed(),
                 },

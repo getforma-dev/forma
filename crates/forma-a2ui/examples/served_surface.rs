@@ -5,6 +5,8 @@
 //! built folder is the output of a Forma build with `ssr`: its `manifest.json` names the compiled views of each
 //! catalog. It prints one JSON object: for each entry its HTML, or why there is none.
 
+#![allow(clippy::print_stdout)] // it reports to whoever runs it
+
 use std::path::Path;
 use std::sync::Arc;
 

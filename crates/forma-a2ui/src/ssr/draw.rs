@@ -76,6 +76,9 @@ struct Placed<'p> {
     depth: usize,
 }
 
+/// The values that a view is given, and what names the components of each child position in a row of a list.
+type Values = (Map<String, Value>, HashMap<String, Value>);
+
 /// What one component is drawn with, made once for a drawing: the fields need the page's list of media origins.
 struct Fields {
     fields: Vec<Field>,
@@ -421,7 +424,7 @@ impl<'a> Drawing<'a> {
         component: &Value,
         evaluation: &Evaluation<'_>,
         way: &str,
-    ) -> Result<(Map<String, Value>, HashMap<String, Value>), IrError> {
+    ) -> Result<Values, IrError> {
         let fields = self.fields_of(compiled);
         let mut props = Map::new();
         let mut found = HashMap::new();
