@@ -143,6 +143,12 @@ impl SurfaceHtml {
     pub fn locale(&self) -> &str {
         &self.locale
     }
+
+    /// The HTML itself, for the helper that vouches for it.
+    #[cfg(feature = "server")]
+    pub(crate) fn into_html(self) -> String {
+        self.html
+    }
 }
 
 /// Why a surface is not written as HTML. Then nothing of it was written, and the page draws it from the stream.

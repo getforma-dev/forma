@@ -534,7 +534,10 @@ impl Thread {
         self.activities[at].changed = last.unwrap_or_default() + 1;
     }
 
-    pub(crate) fn keep(&mut self, name: &str, value: Value) {
+    /// Keeps something of the application's with the thread under a name, as [`Run::keep`](crate::Run::keep)
+    /// does in a run. `null` takes it away. For a handler that has the thread and no run, such as the one that
+    /// writes a page: it loads the thread, keeps, and saves it over the revision it read.
+    pub fn keep(&mut self, name: &str, value: Value) {
         if value.is_null() {
             self.kept.remove(name);
         } else {

@@ -308,6 +308,34 @@ A Forma build with `ssr` writes one compiled module for each view and names them
 
 `Surface::from_messages` makes a surface of what a model wrote: one `createSurface`, and the `updateComponents` and `updateDataModel` that follow for it. Each is checked as a page checks it. Messages with `sendDataModel` or `metadata` on the surface are refused: whether a page returns what a person types is yours to decide, with `send_data_model` on the surface.
 
+### In a page of forma-server
+
+With the feature `server`. Two calls put that HTML into a page that `forma-server` renders, with the headers of
+every page: `Cache-Control: no-store`, the nonce and the policy.
+
+```rust
+use forma_a2ui::server::{views, with_surface};
+
+// Before the server listens. `manifest` is the text of the build's manifest.json, and `embedded` gives a file's bytes.
+let views = [views(&manifest, Arc::clone(&catalog), embedded)?];
+
+// In the handler of the page, whose markup has <div data-forma-place="orders"></div>.
+let ctx = with_surface(RenderCtx::new(), "orders", html)?;
+let response = orders.render(&Orders {}, &ctx)?;
+```
+
+| | |
+|---|---|
+| `views` | Finds the compiled views of a catalog in the manifest's `catalogs`, holds each file to the SHA-384 digest that the manifest lists, and checks them as `Views::new` does. Call it for each catalog the server draws with, and do not start on an error |
+| The build | `ssr: true` and `catalogs`: the path of your `catalog.ts`, or `'@getforma/a2ui/basic'` when the application draws with the Basic Catalog alone |
+| `with_surface` | Puts a surface into the place, after what is there, and sets `<html lang>` to the language it was drawn with, because the page compares the two. Another language than the page already has is an error, `OtherLanguage` |
+| The place | One empty `<div data-forma-place="NAME"></div>` of the page, outside every island. The page gives that element to `hydrateSurfaces` as the host. A page without it is not sent: `RENDER-106` |
+| When `render` refuses | Send the page without the surface. The page finds its place empty and asks for a paint with its first request |
+| Who keeps what was offered | A page handler has the thread and no run. `PageSurfaces::of_thread` reads what the thread kept, `serve` records what the new surface offers, and `keep_in` puts it back. Save the thread before the response leaves |
+| Native navigation | A page that is reached without a full load gets its place empty, and draws the surface from a request. So the one script of the group bundles what draws: `@getforma/a2ui`, the catalog's entry, `@getforma/a2ui/adopt` and `@getforma/a2ui/ag-ui` |
+
+[`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page) is a whole application: the build, the page, the script that takes the surface over, and the server with a scripted agent.
+
 ## Let a model draw
 
 With the feature `agent`. The crate has no network client and knows no provider: the application calls its own model.

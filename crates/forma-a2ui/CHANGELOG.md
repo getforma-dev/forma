@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The feature `server` (FORMA-512): `server::views` finds the compiled views of a catalog through the build's manifest and holds each file to its digest, before the server listens. `server::with_surface` puts a surface into a place of a `forma-server` page and sets the language of the document. The response is the page's own, with `Cache-Control: no-store`. Another language than the page has is `OtherLanguage`, and a manifest or a file that is not right is `ViewsError`.
+- `PageSurfaces::of_thread` and `keep_in`, for a handler that has the thread and no run: the one that writes a page with `serve`.
 - Start the crate, on the experimental 0.x line.
 - serde types for the A2UI 1.0 messages in both directions, the common types, the capabilities, the catalog document and the error codes, generated from the official schemas. A component stays open data beside its id, type and catalog id.
 - A check table and a checker for what a type cannot carry.

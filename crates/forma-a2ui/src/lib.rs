@@ -7,6 +7,7 @@
 //! With the `agent` feature, the `agent` module has a model draw, and checks what it wrote.
 //! With the `eval` feature, the `eval` module works out what a binding stands for, as a page does.
 //! With the `ssr` feature, the `ssr` module writes a surface as HTML for the first response of a page.
+//! With the `server` feature, the `server` module puts that HTML into a page of `forma-server`.
 //!
 //! A [`Surface`] is built from components and data and becomes a message. [`diff`] says what to send when it
 //! changes, and [`decode_action`] reads what a person did on it.
@@ -64,6 +65,8 @@ mod generated;
 pub mod pointer;
 mod regex;
 mod returned_data;
+#[cfg(feature = "server")]
+pub mod server;
 #[cfg(feature = "ssr")]
 pub mod ssr;
 mod surface;
