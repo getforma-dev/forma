@@ -24,7 +24,7 @@ use crate::types::{
 };
 
 /// How long a run that was stopped waits for the store before it lets go of the thread.
-const SAVE_TIME: Duration = Duration::from_secs(10);
+pub(crate) const SAVE_TIME: Duration = Duration::from_secs(10);
 
 /// The longest id a call to a page tool can have. The page names the result
 /// `<id>-result`, and a message id longer than [`MAX_ID`] is refused.

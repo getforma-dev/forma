@@ -21,7 +21,7 @@ use tokio::time::Instant;
 
 use crate::input::MAX_ID;
 #[cfg(feature = "axum")]
-use crate::interrupt::ResumeError;
+use crate::interrupt::{has_expired, ResumeError};
 use crate::interrupt::{Answer, PendingInterrupts};
 use crate::limits::BoxFuture;
 #[cfg(feature = "axum")]
@@ -110,6 +110,8 @@ pub struct Thread {
     interrupts: PendingInterrupts,
     /// The answers that were taken last, to know them when they come again.
     answered: Vec<Answer>,
+    /// The ids of those among them that came when the time was over.
+    answered_late: Vec<String>,
     interrupt_ids: VecDeque<String>,
     /// How many messages went to make room.
     left_out: usize,
@@ -150,6 +152,9 @@ pub(crate) struct Taken {
     pub(crate) repeated: Vec<Answer>,
     /// The ids of entries that answer nothing.
     pub(crate) ignored: Vec<String>,
+    /// The ids of the questions, among both kinds of answers, whose time was over when the
+    /// answer first came.
+    pub(crate) late: Vec<String>,
 }
 
 impl Thread {
@@ -708,6 +713,12 @@ impl Thread {
             }
             taken.repeated.push(answer.clone());
         }
+        let is_repeated = |id: &&String| {
+            let mut repeated = taken.repeated.iter();
+            repeated.any(|answer| answer.interrupt.id == **id)
+        };
+        let late = self.answered_late.iter().filter(is_repeated);
+        taken.late = late.cloned().collect();
         let is_open = |entry: &ResumeEntry| {
             let mut open = self.interrupts().iter();
             open.any(|interrupt| interrupt.id == entry.interrupt_id)
@@ -720,6 +731,10 @@ impl Thread {
         {
             taken.answers = self.interrupts.answer(resume, now)?.answers;
             self.answered.clone_from(&taken.answers);
+            let asked = taken.answers.iter().map(|answer| &answer.interrupt);
+            let late = asked.filter(|interrupt| has_expired(interrupt, now));
+            self.answered_late = late.map(|interrupt| interrupt.id.clone()).collect();
+            taken.late.extend_from_slice(&self.answered_late);
             return Ok(taken);
         }
         let is_unknown = |entry: &&ResumeEntry| {
@@ -844,7 +859,7 @@ pub(crate) fn json_size(value: &impl Serialize) -> usize {
 /// About how much memory `value` takes: its JSON, and a fixed weight for each
 /// value and object in it. Many small ones take up to 85 times their text. This
 /// is an estimate: at least about half of the truth, and too much for some shapes.
-fn memory_size(value: &impl Serialize) -> usize {
+pub(crate) fn memory_size(value: &impl Serialize) -> usize {
     struct Weigh;
     impl Formatter for Weigh {
         fn begin_object<W: Write + ?Sized>(&mut self, out: &mut W) -> io::Result<()> {

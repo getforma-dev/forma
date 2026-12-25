@@ -230,9 +230,9 @@ Each record is one line of JSON. It has the time, the owner, the thread, the run
 |---|---|---|
 | `run.began` | The request is saved, and your code runs next | The run that started this one, if the page named one |
 | `approval.asked` | The question is with the thread, before the page has it | The `question` (its id), its `reason` as the name, until when |
-| `approval.answered` | An answer came | `outcome`: `approved`, `changed` (a yes with something filled in), `declined`, `unjudged` (only you know what the payload means), `tooLate`, `answeredBefore`, `notAsked` (not on this thread of this owner), `incomplete`. The last four did not count |
+| `approval.answered` | An answer came | `outcome`: `approved`, `changed` (a yes with something filled in), `declined`, `expired` (cancelled when the time was over, which is no refusal: nothing else can be sent then), `unjudged` (only you know what the payload means), `tooLate`, `answeredBefore`, `notAsked` (not on this thread of this owner), `incomplete`. The last four did not count, and nor did one with a `code` |
 | `approval.used` | Your code begins what an answer allows | The tool. `again` if an earlier run had the same answer |
-| `tool.settled` | A tool came to its end, or its call did | Where, the consent, and `outcome`: `ran`, `failed`, `notRun`, `unknown` (dropped halfway), `answered` (your run wrote a result, and nobody said that a tool ran) |
+| `tool.settled` | A tool came to its end, or its call did | Where, the consent, and `outcome`: `ran`, `failed` (a tool of the page also when it still ran as the conversation went on), `notRun`, `unknown` (dropped halfway), `answered` (your run wrote a result, and nobody said that a tool ran) |
 | `action.taken`, `action.refused` | A person used something on a surface of `forma-a2ui` | The action, or the code of the refusal |
 | `run.ended` | The thread is saved | How, who stopped it, the tokens, and the calls that had no result by then |
 
@@ -254,9 +254,11 @@ has a call for it, `call(id)` joins the two. Look at the answer yourself first: 
 How to read it:
 
 - **One thing is one record**, also when the page loads the thread again, a second tab shows the question, or an answer is sent
-  twice. `log` and `n` are the key of a record.
+  twice. `log` and `n` are the key of a record. A log begins with an empty line, so skip those.
 - **A run without `run.ended`** is open, or the server died in it. Another `log` begins with each start of the server. What still
   waited for the sink then is lost with the process.
+- **An answer with the code `STORE_FAILED`** did not count as far as the server knows. If the store had it after all, a later run is
+  given it, and its `approval.used` says `again`.
 - **A call in `open` of `run.ended`** waits for the page or for an answer, or the run was cut. For the last, nobody knows whether
   the tool did its work.
 - **`"place": "page"` is the page's word**, the consent too. `@getforma/ag-ui` says `allowed` (this one call), `scope` (agreed to
@@ -280,7 +282,7 @@ they are.
 
 ### When the log cannot be written
 
-A run never waits for it. The sink has a thread of its own, and up to 8 MiB of records wait for it, some ten thousand.
+A run never waits for it. The sink has a thread of its own, and up to 8 MiB of records wait for it, some five thousand.
 
 | The sink | The run | The record |
 |---|---|---|

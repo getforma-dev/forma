@@ -16,16 +16,15 @@ use std::time::{Duration, SystemTime};
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
 
-use crate::interrupt::{rfc3339, Answer, ResumeError};
-use crate::store::{json_size, Thread};
+#[cfg(feature = "axum")]
+use crate::interrupt::ResumeError;
+use crate::interrupt::{rfc3339, Answer};
+use crate::store::{json_size, memory_size, Thread};
 use crate::trust::TrustedInput;
 use crate::types::{Event, Interrupt, ResumeEntryStatus, RunFinishedOutcome, TokenUsage};
 
-/// How many bytes of records may wait for the sink. A record has some 300, so this is
-/// room for about ten thousand.
+/// How much memory the records that wait for the sink may take, about.
 const ROOM: usize = 8_388_608;
-/// What a record in the queue takes beside its text.
-const RECORD_WEIGHT: usize = 512;
 /// The largest content that is kept in a record, as JSON.
 const MAX_KEPT: usize = 65_536;
 /// The longest id that stands in a record as it is.
@@ -53,6 +52,9 @@ pub trait AuditSink: Send {
 ///
 /// Give it a writer that writes at once, such as a `File` that was opened to append.
 /// If a line could not be written whole, the next one begins on a line of its own.
+///
+/// So does the first one, because the server before this one may have died in the middle
+/// of a line. That leaves an empty line where it did not, at each start. Skip those.
 #[derive(Debug)]
 pub struct JsonLines<W> {
     to: W,
@@ -62,7 +64,8 @@ pub struct JsonLines<W> {
 impl<W: Write + Send> JsonLines<W> {
     /// Lines for this writer.
     pub fn new(to: W) -> Self {
-        Self { to, is_cut: false }
+        // Nobody knows how the writer was left.
+        Self { to, is_cut: true }
     }
 }
 
@@ -199,7 +202,9 @@ pub enum AuditEvent {
         name: Option<Name>,
         /// What the server took it for.
         outcome: AnswerOutcome,
-        /// The code that the page got, if the whole request was refused for it.
+        /// The code that the page got, if the whole request was refused. The answer did not
+        /// count then, as far as this server knows. With `STORE_FAILED` the store may have
+        /// it nevertheless: then a later run is given it `again`.
         #[serde(skip_serializing_if = "Option::is_none")]
         code: Option<&'static str>,
         /// How many answers were in the request, if none of them counted. This record is
@@ -324,8 +329,11 @@ pub enum AnswerOutcome {
     /// A yes with more in it: `approved` is `true`, and the person filled in or changed
     /// something beside it.
     Changed,
-    /// A no: cancelled, or `approved` is `false`.
+    /// A no: cancelled in time, or `approved` is `false`.
     Declined,
+    /// Cancelled when the time was over, and nothing else can be sent then. Whether the
+    /// person would have said yes, or said anything, is not known.
+    Expired,
     /// It counted, and only the application knows what it means: a payload that says
     /// nothing of `approved`, or none where the question asks for one.
     Unjudged,
@@ -357,7 +365,8 @@ pub enum Place {
 pub enum ToolOutcome {
     /// It ran to its end.
     Ran,
-    /// It gave an error. A part of its work may be done.
+    /// It gave an error, or the conversation went on while the page still ran it. A part
+    /// of its work may be done, and in the second case all of it.
     Failed,
     /// The page says that it did not start: the person did not allow it, or the page
     /// could not run it.
@@ -630,7 +639,7 @@ impl Audit {
             run: recorded_id(&of.run_id).into_owned(),
             event,
         });
-        let weight = json_size(&record).saturating_add(RECORD_WEIGHT);
+        let weight = memory_size(&record);
         let mut line = self.log.line();
         line.n += 1;
         (record.n, record.time) = (line.n, SystemTime::now());
@@ -643,7 +652,7 @@ impl Audit {
     }
 
     /// An answer for which the whole request is refused.
-    #[cfg_attr(not(feature = "axum"), allow(dead_code))]
+    #[cfg(feature = "axum")]
     pub(crate) fn refused_answer(
         &self,
         of: &Whose,
@@ -654,6 +663,9 @@ impl Audit {
         let (id, outcome) = match error {
             ResumeError::Expired { id } => (id, AnswerOutcome::TooLate),
             ResumeError::Answered { id } => (id, AnswerOutcome::AnsweredBefore),
+            ResumeError::NotPending { id } if thread.has_asked(id) => {
+                (id, AnswerOutcome::AnsweredBefore)
+            }
             ResumeError::NotPending { id } => (id, AnswerOutcome::NotAsked),
             ResumeError::Uncovered { id }
             | ResumeError::Repeated { id }
@@ -732,9 +744,12 @@ pub fn recorded_id(id: &str) -> Cow<'_, str> {
 
 /// What the server takes this answer for. What is in it is not checked against the
 /// schema of the question.
-fn judged(answer: &Answer) -> AnswerOutcome {
+fn judged(answer: &Answer, is_late: bool) -> AnswerOutcome {
     if answer.entry.status != ResumeEntryStatus::Resolved {
-        return AnswerOutcome::Declined;
+        return match is_late {
+            true => AnswerOutcome::Expired,
+            false => AnswerOutcome::Declined,
+        };
     }
     let Some(payload) = &answer.entry.payload else {
         return match answer.interrupt.response_schema {
@@ -767,6 +782,8 @@ pub(crate) struct RunAudit(Arc<RunLog>);
 struct RunLog {
     audit: Audit,
     of: Whose,
+    /// The questions that were answered when their time was over.
+    late: Vec<String>,
     state: Mutex<State>,
 }
 
@@ -798,10 +815,11 @@ impl PartialEq for RunAudit {
 
 #[cfg_attr(not(feature = "axum"), allow(dead_code))]
 impl RunAudit {
-    pub(crate) fn new(audit: Audit, of: Whose) -> Self {
+    pub(crate) fn new(audit: Audit, of: Whose, late: Vec<String>) -> Self {
         Self(Arc::new(RunLog {
             audit,
             of,
+            late,
             state: Mutex::default(),
         }))
     }
@@ -846,6 +864,44 @@ impl RunAudit {
         self.write(event);
     }
 
+    fn judged(&self, answer: &Answer) -> AnswerOutcome {
+        judged(answer, self.0.late.contains(&answer.interrupt.id))
+    }
+
+    fn answer(&self, answer: &Answer, code: Option<&'static str>) -> AuditEvent {
+        let settings = self.settings();
+        let payload = answer.entry.payload.as_ref();
+        AuditEvent::ApprovalAnswered {
+            question: recorded_id(&answer.interrupt.id).into_owned(),
+            name: Some(settings.name(&answer.interrupt.reason)),
+            outcome: self.judged(answer),
+            code,
+            entries: None,
+            payload: payload.map(|it| settings.json(Kept::Payload, it)),
+        }
+    }
+
+    /// The store failed, so the request is refused with this code. It may have the answers
+    /// all the same. They count then when they come again, and no record would say that a
+    /// person gave them.
+    pub(crate) fn unsaved(&self, answers: &[Answer], code: &'static str) {
+        for answer in answers {
+            self.write(self.answer(answer, Some(code)));
+        }
+    }
+
+    fn consent_of(&self, input: &TrustedInput, answer: &Answer) -> Consent {
+        let mut known = input.answers().iter().chain(input.repeated_answers());
+        Consent::Question {
+            question: recorded_id(&answer.interrupt.id).into_owned(),
+            // An answer from somewhere else allows nothing here.
+            answer: match known.any(|known| known == answer) {
+                true => self.judged(answer),
+                false => AnswerOutcome::NotAsked,
+            },
+        }
+    }
+
     /// The run is saved, and what its request brought counts now. The page says in
     /// `consents` why its tools ran.
     pub(crate) fn began(
@@ -859,20 +915,8 @@ impl RunAudit {
         let mut events = vec![AuditEvent::RunBegan {
             parent: parent.map(|id| recorded_id(id).into_owned()),
         }];
-        for answer in input.answers() {
-            events.push(AuditEvent::ApprovalAnswered {
-                question: recorded_id(&answer.interrupt.id).into_owned(),
-                name: Some(settings.name(&answer.interrupt.reason)),
-                outcome: judged(answer),
-                code: None,
-                entries: None,
-                payload: answer
-                    .entry
-                    .payload
-                    .as_ref()
-                    .map(|it| settings.json(Kept::Payload, it)),
-            });
-        }
+        let answers = input.answers().iter();
+        events.extend(answers.map(|answer| self.answer(answer, None)));
         for result in input.results() {
             let call = thread.call(&result.tool_call_id);
             let said = consents
@@ -897,7 +941,7 @@ impl RunAudit {
         let mut state = self.state();
         for answer in input.answers().iter().chain(input.repeated_answers()) {
             if let Some(call) = &answer.interrupt.tool_call_id {
-                let consent = consent_of(input, answer);
+                let consent = self.consent_of(input, answer);
                 state.consents.insert(call.clone(), consent);
             }
         }
@@ -1021,18 +1065,6 @@ fn result_of(settings: &Settings, content: &impl Serialize) -> Content {
     }
 }
 
-fn consent_of(input: &TrustedInput, answer: &Answer) -> Consent {
-    let mut known = input.answers().iter().chain(input.repeated_answers());
-    Consent::Question {
-        question: recorded_id(&answer.interrupt.id).into_owned(),
-        // An answer from somewhere else allows nothing here.
-        answer: match known.any(|known| known == answer) {
-            true => judged(answer),
-            false => AnswerOutcome::NotAsked,
-        },
-    }
-}
-
 /// What a person did on a surface, for [`TrustedInput::record_action`].
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
@@ -1152,7 +1184,7 @@ impl<'a> ToolUse<'a> {
         if let Some(call) = call {
             audit.state().told.insert(call.to_owned());
         }
-        let consent = self.answer.map(|answer| consent_of(self.input, answer));
+        let consent = self.answer.map(|it| audit.consent_of(self.input, it));
         if let Some(Consent::Question { question, answer }) = &consent {
             let mut before = self.input.repeated_answers().iter();
             audit.write(AuditEvent::ApprovalUsed {

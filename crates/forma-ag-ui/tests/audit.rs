@@ -38,6 +38,14 @@ impl Write for File {
     }
 }
 
+/// The records of a log file. A log begins with an empty line.
+fn read(text: &str) -> Vec<Value> {
+    let lines = text.lines().filter(|line| !line.is_empty());
+    lines
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
 /// A log and what is in it.
 struct Book {
     audit: Audit,
@@ -59,9 +67,7 @@ impl Book {
     }
 
     fn records(&self) -> Vec<Value> {
-        let text = self.text();
-        let lines = text.lines().map(|line| serde_json::from_str(line).unwrap());
-        lines.collect()
+        read(&self.text())
     }
 
     fn of(&self, event: &str) -> Vec<Value> {
@@ -416,6 +422,33 @@ async fn an_answer_says_what_the_server_took_it_for() {
 }
 
 #[tokio::test]
+async fn a_question_whose_time_ran_out_is_not_on_record_as_a_no() {
+    let shop = Shop::new();
+    for (thread, outcome) in [("late", "expired"), ("in-time", "declined")] {
+        let q = shop.asks("ada", thread).await;
+        // The page can send nothing else once the time is over, and sends it twice when it
+        // did not hear of the first run.
+        shop.server.run("ada", &no(thread, &q)).await;
+        shop.server.run("ada", &no(thread, &q)).await;
+        let of_thread = |event: &str| {
+            let mut records = shop.book.of(event);
+            records.retain(|it| it["thread"] == thread);
+            records
+        };
+        let said = of_thread("approval.answered");
+        assert_eq!((said.len(), &said[0]["outcome"]), (1, &json!(outcome)));
+        // What the agent wrote for the call says the same, each time.
+        let consents: Vec<_> = of_thread("tool.settled")
+            .iter()
+            .filter(|it| it["consent"].is_object())
+            .map(|it| it["consent"]["answer"].clone())
+            .collect();
+        assert_eq!(consents, [outcome, outcome]);
+    }
+    assert_eq!(shop.refunds.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn an_answer_that_does_not_count_is_on_record_as_one() {
     let shop = Shop::new();
     let last = || shop.book.of("approval.answered").pop().unwrap();
@@ -445,6 +478,25 @@ async fn an_answer_that_does_not_count_is_on_record_as_one() {
     let response = shop.server.post("ada", &yes("t", &q)).await;
     refused(response, 409, "INTERRUPT_ANSWERED").await;
     assert_eq!(last()["outcome"], "answeredBefore");
+
+    // An older one, beside the question that is open. This thread did ask it.
+    let next = shop.asks("ada", "t").await;
+    shop.server.run("ada", &no("t", &next)).await;
+    let open = shop.asks("ada", "t").await;
+    let entry = |id: &str| json!({"interruptId": id, "status": "cancelled"});
+    let both = json!({"messages": [], "resume": [entry(&q), entry(&open)]});
+    let response = shop.server.post("ada", &with(ask("t", ""), both)).await;
+    refused(response, 409, "INTERRUPT_NOT_PENDING").await;
+    let said = last();
+    assert_eq!(
+        (&said["outcome"], &said["question"], &said["entries"]),
+        (&json!("answeredBefore"), &json!(q), &json!(2))
+    );
+    // And one that nobody asked, in the same place.
+    let both = json!({"messages": [], "resume": [entry("made-up"), entry(&open)]});
+    let response = shop.server.post("ada", &with(ask("t", ""), both)).await;
+    refused(response, 409, "INTERRUPT_NOT_PENDING").await;
+    assert_eq!(last()["outcome"], "notAsked");
 
     // Somebody else says yes to a question of Ada's.
     let q = shop.asks("ada", "t2").await;
@@ -503,8 +555,7 @@ async fn what_was_approved_is_on_record_before_the_work_begins() {
             let look = async {
                 assert!(audit.flush(WAIT));
                 let text = String::from_utf8(file.0.lock().unwrap().clone()).unwrap();
-                let lines = text.lines().map(|it| serde_json::from_str(it).unwrap());
-                *sees.lock().unwrap() = lines.collect::<Vec<Value>>();
+                *sees.lock().unwrap() = read(&text);
                 Err::<(), _>("the bank said no")
             };
             let refund = input.tool("issue_refund").under(answer).run(look).await;
@@ -1146,6 +1197,36 @@ async fn a_sink_that_blocks_holds_up_no_run() {
         .all(|pair| pair[1].0 == pair[0].0 + pair[1].1 + 1));
 }
 
+#[tokio::test]
+async fn small_values_that_are_kept_count_as_the_memory_they_take() {
+    let (let_go, held) = mpsc::channel::<()>();
+    let audit = Audit::new(Bad(move |_: &AuditRecord| {
+        let _ = held.recv(); // until the test lets go
+        Ok(())
+    }))
+    .keep(Kept::Context);
+    let endpoint = RunEndpoint::new(MemoryThreadStore::new()).audit(audit.clone());
+    let server = Server::new(endpoint, |input, run| async move {
+        // 64 kB of text, and a megabyte of values.
+        let context = Map::from_iter([("a".to_owned(), json!(vec![0; 32_000]))]);
+        input.record_action(PersonAction::Taken {
+            name: "pick",
+            surface_id: "s",
+            component_id: "c",
+            timestamp: "2026-12-25T10:00:00Z",
+            context: &context,
+        });
+        let _ = run.complete().await;
+    });
+    for _ in 0..12 {
+        server.run("ada", &ask("t", "Go")).await;
+    }
+    // Twelve of them are more than the 8 MiB that may wait.
+    assert!(audit.lost() > 0, "12 MB wait");
+    drop(let_go);
+    assert!(audit.flush(WAIT));
+}
+
 fn unlimited() -> forma_ag_ui::Limits {
     forma_ag_ui::Limits {
         requests_per_minute: usize::MAX,
@@ -1270,6 +1351,146 @@ async fn a_question_that_was_not_saved_was_never_asked() {
     assert_eq!(shop.book.records().len(), 3);
 }
 
+/// What a store does after it has written the save that brings an answer.
+#[derive(Clone, Copy, PartialEq)]
+enum Then {
+    /// Says so when the test lets it.
+    Waits,
+    Hangs,
+    Fails,
+}
+
+/// The third save of a thread brings the answer: the run that asks has two.
+struct Slow {
+    store: MemoryThreadStore,
+    then: Then,
+    saves: AtomicUsize,
+    has_written: Arc<tokio::sync::Notify>,
+    goes_on: Arc<tokio::sync::Notify>,
+}
+
+impl ThreadStore for Slow {
+    fn load<'a>(
+        &'a self,
+        owner: &'a str,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Stored>, StoreError>> {
+        self.store.load(owner, id)
+    }
+    fn save<'a>(
+        &'a self,
+        owner: &'a str,
+        id: &'a str,
+        over: Option<u64>,
+        thread: &'a Thread,
+    ) -> BoxFuture<'a, Result<u64, StoreError>> {
+        Box::pin(async move {
+            let saved = self.store.save(owner, id, over, thread).await;
+            if self.saves.fetch_add(1, Ordering::SeqCst) == 2 {
+                self.has_written.notify_one();
+                match self.then {
+                    Then::Waits => self.goes_on.notified().await,
+                    Then::Hangs => std::future::pending().await,
+                    Then::Fails => return Err(StoreError::Failed("no word came back".into())),
+                }
+            }
+            saved
+        })
+    }
+    fn delete<'a>(&'a self, owner: &'a str, id: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.store.delete(owner, id)
+    }
+    fn delete_owner<'a>(&'a self, owner: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.store.delete_owner(owner)
+    }
+}
+
+/// Ada says yes, and hears nothing. Gives what the log has of her answer by then, and the
+/// records of the run that has the same answer again.
+async fn yes_and_no_word(then: Then) -> (Vec<Value>, Vec<Value>) {
+    let has_written = Arc::new(tokio::sync::Notify::new());
+    let goes_on = Arc::new(tokio::sync::Notify::new());
+    let shop = shop_over(Slow {
+        store: MemoryThreadStore::new(),
+        then,
+        saves: AtomicUsize::new(0),
+        has_written: Arc::clone(&has_written),
+        goes_on: Arc::clone(&goes_on),
+    });
+    let q = shop.asks("ada", "t").await;
+    let request = yes("t", &q);
+    let run = request["runId"].as_str().unwrap().to_owned();
+    if then == Then::Fails {
+        refused(shop.server.post("ada", &request).await, 503, "STORE_FAILED").await;
+    } else {
+        // The connection breaks when the store has the answer and has not said so.
+        let server = shop.server.clone();
+        let connection = tokio::spawn(async move { server.post("ada", &request).await });
+        has_written.notified().await;
+        connection.abort();
+        assert!(connection.await.unwrap_err().is_cancelled());
+        goes_on.notify_one();
+    }
+    if then == Then::Waits {
+        shop.book.after(&run).await;
+    }
+    // While the thread is busy the page tries again. The clock of the test goes by itself.
+    let begun = tokio::time::Instant::now();
+    let events = loop {
+        assert!(begun.elapsed() < WAIT, "the thread stays closed");
+        let response = shop.server.post("ada", &yes("t", &q)).await;
+        if response.status() != 409 {
+            break events(response).await;
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    };
+    assert_eq!(events.last().unwrap()["outcome"]["type"], "success");
+    assert_eq!(shop.refunds.load(Ordering::SeqCst), 1);
+    let mut first = shop.book.records();
+    let mut second = first.split_off(4);
+    first = second.clone();
+    first.retain(|it| it["run"] == run);
+    second.retain(|it| it["run"] != run);
+    // Whoever looks for the yes finds it, before the refund, and once.
+    let said = shop.book.of("approval.answered");
+    let used = shop.book.of("approval.used");
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(
+        (&said[0]["question"], &said[0]["outcome"], &said[0]["owner"]),
+        (&json!(q), &json!("approved"), &json!("ada"))
+    );
+    assert_eq!((used.len(), &used[0]["again"]), (1, &json!(true)));
+    assert!(said[0]["n"].as_u64() < used[0]["n"].as_u64());
+    (first, second)
+}
+
+const AGAIN: [&str; 4] = ["run.began", "approval.used", "tool.settled", "run.ended"];
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_was_saved_is_on_record_when_the_connection_broke_meanwhile() {
+    let (first, second) = yes_and_no_word(Then::Waits).await;
+    assert_eq!(
+        kinds(&first),
+        ["run.began", "approval.answered", "run.ended"]
+    );
+    assert_eq!(
+        (&first[2]["outcome"], &first[2]["stoppedBy"]),
+        (&json!("cancelled"), &json!("page"))
+    );
+    assert_eq!(kinds(&second), AGAIN);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_a_failing_store_may_have_is_on_record_with_the_failure() {
+    // One that hangs also lets go of the thread, or the second yes would never get through.
+    for then in [Then::Fails, Then::Hangs] {
+        let (first, second) = yes_and_no_word(then).await;
+        assert_eq!(kinds(&first), ["approval.answered"]);
+        assert_eq!(first[0]["code"], "STORE_FAILED");
+        assert_eq!(kinds(&second), AGAIN);
+    }
+}
+
 #[tokio::test]
 async fn a_run_that_was_dropped_and_not_saved_says_that_it_was_not_saved() {
     let book = Book::new();
@@ -1349,11 +1570,39 @@ async fn a_line_that_was_cut_spoils_no_other_line() {
     let text = String::from_utf8(file.0.lock().unwrap().clone()).unwrap();
     let lines: Vec<Option<u64>> = text
         .lines()
+        .filter(|line| !line.is_empty())
         .map(|line| serde_json::from_str::<Value>(line).ok()?["n"].as_u64())
         .collect();
     // The first is whole, the second broke off, the third found the disk full.
     assert_eq!(lines, [Some(1), None, Some(4)]);
     assert!(text.ends_with('\n') && audit.lost() == 2, "{text}");
+}
+
+#[tokio::test]
+async fn a_line_that_the_server_before_left_half_spoils_no_record_of_the_next() {
+    let run = |audit: Audit| async move {
+        let endpoint = RunEndpoint::new(MemoryThreadStore::new()).audit(audit.clone());
+        let server = Server::answering(endpoint);
+        server.run("ada", &ask("t", "Go")).await;
+        assert!(audit.flush(WAIT));
+        assert_eq!(audit.lost(), 0);
+    };
+    let file = File::default();
+    run(Audit::new(JsonLines::new(file.clone()))).await;
+    // The process died in the middle of the last line.
+    let whole = file.0.lock().unwrap().len();
+    file.0.lock().unwrap().truncate(whole - 20);
+    run(Audit::new(JsonLines::new(file.clone()))).await;
+
+    let text = String::from_utf8(file.0.lock().unwrap().clone()).unwrap();
+    let lines = text.lines().filter(|line| !line.is_empty());
+    let read: Vec<Option<Value>> = lines.map(|it| serde_json::from_str(it).ok()).collect();
+    let events: Vec<_> = read
+        .iter()
+        .map(|it| it.as_ref().map(|it| it["event"].as_str().unwrap()))
+        .collect();
+    let (began, ended) = (Some("run.began"), Some("run.ended"));
+    assert_eq!(events, [began, None, began, ended], "{text}");
 }
 
 #[test]
