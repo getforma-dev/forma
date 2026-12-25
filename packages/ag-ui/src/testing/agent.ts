@@ -54,17 +54,29 @@ export function scriptAgent(...answers: Answer[]): ScriptedAgent {
     get open() { return open; },
     answer(...more) { answers.push(...more); },
     async fetch(url, init) {
+      const signal = init?.signal;
+      // It was given up before it went out, so the agent hears nothing of it.
+      signal?.throwIfAborted();
       const request = requestIn(init?.body);
       if (request === undefined) throw new Error(`the scripted agent was asked for something that is no run: ${init?.method ?? 'GET'} ${url instanceof Request ? url.url : String(url)}`);
       requests.push(request);
       const next = answers.shift();
       if (next === undefined) throw new Error(`the script has no answer to request ${requests.length} of the page (run "${request.runId}")`);
-      const answer = typeof next === 'function' ? await next(request) : next;
+      const answer = typeof next === 'function' ? await untilGivenUp(async () => next(request), signal) : next;
       if (answer instanceof Response) return answer;
       open += 1;
-      return new Response(play(whole(request, answer), init?.signal, () => { open -= 1; }), { headers: { 'Content-Type': 'text/event-stream' } });
+      return new Response(play(whole(request, answer), signal, () => { open -= 1; }), { headers: { 'Content-Type': 'text/event-stream' } });
     },
   };
+}
+
+/** What `work` gives, or the reason of the signal as soon as the request is given up, whatever `work` still does. */
+function untilGivenUp<T>(work: () => Promise<T>, signal: AbortSignal | null | undefined): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = (): void => reject(signal?.reason);
+    signal?.addEventListener('abort', abort);
+    void work().then(resolve, reject).finally(() => signal?.removeEventListener('abort', abort));
+  });
 }
 
 /** The page may ask for other things with the same `fetch`. */

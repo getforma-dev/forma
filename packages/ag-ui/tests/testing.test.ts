@@ -117,17 +117,27 @@ describe('scriptAgent', () => {
 
   it('gives up as a browser does when whoever reads it ends the request, and leaves no timer', async () => {
     vi.useFakeTimers();
-    const agent = scriptAgent([pause(60_000)], [hang]);
-    for (const early of [false, true]) {
+    let went = 0;
+    const agent = scriptAgent([pause(60_000)], [hang], () => new Promise(() => { went += 1; }), async () => { went += 1; throw new TypeError('offline'); });
+    for (let count = 0; count < 4; count += 1) {
       const giveUp = new AbortController();
-      if (early) giveUp.abort(new Error('gone'));
-      const { body } = await agent.fetch('/run', { body: JSON.stringify(REQUEST), signal: giveUp.signal });
-      const reading = expect(new Response(body).text()).rejects.toThrow('gone');
+      const request = { body: JSON.stringify(REQUEST), signal: giveUp.signal };
+      const reading = expect(agent.fetch('/run', request).then(({ body }) => new Response(body).text()), String(count)).rejects.toThrow(count === 3 ? 'offline' : 'gone');
       await vi.advanceTimersByTimeAsync(0);
       giveUp.abort(new Error('gone'));
       await reading;
       expect([agent.open, vi.getTimerCount()]).toEqual([0, 0]);
     }
+    expect([agent.requests.length, went]).toEqual([4, 2]);
+  });
+
+  it('never gets a request that was given up before it was sent, and keeps the answer for the next', async () => {
+    const agent = scriptAgent(refuse(409, 'THREAD_BUSY'));
+    const send = (signal?: AbortSignal) => agent.fetch('/run', { body: JSON.stringify(REQUEST), signal: signal ?? null });
+    await expect(send(AbortSignal.abort())).rejects.toMatchObject({ name: 'AbortError' });
+    expect(agent.requests).toEqual([]);
+    expect((await send()).status).toBe(409);
+    expect(agent.requests).toHaveLength(1);
   });
 });
 
