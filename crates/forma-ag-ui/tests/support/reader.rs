@@ -27,6 +27,8 @@ pub(crate) struct Reader {
     results: BTreeSet<String>,
     state: Value,
     activities: BTreeMap<String, (Value, Value)>,
+    /// The text of each message and the arguments of each call, by `text/id` and `call/id`.
+    texts: BTreeMap<String, String>,
 }
 
 fn text<'a>(event: &'a Value, name: &str) -> &'a str {
@@ -47,11 +49,24 @@ impl Reader {
             results: BTreeSet::new(),
             state,
             activities: BTreeMap::new(),
+            texts: BTreeMap::new(),
         }
     }
 
     pub(crate) fn is_over(&self) -> bool {
         matches!(self.phase, "finished" | "failed")
+    }
+
+    /// The state the page has now.
+    #[allow(dead_code)] // not every test asks
+    pub(crate) fn state(&self) -> &Value {
+        &self.state
+    }
+
+    /// The text of a message (`text/id`) or the arguments of a call (`call/id`) that the page has been sent.
+    #[allow(dead_code)]
+    pub(crate) fn shown(&self, key: &str) -> Option<&str> {
+        self.texts.get(key).map(String::as_str)
     }
 
     /// Reads one event off the wire. After an `Err` the stream is broken.
@@ -311,16 +326,19 @@ impl Reader {
                 return Err(format!("{key} reopened as something else"));
             }
         }
+        self.texts.entry(key.clone()).or_default();
         self.open.insert(key.clone(), event.clone());
         self.seen.insert(key, event.clone());
         Ok(())
     }
 
-    fn continued(&self, key: &str, event: &Value) -> Result<(), String> {
+    fn continued(&mut self, key: &str, event: &Value) -> Result<(), String> {
         let start = self.open.get(key).ok_or(format!("{key} is not open"))?;
         if !event["subagentRunId"].is_null() && event["subagentRunId"] != start["subagentRunId"] {
             return Err(format!("{key} has another owner"));
         }
+        let shown = self.texts.entry(key.to_owned()).or_default();
+        shown.push_str(text(event, "delta"));
         Ok(())
     }
 
@@ -334,6 +352,7 @@ impl Reader {
         if messages.iter().any(|message| message["role"] == "activity") {
             self.activities.clear();
         }
+        self.texts.clear();
         for message in messages {
             let id = text(message, "id").to_owned();
             let role = text(message, "role");
@@ -344,6 +363,8 @@ impl Reader {
                 continue;
             }
             self.activities.remove(&id);
+            self.texts
+                .insert(format!("text/{id}"), text(message, "content").to_owned());
             let call = text(message, "toolCallId").to_owned();
             if role == "tool" && self.calls.contains(&call) && self.is_page_call(&call) {
                 return Err("a made-up answer to a page tool".into());
@@ -358,6 +379,9 @@ impl Reader {
                     "parentMessageId": id,
                     "subagentRunId": message["subagentRunId"],
                 });
+                let arguments = text(&call["function"], "arguments").to_owned();
+                self.texts
+                    .insert(format!("call/{}", text(call, "id")), arguments);
                 self.seen
                     .entry(format!("call/{}", text(call, "id")))
                     .or_insert(start);

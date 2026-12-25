@@ -23,7 +23,6 @@ const MAX_DEPTH: usize = 64;
 const MAX_ID: usize = 256;
 const MAX_STATE: usize = 100_000;
 const KEPT_MESSAGES: usize = 200;
-const KEPT_BYTES: usize = 4_194_304;
 const KEPT_ACTIVITIES: usize = 64;
 
 /// Levels of objects and lists, as the reader of a request counts them.
@@ -160,8 +159,12 @@ fn is_kept_right(thread: &Thread) {
         Some(thread),
         "a thread comes back from a store as it was"
     );
-    assert!(thread.entries().len() <= KEPT_MESSAGES && kept.len() <= 4 * KEPT_BYTES);
-    assert!(thread.activities().count() <= KEPT_ACTIVITIES);
+    let (messages, activities) = (thread.entries().len(), thread.activities().count());
+    assert!(messages <= KEPT_MESSAGES, "{messages} messages are kept");
+    assert!(
+        activities <= KEPT_ACTIVITIES,
+        "{activities} activities are kept"
+    );
     assert!(thread
         .state()
         .is_none_or(|state| count_values(state) <= MAX_STATE));
@@ -181,6 +184,42 @@ fn is_kept_right(thread: &Thread) {
             );
         }
     }
+}
+
+/// The thread keeps what the page was shown, or a reload would show the person something else.
+fn is_as_shown(thread: &Thread, page: &Reader) {
+    match thread.state() {
+        Some(state) => assert_eq!(state, page.state(), "another state than the page has"),
+        // One that no single event brings is not kept.
+        None => {
+            let state = page.state();
+            let is_large = count_values(state) > MAX_STATE || state.to_string().len() > 1_000_000;
+            assert!(
+                is_large || depth(state) + 1 > MAX_DEPTH,
+                "the state is not kept: {state}"
+            );
+        }
+    }
+    for entry in thread.entries() {
+        let message = serde_json::to_value(&entry.message).expect("a message is JSON");
+        let mut texts = vec![(
+            format!("text/{}", text(&message["id"])),
+            &message["content"],
+        )];
+        for call in message["toolCalls"].as_array().into_iter().flatten() {
+            let arguments = &call["function"]["arguments"];
+            texts.push((format!("call/{}", text(&call["id"])), arguments));
+        }
+        for (key, kept) in texts {
+            if let Some(shown) = page.shown(&key) {
+                assert_eq!(text(kept), shown, "another text of {key} than the page has");
+            }
+        }
+    }
+}
+
+fn text(value: &Value) -> &str {
+    value.as_str().unwrap_or_default()
 }
 
 pub(crate) fn exercise_thread(input: &[u8]) -> bool {
@@ -266,7 +305,8 @@ async fn conversation(turns: &[Value]) -> bool {
             );
             continue;
         }
-        let page_tools = if server.runs() > runs {
+        let is_run = server.runs() > runs;
+        let page_tools = if is_run {
             server
                 .last_input()
                 .page_tools()
@@ -276,14 +316,18 @@ async fn conversation(turns: &[Value]) -> bool {
         } else {
             Vec::new()
         };
-        let state = if server.runs() > runs {
+        let state = if is_run {
             server.last_input().state().clone()
         } else {
             turn["input"]["state"].clone()
         };
-        reads(&body, &page_tools, state);
+        let page = reads(&body, &page_tools, state);
         if let Some(stored) = &after {
             is_kept_right(&stored.thread);
+            // Without a run of the agent the thread has its own state still, and the page what it sent.
+            if is_run {
+                is_as_shown(&stored.thread, &page);
+            }
         }
         // A page that is loaded again gets the conversation, and that changes nothing.
         let response = server
@@ -293,7 +337,21 @@ async fn conversation(turns: &[Value]) -> bool {
             let body = to_bytes(response.into_body(), usize::MAX)
                 .await
                 .expect("a body");
-            reads(&body, &[], json!({}));
+            let page = reads(&body, &[], json!({}));
+            if let Some(Stored { thread, .. }) = &after {
+                if thread.state().is_some() {
+                    is_as_shown(thread, &page);
+                }
+                // What does not fit into one event is left out, and the snapshot says so.
+                let size = json!(thread).to_string().len();
+                if size < 1_000_000 && !String::from_utf8_lossy(&body).contains("leftOut") {
+                    for entry in thread.entries() {
+                        let id = json!(entry.message)["id"].clone();
+                        let shown = page.shown(&format!("text/{}", text(&id)));
+                        assert!(shown.is_some(), "a page is not told of the message {id}");
+                    }
+                }
+            }
         }
         let last = load(thread_id).await;
         assert_eq!(
@@ -315,8 +373,8 @@ fn is_same(one: Option<&Stored>, other: Option<&Stored>) -> Result<(), String> {
     }
 }
 
-/// Reads a response as the standard asks a page to.
-fn reads(body: &[u8], page_tools: &[String], state: Value) {
+/// Reads a response as the standard asks a page to, and gives the page as it is then.
+fn reads(body: &[u8], page_tools: &[String], state: Value) -> Reader {
     let names: Vec<&str> = page_tools.iter().map(String::as_str).collect();
     let mut page = Reader::new(&names, state);
     let text = std::str::from_utf8(body).expect("a stream is UTF-8");
@@ -343,4 +401,5 @@ fn reads(body: &[u8], page_tools: &[String], state: Value) {
         events > 1 && page.is_over(),
         "a stream that does not end: {text}"
     );
+    page
 }

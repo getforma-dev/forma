@@ -9,18 +9,22 @@ whether it was taken, and fails when a property does not hold. That nothing pani
 |---|---|---|
 | `request` | The bytes of a request | What `parse_input` takes, it takes again when it is written from its type. A refusal is one of the fixed ones. Depth, messages and ids are under their caps |
 | `patch` | `{ state, patch }` | The guard of a run makes of it what a plain reading of RFC 6902 makes, in one event as in one event for each operation. A patch that is refused changes nothing |
-| `thread` | A list of requests, each with what the agent sends in its run | Every response is a stream that the reader of the tests takes, or a refusal that reached no agent and changed nothing. The thread that is kept has no message twice and no result without its call, stays under its caps, and comes back from JSON as it was. A page that asks for the conversation changes nothing |
+| `thread` | A list of requests, each with what the agent sends in its run | Every response is a stream that the reader of the tests takes, or a refusal that reached no agent and changed nothing. The thread that is kept has no message twice and no result without its call, stays under its caps, and comes back from JSON as it was. Its state, its texts and the arguments of its calls are those that the page was sent. A page that asks for the conversation gets the same, and changes nothing |
 | `pointer` | A data path | The path is the same when it is written again, and what is written there stands there |
 | `pattern` | A pattern of `regex` | One answer from the check, from a surface, and for the same pattern in a group |
-| `catalog` | A catalog document | It is taken again after a round trip, or refused at a place that is in the document |
-| `messages` | `{ catalogs?, messages }` | A message is taken whole or changes nothing, a refusal names a place, and what the strict settings take the others take. What was taken is taken again when it is written from its type, and does the same |
-| `page` | `{ messages, action, data, capabilities }` | An action, returned data and capabilities are what was offered, or refused. A press counts once, and none counts on a surface that is gone |
+| `catalog` | A catalog document | It is taken again after a round trip, and no name in it is a prototype key or has a space or a sign, or it is refused at a place that is in the document |
+| `messages` | `{ catalogs?, messages }`, where the id of the Basic Catalog stands for it | A message is taken whole or changes nothing, stays under its caps, a refusal names a place, and what the strict settings take the others take. What was taken is taken again when it is written from its type, and does the same |
+| `page` | `{ messages, asked, action, data, capabilities }` | An action is one that its component offers, with every entry as the server wrote it, and no binding where the page chose the value. Data comes back only of the surfaces in `asked`. All else is refused. A press counts once, and none counts on a surface that is gone |
 | `differ` | `{ old, new }`: two surfaces | `diff(old, new)` applied to `old` is `new`, in no more bytes than a paint. A surface does not differ from itself |
 
 What a target holds an input to is with the tests of its crate:
 [`forma-a2ui`](../../crates/forma-a2ui/tests/support/fuzz.rs) and
 [`forma-ag-ui`](../../crates/forma-ag-ui/tests/support/fuzz.rs). `tests/fuzz.rs` of each crate runs them for two
 seconds each on the stable compiler, so every pull request does.
+
+An input has at most 64 KiB, so some caps are out of reach here: 10,000 components, 1 MiB of returned data, and the
+4 MiB of a thread. `the_33rd_surface_and_the_10_001st_component_are_refused` and the other tests of the two crates hold
+those. Every other cap that a target asserts is crossed by a seed or by a small change to one.
 
 The inputs start from the conformance fixtures, the examples of the Basic Catalog and the shared cases
 ([`src/seeds.rs`](src/seeds.rs)), and none is committed twice. JSON is changed as a tree
@@ -47,7 +51,7 @@ one second each in `npm test`:
 |---|---|
 | `packages/ag-ui/tests/fuzz/framing.test.ts` | The same events, wherever the bytes are cut, and those of a plain reading of the standard |
 | `packages/ag-ui/tests/fuzz/events.test.ts` | Every run ends, no defect of the page is behind it, and what the application sees is what the schema describes |
-| `packages/ag-ui/tests/fuzz/patch.test.ts` | A patch is applied whole or not at all, one operation at a time gives the same, and what was given is not changed |
+| `packages/ag-ui/tests/fuzz/patch.test.ts` | A patch is applied whole or not at all, one operation at a time gives the same, no path goes through a prototype key, and what was given is not changed. It compares the package only with itself. `e2e/agent-ui/fuzz.test.mjs` compares it with a second reading of RFC 6902 |
 | `packages/a2ui/tests/fuzz/template.test.ts` | The parts of a template are the same when they are written again |
 | `packages/a2ui/tests/fuzz/data.test.ts` | A write stands where it was made, and exactly those are told who see a change |
 | `packages/a2ui/tests/fuzz/messages.test.ts` | As `messages` above, and one list of messages does what they do one by one |
@@ -61,7 +65,8 @@ they are named there.
 
 ## A finding
 
-The message of a failed test has the input, made small. For libFuzzer, `cargo fuzz tmin` makes it small. Write a test with
+The message of a failed test has the seed of the run and the input, made small as long as it fails at the same place. The
+tests of the page also say what the input was at first. For libFuzzer, `cargo fuzz tmin` makes it small. Write a test with
 it beside the code that is wrong, named for what has to hold, and fix the code. A difference between the two sides is
 a finding about one of them: the sentence of the standard decides which, and the case goes to
 [`spec/agent-ui/corpus/validation/`](../../spec/agent-ui/corpus/validation/README.md), which both read.

@@ -11,18 +11,18 @@ use forma_a2ui::types::{AgentToRendererMessage, ErrorCode};
 use forma_a2ui::{
     check_component, check_message, check_pattern, decode_action, diff, pointer, read_data_model,
     read_message, read_older_keys, read_renderer_capabilities, refusal_of, ActionError, Catalog,
-    Difference, IssuedActions, PatternRefusal, Problem, Scope, ServedCatalogs, Surface,
-    ValidationConfig, Validator,
+    DecodedAction, Difference, IssuedActions, PatternRefusal, Problem, Scope, ServedCatalogs,
+    Surface, ValidationConfig, Validator,
 };
 use serde_json::{json, Value};
 
 /// `docs/design/agent-ui/SECURITY.md`, section 6.
 const MAX_DEPTH: usize = 50;
 const MAX_CATALOG_DEPTH: usize = 64;
-const MAX_COMPONENTS: usize = 10_000;
+const MAX_LIST: usize = 10_001; // its last index is 10,000
+const MAX_ID: usize = 1_024;
 const MAX_SURFACES: usize = 32;
 const MAX_PROBLEMS: usize = 100;
-const MAX_RETURNED: usize = 1_048_576;
 const MAX_CHANGES: usize = 200;
 
 static BASIC: LazyLock<Arc<Catalog>> = LazyLock::new(|| {
@@ -39,6 +39,14 @@ fn depth(value: &Value) -> usize {
             .map(|member| 1 + depth(member))
             .max()
             .unwrap_or(0),
+        _ => 0,
+    }
+}
+
+fn longest_list(value: &Value) -> usize {
+    match value {
+        Value::Array(items) => items.iter().map(longest_list).fold(items.len(), usize::max),
+        Value::Object(object) => object.values().map(longest_list).max().unwrap_or(0),
         _ => 0,
     }
 }
@@ -131,6 +139,7 @@ pub fn exercise_pointer(input: &[u8]) -> bool {
                 "{data}"
             );
             assert!(depth(&data) <= MAX_DEPTH);
+            assert!(longest_list(&data) <= MAX_LIST, "a list past its cap");
         }
         Err(problems) => are_reasons(&problems),
     }
@@ -165,6 +174,15 @@ pub fn exercise_pattern(input: &[u8]) -> bool {
     answer.is_ok()
 }
 
+/// What is plain to see of a name in a catalog. Which letters beyond ASCII are none is not judged here.
+fn is_name(name: &str) -> bool {
+    let is_part = |it: char| it == '_' || it.is_ascii_alphanumeric() || !it.is_ascii();
+    !name.is_empty()
+        && !name.starts_with(|first: char| first.is_ascii_digit())
+        && name.chars().all(is_part)
+        && !pointer::is_prototype_key(name)
+}
+
 pub fn exercise_catalog(input: &[u8]) -> bool {
     let Ok(document) = serde_json::from_slice::<Value>(input) else {
         return false;
@@ -186,6 +204,13 @@ pub fn exercise_catalog(input: &[u8]) -> bool {
     let again = Catalog::from_json(&again).expect("a catalog that was taken is taken again");
     assert!(again.components().keys().eq(catalog.components().keys()));
     assert!(again.functions().keys().eq(catalog.functions().keys()));
+    let mut names = catalog
+        .components()
+        .keys()
+        .chain(catalog.functions().keys());
+    if let Some(name) = names.find(|name| !is_name(name)) {
+        panic!("{name:?} is the name of something");
+    }
     for name in catalog.components().keys() {
         assert!(
             document["components"].get(name).is_some(),
@@ -202,15 +227,16 @@ pub fn exercise_catalog(input: &[u8]) -> bool {
     true
 }
 
-/// The catalogs that an input brings, or the Basic Catalog.
+/// The catalogs that an input brings, where the id of the Basic Catalog stands for it, or that one alone.
 fn catalogs_of(input: &Value) -> Option<Vec<Arc<Catalog>>> {
     let Some(documents) = input.get("catalogs").and_then(Value::as_array) else {
         return Some(vec![Arc::clone(&BASIC)]);
     };
-    let read = documents
-        .iter()
-        .map(|document| Catalog::from_json(document).map(Arc::new));
-    read.collect::<Result<_, _>>().ok()
+    let read = documents.iter().map(|document| match document {
+        Value::String(id) => (id == BASIC.id()).then(|| Arc::clone(&BASIC)),
+        document => Catalog::from_json(document).ok().map(Arc::new),
+    });
+    read.collect()
 }
 
 /// Everything that can be read from the surfaces.
@@ -281,9 +307,12 @@ pub fn exercise_messages(input: &[u8]) -> bool {
                 }
                 Ok(()) => {
                     let after = contents(page);
-                    assert!(after.len() <= MAX_SURFACES);
-                    for (_, components, data) in after.values() {
-                        assert!(components.len() <= MAX_COMPONENTS && depth(data) <= MAX_DEPTH);
+                    assert!(depth(message) <= MAX_DEPTH, "a message past its depth");
+                    assert!(after.len() <= MAX_SURFACES, "{} surfaces", after.len());
+                    for (id, (_, components, data)) in &after {
+                        assert!(depth(data) <= MAX_DEPTH && longest_list(data) <= MAX_LIST);
+                        let mut ids = components.keys().chain([id]);
+                        assert!(ids.all(|id| id.len() <= MAX_ID), "an id past its length");
                     }
                     if index == 2 {
                         continue; // it lets through what the types do not hold
@@ -339,6 +368,75 @@ pub fn exercise_messages(input: &[u8]) -> bool {
     all_taken
 }
 
+/// Every event that a component names, wherever it stands in it.
+fn events(value: &Value) -> Vec<&Value> {
+    let inside: Vec<&Value> = match value {
+        Value::Array(items) => items.iter().collect(),
+        Value::Object(object) => object.values().collect(),
+        _ => Vec::new(),
+    };
+    let own = value.get("event");
+    own.into_iter()
+        .chain(inside.into_iter().flat_map(events))
+        .collect()
+}
+
+fn holds_binding(value: &Value) -> bool {
+    match value {
+        Value::Array(items) => items.iter().any(holds_binding),
+        Value::Object(object) => object.iter().any(|(name, member)| {
+            ["@path", "@call"].contains(&name.as_str()) || holds_binding(member)
+        }),
+        _ => false,
+    }
+}
+
+/// Whether a value that was handed on is what the server wrote, and a plain value where it wrote a binding.
+fn is_as_offered(offered: &Value, got: Option<&Value>) -> bool {
+    match (offered, got) {
+        (Value::Object(object), _)
+            if object.contains_key("@path") || object.contains_key("@call") =>
+        {
+            !got.is_some_and(holds_binding)
+        }
+        (Value::Object(object), Some(Value::Object(got))) => {
+            // A name that starts with an `@` is written with two.
+            let plain = |name: &String| match name.strip_prefix("@@") {
+                Some(rest) => format!("@{rest}"),
+                None => name.clone(),
+            };
+            let names: Vec<String> = object.keys().map(plain).collect();
+            got.keys().all(|name| names.contains(name))
+                && names
+                    .iter()
+                    .zip(object.values())
+                    .all(|(name, offered)| is_as_offered(offered, got.get(name)))
+        }
+        (Value::Array(items), Some(Value::Array(got))) => {
+            items.len() == got.len()
+                && items
+                    .iter()
+                    .zip(got)
+                    .all(|(offered, got)| is_as_offered(offered, Some(got)))
+        }
+        _ => got == Some(offered),
+    }
+}
+
+/// Whether a surface offers what was decoded.
+fn is_offered(decoded: &DecodedAction, page: &Validator) -> bool {
+    let surface = page.surface(&decoded.surface_id);
+    let component = surface.and_then(|surface| surface.component(&decoded.component_id));
+    let context = Value::Object(decoded.context.clone());
+    let said = decoded.user_message.as_ref().map(|said| json!(said));
+    component.into_iter().flat_map(events).any(|event| {
+        let offered = event.get("context").cloned().unwrap_or(json!({}));
+        event["name"] == json!(decoded.name)
+            && is_as_offered(&offered, Some(&context))
+            && (said.is_none() || is_as_offered(&event["userMessage"], said.as_ref()))
+    })
+}
+
 pub fn exercise_page(input: &[u8]) -> bool {
     let Ok(input) = serde_json::from_slice::<Value>(input) else {
         return false;
@@ -350,8 +448,17 @@ pub fn exercise_page(input: &[u8]) -> bool {
     }
     let mut issued = IssuedActions::default();
     let ids: Vec<String> = page.surface_ids().map(str::to_owned).collect();
+    // The surfaces that the application asks for their data.
+    let asked: Vec<&str> = input["asked"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let returns_data = |id: &str| asked.contains(&id);
     for id in &ids {
-        issued.issue_state(id, page.surface(id).expect("an id of its own"), true);
+        let state = page.surface(id).expect("an id of its own");
+        issued.issue_state(id, state, returns_data(id));
     }
     let kept = serde_json::to_string(&issued).expect("the record is JSON");
     assert_eq!(
@@ -367,6 +474,7 @@ pub fn exercise_page(input: &[u8]) -> bool {
                 ids.contains(&decoded.surface_id),
                 "an action on a surface that is not there"
             );
+            assert!(is_offered(&decoded, &page), "nobody offered {decoded:?}");
             let sent = action["context"]
                 .as_object()
                 .expect("an action has a context");
@@ -391,7 +499,7 @@ pub fn exercise_page(input: &[u8]) -> bool {
             issued.issue_state(
                 &decoded.surface_id,
                 page.surface(&decoded.surface_id).expect("it is there"),
-                true,
+                returns_data(&decoded.surface_id),
             );
             true
         }
@@ -424,14 +532,14 @@ pub fn exercise_page(input: &[u8]) -> bool {
     match read_data_model(&input["data"], &issued) {
         Ok(model) => {
             assert!(
-                model.surfaces.keys().all(|id| ids.contains(id)),
-                "data of a surface that is not there"
+                model
+                    .surfaces
+                    .keys()
+                    .all(|id| ids.contains(id) && returns_data(id)),
+                "data of a surface that is not there, or was not asked for it"
             );
             let written = serde_json::to_value(&model).expect("the data is JSON");
-            assert!(
-                depth(&input["data"]) <= MAX_DEPTH + 2
-                    && input["data"].to_string().len() <= MAX_RETURNED
-            );
+            assert!(depth(&input["data"]) <= MAX_DEPTH + 2);
             assert_eq!(
                 read_data_model(&written, &issued),
                 Ok(model),

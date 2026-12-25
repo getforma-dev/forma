@@ -70,6 +70,10 @@ fn bytes(inputs: impl IntoIterator<Item = Value>) -> Seeds {
     inputs
 }
 
+fn basic_id() -> Value {
+    read(&repository(&format!("{BASIC}/catalog.json")))["catalogId"].clone()
+}
+
 /// The messages of every example of the Basic Catalog.
 fn gallery() -> Vec<Vec<Value>> {
     let examples = folder(&format!("{BASIC}/examples"));
@@ -97,6 +101,8 @@ pub fn pointers() -> Seeds {
         "//a///b//",
         "/10000",
         "/10001",
+        "/rows/10000",
+        "/rows/10001",
         "/__proto__/x",
         "/a~",
         "a/b",
@@ -170,6 +176,20 @@ pub fn catalogs() -> Seeds {
         }
     }
     documents.extend(one_by_one);
+    // Names that no entry of a catalog may have.
+    for name in ["constructor", "a b"] {
+        for group in ["components", "functions"] {
+            let entry = match group {
+                "components" => {
+                    json!({ "type": "object", "properties": { "component": { "const": name } } })
+                }
+                _ => json!({ "type": "object", "returnType": "string" }),
+            };
+            let mut one = json!({ "protocolVersion": "1.0", "catalogId": "one", "components": {} });
+            one[group] = json!({ name: entry });
+            documents.push(one);
+        }
+    }
     let mut documents = bytes(documents);
     documents.sort();
     documents.dedup();
@@ -181,15 +201,37 @@ pub fn messages() -> Seeds {
         .into_iter()
         .map(|messages| json!({ "messages": messages }));
     let shared = shared_cases().into_iter().map(|(documents, messages)| {
-        // Without catalogs the target takes the Basic Catalog, so a large one is not repeated in the input.
-        let is_small = |document: &&Value| document.to_string().len() < 10_000;
-        if documents.iter().all(|document| is_small(&document)) {
-            json!({ "catalogs": documents, "messages": messages })
-        } else {
-            json!({ "messages": messages })
-        }
+        // The target knows the Basic Catalog by its id. The whole of it is more than an input may have.
+        let known = basic_id();
+        let documents = documents.into_iter().map(|document| {
+            let is_basic = document["catalogId"] == known;
+            if is_basic {
+                known.clone()
+            } else {
+                document
+            }
+        });
+        json!({ "catalogs": documents.collect::<Vec<_>>(), "messages": messages })
     });
-    let mut all = bytes(gallery.chain(shared));
+    // Ids of one byte more than they may have, for a surface and for a component.
+    let long = "i".repeat(1_025);
+    let ids = [(long.as_str(), "root"), ("s", long.as_str())].map(|(surface, component)| {
+        json!({ "messages": [
+            { "version": "1.0", "createSurface": { "surfaceId": surface, "catalogId": basic_id() } },
+            { "version": "1.0", "updateComponents": { "surfaceId": surface, "components": [
+                { "id": "root", "component": "Column", "children": [component] },
+                { "id": component, "component": "Text", "text": "" },
+            ] } },
+        ] })
+    });
+    // More components with something wrong than a list of problems holds.
+    let wrong: Vec<Value> = (0..120)
+        .map(|at| json!({ "id": format!("c{at}"), "component": "None" }))
+        .collect();
+    let wrong = json!({ "messages": [
+        { "version": "1.0", "createSurface": { "surfaceId": "s", "catalogId": basic_id(), "components": wrong } },
+    ] });
+    let mut all = bytes(gallery.chain(shared).chain(ids).chain([wrong]));
     all.retain(|input| input.len() < 60_000);
     all
 }
@@ -225,11 +267,14 @@ pub fn pages() -> Seeds {
                 "timestamp": "2026-12-24T10:00:00.000Z", "context": context.collect::<Map<_, _>>(),
             });
             let id = id.as_str().unwrap_or_default();
-            found.push(json!({
-                "messages": messages, "action": action,
-                "data": { "version": "1.0", "surfaces": { id: { "note": "typed", "rows": [1, 2.5, null] } } },
-                "capabilities": { "1.0": { "supportedCatalogIds": [read(&repository(&format!("{BASIC}/catalog.json")))["catalogId"]] } },
-            }));
+            // Once with a surface that was asked for its data, and once with one that was not.
+            for asked in [json!([id]), json!([])] {
+                found.push(json!({
+                    "messages": messages, "action": action, "asked": asked,
+                    "data": { "version": "1.0", "surfaces": { id: { "note": "typed", "rows": [1, 2.5, null] } } },
+                    "capabilities": { "1.0": { "supportedCatalogIds": [basic_id()] } },
+                }));
+            }
         }
     }
     bytes(found)
@@ -279,6 +324,12 @@ pub fn surfaces() -> Seeds {
     };
     found.push(json!({ "old": table(json!([row(1, "one"), row(2, "two")])), "new": table(json!([row(1, "one"), row(2, "2"), row(3, "three")])) }));
     found.push(json!({ "old": table(json!([row(1, "one"), row(2, "two")])), "new": table(json!([row(2, "two")])) }));
+    // One number in each of more rows than there may be changes. The text beside it makes writing it alone worth it.
+    let rows = |n: u32| {
+        let rows = (0..210).map(|id| json!({ "n": n, "text": format!("{id:0100}") }));
+        table(rows.collect())
+    };
+    found.push(json!({ "old": rows(1), "new": rows(2) }));
     bytes(found)
 }
 
@@ -290,6 +341,22 @@ fn run_inputs(kind: &str) -> Vec<Value> {
 pub fn requests() -> Seeds {
     let mut found = bytes(run_inputs("valid").into_iter().chain(run_inputs("invalid")));
     found.push(b"{\"threadId\":\"t\",".to_vec());
+    // One byte more than an id may have, and one message more than a request.
+    let input = json!({ "threadId": "t", "runId": "r", "messages": [] });
+    for (name, value) in [
+        ("threadId", json!("i".repeat(257))),
+        ("runId", json!("i".repeat(257))),
+        (
+            "messages",
+            (0..201)
+                .map(|id| json!({ "id": id.to_string(), "role": "user", "content": "" }))
+                .collect(),
+        ),
+    ] {
+        let mut input = input.clone();
+        input[name] = value;
+        found.push(input.to_string().into_bytes());
+    }
     found
 }
 
@@ -305,7 +372,15 @@ pub fn patches() -> Seeds {
         { "op": "add", "path": "/d/b/-", "value": 2 }, { "op": "move", "from": "/d/b/1", "path": "/a/e" },
         { "op": "replace", "path": "/a/e/c", "value": [] }, { "op": "remove", "path": "/a/b/0" },
     ] });
-    let vectors = vectors.iter().flat_map(list).chain([&made]);
+    // Its parent is there, so nothing but the rule about these names refuses it.
+    let prototype = json!({ "doc": { "a": { "b": 1 } }, "patch": [{ "op": "add", "path": "/a/constructor", "value": 1 }] });
+    // 20 lists of 4,999 numbers are 100,001 values with the object around them, one too many.
+    let copies = (0..19).map(|to| json!({ "op": "copy", "from": "/a", "path": format!("/{to}") }));
+    let large = json!({ "doc": { "a": vec![1; 4_999] }, "patch": copies.collect::<Vec<_>>() });
+    let vectors = vectors
+        .iter()
+        .flat_map(list)
+        .chain([&made, &prototype, &large]);
     bytes(vectors.map(|vector| json!({ "state": vector["doc"], "patch": vector["patch"] })))
 }
 
@@ -338,6 +413,17 @@ pub fn threads() -> Seeds {
     }
     for input in run_inputs("valid") {
         found.push(json!([{ "input": input, "events": [], "end": "complete" }]));
+    }
+    // More messages, and more activities, than a thread keeps.
+    let messages = (0..210).map(
+        |id| json!({ "type": "TEXT_MESSAGE_CHUNK", "messageId": format!("a-{id}"), "delta": "x" }),
+    );
+    let activities = (0..70).map(|id| {
+        json!({ "type": "ACTIVITY_SNAPSHOT", "messageId": format!("s-{id}"), "activityType": "x", "content": {} })
+    });
+    for events in [messages.collect::<Value>(), activities.collect()] {
+        found
+            .push(json!([{ "input": ask("r-1", json!({})), "events": events, "end": "complete" }]));
     }
     let tools =
         json!([{ "name": "confirm", "description": "Asks.", "parameters": { "type": "object" } }]);

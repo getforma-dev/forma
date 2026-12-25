@@ -39,6 +39,7 @@ const TEXTS: &[&str] = &[
     "constructor",
     "prototype",
     "/__proto__/x",
+    "/constructor",
     "@path",
     "@call",
     "@index",
@@ -365,10 +366,11 @@ const ENOUGH: usize = 20;
 /// until it has seen enough. The target gives whether the input was taken, and panics when a property does not
 /// hold. Then the input is made small and written out.
 ///
-/// The seed of the run is `FUZZ_SEED`, or always the same one.
+/// The seed of the run is `FUZZ_SEED`, or always the same one. The message names it.
 pub fn campaign(name: &str, seeds: &[Vec<u8>], target: impl Fn(&[u8]) -> bool) {
     let seed = std::env::var("FUZZ_SEED").ok();
-    let mut random = Random::new(seed.and_then(|text| text.parse().ok()).unwrap_or(532));
+    let seed = seed.and_then(|text| text.parse().ok()).unwrap_or(532);
+    let mut random = Random::new(seed);
     let mut answers = [0_usize; 2];
     // What changed inputs change again. It grows, so that some are far from their seed.
     let mut pool = seeds.to_vec();
@@ -394,7 +396,10 @@ pub fn campaign(name: &str, seeds: &[Vec<u8>], target: impl Fn(&[u8]) -> bool) {
             let fails = |input: &[u8]| run(&target, input).is_err_and(|failure| failure.0 == place);
             let small = smaller(input.clone(), fails);
             let says = run(&target, &small).err().unwrap_or_default().1;
-            panic!("{name}: {says}\nfor {:?}", String::from_utf8_lossy(&small));
+            panic!(
+                "{name}: {says}\nwith FUZZ_SEED={seed}, for {}",
+                shown(&small)
+            );
         });
         answers[usize::from(taken)] += 1;
         // What was refused leads nowhere new most of the time.
@@ -414,6 +419,14 @@ pub fn campaign(name: &str, seeds: &[Vec<u8>], target: impl Fn(&[u8]) -> bool) {
     );
 }
 
+/// The input as Rust writes it, with every byte of one that is no text.
+fn shown(input: &[u8]) -> String {
+    match std::str::from_utf8(input) {
+        Ok(text) => format!("{text:?}"),
+        Err(_) => format!("b\"{}\"", input.escape_ascii()),
+    }
+}
+
 /// Takes away what `fails` does not need.
 fn smaller(mut input: Vec<u8>, fails: impl Fn(&[u8]) -> bool) -> Vec<u8> {
     // Each round asks about every value once, so a large input ends early.
@@ -431,6 +444,9 @@ fn smaller(mut input: Vec<u8>, fails: impl Fn(&[u8]) -> bool) -> Vec<u8> {
                     continue;
                 }
                 for without in without(&value, place) {
+                    if Instant::now() >= end {
+                        break;
+                    }
                     let without = without.to_string().into_bytes();
                     if without.len() < input.len() && fails(&without) {
                         input = without;
