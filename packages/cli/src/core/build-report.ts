@@ -74,17 +74,43 @@ const NPM_LINE = /^(?:npm (?:error|ERR!|warn|WARN|notice)(?!\w)|> )/;
 /** A line of npm's error report that says what went wrong: none of its fields, its heading for the script that failed or its log's path. */
 const NPM_SAYS = /^npm (?:error|ERR!) (?!(?:code|errno|syscall|path|location|workspace|command|signal)\b|Lifecycle script |A complete log of )\S/;
 
-/** A line Node.js prints after an uncaught error that does not say its cause: of the stack, its version, brackets only (BB-129). */
-const NODE_REST = /^(?:\s+at .*(?::\d+:\d+|<anonymous>|native|index \d+)\)?(?: \{)?|Node\.js v\S*|[[\](){},;\s]*)$/;
+/** A line Node.js prints after an uncaught error that does not say its cause: of the stack, its version, its hint, brackets only (BB-129, BB-279). */
+const NODE_REST = /^(?:\s+at .*(?::\d+:\d+|<anonymous>|native|index \d+)\)?(?: \{)?|Node\.js v\S*|\(Use `\S+ --trace-uncaught \.\.\.` .*\)|[[\](){},;\s]*)$/;
 
 /** The place that Node.js prints above the source line of an uncaught error, and the caret line it prints below it. */
 const FRAME_PLACE = /^(?:file:\/\/|node:|[\\/]|[A-Za-z]:[\\/]).*:\d+$/;
 const FRAME_CARET = /^\s*\^+\s*$/;
 
-/** Lines without what Node.js quotes of the source of an uncaught error (BB-264): the place, the source line, the caret line. */
-function withoutFrames(lines: string[]): string[] {
-  const opens = (i: number) => FRAME_PLACE.test(lines[i] ?? '') && FRAME_CARET.test(lines[i + 2] ?? '');
-  return lines.filter((_, i) => !opens(i) && !opens(i - 1) && !opens(i - 2));
+/** Node's sentence about a rejected value that is no error, which it gives last. */
+const REJECTED = /^\[?UnhandledPromiseRejection: .*?(The promise rejected with the reason .*)$/;
+/** An uncaught value that says nothing by itself: an error's bare name, undefined, null. */
+const BARE_VALUE = /^(?:undefined|null|\[?[\w$]*(?:Error|Exception)(?: \[\w+\])?\]?)$/;
+
+/**
+ * Lines without what Node.js quotes of the source of an uncaught error
+ * (BB-264): the place, the source line, the caret line. `thrown` is the first
+ * line it prints after the first caret line that is none of NODE_REST, the
+ * uncaught value itself (BB-279); -1 where there is none.
+ */
+function withoutFrames(all: string[]): { lines: string[]; thrown: number } {
+  const lines: string[] = [];
+  let after = -1;
+  for (let i = 0; i < all.length; i++) {
+    if (FRAME_PLACE.test(all[i]) && FRAME_CARET.test(all[i + 2] ?? '')) {
+      if (after < 0) after = lines.length;
+      i += 2;
+    } else lines.push(all[i]);
+  }
+  return { lines, thrown: after < 0 ? -1 : lines.findIndex((l, i) => i >= after && !NODE_REST.test(l)) };
+}
+
+/** What Node.js printed of the uncaught value at `thrown`: its line, with those under it that go on with it. */
+function thrownValue(lines: string[], thrown: number, code: number | null): string {
+  const under = lines.slice(thrown + 1);
+  const end = under.findIndex((l) => !GOES_ON.test(l));
+  const said = [lines[thrown], ...under.slice(0, end < 0 ? under.length : end)].map((l) => l.trim()).join(' ');
+  if (BARE_VALUE.test(said)) return `the build script exited with ${code ?? 'an error'} and said only "${said}"`;
+  return REJECTED.exec(said)?.[1] ?? said;
 }
 
 /** What a build script printed, by stream, and the code it exited with. */
@@ -97,17 +123,21 @@ export interface ScriptOutput {
 /**
  * What a failed build script said (BB-096), from its stderr, then its stdout:
  * the first line that names an error, outside the source that Node.js quotes,
- * with the lines under it that go on with it; else the error npm itself gives (a nested npm or npx that could not run
- * a command); else the last line that is not npm's own. A tsc error has its
- * place.
+ * with the lines under it that go on with it, or the uncaught value that
+ * Node.js prints before that line, when its line names no error; else the error
+ * npm itself gives (a nested npm or npx that could not run a command); else the
+ * last line that is neither npm's own nor one of Node's around an uncaught
+ * error. A tsc error has its place.
  */
 function scriptError(script: ScriptOutput): Pick<RawVerifyDiagnostic, 'file' | 'line' | 'column' | 'message'> {
   const printed = [script.stderr, script.stdout].map((text) => text.split(/\r?\n/).map((l) => l.replace(ANSI, '')));
   const streams = printed.map((lines) => lines.filter((l) => !NPM_LINE.test(l)));
-  for (const lines of streams.map(withoutFrames)) {
+  const framed = streams.map(withoutFrames);
+  for (const { lines, thrown } of framed) {
     const names = (l: string) => NAMES_ERROR.test(l) || MISSING_CSS_INPUT.test(l);
     const first = lines.findIndex((l) => names(l) && !ERROR_HEADING.test(l));
     const at = first < 0 ? lines.findIndex(names) : first;
+    if (thrown >= 0 && !names(lines[thrown]) && (at < 0 || at > thrown)) return { file: '', line: 0, column: 0, message: thrownValue(lines, thrown, script.code) };
     if (at < 0) continue;
     const line = lines[at].trim();
     const under = lines.slice(at + 1);
@@ -120,9 +150,9 @@ function scriptError(script: ScriptOutput): Pick<RawVerifyDiagnostic, 'file' | '
     const message = own || (under.find((l) => l.trim() !== '' && !BOX_BORDER.test(l))?.trim() ?? `the build script exited with ${script.code ?? 'an error'} and said only "${line}"`);
     return { file: tsc?.[1] ?? '', line: Number(tsc?.[2] ?? 0), column: Number(tsc?.[3] ?? 0), message };
   }
-  const last = streams.flatMap((lines) => lines.filter((l) => l.trim() !== '').slice(-1))[0];
+  const last = framed.flatMap(({ lines }) => lines.filter((l) => l.trim() !== '' && !NODE_REST.test(l)).slice(-1))[0];
   const own = printed.flat().filter((l) => l.trim() !== '' && !NPM_ECHO.test(l));
-  const message = own.find((l) => NPM_SAYS.test(l)) ?? last ?? `the build script exited with ${script.code ?? 'an error'} and printed ${own.length ? "only npm's own lines" : 'nothing'}`;
+  const message = own.find((l) => NPM_SAYS.test(l)) ?? last ?? `the build script exited with ${script.code ?? 'an error'} and printed ${!own.length ? 'nothing' : own.every((l) => NPM_LINE.test(l)) ? "only npm's own lines" : 'no line that says why'}`;
   return { file: '', line: 0, column: 0, message: message.trim() };
 }
 

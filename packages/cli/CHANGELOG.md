@@ -64,6 +64,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   crate outside the app that does not compile, when `target/` was copied from
   another checkout. It rebuilds every crate of the workspace that was built in
   the other folder, and names them. Before, it rebuilt only those inside the app.
+- `VERIFY-001` gives what a build script threw, whatever it threw: a string, an
+  object, or an error with a name of its own. The message was
+  "Node.js v24.22.0".
 
 ## [3.2.5]
 
