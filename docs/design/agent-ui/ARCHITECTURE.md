@@ -1766,6 +1766,14 @@ This is the options paper that FORMA-493 asks for when the ceiling is crossed. *
 
 - **Recommendation: A**, with the number set at FORMA-499 from the measured page. B takes features that the profile adopts, and still has no room. C moves the number without making a page smaller. The cuts can be taken one by one later, each with its own decision: 2 costs a user of the page nothing.
 
+**D51. A remote agent is one more writer of a run, and the code that reaches it is a crate of its own (FORMA-521).** [GATEWAY.md](GATEWAY.md) is the design, and nothing of it is built. Three things in it bind other tickets now.
+
+- **The two crates of sections 7 and 8 open no connection, with any feature.** What connects to a remote agent is a third crate, `forma-agent-gateway`, which depends on both and on which nothing depends. So AS-24 stays true as it is written, and a server without a remote agent compiles no HTTP client.
+- **That crate has no path of its own to the page.** It writes through `Run`, `ThreadSink` and `PageSurfaces::add`, so D18, D19, D24 and D31 hold for a remote agent as they do for a model.
+- **What it reads, it reads with a reader that `forma-ag-ui` gains**: `src/read.rs`, pure, with no dependency and no feature. FORMA-522 then adds the order of reasoning and subagents to `sequence.rs` for a server that passes them on, and a place in `Thread` for the encrypted value, which stops at the server.
+
+The cost if it is wrong is a fifth name in the inventories. A feature of `forma-a2ui` would hold the same code, and would make AS-24 false for that feature.
+
 ## 10. Seams for tickets that own no module above
 
 A ticket named as owner, or after "adds", in a module table plugs in there. The rest plug in here.
@@ -1778,7 +1786,7 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-500, FORMA-503, FORMA-504, FORMA-505 | Each `Catalog` has an `id` that carries its version and a `document`. The build (`packages/build/src/catalogs.ts`) and the CLI call `writeCatalog`, which writes and compares them. The order of `ProcessorOptions.catalogs` is the preference, and no match is `CATALOG_NOT_FOUND`. One `defineCatalog` call gives the document and, through `src/build.rs`, the Rust builders | The engine's rules |
 | FORMA-570 | The modules of the views, in the manifest (D42). FORMA-512 reads them with `forma-server`'s `AssetManifest`, which has to get the member `catalogs` first | The format of FMIR, the routes |
 | FORMA-501, FORMA-512 | The build keeps a surface's entry out of the shared chunks. The helper for a `forma-server` page is `src/server.rs` of `forma-a2ui`, behind the feature `server`: a published crate cannot depend on one that is not. `forma-server` gains a place in a page for reviewed HTML, and `lang` | The packages, the crates' default features |
-| FORMA-506, FORMA-507 | Design notes beside this file. A new catalog is a new `Catalog`, in its own package | `basic/` |
+| FORMA-506, FORMA-507, FORMA-521 | Design notes beside this file. A new catalog is a new `Catalog`, in its own package. A remote agent is a crate of its own (D51) | `basic/`, the four packages |
 | FORMA-513 | Compares the page of `src/ssr.rs` with the browser's tree while it takes over, and the page after that with one that only mounted, node by node, over the gallery's corpus. Reads the renderer through `describeView` | Hand-written package sources |
 | FORMA-508 to FORMA-510 | `src/eval/` and `src/ssr.rs`, with the key and mark of section 5. `ssr.rs` reads keys, state and the two rules of `server.json`, and draws `inPage` values as their first value and a late function as nothing ([SSR.md](SSR.md) sections 2 and 3). It makes one `Budget` for each drawing, which every evaluation shares, and refuses a surface that spends it. `PageSurfaces` gains `serve`. FORMA-509 is in `forma-ir` | `validate.rs` |
 | FORMA-511 | `adopt/surfaces.ts`, the entry `./adopt`, which hands the tree of `drawRoot` to core's strict adoption. Core adopts a tree whole or not at all: on a mismatch the surface is mounted over the server's HTML. It adds `SurfaceBridge.served` (D45), and `Evaluation.computed` for the functions that wait until the page has taken over ([SSR.md](SSR.md) section 4). `mount.ts` takes a frame in place of making one, and the kernel makes anew, when the page has taken over, what a server left out or drew as an empty box | The lists of `kernel.ts` |
