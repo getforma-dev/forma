@@ -141,6 +141,8 @@ interface FileAnalysis {
   mount: { line: number; column: number } | null;
   /** Where this parser stopped on the file (BB-073): it has no findings because it was not read, not because it is clean. */
   parseError?: { line: number; column: number };
+  /** It was read with more syntax than the build takes for its extension: `parseError` is where that begins. */
+  widened?: boolean;
 }
 
 function isFunction(node: Node): boolean {
@@ -562,24 +564,37 @@ function typeGiven(attributes: Node[] | undefined): string | undefined {
   return value?.type === 'StringLiteral' ? value.value : undefined;
 }
 
+/** The syntax that the build's loader takes for a file's extension, beyond JavaScript's own (transformLoader, compiler.ts). */
 function parserPlugins(filename: string): ParserPlugin[] {
   const ext = path.extname(filename).toLowerCase();
+  if (ext === '.js' || ext === '.mjs' || ext === '.cjs') return [];
+  if (ext === '.jsx') return ['jsx'];
   return ext === '.ts' || ext === '.mts' || ext === '.cts' ? ['typescript'] : ['typescript', 'jsx'];
 }
 
 /** One file: its CHECK-101 findings, its relative imports and its mount() call. */
 export function analyzeFile(source: string, filename: string): FileAnalysis {
-  let ast: Node;
+  const read = (plugins: ParserPlugin[]): Node => parse(source, { sourceType: 'module', plugins, errorRecovery: false });
+  // In TypeScript, esbuild drops an import none of whose names is used as a value, however it names the module (BB-249).
+  const script = /\.[cm]?jsx?$/i.test(filename);
+  let ast: Node | null = null;
+  let parseError: FileAnalysis['parseError'];
   try {
-    ast = parse(source, { sourceType: 'module', plugins: parserPlugins(filename), errorRecovery: false });
+    ast = read(parserPlugins(filename));
   } catch (err) {
     // A syntax error is the compiler's or TypeScript's to report, with its own
     // position. Where neither reads the file (a browser entry, BB-073), the
     // layer's caller needs to know this one was not read: findings stay empty.
     const loc = (err as { loc?: { line?: unknown; column?: unknown } } | null)?.loc;
-    return { findings: [], imports: [], mount: null, parseError: { line: Number(loc?.line) || 1, column: (Number(loc?.column) || 0) + 1 } };
+    parseError = { line: Number(loc?.line) || 1, column: (Number(loc?.column) || 0) + 1 };
+    // A script with JSX or types in it, which the build refuses (BB-267), is read all the same, for what it imports.
+    try {
+      if (script) ast = read(['typescript', 'jsx']);
+    } catch { /* Another syntax error. */ }
   }
-  const scope = new FileScope(ast.program);
+  if (ast === null) return { findings: [], imports: [], mount: null, parseError };
+  const program: Node = ast.program;
+  const scope = new FileScope(program);
   const findings: ReactiveReadFinding[] = [];
   const imports: string[] = [];
   let mount: FileAnalysis['mount'] = null;
@@ -596,20 +611,18 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     if (source.loc) required.push({ specifier: source.value, line: source.loc.start.line, column: source.loc.start.column + 1, ...more });
   };
   const declared = (node: Node) => (node.attributes?.length ?? 0) > 0 || (node.assertions?.length ?? 0) > 0;
-  // In TypeScript, esbuild drops an import none of whose names is used as a value, however it names the module (BB-249).
-  const script = /\.[cm]?jsx?$/i.test(filename);
   // A comment may give JSX other names to call than namesOf has: any name may then be used.
   const ownJsx = /@jsx(?:Frag)?\s/.test(source);
   let used: Set<Node> | null = null;
-  const usedAsValue = (specifier: Node) => specifier.importKind !== 'type' && (used ??= usedImports(ast.program, scope)).has(specifier);
-  walk(ast.program, (node) => {
+  const usedAsValue = (specifier: Node) => specifier.importKind !== 'type' && (used ??= usedImports(program, scope)).has(specifier);
+  walk(program, (node) => {
     switch (node.type) {
       case 'ImportDeclaration': {
         if (node.importKind === 'type') break;
         // For its side effect, which `import {} from './x'` is not. In a declared module esbuild keeps each import.
         const bare = node.specifiers.length === 0 && !source.slice(node.start, node.source.start).includes('{');
         const names = node.specifiers.some((s: Node) => s.importKind !== 'type');
-        const kept = script || bare || scope.parents.get(node) !== ast.program || (ownJsx && names) || node.specifiers.some(usedAsValue);
+        const kept = script || bare || scope.parents.get(node) !== program || (ownJsx && names) || node.specifiers.some(usedAsValue);
         if (kept) imports.push(node.source.value);
         must(node.source, { attributes: declared(node), type: typeGiven(node.attributes), unused: kept ? undefined : names ? 'value' : 'type' });
         break;
@@ -645,7 +658,7 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     }
   });
   findings.sort((a, b) => a.line - b.line || a.column - b.column);
-  return { findings, imports, required, mount };
+  return { findings, imports, required, mount, ...(parseError ? { parseError, widened: true } : {}) };
 }
 
 /** The finding's message, as BUILD-304 words it, with `where` (file:line:column) at the end. */
@@ -661,14 +674,15 @@ const fileCache = new Map<string, { source: string; analysis: FileAnalysis }>();
 export const LINT_FILE_CAP = 4 * 1024 * 1024;
 
 /** One file's analysis, or why the bounded read gave no text. */
-function readAnalysis(file: string): FileAnalysis | { why: NotRead } {
+function readAnalysis(file: string, real = file): FileAnalysis | { why: NotRead } {
   // Regular files only, capped: a FIFO or device never blocks or fills memory (BB-002).
   const read = readRegular(file, LINT_FILE_CAP);
   if (!read.ok) return { why: read.why };
   const source = read.text;
   const cached = fileCache.get(file);
   if (cached && cached.source === source) return cached.analysis;
-  const analysis = analyzeFile(source, file);
+  // By the name that the build loads it by: a link's is its target's.
+  const analysis = analyzeFile(source, real);
   fileCache.set(file, { source, analysis });
   return analysis;
 }
@@ -797,13 +811,13 @@ export function reactiveReadsFrom(
     if (modules.has(real)) continue;
     modules.add(real);
     const dir = path.dirname(real);
-    const analysis = readAnalysis(file);
+    const analysis = readAnalysis(file, real);
     if ('why' in analysis) {
       hooks.onUnread?.(file, analysis.why, byName);
       continue;
     }
     if (built) leads.notStrict(dir).forEach((at) => hooks.onManifest?.(at));
-    if (analysis.parseError) hooks.onUnparsed?.(file, analysis.parseError, byName);
+    if (analysis.parseError && (built || !analysis.widened)) hooks.onUnparsed?.(file, analysis.parseError, byName);
     if (analysis.findings.length) results.push({ file, findings: analysis.findings });
     const kept = leads.unusedKept(dir);
     const required = (analysis.required ?? []).filter(({ unused }) => unused === undefined || kept.includes(unused));

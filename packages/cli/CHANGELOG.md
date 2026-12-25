@@ -15,6 +15,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   `CHECK-001` where the build reads it: in a linked package that a page imports,
   or in a folder above a page's files. `forma check` accepted both, as in
   `tsconfig.json`, but npm and the build do not.
+- JSX or TypeScript syntax in a `.js`, `.mjs` or `.cjs` file that a browser page
+  imports is `CHECK-001` at that file, and so are types in a `.jsx` file: the
+  build takes neither there. With `allowJs` in `tsconfig.json` the answer was
+  "no findings".
 
 ## [3.2.5]
 
