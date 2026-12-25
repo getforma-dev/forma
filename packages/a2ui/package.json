@@ -41,7 +41,8 @@
       "default": "./dist/build.js"
     },
     "./inspector": {
-      "types": "./dist/inspector.d.ts",
+      "types": "./dist/dev/inspector.d.ts",
+      "development": "./dist/dev/inspector.js",
       "default": "./dist/inspector.js"
     },
     "./testing": {
