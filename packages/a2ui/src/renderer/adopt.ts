@@ -7,6 +7,7 @@ import { createEffect, createSignal, hydrateIsland } from '@getforma/core';
 import { isObject, own } from '../engine/json.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import { CONTENT } from './dialog.js';
+import { drawRoot } from './kernel.js';
 import { clip, drawSurfaces, type Mounted, type Place, type SurfaceView } from './mount.js';
 import type { ComponentImplementation, MountOptions } from './types.js';
 
@@ -40,6 +41,8 @@ export interface Served {
 /** 4.1: bytes of the block, which is the size of one event. */
 const MAX_BLOCK = 1_048_576;
 const FRAME = 'section[data-a2ui-surface]';
+/** The standard's Basic Catalog. A server works out some of its functions, and of no other. */
+const BASIC = 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
 
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
@@ -187,10 +190,11 @@ export function hydrateSurfaces(
         };
         view = make({
           element: frame, content, adopting,
-          take(draw, kernel) {
+          take(kernel) {
             // 4.
             const enterAgain = takeOut(content);
-            kernel.computed = new Set(Array.isArray(computed) ? computed.filter(each => typeof each === 'string') : []);
+            kernel.computed = new Set(Array.isArray(computed) ? computed.map(each => `${BASIC} ${each}`) : []);
+            let drawn: ReturnType<typeof drawRoot> | undefined;
             try {
               hydrateIsland(() => {
                 // Core does not tell its caller of a refusal (FORMA-571). An effect starts only when the nodes are taken,
@@ -202,13 +206,15 @@ export function hydrateSurfaces(
                     queueMicrotask(() => { if (frame.isConnected) mountOver(); });
                   };
                 });
-                return draw();
+                drawn = drawRoot(kernel);
+                return drawn.node;
               }, content);
             } catch {
               // A refusal like any other. The page's own drawing meets the same fault, and reports it.
             }
             kernel.computed = undefined;
-            if (!isLive) return;
+            drawn ??= { node: content, instances: () => [] };
+            if (!isLive) return drawn;
             // A policy that forbids style attributes has left the box open.
             if (content.style.contain !== 'layout') clip(content);
             if (name.textContent !== kernel.label) {
@@ -218,6 +224,7 @@ export function hydrateSurfaces(
             // 5.
             setAdopting(false);
             enterAgain();
+            return drawn;
           },
         });
         if (isLive) return { get element() { return view.element; }, instances: () => view.instances(), dispose: () => view.dispose(), leave: () => view.leave() };

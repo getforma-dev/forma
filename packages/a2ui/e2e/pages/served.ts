@@ -12,6 +12,8 @@ type Body = Record<string, unknown>;
 /** The functions of the Basic Catalog that a server works out itself (SSR.md section 3). The others wait for the page. */
 export const COMPUTED = ['required', 'length', 'numeric', 'email', 'and', 'or', 'not', 'formatString', 'regex'];
 
+const BASIC = 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
+
 /** What a server draws with. */
 export interface Drawing {
   readonly locale?: string;
@@ -41,7 +43,7 @@ export function served(catalogs: readonly Catalog<ComponentImplementation>[], se
     const all = { v: 1, messages, computed: COMPUTED, locale, ...(timeZone !== undefined && { timeZone }), mediaOrigins, ...block };
     return createRoot(dispose => {
       const view = createView(surface, `a2ui-${surface.id}`, { mediaOrigins, label }, () => true);
-      view.computed = new Set(Array.isArray(all.computed) ? all.computed as string[] : []);
+      view.computed = new Set(Array.isArray(all.computed) ? (all.computed as string[]).map(name => `${BASIC} ${name}`) : []);
       const frame = document.createElement('section');
       frame.className = 'a2ui-surface';
       frame.setAttribute('data-a2ui-surface', surface.id);

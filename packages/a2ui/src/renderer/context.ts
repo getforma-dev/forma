@@ -121,7 +121,7 @@ export class Context implements RenderContext {
       /** The package's own sentences, each with what a person is told in its place. Why a rule could not be worked out is for the report. */
       const ours = new Map([[wordsFor('email').text, wordsFor('email', messages).text]]);
       const failed = (error: unknown): void => {
-        if (error !== LATE) ours.set(reportOf(error).message, wordsFor('unchecked', messages).text);
+        ours.set(reportOf(error).message, wordsFor('unchecked', messages).text);
         evaluation.failed?.(error);
       };
       const { validationResults } = evaluateChecks(this.model.property('@checks'), { ...evaluation, failed });

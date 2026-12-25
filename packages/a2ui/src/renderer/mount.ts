@@ -38,8 +38,8 @@ export interface Served {
   readonly content: HTMLElement;
   /** Tracked: true until the nodes are taken over. */
   readonly adopting: () => boolean;
-  /** Has `draw` describe the tree, once, and takes the nodes over for it. */
-  take(draw: () => Node, view: View): void;
+  /** Draws the root of `view` as `drawRoot` does, in a way that takes the nodes over, and gives what that gave. */
+  take(view: View): ReturnType<typeof drawRoot>;
 }
 
 /** What `mount` gives: `leave` is what the next drawing of the same surface needs, as `kept`. */
@@ -109,14 +109,8 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
       regions.stop();
       for (const type of presses) document.removeEventListener(type, press, { capture: true });
     });
-    let instances: Position = () => [];
-    const draw = (): Node => {
-      const drawn = drawRoot(view);
-      ({ instances } = drawn);
-      return drawn.node;
-    };
-    if (served) served.take(draw, view);
-    else content.append(draw());
+    const { node, instances } = served?.take(view) ?? drawRoot(view);
+    if (!served) content.append(node);
     if (!gone) {
       // The status is not moved to the end instead: it is a live region, which a screen reader may read again or lose.
       if (!served) host.insertBefore(element, endOf(host));
@@ -133,21 +127,19 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
  * call, or of the `batch` around it, if it is still there. Together they hold three times what one may, which is 30,000
  * components and the other numbers of docs/design/agent-ui/SECURITY.md section 6.
  */
-export function renderSurfaces(
+export const renderSurfaces: (
   processor: MessageProcessor<ComponentImplementation>,
   host: Element | ((surfaceId: string) => Element | undefined),
-  options: SurfacesOptions = {},
-): { view(surfaceId: string): SurfaceView | undefined; dispose(): void } {
-  return drawSurfaces(processor, host, options, new Map());
-}
+  options?: SurfacesOptions,
+) => { view(surfaceId: string): SurfaceView | undefined; dispose(): void } = drawSurfaces;
 
-/** `renderSurfaces`, starting with `places`: what a server drew of each surface, from `./adopt`. */
+/** `renderSurfaces`, which `./adopt` starts with `places`: what a server drew of each surface. */
 export function drawSurfaces(
   processor: MessageProcessor<ComponentImplementation>,
   host: Element | ((surfaceId: string) => Element | undefined),
-  { label, ...options }: SurfacesOptions,
+  { label, ...options }: SurfacesOptions = {},
   /** Also, for each surface that was deleted in this turn, a comment where it stood, and where the person was in it. */
-  places: Map<string, Place>,
+  places = new Map<string, Place>(),
 ): { view(surfaceId: string): SurfaceView | undefined; dispose(): void } {
   const views = new Map<string, { view: SurfaceView; forget(): void }>();
   const voice = createVoice(options.messages);
