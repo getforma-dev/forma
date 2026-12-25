@@ -185,6 +185,31 @@ describe('the agent UI packages have an allowance of their own (FORMA-459)', () 
     expect(agentRoute(1, 0, 0, 'no-interactive-region').exceeded).toContain('javascript');
   });
 
+  it('says that the inspector of @getforma/a2ui is not in a production build of a page that names it', async () => {
+    const said = async (source: string): Promise<string> => {
+      const { root, dist, config } = fixture();
+      standIn(root, '@getforma/a2ui', padding(100, 14));
+      const dir = join(root, 'node_modules/@getforma/a2ui');
+      mkdirSync(join(dir, 'dist/dev'), { recursive: true });
+      // The entry as the package has it.
+      const entry = JSON.parse(readFileSync(join(__dirname, '../../a2ui/package.json'), 'utf8')).exports['./inspector'];
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: '@getforma/a2ui', type: 'module', exports: { '.': './index.js', './inspector': entry } }));
+      writeFileSync(join(dir, 'dist/inspector.js'), 'export const inspect = () => () => {};');
+      writeFileSync(join(dir, 'dist/dev/inspector.js'), 'export const inspect = () => () => "the panel";');
+      writeFileSync(join(root, 'src/about.ts'), source);
+      const lines: string[] = [];
+      const log = console.log;
+      console.log = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
+      try { await build(config); } finally { console.log = log; }
+      expect(readdirSync(dist).filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(dist, file), 'utf8')).join('')).not.toContain('the panel');
+      return lines.join('\n');
+    };
+    expect(await said('import { inspect } from "@getforma/a2ui/inspector"; globalThis.stop = inspect({});')).toContain('The inspector of @getforma/a2ui is not in this build');
+    expect(await said('import * as a2ui from "@getforma/a2ui"; globalThis.surface = a2ui;')).not.toContain('inspector');
+    // A page that asks for it only in development does not name it here.
+    expect(await said('if (process.env.NODE_ENV !== "production") void import("@getforma/a2ui/inspector").then(({ inspect }) => inspect({}));')).not.toContain('inspector');
+  });
+
   it('fails a build whose agent UI code is over the allowance', async () => {
     const { root, dist, config } = fixture();
     standIn(root, '@getforma/a2ui', padding(120_000, 13));

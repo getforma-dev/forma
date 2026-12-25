@@ -43,7 +43,7 @@ import { createStagingDirectory, replaceDirectory, writeFileAtomic, publishOutpu
 import { computeIdentity, DEV_IDENTITY, identityBanner, type IdentityFile } from './identity.js';
 import { readPreviousDist, retainFrom, type PreviousRelease } from './retention.js';
 import { FRAME_RUNTIME_ASSET, readFrameRuntime, type FrameRuntime } from './preview-frame.js';
-import { REPORT_CEILINGS, formatSizeReport, frameSize, routeParts, routeSizeFailure, routeSizes, serializeSizeReport, workerSize, type BuildTimes, type SizeReport } from './route-size.js';
+import { REPORT_CEILINGS, formatSizeReport, frameSize, inspectorNotice, routeParts, routeSizeFailure, routeSizes, serializeSizeReport, workerSize, type BuildTimes, type SizeReport } from './route-size.js';
 import { assertNoServerFunctions, serverDirectiveGuard } from './server-directives.js';
 import {
   DiagnosticsCollector,
@@ -1312,6 +1312,8 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       times,
     };
     console.log(`\n${formatSizeReport(sizeReport).join('\n')}`);
+    const inspector = inspectorNotice(metafiles);
+    if (inspector) console.log(`\n   ${inspector}`);
     const overCeiling = routeSizeFailure(sizes, size => routeParts(size, metafiles, assets));
     // Retain measurements outside the staged product even if publication is refused.
     mkdirSync(dirname(config.sizeReportJson!), { recursive: true });

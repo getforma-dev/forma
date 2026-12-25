@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- FORMA-525: a production build says when a page names `@getforma/a2ui/inspector`, whose panel is only in watch mode (experimental).
 - FORMA-570: with `ssr` and `catalogs` (experimental), the build compiles each view of a catalog to a module of its own and lists it in the manifest's new member `catalogs`, under the catalog's id and with its `server.json`. The Basic Catalog's come compiled with `@getforma/a2ui`. A view that a server cannot draw fails the build with the compiler's diagnostic, unless its component is `browserOnly`. `@getforma/build/catalogs` exports `compileViews`. The manifest stays schema 2: an older `forma-server` ignores the member. A build without `catalogs` writes the same bytes as before.
 - FORMA-504: `@getforma/build/catalogs` exports `runCatalogs(files, { check })` (experimental), which writes an application's A2UI catalogs without a build, or says what writing them would change. `forma catalog` uses it.
 - FORMA-500: `catalogs` names an application's A2UI catalogs (experimental). The build writes each one's `generated/` files before it bundles and on each save in watch mode, with the application's own `@getforma/a2ui`, and puts its document into the output at the path of its id, listed in the manifest. A refused catalog fails the build at its line and column. A build without the option writes the same bytes as before. A `BUILD-819` failure also names the largest source files of what is over.
