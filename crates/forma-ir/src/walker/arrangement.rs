@@ -578,6 +578,52 @@ pub struct TextSlot<'m> {
 /// # }
 /// ```
 pub fn text_slots(module: &IrModule) -> Result<Vec<TextSlot<'_>>, IrError> {
+    Ok(read_markup(module)?.0)
+}
+
+/// One element of a module's own markup, as the module spells it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct MarkupElement<'m> {
+    /// Its name.
+    pub tag: &'m str,
+    /// Its static attributes with their values, in order.
+    pub attributes: Vec<(&'m str, &'m str)>,
+    /// The attributes that it binds to a value, each with the slot that it
+    /// reads.
+    pub bound: Vec<(&'m str, u16)>,
+}
+
+/// Every element of `module`'s own markup, in the order of the markup,
+/// whichever way its conditionals go. The first one is its root.
+///
+/// It reads the module and walks nothing, so it belongs before the server
+/// listens: a caller that adds attributes to a component's root, or to the
+/// element with a mark ([`Component::marked`]), learns here what that
+/// element is and what the module itself says on it.
+///
+/// ```
+/// use forma_ir::{elements, IrModule};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// // `<label class="field"><span>…</span><input data-control="" value={() => props.value} /></label>`
+/// let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/request-time-tree/field.ir");
+/// let field = IrModule::parse(&std::fs::read(path)?)?;
+/// let all = elements(&field)?;
+/// assert_eq!(all[0].tag, "label");
+/// let control = all.iter().find(|each| each.attributes.iter().any(|(name, _)| *name == "data-control"));
+/// let control = control.ok_or("the field marks its control")?;
+/// assert_eq!(control.tag, "input");
+/// assert_eq!(control.bound, [("value", field.slot_id_by_name("value").ok_or("a value")?)]);
+/// # Ok(())
+/// # }
+/// ```
+pub fn elements(module: &IrModule) -> Result<Vec<MarkupElement<'_>>, IrError> {
+    Ok(read_markup(module)?.1)
+}
+
+/// The places that write a slot as text, and the elements, of one module.
+fn read_markup(module: &IrModule) -> Result<(Vec<TextSlot<'_>>, Vec<MarkupElement<'_>>), IrError> {
     let strings = &module.strings;
     let ops = module.opcodes.as_slice();
     // Where the value of each slot comes from, as far as the module says.
@@ -587,19 +633,31 @@ pub fn text_slots(module: &IrModule) -> Result<Vec<TextSlot<'_>>, IrError> {
     }
     let mut ancestors: Vec<&str> = Vec::new();
     let mut places = Vec::new();
+    let mut all: Vec<MarkupElement<'_>> = Vec::new();
+    // Whether the start tag of the last element is still open: a bound
+    // attribute belongs to it only then, as in the walk.
+    let mut in_tag = false;
     let mut pos = 0;
     while pos < ops.len() {
         let opcode = Opcode::from_byte(ops[pos])?;
         pos += 1;
+        let was_in_tag = std::mem::replace(&mut in_tag, false);
         // The operands of each opcode, as `walk_range_impl` reads them. A
         // conditional and a list are read straight through: their bodies
         // follow their headers.
         match opcode {
             Opcode::OpenTag | Opcode::VoidTag => {
-                let (tag, _, after) = read_tag_with_attrs(ops, pos, strings)?;
+                let (tag, attributes, after) = read_tag_with_attrs(ops, pos, strings)?;
+                let tag = strings.get(tag)?;
                 if opcode == Opcode::OpenTag {
-                    ancestors.push(strings.get(tag)?);
+                    ancestors.push(tag);
                 }
+                all.push(MarkupElement {
+                    tag,
+                    attributes,
+                    bound: Vec::new(),
+                });
+                in_tag = true;
                 pos = after;
             }
             Opcode::CloseTag => {
@@ -622,8 +680,13 @@ pub fn text_slots(module: &IrModule) -> Result<Vec<TextSlot<'_>>, IrError> {
                 });
             }
             Opcode::DynAttr => {
-                read_u16(ops, pos + 4)?;
+                let name = strings.get(read_u32(ops, pos)?)?;
+                let slot_id = read_u16(ops, pos + 4)?;
                 pos += 6;
+                if let (true, Some(element)) = (was_in_tag, all.last_mut()) {
+                    element.bound.push((name, slot_id));
+                    in_tag = true;
+                }
             }
             Opcode::ShowIf => {
                 read_u32(ops, pos + 6)?;
@@ -667,5 +730,5 @@ pub fn text_slots(module: &IrModule) -> Result<Vec<TextSlot<'_>>, IrError> {
             }
         }
     }
-    Ok(places)
+    Ok((places, all))
 }
