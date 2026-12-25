@@ -4,7 +4,8 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const START_LIMIT_MS = 10_000;
+// Only against a server that hangs. A busy machine needed more than ten seconds to start a new binary.
+const START_LIMIT_MS = 60_000;
 
 /** Every way a run can go, and a guarded conversation. */
 const RUNS = { crate: 'forma-ag-ui', features: 'axum', example: 'run_server' };

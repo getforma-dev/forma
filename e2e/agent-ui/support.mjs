@@ -13,7 +13,7 @@ export function assertValid(isValid, value) {
 }
 
 /** Far more than any run of this lane takes. The official client waits for ever, so a silent server would hang the lane. */
-export const LIMIT_MS = 10_000;
+export const LIMIT_MS = 60_000;
 
 /** The events in a recorded stream, by the event-stream rules our producer keeps to: one `data` line, one blank line. */
 export const eventsIn = chunks => Buffer.concat(chunks).toString('utf8').split('\n\n').filter(Boolean).flatMap(block => {
