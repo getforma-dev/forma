@@ -53,7 +53,8 @@ pub(super) fn messages(reply: &Reply) -> Result<Vec<Value>, String> {
     for call in &reply.calls {
         // The error of the parser has a place and what it expected there, and no text of the answer.
         let arguments: Value = serde_json::from_str(&call.arguments).map_err(|error| {
-            format!("It is not valid JSON: {error}. Check that every bracket is closed once, in the right order.\n")
+            let place = place(&call.arguments, &error);
+            format!("It is not valid JSON: {error}. {place}Check that every bracket is closed once, in the right order.\n")
         })?;
         match arguments {
             Value::Object(mut object) if object.len() == 1 => match object.remove("messages") {
@@ -67,6 +68,77 @@ pub(super) fn messages(reply: &Reply) -> Result<Vec<Value>, String> {
         return Err("It holds no message.\n".to_owned());
     }
     Ok(messages)
+}
+
+/// How much of the answer around the place of a mistake is repeated, in characters before and after it.
+const AROUND: (usize, usize) = (48, 16);
+
+/// How many open brackets a report names. An answer that is deeper has other troubles.
+const MAX_OPEN: usize = 16;
+
+/// Where a text stops being JSON, in words a model can act on: what stands there, and which brackets are
+/// open at that place. A model that is only told the column writes the same answer again.
+///
+/// The names are the model's own text, as the quoted answer is, and none is longer than `MAX_NAME`.
+fn place(text: &str, error: &serde_json::Error) -> String {
+    let before: usize = text
+        .split_inclusive('\n')
+        .take(error.line().saturating_sub(1))
+        .map(str::len)
+        .sum();
+    let mut at = (before + error.column().saturating_sub(1)).min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    // The brackets that are open at the place, each with the name it stands under.
+    let mut open: Vec<(char, String)> = Vec::new();
+    let (mut last, mut name) = (String::new(), String::new());
+    let mut characters = text[..at].chars();
+    while let Some(one) = characters.next() {
+        match one {
+            '"' => {
+                last.clear();
+                while let Some(inner) = characters.next().filter(|inner| *inner != '"') {
+                    let inner = if inner == '\\' { characters.next() } else { Some(inner) };
+                    last.extend(inner.filter(|_| last.chars().count() < MAX_NAME));
+                }
+            }
+            ':' => name = std::mem::take(&mut last),
+            '{' | '[' => open.push((one, std::mem::take(&mut name))),
+            '}' | ']' => {
+                open.pop();
+                name.clear();
+            }
+            ',' => name.clear(),
+            _ => {}
+        }
+    }
+    let tail = |text: &str, count: usize| -> String {
+        let from = text.char_indices().rev().nth(count.saturating_sub(1));
+        text[from.map_or(0, |(from, _)| from)..].to_owned()
+    };
+    let stands: String = text[at..].chars().take(AROUND.1).collect();
+    let mut says = format!(
+        "At that place the text reads {:?} and then {stands:?}. ",
+        tail(&text[..at], AROUND.0)
+    );
+    if open.is_empty() || open.len() > MAX_OPEN {
+        return says;
+    }
+    let named = open.iter().map(|(bracket, name)| match name.as_str() {
+        "" => format!("`{bracket}`"),
+        name => format!("{name:?} `{bracket}`"),
+    });
+    let closes: String = open.iter().rev().map(|(bracket, _)| if *bracket == '{' { '}' } else { ']' }).collect();
+    let named = named.collect::<Vec<_>>().join(", ");
+    says.push_str(&format!("Open there, the outermost first: {named}. "));
+    // A name in a list: the object that it belongs to was closed before it.
+    if stands.starts_with(':') && open.last().is_some_and(|(bracket, _)| *bracket == '[') {
+        says.push_str("A list holds no names, so the object before that place was closed one bracket too early. ");
+    } else {
+        says.push_str(&format!("If the answer is whole at that place, `{closes}` ends it and nothing follows. "));
+    }
+    says
 }
 
 /// What a model is told of an answer that is larger than one may be.

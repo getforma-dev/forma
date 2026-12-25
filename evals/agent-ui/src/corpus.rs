@@ -69,16 +69,29 @@ impl Kit {
 
 pub struct Corpus {
     pub requests: Vec<Request>,
-    pub basic: Kit,
-    pub workshop: Kit,
+    /// Each catalog by the name that the requests call it.
+    kits: Vec<(String, Kit)>,
 }
 
 impl Corpus {
+    /// The requests of this folder, with the Basic Catalog and the catalog of the workshop.
     pub fn load() -> Self {
+        Self::with(&root().join("evals/agent-ui/requests.json"), Vec::new())
+    }
+
+    /// Other requests, and more catalogs for them: each a name, its document, and the text of its
+    /// generated `instructions.md`.
+    pub fn with(requests: &Path, more: Vec<(String, Value, &'static str)>) -> Self {
         let text = |value: &Value| value.as_str().expect("a text").to_owned();
         let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
-        let requests = json_of("evals/agent-ui/requests.json");
+        let file = std::fs::read_to_string(requests).unwrap_or_else(|error| panic!("{}: {error}", requests.display()));
+        let requests: Value = serde_json::from_str(&file).unwrap_or_else(|error| panic!("{}: {error}", requests.display()));
         let requests = requests.as_array().expect("a list").iter();
+        let mut kits = vec![
+            ("basic".to_owned(), Kit::new(json_of("spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json"), BASIC)),
+            ("workshop".to_owned(), Kit::new(json_of("packages/a2ui/tests/fixtures/workshop/generated/catalog.json"), WORKSHOP)),
+        ];
+        kits.extend(more.into_iter().map(|(name, document, instructions)| (name, Kit::new(document, instructions))));
         Self {
             requests: requests
                 .map(|request| Request {
@@ -93,15 +106,13 @@ impl Corpus {
                     owed: list(&request["owed"]),
                 })
                 .collect(),
-            basic: Kit::new(
-                json_of("spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json"),
-                BASIC,
-            ),
-            workshop: Kit::new(
-                json_of("packages/a2ui/tests/fixtures/workshop/generated/catalog.json"),
-                WORKSHOP,
-            ),
+            kits,
         }
+    }
+
+    pub fn kit_named(&self, name: &str) -> &Kit {
+        let found = self.kits.iter().find(|(known, _)| known == name);
+        &found.unwrap_or_else(|| panic!("there is no catalog {name}")).1
     }
 
     pub fn request(&self, id: &str) -> &Request {
@@ -110,11 +121,7 @@ impl Corpus {
     }
 
     pub fn kit(&self, request: &Request) -> &Kit {
-        match request.catalog.as_str() {
-            "basic" => &self.basic,
-            "workshop" => &self.workshop,
-            other => panic!("{}: the catalog {other}", request.id),
-        }
+        self.kit_named(&request.catalog)
     }
 
     /// The page before the request, with the screen that is up.

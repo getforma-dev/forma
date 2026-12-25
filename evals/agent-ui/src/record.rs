@@ -4,7 +4,7 @@
 //! ```text
 //! cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- record --out <file.jsonl> [--open | --held]
 //!     [--only b01,w03] [--plan claude-haiku-5-5:2+1,claude-sonnet-5-6:2+1,claude-opus-5-6:1+0] [--calls 300] [--ledger <file>]
-//! cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- report <file.jsonl>...
+//! cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- report <file.jsonl>... [--each]
 //! cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- told
 //! ```
 //!
@@ -17,6 +17,10 @@
 //!
 //! `--plan` names each model with how many runs of a request go through `ModelKit::draw` and how many
 //! through `ModelKit::stream`. A run that is in the file already is not made again.
+//!
+//! `record` and `report` take requests of your own with `--requests <file.json>`, and a catalog for them with
+//! `--catalog <name>=<catalog.json>,<instructions.md>`. Without compiled views of that catalog a report
+//! counts what is valid, and not what a person finds.
 
 #![allow(clippy::print_stdout, clippy::print_stderr)] // it reports to whoever runs it
 
@@ -304,8 +308,26 @@ fn option(arguments: &[String], name: &str) -> Option<String> {
     arguments.get(at + 1).cloned()
 }
 
+/// The requests of this folder, or with `--requests <file.json>` others. `--catalog <name>=<catalog.json>,<instructions.md>`
+/// adds a catalog for them.
+fn corpus_of(arguments: &[String]) -> Result<Corpus, String> {
+    let Some(requests) = option(arguments, "--requests") else {
+        return Ok(Corpus::load());
+    };
+    let mut more = Vec::new();
+    if let Some(catalog) = option(arguments, "--catalog") {
+        let parts = catalog.split_once('=').and_then(|(name, files)| Some((name, files.split_once(',')?)));
+        let (name, (document, instructions)) = parts.ok_or("--catalog takes <name>=<catalog.json>,<instructions.md>")?;
+        let text = |file: &str| std::fs::read_to_string(file).map_err(|error| format!("{file}: {error}"));
+        let document = serde_json::from_str(&text(document)?).map_err(|error| error.to_string())?;
+        // A kit keeps its instructions for as long as the program runs, and this one reads them only now.
+        more.push((name.to_owned(), document, &*Box::leak(text(instructions)?.into_boxed_str())));
+    }
+    Ok(Corpus::with(std::path::Path::new(&requests), more))
+}
+
 fn record(arguments: &[String]) -> Result<(), String> {
-    let corpus = Corpus::load();
+    let corpus = corpus_of(arguments)?;
     let out = PathBuf::from(option(arguments, "--out").ok_or("record needs --out <file.jsonl>")?);
     let only = option(arguments, "--only");
     let only: Option<Vec<&str>> = only.as_deref().map(|ids| ids.split(',').collect());
@@ -384,9 +406,10 @@ fn main() -> Result<(), String> {
     match arguments.first().map(String::as_str) {
         Some("record") => record(&arguments),
         Some("report") => {
-            let corpus = Corpus::load();
+            let corpus = corpus_of(&arguments)?;
             let stage = screen::Stage::new(&corpus);
-            let files = arguments[1..].iter().filter(|argument| !argument.starts_with("--"));
+            let named: Vec<String> = ["--requests", "--catalog"].iter().filter_map(|name| option(&arguments, name)).collect();
+            let files = arguments[1..].iter().filter(|argument| !argument.starts_with("--") && !named.contains(argument));
             let runs: Vec<Value> = files.flat_map(|file| runs_of(&std::fs::read_to_string(file).unwrap_or_else(|error| panic!("{file}: {error}")))).collect();
             let ran: Vec<_> = runs.iter().map(|run| replay::replay(&corpus, &stage, run)).collect();
             println!("{}", report::tables(&ran, arguments.iter().any(|argument| argument == "--each")));
@@ -413,6 +436,26 @@ fn main() -> Result<(), String> {
             }
             Ok(())
         }
-        _ => Err("usage: record_surfaces record --out <file.jsonl> ... | report <file.jsonl>... [--each] | told | print <id>".to_owned()),
+        Some("said") => {
+            // What a model was told in each call of one recorded run, as the kit says it today.
+            let corpus = corpus_of(&arguments)?;
+            let (file, name) = (arguments.get(1).ok_or("said needs <file.jsonl> <run>")?, arguments.get(2).ok_or("said needs <file.jsonl> <run>")?);
+            let runs = runs_of(&std::fs::read_to_string(file).map_err(|error| error.to_string())?);
+            let run = runs.iter().find(|run| run["run"] == name.as_str()).ok_or("no such run")?;
+            let request = corpus.request(run["request"].as_str().unwrap_or_default());
+            let kit = corpus.kit(request);
+            let kit = if run["how"] == "stream" { &kit.streaming } else { &kit.whole };
+            let model = forma_a2ui::agent::Recorded::new(replay::replies(run));
+            let _ = now(kit.draw(&model, &mut corpus.page(request), &corpus.drawing(request), &mut Vec::new()));
+            for (call, asked) in model.asked().iter().enumerate() {
+                let said = asked.messages.iter().filter_map(|message| match message {
+                    Message::User(text) => Some(text.as_str()),
+                    _ => None,
+                });
+                println!("---- call {}\n{}\n", call + 1, said.collect::<Vec<_>>().join("\n\n"));
+            }
+            Ok(())
+        }
+        _ => Err("usage: record_surfaces record --out <file.jsonl> ... | report <file.jsonl>... [--each] | told | print <id> | said <file.jsonl> <run>".to_owned()),
     }
 }

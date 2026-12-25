@@ -180,9 +180,17 @@ impl ModelKit {
     }
 }
 
-/// The answer as the model wrote it. One that was cut off or is too large would only be paid for again.
+/// The answer as the model wrote it. One that was cut off or is too large would only be paid for again. One
+/// that is no JSON is not sent back either: a model that has it in front of it writes it again with its
+/// mistake, and the report says where the text broke.
 pub(super) fn quote(reply: &Reply) -> Option<String> {
-    let worth_it = !reply.calls.is_empty() && !reply.cut_off && size(reply) <= MAX_ANSWER;
+    let is_json = |call: &super::model::ToolCall| {
+        serde_json::from_str::<serde::de::IgnoredAny>(&call.arguments).is_ok()
+    };
+    let worth_it = !reply.calls.is_empty()
+        && !reply.cut_off
+        && size(reply) <= MAX_ANSWER
+        && reply.calls.iter().all(is_json);
     let calls = reply.calls.iter().map(|call| call.arguments.as_str());
     worth_it.then(|| calls.collect::<Vec<_>>().join("\n"))
 }

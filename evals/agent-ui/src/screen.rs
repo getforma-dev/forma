@@ -41,8 +41,8 @@ pub struct Stage {
 impl Stage {
     pub fn new(corpus: &Corpus) -> Self {
         let built = [
-            (&corpus.basic, "crates/forma-server/tests/fixtures/catalog-views"),
-            (&corpus.workshop, "evals/agent-ui/views"),
+            (corpus.kit_named("basic"), "crates/forma-server/tests/fixtures/catalog-views"),
+            (corpus.kit_named("workshop"), "evals/agent-ui/views"),
         ];
         let mut stage = Self {
             catalogs: Vec::new(),
@@ -127,6 +127,7 @@ impl Screen {
             .iter()
             .filter_map(|id| surface.component(id).cloned())
             .collect();
+        let components = reached(components);
         let data = surface.data();
         let create = |components: &[Value]| {
             let mut body = json!({ "surfaceId": id, "catalogId": surface.catalog_id(), "components": components });
@@ -212,6 +213,37 @@ impl Screen {
         }
         sent
     }
+}
+
+/// The components that the root reaches. An update can leave one behind, because no message deletes a
+/// component: a page does not draw it, and `render` refuses a surface that still holds it.
+fn reached(components: Vec<Value>) -> Vec<Value> {
+    fn names(value: &Value, into: &mut Vec<String>) {
+        match value {
+            Value::String(text) => into.push(text.clone()),
+            Value::Array(items) => items.iter().for_each(|item| names(item, into)),
+            Value::Object(members) => members.values().for_each(|member| names(member, into)),
+            _ => {}
+        }
+    }
+    let id = |component: &Value| component["id"].as_str().unwrap_or_default().to_owned();
+    let mut found = vec!["root".to_owned()];
+    let mut next = 0;
+    while let Some(from) = found.get(next).cloned() {
+        next += 1;
+        let mut named = Vec::new();
+        // Any text that is the id of a component counts: one too many is drawn rather than one too few.
+        for component in components.iter().filter(|component| id(component) == from) {
+            let settings = component.as_object().into_iter().flatten();
+            settings.filter(|(name, _)| *name != "id").for_each(|(_, setting)| names(setting, &mut named));
+        }
+        for name in named {
+            if !found.contains(&name) && components.iter().any(|component| id(component) == name) {
+                found.push(name);
+            }
+        }
+    }
+    components.into_iter().filter(|component| found.contains(&id(component))).collect()
 }
 
 /// The components of a surface with every tab and every dialog laid open, and with the values that only a
