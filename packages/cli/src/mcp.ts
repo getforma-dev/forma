@@ -42,13 +42,13 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolRequest, ty
 import { z } from 'zod';
 import { CliRefusal, CODES, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
-import { declaresPackage, findProject, includeDev, leaveLaunchFolder, npmInstallVerb, npmLine, readJsonFile, type Project } from './core/project.js';
+import { declaresPackage, findProject, installerLine, leaveLaunchFolder, readJsonFile, restoreCommand, type Project } from './core/project.js';
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { quietWhenReaderGoes, readerGone } from './core/reader-gone.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
 import { capKeepEnd, checkAgain, isInsideRel, MESSAGE_CAP, projectText, quote, quoteArg, showInvisible, toJson } from './core/render.js';
 import { sessionToolchain, type Toolchain } from './core/toolchain.js';
-import { hoistedNext, nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
+import { addCli, hoistedNext, nextLinesFor, majorMinor, ownPackageDir, STRICT_SEMVER } from './core/versions.js';
 
 export const SERVER_NAME = 'forma-stack';
 
@@ -201,9 +201,8 @@ function installThenLaunch({ cwd, cliVersion }: Started): string[] | undefined {
   // Where a workspace hoists Forma, a plain install puts the CLI above admin/ too: the version gate's own line stands in, or none (BB-195, BB-196).
   const hoisted = hoistedNext(project.npmDir);
   if (hoisted?.length === 0) return [];
-  const dev = includeDev(project.npmDir);
-  const install = declared ? (hoisted?.[0] ?? `${npmInstallVerb(project.npmDir)}${dev}`) : `i -D -E @getforma/cli@${cliVersion}${hoisted === null ? '' : ' --no-workspaces'}${dev}`;
-  return [npmLine(project, cwd, install), launch];
+  const install = !declared ? addCli(project.npmDir, cliVersion, hoisted !== null) : hoisted === null ? restoreCommand(project.npmDir).line : `npm ${hoisted[0]}`;
+  return [installerLine(project, cwd, install), launch];
 }
 
 /**
@@ -233,7 +232,7 @@ export function mcpLaunch(bin: string, started?: Started): { root: string; modul
       throw new CliRefusal(
         'CLI-015',
         binMessage(`${link} is a link to a folder in no app, and forma mcp serves only an install inside the app`, 'the bin is at ', real),
-        link === BIN_UNDER_ROOT.slice(0, 2).join('/') ? [`Replace the link ${link} with a real install: remove it, then run npm ${npmInstallVerb(admin)}${includeDev(admin)} in admin/`] : [],
+        link === BIN_UNDER_ROOT.slice(0, 2).join('/') ? [`Replace the link ${link} with a real install: remove it, then run ${restoreCommand(admin).line} in admin/`] : [],
       );
     }
   }
@@ -386,8 +385,8 @@ export function assertOwnInstall(root: string, cliVersion: string): void {
   // next line; anything else could carry shell text into a line an agent runs.
   const valid = typeof installed === 'string' && STRICT_SEMVER.test(installed) ? installed : null;
   const shown = valid ?? (typeof installed === 'string' ? 'not a valid version' : 'unreadable');
-  const dev = includeDev(path.join(root, 'admin'));
-  const next = valid !== null ? [`npm i -D -E @getforma/cli@${valid}${dev}`] : nextLinesFor(majorMinor(cliVersion), dev);
+  const npmDir = path.join(root, 'admin');
+  const next = valid !== null ? [addCli(npmDir, valid)] : nextLinesFor(majorMinor(cliVersion), npmDir);
   throw new CliRefusal(
     'CLI-001',
     `this forma mcp is ${cliVersion} but admin/node_modules/@getforma/cli is ${shown}; forma mcp never runs another CLI, so reinstall it with the next line in admin/`,

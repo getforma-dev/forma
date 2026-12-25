@@ -32,9 +32,9 @@ import { CliRefusal } from './codes.js';
 import { mcpDoor } from './release.js';
 import { escapeInvisible, projectText, quoteArg, stripUnsafe } from './render.js';
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
-import { assertVersionsMatch, hoistedNext, installedAbove, lockedVersions, majorMinor, nextLinesFor, olderVersion, ownPackageDir, projectMinor, readVersions, STRICT_SEMVER, versionInText } from './versions.js';
+import { addCli, assertVersionsMatch, hoistedNext, installedAbove, lockedVersions, majorMinor, nextLinesFor, olderVersion, ownPackageDir, packageManager, projectMinor, readVersions, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
-import { declaresPackage, includeDev, notReadInfo, npmInstallVerb, npmLine, npxLine, readContained, readJsonFile, reinstallLine, type Project } from './project.js';
+import { declaresPackage, installerLine, notReadInfo, npxLine, readContained, readJsonFile, reinstallLine, restoreCommand, type Project } from './project.js';
 import { npmAdmits, rangeAdmitsMinor } from './semver-range.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop', 'cursor', 'vscode'] as const;
@@ -609,7 +609,7 @@ function refuseDeclared(root: string, cliMinor: string | null): void {
       ? `admin/package.json pins @getforma/core ${verdict.only}.x`
       : // The range as declared (BB-043's class): quoteArg keeps its spaces and names what cannot be seen.
         `admin/package.json declares @getforma/core ${quoteArg(spec)}, which cannot resolve to ${cliMinor}.x`;
-  throw new CliRefusal('CLI-001', `${where}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`, nextLinesFor(verdict.nearest, includeDev(path.join(root, 'admin'))));
+  throw new CliRefusal('CLI-001', `${where}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`, nextLinesFor(verdict.nearest, path.join(root, 'admin')));
 }
 
 /** The cli= version of the one block in AGENTS.md, or null when there is no such block or stamp. */
@@ -629,7 +629,7 @@ function blockCli(root: string): string | null {
  * caller gives newerStampInfo's line.
  */
 function refuseOlderCli(project: Project, cliVersion: string, cwd: string = project.npmDir): void {
-  const locked = lockedVersions(project)?.('@getforma/cli') ?? null;
+  const locked = packageManager(project.npmDir) === 'npm' ? (lockedVersions(project)?.('@getforma/cli') ?? null) : null;
   if (locked === null || !olderVersion(cliVersion, locked)) return;
   const { cause, line, next, why } = reinstallLine(project.npmDir, { project, cwd });
   // The lock's version is read from the project, so the message is marked as CLI-001's is.
@@ -648,11 +648,13 @@ function newerStampInfo(root: string, cliVersion: string): string[] {
 /**
  * Whether the app's own install brings a CLI other than `cliVersion` (BB-268),
  * so that the rules written now would not fit it: by the lockfile, where what
- * it gives is in the declared range, else by that range. A request that is no
- * range is not known to.
+ * it gives is in the declared range, else by that range. The lockfiles of pnpm
+ * and yarn are not read, so there only an exact version is sure. A request that
+ * is no range is not known to.
  */
 function bringsOtherCli(project: Project, cliVersion: string): boolean {
   const range = declaredRange(project.root, '@getforma/cli') ?? '';
+  if (packageManager(project.npmDir) !== 'npm') return npmAdmits(range, cliVersion) !== null && range.trim().replace(/^[v=]+/, '') !== cliVersion;
   const locked = (lockedVersions(project, 'npm-shrinkwrap.json') ?? lockedVersions(project))?.('@getforma/cli') ?? null;
   if (locked !== null && npmAdmits(range, locked) !== false) return locked !== cliVersion;
   return npmAdmits(range, cliVersion) === false;
@@ -791,17 +793,16 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   // The block's commands need the CLI (BB-172). Install a declared package with the app's other dependencies.
   // Of a package.json that does not parse that is not known: npm's own words on it are what helps.
   const declared = declaresPackage(path.join(root, 'admin', 'package.json'), (name) => name === '@getforma/cli');
-  const dev = includeDev(npmDir);
-  const install = `i -D -E @getforma/cli@${opts.cliVersion}${dev}`;
-  const restore = `${npmInstallVerb(npmDir)}${dev}`;
+  const install = addCli(npmDir, opts.cliVersion);
+  const restore = restoreCommand(npmDir).line;
   let line: string | null;
   if (opts.check) line = client === undefined || cli ? null : declared === null ? restore : install;
   else line = declared === false ? install : cli ? null : declared && bringsOtherCli(project, opts.cliVersion) ? install : restore;
   // In a workspace that hoists Forma, npm ci changes nothing: the version gate's own line stands in (BB-196).
   const hoisted = hoistedNext(npmDir);
-  const lines = hoisted === null ? (line === null ? [] : [line]) : opts.check && client === undefined ? [] : hoisted;
+  const lines = hoisted === null ? (line === null ? [] : [line]) : opts.check && client === undefined ? [] : hoisted.map((args) => `npm ${args}`);
   // Written for the folder the command ran in (BB-082): plain npm in admin/, --prefix admin at the root.
-  for (const args of lines) next.push(npmLine(project, opts.cwd ?? root, args));
+  for (const command of lines) next.push(installerLine(project, opts.cwd ?? root, command));
   // Last: the merge takes the shipped skill from the CLI that a line above may install.
   next.push(...byHand);
   return { block: stampOf(block.split('\n')[0]), files, steps, entry, next, info };

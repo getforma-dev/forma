@@ -13,7 +13,7 @@ import { CliRefusal, isPermissionError } from './codes.js';
 import { parseJson } from './json.js';
 import { lockIncomplete } from './npm-lock.js';
 import { isInsideRel, projectText, quoteArg } from './render.js';
-import { lockAccepts } from './versions.js';
+import { isYarn1, lockAccepts, packageManager } from './versions.js';
 
 export type ProjectMode = 'stack' | 'ts-only';
 
@@ -470,27 +470,48 @@ function foreignLock(npmDir: string): string | null {
 }
 
 /**
- * The npm line that installs the app's packages again, as package.json and the
+ * The command that installs the app's packages again, for its npm folder, by
+ * whoever installed them (BB-276), with the flag for dev dependencies where
+ * they are left out, and `why` for a message's end. yarn 1 believes its record
+ * of the last install unless it is told to look at the files.
+ */
+export function restoreCommand(npmDir: string, env: NodeJS.ProcessEnv = process.env): { line: string; why: string } {
+  const by = packageManager(npmDir);
+  const flags = includeDev(npmDir, env);
+  if (by === 'npm') return { line: `npm ${npmInstallVerb(npmDir)}${flags}`, why: leftOut(flags) };
+  const yarn1 = by === 'yarn' && isYarn1(npmDir);
+  const dev = !flags.includes('=dev') ? '' : by === 'pnpm' ? ' --prod=false' : yarn1 ? ' --production=false' : '';
+  return { line: `${by} install${yarn1 ? ' --check-files' : ''}${dev}`, why: dev === '' ? '' : ` (${by} can leave out dev dependencies)` };
+}
+
+/** A command for the app's npm folder, for the folder the command ran in: npm finds the other by a flag, pnpm and yarn from inside it. */
+export function installerLine(project: Project, cwd: string, command: string): string {
+  return command.startsWith('npm ') ? npmLine(project, cwd, command.slice('npm '.length)) : fromNpmDir(project, cwd, command);
+}
+
+/**
+ * The line that installs the app's packages again, as package.json and the
  * lockfile give them (BB-272): `line` for the npm folder itself, `next` as it
  * runs where forma runs, `run` as a message says it, with the folder where
  * `next` changes to it, and `why` for the message's end. Without `at` forma
- * runs in the npm folder. `cause` is what the message says before the line: a
- * lockfile of another platform, which npm 11 completes with its versions kept.
+ * runs in the npm folder. `cause` is what the message says before the line: an
+ * npm lockfile of another platform, which npm 11 completes with its versions
+ * kept.
  */
 export function reinstallLine(
   npmDir: string,
   at?: RunsIn,
   env: NodeJS.ProcessEnv = process.env,
 ): { line: string; next: string; run: string; why: string; cause: string } {
-  const flags = includeDev(npmDir, env);
-  const foreign = foreignLock(npmDir);
-  const line = foreign === null ? `npm ${npmInstallVerb(npmDir)}${flags}` : `npx -y npm@11 install${flags}`;
+  const restore = restoreCommand(npmDir, env);
+  const foreign = packageManager(npmDir) === 'npm' ? foreignLock(npmDir) : null;
+  const line = foreign === null ? restore.line : `npx -y npm@11 install${includeDev(npmDir, env)}`;
   const next = at === undefined ? line : fromNpmDir(at.project, at.cwd, line);
   return {
     line,
     next,
     run: next === line ? line : `${line} in ${npmFolderName(at!.project)}`,
-    why: leftOut(flags),
+    why: restore.why,
     cause: foreign === null ? '' : `${foreign} was made on another platform and has no @esbuild package for this machine; `,
   };
 }
