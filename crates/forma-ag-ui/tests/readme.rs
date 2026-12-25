@@ -21,6 +21,13 @@ use forma_ag_ui::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::runtime::Handle;
+use tokio::sync::mpsc::{self, UnboundedSender};
+use tokio::sync::Semaphore;
+
+/// What an error of the database says, which is for no page.
+const SECRET: &str = "the password is swordfish";
+/// Lets the second write of the slow report go on.
+static GO: Semaphore = Semaphore::const_new(0);
 
 #[derive(Clone, Default)]
 struct Database(Arc<Mutex<Vec<String>>>);
@@ -36,6 +43,23 @@ impl Database {
 
     async fn try_delete(&self, approval: &str, report: &str) -> io::Result<()> {
         self.delete_report(approval, report).await;
+        Ok(())
+    }
+
+    async fn save_report(&self, report: &str) -> io::Result<()> {
+        self.0.lock().unwrap().push(format!("saved {report}"));
+        Ok(())
+    }
+
+    /// Waits for the test, when the report says so.
+    async fn list_report(&self, report: &str) -> io::Result<()> {
+        if report == "broken" {
+            return Err(io::Error::other(SECRET));
+        }
+        if report == "slow" {
+            let _go = GO.acquire().await;
+        }
+        self.0.lock().unwrap().push(format!("listed {report}"));
         Ok(())
     }
 
@@ -281,6 +305,65 @@ impl AuditSink for Table {
     }
 }
 
+/// The work knows nothing of the run, so a page that leaves does not stop it between its two writes.
+async fn publish(
+    database: Database,
+    report: String,
+    steps: UnboundedSender<&'static str>,
+) -> io::Result<()> {
+    let _ = steps.send("saving"); // it fails when nobody listens any more
+    database.save_report(&report).await?;
+    let _ = steps.send("listing");
+    database.list_report(&report).await
+}
+
+async fn publish_report(
+    mut run: Run<ThreadSink>,
+    database: Database,
+    report: String,
+) -> Result<(), RunError<ThreadSinkError>> {
+    let (steps, mut begun) = mpsc::unbounded_channel();
+    let work = tokio::spawn(publish(database, report, steps));
+    let mut open = None;
+    while let Some(step) = begun.recv().await {
+        if let Some(before) = open.replace(step) {
+            run.step_finish(before).await?;
+        }
+        run.step_start(step).await?;
+    }
+    // A panic is a failure too.
+    match work.await.map_err(io::Error::other).and_then(|done| done) {
+        Ok(()) => run.complete().await?,
+        Err(error) => {
+            eprintln!("{error}");
+            run.fail("The report could not be published.", "PUBLISH_FAILED")
+                .await?
+        }
+    };
+    Ok(())
+}
+
+/// A page for `publish_report`: what the person says is the report.
+fn publisher(database: Database) -> Router {
+    async fn agent(
+        State(app): State<App>,
+        request: RunRequest<Session>,
+    ) -> Result<RunStream, Rejection> {
+        request
+            .respond(|input, run| async move {
+                let words = input.question().map(|question| question.content.clone());
+                if let Some(UserMessageContent::String(report)) = words {
+                    let _ = publish_report(run, app.database, report).await;
+                }
+            })
+            .await
+    }
+    Router::new().route("/agent", post(agent)).with_state(App {
+        agent: RunEndpoint::new(MemoryThreadStore::new()),
+        database,
+    })
+}
+
 async fn plain() -> RunStream {
     RunStream::spawn(|sink| async move {
         if let Err(error) = greet(sink).await {
@@ -410,6 +493,58 @@ async fn the_table_of_the_readme_has_each_record_once_also_after_a_second_try() 
         serde_json::from_str::<Value>(json).unwrap()["event"].take()
     });
     assert_eq!(events.collect::<Vec<_>>(), ["run.began", "run.ended"]);
+}
+
+#[tokio::test]
+async fn a_page_that_leaves_between_two_writes_stops_neither() {
+    let database = Database::default();
+    let rows = || database.0.lock().unwrap().clone();
+    let until = |count| async move {
+        while rows().len() < count {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    };
+    let mut page = TestPage::new(publisher(database.clone()), "/agent");
+    let slow = page.saying("slow");
+    tokio::select! {
+        _ = page.run(slow) => panic!("the second write waits, so the run cannot end"),
+        () = until(1) => {} // and the page is gone
+    }
+    // Whatever goes with the page is gone by then.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(rows(), ["saved slow"]);
+    GO.add_permits(1);
+    tokio::time::timeout(Duration::from_secs(5), until(2))
+        .await
+        .expect("the second write");
+    assert_eq!(rows(), ["saved slow", "listed slow"]);
+}
+
+#[tokio::test]
+async fn work_on_its_own_task_reports_its_steps_and_fails_without_a_word_of_the_error() {
+    let mut page = TestPage::new(publisher(Database::default()), "/agent");
+    let told = |events: &[Event]| -> Vec<String> {
+        let all = serde_json::to_value(events).unwrap();
+        assert!(!all.to_string().contains(SECRET));
+        let of = |event: &Value| {
+            let said = event.get("stepName").or(event.get("code"));
+            format!("{} {}", event["type"], said.unwrap_or(&Value::Null)).replace('"', "")
+        };
+        all.as_array().unwrap().iter().skip(1).map(of).collect()
+    };
+    let steps = [
+        "STEP_STARTED saving",
+        "STEP_FINISHED saving",
+        "STEP_STARTED listing",
+    ];
+    let events = page.run(page.saying("spring")).await.unwrap();
+    let ended = ["STEP_FINISHED listing", "RUN_FINISHED null"];
+    assert_eq!(told(&events), [&steps[..], &ended[..]].concat());
+    let events = page.run(page.saying("broken")).await.unwrap();
+    assert_eq!(
+        told(&events),
+        [&steps[..], &["RUN_ERROR PUBLISH_FAILED"]].concat()
+    );
 }
 
 /// The code of a text without its indentation, comments of a test's own and empty lines.

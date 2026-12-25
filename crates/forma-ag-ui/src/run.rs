@@ -10,7 +10,7 @@ use serde_json::Value;
 use crate::interrupt::PendingInterrupts;
 use crate::sequence::{described, SequenceError, Sequencer};
 use crate::types::{
-    ActivityDeltaEvent, ActivitySnapshotEvent, CustomEvent, Event, Interrupt, JsonPatch,
+    ActivityDeltaEvent, ActivitySnapshotEvent, CustomEvent, Event, Interrupt, JsonPatch, Metadata,
     RunErrorEvent, RunFinishedCancelledOutcome, RunFinishedEvent, RunFinishedInterruptOutcome,
     RunFinishedOutcome, RunFinishedSuccessOutcome, RunStartedEvent, StateDeltaEvent,
     StateSnapshotEvent, StepFinishedEvent, StepStartedEvent, TextMessageContentEvent,
@@ -100,6 +100,59 @@ impl<E: fmt::Display> fmt::Display for RunError<E> {
 
 impl<E: std::error::Error> std::error::Error for RunError<E> {}
 
+/// A value for the metadata of [`fail_with`](Run::fail_with) and of a step: a whole
+/// number, a yes or no, or text fixed in the code.
+///
+/// Text that was made while the server ran does not become one, so the text of an
+/// error from inside cannot reach the page here by accident. For metadata of any
+/// other kind, send the event with [`emit`](Run::emit).
+///
+/// ```compile_fail,E0277
+/// # fn leak(error: std::io::Error) -> forma_ag_ui::MetaValue {
+/// error.to_string().into()
+/// # }
+/// ```
+///
+/// ```compile_fail,E0515
+/// # fn leak(error: std::io::Error) -> forma_ag_ui::MetaValue {
+/// error.to_string().as_str().into()
+/// # }
+/// ```
+///
+/// ```compile_fail,E0277
+/// # fn leak(error: std::io::Error) -> forma_ag_ui::MetaValue {
+/// serde_json::json!({"cause": error.to_string()}).into()
+/// # }
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MetaValue(Value);
+
+impl From<u64> for MetaValue {
+    fn from(number: u64) -> Self {
+        Self(number.into())
+    }
+}
+
+impl From<bool> for MetaValue {
+    fn from(yes: bool) -> Self {
+        Self(yes.into())
+    }
+}
+
+impl From<&'static str> for MetaValue {
+    fn from(text: &'static str) -> Self {
+        Self(text.into())
+    }
+}
+
+fn gathered(entries: impl IntoIterator<Item = (&'static str, MetaValue)>) -> Option<Metadata> {
+    let entries: Metadata = entries
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value.0))
+        .collect();
+    (!entries.is_empty()).then_some(entries)
+}
+
 /// The ids both ends of a run carry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunIds {
@@ -124,7 +177,8 @@ impl RunIds {
 
 /// An open run. Made only by [`start`](Run::start), which sends `RUN_STARTED`.
 /// Ended by [`complete`](Run::complete), [`interrupt`](Run::interrupt),
-/// [`cancel`](Run::cancel), [`finish`](Run::finish) or [`fail`](Run::fail).
+/// [`cancel`](Run::cancel), [`finish`](Run::finish), [`fail`](Run::fail) or
+/// [`fail_with`](Run::fail_with).
 ///
 /// ```
 /// use forma_ag_ui::{Run, RunIds};
@@ -329,14 +383,41 @@ impl<S: Sink> Run<S> {
     ///
     /// When the sink does not take the event.
     pub async fn fail(
+        self,
+        message: &'static str,
+        code: &'static str,
+    ) -> Result<S, RunError<S::Error>> {
+        self.fail_with(message, code, []).await
+    }
+
+    /// Ends a run that failed, and says more of it in numbers: how long to wait,
+    /// say, or which limit was reached.
+    ///
+    /// Begin each key with a name of yours, as the standard asks. The page finds it
+    /// in the `metadata` of the event.
+    ///
+    /// ```
+    /// # use forma_ag_ui::{Run, types::Event};
+    /// # async fn refuse(run: Run<Vec<Event>>, wait: std::time::Duration) {
+    /// let metadata = [("reports.retryAfter", wait.as_secs().into()), ("reports.limit", 5.into())];
+    /// run.fail_with("That was the last report for today.", "REPORT_LIMIT", metadata).await;
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// When the sink does not take the event.
+    pub async fn fail_with(
         mut self,
         message: &'static str,
         code: &'static str,
+        metadata: impl IntoIterator<Item = (&'static str, MetaValue)>,
     ) -> Result<S, RunError<S::Error>> {
         let event = Event::RunError(RunErrorEvent {
             message: message.to_owned(),
             code: Some(code.to_owned()),
             usage: self.usage.clone(),
+            metadata: gathered(metadata),
             ..Default::default()
         });
         self.write(event).await?;
@@ -460,8 +541,19 @@ impl<S: Sink> Drop for Run<S> {
 impl<S: Sink> Run<S> {
     /// Opens a step, a named phase of the run.
     pub async fn step_start(&mut self, name: impl Into<String>) -> Result<(), RunError<S::Error>> {
+        self.step_start_with(name, []).await
+    }
+
+    /// Opens a step and says more of it, such as how many parts it has. The keys and
+    /// values are those of [`fail_with`](Run::fail_with).
+    pub async fn step_start_with(
+        &mut self,
+        name: impl Into<String>,
+        metadata: impl IntoIterator<Item = (&'static str, MetaValue)>,
+    ) -> Result<(), RunError<S::Error>> {
         self.emit(Event::StepStarted(StepStartedEvent {
             step_name: name.into(),
+            metadata: gathered(metadata),
             ..Default::default()
         }))
         .await
@@ -469,8 +561,19 @@ impl<S: Sink> Run<S> {
 
     /// Closes a step.
     pub async fn step_finish(&mut self, name: impl Into<String>) -> Result<(), RunError<S::Error>> {
+        self.step_finish_with(name, []).await
+    }
+
+    /// Closes a step and says more of it, such as how many parts were done. The keys
+    /// and values are those of [`fail_with`](Run::fail_with).
+    pub async fn step_finish_with(
+        &mut self,
+        name: impl Into<String>,
+        metadata: impl IntoIterator<Item = (&'static str, MetaValue)>,
+    ) -> Result<(), RunError<S::Error>> {
         self.emit(Event::StepFinished(StepFinishedEvent {
             step_name: name.into(),
+            metadata: gathered(metadata),
             ..Default::default()
         }))
         .await

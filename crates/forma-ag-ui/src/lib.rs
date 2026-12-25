@@ -49,7 +49,7 @@ pub use limits::{BoxFuture, Limits, RunBudget};
 pub use patch::count_values;
 #[cfg(feature = "axum")]
 pub use record::{ThreadSink, ThreadSinkError};
-pub use run::{Run, RunError, RunIds, Sink, RUN_ABANDONED};
+pub use run::{MetaValue, Run, RunError, RunIds, Sink, RUN_ABANDONED};
 pub use sequence::{SequenceError, Sequencer};
 pub use store::{Entry, MemoryThreadStore, Origin, StoreError, Stored, Thread, ThreadStore};
 pub use trust::{
