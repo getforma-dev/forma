@@ -148,7 +148,7 @@ One `<script type="application/json">`, a direct child of the frame, after the c
 ### 4.2 `hydrateSurfaces`
 
 ```ts
-// renderer/adopt.ts, exported from @getforma/a2ui/adopt only: `renderSurfaces` for a page that arrives drawn
+// adopt/surfaces.ts, exported from @getforma/a2ui/adopt only: `renderSurfaces` for a page that arrives drawn
 export function hydrateSurfaces(
   processor: MessageProcessor<ComponentImplementation>,
   host: Element | ((surfaceId: string) => Element | undefined),
@@ -187,7 +187,7 @@ Steps 1 to 3 run for every frame before any is taken over, so the engine holds a
 | `messages` | The engine refused the paint: a catalog the page was not built with, or a surface that is already live | What the engine holds, mounted in the frame's place. If it holds nothing, as above. The bridge is not told, so the next request asks for a full paint |
 | `settings` | Another language, time zone or media list | The page's own drawing in the frame's place, in the same task: nothing is painted in between |
 | `html` | Core refused: a value, a key or a structure differs (`FORMA_E_HYDRATE_*`) | The same. Measured with a page one change behind its block: refused with no write, mounted, and the next message wrote one text |
-| Later, while live | Something in the tree failed: a hand-written component described what core cannot adopt, or a script of the page took a marker away. Core then lets go of the whole tree | That surface is mounted again in its place, in the next microtask. Core tells the page's `onError` and not which tree it was, but an effect that `adopt.ts` made inside the tree ends with it (D45 in [ARCHITECTURE.md](ARCHITECTURE.md)) |
+| Later, while live | Something in the tree failed: a hand-written component described what core cannot adopt, or a script of the page took a marker away. Core then lets go of the whole tree | That surface is mounted again in its place, in the next microtask. Core tells the page's `onError` and not which tree it was, but an effect that `adopt/surfaces.ts` made inside the tree ends with it (D45 in [ARCHITECTURE.md](ARCHITECTURE.md)) |
 
 - A mount in place of adoption loses focus, caret, scroll and what was typed before it, in that surface. Nothing else.
 - **An inert surface must be asked for.** Nothing else brings it: a person cannot press in it, and a page that arrived drawn has no reason to start a run. So when `served` has a refusal and `view(surfaceId)` gives nothing, the application asks for a paint, once for all of them: `input({ paint: true })` of the bridge, which is `forma.paint` ([BRIDGE.md](BRIDGE.md) 4.2). Every surface that the request does not name then comes whole.
@@ -230,7 +230,7 @@ await client.run({ ...(held === undefined && { state: drawnFrom }), ...request, 
 |---|---|---|
 | Writing HTML, escaping, the seven value rules | The walker in `forma-ir` (C) | Each component is one walk of its compiled view. Through the walker, `ssr.rs` adds attributes to a root and to the element with `data-control`, and fills the child positions (FORMA-509, D41 in [ARCHITECTURE.md](ARCHITECTURE.md)). It writes the frame's label and the block with `forma-ir`'s own escapers, and has none of its own |
 | The marker vocabulary | [parity-rules.md](../../parity-rules.md) (C) | `f:l`, `f:t`, `f:s` and `data-forma-key`. No new marker. `data-a2ui-id` and `data-a2ui-surface` are marks that adoption does not read |
-| Taking nodes over | Strict adoption in `@getforma/core`, through the public `hydrateIsland` (C) | `adopt.ts` holds no adoption code. The tree it hands over is the one that `mountSurface` mounts (D14) |
+| Taking nodes over | Strict adoption in `@getforma/core`, through the public `hydrateIsland` (C) | `adopt/surfaces.ts` holds no adoption code. The tree it hands over is the one that `mountSurface` mounts (D14) |
 | The response | `PageResponse`: `no-store`, the nonce, the policy (C) | Unchanged. The block is data and needs no nonce |
 | HTML that a handler made | `RawHtml::trusted`, on the application's list of raw entries (C) | An application never calls it for a surface. `SurfaceHtml` can only be made by `ssr.rs`, and the helper vouches for it in one place |
 | A place for it in a compiled page | The outlet of native navigation: one literal empty element outside every island, checked again in the rendered markup (C) | The same shape under a name of its own, because an owner has one outlet: `<div data-forma-place="orders"></div>`, filled by `RenderCtx::with_place`. A second surface for one place stands after the first. The application gives that element to `hydrateSurfaces` as the host |
@@ -266,11 +266,11 @@ The server is the only guard of the first HTML. A browser shows it before any co
 
 | Where an agent's text lands | Rule | Held by |
 |---|---|---|
-| A text | The walker escapes it. Nothing writes a string as markup: `ssr.rs` has no raw entry, and `adopt.ts` no HTML sink (AS-1) | FORMA-510, for every string setting of every component. The source guard of FORMA-459 covers `./adopt` |
+| A text | The walker escapes it. Nothing writes a string as markup: `ssr.rs` has no raw entry, and `adopt/surfaces.ts` no HTML sink (AS-1) | FORMA-510, for every string setting of every component. The source guard of FORMA-459 covers `./adopt` |
 | A marker | A marker is a comment, and `<` in a text is escaped, so a text cannot make one. No marker is written inside `textarea` or `title` (C) | The walker's own tests |
 | An attribute | Only through the walker's attribute writer, which holds the rule for addresses too. The name of an attribute never comes from a message. No agent string reaches `style` or `class` (AS-12): `weight` is a number, written by one function | FORMA-510, with the test of AS-12 run on server HTML too |
 | An address of media | Left out unless AS-6 and the server's `media_origins` allow it, because the page cannot check before the browser loads it (AS-11) | FORMA-510 |
-| An id | A component id stands in `data-a2ui-id`, in `data-forma-key` and, percent-encoded, in DOM ids under the surface's prefix. All are values of attributes. `adopt.ts` compares ids as text and builds no selector from one | FORMA-510, FORMA-511 |
+| An id | A component id stands in `data-a2ui-id`, in `data-forma-key` and, percent-encoded, in DOM ids under the surface's prefix. All are values of attributes. `adopt/surfaces.ts` compares ids as text and builds no selector from one | FORMA-510, FORMA-511 |
 | The block | JSON from `serde_json` with every `<` as `\u003c`, so that neither `</script` nor `<!--` can stand in it. Its type is never run, and the page's policy allows no inline script either (C) | FORMA-510 |
 
 | Requirement | What P5 adds |
@@ -297,16 +297,17 @@ Measured on one surface: a Card, a Column, a List from a template (each row a Ro
 | The script's own work, not slowed: adopted, mounted over, browser only | 10.4, 6.6, 6.5 ms | 19.6, 12.2, 11.4 ms | 78.7, 39.9, 43.3 ms |
 | Nodes made, and nodes written, by adoption | 0, 0 | 0, 0 | 0, 0 |
 
+- **Measured again with the entry as built** (FORMA-511, in the page of its tests, not slowed, medians of five loads in two passes): the script's own work for adopted, mounted over and browser only is 4.0, 3.7 and 2.6 ms at 36 components, 14.1, 10.2 and 8.1 ms at 306, and 103, 83 and 50 ms at 3,006. So adoption takes 1.5 to 2.1 times the work of mounting, as the prototype did. A refusal costs more than it did there: the tree is described and compared up to the difference, and then mounted.
 - **On the slow profile a served page paints five times sooner, and is ready for a press a little later.** Adoption checks every node, and takes 1.6 to 2 times the work of mounting. Server rendering buys the first paint, the kept nodes, focus and typing. It does not buy an earlier press.
 - The rows are alike, so gzip is kind to them. Unpacked, the HTML is three to nine times the block.
 - On the server (spike): 36 µs for 14 components, 1.42 ms with 200 rows. No module is loaded for a request.
 
 | Script | gzip, the prototype | gzip, as built (FORMA-511) | Allowance |
 |---|---|---|---|
-| `@getforma/a2ui/adopt`, with 4.4 in it | 1,116 | @@ADOPT@@, added to a page that has everything else | **2,000**, with a ratchet of its own. Not in the 68,500 |
-| Core's strict adoption, on a page that has no island | 14,198 | @@CORE@@ | Core is not counted. A page with an island has it already |
-| `Evaluation.computed`, in `engine/` | under 100 | @@ENGINE@@ in the entry `./engine` | In the engine's line |
-| The rest of what a page pays that does not import `./adopt` | not counted | @@REST@@: the frame that `mount.ts` takes in place of making one, the kernel's second look at what a server left out, the mark of a component without a view, a late binding that computes again, and `SurfaceBridge.served` | From the reserve of the 68,500 |
+| `@getforma/a2ui/adopt`, with 4.4 in it | 1,116 | 1,403, added to a page that has everything else | **2,000**, with a ratchet of its own. Not in the 68,500 |
+| Core's strict adoption, on a page that has no island | 14,198 | 14,444 | Core is not counted. A page with an island has it already |
+| `Evaluation.computed`, in `engine/` | under 100 | 52 in the entry `./engine` | In the engine's line |
+| The rest of what a page pays that does not import `./adopt` | not counted | 139 more on the page of the gate, which grows by 191 in all: the frame that `mount.ts` takes in place of making one, the kernel's second look at what a server left out, the mark of a component without a view, a late binding that computes again, and `SurfaceBridge.served` | From the reserve of the 68,500 |
 
 ## 9. Three choices
 
@@ -402,7 +403,7 @@ pub fn with_surface(ctx: RenderCtx, place: &str, html: SurfaceHtml) -> Result<Re
 | FORMA-508 | `eval/` as above, the types and texts of section 3, its caps, `keyIn` and `when`. The shared corpus marks each entry computed or late | Not "the 15 functions": nine are computed and four are late, and the test fixes no language and no time zone. Add the text of a value and the order of keys. Reading `server.json` is FORMA-510's |
 | FORMA-509 | In `forma-ir` alone: a walk of one component for a caller that arranges. The caller gives attributes for the root, and for the element with a mark, and names the slots that are child positions; the walker writes nothing for such a slot and asks the caller. All walks of one surface share one budget. The two escapers are exported, and `text_slots` finds the slots of the child positions and the elements around them, for the check of `Views` at startup | The walker composes as it is (spike). No token is put into finished HTML and replaced: a text equal to the token would be replaced by a child. No change to the compiler. The ticket's design check is answered in section 5: the contract of a page does not change |
 | FORMA-510 | `ssr.rs` as above: the frame, the tree, the block, the two caps on size, the `Budget` of each drawing, `Views` with its check at startup | `weight` is written. Add the block, `PageSurfaces::serve`, the placeholder, `@accessibility` and the caps. It needs FORMA-495 too. A surface that a model wrote needs a `Surface` made of its messages |
-| FORMA-511 | `adopt.ts`, `SurfaceBridge.served`, `Evaluation.computed`, `RenderContext.adopting()` | `hydrateSurfaces(processor, host, options)`, not `hydrateSurface(root, appliedOperations)`. A mismatch mounts the whole surface and names no component. It depends on FORMA-507 and FORMA-492, not on FORMA-510 |
+| FORMA-511 | `adopt/surfaces.ts`, `SurfaceBridge.served`, `Evaluation.computed`, `RenderContext.adopting()` | `hydrateSurfaces(processor, host, options)`, not `hydrateSurface(root, appliedOperations)`. A mismatch mounts the whole surface and names no component. It depends on FORMA-507 and FORMA-492, not on FORMA-510 |
 | FORMA-512 | `server.rs` in `forma-a2ui`, and in `forma-server` only `RenderCtx::with_place(name, RawHtml)`, which adds to what the place holds, `with_lang` and `lang`. An example that saves its `PageSurfaces` before it answers, gives each `Served.paint` to the bridge and the served state to its requests (4.4), and asks for a paint when a surface was refused and nothing is drawn (4.3) | The helper is in `forma-a2ui`: a published crate cannot depend on one that is not. The headers are those of `PageResponse`, and nothing is set. It records the three times of section 8, not one. Open: an application with no catalog of its own gets no modules in its manifest (D42), and this ticket decides how it asks for those of the Basic Catalog. The tests in `crates/forma-server/tests/catalog_views.rs` hold the digests with a loader of their own until `views` exists, and then call `views` |
 | FORMA-513 | For every entry of the gallery's corpus: the server's HTML against the page's tree while `adopting()`, node by node; every node kept and none written; and the page after it took over against a page that only mounted | Three comparisons, not one. It also records, for each component, what was late |
 | FORMA-570, before FORMA-512 | With `ssr`, the build writes one compiled module for each view and lists it in the manifest, with `server.json` (D42 in [ARCHITECTURE.md](ARCHITECTURE.md)). The package ships the modules of its 18 views as `./views.json` | FORMA-500 was built without it. FORMA-510's own tests compile the views themselves |
@@ -420,7 +421,7 @@ pub fn with_surface(ctx: RenderCtx, place: &str, html: SurfaceHtml) -> Result<Re
 | A view's module with no page entry, in the manifest (2) | FORMA-570 |
 | A place inside a compiled page (3) | `with_place`: FORMA-512 |
 | Text typed before adoption (4) | 4.4: measured, and no change to core |
-| Core tells its caller of a refusal (5), attributes on a described root (6) | Workarounds in `adopt.ts` and `element.ts`, each named for FORMA-541. FORMA-571 is the ticket for core |
+| Core tells its caller of a refusal (5), attributes on a described root (6) | Workarounds in `adopt/surfaces.ts` and `element.ts`, each named for FORMA-541: an effect inside the tree tells of a refusal, at once and later, and `dress` adds to a description. FORMA-571 is the ticket for core. Two more wishes came with FORMA-511: a list that took nodes over hands out no comment to start from, which `describeView` works around, and only core knows that a child of an element is a text that is nothing yet |
 | One component rebuilt on a mismatch (7) | Not taken: 4.3 |
 | A second door beside `pages.bind` | Section 5: it adds to the contract and changes nothing in it |
 | Selects, radio buttons, text areas, input methods; a Modal; a page under the policy of `forma-server` | The tests of FORMA-511; FORMA-490; FORMA-512 |

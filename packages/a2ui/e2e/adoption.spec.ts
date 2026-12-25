@@ -274,7 +274,7 @@ function refusedBy(problems: string[]): string[] {
   return codes;
 }
 
-test('a mismatch mounts the surface in the frame\'s place, and later messages work', async ({ page, problems }) => {
+test("a mismatch mounts the surface in the frame's place, and later messages work", async ({ page, problems }) => {
   const html = await write(page, [[ORDERS]], { block: { messageId: 'a2ui-surface-s', shows: { step: 1 } } });
   await arrive(page, behind(html), { body: BETWEEN });
   expect(await shown(page)).toBe('OrdersMint2Eggs <large> & "free"NoteSend');
@@ -303,7 +303,7 @@ test.describe('a block that the page cannot read leaves the served surface as it
   const cases: [name: string, edit: (html: string) => string, refusal: string][] = [
     ['a block of another version leaves the served surface inert', html => html.replace(/<script.*<\/script>/, VERSION_2), 'version'],
     ['a block without a version', html => html.replace('{"v":1,', '{'), 'version'],
-    ['a block whose version is its prototype\'s', html => html.replace('{"v":1,', '{"__proto__":{"v":1},'), 'version'],
+    ["a block whose version is its prototype's", html => html.replace('{"v":1,', '{"__proto__":{"v":1},'), 'version'],
     ['a block that is no JSON', html => html.replace('{"v":1,', '{"v":1,,'), 'block'],
     ['a block that is a list', html => html.replace(/<script.*<\/script>/, '<script type="application/json">[{"v":1,"messages":[]}]</script>'), 'block'],
     ['a block whose messages are no list', html => html.replace('"messages":[', '"messages":{"0":').replace(/\],"computed"/, '},"computed"'), 'block'],
@@ -371,7 +371,7 @@ test.describe('a paint that the engine does not take', () => {
     expect(await page.evaluate(() => [taken.view('s') === undefined, taken.processor.surfaceIds(), taken.reports.map(({ code }) => code)])).toEqual([true, [], ['CATALOG_NOT_FOUND']]);
   });
 
-  test('events that arrived before the page took over win: the live surface stands in the frame\'s place', async ({ page }) => {
+  test("events that arrived before the page took over win: the live surface stands in the frame's place", async ({ page }) => {
     await arrive(page, await write(page, [[ORDERS]], { block: { messageId: 'a2ui-surface-s', shows: { step: 1 } } }), { body: BETWEEN });
     const seen = await page.evaluate(live => {
       const served = document.querySelector('section')!;
