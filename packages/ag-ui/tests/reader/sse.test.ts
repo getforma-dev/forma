@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { SseDecoder } from '../../src/sse.js';
+import { createSseDecoder } from '../../src/sse.js';
 
 const NO_CAPS = { maxLineBytes: 1e6, maxEventBytes: 1e6, maxBufferedBytes: 1e6 };
 const encode = (text: string) => new TextEncoder().encode(text);
 
 function decode(...chunks: (string | Uint8Array)[]) {
-  const decoder = new SseDecoder(NO_CAPS);
+  const decoder = createSseDecoder(NO_CAPS);
   const events = chunks.flatMap(chunk => [...decoder.push(typeof chunk === 'string' ? encode(chunk) : chunk)]);
   return { events, pending: decoder.pending };
 }
@@ -41,7 +41,7 @@ describe('framing', () => {
   });
 
   it('gives an event as soon as its blank line is there, before a CRLF is complete', () => {
-    const decoder = new SseDecoder(NO_CAPS);
+    const decoder = createSseDecoder(NO_CAPS);
     expect([...decoder.push(encode('data: 1\r\n\r'))]).toEqual(['1']);
     expect([...decoder.push(encode('\ndata: 2\n\n'))]).toEqual(['2']);
   });

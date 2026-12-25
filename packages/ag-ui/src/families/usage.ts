@@ -49,7 +49,7 @@ const USAGE: EventFamily<RunUsage | undefined> = {
   init: () => undefined,
   reduce(event, draft) {
     // An error after the end reports the same run again, so it replaces and never adds.
-    if ((event.type === 'RUN_FINISHED' || event.type === 'RUN_ERROR') && event.usage?.length) draft.state = read(event.usage);
+    if ('usage' in event && event.usage?.length) draft.state = read(event.usage);
   },
   reset(draft) {
     draft.state = undefined;

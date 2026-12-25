@@ -39,12 +39,15 @@ family reads still reaches `onEvent`, checked.
 | `truncated` | The stream was cut or went silent. What came before the cut is still there |
 | `aborted` | `stop()`, `dispose()`, or the page went away |
 
+After an HTTP error `failure` has its `status`, the `message` and `code` of its body, and `retryAfter`: the seconds of the
+server's `Retry-After`. It is absent when the server sent none, one that cannot be read, or one of more than 23 days.
+
 ## The families
 
 | Family | Read it with | What it does |
 |---|---|---|
 | `text()` | `selectMessages` | Messages, put together from their pieces |
-| `steps()` | `selectSteps` | The phases of a run |
+| `steps()` | `selectSteps` | The phases of a run. One is `open` until it has finished. When the run failed first it is `unfinished` |
 | `activities()` | `selectActivities` | Activities and the changes to them |
 | `tools(registry)` | `selectToolCalls` | Tool calls, and [the tools that the page runs](#tools-the-page-runs) |
 | `interrupts()` | `selectInterrupts`, `selectAnswerable` | [What the agent asks](#answer-what-the-agent-asks) before it goes on |
@@ -336,7 +339,7 @@ An answer is a list of steps, a `Response`, or a function that makes one of the 
 |---|---|
 | An event | That event. Your editor knows the types |
 | `...message(id, 'Two ', 'seats')` | A whole message, in two pieces |
-| `pause(500)` | Nothing for half a second. It waits with `setTimeout`, so the clock of your test runner moves it. Move it a little further than the pause: the reader lets the page have a turn after it |
+| `pause(500)` | Nothing for half a second. It waits with `setTimeout`, so the clock of your test runner moves it |
 | `cut` | The end of the connection, in the middle of the run |
 | `hang` | Nothing any more, and a connection that stays open. `agent.open` says how many the page still reads, which is 0 after its Stop button |
 

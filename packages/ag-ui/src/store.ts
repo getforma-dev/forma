@@ -16,6 +16,11 @@ export interface RunFailure {
   status?: number;
   /** The code the server gave, for `http` and `run-error`. */
   code?: string;
+  /**
+   * Whole seconds until the server wants to be asked again, for `http`: its `Retry-After`. A date is read by the page's clock, and
+   * one that is over is 0. Absent if the server sent none, one that cannot be read, or one of more than 23 days.
+   */
+  retryAfter?: number;
   /** The rule the stream broke, for `protocol`. */
   rule?: SequenceRule;
   /** The cap that was passed, for `limit` and `timeout`. */
@@ -171,13 +176,15 @@ export function createRunStore(): RunStore {
         if (warnings.length < limits.maxDiagnostics || isLost) warnings.push(short);
       };
       // A family's state changes only when it returns, so one that throws leaves it as it was.
-      const update = (family: EventFamily, change: (draft: Draft<unknown>) => void) => {
-        const draft: Draft<unknown> = { state: store.state(family), conversation, limits, warn };
-        change(draft);
-        states.set(family.name, draft.state);
+      const each = (change: (family: EventFamily, draft: Draft<unknown>) => void) => {
+        for (const family of families) {
+          const draft: Draft<unknown> = { state: store.state(family), conversation, limits, warn };
+          change(family, draft);
+          states.set(family.name, draft.state);
+        }
       };
       const reset = (at: 'request' | 'run') => {
-        for (const family of families) update(family, draft => family.reset?.(draft, at, notify));
+        each((family, draft) => family.reset?.(draft, at, notify));
       };
       const notify = () => {
         // One that left while the others were told, `dispose()` included, is told no more.
@@ -194,19 +201,19 @@ export function createRunStore(): RunStore {
           // The request has begun to count, so what the page sent is now part of the conversation.
           if (input) messages = placeMissing(messages, input.messages);
           reset('run');
-          if (input) for (const family of families) update(family, draft => family.start?.(input, draft));
+          if (input) each((family, draft) => family.start?.(input, draft));
         },
         reduce(event) {
           const { type } = event;
           if (!FAMILYLESS.includes(type) && !families.some(family => family.types !== 'all' && lists(family, type))) warn(`unreduced-event:${type}`);
-          for (const family of families) if (lists(family, type)) update(family, draft => family.reduce(event, draft));
+          each((family, draft) => { if (lists(family, type)) family.reduce(event, draft); });
         },
         warn,
         notify,
         settle(settlement) {
           current = settlement;
           const { failure } = settlement;
-          if (failure) for (const family of families) update(family, draft => family.failed?.(failure, draft));
+          if (failure) each((family, draft) => family.failed?.(failure, draft));
           notify();
         },
         dropListeners: () => listeners.clear(),
