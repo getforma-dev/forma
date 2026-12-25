@@ -325,6 +325,9 @@ spec/vendor/*/MANIFEST.sha256 text eol=lf
 /packages/a2ui/** text eol=lf
 /crates/forma-ag-ui/** text eol=lf
 /crates/forma-a2ui/** text eol=lf
+# But for the one compiled module that the crate holds: the box of a component without a view. It is bytes, and its
+# signature has a CR and an LF in it.
+/crates/forma-a2ui/src/ssr/box.ir binary
 /docs/design/agent-ui/** text eol=lf
 /spec/agent-ui/** text eol=lf
 /bench/agent-ui/** text eol=lf
