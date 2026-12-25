@@ -35,7 +35,9 @@ pub(super) fn settle(
     let Some(to) = to else {
         return send(page, vec![deletion]);
     };
-    if let Some(changes) = page.surface(id).and_then(|shown| changes(id, shown, to)) {
+    if let Some(shown) = page.surface(id) {
+        // The page takes them, and they give the other surface: so it has every component that is shown.
+        let changes = changes(id, shown, to);
         let mut kept = page.clone();
         let taken = changes.iter().all(|change| kept.check(change).is_ok());
         if taken && same(kept.surface(id), Some(to)) {
@@ -63,12 +65,8 @@ pub(super) fn same(one: Option<&SurfaceState>, other: Option<&SurfaceState>) -> 
         && one.data() == other.data()
 }
 
-/// What changes a surface into another one that has all of its components.
-fn changes(id: &str, shown: &SurfaceState, to: &SurfaceState) -> Option<Vec<Value>> {
-    let stays = |id: &str| to.component(id).is_some();
-    if shown.catalog_id() != to.catalog_id() || !shown.component_ids().all(stays) {
-        return None;
-    }
+/// The components that differ, and the data if it differs. A component that only the shown surface has stays.
+fn changes(id: &str, shown: &SurfaceState, to: &SurfaceState) -> Vec<Value> {
     let mut ids: Vec<&str> = to.component_ids().collect();
     ids.sort_unstable();
     ids.retain(|id| shown.component(id) != to.component(id));
@@ -83,7 +81,7 @@ fn changes(id: &str, shown: &SurfaceState, to: &SurfaceState) -> Option<Vec<Valu
         let body = json!({ "surfaceId": id, "value": to.data() });
         changes.push(message("updateDataModel", body));
     }
-    Some(changes)
+    changes
 }
 
 /// The messages that the page took, up to the first that it did not.

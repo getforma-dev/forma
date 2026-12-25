@@ -201,7 +201,8 @@ impl ModelKit {
     ///
     /// **Nothing on a surface may be used while it is drawn**, and nothing after a drawing that was dropped:
     /// the label of a button may be the new one while its action is still the old one. Withdraw what the
-    /// surface offers before the first message goes out, and record it again only after the last one.
+    /// surface offers before the first message goes out, and record it again only after the last one. With
+    /// the feature `agui`, `PageSurfaces::add` and `written` do both.
     #[must_use = "nothing is asked until `next` is called"]
     pub fn stream<'a, P: StreamingProvider>(
         &'a self,

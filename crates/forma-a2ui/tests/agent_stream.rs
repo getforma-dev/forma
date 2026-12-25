@@ -1306,3 +1306,27 @@ fn a_stream_can_run_on_a_server_with_threads() {
     }
     assert!(times > 3, "{times}");
 }
+
+/// The lines of the README are from the example, which `e2e/agent-ui/streaming.test.mjs` runs in a browser.
+#[test]
+fn the_readme_shows_how_the_example_server_sends_a_drawing() {
+    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let example = words(&read("crates/forma-a2ui/examples/surface_server.rs"));
+    let readme = read("crates/forma-a2ui/README.md");
+    let section = readme.split("#### In a run of forma-ag-ui").nth(1);
+    let section = section
+        .and_then(|it| it.split("\n### ").next())
+        .expect("a section");
+    let blocks: Vec<&str> = section
+        .split("```rust\n")
+        .skip(1)
+        .filter_map(|part| part.split("```").next())
+        .collect();
+    assert_eq!(blocks.len(), 4);
+    for block in blocks {
+        assert!(
+            example.contains(&words(block)),
+            "not in the example:\n{block}"
+        );
+    }
+}
