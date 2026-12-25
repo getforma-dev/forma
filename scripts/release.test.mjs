@@ -214,9 +214,15 @@ test('SR13 missing or unreadable status refuses publication', () => {
   for (const response of [null, {}, { workflow_runs: [] }, { workflow_runs: 'unreadable' }]) assert.throws(() => selectRun(response, sha, repo));
 });
 test('SR13 a skipped or missing R17/probe job cannot be a successful gate', () => {
-  const jobs = [{ name: 'check', status: 'completed', conclusion: 'success', steps: [{ name: "R17's command", conclusion: 'success' }] }, ...['release-workflow','candidate-pack','candidate-scaffold (ubuntu-latest)','candidate-scaffold (windows-latest)'].map(name=>({name,status:'completed',conclusion:'success',steps:[{name:name==='candidate-pack'?'Pack committed candidates and record ten-file restoration':'Packed candidate full scaffold suite',conclusion:'success'}]}))];
+  const jobs = [{ name: 'check', status: 'completed', conclusion: 'success', steps: [{ name: "R17's command", conclusion: 'success' }] }, { name: 'check-agent-ui', status: 'completed', conclusion: 'success', steps: [{ name: "R17's command", conclusion: 'success' }] }, ...['release-workflow','candidate-pack','candidate-scaffold (ubuntu-latest)','candidate-scaffold (windows-latest)'].map(name=>({name,status:'completed',conclusion:'success',steps:[{name:name==='candidate-pack'?'Pack committed candidates and record ten-file restoration':'Packed candidate full scaffold suite',conclusion:'success'}]}))];
   checkJobs({ jobs });
   for (const bad of [[], [{ ...jobs[0], conclusion: 'skipped' }, jobs[1]], [{ ...jobs[0], steps: [] }, jobs[1]], [jobs[0]]]) assert.throws(() => checkJobs({ jobs: bad }));
+  // Both parts of the one command: neither stands in for the other.
+  for (const name of ['check', 'check-agent-ui']) {
+    assert.throws(() => checkJobs({ jobs: jobs.filter(job => job.name !== name) }), new RegExp(`CI job ${name} did not run`));
+    assert.throws(() => checkJobs({ jobs: jobs.map(job => job.name === name ? { ...job, conclusion: 'skipped' } : job) }), new RegExp(`CI job ${name} did not run`));
+    assert.throws(() => checkJobs({ jobs: jobs.map(job => job.name === name ? { ...job, steps: [] } : job) }), new RegExp(`^AssertionError.*${name}: R17/probes step did not execute`));
+  }
   for (const name of ['candidate-pack','candidate-scaffold (ubuntu-latest)','candidate-scaffold (windows-latest)']) {
     assert.throws(()=>checkJobs({jobs:jobs.filter(job=>job.name!==name)}),/did not run/);
     for(const conclusion of ['skipped','failure','cancelled'])assert.throws(()=>checkJobs({jobs:jobs.map(job=>job.name===name?{...job,conclusion}:job)}),/did not run/);

@@ -151,7 +151,7 @@ packs, records, audits or publishes them. Until their first release they are
   the 3.2 profiles do not contain the files.
 - **Gates.** `npm run check` builds and tests the four with everything else, then
   checks types, packed exports, sizes, the source rules and an install of the packed
-  archives. CI adds the Rust 1.85 floor, Windows, 32-bit and `cargo-deny`.
+  archives. In CI they have a job of their own, `check-agent-ui`. CI adds the Rust 1.85 floor, Windows, 32-bit and `cargo-deny`.
 - **Sizes.** `scripts/agent-ui-size.mjs` holds each public entry to its line in
   `scripts/agent-ui-size.json` and both packages together to 68,500 B gzip. To accept
   growth, run it with `--write` and commit the changed lines; the ceiling does not move.
@@ -384,7 +384,7 @@ the immutable release record's original zero-credit statement.
 
 Only tag pushes trigger release.yml. `check` requires the latest readable,
 successful main-push CI run for the exact commit, including the executed R17
-command and release workflow probes. A skipped required job, failed run, missing
+command in both of its jobs (`check` and `check-agent-ui`) and release workflow probes. A skipped required job, failed run, missing
 run or API failure refuses the release. It does not silently wait forever;
 rerun after CI completes if the tag arrived first.
 

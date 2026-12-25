@@ -21,7 +21,8 @@ npm run check
 `npm run check` ([`scripts/check.sh`](scripts/check.sh)) is the gate CI runs
 for the coordinated framework packages. The [CLI](packages/cli/README.md#development)
 has its own install and test commands. The framework check uses Node 24.22.0 (the pinned build toolchain in `.node-version`) and a stable
-Rust toolchain with `rustfmt` and `clippy`. Its steps, for when you want one of them alone:
+Rust toolchain with `rustfmt` and `clippy`. CI runs it in two jobs side by side: `npm run check -- framework` and
+`npm run check -- agent-ui` run one part each, here too. Its steps, for when you want one of them alone:
 
 | Step | Command |
 |---|---|
