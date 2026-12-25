@@ -37,6 +37,14 @@ export interface SurfaceBridge {
   hooks(store: RunStore): Required<Pick<RunHooks, 'onRequest' | 'onEvent'>>;
   /** Call it with what `client.run` gave, before the next `input()`. */
   settled(result: RunResult): void;
+  /**
+   * A full paint that came in the document: what `hydrateSurfaces` of `@getforma/a2ui/adopt` gives as `paint` for a
+   * surface that a server drew. Call it before the first `input()`. The surface then counts as painted in a run that
+   * finished, so the full paint of the first run keeps it as it is, with the focus and what a person has typed. That
+   * run paints in full: the store has no activity yet that a change could be made to, so no request names the surface
+   * before. The state it was drawn from goes to `client.run`, as `state`.
+   */
+  served(paint: { readonly messageId: string; readonly messages: readonly unknown[] }): void;
   /** What the next request says for A2UI. Lay it beside the request's own members. */
   input(request?: BridgeRequest): Promise<Pick<RunAgentInput, 'forwardedProps' | 'context'>>;
   /** Tracked: the activities that have a status now, in the order in which they came. */
@@ -321,6 +329,12 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
         // A surface that was refused has no frame in which anybody could say that it is missing.
         for (const messageId of lost.keys()) note(messageId, 'failed');
       });
+    },
+
+    served({ messageId, messages }) {
+      // The page has applied them. What they made, and is still there, is the activity's and sure. The activity has no
+      // content here before the store has: a change to it could not be applied (2.4).
+      if (!isDisposed) own(messageId, messages.filter(message => processor.surface(targetOf(message) ?? '')), true);
     },
 
     async input({ action, paint = false, replay = false, shows } = {}) {

@@ -1,7 +1,7 @@
 // What one instance draws with.
 import { createEffect, createSignal, on, untrack } from '@getforma/core';
 import { resolveAction } from '../engine/action.js';
-import { newBudget, resolveDynamic, type Budget, type Evaluation, type Read, type Scope } from '../engine/dynamic.js';
+import { LATE, newBudget, resolveDynamic, type Budget, type Evaluation, type Read, type Scope } from '../engine/dynamic.js';
 import { A2uiError, reportOf } from '../engine/errors.js';
 import { evaluateChecks, spend } from '../engine/functions.js';
 import { readAt } from '../engine/data-model.js';
@@ -121,7 +121,7 @@ export class Context implements RenderContext {
       /** The package's own sentences, each with what a person is told in its place. Why a rule could not be worked out is for the report. */
       const ours = new Map([[wordsFor('email').text, wordsFor('email', messages).text]]);
       const failed = (error: unknown): void => {
-        ours.set(reportOf(error).message, wordsFor('unchecked', messages).text);
+        if (error !== LATE) ours.set(reportOf(error).message, wordsFor('unchecked', messages).text);
         evaluation.failed?.(error);
       };
       const { validationResults } = evaluateChecks(this.model.property('@checks'), { ...evaluation, failed });
@@ -289,8 +289,10 @@ export class Context implements RenderContext {
   private evaluation(read: Read, budget: Budget): Evaluation {
     const { view, instance, scope } = this;
     return {
-      surface: view.surface, scope, read, isUserActivated: false, inAction: false, budget,
+      surface: view.surface, scope, read, isUserActivated: false, inAction: false, budget, computed: view.computed,
       failed(error) {
+        // A function that waits for the page. Whoever asked for it reads this, and so computes again when the page has taken over.
+        if (error === LATE) return void view.adopting();
         // One binding that fails stands for nothing, and the others go on. But when the surface is full, or this drawing
         // has done all the work that it may, the setting is left out as a whole: half of it would say something else.
         if (error instanceof FullError || budget.input < 0 || budget.values < 0) throw error;

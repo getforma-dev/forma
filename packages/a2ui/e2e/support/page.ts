@@ -13,7 +13,7 @@ const PACKAGE = resolve(import.meta.dirname, '../..');
 /** The page of the tests, and the one other place that `test.use({ media })` lets media come from. */
 export const HERE = 'https://page.test';
 export const CDN = 'https://cdn.example';
-const POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; require-trusted-types-for 'script'; trusted-types forma";
+export const POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; require-trusted-types-for 'script'; trusted-types forma";
 
 /** `development` takes the build of `@getforma/core` that says what it does not like. */
 export type Mode = 'production' | 'development';

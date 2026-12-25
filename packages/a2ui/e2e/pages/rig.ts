@@ -9,6 +9,7 @@ import { catalog as controlsCatalog } from '../../tests/fixtures/controls/genera
 import { catalog as reportsCatalog } from '../../tests/fixtures/reports/generated/page.js';
 import { optionsFor } from '../../tests/renderer/options.js';
 import { hook, OWN_CATALOG_ID, ownCatalog, runs } from './components.js';
+import { served } from './served.js';
 
 /** What happened under a node since the last count. A node taken out and put back in is moved, neither made nor removed. */
 export interface Counts { created: number; removed: number; moved: number; texts: number; attributes: number }
@@ -61,9 +62,13 @@ const replaced = {
   id: 'https://example.com/catalogs/replaced/v1/catalog.json',
 };
 
+const catalogs = [ownCatalog, basicCatalog, replaced, controls, figures];
+/** A page that arrives with its surfaces drawn by a server: what the server sends, and what `hydrateSurfaces` makes of it. */
+const { write, take } = served(catalogs, optionsFor('permissive'));
+
 /** A processor and an empty place on the page. It takes what upstream's permissive settings take, so the renderer meets all of it. */
 function stage() {
-  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [ownCatalog, basicCatalog, replaced, controls, figures], ...optionsFor('permissive') });
+  const processor = new MessageProcessor<ComponentImplementation>({ catalogs, ...optionsFor('permissive') });
   const host = document.createElement('main');
   document.body.append(host);
   const reports: A2uiReport[] = [];
@@ -152,6 +157,6 @@ core.onError((error, info) => errors.push(`${info?.source ?? ''}: ${error instan
 const violations: string[] = [];
 document.addEventListener('securitypolicyviolation', event => violations.push(event.violatedDirective));
 
-export const rig = { core, stage, draw, show, counter, messages, outline, describeView, mountSurface, renderStatuses, renderSurfaces, serve, adopt, errors, violations, runs, hook, basicCatalog, ownCatalog, OWN_CATALOG_ID, replaced, controls, figures, STRICT_VALIDATION };
+export const rig = { core, stage, draw, show, counter, messages, outline, describeView, mountSurface, renderStatuses, renderSurfaces, serve, adopt, write, take, errors, violations, runs, hook, basicCatalog, ownCatalog, OWN_CATALOG_ID, replaced, controls, figures, STRICT_VALIDATION };
 export type Rig = typeof rig;
 Object.assign(globalThis, { rig });

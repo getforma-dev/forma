@@ -1,0 +1,232 @@
+// A page that arrives with its surfaces drawn takes them over: the nodes of the server stay, and the page goes on from
+// them. docs/design/agent-ui/SSR.md section 4 is the contract, and the numbers in the comments are its steps.
+//
+// Nothing here adopts or draws. Core's `hydrateIsland` takes the nodes, for the tree that `mountSurface` mounts, and
+// `mount.ts` does everything around it. A drawing that core refuses is mounted in its place.
+import { createEffect, createSignal, hydrateIsland } from '@getforma/core';
+import { isObject, own } from '../engine/json.js';
+import type { MessageProcessor } from '../engine/processor.js';
+import { CONTENT } from './dialog.js';
+import { clip, drawSurfaces, type Mounted, type Place, type SurfaceView } from './mount.js';
+import type { ComponentImplementation, MountOptions } from './types.js';
+
+/** What the server painted, for `SurfaceBridge.served`. */
+export interface Paint {
+  /** The activity that the paint belongs to. */
+  readonly messageId: string;
+  readonly messages: readonly unknown[];
+}
+
+/** What became of one frame that the server drew. */
+export interface Served {
+  readonly surfaceId: string;
+  /**
+   * Why the nodes of the server were not kept. Absent: every one of them was.
+   * - `repeated`: an earlier frame has the same surface id. This one is removed.
+   * - `block`, `version`: the block beside the HTML cannot be read, or is of another version. The frame stays, and cannot be used.
+   * - `messages`: the engine refused the paint. What it holds is drawn in the frame's place. If it holds nothing, as above.
+   * - `settings`: the server drew with another language, time zone or list of media origins.
+   * - `html`: the page would have drawn something else.
+   *
+   * After the last two the page's own drawing stands in the frame's place.
+   */
+  readonly refusal?: 'repeated' | 'block' | 'version' | 'messages' | 'settings' | 'html';
+  /** The run state that the surface was drawn from, if the block names one. Send it as `state` until a run has started. */
+  readonly shows?: unknown;
+  /** There when the page now shows what the server painted, and the block named an activity. Hand it to the bridge. */
+  readonly paint?: Paint;
+}
+
+/** 4.1: bytes of the block, which is the size of one event. */
+const MAX_BLOCK = 1_048_576;
+const FRAME = 'section[data-a2ui-surface]';
+
+type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+
+/**
+ * 4.4: takes out what a person entered before the page ran, and gives the function that enters it again. Core refuses
+ * a tree in which a field says something else than its binding. Every field is read before any is set back: to check
+ * the radio button that the server checked unchecks the one that the person chose.
+ */
+function takeOut(content: Element): () => void {
+  const edits: { readonly field: Field; back(): void; again?(): void }[] = [];
+  for (const field of content.querySelectorAll<Field>('input, textarea, select')) {
+    if (field instanceof HTMLSelectElement) {
+      const options = [...field.options];
+      const chosen = options.map(({ selected }) => selected);
+      // A copy is as the server wrote it: what a person chose is not copied.
+      const written = [...(field.cloneNode(true) as HTMLSelectElement).options].map(({ selected }) => selected);
+      const choose = (all: readonly boolean[]) => (): void => options.forEach((option, index) => { option.selected = all[index] === true; });
+      if (chosen.some((selected, index) => selected !== written[index])) edits.push({ field, back: choose(written), again: choose(chosen) });
+    } else if (field.type === 'checkbox' || field.type === 'radio') {
+      const { checked, defaultChecked } = field as HTMLInputElement;
+      const check = (to: boolean) => (): void => { (field as HTMLInputElement).checked = to; };
+      // Of a group of radio buttons only the chosen one is chosen again.
+      if (checked !== defaultChecked) edits.push({ field, back: check(defaultChecked), ...((checked || field.type === 'checkbox') && { again: check(checked) }) });
+    } else if (field.type !== 'file' && field.value !== field.defaultValue) {
+      const { value, selectionStart, selectionEnd, selectionDirection } = field;
+      edits.push({
+        field,
+        back: () => { field.value = field.defaultValue; },
+        again() {
+          field.value = value;
+          if (typeof selectionStart === 'number') field.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+        },
+      });
+    }
+  }
+  for (const { back } of edits) back();
+  return () => {
+    for (const { field, again } of edits) if (again) {
+      again();
+      // As a person's own entry is heard, so that the component writes the data.
+      for (const type of ['input', 'change']) field.dispatchEvent(new Event(type, { bubbles: true }));
+    }
+  };
+}
+
+/** 4.1: the block of a frame, or which refusal it is. With another `v` nothing else is read. */
+function read(frame: Element): Record<string, unknown> & { messages: unknown[] } | 'block' | 'version' {
+  const { textContent: text = '' } = [...frame.children].find(child => child.localName === 'script' && child.getAttribute('type') === 'application/json') ?? {};
+  // No text has more characters than bytes.
+  if (text === null || text === '' || text.length > MAX_BLOCK || new TextEncoder().encode(text).length > MAX_BLOCK) return 'block';
+  let block: unknown;
+  try {
+    block = JSON.parse(text);
+  } catch {
+    return 'block';
+  }
+  if (!isObject(block)) return 'block';
+  if (own(block, 'v') !== 1) return 'version';
+  const messages = own(block, 'messages');
+  return Array.isArray(messages) ? { ...block, messages } : 'block';
+}
+
+/**
+ * `renderSurfaces` for a page that arrives drawn. Call it once for a processor, in place of `renderSurfaces`, before
+ * the page opens its first run: from the page's entry, or from a `ref` or an effect, and never in the body of a
+ * component. `host` is the element that holds the frames, or gives that element for a surface id.
+ *
+ * Each frame that the server drew for a surface is taken over with every node in it: what a person entered meanwhile
+ * is entered again, and the focus stays. `served` says what became of each frame, in their order. Where a frame was
+ * refused and `view` gives nothing for its surface, the surface has to be asked for: nothing else brings it.
+ */
+export function hydrateSurfaces(
+  processor: MessageProcessor<ComponentImplementation>,
+  host: Element | ((surfaceId: string) => Element | undefined),
+  options: Omit<MountOptions, 'idPrefix'> = {},
+): { view(surfaceId: string): SurfaceView | undefined; readonly served: readonly Served[]; dispose(): void } {
+  const served: { surfaceId: string; refusal?: Served['refusal']; shows?: unknown; paint?: Paint }[] = [];
+  const places = new Map<string, Place>();
+  const idOf = (frame: Element): string => frame.getAttribute('data-a2ui-surface') ?? '';
+  // Nothing that an agent draws is a child of the element that the application gave: its components are in the content box.
+  const frames = typeof host === 'function'
+    ? [...document.querySelectorAll<HTMLElement>(FRAME)].filter(frame => frame.parentElement === host(idOf(frame)))
+    : [...host.children].filter((child): child is HTMLElement => child.matches(FRAME));
+
+  for (const frame of frames) {
+    const surfaceId = idOf(frame);
+    const entry: (typeof served)[number] = { surfaceId };
+    served.push(entry);
+    // 1. The first frame of an id wins, whatever became of it: `view(id)` and the DOM ids can stand for one only.
+    if (served.some(each => each !== entry && each.surfaceId === surfaceId)) {
+      entry.refusal = 'repeated';
+      frame.remove();
+      continue;
+    }
+    // Until told otherwise, the page's own drawing takes the frame's place: now, or when the surface arrives.
+    places.set(surfaceId, { place: frame });
+    const block = read(frame);
+    if (typeof block === 'string') {
+      entry.refusal = block;
+      frame.inert = true;
+      continue;
+    }
+    // 2. With every check and cap of a stream.
+    let isRefused = false;
+    const stop = processor.onReport(({ level }) => { isRefused ||= level === 'error'; });
+    processor.processMessages(block.messages);
+    stop();
+    const surface = processor.surface(surfaceId);
+    const shows = own(block, 'shows');
+    if (shows !== undefined) entry.shows = shows;
+    if (isRefused || surface === undefined) {
+      entry.refusal = 'messages';
+      frame.inert = surface === undefined;
+      continue;
+    }
+    const { messageId, locale, timeZone, mediaOrigins, computed } = block;
+    if (typeof messageId === 'string') entry.paint = { messageId, messages: block.messages };
+    // 3. As texts, and the list as a set of texts.
+    const origins = new Set(options.mediaOrigins ?? [location.origin]);
+    const { environment } = surface;
+    if (locale !== environment.locale || (timeZone ?? undefined) !== environment.timeZone || !Array.isArray(mediaOrigins) || new Set(mediaOrigins).size !== origins.size || !mediaOrigins.every(origin => origins.has(origin as string))) {
+      entry.refusal = 'settings';
+      continue;
+    }
+    const [name, content] = frame.children as unknown as readonly (HTMLElement | undefined)[];
+    // The three elements of a frame, as `mount.ts` makes them.
+    if (!frame.matches('.a2ui-surface') || !name?.matches('p.a2ui-surface-label') || !content?.matches(`div.${CONTENT}`)) {
+      entry.refusal = 'html';
+      continue;
+    }
+
+    places.set(surfaceId, {
+      draw(make) {
+        const [adopting, setAdopting] = createSignal(true);
+        /** Whether core holds the nodes for the tree. */
+        let isLive = false;
+        let view: Mounted;
+        /** The page's own drawing, in the place of what is there. */
+        const mountOver = (): void => {
+          const place = document.createComment('');
+          view.element.before(place);
+          view.dispose();
+          view = make();
+          place.replaceWith(view.element);
+        };
+        view = make({
+          element: frame, content, adopting,
+          take(draw, kernel) {
+            // 4.
+            const enterAgain = takeOut(content);
+            kernel.computed = new Set(Array.isArray(computed) ? computed.filter(each => typeof each === 'string') : []);
+            try {
+              hydrateIsland(() => {
+                // Core does not tell its caller of a refusal (FORMA-571). An effect starts only when the nodes are taken,
+                // and ends when core lets go of them: with the view, or because something in the tree failed later.
+                createEffect(() => {
+                  isLive = true;
+                  return () => {
+                    isLive = false;
+                    queueMicrotask(() => { if (frame.isConnected) mountOver(); });
+                  };
+                });
+                return draw();
+              }, content);
+            } catch {
+              // A refusal like any other. The page's own drawing meets the same fault, and reports it.
+            }
+            kernel.computed = undefined;
+            if (!isLive) return;
+            // A policy that forbids style attributes has left the box open.
+            if (content.style.contain !== 'layout') clip(content);
+            if (name.textContent !== kernel.label) {
+              name.textContent = kernel.label;
+              frame.setAttribute('aria-label', kernel.label);
+            }
+            // 5.
+            setAdopting(false);
+            enterAgain();
+          },
+        });
+        if (isLive) return { get element() { return view.element; }, instances: () => view.instances(), dispose: () => view.dispose(), leave: () => view.leave() };
+        entry.refusal = 'html';
+        mountOver();
+        return view;
+      },
+    });
+  }
+  // 6.
+  return { ...drawSurfaces(processor, host, options, places), served };
+}

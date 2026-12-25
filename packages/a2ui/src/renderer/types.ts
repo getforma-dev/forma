@@ -16,6 +16,11 @@ export interface ComponentImplementation {
    * attribute's value.
    */
   render(context: RenderContext): unknown;
+  /**
+   * True for what `createCatalog` makes of a component that has no view: a server leaves an empty, hidden box in its
+   * place, and so does this while the page takes that over. The component is drawn when `adopting()` has turned false.
+   */
+  readonly browserOnly?: boolean | undefined;
 }
 
 /**

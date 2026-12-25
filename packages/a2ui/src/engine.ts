@@ -4,7 +4,7 @@ export { resolveAction } from './engine/action.js';
 export { extendSchema, type Catalog, type ComponentEntry, type ComponentTable, type FunctionContext, type FunctionEntry, type FunctionTable } from './engine/catalog.js';
 export { coerce } from './engine/coerce.js';
 export { DataModel, type Subscription } from './engine/data-model.js';
-export { newBudget, resolveDynamic, type Budget, type Evaluation, type Read, type Scope } from './engine/dynamic.js';
+export { LATE, newBudget, resolveDynamic, type Budget, type Evaluation, type Read, type Scope } from './engine/dynamic.js';
 export { A2uiError, reportOf, toWireError, type A2uiReport, type ReportCode } from './engine/errors.js';
 export { callFunction, evaluateChecks, type CheckResults } from './engine/functions.js';
 export type { Json } from './engine/json.js';

@@ -57,7 +57,21 @@ export interface Evaluation {
    * throws ends the whole value. A list may hold thousands of calls, and each may write up to its own budget.
    */
   readonly made?: (characters: number) => void;
+  /**
+   * Set only while a page takes over what a server drew: the functions of the Basic Catalog that the server worked out.
+   * Every other function is late. A binding that reaches one stands for null, a check rule that reaches one is passed
+   * over, and neither is a failure: `failed` is handed `LATE`, so that its caller can work the value out afterwards.
+   * Without `failed`, `LATE` is thrown.
+   */
+  readonly computed?: ReadonlySet<string> | undefined;
 }
+
+/** What a function that waits until the page has taken over hands to `Evaluation.failed`, or throws: see `Evaluation.computed`. */
+export const LATE: unique symbol = Symbol();
+/** The standard's Basic Catalog: a server works out some of its functions, and no other. */
+const BASIC = 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
+/** Whether a function waits until the page has taken over what a server drew. */
+export const isLate = ({ computed }: Evaluation, catalogId: string, name: string): boolean => computed !== undefined && !(catalogId === BASIC && computed.has(name));
 
 /** A full budget, or one for a part of an evaluation that shares its `input` and its `values` with the others. */
 export const newBudget = (input = MAX_EXPRESSION_INPUT, values = MAX_VALUES): Budget => ({ steps: MAX_EXPRESSION_PARTS, depth: MAX_EXPRESSION_NESTING, text: MAX_EXPRESSION_LENGTH, output: MAX_EXPRESSION_OUTPUT, input, values });
