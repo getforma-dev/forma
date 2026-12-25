@@ -4,7 +4,9 @@
 // did (its size and a hash of its bytes, as fileStamp compares the manifest):
 // - the frontend build reads the files under the npm folder, outside
 //   node_modules, the build's own output and the working folders an
-//   interrupted build leaves beside it;
+//   interrupted build leaves beside it; and the files outside it that the
+//   pages' imports lead to, with the package.json and tsconfig.json files that
+//   lead there (BB-290): see frontendFiles;
 // - the cargo step reads Cargo.toml, Cargo.lock, build.rs, the cargo config
 //   and the sources cargo's own record names: the dep-info of the root crate's
 //   targets (target/debug/<name>.d lists every source and include file rustc
@@ -26,13 +28,17 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { cargoTargetDir, crateArtifacts, depInfoTarget } from './cargo.js';
+import { appImports } from './app-imports.js';
+import { BUILD_FILE_CAP, entriesUnknown, pagesUnread, parseBuildConfig } from './entries.js';
+import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
+import { LINT_FILE_CAP, reactiveReadsFrom } from './lint.js';
 import { CONFIG_FILE_CAP, readRegular, readRegularBytes } from './project.js';
 
 /** What tells one content of an input from another. */
 export interface InputStamp {
   size: number;
   hash: string;
-  /** Set when only the dep-info names the file: nothing else would have found it before the dep-info did. */
+  /** Set when only the dep-info, or an import of the pages, names the file: nothing else would have found it before that did. */
   listed?: true;
 }
 export type InputSnapshot = Map<string, InputStamp>;
@@ -45,6 +51,14 @@ export interface InputSources {
   rust?: boolean;
   /** The environment cargo runs in, which says where its dep-info is; without it no dep-info is read. */
   env?: NodeJS.ProcessEnv;
+  /** Told each place from which the pages' imports could not be followed out of the npm folder; line 0 is the file as a whole. */
+  unwatched?: (at: Unwatched) => void;
+}
+
+export interface Unwatched {
+  file: string;
+  line: number;
+  column: number;
 }
 
 /** Folders that hold no input wherever they are: installed packages and tool state. */
@@ -159,6 +173,71 @@ export function outsideCargo(changed: readonly string[], project: { root: string
   return changed.filter((file) => !left.some((dir) => under(dir, realish(file))));
 }
 
+const SCRIPT = /\.[cm]?[jt]sx?$/;
+const CSS_IMPORT = /@import\s+(?:url\(\s*)?["']?([^"'\s);]+)/g;
+const CSS_IN_BUILD_TS = /["'`]([^"'`\n]+\.css)["'`]/g;
+
+/**
+ * The files that the frontend build reads by the imports of the app, by real
+ * path, for their stamps alone: from build.ts and the entries it declares, or
+ * from every script in `own` (the files of the npm folder) where it does not
+ * say them. An installed package's are not among them. They are followed
+ * wherever they lead, so the walk is given the file system's root for its own.
+ */
+function frontendFiles(npmDir: string, own: readonly string[], each: () => void, unwatched: (at: Unwatched) => void): Set<string> {
+  const files = new Set<string>();
+  const root = path.parse(npmDir).root;
+  const leads = appImports(root, linkedPackages({ root, npmDir }));
+  const buildTs = path.join(npmDir, 'build.ts');
+  const read = readRegular(buildTs, BUILD_FILE_CAP);
+  const config = read.ok ? parseBuildConfig(read.text, buildTs, () => []) : null;
+  const known = config !== null && entriesUnknown(config) === null && pagesUnread(config).length === 0;
+  const entries = known
+    ? [...config.entryPoints.map((e) => e.entry), ...Object.values(config.ssrEntryPoints), ...(config.navigationClients ?? []).map((n) => n.client)].map((entry) => path.resolve(npmDir, entry))
+    : own.filter((file) => SCRIPT.test(file));
+  const whole = (file: string) => unwatched({ file, line: 0, column: 0 });
+  for (const entry of new Set([buildTs, ...entries])) {
+    const real = realOrNull(entry);
+    if (real === null || files.has(real)) continue;
+    reactiveReadsFrom(real, root, {
+      onFile: (file) => {
+        each();
+        files.add(file);
+      },
+      onPattern: (file, { start, ...at }) => {
+        const folder = path.resolve(path.dirname(realish(file)), start.slice(0, start.lastIndexOf('/') + 1));
+        if (!under(npmDir, folder)) unwatched({ file, ...at });
+      },
+      onNowhere: whole,
+      onUnparsed: whole,
+      onUnread: (file) => whole(file),
+      onOutside: whole,
+      onBound: () => whole(entry),
+    }, undefined, leads);
+  }
+  // A style sheet's own imports: of those that the pages import, that build.ts names, and that are in the npm folder.
+  const sheets = [...files, ...own].filter((file) => file.endsWith('.css'));
+  if (read.ok) sheets.push(...[...read.text.matchAll(CSS_IN_BUILD_TS)].map((m) => path.resolve(npmDir, m[1])));
+  const followed = new Set<string>();
+  for (let sheet = sheets.pop(); sheet !== undefined; sheet = sheets.pop()) {
+    const real = realOrNull(sheet);
+    if (real === null || followed.has(real) || inNodeModules(real)) continue;
+    followed.add(real);
+    files.add(real);
+    each();
+    const text = readRegular(real, LINT_FILE_CAP);
+    for (const [, name] of text.ok ? text.text.matchAll(CSS_IMPORT) : []) {
+      const lead = leads(path.dirname(real), name);
+      if (lead !== null && 'file' in lead && lead.file.endsWith('.css')) sheets.push(lead.file);
+    }
+  }
+  for (const file of leads.configsRead()) {
+    const real = realOrNull(file);
+    if (real !== null && !inNodeModules(real)) files.add(real);
+  }
+  return files;
+}
+
 /**
  * The stamp of every input as it is now. `skip` is what the run itself
  * writes (the build's output folder, its diagnostics JSON).
@@ -260,14 +339,14 @@ export function snapshotInputs(root: string, skip: readonly string[] = [], sourc
   }
   // After the cargo step's files, so that one the npm folder reaches through a link keeps its own name.
   if (npmDir) walk(npmDir, () => true, [], isWorktree);
-  if (sources.rust !== false) {
-    // cargo names a file by the root's real path: under a root spelled through a link it is the same file.
-    const real = realish(base);
-    for (const listed of record.files ?? []) {
-      const file = path.normalize(listed);
-      add(real !== base && under(real, file) ? path.join(base, path.relative(real, file)) : file, file, true);
-    }
+  // cargo and the imports name a file by the root's real path: under a root spelled through a link it is the same file.
+  const realBase = realish(base);
+  const addListed = (file: string) => add(realBase !== base && under(realBase, file) ? path.join(base, path.relative(realBase, file)) : file, file, true);
+  if (npmDir) {
+    const real = realish(npmDir);
+    for (const file of frontendFiles(real, [...out.keys()].filter((f) => under(npmDir, f)), each, sources.unwatched ?? (() => {}))) addListed(file);
   }
+  if (sources.rust !== false) for (const listed of record.files ?? []) addListed(path.normalize(listed));
   return out;
 }
 

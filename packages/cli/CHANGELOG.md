@@ -92,6 +92,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `forma verify` no longer counts the files of another git worktree inside the
   app, such as those in `.claude/worktrees/`, or of any cargo target folder. An
   edit or a build there made the run `stale`.
+- `forma verify` says `stale` when a file outside `admin/` that the build reads
+  changed while it ran: one of a linked package, or one that a relative import or
+  a path of `tsconfig.json` leads to. It said done. Where it cannot follow an
+  import there, an info line says that the files were not watched.
 
 ## [3.2.5]
 
