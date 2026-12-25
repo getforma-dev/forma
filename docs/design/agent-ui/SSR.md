@@ -140,8 +140,9 @@ One `<script type="application/json">`, a direct child of the frame, after the c
 
 | Question | Answer |
 |---|---|
-| How is it found? | A frame is a `section[data-a2ui-surface]` that is a direct child of the element the application gave for that surface id. When `host` is a function, the page looks at every such `section` in the document, in order, and keeps those whose parent is `host(id)`, with the id that the frame names. The block is a direct child of the frame. Nothing an agent draws stands in either place: its components are inside the content element |
+| How is it found? | A frame is a `section[data-a2ui-surface]` that is a direct child of the element the application gave for that surface id. A frame anywhere else is not looked at, and neither is a block that is no direct child of its frame. When `host` is a function, the page looks at every such `section` in the document, in order, and keeps those whose parent is `host(id)`, with the id that the frame names. The block is a direct child of the frame. Nothing an agent draws stands in either place: its components are inside the content element |
 | How far is it trusted? | As far as a stream is (B2 in [SECURITY.md](SECURITY.md)). At most 1,048,576 bytes on both sides, the size of one event. The messages go through `processMessages`, with every check and cap. The three settings are only compared. `computed` can only make the page compute less at first. `messageId` and `shows` are claims, which the server checks when they come back ([BRIDGE.md](BRIDGE.md) 4.1) |
+| How many? | An engine holds 32 surfaces. It refuses the paint of a 33rd frame as it would in a stream, so that frame stays, inert (`messages`) |
 | Why not the state block of the islands? | Its envelope is closed, and each entry is typed by a compiled props schema (C). A surface is open JSON that a catalog judges. So this is a second block, under the same rules: inert, bounded, `<` written as `\u003c` |
 
 ### 4.2 `hydrateSurfaces`
@@ -163,7 +164,7 @@ export interface Paint { readonly messageId: string; readonly messages: readonly
 // bridge/index.ts gains one member, and writes the shape of a paint out: it imports nothing of the renderer (D1). The application hands the paint over
 interface SurfaceBridge { served(paint: Paint): void }             // a full paint that came in the document. Before the first input()
 // engine/dynamic.ts gains one member
-interface Evaluation { readonly computed?: ReadonlySet<string> }   // while it is set, every other function is late
+interface Evaluation { readonly computed?: ReadonlySet<string> }   // while it is set, every other function is late. A member is `<catalog id> <name>`: the block's names are of the Basic Catalog, and the same name in another catalog is late
 ```
 
 An application calls it once for a processor, in place of `renderSurfaces`. For each served frame, in this order, before the page opens its first run:
@@ -175,6 +176,8 @@ An application calls it once for a processor, in place of `renderSurfaces`. For 
 5. Set `adopting()` false. Now late bindings are computed, and `inPage` values, components without a view, replaced `impl`s and fallbacks are drawn. Then the edits are typed again.
 6. From here on it is `renderSurfaces`: a later surface is mounted, and a full paint puts a surface back where it stood.
 
+Steps 1 to 3 run for every frame before any is taken over, so the engine holds all the paints when the first tree is described. Steps 4 and 5 then run for one surface after the other, in one task. Nothing that step 5 writes is announced: the page starts to listen for news when it is done (D33 in [ARCHITECTURE.md](ARCHITECTURE.md)).
+
 ### 4.3 When adoption refuses
 
 | Refusal | Cause | What the person sees |
@@ -184,7 +187,7 @@ An application calls it once for a processor, in place of `renderSurfaces`. For 
 | `messages` | The engine refused the paint: a catalog the page was not built with, or a surface that is already live | What the engine holds, mounted in the frame's place. If it holds nothing, as above. The bridge is not told, so the next request asks for a full paint |
 | `settings` | Another language, time zone or media list | The page's own drawing in the frame's place, in the same task: nothing is painted in between |
 | `html` | Core refused: a value, a key or a structure differs (`FORMA_E_HYDRATE_*`) | The same. Measured with a page one change behind its block: refused with no write, mounted, and the next message wrote one text |
-| Later, while live | A hand-written component described what core cannot adopt | Mounted again. Core tells the page's `onError` and not which tree it was. So every surface that this call adopted is mounted again, until core tells its caller |
+| Later, while live | Something in the tree failed: a hand-written component described what core cannot adopt, or a script of the page took a marker away. Core then lets go of the whole tree | That surface is mounted again in its place, in the next microtask. Core tells the page's `onError` and not which tree it was, but an effect that `adopt.ts` made inside the tree ends with it (D45 in [ARCHITECTURE.md](ARCHITECTURE.md)) |
 
 - A mount in place of adoption loses focus, caret, scroll and what was typed before it, in that surface. Nothing else.
 - **An inert surface must be asked for.** Nothing else brings it: a person cannot press in it, and a page that arrived drawn has no reason to start a run. So when `served` has a refusal and `view(surfaceId)` gives nothing, the application asks for a paint, once for all of them: `input({ paint: true })` of the bridge, which is `forma.paint` ([BRIDGE.md](BRIDGE.md) 4.2). Every surface that the request does not name then comes whole.
@@ -197,10 +200,10 @@ An application calls it once for a processor, in place of `renderSurfaces`. For 
 
 | Case | Rule | Evidence |
 |---|---|---|
-| A person typed before the page took over | Core refuses a tree with an edited field that a binding reads (`FORMA_E_HYDRATE_INPUT_TARGET`). So, in three rounds over all fields of the frame: read every edit; set every edited field back to what the server wrote; and after adoption give each its value again, with an `input` and a `change` event, so the component's handler writes the data. For text, checked boxes, radio buttons and selects. **Of a radio group only the button that the person chose is replayed.** Field by field in one round the choice is lost: setting the served button back unchecks the chosen one before it is read | Measured for text: 139 of 139 nodes kept, and the text, the focus and the caret are where they were. For radio buttons only the order was tried: one round leaves none checked, three leave the chosen one. No change to core |
-| A composition is under way (an input method) | It is cut when the field is set back | Not measured. FORMA-511 tests it and records what is lost |
+| A person typed before the page took over | Core refuses a tree with an edited field that a binding reads (`FORMA_E_HYDRATE_INPUT_TARGET`). So, in three rounds over all fields of the frame: read every edit; set every edited field back to what the server wrote; and after adoption give each its value again, with an `input` and a `change` event, so the component's handler writes the data. For text, text areas, sliders, dates, checked boxes, radio buttons and selects. What a select was served with is read from a copy of it, which a browser makes without the person's choice. **Of a radio group only the button that the person chose is replayed.** Field by field in one round the choice is lost: setting the served button back unchecks the chosen one before it is read | Measured for text: 139 of 139 nodes kept, and the text, the focus and the caret are where they were. No change to core. Tested for each kind of field (`packages/a2ui/e2e/adoption.spec.ts`): the field is the node that the person used, and a radio group writes one choice |
+| A composition is under way (an input method) | It is cut when the field is set back. The letters that it had stay in the field and in the data, as text. Lost: the composition itself, so the input method cannot turn those letters into another word any more, and the next key starts a new one | Tested in Chrome with `Input.imeSetComposition`. The browser fires no `compositionend` for it |
 | A press before the page took over | Lost. The person presses again, as during a run ([BRIDGE.md](BRIDGE.md) 3.1) | The gap is 330 to 600 ms on the slow profile of section 8 |
-| The first request of the page | It carries the served state as `state`: see below. `forma.surface` then needs no `shows` | Tried with the example server of `forma-a2ui`, with milk and eggs served and a press that adds bread. With the state: all three, and a change of one row. With `forma.surface.shows` alone: bread, and the others are gone |
+| The first request of the page | It carries the served state as `state`: see below. It names no surface, because the page's store has no activity yet that a change could be made to (D45 in [ARCHITECTURE.md](ARCHITECTURE.md)). So the first run paints in full, and the bridge keeps the nodes by the last row. From the second request on the page names the surface | Tried with the example server of `forma-a2ui`, with milk and eggs served and a press that adds bread. With the state: all three, and a change of one row. With `forma.surface.shows` alone: bread, and the others are gone. `packages/a2ui/tests/bridge/served.test.ts` holds the first run and the second |
 | The agent went on while the page loaded | The page shows the served state, and its first request says so. A server that has a later state draws the new surface from that one and the old surface from the request, and sends the later state and what changed since | [BRIDGE.md](BRIDGE.md) 4.1 |
 | Events arrive before `hydrateSurfaces` ran | The processor has the surface already, so step 2 refuses and the live surface is mounted in the frame's place | By the rule |
 | The first run brings a full paint all the same | The bridge keeps the live surface, under the keep rule of [BRIDGE.md](BRIDGE.md) 2.3, because `served` made it sure. The nodes stay | By the rule |
@@ -236,7 +239,7 @@ await client.run({ ...(held === undefined && { state: drawnFrom }), ...request, 
 
 **What must not become a second way:** an HTML writer or escaper; a marker of our own; adoption code outside core; a way to hand the page a string as HTML; a check of the build; a schedule for starting. The one second thing is the block (4.1).
 
-**Who calls `hydrateSurfaces`** (tried with the prototype, for a surface that is adopted and for one that is refused):
+**Who calls `hydrateSurfaces`** (tried with the prototype, for a surface that is adopted and for one that is refused; the rows that work, and the last one, are tests of `adoption.spec.ts`):
 
 | Caller | |
 |---|---|
@@ -298,11 +301,12 @@ Measured on one surface: a Card, a Column, a List from a template (each row a Ro
 - The rows are alike, so gzip is kind to them. Unpacked, the HTML is three to nine times the block.
 - On the server (spike): 36 µs for 14 components, 1.42 ms with 200 rows. No module is loaded for a request.
 
-| Script | gzip | Allowance |
-|---|---|---|
-| `@getforma/a2ui/adopt`: the prototype, with 4.4 in it | 1,116 | **2,000**, with a ratchet of its own. Not in the 68,500 |
-| Core's strict adoption, on a page that has no island | 14,198 | Core is not counted. A page with an island has it already |
-| `Evaluation.computed`, in `engine/` | under 100 | In the engine's line |
+| Script | gzip, the prototype | gzip, as built (FORMA-511) | Allowance |
+|---|---|---|---|
+| `@getforma/a2ui/adopt`, with 4.4 in it | 1,116 | @@ADOPT@@, added to a page that has everything else | **2,000**, with a ratchet of its own. Not in the 68,500 |
+| Core's strict adoption, on a page that has no island | 14,198 | @@CORE@@ | Core is not counted. A page with an island has it already |
+| `Evaluation.computed`, in `engine/` | under 100 | @@ENGINE@@ in the entry `./engine` | In the engine's line |
+| The rest of what a page pays that does not import `./adopt` | not counted | @@REST@@: the frame that `mount.ts` takes in place of making one, the kernel's second look at what a server left out, the mark of a component without a view, a late binding that computes again, and `SurfaceBridge.served` | From the reserve of the 68,500 |
 
 ## 9. Three choices
 

@@ -16,12 +16,6 @@ export interface ComponentImplementation {
    * attribute's value.
    */
   render(context: RenderContext): unknown;
-  /**
-   * True for a component that has no view, which `createCatalog` says of a part with `impl` and no `draw`. A server
-   * leaves an empty, hidden box in its place. A page that takes the server's drawing over keeps that box until it has,
-   * and draws the component then: `render` is not called before.
-   */
-  readonly browserOnly?: boolean | undefined;
 }
 
 /**

@@ -2,14 +2,14 @@
 // them. docs/design/agent-ui/SSR.md section 4 is the contract, and the numbers in the comments are its steps.
 //
 // Nothing here adopts or draws. Core's `hydrateIsland` takes the nodes, for the tree that `mountSurface` mounts, and
-// `mount.ts` does everything around it. A drawing that core refuses is mounted in its place.
+// `renderer/mount.ts` does everything around it. A drawing that core refuses is mounted in its place.
 import { createEffect, createSignal, h, hydrateIsland } from '@getforma/core';
 import { isObject, own } from '../engine/json.js';
 import type { MessageProcessor } from '../engine/processor.js';
-import { CONTENT } from './dialog.js';
-import { drawRoot, type Position } from './kernel.js';
-import { drawSurfaces, type Mounted, type Place, type SurfaceView } from './mount.js';
-import type { ComponentImplementation, MountOptions } from './types.js';
+import { CONTENT } from '../renderer/dialog.js';
+import { drawRoot, type Position } from '../renderer/kernel.js';
+import { drawSurfaces, type Mounted, type Place, type SurfaceView } from '../renderer/mount.js';
+import type { ComponentImplementation, MountOptions } from '../renderer/types.js';
 
 /** What the server painted, for `SurfaceBridge.served`. */
 export interface Paint {

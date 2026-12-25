@@ -427,15 +427,15 @@ function instanceOf({ surface, bounds, adopting }: View, parent: Held | undefine
   const holds = noHolds();
   bounds.take('nodes', 1, holds);
   const depth = parent === undefined ? 0 : parent.depth + 1;
-  const impl = implementationOf(catalog, type);
+  const entry = catalog && own(catalog.components, type ?? '');
   const state = type === undefined ? (surface.isUnresolved(id) ? 'unresolved-reference' : 'pending')
     : isInside(parent, id, scope) ? 'cyclic'
-    : impl === undefined ? 'unknown-type'
+    : entry?.impl === undefined ? 'unknown-type'
     : depth > MAX_NESTING ? 'too-deep'
     : 'resolved';
   // While the page takes over what a server drew: the server drew nothing for it, or an empty box, because the component
   // has no view. Its row is then of no run, which makes the key `~Type:id`, and it is made anew when the page has taken over.
-  const waits = untrack(adopting) && (state !== 'resolved' || !!impl?.browserOnly);
+  const waits = untrack(adopting) && (state !== 'resolved' || !!entry?.browserOnly);
   return {
     key, round: waits ? '' : round, componentId: id, type, catalog, scope, suffix, parent, property, depth, state,
     mended: waits, released: false, holds, positions: new Map(), releases: new Set(),

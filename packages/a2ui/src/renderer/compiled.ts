@@ -15,16 +15,15 @@ import { formsOf, kindsOf, type Get, type Kind, type Rule } from './values.js';
 export function createCatalog({ id, schema, components, functions = {}, document, root }: CatalogParts): Catalog<ComponentImplementation> {
   const drawnBy = (parts: CatalogParts['components'][string]): ComponentImplementation | undefined => {
     const impl = 'impl' in parts ? parts.impl : 'draw' in parts ? compiled(schema, parts) : undefined;
-    // A component that draws itself has no view for a server (docs/design/agent-ui/SSR.md section 2).
-    const browserOnly = !('draw' in parts);
-    return impl && (root || browserOnly) ? { browserOnly, render: context => dress(impl.render(context), {}, element => root?.(element, context)) } : impl;
+    return impl && root ? { render: context => dress(impl.render(context), {}, element => root(element, context)) } : impl;
   };
   return {
     id, protocolVersion: '1.0', functions, document,
     components: Object.fromEntries(Object.entries(components).map(([name, parts]): [string, ComponentEntry<ComponentImplementation>] => {
       const { at, allowedParents, allowedChildren } = parts;
       const impl = drawnBy(parts);
-      return [name, { table: { schema, at, ...(allowedParents && { allowedParents }), ...(allowedChildren && { allowedChildren }) }, ...(impl && { impl }) }];
+      // A component that draws itself has no view for a server (docs/design/agent-ui/SSR.md section 2).
+      return [name, { table: { schema, at, ...(allowedParents && { allowedParents }), ...(allowedChildren && { allowedChildren }) }, ...(impl && { impl }), ...(impl && !('draw' in parts) && { browserOnly: true }) }];
     })),
   };
 }
