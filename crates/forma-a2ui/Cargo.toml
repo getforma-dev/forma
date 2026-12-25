@@ -41,7 +41,8 @@ yaml-rust2 = { version = "0.13.2", default-features = false }
 # The endpoint that the bridge's tests and its example server run in.
 forma-ag-ui = { version = "=0.1.0", path = "../forma-ag-ui", features = ["axum"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
-tokio = { version = "1.37", features = ["macros", "net", "rt-multi-thread"] }
+# `sync` and `time` are for the recorded model of the example server, which writes its answer at the tick of a clock.
+tokio = { version = "1.37", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 tower = { version = "0.5", features = ["util"] }
 
 [[test]]
@@ -50,7 +51,7 @@ required-features = ["agui"]
 
 [[example]]
 name = "surface_server"
-required-features = ["agui"]
+required-features = ["agui", "agent"]
 
 [[example]]
 name = "write_builders"

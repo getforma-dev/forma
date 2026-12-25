@@ -5,9 +5,9 @@
 
 use std::collections::BTreeSet;
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
-use crate::surface::message;
+use crate::surface::{creation, message};
 use crate::validate::SurfaceState;
 use crate::{Problem, Validator};
 
@@ -84,28 +84,6 @@ fn changes(id: &str, shown: &SurfaceState, to: &SurfaceState) -> Option<Vec<Valu
         changes.push(message("updateDataModel", body));
     }
     Some(changes)
-}
-
-/// The surface as one message, as the kit creates one: with its catalog, and with `sendDataModel` if the
-/// application asked for that.
-fn creation(id: &str, surface: &SurfaceState, returns_data: bool) -> Value {
-    let mut ids: Vec<&str> = surface.component_ids().collect();
-    ids.sort_unstable();
-    let components: Vec<&Value> = ids
-        .into_iter()
-        .filter_map(|id| surface.component(id))
-        .collect();
-    let mut body = Map::new();
-    body.insert("surfaceId".to_owned(), json!(id));
-    if let Some(catalog) = surface.catalog_id() {
-        body.insert("catalogId".to_owned(), json!(catalog));
-    }
-    if returns_data {
-        body.insert("sendDataModel".to_owned(), json!(true));
-    }
-    body.insert("components".to_owned(), json!(components));
-    body.insert("dataModel".to_owned(), surface.data());
-    message("createSurface", body.into())
 }
 
 /// The messages that the page took, up to the first that it did not.
