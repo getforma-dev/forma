@@ -465,7 +465,7 @@ pub enum Outcome {
     Refused(Vec<ErrorCode>),
     /// The provider failed.
     NoAnswer,
-    /// It was still arriving when the drawing was dropped, because the person left or the run was stopped.
+    /// It was not over when the drawing was dropped, because the person left or the run was stopped.
     /// Only [`ModelKit::stream`] leaves this. The usage is what the provider had said until then.
     Unfinished,
 }

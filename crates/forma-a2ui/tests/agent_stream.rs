@@ -785,13 +785,17 @@ fn a_wrong_message_at_any_place_ends_at_the_repaired_screen_or_where_the_page_wa
             let case = format!("message {place} wrong, on a screen: {on_a_screen}");
 
             // A repair that is right. What the page shows stays, and it gets the rest.
-            let model = Model::new(pieces(&wrong, &seven), vec![whole(&right)]);
+            let mut repair = whole(&right);
+            repair.usage = Usage::new(Some(250), Some(20));
+            let model = Model::new(pieces(&wrong, &seven), vec![repair.clone()]);
             let streamed = stream_on(&before, &drawing, "main", &model);
             assert_eq!(streamed.result, Ok(()), "{case}");
             let [Outcome::Refused(codes), Outcome::Valid] = &outcomes(&streamed.attempts)[..]
             else {
                 panic!("{case}: {:?}", streamed.attempts);
             };
+            let costs: Vec<Usage> = streamed.attempts.iter().map(|call| call.usage).collect();
+            assert_eq!(costs, [usage(), repair.usage], "{case}: each its own cost");
             assert_eq!(
                 held(&streamed.page, "main"),
                 held(&whole_page, "main"),
@@ -1265,6 +1269,15 @@ fn a_next_that_was_dropped_while_it_waited_never_ends_as_a_whole_screen() {
             assert_eq!(held(&page, "main"), held(&before, "main"), "{case}");
             assert_eq!(held(&record, "main"), held(&before, "main"), "{case}");
             assert!(!outcomes(&attempts).contains(&Outcome::Valid), "{case}");
+            // The call that was waited for is in the record too: it may have to be paid for.
+            let outcomes = outcomes(&attempts);
+            let calls = if model.silent == Some(Silent::Repair) {
+                2
+            } else {
+                1
+            };
+            assert_eq!(outcomes.len(), calls, "{case}: {outcomes:?}");
+            assert_eq!(outcomes.last(), Some(&Outcome::Unfinished), "{case}");
         }
         assert!(halves > 10, "{halves} times something was shown");
     }

@@ -472,23 +472,23 @@ impl<P: StreamingProvider> Stream<'_, P> {
                         tool: &kit.tool,
                         messages: &self.conversation,
                     };
+                    self.attempts
+                        .push(Attempt::new(Usage::default(), Outcome::Unfinished));
                     let reply = match self.provider.answer(&request).await {
                         Ok(reply) => reply,
                         Err(error) => {
-                            let none = Attempt::new(Usage::default(), Outcome::NoAnswer);
-                            self.attempts.push(none);
+                            self.became(Outcome::NoAnswer);
                             return self.fail(DrawError::Provider(error));
                         }
                     };
+                    self.cost(reply.usage);
                     match start.judge(&reply) {
                         Ok((_, after)) => {
-                            let valid = Attempt::new(reply.usage, Outcome::Valid);
-                            self.attempts.push(valid);
+                            self.became(Outcome::Valid);
                             return self.finish(after);
                         }
                         Err(refusal) => {
-                            let refused = Attempt::new(reply.usage, Outcome::of(&refusal));
-                            self.attempts.push(refused);
+                            self.became(Outcome::of(&refusal));
                             self.state = State::Refused {
                                 refusal,
                                 reply,
