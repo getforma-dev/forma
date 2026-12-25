@@ -6,6 +6,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 
 ## [Unreleased]
 
+- `forma mcp` starts in an app whose `admin/` was installed by pnpm, or by npm
+  with `install-strategy=linked`. It refused with `CLI-015`, although the CLI
+  was inside the app's own `admin/node_modules`.
+
 ## [3.2.5]
 
 [Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.5) ·
