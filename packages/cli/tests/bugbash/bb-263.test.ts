@@ -39,6 +39,7 @@ describe('BB-263: a lockfile that is not complete below package.json', () => {
     ['a nested one that is out of the range', APP, { ...LOCKED, 'node_modules/debug/node_modules/ms': { version: '2.0.0' } }],
     ["another platform's esbuild program", { dependencies: { esbuild: '0.28.1' } }, { 'node_modules/esbuild': { version: '0.28.1', optionalDependencies: { '@esbuild/aix-ppc64': '0.28.1', '@esbuild/linux-x64': '0.28.1' } }, 'node_modules/@esbuild/linux-x64': { version: '0.28.1', optional: true } }],
     ['a package that is lost below one that brings a shrinkwrap', { dependencies: { cli: '1.0.0' } }, { 'node_modules/cli': { version: '1.0.0', hasShrinkwrap: true, dependencies: { prompts: '^2.4.2' } }, 'node_modules/cli/node_modules/prompts': { version: '2.4.2', dependencies: { kleur: '^3.0.3' } } }],
+    ['one lost there while another package has its own at another version further up', { dependencies: { cli: '1.0.0', kleur: '4.1.5' } }, { 'node_modules/cli': { version: '1.0.0', hasShrinkwrap: true, dependencies: { prompts: '^2.4.2' } }, 'node_modules/cli/node_modules/prompts': { version: '2.4.2', dependencies: { kleur: '^3.0.3' } }, 'node_modules/kleur': { version: '4.1.5' } }],
     ['an override that no copy fits', { ...APP, overrides: { ms: '2.1.2' } }, LOCKED],
     ['an override that a nested copy does not fit', { ...APP, overrides: { ms: '2.1.3' } }, { ...LOCKED, 'node_modules/debug/node_modules/ms': { version: '2.1.4' } }],
     ['a linked package that gained a dependency', LINKS, KIT, { 'packages/kit': { dependencies: { clsx: '^2.0.0' } } }],

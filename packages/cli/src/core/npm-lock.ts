@@ -79,14 +79,15 @@ export function lockIncomplete(packages: Fields, declared: readonly string[], ov
     queue.push(key);
   };
   /** Whether the lockfile lacks what `pkg` at `key` asks for, `anyVersion` or one in the range; what it holds is given to `found`. */
-  const lacks = (key: string, pkg: Fields, needs: Fields, found: (key: string) => void, anyVersion = false): boolean => {
+  const lacks = (key: string, pkg: Fields, needs: Fields, found: (key: string) => void, anyVersion = false, inside: readonly string[] = []): boolean => {
     const bundled = pkg.bundleDependencies ?? pkg.bundledDependencies;
     return Object.entries(needs).some(([need, range]) => {
       if (bundled === true || (Array.isArray(bundled) && bundled.includes(need))) return false;
       const at = lookUp(packages, key, need);
       if (at !== null) found(at);
       if (!isRange(range, admits) || record(pkg.acceptDependencies)[need] !== undefined) return false;
-      return at === null || (!anyVersion && record(packages[at]).inBundle !== true && !overridden.has(need) && misfits(at, range));
+      // What a shrinkwrap leads to is all below the package that brings it: one further up is another's.
+      return at === null || (inside.length > 0 && !inside.some((folder) => at.startsWith(folder))) || (!anyVersion && record(packages[at]).inBundle !== true && !overridden.has(need) && misfits(at, range));
     });
   };
 
@@ -115,14 +116,15 @@ export function lockIncomplete(packages: Fields, declared: readonly string[], ov
       continue;
     }
     // Neither the overrides nor the ranges reach what it wraps, but npm misses an entry there.
-    const wrapped = wraps.some((folder) => key.startsWith(folder));
+    const around = wraps.filter((folder) => key.startsWith(folder));
+    const wrapped = around.length > 0;
     const override = overridden.get(key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length));
     if (typeof override === 'string' && !wrapped && misfits(key, override)) return true;
     for (const peer of Object.keys(record(pkg.peerDependencies))) {
       const at = lookUp(packages, key, peer);
       if (at !== null) visit(at);
     }
-    if (lacks(key, pkg, needs, visit, wrapped)) return true;
+    if (lacks(key, pkg, needs, visit, wrapped, around)) return true;
   }
   return false;
 }
