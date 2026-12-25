@@ -454,6 +454,36 @@ pub enum IrError {
         /// The panic's message, when it carried one.
         message: String,
     },
+    /// A walk of arranged components wrote more elements and text nodes than
+    /// [`crate::walker::ArrangementLimits::max_nodes`] admits.
+    NodeLimitExceeded {
+        /// The node budget that was exceeded.
+        max: usize,
+    },
+    /// A walk of arranged components reached more child positions than
+    /// [`crate::walker::ArrangementLimits::max_child_positions`] admits.
+    ChildPositionLimitExceeded {
+        /// The budget of child positions that was exceeded.
+        max: usize,
+    },
+    /// A component that a caller placed in a child position is not one keyed
+    /// row: it repeats the key of an earlier component of the same position,
+    /// it brings a `data-forma-key` of its own, or it did not render exactly
+    /// one balanced root element to carry its key. No partial arrangement is
+    /// returned.
+    InvalidChild {
+        /// Zero-based place of the component in its child position.
+        row: usize,
+        /// What was wrong with it, in the words of a keyed list row.
+        reason: Box<ListKeyReason>,
+    },
+    /// A child position stands where the HTML parser admits no element: in a
+    /// `textarea`, `title`, `style` or `script`, in a `select` that is bound
+    /// to a value, or before the element of an island that has just started.
+    InvalidChildPosition {
+        /// The slot the caller named as the child position.
+        slot_id: u16,
+    },
 }
 
 impl fmt::Display for IrError {
@@ -611,6 +641,25 @@ impl fmt::Display for IrError {
                 )
             }
             IrError::Panicked { message } => write!(f, "the walk panicked: {message}"),
+            IrError::NodeLimitExceeded { max } => {
+                write!(f, "the arrangement exceeded the budget of {max} nodes")
+            }
+            IrError::ChildPositionLimitExceeded { max } => {
+                write!(
+                    f,
+                    "the arrangement exceeded the budget of {max} child positions"
+                )
+            }
+            IrError::InvalidChild { row, reason } => {
+                write!(f, "component {row} of a child position: {reason}")
+            }
+            IrError::InvalidChildPosition { slot_id } => {
+                write!(
+                    f,
+                    "slot {slot_id} is a child position where no element can stand \
+                     (a text-only element, a bound select, or an island without its element)"
+                )
+            }
         }
     }
 }

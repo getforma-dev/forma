@@ -16,6 +16,11 @@ use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
 
+mod arrangement;
+pub use arrangement::{
+    text_slots, walk_children, ArrangementLimits, ChildPosition, Children, Component, TextSlot,
+};
+
 // ---------------------------------------------------------------------------
 // Walk state
 // ---------------------------------------------------------------------------
@@ -94,12 +99,11 @@ pub enum RenderMode {
 /// the source (BUILD-613), so this is the defence for a hand-built module,
 /// under the same code the key itself refuses with (RENDER-503).
 struct KeyedRow {
-    /// Byte offset of the LIST, as section `0x0006` names it.
-    list_offset: u32,
-    /// Zero-based position of the row in the array this execution iterates.
+    /// What made the row: a LIST of the module, or a caller's child position.
+    source: RowSource,
+    /// Zero-based position of the row in the array this execution iterates,
+    /// or of the component in its child position.
     ordinal: usize,
-    /// The key path, dotted, for the row's diagnostics.
-    path: Rc<str>,
     /// The canonical key, until the row's root element takes it.
     key: Option<Rc<str>>,
     /// [`WalkState::element_depth`] when the row's body started.
@@ -114,9 +118,25 @@ struct KeyedRow {
     envelope: Option<u16>,
 }
 
+/// Where a keyed row comes from, which decides how its refusal reads.
+enum RowSource {
+    /// A keyed LIST: its byte offset, as section `0x0006` names it, and its
+    /// key path, dotted, for the row's diagnostics.
+    List { offset: u32, path: Rc<str> },
+    /// A component that a caller placed in a child position (FORMA-509). Its
+    /// root also takes the caller's attributes.
+    Child,
+}
+
 impl KeyedRow {
     fn refuse(&self, reason: ListKeyReason) -> IrError {
-        list_key_error(self.list_offset, self.ordinal, &self.path, reason)
+        match &self.source {
+            RowSource::List { offset, path } => list_key_error(*offset, self.ordinal, path, reason),
+            RowSource::Child => IrError::InvalidChild {
+                row: self.ordinal,
+                reason: Box::new(reason),
+            },
+        }
     }
 }
 
@@ -202,6 +222,19 @@ struct WalkState {
     option_by_text: Option<OptionByText>,
     /// Elements and text nodes written so far ([`WalkCounts::nodes`]).
     nodes: usize,
+    /// Cap for `nodes` in an arrangement
+    /// ([`ArrangementLimits::max_nodes`]). A page has none.
+    max_nodes: usize,
+    /// Child positions reached so far, and their cap. Only an arrangement has
+    /// child positions.
+    child_positions: usize,
+    max_child_positions: usize,
+    /// The first refusal of an arrangement. A caller may drop the error a
+    /// component returned to it; the walk still ends with it.
+    refused: Option<IrError>,
+    /// In an arrangement, `islands` by name, across the components the walk
+    /// is inside, outermost first: what its failure reports.
+    island_path: Vec<String>,
     /// The islands open at this point of the walk, outermost first: the
     /// component path a failure reports ([`WalkFailure::component_path`]).
     islands: Vec<u16>,
@@ -234,6 +267,11 @@ impl WalkState {
             select: None,
             option_by_text: None,
             nodes: 0,
+            max_nodes: usize::MAX,
+            child_positions: 0,
+            max_child_positions: 0,
+            refused: None,
+            island_path: Vec::new(),
             islands: Vec::new(),
             #[cfg(any(test, feature = "__fault-injection"))]
             fault_armed: false,
@@ -271,11 +309,13 @@ impl WalkState {
     }
 
     /// An element is being opened: if it is the innermost keyed row's root,
-    /// count it and hand back the key it carries.
-    fn open_row_root(&mut self) -> Option<Rc<str>> {
+    /// count it and hand back the key it carries, and whether the row is a
+    /// component in a child position.
+    fn open_row_root(&mut self) -> Option<(Rc<str>, bool)> {
         let row = self.keyed_row_at_entry_depth()?;
         row.roots += 1;
-        row.key.take()
+        let child = matches!(row.source, RowSource::Child);
+        row.key.take().map(|key| (key, child))
     }
 
     /// Text or a marker is being written: at a keyed row's own level that is
@@ -317,6 +357,92 @@ impl WalkState {
         self.keyed_rows
             .last()
             .is_some_and(|row| row.entry_depth == self.element_depth)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// A page, or a component that a caller placed
+// ---------------------------------------------------------------------------
+
+/// Where the walk of a page and the walk of a placed component differ.
+///
+/// The walk is compiled once for each of the two. Every answer of [`Page`]
+/// is fixed, so the walk of a page is the code it was before a component
+/// could be placed, and a build that never calls
+/// [`walk_children`] holds no other.
+trait Seat {
+    /// Whether a failure names the open islands itself: the modules of an
+    /// arrangement number their islands each for itself.
+    const NAMES_ISLANDS: bool;
+
+    /// Count one element or text node.
+    fn count_node(state: &mut WalkState) -> Result<(), IrError>;
+
+    /// Whether the slot is a child position, which writes no text.
+    fn is_child_position(&self, slot_id: u16) -> bool;
+
+    /// Open the child position at this slot and let the caller fill it.
+    fn fill_position(
+        &mut self,
+        slot_id: u16,
+        value: &SlotValue,
+        out: &mut String,
+        state: &mut WalkState,
+        depth: usize,
+    ) -> Result<(), IrError>;
+
+    /// Write what the caller adds to the element being opened: `attrs` are
+    /// its static attributes, and `child_root` says that it is the root of
+    /// the placed component.
+    fn add_attrs(
+        &mut self,
+        out: &mut String,
+        tag: &str,
+        attrs: &[(&str, &str)],
+        child_root: bool,
+        limit: usize,
+    ) -> Result<(), IrError>;
+}
+
+/// The module of a page: no child position, nothing added, no cap on nodes.
+struct Page;
+
+impl Seat for Page {
+    const NAMES_ISLANDS: bool = false;
+
+    #[inline(always)]
+    fn count_node(state: &mut WalkState) -> Result<(), IrError> {
+        state.nodes += 1;
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn is_child_position(&self, _: u16) -> bool {
+        false
+    }
+
+    #[inline(always)]
+    fn fill_position(
+        &mut self,
+        _: u16,
+        _: &SlotValue,
+        _: &mut String,
+        _: &mut WalkState,
+        _: usize,
+    ) -> Result<(), IrError> {
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn add_attrs(
+        &mut self,
+        _: &mut String,
+        _: &str,
+        _: &[(&str, &str)],
+        _: bool,
+        _: usize,
+    ) -> Result<(), IrError> {
+        Ok(())
     }
 }
 
@@ -717,6 +843,7 @@ fn walk_range(
         out,
         state,
         depth,
+        &mut Page,
     )
 }
 
@@ -746,6 +873,7 @@ fn walk_range_until_island_end(
         out,
         state,
         depth,
+        &mut Page,
     )
 }
 
@@ -764,7 +892,7 @@ fn walk_range_until_island_end(
 /// 3. What happens when the loop ends without an explicit stop (Range returns
 ///    Ok, UntilIslandEnd returns an error)
 #[allow(clippy::too_many_arguments)]
-fn walk_range_impl(
+fn walk_range_impl<S: Seat>(
     module: &IrModule,
     slots: &mut SlotData,
     ops: &[u8],
@@ -773,6 +901,7 @@ fn walk_range_impl(
     out: &mut String,
     state: &mut WalkState,
     depth: usize,
+    seat: &mut S,
 ) -> Result<(), IrError> {
     if depth > MAX_RECURSION_DEPTH {
         return Err(IrError::RecursionLimitExceeded);
@@ -841,8 +970,8 @@ fn walk_range_impl(
                 let (tag_str_idx, attrs, new_pos) = read_tag_with_attrs(ops, pos, strings)?;
                 let tag = strings.get(tag_str_idx)?;
                 let has_content = opcode == Opcode::OpenTag;
-                emit_open_tag(out, tag, &attrs, has_content, state, limit)?;
-                state.nodes += 1;
+                emit_open_tag(out, tag, &attrs, has_content, state, limit, seat)?;
+                S::count_node(state)?;
                 pos = new_pos;
             }
 
@@ -898,7 +1027,7 @@ fn walk_range_impl(
                         option.text.extend(normalized_chars(text));
                     }
                 }
-                state.nodes += 1;
+                S::count_node(state)?;
             }
 
             Opcode::DynText => {
@@ -907,6 +1036,13 @@ fn walk_range_impl(
                 pos += 2;
                 let marker_id = read_u16(ops, pos)?;
                 pos += 2;
+
+                // A slot the caller named as a child position writes no text:
+                // the caller says which components stand there (FORMA-509).
+                if seat.is_child_position(slot_id) {
+                    seat.fill_position(slot_id, slots.get(slot_id), out, state, depth)?;
+                    continue;
+                }
 
                 check_slot_source(module, slot_id, slots.get(slot_id));
                 state.note_row_level_content();
@@ -962,7 +1098,7 @@ fn walk_range_impl(
                         option.text.extend(normalized_chars(written));
                     }
                 }
-                state.nodes += 1;
+                S::count_node(state)?;
             }
 
             Opcode::DynAttr => {
@@ -1047,6 +1183,13 @@ fn walk_range_impl(
                     });
                 }
                 state.islands.push(island_id);
+                // The modules of an arrangement number their islands each
+                // for itself, so its failure keeps their names.
+                if S::NAMES_ISLANDS {
+                    state
+                        .island_path
+                        .push(arrangement::island_name(module, island_id));
+                }
                 // A registered child's envelope may wrap a keyed row's root
                 // (its host); anything else at the row's level is refused.
                 state.note_row_level_island_start(island_id);
@@ -1094,6 +1237,9 @@ fn walk_range_impl(
                 pos += 2;
                 if state.islands.last() == Some(&island_id) {
                     state.islands.pop();
+                    if S::NAMES_ISLANDS {
+                        state.island_path.pop();
+                    }
                 }
                 state.note_row_level_island_end(island_id);
 
@@ -1167,27 +1313,32 @@ fn walk_range_impl(
                     push_checked(out, "-->", limit)?;
                 }
 
+                // Through the implementation and not `walk_range`: a branch
+                // of a placed component still asks its caller for the child
+                // positions inside it.
                 if condition {
-                    walk_range(
+                    walk_range_impl(
                         module,
                         slots,
                         ops,
                         then_start,
-                        then_end,
+                        WalkMode::Range { end: then_end },
                         out,
                         state,
                         depth + 1,
+                        seat,
                     )?;
                 } else {
-                    walk_range(
+                    walk_range_impl(
                         module,
                         slots,
                         ops,
                         else_start,
-                        else_end,
+                        WalkMode::Range { end: else_end },
                         out,
                         state,
                         depth + 1,
+                        seat,
                     )?;
                 }
 
@@ -1294,6 +1445,7 @@ fn walk_range_impl(
                             out,
                             state,
                             depth,
+                            seat,
                         )
                     };
                     // Restored on every path, as the slot journal and the
@@ -1438,7 +1590,8 @@ struct ListRows<'a, 'm> {
 /// The rest of the walk state (the element depth, an open start tag, the
 /// island stack) is not restored: a `WalkState` serves one walk, and an error
 /// ends that walk, which returns no partial page.
-fn walk_list_rows(
+#[allow(clippy::too_many_arguments)]
+fn walk_list_rows<S: Seat>(
     module: &IrModule,
     slots: &mut SlotData,
     ops: &[u8],
@@ -1446,6 +1599,7 @@ fn walk_list_rows(
     out: &mut String,
     state: &mut WalkState,
     depth: usize,
+    seat: &mut S,
 ) -> Result<(), IrError> {
     let limit = state.max_output_bytes;
     // A list longer than what is left of the budget fails here, before its
@@ -1510,9 +1664,11 @@ fn walk_list_rows(
             }
             seen_keys.insert(Rc::clone(&text), ordinal);
             state.keyed_rows.push(KeyedRow {
-                list_offset: key.list_offset,
+                source: RowSource::List {
+                    offset: key.list_offset,
+                    path: Rc::clone(&key.path),
+                },
                 ordinal,
-                path: Rc::clone(&key.path),
                 key: Some(text),
                 entry_depth: state.element_depth,
                 roots: 0,
@@ -1528,15 +1684,16 @@ fn walk_list_rows(
         let previous = slots.replace(rows.item_slot_id, item.clone());
         state.slot_journal.push((rows.item_slot_id, previous));
 
-        let walked = walk_range(
+        let walked = walk_range_impl(
             module,
             slots,
             ops,
             rows.body_start,
-            rows.body_end,
+            WalkMode::Range { end: rows.body_end },
             out,
             state,
             depth + 1,
+            seat,
         );
         // Unwind before propagating: an aborted walk must still hand `slots`
         // back exactly as it was, because an enclosing row is about to unwind
@@ -1855,20 +2012,24 @@ fn emit_attr(
 /// Shared by OPEN_TAG and VOID_TAG, which differ only in whether a matching
 /// CLOSE_TAG follows (`has_content`). The `>` is deliberately not written yet:
 /// DYN_ATTR opcodes may still append attributes.
-fn emit_open_tag(
+fn emit_open_tag<S: Seat>(
     out: &mut String,
     tag: &str,
     attrs: &[(&str, &str)],
     has_content: bool,
     state: &mut WalkState,
     limit: usize,
+    seat: &mut S,
 ) -> Result<(), IrError> {
     if !is_valid_name(tag) {
         return Err(IrError::InvalidName(tag.to_string()));
     }
     // Decided before the depth moves: an element opened at the depth the
     // innermost keyed row was entered at is that row's root (FORMA-181).
-    let row_key = state.open_row_root();
+    let (row_key, child_root) = match state.open_row_root() {
+        Some((key, child)) => (Some(key), child),
+        None => (None, false),
+    };
     state.open_tag_is_row_root = row_key.is_some();
     if row_key.is_some()
         && attrs
@@ -1941,10 +2102,34 @@ fn emit_open_tag(
         push_checked(out, "\"", limit)?;
     }
 
+    // What the caller of an arrangement adds to this element, if anything.
+    seat.add_attrs(out, tag, attrs, child_root, limit)?;
+
     // Don't close the tag yet — DYN_ATTR opcodes may follow.
     state.pending_tag_close = true;
     state.pending_tag_name.clear();
     state.pending_tag_name.push_str(tag);
+    Ok(())
+}
+
+/// Attributes a caller adds to an element of a placed component, under the
+/// rule of a static attribute: an empty value is the bare name. Through the
+/// one attribute writer, so a name and an address are held to the same rules
+/// as the module's own.
+fn emit_added_attrs(
+    out: &mut String,
+    tag: &str,
+    attrs: &[(&str, &str)],
+    limit: usize,
+) -> Result<(), IrError> {
+    for (key, val) in attrs {
+        let value = if val.is_empty() {
+            AttrValue::Bare
+        } else {
+            AttrValue::Valued(val)
+        };
+        emit_attr(out, tag, key, value, limit)?;
+    }
     Ok(())
 }
 
@@ -2554,6 +2739,34 @@ fn push_escaped_attr(out: &mut String, text: &str, limit: usize) -> Result<(), I
         }
     }
     Ok(())
+}
+
+/// Append `text` to `out` as the walker writes text between tags: `&`, `<`
+/// and `>` escaped, a CRLF or a lone CR as LF, and NUL as U+FFFD (value
+/// rule 1).
+///
+/// For a caller that writes HTML around what the walker gave it, so that the
+/// two are escaped by one rule.
+///
+/// ```
+/// let mut out = String::from("<p>");
+/// forma_ir::escape_text(&mut out, "a < b & c\r\n");
+/// assert_eq!(out, "<p>a &lt; b &amp; c\n");
+/// ```
+pub fn escape_text(out: &mut String, text: &str) {
+    push_escaped_runs::<false>(out, text);
+}
+
+/// Append `text` to `out` as the walker writes the value of a double-quoted
+/// attribute: as [`escape_text`] does, and `"` escaped too.
+///
+/// ```
+/// let mut out = String::from("<p title=\"");
+/// forma_ir::escape_attribute(&mut out, "say \"hi\" & go");
+/// assert_eq!(out, "<p title=\"say &quot;hi&quot; &amp; go");
+/// ```
+pub fn escape_attribute(out: &mut String, text: &str) {
+    push_escaped_runs::<true>(out, text);
 }
 
 /// Copy unchanged UTF-8 runs at once after the caller proves the entire

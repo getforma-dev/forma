@@ -225,7 +225,7 @@ await client.run({ ...(held === undefined && { state: drawnFrom }), ...request, 
 
 | Concern | The one owner | How a surface uses it |
 |---|---|---|
-| Writing HTML, escaping, the seven value rules | The walker in `forma-ir` (C) | Each component is one walk of its compiled view. Through the walker, `ssr.rs` adds attributes to a root and fills the child positions (FORMA-509). It writes the frame's label and the block with `forma-ir`'s own escapers, and has none of its own |
+| Writing HTML, escaping, the seven value rules | The walker in `forma-ir` (C) | Each component is one walk of its compiled view. Through the walker, `ssr.rs` adds attributes to a root and to the element with `data-control`, and fills the child positions (FORMA-509, D41 in [ARCHITECTURE.md](ARCHITECTURE.md)). It writes the frame's label and the block with `forma-ir`'s own escapers, and has none of its own |
 | The marker vocabulary | [parity-rules.md](../../parity-rules.md) (C) | `f:l`, `f:t`, `f:s` and `data-forma-key`. No new marker. `data-a2ui-id` and `data-a2ui-surface` are marks that adoption does not read |
 | Taking nodes over | Strict adoption in `@getforma/core`, through the public `hydrateIsland` (C) | `adopt.ts` holds no adoption code. The tree it hands over is the one that `mountSurface` mounts (D14) |
 | The response | `PageResponse`: `no-store`, the nonce, the policy (C) | Unchanged. The block is data and needs no nonce |
@@ -355,6 +355,19 @@ FORMA-511 adopt ────┴────────────────�
 508, 509 and 511 are built side by side. 511 does not wait for 510: its tests take the HTML that the kernel itself gives, as `packages/a2ui/e2e/adoption.spec.ts` does today. 510 needs 508, 509 and the views of FORMA-492.
 
 ```rust
+// crates/forma-ir/src/walker/arrangement.rs (FORMA-509, D41 in ARCHITECTURE.md): added to the crate, and nothing of a page changes
+pub fn walk_children(limits: ArrangementLimits, fill: impl FnOnce(&mut Children<'_>) -> Result<(), IrError>) -> Result<WalkOutput, WalkFailure>;   // one child position: `<!--f:l0-->`, a row for each component, `<!--/f:l0-->`
+#[non_exhaustive] pub struct ArrangementLimits { pub max_output_bytes: usize, pub max_nodes: usize, pub max_child_positions: usize, pub max_list_iterations: usize }   // each for the whole arrangement. `Default`: 8 MiB, 100,000, 50,000, 50,000. Depth is a page's: 64 levels
+#[non_exhaustive] pub struct Component<'a> { pub module: &'a IrModule, pub slots: SlotData, pub key: &'a str, pub attributes: &'a [(&'a str, &'a str)], pub child_slots: &'a [u16], pub marked: Option<(&'a str, &'a [(&'a str, &'a str)])> }
+impl<'a> Component<'a> { pub fn new(module: &'a IrModule, slots: SlotData, key: &'a str) -> Self; }   // then set what differs
+pub struct Children<'w> { /* private: an open child position */ }
+impl Children<'_> { pub fn component(&mut self, component: Component<'_>, fill: &mut dyn FnMut(ChildPosition<'_>, &mut Children<'_>) -> Result<(), IrError>) -> Result<(), IrError>; }
+#[non_exhaustive] pub struct ChildPosition<'a> { pub slot_id: u16, pub value: &'a SlotValue }   // `value`: what the slot holds there, which only the caller reads
+pub fn text_slots(module: &IrModule) -> Result<Vec<TextSlot<'_>>, IrError>;   // before the server listens: where a module writes each slot as text
+#[non_exhaustive] pub struct TextSlot<'m> { pub slot_id: u16, pub source: Vec<&'m str>, pub ancestors: Vec<&'m str> }   // `source`: ["tabs", "child"]. `ancestors`: the elements around it, outermost first
+pub fn escape_text(out: &mut String, text: &str);   pub fn escape_attribute(out: &mut String, text: &str);
+// IrError gains NodeLimitExceeded { max }, ChildPositionLimitExceeded { max }, InvalidChild { row, reason }, InvalidChildPosition { slot_id }
+
 // crates/forma-a2ui/src/eval/, feature `eval` (FORMA-508): the names of engine/, in snake case
 pub struct Evaluation<'a> { pub surface: &'a SurfaceState, pub catalogs: &'a Scope<'a>, pub path: &'a str, pub index: Option<usize>, pub budget: &'a Budget }
 pub struct Budget { /* private: counters in `Cell`s */ }   // what one drawing of a surface may still spend (section 3). One binding's own caps are kept inside
@@ -383,7 +396,7 @@ pub fn with_surface(ctx: RenderCtx, place: &str, html: SurfaceHtml) -> Result<Re
 | Ticket | Builds | Corrections to its text |
 |---|---|---|
 | FORMA-508 | `eval/` as above, the types and texts of section 3, its caps, `keyIn` and `when`. The shared corpus marks each entry computed or late | Not "the 15 functions": nine are computed and four are late, and the test fixes no language and no time zone. Add the text of a value and the order of keys. Reading `server.json` is FORMA-510's |
-| FORMA-509 | In `forma-ir` alone: a walk of one component for a caller that arranges. The caller gives attributes for the root and names the slots that are child positions; the walker writes nothing for such a slot and asks the caller. All walks of one surface share one budget. The two escapers are exported | The walker composes as it is (spike). No token is put into finished HTML and replaced: a text equal to the token would be replaced by a child. No change to the compiler. The ticket's design check is answered in section 5: the contract of a page does not change |
+| FORMA-509 | In `forma-ir` alone: a walk of one component for a caller that arranges. The caller gives attributes for the root, and for the element with a mark, and names the slots that are child positions; the walker writes nothing for such a slot and asks the caller. All walks of one surface share one budget. The two escapers are exported, and `text_slots` finds the slots of the child positions and the elements around them, for the check of `Views` at startup | The walker composes as it is (spike). No token is put into finished HTML and replaced: a text equal to the token would be replaced by a child. No change to the compiler. The ticket's design check is answered in section 5: the contract of a page does not change |
 | FORMA-510 | `ssr.rs` as above: the frame, the tree, the block, the two caps on size, the `Budget` of each drawing, `Views` with its check at startup | `weight` is written. Add the block, `PageSurfaces::serve`, the placeholder, `@accessibility` and the caps. It needs FORMA-495 too. A surface that a model wrote needs a `Surface` made of its messages |
 | FORMA-511 | `adopt.ts`, `SurfaceBridge.served`, `Evaluation.computed`, `RenderContext.adopting()` | `hydrateSurfaces(processor, host, options)`, not `hydrateSurface(root, appliedOperations)`. A mismatch mounts the whole surface and names no component. It depends on FORMA-507 and FORMA-492, not on FORMA-510 |
 | FORMA-512 | `server.rs` in `forma-a2ui`, and in `forma-server` only `RenderCtx::with_place(name, RawHtml)`, which adds to what the place holds, `with_lang` and `lang`. An example that saves its `PageSurfaces` before it answers, gives each `Served.paint` to the bridge and the served state to its requests (4.4), and asks for a paint when a surface was refused and nothing is drawn (4.3) | The helper is in `forma-a2ui`: a published crate cannot depend on one that is not. The headers are those of `PageResponse`, and nothing is set. It records the three times of section 8, not one. Open: an application with no catalog of its own gets no modules in its manifest (D42), and this ticket decides how it asks for those of the Basic Catalog. The tests in `crates/forma-server/tests/catalog_views.rs` hold the digests with a loader of their own until `views` exists, and then call `views` |

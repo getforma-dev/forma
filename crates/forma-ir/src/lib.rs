@@ -3,7 +3,8 @@
 //! This crate provides the IR parser and native server-side HTML walker.
 //!
 //! Fragment walking is internal; server consumers render the page with
-//! [`walk_to_html`] or [`walk_to_html_counted`]. Neither historical path is public:
+//! [`walk_to_html`] or [`walk_to_html_counted`], and components that they
+//! arrange for a request with [`walk_children`]. Neither historical path is public:
 //!
 //! ```compile_fail
 //! use forma_ir::walk_island;
@@ -93,9 +94,10 @@ pub use format::{
 pub use parser::{IrModule, IslandTableParsed, SlotTable, StringTable};
 pub use slot::{json_to_slot_value, SlotData, SlotValue};
 pub use walker::{
-    walk_to_html, walk_to_html_counted, walk_to_html_counted_with_mode, walk_to_html_with_limits,
-    IslandState, RenderMode, WalkCounts, WalkFailure, WalkLimits, WalkOutput,
-    DEFAULT_MAX_LIST_ITERATIONS, DEFAULT_MAX_OUTPUT_BYTES,
+    escape_attribute, escape_text, text_slots, walk_children, walk_to_html, walk_to_html_counted,
+    walk_to_html_counted_with_mode, walk_to_html_with_limits, ArrangementLimits, ChildPosition,
+    Children, Component, IslandState, RenderMode, TextSlot, WalkCounts, WalkFailure, WalkLimits,
+    WalkOutput, DEFAULT_MAX_LIST_ITERATIONS, DEFAULT_MAX_OUTPUT_BYTES,
 };
 
 // The combined page/fragment corpus has private access to the internal walker.
