@@ -1770,7 +1770,7 @@ This is the options paper that FORMA-493 asks for when the ceiling is crossed. *
 
 - **The two crates of sections 7 and 8 open no connection, with any feature.** What connects to a remote agent is a third crate, `forma-agent-gateway`, which depends on both and on which nothing depends. So AS-24 stays true as it is written, and a server without a remote agent compiles no HTTP client.
 - **That crate has no path of its own to the page.** It writes through `Run`, `ThreadSink` and `PageSurfaces::add`, so D18, D19, D24 and D31 hold for a remote agent as they do for a model.
-- **What it reads, it reads with a reader that `forma-ag-ui` gains**: `src/read.rs`, pure, with no dependency and no feature. `RunRequest` gains `keep`, which saves a note of the server's before the run starts, so that an answer is not sent to the agent twice. FORMA-522 then adds the order of reasoning and subagents to `sequence.rs` for a server that passes them on, and a place in `Thread` for the encrypted value, which stops at the server.
+- **What it reads, it reads with a reader that `forma-ag-ui` gains**: `src/read.rs`, pure, with no dependency and no feature. `RunRequest` gains `keep`, which saves a note of the server's before the run starts, so that an answer is not sent to the agent twice, and `calls_work`, which says whether the thread answers a request alone. FORMA-522 then adds the order of reasoning and subagents to `sequence.rs` for a server that passes them on, and a place in `Thread` for the encrypted value, which stops at the server.
 
 The cost if it is wrong is a fifth name in the inventories. A feature of `forma-a2ui` would hold the same code, and would make AS-24 false for that feature.
 

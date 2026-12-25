@@ -5,7 +5,7 @@ mod support;
 use std::collections::BTreeMap;
 use std::future::poll_fn;
 use std::pin::pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -490,6 +490,89 @@ async fn a_question_raised_again_under_a_new_id_takes_a_new_answer_and_a_failed_
     let input = server.last_input();
     let given: Vec<_> = input.answers().iter().map(|it| &it.interrupt.id).collect();
     assert_eq!(given, [&second[0]]);
+}
+
+/// The rule of docs/design/agent-ui/GATEWAY.md, 3.5, for an answer that its agent never got. The thread
+/// has to tell a page that gives the answer again from one that says something else.
+#[tokio::test]
+async fn a_yes_that_went_nowhere_counts_again_only_when_the_page_gives_it_again() {
+    let endpoint = RunEndpoint::new(MemoryThreadStore::new());
+    let (is_down, heard) = (Arc::new(AtomicBool::new(false)), Arc::default());
+    let (down, agent): (_, Arc<Mutex<Vec<Value>>>) = (Arc::clone(&is_down), Arc::clone(&heard));
+    let server = Server::new(endpoint, move |input, mut run| {
+        let (is_down, agent) = (down.load(Ordering::SeqCst), Arc::clone(&agent));
+        async move {
+            let entries =
+                |answers: &[Answer]| json!(answers.iter().map(|it| &it.entry).collect::<Vec<_>>());
+            let again = entries(input.repeated_answers());
+            let given = if input.answers().is_empty() {
+                input
+                    .kept("unsent")
+                    .filter(|unsent| **unsent == again)
+                    .cloned()
+            } else {
+                Some(entries(input.answers()))
+            };
+            // A run that goes without the answer gives it up.
+            run.keep(
+                "unsent",
+                given.clone().filter(|_| is_down).unwrap_or_default(),
+            );
+            let _ = match given {
+                _ if is_down => run
+                    .fail("The agent could not be reached.", "DOWN")
+                    .await
+                    .map(drop),
+                Some(given) => {
+                    agent.lock().unwrap().push(given);
+                    run.complete().await.map(drop)
+                }
+                None => {
+                    let id = format!("{}/ask", input.run_id());
+                    run.interrupt(vec![question_without_end(id)])
+                        .await
+                        .map(drop)
+                }
+            };
+        }
+    });
+    let set_down = |down| is_down.store(down, Ordering::SeqCst);
+    let heard = || std::mem::take(&mut *heard.lock().unwrap());
+    let code = |events: &[Value]| events.last().unwrap()["code"].clone();
+
+    // The same yes again is sent, however often the agent was down.
+    let first = open_after(&server.run("ada", &ask("again", "Delete it")).await);
+    set_down(true);
+    for _ in 0..2 {
+        let events = server.run("ada", &resume("again", &[yes(&first[0])])).await;
+        assert_eq!(code(&events), "DOWN");
+    }
+    set_down(false);
+    server.run("ada", &resume("again", &[yes(&first[0])])).await;
+    assert_eq!(heard(), [json!([yes(&first[0])])]);
+
+    // Other words do not send it, whether they reach the agent or not. The person is asked again and can say no.
+    for (thread, words_get_through) in [("words", true), ("lost words", false)] {
+        let first = open_after(&server.run("ada", &ask(thread, "Delete it")).await);
+        set_down(true);
+        let events = server.run("ada", &resume(thread, &[yes(&first[0])])).await;
+        assert_eq!(code(&events), "DOWN");
+        let response = server.post("ada", &resume(thread, &[no(&first[0])])).await;
+        refused(response, 409, "INTERRUPT_ANSWERED").await;
+        set_down(!words_get_through);
+        let words = ask(thread, "No, stop. Do not delete it.");
+        let events = server.run("ada", &words).await;
+        assert_eq!(open_after(&events).len(), usize::from(words_get_through));
+        set_down(false);
+        // The old yes, from a page that still shows its form.
+        let events = server.run("ada", &resume(thread, &[yes(&first[0])])).await;
+        let second = open_after(&events);
+        assert_eq!(second.len(), 1);
+        assert_ne!(second, first);
+        assert_eq!(heard(), [] as [Value; 0]);
+        server.run("ada", &resume(thread, &[no(&second[0])])).await;
+        assert_eq!(heard(), [json!([no(&second[0])])]);
+    }
 }
 
 #[tokio::test]

@@ -161,25 +161,29 @@ The page's thread counts a question as answered when the person answers. The age
 
 What the thread keeps of an answer, beside the question:
 
-| State | When | The next run with this agent, whatever the person asks in it |
+| State | When | The next run that asks the agent |
 |---|---|---|
-| Sent | From before the gateway connects (`RunRequest::keep`, section 6), and until a run of the agent ends by itself | Goes without the answer. See the next table |
-| Unsent | The run ends, and no byte of its request was written: no credential, no address passed, no connection, no TLS | Carries the answer, also if the page does not send it again. If the time of the question is over by then, it goes as `cancelled`: an expired question can only be given up (`basic/patterns/interrupt-resume.mdx:67-75`) |
+| Sent | From before the gateway connects (`RunRequest::keep`, section 6), and until a run of the agent ends by itself | Goes without the answer, also if the page gives it again. See the next table |
+| Unsent | The run that carried it ended, and no byte of its request was written: no credential, no address passed, no connection, no TLS | Carries the answer only if the person's request gives the same one again, to every question of that asking (`TrustedInput::repeated_answers`). If the time of the question is over by then, it goes as `cancelled`: an expired question can only be given up (`basic/patterns/interrupt-resume.mdx:67-75`). For any other request the run goes without the answer, and that gives it up: it counts as sent from then on, also if this run does not reach the agent either |
 | Gone, with the question | A run of the agent ended by itself: finished, interrupted or cancelled | As any run |
 
 A server that stops in the middle leaves "sent", which is the careful one of the two. That the agent's `RUN_STARTED` came is no state of its own: an agent can fail behind it and still hold the question, and then needs the same ways out.
 
-| A run without an answer that was sent | What the gateway does |
+| A run without the answer | What the gateway does |
 |---|---|
 | The agent asks again | The person is asked again, under a new id |
 | The agent refuses the run: the first event of its stream is `RUN_ERROR`, or the status is 400 or 422 | It raises the kept question itself, under a new id, and the run ends with it. *Read*: ADK, with its interrupt outcome on, refuses each run until the answer comes, and asks nothing. Not at 409: Microsoft's Python server gives it while an earlier run of the thread still works |
-| The agent goes on | Nothing. It had the answer |
+| The agent goes on | Nothing. It had the answer, or let go of the question |
+
+**Why an unsent yes waits for the person.** They were told that the run failed. What they write next may be "No, stop. Do not delete it." *Read*: when a request holds an answer, LangGraph's adapter gives the graph that answer and not the new message. So a yes that the gateway sent by itself would do the thing, and the agent would not get the no. The person could not take it back either: the thread refuses a decline of a question that has an answer (`INTERRUPT_ANSWERED`). Without the answer the question is asked again under a new id, and that one can be declined. A person who still means yes presses once more: after a run that failed, the form stands again with what was entered.
+
+**Why every question of the asking.** *Read*: ADK's adapter refuses a part of the answers. LangGraph's takes a single one for whatever is open.
 
 **Why an answer is never sent twice.** *Read*: LangGraph's adapter applies a single answer to whatever question is open, and compares no id. If it had taken the first yes and asked the next question, the same yes again would approve what nobody read.
 
-**Cost if wrong.** A person may be asked a second time for something that was done, if an agent acts on an answer, loses the connection, and refuses the next run for another reason. It is asked, not done: a second yes is the person's.
+**Cost if wrong.** A person may be asked a second time for something that was done, if an agent acts on an answer, loses the connection, and refuses the next run for another reason. It is asked, not done: a second yes is the person's. And a person whose yes went nowhere, and who then writes something else, is asked again, also if the yes was still meant.
 
-What this needs of the thread is there, and tested: `crates/forma-ag-ui/tests/thread_interrupts.rs` > "a_question_raised_again_under_a_new_id_takes_a_new_answer_and_a_failed_run_leaves_its_note". What is missing is one function, `RunRequest::keep`: `Run::keep` is saved when the run ends, and that is too late for "sent".
+What this needs of the thread is there, and tested: `crates/forma-ag-ui/tests/thread_interrupts.rs` > "a_question_raised_again_under_a_new_id_takes_a_new_answer_and_a_failed_run_leaves_its_note"; "a_yes_that_went_nowhere_counts_again_only_when_the_page_gives_it_again". What is missing is one function, `RunRequest::keep`: `Run::keep` is saved when the run ends, and that is too late for "sent".
 
 ## 4. Trust
 
@@ -237,7 +241,7 @@ The numbers are the page reader's ([SECURITY.md](SECURITY.md) section 6), except
 | Events handed to the run | 9,000 | Chosen, *Prototype* | A page reads 10,000 events of one response. The rest is for what our server adds: a replay at the head, removals, the ending. With 10,000 here, the page ended the run by its own cap, and the person got another sentence |
 | Silence | 30 s | The reader's | Two of the frameworks of section 5 send a comment every 15 s. LangGraph's endpoint sends none: for such an agent the application sets more. Our own response to the page keeps its keep-alive, whatever the agent does |
 | The whole answer | 240 s, from the call of `Gateway::run` | Chosen | A page gives a response 300 s, from its own request. Before the call, our server may read a body for 30 s. After the cap, it may save the thread for 10 s. A run that waits for a person ends with an interrupt, so none needs longer for that |
-| Connections open to one agent | 64 | Chosen | One slow agent does not take every socket of the server. One more is refused with HTTP 503, before a stream opens (AS-14) |
+| Connections open to one agent | 64 | Chosen | One slow agent does not take every socket of the server. One more is refused with HTTP 503, before a stream opens (AS-14). Counted and checked only for a request that the agent has to hear (4.8): a page that is loaded again needs no connection |
 | What the log keeps of an agent's own error | 1,024 bytes | Chosen | For the operator. Never sent to a page |
 
 **An agent that sends its framework's own events meets the cap on an event first.** *Read*: LangGraph's adapter does, by default: each event of the framework as `RAW`, and again as `rawEvent` on nearly every other event. Its source speaks of events of about 1.5 MB in a graph with a large state. The gateway throws all of it away, but only after it read the line. So such an agent is set to `emit_raw_events=False`, by whoever runs it. If nobody can, the application raises the caps on a line and an event for it.
@@ -339,7 +343,15 @@ An agent that was honest and is not any more gets nothing new, because it was ne
 | Be slow, send too much, or never end, up to the caps | Hold more than 64 connections, or more than four for one person |
 | Claim any token usage | Change the application's budget. The hook before a run decides, and the claim is a number to check against a bill |
 
-`Gateway::turn_off` takes an agent out of use without a restart. A request that our store can answer alone is still answered: one that asks for the thread (`forma.replay`) or for a paint (`forma.paint`). So the conversations stay readable. Any other request gets HTTP 503 and `REMOTE_OFF`, before a stream opens and before anything of it is kept. A run that is open goes on to its end or its caps.
+`Gateway::turn_off` takes an agent out of use without a restart. A request that our store can answer alone is still answered, so the conversations stay readable. Any other request gets HTTP 503 and `REMOTE_OFF`, before a stream opens and before anything of it is kept. A run that is open goes on to its end or its caps.
+
+`Gateway::run` tells the two apart before it calls `respond`, which saves the request:
+
+| The request | How the gateway knows | Does the agent have to hear it? |
+|---|---|---|
+| Asks for the thread (`forma.replay`), or comes from a page that has to be asked the open questions again | `RunRequest::calls_work` is false (section 6). `forma.replay` itself is taken out before any application code sees the request | No |
+| Asks for a paint (`forma.paint`) | `PageRequest::asks` is `Asks::Paint`, `forma.paint` is in the forwarded props, and the request brings no answer and no result. `Asks::Paint` alone is not enough: every request without a question of the person reads so, also one with an answer or with the result of a page tool | No |
+| Any other | | Yes |
 
 ### 4.9 Abuse cases
 
@@ -518,7 +530,7 @@ async fn desk(State(app): State<App>, request: RunRequest<Visitor>) -> Result<Ru
 }
 ```
 
-Three additions to the crates that exist, each with the ticket that builds it. `Thread::may_ask` does not change (3.5).
+Four additions to the crates that exist, each with the ticket that builds it. `Thread::may_ask` does not change (3.5).
 
 ```rust
 // forma-ag-ui, src/axum.rs (G2).
@@ -526,6 +538,10 @@ impl<O> RunRequest<O> {
     /// As `Run::keep`, but saved before the run starts, with what the page brought. For what has to be written down
     /// before something is done. A request that only asks for the thread, or whose page has to be asked again, saves none of it.
     pub fn keep(&mut self, name: &str, value: Value);
+    /// Whether `respond` will call its `work`. False for a request that only asks for the thread, and for one whose page has
+    /// to be asked the open questions again: the thread answers those alone. For a handler that has to refuse a request, or
+    /// to set something aside for it, before anything of it is kept.
+    pub fn calls_work(&self) -> bool;
 }
 
 // forma-ag-ui, src/read.rs (G1). Pure: bytes in, events out. No feature, no dependency.
@@ -557,7 +573,7 @@ The crate depends on `forma-ag-ui` with `axum`, on `forma-a2ui` with `agui`, on 
 | Where | What changes | Held by |
 |---|---|---|
 | The two npm packages | Nothing. No file, no export, no byte | `scripts/agent-ui-size.test.mjs`, with its ceilings unchanged |
-| `forma-ag-ui` | `src/read.rs`: no dependency, no feature, no call from the rest of the crate. `RunRequest::keep`: one function | `crates/forma-ag-ui/tests/no_fetch.rs` > "the_dependency_graph_holds_no_http_client", unchanged |
+| `forma-ag-ui` | `src/read.rs`: no dependency, no feature, no call from the rest of the crate. `RunRequest::keep` and `RunRequest::calls_work`: two functions | `crates/forma-ag-ui/tests/no_fetch.rs` > "the_dependency_graph_holds_no_http_client", unchanged |
 | `forma-a2ui` | One method of `Validator` | The same rule: AS-24 names both crates |
 | A server without the third crate | Compiles no HTTP client and no TLS | Cargo: nothing depends on `forma-agent-gateway` |
 | The wire | One `CUSTOM` name, `forma.remote.refused`, that only a gateway sends | The additions table of [PROFILE.md](PROFILE.md), with ticket G2 |
@@ -574,9 +590,9 @@ G1 read ─▶ G2 a run of text ─▶ G3 surfaces ─▶ G4 tools, questions, s
 | Ticket | Builds | Size | Passes when |
 |---|---|---|---|
 | G1 | `forma_ag_ui::read`: `SseDecoder`, `read_event` | M | Every official stream gets the verdict of the corpus through `SseDecoder`, `read_event` and `Sequencer`, once what a reader tolerates is left out before the guard sees it. The 5 of reasoning and subagents are on a pending list that names FORMA-522. Each cap ends the reading one byte past it and passes at it. The frames our own `sse::frame` writes are read back to the same events. A fuzz target finds no panic (FORMA-532 gains it) |
-| G2 | The crate: `RemoteAgent`, `address.rs`, `connect.rs`, the relay of text, steps and the agent's own tool calls; `RunRequest::keep`; `forma.remote.refused`; the example `desk`, with an agent that stands in | L | The tests A29 to A37, those of A41 in `request.rs`, A46. `crates/forma-agent-gateway/tests/request.rs` > "a_call_that_a_question_names_or_a_page_tool_may_answer_goes_to_the_agent_without_a_result"; "an_agent_that_keeps_nothing_is_told_of_a_lost_call_and_never_of_one_that_a_question_names". `crates/forma-agent-gateway/tests/turned_off.rs` > "an_agent_that_is_turned_off_is_not_called_and_its_conversations_are_still_read". `crates/forma-ag-ui/tests/thread_store.rs` > "what_a_request_keeps_is_saved_before_its_run_starts". `e2e/agent-ui/remote.test.mjs` > "what a remote agent says is on the page, and a page that is loaded again asks the agent nothing"; "each way an agent can fail is a code, and the page has a true sentence for it"; "a person who stops closes the connection to the agent". The official client reads the gateway's stream to the same state as our reader |
-| G3 | `surfaces.rs`, `Validator::take` | M | The tests A38 to A40, A41's first. `crates/forma-agent-gateway/tests/surfaces.rs` > "a_page_whose_last_run_was_cut_gets_every_surface_of_the_thread_in_full_and_the_agent_is_not_asked_for_them". `e2e/agent-ui/remote.test.mjs` > "upstream's recorded stream arrives through the gateway, and the page shows both of its screens" (in Chromium). `crates/forma-agent-gateway/tests/surfaces.rs` > "every_message_of_the_shared_corpus_that_a_page_refuses_is_not_sent_on" (the 27,000 of `spec/agent-ui/corpus/validation/`); "what_is_sent_on_passes_our_own_strict_rules" |
-| G4 | Page tools by list, interrupts and resume, state through a reader, the conversation snapshot written anew | M | The tests A42 to A45. `crates/forma-agent-gateway/tests/interrupts.rs` > "an_agent_that_is_down_when_the_answer_comes_gets_it_with_the_next_run", whether or not the page sends it again; "an_unsent_answer_whose_time_is_over_goes_as_cancelled"; "an_agent_that_did_not_say_it_heard_may_ask_again_and_the_person_is_asked"; "an_agent_that_refuses_a_run_without_the_answer_has_its_question_raised_again". The approval and the page tool of `e2e/agent-ui/` pass with the agent behind the gateway: "a forged approval is refused by the server"; "the page-tool round trip of the reader holds" |
+| G2 | The crate: `RemoteAgent`, `address.rs`, `connect.rs`, the relay of text, steps and the agent's own tool calls; `RunRequest::keep` and `RunRequest::calls_work`; `forma.remote.refused`; the example `desk`, with an agent that stands in | L | The tests A29 to A37, those of A41 in `request.rs`, A46. `crates/forma-agent-gateway/tests/request.rs` > "a_call_that_a_question_names_or_a_page_tool_may_answer_goes_to_the_agent_without_a_result"; "an_agent_that_keeps_nothing_is_told_of_a_lost_call_and_never_of_one_that_a_question_names". `crates/forma-agent-gateway/tests/turned_off.rs` > "an_agent_that_is_turned_off_is_not_called_and_its_conversations_are_still_read" (a replay, and a page that has to be asked again; an answer without a new message gets the 503, and its question stays open). `crates/forma-agent-gateway/tests/caps.rs` > "a_page_is_loaded_again_while_every_connection_to_the_agent_is_taken". `crates/forma-ag-ui/tests/thread_store.rs` > "what_a_request_keeps_is_saved_before_its_run_starts"; "a_request_says_before_anything_is_kept_whether_its_work_will_run". `e2e/agent-ui/remote.test.mjs` > "what a remote agent says is on the page, and a page that is loaded again asks the agent nothing"; "each way an agent can fail is a code, and the page has a true sentence for it"; "a person who stops closes the connection to the agent". The official client reads the gateway's stream to the same state as our reader |
+| G3 | `surfaces.rs`, `Validator::take` | M | The tests A38 to A40, A41's first. `crates/forma-agent-gateway/tests/surfaces.rs` > "a_page_whose_last_run_was_cut_gets_every_surface_of_the_thread_in_full_and_the_agent_is_not_asked_for_them". `e2e/agent-ui/remote.test.mjs` > "upstream's recorded stream arrives through the gateway, and the page shows both of its screens" (in Chromium). `crates/forma-agent-gateway/tests/surfaces.rs` > "every_message_of_the_shared_corpus_that_a_page_refuses_is_not_sent_on" (the 27,000 of `spec/agent-ui/corpus/validation/`); "what_is_sent_on_passes_our_own_strict_rules". `crates/forma-agent-gateway/tests/turned_off.rs` > "a_paint_is_answered_and_an_answer_or_a_tool_result_is_not_taken_for_one" |
+| G4 | Page tools by list, interrupts and resume, state through a reader, the conversation snapshot written anew | M | The tests A42 to A45. `crates/forma-agent-gateway/tests/interrupts.rs` > "an_agent_that_is_down_when_the_answer_comes_gets_it_when_the_person_gives_it_again"; "an_unsent_yes_is_not_sent_with_other_words_and_the_person_is_asked_again", also when the run with those words does not reach the agent, and the new question can be declined; "a_part_of_the_unsent_answers_is_not_sent"; "an_unsent_answer_whose_time_is_over_goes_as_cancelled"; "an_agent_that_did_not_say_it_heard_may_ask_again_and_the_person_is_asked"; "an_agent_that_refuses_a_run_without_the_answer_has_its_question_raised_again". The approval and the page tool of `e2e/agent-ui/` pass with the agent behind the gateway: "a forged approval is refused by the server"; "the page-tool round trip of the reader holds" |
 | G5 | A surface that comes as the text of a tool result, or as the arguments of `render_a2ui`, becomes an activity: what upstream's middleware does, as far as [BRIDGE.md](BRIDGE.md) describes it | M | Opens with a named agent that writes A2UI 1.0 this way. The streams of the middleware's own suite that hold 1.0 give the activities the middleware gives |
 | FORMA-522, as changed by 5.3 | The order of reasoning and subagents in `Sequencer`. The encrypted value in `Thread`, returned to its agent, never sent to a page. Reasoning text to the page by a setting for each agent | L | The 5 pending streams of G1 pass. `crates/forma-agent-gateway/tests/reasoning.rs` > "an_encrypted_value_goes_back_to_the_agent_that_issued_it_and_to_no_page" |
 | G6 | A run of the application's own that hands a step to a remote agent, as a run of its own with `parentRunId` | S | Opens with a named use. `crates/forma-agent-gateway/tests/delegate.rs` > "the_usage_of_a_spawned_run_is_not_added_to_its_parent" (P-42) |
