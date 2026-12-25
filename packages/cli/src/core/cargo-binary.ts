@@ -39,6 +39,8 @@ export interface CargoPackage {
   defaultRun: string | null;
   /** The names of its bin targets, in cargo's order. */
   bins: string[];
+  /** The name of its library, where it has one (BB-278). */
+  lib?: string;
 }
 
 export interface CargoMeta {
@@ -57,6 +59,8 @@ export interface CargoMeta {
 /** The most packages and bins of one answer read. */
 const META_PACKAGES = 1024;
 const META_BINS = 4096;
+/** What cargo calls the target of a package's library: `lib`, or its crate types. */
+const LIB_KINDS: ReadonlySet<unknown> = new Set(['lib', 'rlib', 'dylib', 'cdylib', 'staticlib', 'proc-macro']);
 
 /** Reads the stdout of `cargo metadata --format-version 1`; null when it is not that. */
 export function parseMetadata(stdout: string): CargoMeta | null {
@@ -75,9 +79,12 @@ export function parseMetadata(stdout: string): CargoMeta | null {
     const pkg = p as { name?: unknown; id?: unknown; manifest_path?: unknown; default_run?: unknown; targets?: unknown };
     if (typeof pkg.name !== 'string' || typeof pkg.manifest_path !== 'string') continue;
     const bins: string[] = [];
+    let lib: string | undefined;
     for (const t of Array.isArray(pkg.targets) ? pkg.targets.slice(0, META_BINS) : []) {
       const target = t as { name?: unknown; kind?: unknown } | null;
-      if (target && typeof target.name === 'string' && Array.isArray(target.kind) && target.kind.includes('bin')) bins.push(target.name);
+      if (!target || typeof target.name !== 'string' || !Array.isArray(target.kind)) continue;
+      if (target.kind.includes('bin')) bins.push(target.name);
+      else if (target.kind.some((kind) => LIB_KINDS.has(kind))) lib = target.name;
     }
     packages.push({
       name: pkg.name,
@@ -85,6 +92,7 @@ export function parseMetadata(stdout: string): CargoMeta | null {
       manifest: pkg.manifest_path,
       defaultRun: typeof pkg.default_run === 'string' && pkg.default_run !== '' ? pkg.default_run : null,
       bins,
+      ...(lib !== undefined ? { lib } : {}),
     });
   }
   const members = Array.isArray(raw.workspace_default_members) ? raw.workspace_default_members.filter((m): m is string => typeof m === 'string') : null;
@@ -245,6 +253,111 @@ export function readBinary(file: string, capBytes = BINARY_CAP): { ok: true; byt
       }
     }
   }
+}
+
+// ── Which checkout a unit was compiled from ─────────────────────────────────
+
+/** The most bytes looked back from a crate's folder for the start of the path that holds it. */
+const PATH_BYTES = 4096;
+
+/** Whether `bytes` hold a path in the folder `dir` that is in none of `besides` (folders of other crates, the target folder). */
+function holdsPathIn(bytes: Buffer, dir: string, besides: readonly string[]): boolean {
+  const prefix = Buffer.from(dir + path.sep);
+  const others = besides.map((other) => Buffer.from(other + path.sep));
+  for (let at = bytes.indexOf(prefix); at !== -1; at = bytes.indexOf(prefix, at + 1)) {
+    if (!others.some((other) => bytes.subarray(at, at + other.length).equals(other))) return true;
+  }
+  return false;
+}
+
+/** The workspace folder of another checkout, there now, from which `bytes` name a source of the crate in `rel` ('' for the root's own); null when they name none. */
+function otherWorkspace(bytes: Buffer, rel: string, here: string): string | null {
+  const tail = Buffer.from(`${path.sep}${rel === '' ? '' : rel + path.sep}src${path.sep}`);
+  for (let at = bytes.indexOf(tail); at !== -1; at = bytes.indexOf(tail, at + 1)) {
+    let from = at;
+    while (from > 0 && at - from < PATH_BYTES && bytes[from - 1] >= 0x20) from--;
+    const text = bytes.subarray(from, at).toString('utf8');
+    // The path starts somewhere in the run of text before it: a length or another text can stand there too.
+    for (const start of text.matchAll(/[A-Za-z]:\\|\//g)) {
+      const dir = text.slice(start.index);
+      if (!path.isAbsolute(dir)) continue;
+      try {
+        const real = realpathSync.native(dir);
+        if (real !== here && statSync(path.join(real, rel, 'Cargo.toml')).isFile()) return real;
+      } catch {
+        // No folder of that name.
+      }
+    }
+  }
+  return null;
+}
+
+/** Where the units of a package in a target folder come from: `other` names the checkout, null where they do not say. */
+export type UnitSource = { kind: 'here' } | { kind: 'elsewhere'; other: string | null };
+
+/**
+ * Tells, for each package of the workspace at `workspace` (a real path), which
+ * checkout its units in `debugDir` were compiled from (BB-278). Where several
+ * checkouts share a target folder every dep-info names that folder, and cargo
+ * takes the unit of another one for fresh. The compiler writes the path of the
+ * sources into a library's metadata and into a proc macro.
+ *
+ * In a `shared` folder (one outside the workspace) each unit has to name this
+ * checkout: a bin or a build script that holds no path of it, or a library
+ * whose paths are remapped, is taken for another's. In the workspace's own
+ * folder only a library that names another checkout is, one that is there.
+ */
+export function unitSources(debugDir: string, workspace: string, packages: readonly { name: string; dir: string; lib: string | null; bins: readonly string[] }[], shared: boolean) {
+  const list = (dir: string): string[] => {
+    try {
+      return readdirSync(dir);
+    } catch {
+      return [];
+    }
+  };
+  const libs = new Map<string, Map<string, string>>();
+  const bins = new Map<string, string[]>();
+  for (const name of list(path.join(debugDir, 'deps'))) {
+    const file = path.join(debugDir, 'deps', name);
+    const lib = /^(?:lib)?(.+)-([0-9a-f]{1,64})\.(rmeta|rlib|dylib|so|dll)$/.exec(name);
+    const bin = lib ? null : /^(.+)-[0-9a-f]{1,64}(?:\.exe)?$/.exec(name);
+    if (lib) {
+      const byHash = libs.get(lib[1]) ?? new Map<string, string>();
+      // The metadata alone is the smallest file that holds the path.
+      if (lib[3] === 'rmeta' || !byHash.has(lib[2])) byHash.set(lib[2], file);
+      libs.set(lib[1], byHash);
+    } else if (bin) bins.set(bin[1], [...(bins.get(bin[1]) ?? []), file]);
+  }
+  const scripts = shared ? list(path.join(debugDir, 'build')) : [];
+  const targetDir = path.dirname(debugDir);
+  const otherEmbed = (bytes: Buffer, dir: string): string | null => {
+    const evidence = embedEvidence(bytes, embedFoldersOf([dir]), { own: packages.map((p) => p.dir) });
+    return evidence.kind === 'elsewhere' ? evidence.otherCrate : null;
+  };
+  const rust = (name: string) => name.replace(/-/g, '_');
+  return (pkg: { name: string; dir: string; lib: string | null; bins: readonly string[] }): UnitSource => {
+    const libFiles = pkg.lib === null ? [] : [...(libs.get(rust(pkg.lib))?.values() ?? [])];
+    const files = [...libFiles];
+    if (shared) {
+      files.push(...pkg.bins.flatMap((name) => bins.get(rust(name)) ?? []));
+      for (const dir of scripts) {
+        if (/^(.+)-[0-9a-f]{1,64}$/.exec(dir)?.[1] !== pkg.name) continue;
+        files.push(...list(path.join(debugDir, 'build', dir)).filter((f) => /^build_script_.+-[0-9a-f]{1,64}(?:\.exe)?$/.test(f)).map((f) => path.join(debugDir, 'build', dir, f)));
+      }
+    }
+    const besides = [targetDir, ...packages.map((p) => p.dir).filter((dir) => dir !== pkg.dir && dir.startsWith(pkg.dir + path.sep))];
+    const rel = path.relative(workspace, pkg.dir);
+    let unsaid = false;
+    for (const file of files) {
+      const read = readBinary(file);
+      if (read.ok && holdsPathIn(read.bytes, pkg.dir, besides)) continue;
+      // A bin holds the paths of what it links too, so of its paths only that of its #[folder] says whose it is.
+      const other = !read.ok || rel.startsWith('..') ? null : libFiles.includes(file) ? otherWorkspace(read.bytes, rel, workspace) : otherEmbed(read.bytes, pkg.dir);
+      if (other !== null) return { kind: 'elsewhere', other };
+      unsaid = true;
+    }
+    return unsaid && shared ? { kind: 'elsewhere', other: null } : { kind: 'here' };
+  };
 }
 
 export type EmbedEvidence =

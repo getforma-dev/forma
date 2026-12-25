@@ -21,7 +21,7 @@
 // A name is compared with every key of `paths`, `imports` or `exports`. For a
 // table that no app has (20,000 `paths`) that takes seconds, and is left so.
 
-import { statSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import { parseJson } from './json.js';
@@ -50,6 +50,7 @@ export interface AppImports {
   (dir: string, specifier: string): Lead;
   /** Which of those the build keeps all the same in the files of a folder, by an option of tsconfig.json. */
   unusedKept(dir: string): readonly Unused[];
+  listed: Listed;
   /**
    * The app's own package.json files that are not strict JSON (BB-266), by
    * their real path: those read to lead the import `specifier` of a file, or,
@@ -92,6 +93,35 @@ export function isFile(p: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Whether the listing of a file's folder holds its name. */
+export type Listed = (file: string) => boolean;
+
+/**
+ * As esbuild finds a file (BB-280): it compares the last part of the path with
+ * the folder's listing, whatever the letter case, but in the Unicode form that
+ * is there. macOS opens the file by either form. A folder that cannot be listed
+ * counts as one that holds it. Each folder is listed once in the life of the
+ * function, one run of the layer.
+ */
+export function folderListings(): Listed {
+  const listings = new Map<string, Set<string> | null>();
+  const lower = (name: string) => name.replace(/./gsu, (c) => c.toLowerCase());
+  return (file) => {
+    const dir = path.dirname(file);
+    let names = listings.get(dir);
+    if (names === undefined) {
+      try {
+        names = new Set(readdirSync(dir));
+      } catch {
+        names = null;
+      }
+      listings.set(dir, names);
+    }
+    const name = path.basename(file);
+    return names === null || names.has(name) || [...names].some((other) => lower(other) === lower(name));
+  };
 }
 
 /** What esbuild adds to an import's path, in its order. */
@@ -169,7 +199,7 @@ interface Aliases {
 }
 
 /** Leads the imports of an app. What was read is kept for the life of the function, one run of the layer. */
-export function appImports(root: string, packages: LinkedPackages): AppImports {
+export function appImports(root: string, packages: LinkedPackages, listed: Listed = folderListings()): AppImports {
   const isTop = (dir: string) => dir === root || path.dirname(dir) === dir;
 
   const tables = new Map<string, Table | null>();
@@ -215,7 +245,8 @@ export function appImports(root: string, packages: LinkedPackages): AppImports {
     const real = realOrNull(p);
     return real !== null && !isInsideRel(path.relative(root, real));
   };
-  const fileOf = (base: string) => filesTried(base).find(isFile) ?? null;
+  const found = (file: string) => isFile(file) && listed(file);
+  const fileOf = (base: string) => filesTried(base).find(found) ?? null;
   /** The file of a folder: what its package.json's browser, module or main names, else its index. The folder itself, where its package.json is outside the app root. */
   const fileIn = (folder: string): string | null => {
     const own = manifest(folder);
@@ -240,7 +271,7 @@ export function appImports(root: string, packages: LinkedPackages): AppImports {
   /** The file of a package's folder that they give: they name it in full. */
   const exported = (folder: string, to: string | null): string | null => {
     const base = to?.startsWith('./') ? path.join(folder, to) : null;
-    const file = base === null ? undefined : [base, ...behindScript(base)].find(isFile);
+    const file = base === null ? undefined : [base, ...behindScript(base)].find(found);
     return file === undefined || DECLARATIONS.test(file) ? null : file;
   };
 
@@ -357,6 +388,7 @@ export function appImports(root: string, packages: LinkedPackages): AppImports {
     return found;
   };
   return Object.assign((dir: string, specifier: string) => known(dir, specifier).to, {
+    listed,
     notStrict: (dir: string, specifier?: string) => (specifier === undefined ? notStrictAbove(dir) : known(dir, specifier).notStrict),
     unusedKept(dir: string): Unused[] {
       const { verbatimModuleSyntax, importsNotUsedAsValues, preserveValueImports, jsxFactory = 'h', jsxFragmentFactory = 'Fragment', partial } = aliasesFor(dir) ?? {};

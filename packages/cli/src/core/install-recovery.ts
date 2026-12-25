@@ -70,6 +70,20 @@ function otherInstaller(dir: string): 'pnpm' | 'yarn' | null {
   return has('yarn.lock') && (!npm || has('node_modules/.yarn-integrity', 'node_modules/.yarn-state.yml')) ? 'yarn' : null;
 }
 
+// As isYarn1 in versions.ts: a later yarn refuses the flags of yarn 1, and its
+// app can still have a lockfile of yarn 1.
+function isYarn1(dir: string): boolean {
+  if (['.yarnrc.yml', 'node_modules/.yarn-state.yml'].some(name => fileExists(path.join(dir, name)))) return false;
+  let pinned: unknown;
+  try {
+    pinned = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')).packageManager;
+  } catch {
+    // Not JSON: it names no yarn.
+  }
+  if (typeof pinned === 'string' && /^yarn@(?![01]\.)/.test(pinned)) return false;
+  return readFileSync(path.join(dir, 'yarn.lock'), 'utf8').includes('# yarn lockfile v1');
+}
+
 // A long-running check or MCP server moves the process to the app's npm
 // directory. Its recovery line is still pasted in the original shell.
 let launchDirectory: string | undefined;
@@ -121,10 +135,10 @@ function recoveryIn(target: string, folder: string, other: 'pnpm' | 'yarn' | nul
   const prefix = !portable || folder === '.' ? '.' : `"${folder}"`;
   const npm = `npm --prefix ${prefix}`;
   const next = [];
-  if (!portable) next.push('Open the npm project that owns this install in your terminal');
+  if (!portable) next.push(`Open the ${other === null ? 'npm ' : ''}project that owns this install in your terminal`);
   if (other !== null) {
-    // Without these pnpm and yarn 1 do not look for a file that is missing in a package. Later yarns refuse the flags of yarn 1.
-    const flags = other === 'pnpm' ? ' --force --prod=false' : readFileSync(path.join(target, 'yarn.lock'), 'utf8').includes('# yarn lockfile v1') ? ' --check-files --production=false' : '';
+    // Without these pnpm and yarn 1 do not look for a file that is missing in a package.
+    const flags = other === 'pnpm' ? ' --force --prod=false' : isYarn1(target) ? ' --check-files --production=false' : '';
     next.push(`${other} ${other === 'pnpm' ? '--dir' : '--cwd'} ${prefix} install${flags}`);
     return { message: message.replace('npm project', 'project'), next };
   }

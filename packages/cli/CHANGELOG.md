@@ -52,9 +52,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   heading of `CLI-012` names both as well; it said "router layouts" only.
 - The CLI suggests `npm ci` only beside a lockfile that npm accepts, and
   `npm install` elsewhere: where `package-lock.json` is not JSON, for example
-  with merge markers left in it, and where it lags an override, a package linked
-  from a folder of the app, or a package further down. npm refused the `npm ci`
-  that it suggested there, and the same refusal came back.
+  with merge markers left in it, and where it lags an override, a folder of the
+  workspace, what a package linked from a folder of the app asks for, or a
+  package further down. npm refused the `npm ci` that it suggested there, and
+  the same refusal came back.
 - Where esbuild or the compiler is installed and does not load, or the install
   is older than its lockfile, the suggested install command works in the folder
   where you ran the CLI: `cd admin && npm ci` at the app root. It was a bare
@@ -63,6 +64,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - In an app that pnpm or yarn installed, the commands that install its packages
   or pin the CLI are those of pnpm or yarn. They were npm's, which fail over
   pnpm's `node_modules`, or leave a second lockfile beside yarn's.
+- For an app that yarn installed with Plug'n'Play, `CLI-003` says that the CLI
+  reads `node_modules` only and how to switch yarn to it. It called Forma not
+  installed, and the `yarn install` that it suggested changed nothing.
 - Where `package-lock.json` was made on another platform, as npm 10 writes one,
   and has no program of esbuild for this machine, `forma check` and
   `forma verify` say so and give `npx -y npm@11 install`, which completes it.
@@ -73,6 +77,31 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `forma agents --client claude` accepts its own `forma-stack` entry with
   `--docs-only` after `mcp`, leaves it as it is and refreshes the rules. It
   refused with `CLI-009`, and its next line took the flag away.
+- `forma verify full` no longer takes a crate that another checkout built for
+  this one's, when `target/` was copied from there. Before the build it cleans
+  every crate of the workspace and of the app that was built in another folder,
+  also when the app itself was built here since the copy, and names the first
+  eight. It said done of crates that do not compile here. The same holds for a
+  `CARGO_TARGET_DIR` that several checkouts share. There, a crate that does not
+  say where it was built, such as one with a build script, is built again in
+  each run.
+- `VERIFY-001` gives what a build script threw, whatever it threw: a string, an
+  object, or an error with a name of its own. The message was
+  "Node.js v24.22.0".
+- Where esbuild refuses a file outside the app, `forma check` withholds its text
+  and says that `forma verify build` shows the reason. It named
+  `npx tsc --noEmit`, which accepts such files and prints nothing.
+- On macOS, `forma check` finds an import, or an entry in `build.ts`, that spells
+  an accented file name in another Unicode form than the disk. The two look the
+  same and macOS opens both, but the build cannot resolve it. The answer was
+  "no findings".
+- On a release candidate of `@getforma/compiler` 3.2.0, `forma check` and
+  `forma verify` name the Babel version that it does not work with, as on 3.2.0
+  itself. They reported a false `BUILD-611` on pages that are right.
+- Where a browser page imports by a pattern, such as
+  `` import(`./i18n/${lang}.json`) ``, `forma check` says that it did not check
+  the files that match, and that `forma verify build` builds them. It said
+  nothing of them.
 
 ## [3.2.5]
 

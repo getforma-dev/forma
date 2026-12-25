@@ -72,6 +72,8 @@ import {
   cleanPlan,
   crateName,
   depsBuiltElsewhere,
+  packageUnits,
+  type PackageUnits,
   embedCrates,
   INSTALL_RUST,
   isCargoProgress,
@@ -82,8 +84,8 @@ import {
   VERIFY_CARGO_FAILED,
   type CargoOutcome,
 } from '../core/cargo.js';
-import { embedEvidence, embedFoldersOf, METADATA_ARGS, parseMetadata, readBinary, type CargoMeta } from '../core/cargo-binary.js';
-import { appCrates } from '../core/crates.js';
+import { embedEvidence, embedFoldersOf, METADATA_ARGS, parseMetadata, readBinary, unitSources, type CargoMeta } from '../core/cargo-binary.js';
+import { appCrates, type AppCrate } from '../core/crates.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { changedInputs, inBuildWorking, inputsChanged, outsideCargo, snapshotInputs, type InputSources } from '../core/inputs.js';
 import { bundleCodes, loadBundle } from '../core/knowledge.js';
@@ -639,8 +641,9 @@ const UNREAD_SHOWN = 5;
  * app was copied with its file times, or moved) holds a binary cargo calls
  * fresh and that reads the OTHER folder's dist. verify cleans the app crate's
  * own artifacts, those of each crate in the root that holds an embed struct,
- * and those of every other crate inside the root whose units under
- * target/debug/deps name another folder too, at any depth (BB-193)
+ * and those of every other crate inside the root, at any depth (BB-193), and
+ * of every crate of the workspace, inside the root or not (BB-278), whose own
+ * units under target/debug another folder built
  * (`cargo clean -p <crate> ...`, under target/ only, where verify
  * already writes: plan §10 A2, D65a), so the cargo step rebuilds them here
  * and the bind and pages steps meet this folder's dist. Only the dep-info of
@@ -665,30 +668,37 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
     st.info.push(`cargo: ${why}, so verify did not check whether target/ was built in another folder`);
     return true;
   };
-  const plan = binary ? ({ kind: 'elsewhere', ...binary } as const) : depInfoPlan(project, env, st, skipped);
+  const plan: true | CleanOrder = binary ? { crates: binary.crates, origin: path.basename(binary.from), cratesOnly: false } : await depInfoPlan(project, session, env, st, skipped);
   if (plan === true) return true;
   // After the build, the binary's own bytes named the other folder (builtHere, BB-060); before it, the dep-info did.
   const built = binary ? 'the binary cargo reused was' : 'target/ was';
-  const from = plan.from;
   const clean = async (args: string[]) => {
     const r = await session.run('cargo clean', 'cargo', args, { cwd: project.root, env: { ...env, CARGO_TERM_COLOR: 'never' } });
     if (r.error?.code === 'ENOENT') throw cargoMissing();
     return r;
   };
-  let args = ['clean', '--locked', ...plan.crates.flatMap((c) => ['-p', c])];
-  let r = await clean(args);
+  // In groups, the first crates last (BB-278): they are the ones whose dep-info says that target/ came from
+  // another folder, so a run that stops between two groups leaves that for the next one to find.
+  const groups: string[][] = [];
+  for (let i = 0; i < plan.crates.length; i += CLEAN_PACKAGES) groups.unshift(plan.crates.slice(i, i + CLEAN_PACKAGES));
+  let r = await clean(cleanArgs(groups[0] ?? []));
+  for (const group of groups.slice(1)) {
+    if (r.error || r.code !== 0) break;
+    r = await clean(cleanArgs(group));
+  }
   if (r.error) return notStarted('cargo', r.error, st);
+  let shown = ['cargo clean', ...plan.crates.slice(0, CLEAN_SHOWN).map((c) => `-p ${c}`)].join(' ');
+  if (plan.crates.length > CLEAN_SHOWN) shown += ` and so on (${plan.crates.length} crates)`;
   let failure = r.code === 0 ? null : parseCleanFailure(r.stderr, project.root);
   if (failure?.unknownPackage && r.signal === null) {
     // A crate cargo does not know by that name (not in the build's graph): everything, then.
     // Only then: a lock or network refusal would meet the build too, with target/ already gone.
-    args = ['clean', '--locked'];
-    r = await clean(args);
+    shown = 'cargo clean';
+    r = await clean(cleanArgs([]));
     if (r.error) return notStarted('cargo', r.error, st);
     failure = r.code === 0 ? null : parseCleanFailure(r.stderr, project.root);
   }
   if (r.code !== 0) st.printed = { step: 'cargo', lines: cargoLines(r.stderr) };
-  const shown = `cargo ${args.filter((a) => a !== '--locked').join(' ')}`;
   if (stoppedFromOutside(r, session)) {
     st.steps.cargo = 'failed';
     st.diagnostics.push(cliFinding('CLI-014', 'rust', `cargo clean was stopped by ${r.signal}, a signal verify did not send (out of memory or killed)`));
@@ -702,8 +712,9 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
     st.next.push(...cargoNext(failure.environment, env, project.root));
     return false;
   }
-  // The app folder it came from, by name only: target/debug's grandparent, or the other checkout's crate folder.
-  const origin = projectText(stripUnsafe(path.basename(binary ? from : path.dirname(path.dirname(from)))), 80);
+  // The app folder it came from, by name only.
+  const origin = plan.origin === null ? null : projectText(stripUnsafe(plan.origin), 80);
+  const held = origin === null ? 'the target folder is outside the workspace and holds crates that do not say which checkout built them' : `the target folder held crates that were built in another folder (${origin})`;
   if (r.code !== 0) {
     st.steps.cargo = 'failed';
     st.diagnostics.push({
@@ -714,12 +725,16 @@ async function ownTarget(project: Project, session: ProcessSession, env: NodeJS.
       line: 0,
       column: 0,
       // cargo's own first error line, as a failed build's VERIFY-002 shows it: what to fix.
-      message: `${built} built in another folder (${origin}), so its binary reads that folder's dist, and ${shown} failed${failure?.firstError ? ` (${failure.firstError})` : ''}; the binary was not rebuilt here`,
+      message: `${plan.cratesOnly ? held : `${built} built in another folder (${origin}), so its binary reads that folder's dist`}, and ${shown} failed${failure?.firstError ? ` (${failure.firstError})` : ''}; ${plan.cratesOnly ? 'they were' : 'the binary was'} not rebuilt here`,
     });
     st.next.push(VERIFY_NEXT.cleanFailed);
     return false;
   }
-  st.info.push(`cargo: ${built} built in another folder (${origin}), so its binary read that folder's dist; ran ${shown} to rebuild it here`);
+  st.info.push(
+    plan.cratesOnly
+      ? `cargo: ${held}; ran ${shown} to rebuild them here`
+      : `cargo: ${built} built in another folder (${origin}), so its binary read that folder's dist; ran ${shown} to rebuild it here`,
+  );
   return true;
 }
 
@@ -758,10 +773,17 @@ function activeDebugDir(project: Project, env: NodeJS.ProcessEnv, target?: strin
   return isInsideRel(sub) ? { dir: path.join(target, sub) } : debug;
 }
 
-/** What the dep-info under target/ says before cargo runs (ownTarget): the crates to clean, or true when there is nothing to clean. */
-function depInfoPlan(
-  project: Project, env: NodeJS.ProcessEnv, st: RunState, skipped: (why: string) => true,
-): true | { kind: 'elsewhere'; crates: string[]; from: string } {
+/** The crates to clean, and the name of the folder that built them, null where they do not say. `cratesOnly`: the app's own binary is not known to be among them. */
+interface CleanOrder {
+  crates: string[];
+  origin: string | null;
+  cratesOnly: boolean;
+}
+
+/** What target/ says before cargo runs (ownTarget): the crates to clean, or true when there is nothing to clean. */
+async function depInfoPlan(
+  project: Project, session: ProcessSession, env: NodeJS.ProcessEnv, st: RunState, skipped: (why: string) => true,
+): Promise<true | CleanOrder> {
   const debug = activeDebugDir(project, env, st.workspaceTarget);
   if ('unknown' in debug) return skipped(debug.unknown);
   let toml: string | null = null;
@@ -779,29 +801,65 @@ function depInfoPlan(
     st.info.push(`cargo: ${notes.length - UNREAD_SHOWN} more crates or names were not read, so verify did not check whether they were built in another folder`);
   }
   if (plan.kind === 'unread') return skipped(plan.why);
-  if (plan.kind === 'here') return true;
-  // BB-193: and every other crate inside the root (a path dependency at any depth, embed or not, by real
-  // path) whose units under target/ name another folder too; one outside the root is no other checkout's (D68a).
+  // BB-193, BB-278: and every other package whose units under target/ another folder built. Also where the plan says
+  // `here`: a build in this folder rewrites the app's dep-info and leaves alone each unit it takes for fresh. Asked
+  // for are the crates inside the root (a path dependency at any depth, embed or not, by real path), the packages of
+  // the workspace, and the path crates inside the workspace's folder. A path crate outside that folder is no other
+  // checkout's (D68a): cargo has its whole path in the name of its units.
   const realRoot = realDir(project.root);
-  const elsewhere = depsBuiltElsewhere(debug.dir);
-  const crates = [...plan.crates];
-  for (const c of appCrates(realRoot).crates) {
-    if (c.dir === realRoot) continue;
-    try {
-      const toml = readRegular(path.join(c.dir, 'Cargo.toml'), CONFIG_FILE_CAP);
-      const name = toml.ok ? crateName(toml.text) : null;
-      if (name !== null && PACKAGE_NAME.test(name) && !crates.includes(name) && elsewhere([name, ...c.names])) crates.push(name);
-    } catch {
-      // Not read: the others are cleaned.
+  const packages: PackageUnits[] = [];
+  const add = (units: PackageUnits | null): void => {
+    if (units !== null && PACKAGE_NAME.test(units.name) && !packages.some((p) => p.dir === units.dir)) packages.push(units);
+  };
+  const addEach = (found: readonly AppCrate[]): void => {
+    for (const { dir } of found) {
+      try {
+        const toml = readRegular(path.join(dir, 'Cargo.toml'), CONFIG_FILE_CAP);
+        if (toml.ok) add(packageUnits(dir, toml.text));
+      } catch {
+        // Not read: the others are cleaned.
+      }
     }
+  };
+  let workspace = realRoot;
+  const own = appCrates(realRoot);
+  addEach(own.crates);
+  // Cargo is asked only where the workspace can hold a package that the walk above did not reach.
+  if (own.more || declaredWorkspace(realRoot) !== null || fileAbove(realRoot, 'Cargo.toml')) {
+    const meta = await cargoMeta(project, session, env);
+    for (const p of meta?.packages ?? []) add({ name: p.name, dir: realDir(path.dirname(p.manifest)), lib: p.lib ?? null, bins: p.bins });
+    // A path crate that the workspace excludes is no package of --no-deps.
+    if (meta?.workspaceRoot !== undefined) workspace = realDir(meta.workspaceRoot);
+    if (workspace !== realRoot) addEach(appCrates(workspace).crates);
   }
-  return { ...plan, crates: crates.slice(0, CLEAN_PACKAGES) };
+  // Where checkouts share a target folder, a unit's dep-info names that folder: the unit itself says whose it is.
+  const elsewhere = depsBuiltElsewhere(debug.dir);
+  const debugDir = realDir(debug.dir);
+  const source = unitSources(debugDir, workspace, packages, !isInsideRel(path.relative(workspace, debugDir)));
+  const crates = plan.kind === 'here' ? [] : [...plan.crates];
+  const seeds = crates.length;
+  let origin = plan.kind === 'here' ? null : targetOwner(plan.from);
+  for (const p of packages) {
+    if (crates.includes(p.name)) continue;
+    const dir = elsewhere(p);
+    const from = dir === null ? source(p) : null;
+    if (from?.kind === 'here') continue;
+    crates.push(p.name);
+    origin ??= dir !== null ? targetOwner(dir) : from?.other ? path.basename(from.other) : null;
+  }
+  return crates.length === 0 ? true : { crates, origin, cratesOnly: seeds === 0 };
 }
+
+/** The name of the app folder that a debug folder is of: target/debug's grandparent. */
+const targetOwner = (debugDir: string): string => path.basename(path.dirname(path.dirname(debugDir)));
 
 /** cargo's rule for a package name; only such a name goes onto cargo's command line. */
 const PACKAGE_NAME = /^(?!-)[\p{L}\p{N}_-]{1,255}$/u;
 /** The most packages one `cargo clean` names. */
 const CLEAN_PACKAGES = 64;
+/** The most crates that verify's own line about a clean names. */
+const CLEAN_SHOWN = 8;
+const cleanArgs = (crates: readonly string[]) => ['clean', '--locked', ...crates.flatMap((c) => ['-p', c])];
 
 /**
  * cargo's own answer about the workspace, `cargo metadata --no-deps` (D68a):
@@ -906,7 +964,7 @@ async function builtHere(project: Project, session: ProcessSession, env: NodeJS.
       // Not read: the others are cleaned.
     }
   }
-  const names = [...crates.keys()].filter((n) => PACKAGE_NAME.test(n)).slice(0, CLEAN_PACKAGES);
+  const names = [...crates.keys()].filter((n) => PACKAGE_NAME.test(n));
   if (names.length === 0) return executable;
   if (!(await ownTarget(project, session, env, st, { crates: names, from: evidence.otherCrate }))) return null;
   return cargoLevel(project, session, env, st, { meta });

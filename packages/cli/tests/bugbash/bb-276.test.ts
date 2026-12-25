@@ -27,6 +27,8 @@ const BY: Array<{ by: string; record: string; lock: string; text: string; restor
   { by: 'yarn 1', record: '.yarn-integrity', lock: 'yarn.lock', text: '# yarn lockfile v1\n', restore: 'yarn install --check-files', all: 'yarn install --check-files --production=false', add: 'yarn add', dev: ' --production=false' },
   { by: 'yarn 4', record: '.yarn-state.yml', lock: 'yarn.lock', text: '__metadata:\n  version: 8\n', restore: 'yarn install', all: 'yarn install', add: 'yarn add', dev: '' },
 ];
+/** A restore line where the installer's record of the last install stands in node_modules. */
+const recorded = (restore: string) => (restore === 'pnpm install' ? 'pnpm install --force' : restore);
 const cliOf = (add: string) => `${add} -D -E @getforma/cli@${CLI}`;
 const next = (run: () => unknown): unknown => {
   try {
@@ -45,16 +47,18 @@ describe.each(BY)('BB-276: an app that $by installed', ({ record, lock, text, re
 
   it('forma check and forma mcp, for an esbuild that is gone and for a missing package', async () => {
     const root = locked(makeCheckApp(tempDir()));
+    // pnpm looks again only when told to, beside its record of the last install (BB-284).
+    const again = recorded(restore);
     const modules = path.join(root, 'admin', 'node_modules');
     // One of another platform's npm (BB-271) is not what this app is installed from: the record in node_modules says so.
     write(path.join(modules, record), '');
     write(path.join(root, 'admin', 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/esbuild': { version: '0.28.1', optionalDependencies: { [`@esbuild/${process.platform}-${process.arch}`]: '0.28.1' } } } }));
     for (const gone of ['esbuild', '@getforma/core']) {
       renameSync(path.join(modules, gone), path.join(modules, 'away'));
-      const want = { code: 'CLI-003', next: [`cd admin && ${restore}`], message: expect.stringContaining(`; run ${restore} in admin/`) };
+      const want = { code: 'CLI-003', next: [`cd admin && ${again}`], message: expect.stringContaining(`; run ${again} in admin/`) };
       expect(JSON.parse((await forma(root, ['check', '--json', '--no-types'])).out)).toMatchObject(want);
       expect((await call(await connect(root), 'check', { noTypes: true })).structuredContent).toMatchObject(want);
-      expect(JSON.parse((await forma(path.join(root, 'admin'), ['check', '--json', '--no-types'])).out)).toMatchObject({ next: [restore] });
+      expect(JSON.parse((await forma(path.join(root, 'admin'), ['check', '--json', '--no-types'])).out)).toMatchObject({ next: [again] });
       renameSync(path.join(modules, 'away'), path.join(modules, gone));
     }
   });
@@ -108,15 +112,16 @@ describe.each(BY)('BB-276: an app that $by installed', ({ record, lock, text, re
     expect(lines()).toEqual(['npm ci']);
     expect(launcher()).toMatch(/^npm /);
     write(path.join(admin, 'node_modules', record), '');
-    expect(lines()).toEqual([restore]);
+    expect(lines()).toEqual([recorded(restore)]);
     expect(launcher()).toMatch(/^(pnpm|yarn) /);
     write(path.join(admin, 'node_modules', '.package-lock.json'), JSON.stringify({ packages: { 'node_modules/@getforma/cli': { version: CLI } } }));
     expect(lines()).toEqual(['npm ci']);
     expect(launcher()).toMatch(/^npm /);
   });
 
-  it("the CLI's own install that is broken", () => {
-    const root = locked(makeStack(tempDir()));
+  // From a folder that no line can name, such as one on another drive of Windows, the first line is a sentence.
+  it.each(['app', 'a$b'])("the CLI's own install that is broken, in a folder named %s", (name) => {
+    const root = locked(makeStack(path.join(tempDir(), name)));
     const pkg = path.join(root, 'admin', 'node_modules', '@getforma', 'cli');
     write(path.join(pkg, 'package.json'), `{"version":"${CLI}"}`);
     for (const line of installRecovery(pathToFileURL(path.join(pkg, 'dist', 'cli.js'))).next) expect(line).not.toMatch(/\bnpm\b/);

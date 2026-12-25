@@ -51,14 +51,14 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
-import { appImports, BUILD_EXTENSIONS, filesTried, isFile, jsonError, RELATIVE, type AppImports, type NotStrict, type Unused } from './app-imports.js';
+import { appImports, BUILD_EXTENSIONS, filesTried, folderListings, isFile, jsonError, RELATIVE, type AppImports, type Listed, type NotStrict, type Unused } from './app-imports.js';
 import { catalogListProblems, catalogSources, isWritten } from './catalogs.js';
 import { BUNDLE_FAILURE, missingEntry } from './compiler.js';
 import { BUILD_FILE_CAP, isolatedOwners, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
 import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
 import { versionInText } from './versions.js';
-import { isInsideRel, lintBoundInfo, notRegularEntryInfo, projectPath, projectText, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
+import { isInsideRel, lintBoundInfo, morePatternsInfo, notRegularEntryInfo, patternInfo, projectPath, projectText, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
 
 export const REACTIVE_READ = 'CHECK-101';
 export const MISSING_SSR_ENTRY = 'CHECK-102';
@@ -138,6 +138,8 @@ interface FileAnalysis {
   imports: string[];
   /** Those of them that the build must resolve, or it fails (BB-169), and the unused ones; none of a file that was not read. */
   required?: RequiredImport[];
+  /** Where it imports by a pattern, for which the build takes every file that matches (BB-287). */
+  patterns?: Array<{ line: number; column: number }>;
   /** Where core's mount() is called, if anywhere. */
   mount: { line: number; column: number } | null;
   /** Where this parser stopped on the file (BB-073): it has no findings because it was not read, not because it is clean. */
@@ -565,6 +567,29 @@ function typeGiven(attributes: Node[] | undefined): string | undefined {
   return value?.type === 'StringLiteral' ? value.value : undefined;
 }
 
+/** The text that a string is known to start with, and whether that is all of it. */
+function knownStart(node: Node): { text: string; whole: boolean } {
+  const at = unwrap(node);
+  if (at?.type === 'StringLiteral') return { text: at.value, whole: true };
+  const joined = at?.type === 'BinaryExpression' && at.operator === '+';
+  const parts: Node[] = joined ? [at.left, at.right] : at?.type === 'TemplateLiteral' ? at.quasis.flatMap((q: Node, i: number) => [q, ...at.expressions.slice(i, i + 1)]) : [];
+  let text = '';
+  for (const part of parts) {
+    const start = part.type === 'TemplateElement' ? { text: part.value.cooked ?? '', whole: true } : knownStart(part);
+    text += start.text;
+    if (!start.whole) return { text, whole: false };
+  }
+  return { text, whole: parts.length > 0 };
+}
+
+/** Whether esbuild takes what an import() or a require() is given for a pattern of files: it starts with ./ or ../ and is not known in full. */
+function isPattern(node: Node): boolean {
+  const at = unwrap(node);
+  if (at?.type === 'ConditionalExpression') return isPattern(at.consequent) || isPattern(at.alternate);
+  const { text, whole } = knownStart(at);
+  return !whole && /^\.\.?\//.test(text);
+}
+
 /** The syntax that the build's loader takes for a file's extension, beyond JavaScript's own (transformLoader, compiler.ts). */
 function parserPlugins(filename: string): ParserPlugin[] {
   const ext = path.extname(filename).toLowerCase();
@@ -600,12 +625,17 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
   const imports: string[] = [];
   let mount: FileAnalysis['mount'] = null;
   const required: RequiredImport[] = [];
+  const patterns: NonNullable<FileAnalysis['patterns']> = [];
   /** The module of an import() or a require(), which the build looks for unless it drops the call. */
   const called = (call: Node, arg: Node) => {
     const value = arg?.type === 'TemplateLiteral' && arg.expressions.length === 0 ? arg.quasis[0].value.cooked : arg?.type === 'StringLiteral' ? arg.value : null;
-    if (typeof value !== 'string') return;
-    imports.push(value);
     const options = call.options ?? call.arguments?.[1];
+    if (typeof value !== 'string') {
+      // In a branch that is not taken as well: esbuild expands a pattern before it drops the code.
+      if (arg?.loc && (!options || options.type === 'ObjectExpression') && isPattern(arg)) patterns.push({ line: arg.loc.start.line, column: arg.loc.start.column + 1 });
+      return;
+    }
+    imports.push(value);
     if (!scope.mayBeDropped(call)) must({ value, loc: arg.loc }, { attributes: !!options, type: typeGiven(only(options, 'with')?.properties), handled: scope.failureHandled(call) });
   };
   const must = (source: Node, more: Partial<RequiredImport>) => {
@@ -659,7 +689,7 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     }
   });
   findings.sort((a, b) => a.line - b.line || a.column - b.column);
-  return { findings, imports, required, mount, ...(parseError ? { parseError, widened: true } : {}) };
+  return { findings, imports, required, patterns, mount, ...(parseError ? { parseError, widened: true } : {}) };
 }
 
 /** The finding's message, as BUILD-304 words it, with `where` (file:line:column) at the end. */
@@ -693,10 +723,10 @@ function analyzeCached(file: string): FileAnalysis | null {
   return 'why' in read ? null : read;
 }
 
-/** Whether a file is at `p`; a path that may not be looked at counts as one. */
-function maybeFile(p: string): boolean {
+/** Whether the build finds a file at `p`; a path that may not be looked at counts as one. */
+function maybeFile(p: string, listed: Listed): boolean {
   try {
-    return !statSync(p).isDirectory();
+    return !statSync(p).isDirectory() && listed(p);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     return code !== 'ENOENT' && code !== 'ENOTDIR';
@@ -704,14 +734,17 @@ function maybeFile(p: string): boolean {
 }
 
 /** Whether the app's build finds a file for a relative import (or a path in build.ts), as esbuild resolves one (BB-169). */
-function buildResolves(fromDir: string, specifier: string): boolean {
+function buildResolves(fromDir: string, specifier: string, listed: Listed): boolean {
   // A `?query` or `#hash` is tried as part of the name, and then without.
   return [specifier, specifier.replace(/[?#].*$/, '')].some((name) => {
     const base = path.resolve(fromDir, name);
     const index = BUILD_EXTENSIONS.slice(1).map((ext) => path.join(base, `index${ext}`));
-    return [...filesTried(base), ...index, path.join(base, 'package.json')].some(maybeFile);
+    return [...filesTried(base), ...index, path.join(base, 'package.json')].some((p) => maybeFile(p, listed));
   });
 }
+
+/** Whether only the Unicode form of its name keeps the build from a file that it does not find (BB-280). */
+const otherForm = (fromDir: string, specifier: string): boolean => buildResolves(fromDir, specifier, () => true);
 
 /** The extensions esbuild loads with no `loader` option, as it compares them: by case (BB-184). */
 const BUILD_LOADERS = new Set(['.js', '.cjs', '.mjs', '.jsx', '.ts', '.cts', '.mts', '.tsx', '.css', '.json', '.txt']);
@@ -746,6 +779,9 @@ function inApp(file: string, root: string): string | null {
 const MAX_JSON_FILES = 200;
 const JSON_FILE_CAP = 1024 * 1024;
 
+/** The most imports by a pattern that one run names (BB-287). */
+const MAX_PATTERN_LINES = 5;
+
 /** An import that names a file the build loads and that holds no code. */
 const NO_CODE = /\.(?:css|json|txt)$/;
 
@@ -769,6 +805,8 @@ export interface WalkHooks {
   onNowhere?: (file: string, specifier: string, why: 'file' | 'config') => void;
   /** A .json file inside the app root, by its real path, that the build loads as JSON (BB-265). */
   onJson?: (real: string, byName: boolean) => void;
+  /** An import by a pattern, whose files the walk does not read (BB-287). */
+  onPattern?: (file: string, at: { line: number; column: number }, byName: boolean) => void;
   /** A package.json of the app that the build reads for the page and that is not strict JSON (BB-266). */
   onManifest?: (at: NotStrict) => void;
   onUnparsed?: (file: string, at: { line: number; column: number }, byName: boolean) => void;
@@ -819,6 +857,7 @@ export function reactiveReadsFrom(
     }
     if (built) leads.notStrict(dir).forEach((at) => hooks.onManifest?.(at));
     if (analysis.parseError && (built || !analysis.widened)) hooks.onUnparsed?.(file, analysis.parseError, byName);
+    if (built) analysis.patterns?.forEach((at) => hooks.onPattern?.(file, at, byName));
     if (analysis.findings.length) results.push({ file, findings: analysis.findings });
     const kept = leads.unusedKept(dir);
     const required = (analysis.required ?? []).filter(({ unused }) => unused === undefined || kept.includes(unused));
@@ -826,7 +865,7 @@ export function reactiveReadsFrom(
       const lead = leads(dir, at.specifier);
       if (built) leads.notStrict(dir, at.specifier).forEach((bad) => hooks.onManifest?.(bad));
       // A file, which the build opens; else there is none, or only a folder outside the app root.
-      if (lead !== null && 'file' in lead && isFile(lead.file)) {
+      if (lead !== null && 'file' in lead && isFile(lead.file) && leads.listed(lead.file)) {
         const loaded = at.attributes ? null : unloadable(lead.file);
         if (loaded !== null) hooks.onNoLoader?.(file, at, loaded, byName || lead.byName);
         const own = built ? inApp(lead.file, root) : null;
@@ -834,7 +873,7 @@ export function reactiveReadsFrom(
           if (path.extname(own) === '.json' && (!at.attributes || at.type === 'json')) hooks.onJson?.(own, byName || lead.byName);
           leads.notStrict(path.dirname(own)).forEach((bad) => hooks.onManifest?.(bad));
         }
-      } else if (!at.handled && RELATIVE.test(at.specifier) && !buildResolves(dir, at.specifier)) hooks.onUnresolved?.(file, at, byName);
+      } else if (!at.handled && RELATIVE.test(at.specifier) && !buildResolves(dir, at.specifier, leads.listed)) hooks.onUnresolved?.(file, at, byName);
     }
     for (const specifier of [...analysis.imports, ...required.filter((at) => at.unused).map((at) => at.specifier)]) {
       const lead = leads(dir, specifier);
@@ -905,10 +944,13 @@ function noLoader(file: string, ctx: PathContext): string {
   return `No loader is configured for ${ext.startsWith('"') ? ext : `"${ext}"`} files: ${projectPath(file, ctx)}`;
 }
 
-/** esbuild's words for a file that is not there. */
-function notResolved(specifier: string): string {
+/** What a reader cannot see: the two names look the same. */
+const OTHER_FORM = 'its folder holds that name in another Unicode form';
+
+/** esbuild's words for a file that is not there for an import in the folder `dir`, and why where that does not show. */
+function notResolved(specifier: string, dir: string): string {
   const shown = projectText(specifier);
-  return `Could not resolve ${shown.startsWith('"') ? shown : `"${shown}"`}`;
+  return `Could not resolve ${shown.startsWith('"') ? shown : `"${shown}"`}${otherForm(dir, specifier) ? `: ${OTHER_FORM}` : ''}`;
 }
 
 /** Where build.ts names `outfile`, for CHECK-102's location: its first quoted occurrence. */
@@ -973,6 +1015,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   // `browser`: the page is not server-rendered, so only this layer reads it.
   const files: Array<{ page: string; file: string; browser: boolean }> = [];
   const seenFiles = new Set<string>();
+  const listed = folderListings();
   for (const e of config.entryPoints) {
     const own = [path.resolve(base, e.entry)];
     const ssrEntry = config.ssrEntryPoints[e.page];
@@ -983,6 +1026,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       if (!contained(e.page, file)) continue;
       const browser = !(ssrBuild && e.ssr);
       if (browser && !existsSync(file)) layer.diagnostics.push(missingEntry('lint', e.page, file));
+      else if (browser && !listed(file)) layer.diagnostics.push({ ...missingEntry('lint', e.page, file), message: `build.ts names this entry, but ${OTHER_FORM}` });
       else files.push({ page: e.page, file, browser });
     }
   }
@@ -1008,8 +1052,8 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   // BB-169: a navigation group's client file, which the build bundles with the
   // group's pages. A note, though the build fails: check-fast.test.ts holds check to exit 0 of one.
   for (const { client, line, column } of ssrBuild ? (config.navigationClients ?? []) : []) {
-    if (!isInsideRel(path.relative(project.root, path.resolve(base, client))) || buildResolves(base, client)) continue;
-    add({ layer: 'lint', code: BUNDLE_FAILURE, strict: false, page: '', file: config.file, line, column, message: notResolved(client) });
+    if (!isInsideRel(path.relative(project.root, path.resolve(base, client))) || buildResolves(base, client, listed)) continue;
+    add({ layer: 'lint', code: BUNDLE_FAILURE, strict: false, page: '', file: config.file, line, column, message: notResolved(client, base) });
   }
 
   // FORMA-504: what the build refuses of the catalogs. What each declares is forma catalog check's, which runs catalog.ts.
@@ -1048,9 +1092,10 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   } else {
     const unparsed = new Set<string>();
     const packages = linkedPackages(project);
-    const leads = appImports(project.root, packages);
+    const leads = appImports(project.root, packages, listed);
     const linked = new Set<string>();
     const jsons = new Set<string>();
+    const patterns = new Set<string>();
     const manifests = new Set<string>();
     let jsonsLeft = 0;
     /** The imports that led to no file, and those whose alias may be in a config that was not read, each with the first file that holds it. */
@@ -1078,6 +1123,9 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
           unparsed.add(unread);
           layer.unparsed.push({ page, file: unread, ...at });
         },
+        onPattern: (importer, at, byName) => {
+          if (browser || byName) patterns.add(patternInfo(importer, at.line, at.column, ctx));
+        },
         onUnread: (unread, why, byName) => {
           if ((browser || byName) && why !== 'missing') layer.info.push(notReadInfo(projectPath(unread, ctx), why));
         },
@@ -1100,7 +1148,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
           layer.unparsed.push({ page, ...at });
         },
         onUnresolved: (importer, { specifier, line, column }, byName) => {
-          if (browser || byName) add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: notResolved(specifier) });
+          if (browser || byName) add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: notResolved(specifier, path.dirname(realOrNull(importer) ?? importer)) });
         },
         onNoLoader: (importer, { line, column }, loaded, byName) => {
           if (browser || byName) add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: noLoader(loaded, ctx) });
@@ -1122,6 +1170,8 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       }
     }
     layer.info.push(...linked);
+    layer.info.push(...[...patterns].slice(0, MAX_PATTERN_LINES));
+    if (patterns.size > MAX_PATTERN_LINES) layer.info.push(morePatternsInfo(patterns.size - MAX_PATTERN_LINES));
     if (jsonsLeft > 0) layer.info.push(`${jsonsLeft} JSON ${jsonsLeft === 1 ? 'file was' : 'files were'} not checked: the lint layer reads ${MAX_JSON_FILES} in one run, each of at most 1 MiB`);
     const imported = ([specifier, importer]: [string, string]) => `did not check ${named(specifier)}, which ${projectPath(importer, ctx)} imports`;
     for (const at of nowhere.file) layer.outside.add(`${imported(at)}: forma found no file for it`);

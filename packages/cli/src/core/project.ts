@@ -11,9 +11,9 @@ import path from 'node:path';
 import { CARGO_LOCK_CAP, crateFolders, readToml, type TomlTable, type TomlValue } from './cargo.js';
 import { CliRefusal, isPermissionError } from './codes.js';
 import { parseJson } from './json.js';
-import { lockIncomplete } from './npm-lock.js';
+import { lacksMember, lockIncomplete } from './npm-lock.js';
 import { isInsideRel, projectText, quoteArg } from './render.js';
-import { isYarn1, lockAccepts, packageManager } from './versions.js';
+import { isYarn1, lockAccepts, packageManager, plugAndPlayStep } from './versions.js';
 
 export type ProjectMode = 'stack' | 'ts-only';
 
@@ -113,7 +113,7 @@ function lockDisagrees(npmDir: string): boolean {
     const peers = Object.entries(pkg.peerDependencies ?? {}).filter(([name, range]) => pkg.peerDependenciesMeta?.[name]?.optional !== true && settled[name] !== range);
     // npm takes the last of these that names a package.
     const declared = { ...Object.fromEntries(peers), ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.devDependencies };
-    return Object.entries(declared).some(([name, range]) => !lockAccepts(lock, name, String(range))) || lockIncomplete(lock.packages, Object.keys({ ...pkg.peerDependencies, ...declared }), pkg.overrides, manifest);
+    return Object.entries(declared).some(([name, range]) => !lockAccepts(lock, name, String(range))) || lockIncomplete(lock.packages, Object.keys({ ...pkg.peerDependencies, ...declared }), pkg.overrides, manifest) || lacksMember(lock.packages, npmDir, pkg.workspaces);
   } catch {
     // package.json is not JSON, or not of npm's shape: npm's own words on it are what helps.
     return false;
@@ -472,21 +472,34 @@ function foreignLock(npmDir: string): string | null {
 /**
  * The command that installs the app's packages again, for its npm folder, by
  * whoever installed them (BB-276), with the flag for dev dependencies where
- * they are left out, and `why` for a message's end. yarn 1 believes its record
- * of the last install unless it is told to look at the files.
+ * they are left out, and `why` for a message's end. yarn 1, pnpm 11 and later
+ * believe their record of the last install unless they are told to look at the
+ * files: pnpm's flag is for a `gone` package beside that record (BB-284).
  */
-export function restoreCommand(npmDir: string, env: NodeJS.ProcessEnv = process.env): { line: string; why: string } {
+export function restoreCommand(npmDir: string, env: NodeJS.ProcessEnv = process.env, gone = true): { line: string; why: string } {
   const by = packageManager(npmDir);
   const flags = includeDev(npmDir, env);
   if (by === 'npm') return { line: `npm ${npmInstallVerb(npmDir)}${flags}`, why: leftOut(flags) };
   const yarn1 = by === 'yarn' && isYarn1(npmDir);
   const dev = !flags.includes('=dev') ? '' : by === 'pnpm' ? ' --prod=false' : yarn1 ? ' --production=false' : '';
-  return { line: `${by} install${yarn1 ? ' --check-files' : ''}${dev}`, why: dev === '' ? '' : ` (${by} can leave out dev dependencies)` };
+  const look = yarn1 ? ' --check-files' : by === 'pnpm' && gone && existsSync(path.join(npmDir, 'node_modules', '.modules.yaml')) ? ' --force' : '';
+  return { line: `${by} install${look}${dev}`, why: dev === '' ? '' : ` (${by} can leave out dev dependencies)` };
 }
 
 /** A command for the app's npm folder, for the folder the command ran in: npm finds the other by a flag, pnpm and yarn from inside it. */
 export function installerLine(project: Project, cwd: string, command: string): string {
   return command.startsWith('npm ') ? npmLine(project, cwd, command.slice('npm '.length)) : fromNpmDir(project, cwd, command);
+}
+
+/**
+ * The lines that bring the app its CLI where forma runs: `add`, or without one
+ * the app's own install. After an install with Plug'n'Play neither does, so its
+ * step stands in or follows (BB-282).
+ */
+export function installLines(project: Project, cwd: string, add?: string): string[] {
+  const step = plugAndPlayStep(project);
+  if (add !== undefined) return [installerLine(project, cwd, add), ...(step === null ? [] : [step])];
+  return [step ?? installerLine(project, cwd, restoreCommand(project.npmDir).line)];
 }
 
 /**
@@ -496,14 +509,15 @@ export function installerLine(project: Project, cwd: string, command: string): s
  * `next` changes to it, and `why` for the message's end. Without `at` forma
  * runs in the npm folder. `cause` is what the message says before the line: an
  * npm lockfile of another platform, which npm 11 completes with its versions
- * kept.
+ * kept. `gone`: a package is missing or broken, not only of another version.
  */
 export function reinstallLine(
   npmDir: string,
   at?: RunsIn,
   env: NodeJS.ProcessEnv = process.env,
+  gone = true,
 ): { line: string; next: string; run: string; why: string; cause: string } {
-  const restore = restoreCommand(npmDir, env);
+  const restore = restoreCommand(npmDir, env, gone);
   const foreign = packageManager(npmDir) === 'npm' ? foreignLock(npmDir) : null;
   const line = foreign === null ? restore.line : `npx -y npm@11 install${includeDev(npmDir, env)}`;
   const next = at === undefined ? line : fromNpmDir(at.project, at.cwd, line);
