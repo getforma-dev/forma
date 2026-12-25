@@ -95,7 +95,8 @@ test('no fallback is asked for while the page takes over what the server drew, w
 });
 
 // From here on the entry itself: `hydrateSurfaces` of `@getforma/a2ui/adopt`, on a document that arrives with its
-// surfaces drawn. The HTML is what the kernel draws while a page takes over (e2e/pages/served.ts), until a server writes it.
+// surfaces drawn. The HTML is what the kernel draws while a page takes over (e2e/pages/served.ts). What `forma-a2ui`
+// writes is held against the same tree in e2e/server-parity.spec.ts.
 const BASIC = 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
 const OWN = 'https://example.com/catalogs/own/v1/catalog.json';
 const REPORTS = 'https://example.com/catalogs/reports/v1/catalog.json';
@@ -462,6 +463,45 @@ test.describe('a paint that the engine does not take', () => {
     expect(over.served).toEqual([{ surfaceId: 's', refusal: 'messages' }]);
     expect(await page.evaluate(() => [taken.processor.surfaceIds(), document.querySelector('section')!.inert])).toEqual([[], true]);
   });
+});
+
+test('an empty text takes no room before the page takes over and after it, and is written like any other', async ({ page }) => {
+  const components = [
+    { id: 'root', component: 'Column', children: ['nothing', 'late', 'field'] }, { id: 'nothing', component: 'Text', text: at('/nothing') },
+    { id: 'late', component: 'Text', text: { '@call': 'formatNumber', args: { value: 1234 } } }, { id: 'field', component: 'TextField', label: 'Name', value: at('/name') },
+  ];
+  // As `forma-a2ui` writes it: nothing stands between the two marks.
+  await arrive(page, (await write(page, [[paint({ components, dataModel: { name: '' } })]])).replaceAll('\u200b', ''));
+  const empty = (): Promise<string[]> => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.a2ui-surface-content :is(span, p):empty')].map(each => each.dataset.a2uiId ?? each.className));
+  const notes = ['a2ui-error', 'a2ui-hint', 'a2ui-hint'];
+  expect(await empty()).toEqual(['nothing', 'late', ...notes]);
+  const over = await takeOver(page);
+  // One is written: the late one.
+  expect(over).toMatchObject({ first: { removed: 0, moved: 0, texts: 1 }, served: [{ surfaceId: 's' }], kept: over.nodes, errors: [] });
+  expect(await empty()).toEqual(['nothing', ...notes]);
+  const words = async (text: string): Promise<unknown> => page.evaluate(([text, message]) => {
+    taken.send(message);
+    return [document.querySelector('[data-a2ui-id=nothing]')!.textContent === text, taken.kept(), rig.errors.length];
+  }, [text, { version: '1.0', updateDataModel: { surfaceId: 's', path: '/nothing', value: text } }] as const);
+  for (const text of ['Something', '', '\u200b', 'Again', '']) expect(await words(text), JSON.stringify(text)).toEqual([true, over.nodes, 0]);
+  expect(await empty()).toEqual(['nothing', ...notes]);
+});
+
+test('an address that a server left out is written when the page has taken over, and one that the page does not allow never is', async ({ page, problems }) => {
+  const address = { dots: '/shop/../hills.png', dot: './hills.png', encoded: `${HERE}/%2e/hills.png`, letters: '/h\u00fcgel.png', signs: '/hills[1].png', host: 'https://page.test./hills.png', plain: '/hills.png?a=[1]#top', away: 'https://elsewhere.example/hills.png', script: 'javascript:alert(1)' };
+  const ids = Object.keys(address);
+  const components = [{ id: 'root', component: 'Column', children: ids }, ...ids.map(id => ({ id, component: 'Image', url: at(`/${id}`) }))];
+  const html = await write(page, [[paint({ components, dataModel: address })]]);
+  const sources = (): Promise<Record<string, string | null>> => page.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLElement>('main img')].map(image => [image.dataset.a2uiId!, image.getAttribute('src')])));
+  await arrive(page, html);
+  const none = Object.fromEntries(ids.map(id => [id, null]));
+  expect(await sources()).toEqual({ ...none, plain: address.plain });
+  const over = await takeOver(page);
+  expect(over).toMatchObject({ served: [{ surfaceId: 's' }], kept: over.nodes, errors: [] });
+  // Another host than the page's own, with the dot at its end.
+  expect(await sources()).toEqual({ ...address, host: null, away: null, script: null });
+  // The policy of this page lets no picture in, so each that was asked for is said.
+  expect(problems.splice(0).filter(problem => !/hills|h%C3%BCgel/.test(problem))).toEqual([]);
 });
 
 test.describe('the page draws with other settings than the server', () => {

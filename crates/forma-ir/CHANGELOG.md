@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- FORMA-513: `Component::holds_empty_texts`, `true` unless set. Without it
+  nothing stands in the place of an empty text of a component that a caller
+  arranges, so the page's script puts the text node there before adoption. A
+  page is written as before.
 - FORMA-510: `elements` reads every element of a module's own markup before the
   server listens (`MarkupElement`): its name, the attributes that it writes as
   they stand, and those that it binds, each with its slot. A caller of

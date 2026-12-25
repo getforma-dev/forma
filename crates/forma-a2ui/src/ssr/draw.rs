@@ -408,6 +408,8 @@ impl<'a> Drawing<'a> {
         let mut drawn = Component::new(&compiled.module, slots, &key);
         drawn.attributes = &on_root;
         drawn.child_slots = &compiled.child_slots;
+        // An empty text is empty for the stylesheet too, as in the page. `./adopt` puts the node there that core takes.
+        drawn.holds_empty_texts = false;
         if !on_control.is_empty() {
             drawn.marked = Some((CONTROL, &on_control));
         }

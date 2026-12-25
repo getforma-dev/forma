@@ -11,6 +11,7 @@ import { catalog as reportsCatalog } from '../../tests/fixtures/reports/generate
 import { optionsFor } from '../../tests/renderer/options.js';
 import { hook, OWN_CATALOG_ID, ownCatalog, runs } from './components.js';
 import { hydrateSurfaces } from '../../src/adopt.js';
+import { parity } from './parity.js';
 import { served } from './served.js';
 
 /** What happened under a node since the last count. A node taken out and put back in is moved, neither made nor removed. */
@@ -159,6 +160,9 @@ core.onError((error, info) => errors.push(`${info?.source ?? ''}: ${error instan
 const violations: string[] = [];
 document.addEventListener('securitypolicyviolation', event => violations.push(event.violatedDirective));
 
-export const rig = { core, stage, draw, show, counter, messages, outline, describeView, mountSurface, renderStatuses, renderSurfaces, hydrateSurfaces, serve, adopt, write, take, renderInterrupts, errors, violations, runs, hook, basicCatalog, ownCatalog, OWN_CATALOG_ID, replaced, controls, figures, STRICT_VALIDATION };
+/** The catalogs of an application, each as it is: what a server is given too. */
+const g5 = parity([basicCatalog, controlsCatalog, reportsCatalog], counter);
+
+export const rig = { core, stage, draw, show, counter, messages, outline, describeView, mountSurface, renderStatuses, renderSurfaces, hydrateSurfaces, serve, adopt, write, take, g5, renderInterrupts, errors, violations, runs, hook, basicCatalog, ownCatalog, OWN_CATALOG_ID, replaced, controls, figures, STRICT_VALIDATION };
 export type Rig = typeof rig;
 Object.assign(globalThis, { rig });

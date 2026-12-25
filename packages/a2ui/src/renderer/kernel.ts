@@ -124,8 +124,8 @@ export interface View {
   readonly budget: Budget;
   /** The text of a value. That of an object in the data is made once for all that show it, until the data changes. */
   text(value: unknown): string;
-  /** The rule for an address of a picture, a sound or a film. */
-  readonly media: (address: unknown) => string | undefined;
+  /** The rule for an address of a picture, a sound or a film. `./adopt` makes it narrower until the page has taken over. */
+  media: (address: unknown) => string | undefined;
   readonly fallbacks: Fallbacks | undefined;
   /** Every element that ever stood in for a component here. One element cannot stand in two places. */
   readonly standIns: WeakSet<Element>;

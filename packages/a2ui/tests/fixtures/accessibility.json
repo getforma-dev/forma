@@ -28,6 +28,7 @@
     {"name": "Signs alone are not the name of a frame that has only signs", "frame": "***", "sent": {"label": "!"}, "tag": "input", "role": null, "alt": null, "control": {"aria-label": "!", "aria-labelledby": null, "aria-hidden": null}, "element": {}},
     {"name": "Empty texts", "frame": "Assistant", "sent": {"label": "", "description": "   "}, "tag": "div", "role": null, "alt": null, "control": {}, "element": {}},
     {"name": "Spaces around a text", "frame": "Assistant", "sent": {"label": " Name "}, "tag": "input", "role": null, "alt": null, "control": {"aria-label": "Name", "aria-labelledby": null, "aria-hidden": null}, "element": {}},
+    {"name": "Spaces of another script around a text", "frame": "Assistant", "sent": {"label": "\u00a0Name\ufeff"}, "tag": "input", "role": null, "alt": null, "control": {"aria-label": "Name", "aria-labelledby": null, "aria-hidden": null}, "element": {}},
     {"name": "A number as the label", "frame": "Assistant", "sent": {"label": 7}, "tag": "input", "role": null, "alt": null, "control": {"aria-label": "7", "aria-labelledby": null, "aria-hidden": null}, "element": {}},
     {"name": "Null, which the data gives for what is not there", "frame": "Assistant", "sent": {"label": null, "description": null, "hidden": null}, "tag": "div", "role": null, "alt": null, "control": {}, "element": {}},
     {"name": "A live that there is not", "frame": "Assistant", "sent": {"live": "rude"}, "tag": "span", "role": null, "alt": null, "control": {}, "element": {}},

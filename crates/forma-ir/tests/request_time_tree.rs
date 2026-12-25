@@ -293,6 +293,24 @@ fn child_refusal(row: usize, reason: ListKeyReason) -> IrError {
 // ---------------------------------------------------------------------------
 
 #[test]
+fn a_caller_whose_page_makes_the_text_nodes_gets_nothing_in_the_place_of_an_empty_text() {
+    let view = view("Label");
+    let html = |holds: bool, words: &str| {
+        let walked = walk_children(ArrangementLimits::default(), |children| {
+            let mut component = label(&view, "a", words);
+            component.holds_empty_texts = holds;
+            children.component(component, &mut nothing)
+        });
+        walked.expect("it renders").html
+    };
+    assert!(html(true, "").contains("<!--f:t0-->\u{200B}<!--/f:t0-->"));
+    assert!(html(false, "").contains("<!--f:t0--><!--/f:t0-->"));
+    // A text of that one character is a text.
+    assert_eq!(html(false, "\u{200B}"), html(true, ""));
+    assert_eq!(html(false, "Milk"), html(true, "Milk"));
+}
+
+#[test]
 fn a_nested_surface_with_a_list_renders_with_adoption_markers() {
     let output = surface(ArrangementLimits::default()).expect("the surface renders");
     // Each child position is a keyed list: the same marker pair everywhere,

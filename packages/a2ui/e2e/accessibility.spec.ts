@@ -304,6 +304,12 @@ test('a name that an agent gives to a part of a button does not hide what the bu
   }
 });
 
+test('a button with a name from the agent says that the film in it is not there, once that is known', async ({ page, problems }) => {
+  await draw(page, [{ id: 'root', component: 'Button', child: 'film', action: { event: { name: 'go' } }, '@accessibility': { label: 'The tour' } }, { id: 'film', component: 'Video', url: `${CDN}/gone.mp4` }]);
+  await expect.poll(async () => { const { name, description } = await toldOf(page, '[data-a2ui-id=root]'); return [name, description]; }).toEqual(['The tour', 'This video is not available.']);
+  forget(problems);
+});
+
 test('while a picker is filtered, a person hears how many are left, once they stop typing', async ({ page }) => {
   const options = Array.from({ length: 12 }, (_, index) => ({ label: `Option ${index + 1}`, value: String(index) }));
   await draw(page, [{ id: 'root', component: 'ChoicePicker', label: 'Which', filterable: true, options, value: at('/v') }], { v: [] });

@@ -227,9 +227,9 @@ function settle(view: View, instance: Held, context: Context, element: Element):
       write(control, named);
       write(element, around);
     }
-    // The control may be another one later, and so may its error and the words on it.
+    // The control may be another one later, and so may its error and the words on it. A sentence that was hidden is one of them.
     const isWatched = pressed.size > 0 || ((now.label ?? now.description) !== undefined && (control !== element || over.get(element)?.has('aria-describedby') === true || element.matches('button, fieldset')));
-    if (isWatched) watch.observe(element, { subtree: true, childList: true, characterData: true, attributeFilter: ['role'] });
+    if (isWatched) watch.observe(element, { subtree: true, childList: true, characterData: true, attributeFilter: ['role', 'hidden'] });
     else watch.disconnect();
   };
 
