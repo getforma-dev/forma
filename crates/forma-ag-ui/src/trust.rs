@@ -556,6 +556,37 @@ pub fn reads_as<T: DeserializeOwned>(value: &Value) -> bool {
     T::deserialize(value).is_ok()
 }
 
+/// A stored state is of a shape that this version of the application cannot read,
+/// such as one of a later release after a rollback. **It is not an empty state**: a
+/// run that started from an empty one would save over the real one. As a
+/// [`Rejection`] it is an HTTP 500 with the code `STATE_UNREADABLE`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unreadable;
+
+impl fmt::Display for Unreadable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a stored state is of a shape that this version cannot read")
+    }
+}
+
+impl std::error::Error for Unreadable {}
+
+impl From<Unreadable> for Rejection {
+    fn from(_: Unreadable) -> Self {
+        Self::StateUnreadable
+    }
+}
+
+/// The state that a thread has, and the default if no run has left any.
+pub(crate) fn read_state<S: DeserializeOwned + Default>(
+    stored: Option<&Value>,
+) -> Result<S, Unreadable> {
+    stored.map_or_else(
+        || Ok(S::default()),
+        |state| S::deserialize(state).map_err(|_| Unreadable),
+    )
+}
+
 /// Whether the content of a tool result is text that reads as a `T` in JSON. A
 /// check for [`allow_page_tool`](DefaultTrustPolicy::allow_page_tool).
 ///
@@ -596,6 +627,9 @@ pub struct TrustedInput {
     pub(crate) last_state: Option<Value>,
     /// Whether the page has all that was said, by a run that came to its end.
     pub(crate) page_is_current: bool,
+    /// Whether the page holds the state that the run starts from. Not a page that is older
+    /// than a thread whose state is the server's.
+    pub(crate) page_has_state: bool,
     /// Where its run is on record, if the endpoint has an audit log.
     pub(crate) audit: Option<RunAudit>,
 }
@@ -744,6 +778,22 @@ impl TrustedInput {
     #[must_use]
     pub fn state(&self) -> &Value {
         &self.state
+    }
+
+    /// The state the run starts from, as a type of the application's. Where no run
+    /// has left one, and the page sent none, it is the default of the type.
+    ///
+    /// # Errors
+    ///
+    /// [`Unreadable`] when the thread has a state that this version cannot read,
+    /// whatever the page sent: nothing may be saved over it. `?` makes the HTTP 500
+    /// of it in a handler.
+    pub fn state_as<S: DeserializeOwned + Default>(&self) -> Result<S, Unreadable> {
+        let kept = read_state::<S>(self.last_state.as_ref())?;
+        if self.state.as_object().is_some_and(Map::is_empty) {
+            return Ok(kept);
+        }
+        S::deserialize(&self.state).map_err(|_| Unreadable)
     }
 
     /// The context entries the application allows.

@@ -16,6 +16,7 @@ use axum::http::uri::Authority;
 use axum::http::{header, HeaderMap, HeaderName, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use futures_core::Stream;
+use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
 use tokio::sync::oneshot;
 use tokio::time::{sleep, timeout};
@@ -122,6 +123,7 @@ pub struct RunEndpoint {
     gate: Arc<Gate>,
     origins: Vec<WebOrigin>,
     unmarked: bool,
+    state_from_thread: bool,
 }
 
 impl fmt::Debug for RunEndpoint {
@@ -130,6 +132,7 @@ impl fmt::Debug for RunEndpoint {
             .field("limits", &self.limits)
             .field("origins", &self.origins)
             .field("unmarked", &self.unmarked)
+            .field("state_from_thread", &self.state_from_thread)
             .finish_non_exhaustive()
     }
 }
@@ -146,6 +149,7 @@ impl RunEndpoint {
             gate: Arc::default(),
             origins: Vec::new(),
             unmarked: false,
+            state_from_thread: false,
         }
     }
 
@@ -198,6 +202,30 @@ impl RunEndpoint {
     pub fn allow_requests_without_origin(mut self) -> Self {
         self.unmarked = true;
         self
+    }
+
+    /// Makes the state the server's. Each run starts from the state that the thread
+    /// has, and only a run changes it. **What a request carries as `state` is not
+    /// read**: not checked, not compared, not kept. So a page that is older than its
+    /// thread, such as a second tab, cannot save its state over a newer one, and
+    /// there is no bound to set for what a page may send.
+    ///
+    /// Without the state, the page has another way to say that it has what the
+    /// thread's last run left: it names that run as the `parentRunId` of its
+    /// request. [`TrustedInput::page_shows`] is true only then, so a page that
+    /// names no run, or an older one, is sent everything again and no changes.
+    /// `conversation` of `@getforma/a2ui/conversation` names it.
+    #[must_use]
+    pub fn state_from_thread(mut self) -> Self {
+        self.state_from_thread = true;
+        self
+    }
+
+    /// The store of the threads, for a handler that has no run: the one that draws
+    /// a page from a thread, or the one that deletes a conversation.
+    #[must_use]
+    pub fn store(&self) -> Arc<dyn ThreadStore> {
+        Arc::clone(&self.store)
     }
 
     /// What is decided before anything of the body is read.
@@ -427,7 +455,22 @@ where
     type Rejection = Response;
 
     async fn from_request(request: Request, state: &S) -> Result<Self, Response> {
-        let endpoint = RunEndpoint::from_ref(state);
+        Self::read(RunEndpoint::from_ref(state), request, state).await
+    }
+}
+
+impl<O: Owner + Send> RunRequest<O> {
+    /// Checks a request as the extractor does, for a handler that holds its endpoint
+    /// itself and not in the router's state.
+    ///
+    /// # Errors
+    ///
+    /// A [`Rejection`], or the one of the owner's extractor, as a response.
+    pub async fn read<S>(endpoint: RunEndpoint, request: Request, state: &S) -> Result<Self, Response>
+    where
+        S: Send + Sync,
+        O: FromRequestParts<S>,
+    {
         let (mut parts, body) = request.into_parts();
         endpoint
             .check_head(&parts)
@@ -490,6 +533,14 @@ impl<O: Owner> RunRequest<O> {
                 Message::Assistant(message) => message.tool_calls.is_some(),
                 _ => false,
             });
+        // The state is the server's then, and nothing of the page's is read.
+        if endpoint.state_from_thread {
+            request.state = None;
+        }
+        // The page says that it has what the thread's last run left.
+        let follows_last = thread
+            .last_run()
+            .is_some_and(|last| request.parent_run_id.as_deref() == Some(last));
         let ids_on_the_page = request.messages.iter().filter_map(id_of);
         let named: BTreeSet<String> = ids_on_the_page.map(str::to_owned).collect();
         let is_behind = is_replay || thread.says_more_than(&request.messages, has_tools);
@@ -511,11 +562,13 @@ impl<O: Owner> RunRequest<O> {
             _ => None,
         };
         let mut admitted = endpoint.policy.admit(request, &thread)?;
-        if let Some(state) = thread.state().filter(|_| is_behind) {
+        let is_servers = is_behind || endpoint.state_from_thread;
+        if let Some(state) = thread.state().filter(|_| is_servers) {
             admitted.state = state.clone();
         }
         let last_state = thread.state().cloned();
-        let page_is_current = !is_behind && !thread.is_cut();
+        let is_stale = endpoint.state_from_thread && !follows_last;
+        let page_is_current = !is_behind && !thread.is_cut() && !is_stale;
         let input = |thread: &Thread, admitted: Admitted| TrustedInput {
             thread_id: ids.thread_id.clone(),
             run_id: ids.run_id.clone(),
@@ -532,6 +585,7 @@ impl<O: Owner> RunRequest<O> {
             kept: thread.all_kept().clone(),
             last_state,
             page_is_current,
+            page_has_state: !is_stale,
             audit: None,
         };
         if is_replay {
@@ -614,6 +668,126 @@ impl<O: Owner> RunRequest<O> {
             lease: Some(lease),
             key,
         })
+    }
+}
+
+/// A run request for a thread that is this owner's by the application's word. Only
+/// [`RunRequest::owning`] makes one.
+///
+/// What reads the thread as the application's own data takes this, and no
+/// [`RunRequest`]: the typed state ([`state`](Self::state)) here, and the surfaces
+/// of `forma-a2ui`. So a handler that leaves the decision out does not compile.
+#[derive(Debug)]
+pub struct ThreadRequest<O>(RunRequest<O>);
+
+impl<O> RunRequest<O> {
+    /// Says whose thread it is. `owns` gets the owner and the id of the thread that
+    /// the request names, and says whether that thread is this owner's.
+    ///
+    /// **A thread id is the page's word.** The store keeps threads by owner, so
+    /// nobody reads the thread of another. But a page stays open when somebody else
+    /// signs in on the same browser, and what is pressed there then would be done to
+    /// the thread of the new person. Only the id tells: give each person ids of
+    /// their own, never a constant, and say here which ones those are.
+    ///
+    /// ```
+    /// # use forma_ag_ui::{Rejection, RunRequest, ThreadRequest};
+    /// # struct Session { conversations: Vec<String> }
+    /// fn theirs(request: RunRequest<Session>) -> Result<ThreadRequest<Session>, Rejection> {
+    ///     request.owning(|session, thread_id| session.conversations.iter().any(|id| id == thread_id))
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Rejection::ThreadNotYours`], an HTTP 403 with the code `THREAD_NOT_YOURS`.
+    /// Nothing has been kept by then.
+    pub fn owning(self, owns: impl FnOnce(&O, &str) -> bool) -> Result<ThreadRequest<O>, Rejection> {
+        if owns(&self.owner, self.input.thread_id()) {
+            Ok(ThreadRequest(self))
+        } else {
+            Err(Rejection::ThreadNotYours)
+        }
+    }
+}
+
+impl<O> ThreadRequest<O> {
+    /// Who is asking.
+    pub fn owner(&self) -> &O {
+        &self.0.owner
+    }
+
+    /// What the server takes from the request: see [`RunRequest::input`].
+    pub fn input(&self) -> &TrustedInput {
+        &self.0.input
+    }
+
+    /// The state that the run starts from, as a type of the application's: see
+    /// [`TrustedInput::state_as`].
+    ///
+    /// # Errors
+    ///
+    /// [`Rejection::StateUnreadable`] when this version cannot read it.
+    pub fn state<S: DeserializeOwned + Default>(&self) -> Result<S, Rejection> {
+        Ok(self.0.input.state_as()?)
+    }
+
+    /// Starts the run and gives its response: see [`RunRequest::respond`].
+    ///
+    /// # Errors
+    ///
+    /// When the thread cannot be saved. No run has started then.
+    pub async fn respond<W, F>(self, work: W) -> Result<RunStream, Rejection>
+    where
+        W: FnOnce(TrustedInput, Run<ThreadSink>) -> F + Send + 'static,
+        F: Future<Output = ()> + Send + 'static,
+    {
+        self.0.respond(work).await
+    }
+
+    /// As [`respond`](Self::respond), for work that needs to know who asked: it is given the owner too.
+    ///
+    /// # Errors
+    ///
+    /// When the thread cannot be saved. No run has started then.
+    pub async fn respond_as<W, F>(self, work: W) -> Result<RunStream, Rejection>
+    where
+        O: Send + 'static,
+        W: FnOnce(O, TrustedInput, Run<ThreadSink>) -> F + Send + 'static,
+        F: Future<Output = ()> + Send + 'static,
+    {
+        let RunRequest {
+            owner,
+            input,
+            ids,
+            dropped,
+            head,
+            thread,
+            revision,
+            ignored,
+            consents,
+            store,
+            lease,
+            slot,
+            key,
+        } = self.0;
+        let request = RunRequest {
+            owner: (),
+            input,
+            ids,
+            dropped,
+            head,
+            thread,
+            revision,
+            ignored,
+            consents,
+            store,
+            lease,
+            slot,
+            key,
+        };
+        let respond = request.respond(move |input, run| work(owner, input, run));
+        respond.await
     }
 }
 
@@ -735,7 +909,9 @@ impl<O> RunRequest<O> {
             Ok(RunStream::spawn(move |page| {
                 // Now, and not when the work is first polled: if the page has left by then it
                 // never is, and the run still has to end.
-                let state = Some(input.state.clone());
+                // A page that is older than its thread has another state, so no change of it is
+                // sent before a snapshot.
+                let state = input.page_has_state.then(|| input.state.clone());
                 let run = Run::open(ThreadSink::new(page, open), ids, &page_tools, state);
                 async move {
                     // On an error the run is dropped, which ends the stream.
