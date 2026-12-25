@@ -121,6 +121,17 @@
       "forma": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/options"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options"},{"code":"INVALID_RESERVED_KEY","path":"/components/0"},{"code":"VALIDATION_FAILED","path":"/components/0"}],
       "permissive": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/options"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@call"},{"code":"INVALID_RESERVED_KEY","path":"/components/0"},{"code":"VALIDATION_FAILED","path":"/components/0"}],
       "strict": [null,{"code":"INVALID_RESERVED_KEY","path":"/components/0/options"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options/@path"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/options"},{"code":"INVALID_RESERVED_KEY","path":"/components/0"},{"code":"VALIDATION_FAILED","path":"/components/0"}]
+    },
+    {
+      "name": "an argument may have any name that is a Unicode identifier, also one that JavaScript objects inherit",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:settings"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","value":{"@call":"pick","args":{"__proto__":{"a":1},"constructor":2}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","value":{"@call":"pick","args":{"not-one":1}}}]}}
+      ],
+      "forma": [null,null,{"code":"VALIDATION_FAILED","path":"/components/0/value/args/not-one"}],
+      "permissive": [null,null,{"code":"VALIDATION_FAILED","path":"/components/0/value/args/not-one"}],
+      "strict": [null,null,{"code":"VALIDATION_FAILED","path":"/components/0/value/args/not-one"}]
     }
   ]
 }

@@ -192,14 +192,18 @@ impl Catalog {
     }
 }
 
-/// Whether a name is a Unicode identifier (UAX #31), as every name in a catalog and every id must be.
+/// Whether a name may stand in a catalog or be an id: a Unicode identifier that no JavaScript object inherits.
 pub(crate) fn is_identifier(name: &str) -> bool {
+    is_unicode_identifier(name) && !is_prototype_key(name)
+}
+
+/// UAX #31, as the standard has it for every name. `__proto__` is one.
+pub(crate) fn is_unicode_identifier(name: &str) -> bool {
     let mut characters = name.chars();
     characters
         .next()
         .is_some_and(|first| first == '_' || unicode_ident::is_xid_start(first))
         && characters.all(unicode_ident::is_xid_continue)
-        && !is_prototype_key(name)
 }
 
 fn named(name: &str, path: &str) -> Result<(), CatalogError> {
