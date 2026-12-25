@@ -55,6 +55,8 @@ Counts report nodes, walked bytes, list rows and **walker time**. The time exclu
 
 RenderCtx preserves the document's typed homes: title/body class, policy extensions, head links and manifest preloads; `with_config_json(Value)` writes a nonced assignment of escaped JSON on JS-enabled SSR or Browser routes, `with_personality_css` applies the existing style-end-tag escaping, and `with_body_prefix(RawHtml::trusted(...))` writes explicitly reviewed markup. Plain-string prefixes, handler scripts and caller-supplied nonces are unavailable. Raw entries remain subject to the application's reviewed allowlist.
 
+`RenderCtx::with_place("orders", html)` puts reviewed markup into a place of the page: the one element its author wrote as `<div data-forma-place="orders"></div>`, outside every island. It is for markup that a checked writer made for this one response, such as a surface that an agent drew (`forma_a2ui::server::with_surface`). The place is looked for in each response's markup, and a page without it, with two of it, or with it in another shape or inside an island is not sent (`RENDER-106`, which names the place). What is given a second time for a name stands after the first. Inside a native navigation group a full document has its places filled, and the answer to a navigation has them empty, so the page draws there itself. `RenderCtx::with_lang("de")` sets `<html lang>`, which is `en` without it.
+
 ## Response and explicit browser mode
 
 `PageResponse` keeps HTML, a fresh nonce, enforced CSP, no-store and document security headers together. Axum's IntoResponse sends them. Its fields are private; `into_parts_unchecked` is the named reviewed integration exit. The named preview frame policy retains its separate documented overrides.

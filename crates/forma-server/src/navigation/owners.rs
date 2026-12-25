@@ -311,7 +311,17 @@ impl NavigationBranch {
         let mut instances = Vec::new();
         let mut bodies = Vec::new();
         for owner in &self.owners {
-            bodies.push(reindex(&owner.body, &owner.markup.states, instances.len()));
+            let body = reindex(&owner.body, &owner.markup.states, instances.len());
+            // A full document may hold what the answer to a navigation may not, so its places are filled.
+            // Each was held to the rule when the owner was rendered.
+            let body = crate::place::fill(body, owner.ctx.places()).map_err(|problem| {
+                RenderError::Place {
+                    route: owner.route.clone(),
+                    place: problem.place,
+                    message: problem.message.into(),
+                }
+            })?;
+            bodies.push(body);
             instances.extend(
                 owner.state["i"]
                     .as_array()

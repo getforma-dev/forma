@@ -39,6 +39,8 @@ pub struct RenderCtx {
     config_json: Option<serde_json::Value>,
     personality_css: Option<String>,
     body_prefix: Option<crate::RawHtml>,
+    places: Vec<crate::place::Given>,
+    lang: Option<String>,
 }
 
 impl RenderCtx {
@@ -100,6 +102,54 @@ impl RenderCtx {
     pub fn with_body_prefix(mut self, html: crate::RawHtml) -> Self {
         self.body_prefix = Some(html);
         self
+    }
+
+    /// Put reviewed markup into a place of the page: the one element that its author wrote as
+    /// `<div data-forma-place="orders"></div>`, outside every island. What is given a second time for one name
+    /// stands after the first.
+    ///
+    /// The place is looked for in the markup of each response, as the outlet of native navigation is. A page that
+    /// has no such element, has two, or has it in another shape or inside an island is not sent:
+    /// [`RenderError::Place`] names the place. A page whose handler names no place keeps every byte.
+    ///
+    /// It is for markup that a checked writer made and that belongs to this one response, such as a surface an
+    /// agent drew for this person (`forma_a2ui::server::with_surface`). An island of the page cannot be put on
+    /// the place or around it: the page's own markup does not describe what stands in it.
+    ///
+    /// **Native navigation.** An owner is sent in two forms. In a full document its places are filled. In the
+    /// answer to a navigation they stay empty, because that markup may hold no script, no style and no media: the
+    /// page draws there itself. So the code that draws belongs to the one script of the group, with everything it
+    /// imports: no navigation loads another.
+    ///
+    /// Like every raw entry, each call site belongs on the application's raw-entry allowlist (`forma-raw-lint`).
+    ///
+    /// Verified by: crates/forma-server/tests/internal_renderer/places.rs > "a_place_holds_what_the_handler_gave_it_and_the_rest_of_the_page_keeps_every_byte"
+    #[must_use]
+    pub fn with_place(mut self, name: impl Into<String>, html: crate::RawHtml) -> Self {
+        self.places.push(crate::place::Given {
+            place: name.into(),
+            html,
+        });
+        self
+    }
+
+    /// The language of this response, for `<html lang>`: a BCP 47 tag such as `de` or `pt-BR`, escaped as an
+    /// attribute. Without this call the document says `en`, as every document did before.
+    ///
+    /// Verified by: crates/forma-server/tests/internal_renderer/places.rs > "the_document_says_the_language_that_the_handler_set_and_en_without_one"
+    #[must_use]
+    pub fn with_lang(mut self, lang: impl Into<String>) -> Self {
+        self.lang = Some(lang.into());
+        self
+    }
+
+    /// The language that [`with_lang`](Self::with_lang) set, if any.
+    pub fn lang(&self) -> Option<&str> {
+        self.lang.as_deref()
+    }
+
+    pub(crate) fn places(&self) -> &[crate::place::Given] {
+        &self.places
     }
 
     pub(crate) fn config_json(&self) -> Option<&serde_json::Value> {
@@ -206,6 +256,7 @@ impl RenderCtx {
 /// | RENDER-101 | [`MissingModule`](RenderError::MissingModule) | The config has no module or no slots to render |
 /// | RENDER-104 | [`Manifest`](RenderError::Manifest) | Invalid manifest or referenced integrity |
 /// | RENDER-105 | [`StaticRoute`](RenderError::StaticRoute) | A static SSR route requires JavaScript for islands, configuration or preloads |
+/// | RENDER-106 | [`Place`](RenderError::Place) | A place that the handler filled is not one empty element of the page |
 /// | RENDER-103 | [`RouteMode`](RenderError::RouteMode) | A shell route is absent or not Browser |
 /// | RENDER-406 | [`Unfinalized`](RenderError::Unfinalized) | Required startup finalization is incomplete |
 /// | RENDER-102 | [`Walk`](RenderError::Walk) | The walk refused the module or its data |
@@ -238,6 +289,17 @@ pub enum RenderError {
         /// The requested route.
         route: String,
         /// The incompatible island, configuration or preload contract.
+        message: String,
+    },
+    /// RENDER-106: the handler filled a place that the page does not have exactly once, as one empty `div`
+    /// outside every island. Nothing is sent: [`RenderCtx::with_place`].
+    #[non_exhaustive]
+    Place {
+        /// The requested route.
+        route: String,
+        /// The name of the place.
+        place: String,
+        /// What is wrong with it.
         message: String,
     },
     /// RENDER-104: manifest or referenced resource integrity is invalid.
@@ -359,6 +421,7 @@ impl RenderError {
             #[cfg(feature = "navigation")]
             RenderError::Navigation { .. } => "RENDER-601",
             RenderError::StaticRoute { .. } => "RENDER-105",
+            RenderError::Place { .. } => "RENDER-106",
             RenderError::Manifest { .. } => "RENDER-104",
             RenderError::RouteMode { .. } => "RENDER-103",
             RenderError::Unfinalized { .. } => "RENDER-406",
@@ -393,6 +456,7 @@ impl RenderError {
             #[cfg(feature = "navigation")]
             RenderError::Navigation { route, .. } => route,
             RenderError::StaticRoute { route, .. }
+            | RenderError::Place { route, .. }
             | RenderError::Manifest { route, .. }
             | RenderError::RouteMode { route }
             | RenderError::Unfinalized { route } => route,
@@ -459,6 +523,7 @@ impl fmt::Display for RenderError {
             RenderError::StaticRoute { message, .. } | RenderError::Manifest { message, .. } => {
                 write!(f, ": {message}")
             }
+            RenderError::Place { place, message, .. } => write!(f, ": place {place:?}: {message}"),
             RenderError::RouteMode { .. } => {
                 write!(f, ": route is not explicitly browser-rendered")
             }
@@ -754,6 +819,18 @@ fn render(
         counts,
         output_limit,
     } = render_content(config, ctx, draw, root)?;
+    let ssr_body = match ssr_body {
+        Some(body) => Some(
+            crate::place::fill(body, ctx.places())
+                .map_err(|problem| refused_place(config, problem))?,
+        ),
+        // A route that the browser renders has no markup of the server's, and so no place.
+        None => {
+            crate::place::check("", ctx.places())
+                .map_err(|problem| refused_place(config, problem))?;
+            None
+        }
+    };
     let html = crate::template::write_document(
         config,
         &nonce,
@@ -774,6 +851,17 @@ fn render(
         response
     };
     Ok(response)
+}
+
+pub(crate) fn refused_place(
+    config: &PageConfig,
+    problem: crate::place::PlaceProblem,
+) -> RenderError {
+    RenderError::Place {
+        route: config.route_pattern.into(),
+        place: problem.place,
+        message: problem.message.into(),
+    }
 }
 
 /// The experimental representation uses the exact same checked walk as documents.
@@ -799,6 +887,9 @@ pub(crate) fn render_bound_navigation(
     if let Some(reason) = content.policy.relaxed() {
         csp::log_relaxation(config.route_pattern, reason);
     }
+    // The answer to a navigation may hold no script, style or media, so a place stays empty in it.
+    crate::place::check(content.ssr_body.as_deref().unwrap_or(""), ctx.places())
+        .map_err(|problem| refused_place(config, problem))?;
     crate::navigation::NavigationResponse::from_render(
         config,
         ctx,
@@ -834,6 +925,9 @@ pub(crate) fn render_bound_owner(
     if let Some(reason) = content.policy.relaxed() {
         csp::log_relaxation(config.route_pattern, reason);
     }
+    // Held to the rule here, and filled only when the owner goes out in a full document.
+    crate::place::check(content.ssr_body.as_deref().unwrap_or(""), ctx.places())
+        .map_err(|problem| refused_place(config, problem))?;
     crate::NavigationOwner::from_render(config, ctx, module, values, reuse_key, content)
 }
 
