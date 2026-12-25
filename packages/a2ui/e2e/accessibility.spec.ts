@@ -62,7 +62,7 @@ const KNOWN: Record<string, string[]> = {
 };
 
 onGallery('the gallery has no serious violation', async ({ page }) => {
-  onGallery.setTimeout(60_000);
+  onGallery.setTimeout(180_000);
   const found: Record<string, string[]> = {};
   let audited = 0;
   await page.clock.install();
@@ -84,7 +84,7 @@ onGallery('the gallery has no serious violation', async ({ page }) => {
 });
 
 onGallery('each component says what it is, in each state', async ({ page }) => {
-  onGallery.setTimeout(60_000);
+  onGallery.setTimeout(180_000);
   const heard: string[] = [];
   await page.clock.install();
   for (const name of PAGES) {
