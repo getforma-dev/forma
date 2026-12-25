@@ -1,0 +1,57 @@
+{
+  "Figure": {
+    "derive": {
+      "said": {
+        "inPage": ""
+      },
+      "change": {
+        "inPage": ""
+      },
+      "direction": {
+        "inPage": "none"
+      },
+      "tone": {
+        "inPage": "plain"
+      },
+      "read": {
+        "inPage": ""
+      },
+      "lang": {
+        "inPage": ""
+      }
+    }
+  },
+  "Table": {
+    "keys": {
+      "data.columns": "key",
+      "data.rows": "key",
+      "data.rows.cells": "@index"
+    },
+    "derive": {
+      "data.rows.said": {
+        "inPage": ""
+      },
+      "data.rows.cells.said": {
+        "inPage": ""
+      },
+      "count": {
+        "inPage": ""
+      },
+      "offer": {
+        "inPage": ""
+      },
+      "whole": {
+        "inPage": true
+      },
+      "hint": {
+        "inPage": ""
+      },
+      "read": {
+        "inPage": ""
+      },
+      "lang": {
+        "inPage": ""
+      }
+    }
+  }
+}

@@ -1,0 +1,4252 @@
+{
+ "version": 1,
+ "entries": [
+  {
+   "id": "figure-up",
+   "page": "Figure",
+   "state": "default",
+   "name": "A number that rose, where more is good news",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "figure-up",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Figure",
+        "label": "Parcels delivered",
+        "figure": {
+         "@path": "/app/figure"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "figure": {
+         "value": 48210,
+         "previous": 45310,
+         "period": "week 49",
+         "good": "up",
+         "asOf": "2026-12-14T06:00:00Z"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "figure-down",
+   "page": "Figure",
+   "state": "down",
+   "name": "A sum of money that fell, where less is bad news",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "figure-down",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Figure",
+        "label": "Revenue this week",
+        "figure": {
+         "@path": "/app/figure"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "figure": {
+         "value": 181440.5,
+         "unit": "EUR",
+         "previous": 196200,
+         "period": "week 49",
+         "good": "up"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "figure-less-is-good",
+   "page": "Figure",
+   "state": "good",
+   "name": "A number that fell, where less is good news",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "figure-less-is-good",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Figure",
+        "label": "Parcels lost",
+        "figure": {
+         "@path": "/app/figure"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "figure": {
+         "value": 12,
+         "previous": 19,
+         "period": "November",
+         "good": "down"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "figure-points",
+   "page": "Figure",
+   "state": "percent",
+   "name": "A percentage: its change is in points",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "figure-points",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Figure",
+        "label": "Delivered on the first try",
+        "figure": {
+         "@path": "/app/figure"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "figure": {
+         "value": 96.2,
+         "unit": "percent",
+         "previous": 95,
+         "period": "November",
+         "good": "up"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "figure-same",
+   "page": "Figure",
+   "state": "same",
+   "name": "The same number as before",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "figure-same",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Figure",
+        "label": "Depots open",
+        "figure": {
+         "@path": "/app/figure"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "figure": {
+         "value": 5,
+         "previous": 5,
+         "period": "last month"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "figure-alone",
+   "page": "Figure",
+   "state": "plain",
+   "name": "No number of the period before, and a unit of its own",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "figure-alone",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Figure",
+        "label": "Heaviest parcel",
+        "figure": {
+         "@path": "/app/figure"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "figure": {
+         "value": 31.5,
+         "unit": "kg"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "figure-from-nothing",
+   "page": "Figure",
+   "state": "zero",
+   "name": "From 0 there is no percentage",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "figure-from-nothing",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Figure",
+        "label": "Returns",
+        "figure": {
+         "@path": "/app/figure"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "figure": {
+         "value": 3,
+         "previous": 0,
+         "period": "week 49",
+         "good": "down"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "figure-own-text",
+   "page": "Figure",
+   "state": "text",
+   "name": "The application writes the number itself",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "figure-own-text",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Figure",
+        "label": "Average route",
+        "figure": {
+         "@path": "/app/figure"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "figure": {
+         "value": 7.4,
+         "text": "7 h 24 min",
+         "previous": 7.9,
+         "period": "week 49",
+         "good": "down"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "figure-absent",
+   "page": "Figure",
+   "state": "absent",
+   "name": "Nothing at its path yet",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "figure-absent",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Figure",
+        "label": "Parcels delivered",
+        "figure": {
+         "@path": "/app/figure"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "figure-long",
+   "page": "Figure",
+   "state": "long",
+   "name": "A long name and a large number",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "figure-long",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Figure",
+        "label": "Parcels delivered to addresses outside of the city since the depot at Northgate opened",
+        "figure": {
+         "@path": "/app/figure"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "figure": {
+         "value": 1234567890.25,
+         "unit": "EUR",
+         "previous": 987654321,
+         "period": "the twelve months before that",
+         "good": "up"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "figure-rtl",
+   "page": "Figure",
+   "state": "rtl",
+   "name": "From right to left",
+   "direction": "rtl",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "figure-rtl",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Figure",
+        "label": "الطرود المسلّمة",
+        "figure": {
+         "@path": "/app/figure"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "figure": {
+         "value": 48210,
+         "previous": 45310,
+         "period": "الأسبوع 49",
+         "good": "up"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "table-default",
+   "page": "Table",
+   "state": "default",
+   "name": "Shares, numbers with units, a day, and cells with nothing in them",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "table-default",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Table",
+        "title": "Parcels by depot, week 50",
+        "data": {
+         "@path": "/app/table"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "table": {
+         "asOf": "2026-12-14T06:00:00Z",
+         "source": "dispatch log",
+         "columns": [
+          {
+           "key": "depot",
+           "label": "Depot"
+          },
+          {
+           "key": "parcelsShare",
+           "label": "Share",
+           "kind": "number",
+           "unit": "percent"
+          },
+          {
+           "key": "parcels",
+           "label": "Parcels",
+           "kind": "number",
+           "sorted": "descending"
+          },
+          {
+           "key": "revenue",
+           "label": "Revenue",
+           "kind": "number",
+           "unit": "EUR"
+          },
+          {
+           "key": "late",
+           "label": "Late",
+           "kind": "number",
+           "unit": "percent"
+          },
+          {
+           "key": "opened",
+           "label": "Opened",
+           "kind": "date"
+          }
+         ],
+         "rows": [
+          {
+           "key": "Northgate",
+           "name": "Northgate",
+           "cells": [
+            {
+             "value": 28.4
+            },
+            {
+             "value": 12840
+            },
+            {
+             "value": 51360.5
+            },
+            {
+             "value": 0.4
+            },
+            {
+             "text": "2021-11-15"
+            }
+           ]
+          },
+          {
+           "key": "Harbour",
+           "name": "Harbour",
+           "cells": [
+            {
+             "value": 21.8
+            },
+            {
+             "value": 9870
+            },
+            {
+             "value": 39480
+            },
+            {
+             "value": 1.5
+            },
+            {
+             "text": "2019-03-01"
+            }
+           ]
+          },
+          {
+           "key": "Quayside",
+           "name": "Quayside",
+           "cells": [
+            {
+             "value": 20.6
+            },
+            {
+             "value": 9310
+            },
+            {
+             "value": -1250.75
+            },
+            {
+             "value": 2.25
+            },
+            {
+             "text": "2023-06-12"
+            }
+           ]
+          },
+          {
+           "key": "Eastfield",
+           "name": "Eastfield",
+           "cells": [
+            {
+             "value": 16.6
+            },
+            {
+             "value": 7490
+            },
+            {},
+            {},
+            {
+             "text": "2024-09-02"
+            }
+           ]
+          },
+          {
+           "key": "Hillcrest",
+           "name": "Hillcrest",
+           "cells": [
+            {
+             "value": 12.6
+            },
+            {
+             "value": 5690
+            },
+            {
+             "value": 22760
+            },
+            {
+             "value": 0
+            },
+            {}
+           ]
+          }
+         ]
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "table-sortable",
+   "page": "Table",
+   "state": "sortable",
+   "name": "Its headings sort: the rows stand by the third column, largest first",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "table-sortable",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Table",
+        "title": "Parcels by depot, week 50",
+        "data": {
+         "@path": "/app/table"
+        },
+        "sortBy": {
+         "@path": "/sort/by"
+        },
+        "descending": {
+         "@path": "/sort/descending"
+        },
+        "sort": {
+         "event": {
+          "name": "sort_rows",
+          "context": {
+           "by": {
+            "@path": "/sort/by"
+           },
+           "descending": {
+            "@path": "/sort/descending"
+           }
+          }
+         }
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "table": {
+         "asOf": "2026-12-14T06:00:00Z",
+         "source": "dispatch log",
+         "columns": [
+          {
+           "key": "depot",
+           "label": "Depot"
+          },
+          {
+           "key": "parcelsShare",
+           "label": "Share",
+           "kind": "number",
+           "unit": "percent"
+          },
+          {
+           "key": "parcels",
+           "label": "Parcels",
+           "kind": "number",
+           "sorted": "descending"
+          },
+          {
+           "key": "revenue",
+           "label": "Revenue",
+           "kind": "number",
+           "unit": "EUR"
+          },
+          {
+           "key": "late",
+           "label": "Late",
+           "kind": "number",
+           "unit": "percent"
+          },
+          {
+           "key": "opened",
+           "label": "Opened",
+           "kind": "date"
+          }
+         ],
+         "rows": [
+          {
+           "key": "Northgate",
+           "name": "Northgate",
+           "cells": [
+            {
+             "value": 28.4
+            },
+            {
+             "value": 12840
+            },
+            {
+             "value": 51360.5
+            },
+            {
+             "value": 0.4
+            },
+            {
+             "text": "2021-11-15"
+            }
+           ]
+          },
+          {
+           "key": "Harbour",
+           "name": "Harbour",
+           "cells": [
+            {
+             "value": 21.8
+            },
+            {
+             "value": 9870
+            },
+            {
+             "value": 39480
+            },
+            {
+             "value": 1.5
+            },
+            {
+             "text": "2019-03-01"
+            }
+           ]
+          },
+          {
+           "key": "Quayside",
+           "name": "Quayside",
+           "cells": [
+            {
+             "value": 20.6
+            },
+            {
+             "value": 9310
+            },
+            {
+             "value": -1250.75
+            },
+            {
+             "value": 2.25
+            },
+            {
+             "text": "2023-06-12"
+            }
+           ]
+          },
+          {
+           "key": "Eastfield",
+           "name": "Eastfield",
+           "cells": [
+            {
+             "value": 16.6
+            },
+            {
+             "value": 7490
+            },
+            {},
+            {},
+            {
+             "text": "2024-09-02"
+            }
+           ]
+          },
+          {
+           "key": "Hillcrest",
+           "name": "Hillcrest",
+           "cells": [
+            {
+             "value": 12.6
+            },
+            {
+             "value": 5690
+            },
+            {
+             "value": 22760
+            },
+            {
+             "value": 0
+            },
+            {}
+           ]
+          }
+         ]
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "table-days",
+   "page": "Table",
+   "state": "dates",
+   "name": "The first column is days, and the rows stand by it",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "table-days",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Table",
+        "title": "Parcels delivered per week",
+        "data": {
+         "@path": "/app/table"
+        },
+        "sortBy": {
+         "@path": "/sort/by"
+        },
+        "descending": {
+         "@path": "/sort/descending"
+        },
+        "sort": {
+         "event": {
+          "name": "sort_rows",
+          "context": {
+           "by": {
+            "@path": "/sort/by"
+           },
+           "descending": {
+            "@path": "/sort/descending"
+           }
+          }
+         }
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "table": {
+         "source": "dispatch log",
+         "columns": [
+          {
+           "key": "week",
+           "label": "Week of",
+           "kind": "date",
+           "sorted": "ascending"
+          },
+          {
+           "key": "parcels",
+           "label": "Parcels",
+           "kind": "number"
+          },
+          {
+           "key": "lost",
+           "label": "Lost",
+           "kind": "number"
+          }
+         ],
+         "rows": [
+          {
+           "key": "w0",
+           "name": "2026-11-09",
+           "cells": [
+            {
+             "value": 41980
+            },
+            {
+             "value": 3
+            }
+           ]
+          },
+          {
+           "key": "w1",
+           "name": "2026-11-16",
+           "cells": [
+            {
+             "value": 43120
+            },
+            {
+             "value": 0
+            }
+           ]
+          },
+          {
+           "key": "w2",
+           "name": "2026-11-23",
+           "cells": [
+            {
+             "value": 44760
+            },
+            {}
+           ]
+          },
+          {
+           "key": "w3",
+           "name": "2026-11-30",
+           "cells": [
+            {
+             "value": 45310
+            },
+            {
+             "value": 5
+            }
+           ]
+          },
+          {
+           "key": "w4",
+           "name": "2026-12-07",
+           "cells": [
+            {
+             "value": 48210
+            },
+            {
+             "value": 2
+            }
+           ]
+          }
+         ]
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "table-one",
+   "page": "Table states",
+   "state": "one",
+   "name": "One row",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "table-one",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Table",
+        "title": "The busiest depot",
+        "data": {
+         "@path": "/app/table"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "table": {
+         "columns": [
+          {
+           "key": "depot",
+           "label": "Depot"
+          },
+          {
+           "key": "parcels",
+           "label": "Parcels",
+           "kind": "number"
+          }
+         ],
+         "rows": [
+          {
+           "key": "Northgate",
+           "name": "Northgate",
+           "cells": [
+            {
+             "value": 12840
+            }
+           ]
+          }
+         ]
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "table-empty",
+   "page": "Table states",
+   "state": "empty",
+   "name": "No rows",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "table-empty",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Table",
+        "title": "Depots that closed this year",
+        "data": {
+         "@path": "/app/table"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "table": {
+         "columns": [
+          {
+           "key": "depot",
+           "label": "Depot"
+          },
+          {
+           "key": "parcels",
+           "label": "Parcels",
+           "kind": "number"
+          }
+         ],
+         "rows": []
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "table-absent",
+   "page": "Table states",
+   "state": "absent",
+   "name": "Nothing at its path yet",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "table-absent",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Table",
+        "title": "Parcels by depot",
+        "data": {
+         "@path": "/app/table"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "table-cut",
+   "page": "Table states",
+   "state": "cut",
+   "name": "The first rows of many more, and a button for more",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "table-cut",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Table",
+        "title": "Parcels by address",
+        "data": {
+         "@path": "/app/table"
+        },
+        "more": {
+         "event": {
+          "name": "more_rows"
+         }
+        },
+        "sortBy": {
+         "@path": "/sort/by"
+        },
+        "descending": {
+         "@path": "/sort/descending"
+        },
+        "sort": {
+         "event": {
+          "name": "sort_rows",
+          "context": {
+           "by": {
+            "@path": "/sort/by"
+           },
+           "descending": {
+            "@path": "/sort/descending"
+           }
+          }
+         }
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "table": {
+         "asOf": "2026-12-14T06:00:00Z",
+         "source": "dispatch log, the first 5 of 12,400",
+         "columns": [
+          {
+           "key": "depot",
+           "label": "Depot"
+          },
+          {
+           "key": "parcelsShare",
+           "label": "Share",
+           "kind": "number",
+           "unit": "percent"
+          },
+          {
+           "key": "parcels",
+           "label": "Parcels",
+           "kind": "number",
+           "sorted": "descending"
+          },
+          {
+           "key": "revenue",
+           "label": "Revenue",
+           "kind": "number",
+           "unit": "EUR"
+          },
+          {
+           "key": "late",
+           "label": "Late",
+           "kind": "number",
+           "unit": "percent"
+          },
+          {
+           "key": "opened",
+           "label": "Opened",
+           "kind": "date"
+          }
+         ],
+         "rows": [
+          {
+           "key": "Northgate",
+           "name": "Northgate",
+           "cells": [
+            {
+             "value": 28.4
+            },
+            {
+             "value": 12840
+            },
+            {
+             "value": 51360.5
+            },
+            {
+             "value": 0.4
+            },
+            {
+             "text": "2021-11-15"
+            }
+           ]
+          },
+          {
+           "key": "Harbour",
+           "name": "Harbour",
+           "cells": [
+            {
+             "value": 21.8
+            },
+            {
+             "value": 9870
+            },
+            {
+             "value": 39480
+            },
+            {
+             "value": 1.5
+            },
+            {
+             "text": "2019-03-01"
+            }
+           ]
+          },
+          {
+           "key": "Quayside",
+           "name": "Quayside",
+           "cells": [
+            {
+             "value": 20.6
+            },
+            {
+             "value": 9310
+            },
+            {
+             "value": -1250.75
+            },
+            {
+             "value": 2.25
+            },
+            {
+             "text": "2023-06-12"
+            }
+           ]
+          },
+          {
+           "key": "Eastfield",
+           "name": "Eastfield",
+           "cells": [
+            {
+             "value": 16.6
+            },
+            {
+             "value": 7490
+            },
+            {},
+            {},
+            {
+             "text": "2024-09-02"
+            }
+           ]
+          },
+          {
+           "key": "Hillcrest",
+           "name": "Hillcrest",
+           "cells": [
+            {
+             "value": 12.6
+            },
+            {
+             "value": 5690
+            },
+            {
+             "value": 22760
+            },
+            {
+             "value": 0
+            },
+            {}
+           ]
+          }
+         ],
+         "total": 12400
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "table-own-text",
+   "page": "Table states",
+   "state": "text",
+   "name": "The application writes each number itself",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "table-own-text",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Table",
+        "title": "Routes between depots",
+        "data": {
+         "@path": "/app/table"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "table": {
+         "columns": [
+          {
+           "key": "route",
+           "label": "Route"
+          },
+          {
+           "key": "time",
+           "label": "Driving time",
+           "kind": "number"
+          },
+          {
+           "key": "cost",
+           "label": "Cost",
+           "kind": "number"
+          }
+         ],
+         "rows": [
+          {
+           "key": "r1",
+           "name": "Northgate to Harbour",
+           "cells": [
+            {
+             "value": 0.75,
+             "text": "45 min"
+            },
+            {
+             "value": 18.5,
+             "text": "18.50 EUR"
+            }
+           ]
+          },
+          {
+           "key": "r2",
+           "name": "Harbour to Hillcrest",
+           "cells": [
+            {
+             "value": 1.4,
+             "text": "1 h 24 min"
+            },
+            {
+             "value": 31,
+             "text": "31.00 EUR"
+            }
+           ]
+          }
+         ]
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "table-long",
+   "page": "Table states",
+   "state": "long",
+   "name": "Long words, many columns and large numbers: it scrolls, and the first column stays",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "table-long",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Table",
+        "title": "Customers with a very long heading that says what the table holds and for which months it holds it",
+        "data": {
+         "@path": "/app/table"
+        },
+        "sortBy": {
+         "@path": "/sort/by"
+        },
+        "descending": {
+         "@path": "/sort/descending"
+        },
+        "sort": {
+         "event": {
+          "name": "sort_rows",
+          "context": {
+           "by": {
+            "@path": "/sort/by"
+           },
+           "descending": {
+            "@path": "/sort/descending"
+           }
+          }
+         }
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "table": {
+         "source": "A note about where this is from that is long enough to need a second line on a narrow screen, with a word like Rindfleischetikettierungsüberwachungsaufgabenübertragungsgesetz in it",
+         "columns": [
+          {
+           "key": "customer",
+           "label": "Customer"
+          },
+          {
+           "key": "note",
+           "label": "Note"
+          },
+          {
+           "key": "parcels",
+           "label": "Parcels in the last twelve months",
+           "kind": "number"
+          },
+          {
+           "key": "value",
+           "label": "Value",
+           "kind": "number",
+           "unit": "EUR"
+          },
+          {
+           "key": "weight",
+           "label": "Weight",
+           "kind": "number",
+           "unit": "kg"
+          },
+          {
+           "key": "first",
+           "label": "First order",
+           "kind": "date"
+          },
+          {
+           "key": "last",
+           "label": "Last order",
+           "kind": "date"
+          },
+          {
+           "key": "contact",
+           "label": "Contact"
+          }
+         ],
+         "rows": [
+          {
+           "key": "c1",
+           "name": "Donaudampfschifffahrtsgesellschaftskapitänswitwe & Söhne, Niederlassung Nordhafen",
+           "cells": [
+            {
+             "text": "Leaves parcels with the neighbour at number 14 when nobody answers, and never before nine"
+            },
+            {
+             "value": 1234567
+            },
+            {
+             "value": 98765432.1
+            },
+            {
+             "value": 45210.5
+            },
+            {
+             "text": "2019-03-01"
+            },
+            {
+             "text": "2026-12-07"
+            },
+            {
+             "text": "supercalifragilisticexpialidocious@example.com"
+            }
+           ]
+          },
+          {
+           "key": "c2",
+           "name": "Ada",
+           "cells": [
+            {},
+            {
+             "value": 3
+            },
+            {
+             "value": -12.5
+            },
+            {},
+            {
+             "text": "2026-11-30"
+            },
+            {},
+            {
+             "text": "—"
+            }
+           ]
+          }
+         ]
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "table-rtl",
+   "page": "Table states",
+   "state": "rtl",
+   "name": "From right to left",
+   "direction": "rtl",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "table-rtl",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Table",
+        "title": "الطرود حسب المستودع",
+        "data": {
+         "@path": "/app/table"
+        },
+        "sortBy": {
+         "@path": "/sort/by"
+        },
+        "descending": {
+         "@path": "/sort/descending"
+        },
+        "sort": {
+         "event": {
+          "name": "sort_rows",
+          "context": {
+           "by": {
+            "@path": "/sort/by"
+           },
+           "descending": {
+            "@path": "/sort/descending"
+           }
+          }
+         }
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "table": {
+         "source": "سجل الإرسال",
+         "columns": [
+          {
+           "key": "depot",
+           "label": "المستودع"
+          },
+          {
+           "key": "parcels",
+           "label": "الطرود",
+           "kind": "number",
+           "sorted": "descending"
+          },
+          {
+           "key": "revenue",
+           "label": "الإيراد",
+           "kind": "number",
+           "unit": "EUR"
+          },
+          {
+           "key": "opened",
+           "label": "الافتتاح",
+           "kind": "date"
+          }
+         ],
+         "rows": [
+          {
+           "key": "n",
+           "name": "البوابة الشمالية",
+           "cells": [
+            {
+             "value": 12840
+            },
+            {
+             "value": 51360.5
+            },
+            {
+             "text": "2021-11-15"
+            }
+           ]
+          },
+          {
+           "key": "h",
+           "name": "الميناء",
+           "cells": [
+            {
+             "value": 9870
+            },
+            {},
+            {
+             "text": "2019-03-01"
+            }
+           ]
+          }
+         ]
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "table-200",
+   "page": "Table rows",
+   "state": "many",
+   "name": "200 rows of 12,400",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "table-200",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Table",
+        "title": "Parcels by address",
+        "data": {
+         "@path": "/app/table"
+        },
+        "more": {
+         "event": {
+          "name": "more_rows"
+         }
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "table": {
+         "columns": [
+          {
+           "key": "n",
+           "label": "Address"
+          },
+          {
+           "key": "p",
+           "label": "Parcels",
+           "kind": "number"
+          },
+          {
+           "key": "v",
+           "label": "Value",
+           "kind": "number",
+           "unit": "EUR"
+          }
+         ],
+         "rows": [
+          {
+           "key": "a0",
+           "name": "1 Mill Lane",
+           "cells": [
+            {
+             "value": 0
+            },
+            {
+             "value": 0.0
+            }
+           ]
+          },
+          {
+           "key": "a1",
+           "name": "38 Mill Lane",
+           "cells": [
+            {
+             "value": 3918
+            },
+            {
+             "value": 1047.29
+            }
+           ]
+          },
+          {
+           "key": "a2",
+           "name": "75 Mill Lane",
+           "cells": [
+            {
+             "value": 3835
+            },
+            {
+             "value": 2094.58
+            }
+           ]
+          },
+          {
+           "key": "a3",
+           "name": "112 Mill Lane",
+           "cells": [
+            {
+             "value": 3752
+            },
+            {
+             "value": 3141.87
+            }
+           ]
+          },
+          {
+           "key": "a4",
+           "name": "149 Mill Lane",
+           "cells": [
+            {
+             "value": 3669
+            },
+            {
+             "value": 4189.16
+            }
+           ]
+          },
+          {
+           "key": "a5",
+           "name": "186 Mill Lane",
+           "cells": [
+            {
+             "value": 3586
+            },
+            {
+             "value": 5236.45
+            }
+           ]
+          },
+          {
+           "key": "a6",
+           "name": "33 Mill Lane",
+           "cells": [
+            {
+             "value": 3503
+            },
+            {
+             "value": 6283.74
+            }
+           ]
+          },
+          {
+           "key": "a7",
+           "name": "70 Mill Lane",
+           "cells": [
+            {
+             "value": 3420
+            },
+            {
+             "value": 7331.03
+            }
+           ]
+          },
+          {
+           "key": "a8",
+           "name": "107 Mill Lane",
+           "cells": [
+            {
+             "value": 3337
+            },
+            {
+             "value": 8378.32
+            }
+           ]
+          },
+          {
+           "key": "a9",
+           "name": "144 Mill Lane",
+           "cells": [
+            {
+             "value": 3254
+            },
+            {
+             "value": 425.61
+            }
+           ]
+          },
+          {
+           "key": "a10",
+           "name": "181 Mill Lane",
+           "cells": [
+            {
+             "value": 3171
+            },
+            {
+             "value": 1472.9
+            }
+           ]
+          },
+          {
+           "key": "a11",
+           "name": "28 Mill Lane",
+           "cells": [
+            {
+             "value": 3088
+            },
+            {
+             "value": 2520.19
+            }
+           ]
+          },
+          {
+           "key": "a12",
+           "name": "65 Mill Lane",
+           "cells": [
+            {
+             "value": 3005
+            },
+            {
+             "value": 3567.48
+            }
+           ]
+          },
+          {
+           "key": "a13",
+           "name": "102 Mill Lane",
+           "cells": [
+            {
+             "value": 2922
+            },
+            {
+             "value": 4614.77
+            }
+           ]
+          },
+          {
+           "key": "a14",
+           "name": "139 Mill Lane",
+           "cells": [
+            {
+             "value": 2839
+            },
+            {
+             "value": 5662.06
+            }
+           ]
+          },
+          {
+           "key": "a15",
+           "name": "176 Mill Lane",
+           "cells": [
+            {
+             "value": 2756
+            },
+            {
+             "value": 6709.35
+            }
+           ]
+          },
+          {
+           "key": "a16",
+           "name": "23 Mill Lane",
+           "cells": [
+            {
+             "value": 2673
+            },
+            {
+             "value": 7756.64
+            }
+           ]
+          },
+          {
+           "key": "a17",
+           "name": "60 Mill Lane",
+           "cells": [
+            {
+             "value": 2590
+            },
+            {
+             "value": 8803.93
+            }
+           ]
+          },
+          {
+           "key": "a18",
+           "name": "97 Mill Lane",
+           "cells": [
+            {
+             "value": 2507
+            },
+            {
+             "value": 851.22
+            }
+           ]
+          },
+          {
+           "key": "a19",
+           "name": "134 Mill Lane",
+           "cells": [
+            {
+             "value": 2424
+            },
+            {
+             "value": 1898.51
+            }
+           ]
+          },
+          {
+           "key": "a20",
+           "name": "171 Mill Lane",
+           "cells": [
+            {
+             "value": 2341
+            },
+            {
+             "value": 2945.8
+            }
+           ]
+          },
+          {
+           "key": "a21",
+           "name": "18 Mill Lane",
+           "cells": [
+            {
+             "value": 2258
+            },
+            {
+             "value": 3993.09
+            }
+           ]
+          },
+          {
+           "key": "a22",
+           "name": "55 Mill Lane",
+           "cells": [
+            {
+             "value": 2175
+            },
+            {
+             "value": 5040.38
+            }
+           ]
+          },
+          {
+           "key": "a23",
+           "name": "92 Mill Lane",
+           "cells": [
+            {
+             "value": 2092
+            },
+            {
+             "value": 6087.67
+            }
+           ]
+          },
+          {
+           "key": "a24",
+           "name": "129 Mill Lane",
+           "cells": [
+            {
+             "value": 2009
+            },
+            {
+             "value": 7134.96
+            }
+           ]
+          },
+          {
+           "key": "a25",
+           "name": "166 Mill Lane",
+           "cells": [
+            {
+             "value": 1926
+            },
+            {
+             "value": 8182.25
+            }
+           ]
+          },
+          {
+           "key": "a26",
+           "name": "13 Mill Lane",
+           "cells": [
+            {
+             "value": 1843
+            },
+            {
+             "value": 229.54
+            }
+           ]
+          },
+          {
+           "key": "a27",
+           "name": "50 Mill Lane",
+           "cells": [
+            {
+             "value": 1760
+            },
+            {
+             "value": 1276.83
+            }
+           ]
+          },
+          {
+           "key": "a28",
+           "name": "87 Mill Lane",
+           "cells": [
+            {
+             "value": 1677
+            },
+            {
+             "value": 2324.12
+            }
+           ]
+          },
+          {
+           "key": "a29",
+           "name": "124 Mill Lane",
+           "cells": [
+            {
+             "value": 1594
+            },
+            {
+             "value": 3371.41
+            }
+           ]
+          },
+          {
+           "key": "a30",
+           "name": "161 Mill Lane",
+           "cells": [
+            {
+             "value": 1511
+            },
+            {
+             "value": 4418.7
+            }
+           ]
+          },
+          {
+           "key": "a31",
+           "name": "8 Mill Lane",
+           "cells": [
+            {
+             "value": 1428
+            },
+            {
+             "value": 5465.99
+            }
+           ]
+          },
+          {
+           "key": "a32",
+           "name": "45 Mill Lane",
+           "cells": [
+            {
+             "value": 1345
+            },
+            {
+             "value": 6513.28
+            }
+           ]
+          },
+          {
+           "key": "a33",
+           "name": "82 Mill Lane",
+           "cells": [
+            {
+             "value": 1262
+            },
+            {
+             "value": 7560.57
+            }
+           ]
+          },
+          {
+           "key": "a34",
+           "name": "119 Mill Lane",
+           "cells": [
+            {
+             "value": 1179
+            },
+            {
+             "value": 8607.86
+            }
+           ]
+          },
+          {
+           "key": "a35",
+           "name": "156 Mill Lane",
+           "cells": [
+            {
+             "value": 1096
+            },
+            {
+             "value": 655.15
+            }
+           ]
+          },
+          {
+           "key": "a36",
+           "name": "3 Mill Lane",
+           "cells": [
+            {
+             "value": 1013
+            },
+            {
+             "value": 1702.44
+            }
+           ]
+          },
+          {
+           "key": "a37",
+           "name": "40 Mill Lane",
+           "cells": [
+            {
+             "value": 930
+            },
+            {
+             "value": 2749.73
+            }
+           ]
+          },
+          {
+           "key": "a38",
+           "name": "77 Mill Lane",
+           "cells": [
+            {
+             "value": 847
+            },
+            {
+             "value": 3797.02
+            }
+           ]
+          },
+          {
+           "key": "a39",
+           "name": "114 Mill Lane",
+           "cells": [
+            {
+             "value": 764
+            },
+            {
+             "value": 4844.31
+            }
+           ]
+          },
+          {
+           "key": "a40",
+           "name": "151 Mill Lane",
+           "cells": [
+            {
+             "value": 681
+            },
+            {
+             "value": 5891.6
+            }
+           ]
+          },
+          {
+           "key": "a41",
+           "name": "188 Mill Lane",
+           "cells": [
+            {
+             "value": 598
+            },
+            {
+             "value": 6938.89
+            }
+           ]
+          },
+          {
+           "key": "a42",
+           "name": "35 Mill Lane",
+           "cells": [
+            {
+             "value": 515
+            },
+            {
+             "value": 7986.18
+            }
+           ]
+          },
+          {
+           "key": "a43",
+           "name": "72 Mill Lane",
+           "cells": [
+            {
+             "value": 432
+            },
+            {
+             "value": 33.47
+            }
+           ]
+          },
+          {
+           "key": "a44",
+           "name": "109 Mill Lane",
+           "cells": [
+            {
+             "value": 349
+            },
+            {
+             "value": 1080.76
+            }
+           ]
+          },
+          {
+           "key": "a45",
+           "name": "146 Mill Lane",
+           "cells": [
+            {
+             "value": 266
+            },
+            {
+             "value": 2128.05
+            }
+           ]
+          },
+          {
+           "key": "a46",
+           "name": "183 Mill Lane",
+           "cells": [
+            {
+             "value": 183
+            },
+            {
+             "value": 3175.34
+            }
+           ]
+          },
+          {
+           "key": "a47",
+           "name": "30 Mill Lane",
+           "cells": [
+            {
+             "value": 100
+            },
+            {
+             "value": 4222.63
+            }
+           ]
+          },
+          {
+           "key": "a48",
+           "name": "67 Mill Lane",
+           "cells": [
+            {
+             "value": 17
+            },
+            {
+             "value": 5269.92
+            }
+           ]
+          },
+          {
+           "key": "a49",
+           "name": "104 Mill Lane",
+           "cells": [
+            {
+             "value": 3935
+            },
+            {
+             "value": 6317.21
+            }
+           ]
+          },
+          {
+           "key": "a50",
+           "name": "141 Mill Lane",
+           "cells": [
+            {
+             "value": 3852
+            },
+            {
+             "value": 7364.5
+            }
+           ]
+          },
+          {
+           "key": "a51",
+           "name": "178 Mill Lane",
+           "cells": [
+            {
+             "value": 3769
+            },
+            {
+             "value": 8411.79
+            }
+           ]
+          },
+          {
+           "key": "a52",
+           "name": "25 Mill Lane",
+           "cells": [
+            {
+             "value": 3686
+            },
+            {
+             "value": 459.08
+            }
+           ]
+          },
+          {
+           "key": "a53",
+           "name": "62 Mill Lane",
+           "cells": [
+            {
+             "value": 3603
+            },
+            {
+             "value": 1506.37
+            }
+           ]
+          },
+          {
+           "key": "a54",
+           "name": "99 Mill Lane",
+           "cells": [
+            {
+             "value": 3520
+            },
+            {
+             "value": 2553.66
+            }
+           ]
+          },
+          {
+           "key": "a55",
+           "name": "136 Mill Lane",
+           "cells": [
+            {
+             "value": 3437
+            },
+            {
+             "value": 3600.95
+            }
+           ]
+          },
+          {
+           "key": "a56",
+           "name": "173 Mill Lane",
+           "cells": [
+            {
+             "value": 3354
+            },
+            {
+             "value": 4648.24
+            }
+           ]
+          },
+          {
+           "key": "a57",
+           "name": "20 Mill Lane",
+           "cells": [
+            {
+             "value": 3271
+            },
+            {
+             "value": 5695.53
+            }
+           ]
+          },
+          {
+           "key": "a58",
+           "name": "57 Mill Lane",
+           "cells": [
+            {
+             "value": 3188
+            },
+            {
+             "value": 6742.82
+            }
+           ]
+          },
+          {
+           "key": "a59",
+           "name": "94 Mill Lane",
+           "cells": [
+            {
+             "value": 3105
+            },
+            {
+             "value": 7790.11
+            }
+           ]
+          },
+          {
+           "key": "a60",
+           "name": "131 Mill Lane",
+           "cells": [
+            {
+             "value": 3022
+            },
+            {
+             "value": 8837.4
+            }
+           ]
+          },
+          {
+           "key": "a61",
+           "name": "168 Mill Lane",
+           "cells": [
+            {
+             "value": 2939
+            },
+            {
+             "value": 884.69
+            }
+           ]
+          },
+          {
+           "key": "a62",
+           "name": "15 Mill Lane",
+           "cells": [
+            {
+             "value": 2856
+            },
+            {
+             "value": 1931.98
+            }
+           ]
+          },
+          {
+           "key": "a63",
+           "name": "52 Mill Lane",
+           "cells": [
+            {
+             "value": 2773
+            },
+            {
+             "value": 2979.27
+            }
+           ]
+          },
+          {
+           "key": "a64",
+           "name": "89 Mill Lane",
+           "cells": [
+            {
+             "value": 2690
+            },
+            {
+             "value": 4026.56
+            }
+           ]
+          },
+          {
+           "key": "a65",
+           "name": "126 Mill Lane",
+           "cells": [
+            {
+             "value": 2607
+            },
+            {
+             "value": 5073.85
+            }
+           ]
+          },
+          {
+           "key": "a66",
+           "name": "163 Mill Lane",
+           "cells": [
+            {
+             "value": 2524
+            },
+            {
+             "value": 6121.14
+            }
+           ]
+          },
+          {
+           "key": "a67",
+           "name": "10 Mill Lane",
+           "cells": [
+            {
+             "value": 2441
+            },
+            {
+             "value": 7168.43
+            }
+           ]
+          },
+          {
+           "key": "a68",
+           "name": "47 Mill Lane",
+           "cells": [
+            {
+             "value": 2358
+            },
+            {
+             "value": 8215.72
+            }
+           ]
+          },
+          {
+           "key": "a69",
+           "name": "84 Mill Lane",
+           "cells": [
+            {
+             "value": 2275
+            },
+            {
+             "value": 263.01
+            }
+           ]
+          },
+          {
+           "key": "a70",
+           "name": "121 Mill Lane",
+           "cells": [
+            {
+             "value": 2192
+            },
+            {
+             "value": 1310.3
+            }
+           ]
+          },
+          {
+           "key": "a71",
+           "name": "158 Mill Lane",
+           "cells": [
+            {
+             "value": 2109
+            },
+            {
+             "value": 2357.59
+            }
+           ]
+          },
+          {
+           "key": "a72",
+           "name": "5 Mill Lane",
+           "cells": [
+            {
+             "value": 2026
+            },
+            {
+             "value": 3404.88
+            }
+           ]
+          },
+          {
+           "key": "a73",
+           "name": "42 Mill Lane",
+           "cells": [
+            {
+             "value": 1943
+            },
+            {
+             "value": 4452.17
+            }
+           ]
+          },
+          {
+           "key": "a74",
+           "name": "79 Mill Lane",
+           "cells": [
+            {
+             "value": 1860
+            },
+            {
+             "value": 5499.46
+            }
+           ]
+          },
+          {
+           "key": "a75",
+           "name": "116 Mill Lane",
+           "cells": [
+            {
+             "value": 1777
+            },
+            {
+             "value": 6546.75
+            }
+           ]
+          },
+          {
+           "key": "a76",
+           "name": "153 Mill Lane",
+           "cells": [
+            {
+             "value": 1694
+            },
+            {
+             "value": 7594.04
+            }
+           ]
+          },
+          {
+           "key": "a77",
+           "name": "190 Mill Lane",
+           "cells": [
+            {
+             "value": 1611
+            },
+            {
+             "value": 8641.33
+            }
+           ]
+          },
+          {
+           "key": "a78",
+           "name": "37 Mill Lane",
+           "cells": [
+            {
+             "value": 1528
+            },
+            {
+             "value": 688.62
+            }
+           ]
+          },
+          {
+           "key": "a79",
+           "name": "74 Mill Lane",
+           "cells": [
+            {
+             "value": 1445
+            },
+            {
+             "value": 1735.91
+            }
+           ]
+          },
+          {
+           "key": "a80",
+           "name": "111 Mill Lane",
+           "cells": [
+            {
+             "value": 1362
+            },
+            {
+             "value": 2783.2
+            }
+           ]
+          },
+          {
+           "key": "a81",
+           "name": "148 Mill Lane",
+           "cells": [
+            {
+             "value": 1279
+            },
+            {
+             "value": 3830.49
+            }
+           ]
+          },
+          {
+           "key": "a82",
+           "name": "185 Mill Lane",
+           "cells": [
+            {
+             "value": 1196
+            },
+            {
+             "value": 4877.78
+            }
+           ]
+          },
+          {
+           "key": "a83",
+           "name": "32 Mill Lane",
+           "cells": [
+            {
+             "value": 1113
+            },
+            {
+             "value": 5925.07
+            }
+           ]
+          },
+          {
+           "key": "a84",
+           "name": "69 Mill Lane",
+           "cells": [
+            {
+             "value": 1030
+            },
+            {
+             "value": 6972.36
+            }
+           ]
+          },
+          {
+           "key": "a85",
+           "name": "106 Mill Lane",
+           "cells": [
+            {
+             "value": 947
+            },
+            {
+             "value": 8019.65
+            }
+           ]
+          },
+          {
+           "key": "a86",
+           "name": "143 Mill Lane",
+           "cells": [
+            {
+             "value": 864
+            },
+            {
+             "value": 66.94
+            }
+           ]
+          },
+          {
+           "key": "a87",
+           "name": "180 Mill Lane",
+           "cells": [
+            {
+             "value": 781
+            },
+            {
+             "value": 1114.23
+            }
+           ]
+          },
+          {
+           "key": "a88",
+           "name": "27 Mill Lane",
+           "cells": [
+            {
+             "value": 698
+            },
+            {
+             "value": 2161.52
+            }
+           ]
+          },
+          {
+           "key": "a89",
+           "name": "64 Mill Lane",
+           "cells": [
+            {
+             "value": 615
+            },
+            {
+             "value": 3208.81
+            }
+           ]
+          },
+          {
+           "key": "a90",
+           "name": "101 Mill Lane",
+           "cells": [
+            {
+             "value": 532
+            },
+            {
+             "value": 4256.1
+            }
+           ]
+          },
+          {
+           "key": "a91",
+           "name": "138 Mill Lane",
+           "cells": [
+            {
+             "value": 449
+            },
+            {
+             "value": 5303.39
+            }
+           ]
+          },
+          {
+           "key": "a92",
+           "name": "175 Mill Lane",
+           "cells": [
+            {
+             "value": 366
+            },
+            {
+             "value": 6350.68
+            }
+           ]
+          },
+          {
+           "key": "a93",
+           "name": "22 Mill Lane",
+           "cells": [
+            {
+             "value": 283
+            },
+            {
+             "value": 7397.97
+            }
+           ]
+          },
+          {
+           "key": "a94",
+           "name": "59 Mill Lane",
+           "cells": [
+            {
+             "value": 200
+            },
+            {
+             "value": 8445.26
+            }
+           ]
+          },
+          {
+           "key": "a95",
+           "name": "96 Mill Lane",
+           "cells": [
+            {
+             "value": 117
+            },
+            {
+             "value": 492.55
+            }
+           ]
+          },
+          {
+           "key": "a96",
+           "name": "133 Mill Lane",
+           "cells": [
+            {
+             "value": 34
+            },
+            {
+             "value": 1539.84
+            }
+           ]
+          },
+          {
+           "key": "a97",
+           "name": "170 Mill Lane",
+           "cells": [
+            {
+             "value": 3952
+            },
+            {
+             "value": 2587.13
+            }
+           ]
+          },
+          {
+           "key": "a98",
+           "name": "17 Mill Lane",
+           "cells": [
+            {
+             "value": 3869
+            },
+            {
+             "value": 3634.42
+            }
+           ]
+          },
+          {
+           "key": "a99",
+           "name": "54 Mill Lane",
+           "cells": [
+            {
+             "value": 3786
+            },
+            {
+             "value": 4681.71
+            }
+           ]
+          },
+          {
+           "key": "a100",
+           "name": "91 Mill Lane",
+           "cells": [
+            {
+             "value": 3703
+            },
+            {
+             "value": 5729.0
+            }
+           ]
+          },
+          {
+           "key": "a101",
+           "name": "128 Mill Lane",
+           "cells": [
+            {
+             "value": 3620
+            },
+            {
+             "value": 6776.29
+            }
+           ]
+          },
+          {
+           "key": "a102",
+           "name": "165 Mill Lane",
+           "cells": [
+            {
+             "value": 3537
+            },
+            {
+             "value": 7823.58
+            }
+           ]
+          },
+          {
+           "key": "a103",
+           "name": "12 Mill Lane",
+           "cells": [
+            {
+             "value": 3454
+            },
+            {
+             "value": 8870.87
+            }
+           ]
+          },
+          {
+           "key": "a104",
+           "name": "49 Mill Lane",
+           "cells": [
+            {
+             "value": 3371
+            },
+            {
+             "value": 918.16
+            }
+           ]
+          },
+          {
+           "key": "a105",
+           "name": "86 Mill Lane",
+           "cells": [
+            {
+             "value": 3288
+            },
+            {
+             "value": 1965.45
+            }
+           ]
+          },
+          {
+           "key": "a106",
+           "name": "123 Mill Lane",
+           "cells": [
+            {
+             "value": 3205
+            },
+            {
+             "value": 3012.74
+            }
+           ]
+          },
+          {
+           "key": "a107",
+           "name": "160 Mill Lane",
+           "cells": [
+            {
+             "value": 3122
+            },
+            {
+             "value": 4060.03
+            }
+           ]
+          },
+          {
+           "key": "a108",
+           "name": "7 Mill Lane",
+           "cells": [
+            {
+             "value": 3039
+            },
+            {
+             "value": 5107.32
+            }
+           ]
+          },
+          {
+           "key": "a109",
+           "name": "44 Mill Lane",
+           "cells": [
+            {
+             "value": 2956
+            },
+            {
+             "value": 6154.61
+            }
+           ]
+          },
+          {
+           "key": "a110",
+           "name": "81 Mill Lane",
+           "cells": [
+            {
+             "value": 2873
+            },
+            {
+             "value": 7201.9
+            }
+           ]
+          },
+          {
+           "key": "a111",
+           "name": "118 Mill Lane",
+           "cells": [
+            {
+             "value": 2790
+            },
+            {
+             "value": 8249.19
+            }
+           ]
+          },
+          {
+           "key": "a112",
+           "name": "155 Mill Lane",
+           "cells": [
+            {
+             "value": 2707
+            },
+            {
+             "value": 296.48
+            }
+           ]
+          },
+          {
+           "key": "a113",
+           "name": "2 Mill Lane",
+           "cells": [
+            {
+             "value": 2624
+            },
+            {
+             "value": 1343.77
+            }
+           ]
+          },
+          {
+           "key": "a114",
+           "name": "39 Mill Lane",
+           "cells": [
+            {
+             "value": 2541
+            },
+            {
+             "value": 2391.06
+            }
+           ]
+          },
+          {
+           "key": "a115",
+           "name": "76 Mill Lane",
+           "cells": [
+            {
+             "value": 2458
+            },
+            {
+             "value": 3438.35
+            }
+           ]
+          },
+          {
+           "key": "a116",
+           "name": "113 Mill Lane",
+           "cells": [
+            {
+             "value": 2375
+            },
+            {
+             "value": 4485.64
+            }
+           ]
+          },
+          {
+           "key": "a117",
+           "name": "150 Mill Lane",
+           "cells": [
+            {
+             "value": 2292
+            },
+            {
+             "value": 5532.93
+            }
+           ]
+          },
+          {
+           "key": "a118",
+           "name": "187 Mill Lane",
+           "cells": [
+            {
+             "value": 2209
+            },
+            {
+             "value": 6580.22
+            }
+           ]
+          },
+          {
+           "key": "a119",
+           "name": "34 Mill Lane",
+           "cells": [
+            {
+             "value": 2126
+            },
+            {
+             "value": 7627.51
+            }
+           ]
+          },
+          {
+           "key": "a120",
+           "name": "71 Mill Lane",
+           "cells": [
+            {
+             "value": 2043
+            },
+            {
+             "value": 8674.8
+            }
+           ]
+          },
+          {
+           "key": "a121",
+           "name": "108 Mill Lane",
+           "cells": [
+            {
+             "value": 1960
+            },
+            {
+             "value": 722.09
+            }
+           ]
+          },
+          {
+           "key": "a122",
+           "name": "145 Mill Lane",
+           "cells": [
+            {
+             "value": 1877
+            },
+            {
+             "value": 1769.38
+            }
+           ]
+          },
+          {
+           "key": "a123",
+           "name": "182 Mill Lane",
+           "cells": [
+            {
+             "value": 1794
+            },
+            {
+             "value": 2816.67
+            }
+           ]
+          },
+          {
+           "key": "a124",
+           "name": "29 Mill Lane",
+           "cells": [
+            {
+             "value": 1711
+            },
+            {
+             "value": 3863.96
+            }
+           ]
+          },
+          {
+           "key": "a125",
+           "name": "66 Mill Lane",
+           "cells": [
+            {
+             "value": 1628
+            },
+            {
+             "value": 4911.25
+            }
+           ]
+          },
+          {
+           "key": "a126",
+           "name": "103 Mill Lane",
+           "cells": [
+            {
+             "value": 1545
+            },
+            {
+             "value": 5958.54
+            }
+           ]
+          },
+          {
+           "key": "a127",
+           "name": "140 Mill Lane",
+           "cells": [
+            {
+             "value": 1462
+            },
+            {
+             "value": 7005.83
+            }
+           ]
+          },
+          {
+           "key": "a128",
+           "name": "177 Mill Lane",
+           "cells": [
+            {
+             "value": 1379
+            },
+            {
+             "value": 8053.12
+            }
+           ]
+          },
+          {
+           "key": "a129",
+           "name": "24 Mill Lane",
+           "cells": [
+            {
+             "value": 1296
+            },
+            {
+             "value": 100.41
+            }
+           ]
+          },
+          {
+           "key": "a130",
+           "name": "61 Mill Lane",
+           "cells": [
+            {
+             "value": 1213
+            },
+            {
+             "value": 1147.7
+            }
+           ]
+          },
+          {
+           "key": "a131",
+           "name": "98 Mill Lane",
+           "cells": [
+            {
+             "value": 1130
+            },
+            {
+             "value": 2194.99
+            }
+           ]
+          },
+          {
+           "key": "a132",
+           "name": "135 Mill Lane",
+           "cells": [
+            {
+             "value": 1047
+            },
+            {
+             "value": 3242.28
+            }
+           ]
+          },
+          {
+           "key": "a133",
+           "name": "172 Mill Lane",
+           "cells": [
+            {
+             "value": 964
+            },
+            {
+             "value": 4289.57
+            }
+           ]
+          },
+          {
+           "key": "a134",
+           "name": "19 Mill Lane",
+           "cells": [
+            {
+             "value": 881
+            },
+            {
+             "value": 5336.86
+            }
+           ]
+          },
+          {
+           "key": "a135",
+           "name": "56 Mill Lane",
+           "cells": [
+            {
+             "value": 798
+            },
+            {
+             "value": 6384.15
+            }
+           ]
+          },
+          {
+           "key": "a136",
+           "name": "93 Mill Lane",
+           "cells": [
+            {
+             "value": 715
+            },
+            {
+             "value": 7431.44
+            }
+           ]
+          },
+          {
+           "key": "a137",
+           "name": "130 Mill Lane",
+           "cells": [
+            {
+             "value": 632
+            },
+            {
+             "value": 8478.73
+            }
+           ]
+          },
+          {
+           "key": "a138",
+           "name": "167 Mill Lane",
+           "cells": [
+            {
+             "value": 549
+            },
+            {
+             "value": 526.02
+            }
+           ]
+          },
+          {
+           "key": "a139",
+           "name": "14 Mill Lane",
+           "cells": [
+            {
+             "value": 466
+            },
+            {
+             "value": 1573.31
+            }
+           ]
+          },
+          {
+           "key": "a140",
+           "name": "51 Mill Lane",
+           "cells": [
+            {
+             "value": 383
+            },
+            {
+             "value": 2620.6
+            }
+           ]
+          },
+          {
+           "key": "a141",
+           "name": "88 Mill Lane",
+           "cells": [
+            {
+             "value": 300
+            },
+            {
+             "value": 3667.89
+            }
+           ]
+          },
+          {
+           "key": "a142",
+           "name": "125 Mill Lane",
+           "cells": [
+            {
+             "value": 217
+            },
+            {
+             "value": 4715.18
+            }
+           ]
+          },
+          {
+           "key": "a143",
+           "name": "162 Mill Lane",
+           "cells": [
+            {
+             "value": 134
+            },
+            {
+             "value": 5762.47
+            }
+           ]
+          },
+          {
+           "key": "a144",
+           "name": "9 Mill Lane",
+           "cells": [
+            {
+             "value": 51
+            },
+            {
+             "value": 6809.76
+            }
+           ]
+          },
+          {
+           "key": "a145",
+           "name": "46 Mill Lane",
+           "cells": [
+            {
+             "value": 3969
+            },
+            {
+             "value": 7857.05
+            }
+           ]
+          },
+          {
+           "key": "a146",
+           "name": "83 Mill Lane",
+           "cells": [
+            {
+             "value": 3886
+            },
+            {
+             "value": 8904.34
+            }
+           ]
+          },
+          {
+           "key": "a147",
+           "name": "120 Mill Lane",
+           "cells": [
+            {
+             "value": 3803
+            },
+            {
+             "value": 951.63
+            }
+           ]
+          },
+          {
+           "key": "a148",
+           "name": "157 Mill Lane",
+           "cells": [
+            {
+             "value": 3720
+            },
+            {
+             "value": 1998.92
+            }
+           ]
+          },
+          {
+           "key": "a149",
+           "name": "4 Mill Lane",
+           "cells": [
+            {
+             "value": 3637
+            },
+            {
+             "value": 3046.21
+            }
+           ]
+          },
+          {
+           "key": "a150",
+           "name": "41 Mill Lane",
+           "cells": [
+            {
+             "value": 3554
+            },
+            {
+             "value": 4093.5
+            }
+           ]
+          },
+          {
+           "key": "a151",
+           "name": "78 Mill Lane",
+           "cells": [
+            {
+             "value": 3471
+            },
+            {
+             "value": 5140.79
+            }
+           ]
+          },
+          {
+           "key": "a152",
+           "name": "115 Mill Lane",
+           "cells": [
+            {
+             "value": 3388
+            },
+            {
+             "value": 6188.08
+            }
+           ]
+          },
+          {
+           "key": "a153",
+           "name": "152 Mill Lane",
+           "cells": [
+            {
+             "value": 3305
+            },
+            {
+             "value": 7235.37
+            }
+           ]
+          },
+          {
+           "key": "a154",
+           "name": "189 Mill Lane",
+           "cells": [
+            {
+             "value": 3222
+            },
+            {
+             "value": 8282.66
+            }
+           ]
+          },
+          {
+           "key": "a155",
+           "name": "36 Mill Lane",
+           "cells": [
+            {
+             "value": 3139
+            },
+            {
+             "value": 329.95
+            }
+           ]
+          },
+          {
+           "key": "a156",
+           "name": "73 Mill Lane",
+           "cells": [
+            {
+             "value": 3056
+            },
+            {
+             "value": 1377.24
+            }
+           ]
+          },
+          {
+           "key": "a157",
+           "name": "110 Mill Lane",
+           "cells": [
+            {
+             "value": 2973
+            },
+            {
+             "value": 2424.53
+            }
+           ]
+          },
+          {
+           "key": "a158",
+           "name": "147 Mill Lane",
+           "cells": [
+            {
+             "value": 2890
+            },
+            {
+             "value": 3471.82
+            }
+           ]
+          },
+          {
+           "key": "a159",
+           "name": "184 Mill Lane",
+           "cells": [
+            {
+             "value": 2807
+            },
+            {
+             "value": 4519.11
+            }
+           ]
+          },
+          {
+           "key": "a160",
+           "name": "31 Mill Lane",
+           "cells": [
+            {
+             "value": 2724
+            },
+            {
+             "value": 5566.4
+            }
+           ]
+          },
+          {
+           "key": "a161",
+           "name": "68 Mill Lane",
+           "cells": [
+            {
+             "value": 2641
+            },
+            {
+             "value": 6613.69
+            }
+           ]
+          },
+          {
+           "key": "a162",
+           "name": "105 Mill Lane",
+           "cells": [
+            {
+             "value": 2558
+            },
+            {
+             "value": 7660.98
+            }
+           ]
+          },
+          {
+           "key": "a163",
+           "name": "142 Mill Lane",
+           "cells": [
+            {
+             "value": 2475
+            },
+            {
+             "value": 8708.27
+            }
+           ]
+          },
+          {
+           "key": "a164",
+           "name": "179 Mill Lane",
+           "cells": [
+            {
+             "value": 2392
+            },
+            {
+             "value": 755.56
+            }
+           ]
+          },
+          {
+           "key": "a165",
+           "name": "26 Mill Lane",
+           "cells": [
+            {
+             "value": 2309
+            },
+            {
+             "value": 1802.85
+            }
+           ]
+          },
+          {
+           "key": "a166",
+           "name": "63 Mill Lane",
+           "cells": [
+            {
+             "value": 2226
+            },
+            {
+             "value": 2850.14
+            }
+           ]
+          },
+          {
+           "key": "a167",
+           "name": "100 Mill Lane",
+           "cells": [
+            {
+             "value": 2143
+            },
+            {
+             "value": 3897.43
+            }
+           ]
+          },
+          {
+           "key": "a168",
+           "name": "137 Mill Lane",
+           "cells": [
+            {
+             "value": 2060
+            },
+            {
+             "value": 4944.72
+            }
+           ]
+          },
+          {
+           "key": "a169",
+           "name": "174 Mill Lane",
+           "cells": [
+            {
+             "value": 1977
+            },
+            {
+             "value": 5992.01
+            }
+           ]
+          },
+          {
+           "key": "a170",
+           "name": "21 Mill Lane",
+           "cells": [
+            {
+             "value": 1894
+            },
+            {
+             "value": 7039.3
+            }
+           ]
+          },
+          {
+           "key": "a171",
+           "name": "58 Mill Lane",
+           "cells": [
+            {
+             "value": 1811
+            },
+            {
+             "value": 8086.59
+            }
+           ]
+          },
+          {
+           "key": "a172",
+           "name": "95 Mill Lane",
+           "cells": [
+            {
+             "value": 1728
+            },
+            {
+             "value": 133.88
+            }
+           ]
+          },
+          {
+           "key": "a173",
+           "name": "132 Mill Lane",
+           "cells": [
+            {
+             "value": 1645
+            },
+            {
+             "value": 1181.17
+            }
+           ]
+          },
+          {
+           "key": "a174",
+           "name": "169 Mill Lane",
+           "cells": [
+            {
+             "value": 1562
+            },
+            {
+             "value": 2228.46
+            }
+           ]
+          },
+          {
+           "key": "a175",
+           "name": "16 Mill Lane",
+           "cells": [
+            {
+             "value": 1479
+            },
+            {
+             "value": 3275.75
+            }
+           ]
+          },
+          {
+           "key": "a176",
+           "name": "53 Mill Lane",
+           "cells": [
+            {
+             "value": 1396
+            },
+            {
+             "value": 4323.04
+            }
+           ]
+          },
+          {
+           "key": "a177",
+           "name": "90 Mill Lane",
+           "cells": [
+            {
+             "value": 1313
+            },
+            {
+             "value": 5370.33
+            }
+           ]
+          },
+          {
+           "key": "a178",
+           "name": "127 Mill Lane",
+           "cells": [
+            {
+             "value": 1230
+            },
+            {
+             "value": 6417.62
+            }
+           ]
+          },
+          {
+           "key": "a179",
+           "name": "164 Mill Lane",
+           "cells": [
+            {
+             "value": 1147
+            },
+            {
+             "value": 7464.91
+            }
+           ]
+          },
+          {
+           "key": "a180",
+           "name": "11 Mill Lane",
+           "cells": [
+            {
+             "value": 1064
+            },
+            {
+             "value": 8512.2
+            }
+           ]
+          },
+          {
+           "key": "a181",
+           "name": "48 Mill Lane",
+           "cells": [
+            {
+             "value": 981
+            },
+            {
+             "value": 559.49
+            }
+           ]
+          },
+          {
+           "key": "a182",
+           "name": "85 Mill Lane",
+           "cells": [
+            {
+             "value": 898
+            },
+            {
+             "value": 1606.78
+            }
+           ]
+          },
+          {
+           "key": "a183",
+           "name": "122 Mill Lane",
+           "cells": [
+            {
+             "value": 815
+            },
+            {
+             "value": 2654.07
+            }
+           ]
+          },
+          {
+           "key": "a184",
+           "name": "159 Mill Lane",
+           "cells": [
+            {
+             "value": 732
+            },
+            {
+             "value": 3701.36
+            }
+           ]
+          },
+          {
+           "key": "a185",
+           "name": "6 Mill Lane",
+           "cells": [
+            {
+             "value": 649
+            },
+            {
+             "value": 4748.65
+            }
+           ]
+          },
+          {
+           "key": "a186",
+           "name": "43 Mill Lane",
+           "cells": [
+            {
+             "value": 566
+            },
+            {
+             "value": 5795.94
+            }
+           ]
+          },
+          {
+           "key": "a187",
+           "name": "80 Mill Lane",
+           "cells": [
+            {
+             "value": 483
+            },
+            {
+             "value": 6843.23
+            }
+           ]
+          },
+          {
+           "key": "a188",
+           "name": "117 Mill Lane",
+           "cells": [
+            {
+             "value": 400
+            },
+            {
+             "value": 7890.52
+            }
+           ]
+          },
+          {
+           "key": "a189",
+           "name": "154 Mill Lane",
+           "cells": [
+            {
+             "value": 317
+            },
+            {
+             "value": 8937.81
+            }
+           ]
+          },
+          {
+           "key": "a190",
+           "name": "1 Mill Lane",
+           "cells": [
+            {
+             "value": 234
+            },
+            {
+             "value": 985.1
+            }
+           ]
+          },
+          {
+           "key": "a191",
+           "name": "38 Mill Lane",
+           "cells": [
+            {
+             "value": 151
+            },
+            {
+             "value": 2032.39
+            }
+           ]
+          },
+          {
+           "key": "a192",
+           "name": "75 Mill Lane",
+           "cells": [
+            {
+             "value": 68
+            },
+            {
+             "value": 3079.68
+            }
+           ]
+          },
+          {
+           "key": "a193",
+           "name": "112 Mill Lane",
+           "cells": [
+            {
+             "value": 3986
+            },
+            {
+             "value": 4126.97
+            }
+           ]
+          },
+          {
+           "key": "a194",
+           "name": "149 Mill Lane",
+           "cells": [
+            {
+             "value": 3903
+            },
+            {
+             "value": 5174.26
+            }
+           ]
+          },
+          {
+           "key": "a195",
+           "name": "186 Mill Lane",
+           "cells": [
+            {
+             "value": 3820
+            },
+            {
+             "value": 6221.55
+            }
+           ]
+          },
+          {
+           "key": "a196",
+           "name": "33 Mill Lane",
+           "cells": [
+            {
+             "value": 3737
+            },
+            {
+             "value": 7268.84
+            }
+           ]
+          },
+          {
+           "key": "a197",
+           "name": "70 Mill Lane",
+           "cells": [
+            {
+             "value": 3654
+            },
+            {
+             "value": 8316.13
+            }
+           ]
+          },
+          {
+           "key": "a198",
+           "name": "107 Mill Lane",
+           "cells": [
+            {
+             "value": 3571
+            },
+            {
+             "value": 363.42
+            }
+           ]
+          },
+          {
+           "key": "a199",
+           "name": "144 Mill Lane",
+           "cells": [
+            {
+             "value": 3488
+            },
+            {
+             "value": 1410.71
+            }
+           ]
+          }
+         ],
+         "total": 12400
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "together",
+   "page": "Together",
+   "state": "default",
+   "name": "Two figures and a table beside the components of the Basic Catalog",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "together",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Column",
+        "children": [
+         "heading",
+         "figures",
+         "words",
+         "table"
+        ]
+       },
+       {
+        "id": "heading",
+        "component": "Text",
+        "text": "Week 50 at a glance"
+       },
+       {
+        "id": "figures",
+        "component": "Row",
+        "children": [
+         "delivered",
+         "lost"
+        ]
+       },
+       {
+        "id": "delivered",
+        "component": "Figure",
+        "@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+        "label": "Parcels delivered",
+        "figure": {
+         "@path": "/app/delivered"
+        }
+       },
+       {
+        "id": "lost",
+        "component": "Figure",
+        "@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+        "label": "Parcels lost",
+        "figure": {
+         "@path": "/app/lost"
+        }
+       },
+       {
+        "id": "words",
+        "component": "Text",
+        "text": "Northgate carried the most, as in every week since it opened."
+       },
+       {
+        "id": "table",
+        "component": "Table",
+        "@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+        "title": "Parcels by depot",
+        "data": {
+         "@path": "/app/table"
+        },
+        "sortBy": {
+         "@path": "/sort/by"
+        },
+        "descending": {
+         "@path": "/sort/descending"
+        },
+        "sort": {
+         "event": {
+          "name": "sort_rows",
+          "context": {
+           "by": {
+            "@path": "/sort/by"
+           },
+           "descending": {
+            "@path": "/sort/descending"
+           }
+          }
+         }
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "delivered": {
+         "value": 48210,
+         "previous": 45310,
+         "period": "week 49",
+         "good": "up"
+        },
+        "lost": {
+         "value": 12,
+         "previous": 19,
+         "period": "week 49",
+         "good": "down"
+        },
+        "table": {
+         "asOf": "2026-12-14T06:00:00Z",
+         "source": "dispatch log",
+         "columns": [
+          {
+           "key": "depot",
+           "label": "Depot"
+          },
+          {
+           "key": "parcelsShare",
+           "label": "Share",
+           "kind": "number",
+           "unit": "percent"
+          },
+          {
+           "key": "parcels",
+           "label": "Parcels",
+           "kind": "number",
+           "sorted": "descending"
+          },
+          {
+           "key": "revenue",
+           "label": "Revenue",
+           "kind": "number",
+           "unit": "EUR"
+          },
+          {
+           "key": "late",
+           "label": "Late",
+           "kind": "number",
+           "unit": "percent"
+          },
+          {
+           "key": "opened",
+           "label": "Opened",
+           "kind": "date"
+          }
+         ],
+         "rows": [
+          {
+           "key": "Northgate",
+           "name": "Northgate",
+           "cells": [
+            {
+             "value": 28.4
+            },
+            {
+             "value": 12840
+            },
+            {
+             "value": 51360.5
+            },
+            {
+             "value": 0.4
+            },
+            {
+             "text": "2021-11-15"
+            }
+           ]
+          },
+          {
+           "key": "Harbour",
+           "name": "Harbour",
+           "cells": [
+            {
+             "value": 21.8
+            },
+            {
+             "value": 9870
+            },
+            {
+             "value": 39480
+            },
+            {
+             "value": 1.5
+            },
+            {
+             "text": "2019-03-01"
+            }
+           ]
+          },
+          {
+           "key": "Quayside",
+           "name": "Quayside",
+           "cells": [
+            {
+             "value": 20.6
+            },
+            {
+             "value": 9310
+            },
+            {
+             "value": -1250.75
+            },
+            {
+             "value": 2.25
+            },
+            {
+             "text": "2023-06-12"
+            }
+           ]
+          },
+          {
+           "key": "Eastfield",
+           "name": "Eastfield",
+           "cells": [
+            {
+             "value": 16.6
+            },
+            {
+             "value": 7490
+            },
+            {},
+            {},
+            {
+             "text": "2024-09-02"
+            }
+           ]
+          },
+          {
+           "key": "Hillcrest",
+           "name": "Hillcrest",
+           "cells": [
+            {
+             "value": 12.6
+            },
+            {
+             "value": 5690
+            },
+            {
+             "value": 22760
+            },
+            {
+             "value": 0
+            },
+            {}
+           ]
+          }
+         ]
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "in-a-card",
+   "page": "Together",
+   "state": "card",
+   "name": "A figure in a card",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "in-a-card",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Card",
+        "child": "figure"
+       },
+       {
+        "id": "figure",
+        "component": "Figure",
+        "@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+        "label": "Parcels delivered",
+        "figure": {
+         "@path": "/app/delivered"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "delivered": {
+         "value": 48210,
+         "previous": 45310,
+         "period": "week 49",
+         "good": "up"
+        }
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

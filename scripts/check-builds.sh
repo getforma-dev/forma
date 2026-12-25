@@ -35,7 +35,7 @@ forma_check_import_compile() {
   local package_dir
   [ -z "${_forma_check_built_packages[*]-}" ] || return 1
   node "$_forma_check_root/scripts/check-compile-phase.mjs" --verify-import "$1" || return
-  for package_dir in packages/compiler packages/build packages/core packages/router packages/ag-ui packages/a2ui packages/create-app; do
+  for package_dir in packages/compiler packages/build packages/core packages/router packages/ag-ui packages/a2ui packages/a2ui-data packages/create-app; do
     _forma_check_built_packages+=("$(cd "$_forma_check_root/$package_dir" && pwd -P)")
   done
 }

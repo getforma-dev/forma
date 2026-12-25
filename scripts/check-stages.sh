@@ -54,7 +54,7 @@ forma_check_stage() {
       cargo doc --locked --workspace --no-deps
       ;;
     s11)
-      step "npm run build (compiler, build, core, router, ag-ui, a2ui, create-app)"
+      step "npm run build (compiler, build, core, router, ag-ui, a2ui, a2ui-data, create-app)"
       # Keep npm run build's dependency order. Only this shell and its explicitly
       # sourced subshells know which fresh builds succeeded; no exported skip flag.
       source scripts/check-builds.sh
@@ -64,6 +64,7 @@ forma_check_stage() {
       forma_check_build_package packages/router dist/index.js dist/index.d.ts
       forma_check_build_package packages/ag-ui dist/index.js dist/index.d.ts
       forma_check_build_package packages/a2ui dist/index.js dist/index.d.ts
+      forma_check_build_package packages/a2ui-data dist/index.js dist/index.d.ts dist/views.json
       forma_check_build_package packages/create-app dist/index.js
       ;;
     s12)
@@ -184,11 +185,11 @@ forma_check_stage() {
       ;;
     s32)
       step "agent UI: types, packed public exports, sizes, source guard, inventory and vendored specs, the renderer in Chromium"
-      npm run typecheck -w packages/ag-ui -w packages/a2ui
-      npm run check:pack -w packages/ag-ui -w packages/a2ui
+      npm run typecheck -w packages/ag-ui -w packages/a2ui -w packages/a2ui-data
+      npm run check:pack -w packages/ag-ui -w packages/a2ui -w packages/a2ui-data
       node scripts/agent-ui-size.mjs
       node --test scripts/agent-ui-*.test.mjs
-      npm run test:browser -w packages/a2ui
+      npm run test:browser -w packages/a2ui -w packages/a2ui-data
       ;;
     s33)
       step "agent UI: the official AG-UI schema and client against our producer and reader"
@@ -198,7 +199,7 @@ forma_check_stage() {
     s12-overlap)
       step "npm test workspaces: core correctness partition, then the remaining packages"
       node scripts/check-core-partition.mjs unit overlap
-      npm test -w packages/router -w packages/compiler -w packages/build -w packages/create-app -w packages/ag-ui -w packages/a2ui
+      npm test -w packages/router -w packages/compiler -w packages/build -w packages/create-app -w packages/ag-ui -w packages/a2ui -w packages/a2ui-data
       ;;
     s12-exclusive)
       step "exclusive core unit resource guards"

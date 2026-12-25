@@ -1,0 +1,11 @@
+# Changelog
+
+## [Unreleased]
+
+- Start the package: the catalog "Forma Data" for A2UI 1.0, on the experimental 0.x line beside `@getforma/a2ui`. Its id is `https://getforma.dev/a2ui/catalogs/data/v1/catalog.json`.
+- `Table`: rows and columns of data that the application placed, as a `<table>` with a caption and a heading for each column and row. Numbers and days are written in the person's language, a number with its unit. An empty cell is a dash, read out as "no value". The table scrolls sideways when it must, and its first column stays.
+- Sorting by a press on a heading, as an action: the application sends the rows in the new order, and the mark on a heading is how the rows stand. A button for more rows while the data says that there are more.
+- `Figure`: one number with its name, and its change from the period before, worked out from the two numbers: "up 6.4% from week 49 (45,310)".
+- Both are in the first HTML of a server, with every number as text and its unit in sight, by the same views that the page draws with. `./views.json` has them for the Forma build: `catalogs: ['@getforma/a2ui-data']`.
+- `createDataCatalog({ words })`: the catalog's own words in another language.
+- `data.css`: the look, from the properties of the page that `basic.css` reads.

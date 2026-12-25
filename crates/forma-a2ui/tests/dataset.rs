@@ -1,7 +1,10 @@
 //! A table and a figure made from an application's records (FORMA-604, docs/design/agent-ui/DATA-CATALOG.md section 3):
 //! what is placed, what an order and a share count, and every refusal with the record it is about.
 
+use std::sync::Arc;
+
 use forma_a2ui::dataset::{Column, Dataset, DatasetError, Figure, Good, Order, ROWS};
+use forma_a2ui::{Catalog, Problem, Surface};
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -567,4 +570,170 @@ fn a_figure_holds_two_numbers_and_never_their_difference() {
         refusal(Figure::new(1).and_then(|figure| figure.as_of("yesterday"))),
         r#""yesterday" is no date and time. Write it as "2026-12-14T06:00:00Z""#
     );
+}
+
+/// The catalog "Forma Data", as `@getforma/a2ui-data` generates its document.
+fn data_catalog() -> Vec<Arc<Catalog>> {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../packages/a2ui-data/src/generated/catalog.json"
+    );
+    let text = std::fs::read_to_string(path).expect("the document of the catalog");
+    let document: Value = serde_json::from_str(&text).expect("JSON");
+    vec![Arc::new(Catalog::from_json(&document).expect("a catalog"))]
+}
+
+/// What an application's handler answers with when something is wrong: its own type, which takes both.
+#[derive(Debug)]
+#[allow(dead_code)]
+enum Failure {
+    Data(DatasetError),
+    Surface(Vec<Problem>),
+}
+impl From<DatasetError> for Failure {
+    fn from(error: DatasetError) -> Self {
+        Self::Data(error)
+    }
+}
+impl From<Vec<Problem>> for Failure {
+    fn from(problems: Vec<Problem>) -> Self {
+        Self::Surface(problems)
+    }
+}
+
+/// The first table of `packages/a2ui-data/README.md`, line for line: `packages/a2ui-data/tests/catalog.test.ts` holds the two together.
+fn first_table(records: Vec<Value>, catalogs: Vec<Arc<Catalog>>) -> Result<Surface, Failure> {
+    // README
+    let depot = Column::text("depot", "Depot");
+    let parcels = Column::number("parcels", "Parcels");
+    let table = Dataset::from_records([depot, parcels], &records)?
+        .share_of("parcels", "Share")?
+        .sorted_by("parcels", Order::Descending)?
+        .source("dispatch log");
+    let shown = json!({ "title": "Parcels by depot", "data": { "@path": "/app/depots" } });
+    let mut surface = Surface::new("depots", &catalogs)?;
+    surface.component("root", "Table", shown)?;
+    surface.data("/app/depots", table.placed())?;
+    // README
+    Ok(surface)
+}
+
+#[test]
+fn the_first_table_of_the_readme_is_a_surface_of_the_catalog() {
+    let records = vec![
+        json!({ "depot": "Harbour", "parcels": 9870, "revenue": 39480 }),
+        json!({ "depot": "Northgate", "parcels": 12840, "revenue": 51360.5 }),
+        json!({ "depot": "Hillcrest", "parcels": 5690, "revenue": null }),
+    ];
+    let surface = first_table(records, data_catalog()).expect("a surface");
+    let paint = serde_json::to_value(surface.paint().expect("a message")).expect("JSON");
+    let placed = &paint["createSurface"]["dataModel"]["app"]["depots"];
+    assert_eq!(placed["source"], "dispatch log");
+    assert_eq!(
+        placed["rows"],
+        json!([
+            { "key": "Northgate", "name": "Northgate", "cells": [{ "value": 45.2 }, { "value": 12840 }] },
+            { "key": "Harbour", "name": "Harbour", "cells": [{ "value": 34.8 }, { "value": 9870 }] },
+            { "key": "Hillcrest", "name": "Hillcrest", "cells": [{ "value": 20 }, { "value": 5690 }] },
+        ])
+    );
+}
+
+#[test]
+fn what_is_placed_is_what_the_catalog_declares_for_a_table_and_a_figure() {
+    let catalogs = data_catalog();
+    let mut surface = Surface::new("s", &catalogs).expect("a surface");
+    let whole = table()
+        .share_of("parcels", "Share")
+        .and_then(|table| table.sorted_by("late", Order::Ascending));
+    let whole = whole
+        .and_then(|table| table.as_of("2026-12-14T06:00:00Z"))
+        .expect("a table")
+        .source("dispatch log");
+    let cut = whole.clone().first(2).expect("two rows");
+    // Written in place, the data is held to the catalog's own type of it.
+    for (id, placed) in [
+        ("whole", whole.placed()),
+        ("cut", cut.placed()),
+        (
+            "none",
+            Dataset::from_records(columns(), Vec::<Value>::new())
+                .expect("a table")
+                .placed(),
+        ),
+    ] {
+        let added = surface.component(id, "Table", json!({ "title": "Depots", "data": placed }));
+        assert!(added.is_ok(), "{id}: {:?}", added.err());
+    }
+    let figure = Figure::new(96.2)
+        .and_then(|figure| figure.previous(95))
+        .expect("a figure")
+        .unit("percent")
+        .period("November")
+        .good(Good::Up);
+    let added = surface.component(
+        "figure",
+        "Figure",
+        json!({ "label": "On time", "figure": figure.placed() }),
+    );
+    assert!(added.is_ok(), "{:?}", added.err());
+
+    // And the catalog would say so: a row without its cells, and a number as words.
+    let wrong = surface.component(
+        "wrong",
+        "Table",
+        json!({ "title": "Depots", "data": { "columns": [], "rows": [{ "key": "a" }] } }),
+    );
+    assert!(wrong.is_err());
+    let wrong = surface.component(
+        "wrong",
+        "Figure",
+        json!({ "label": "On time", "figure": { "value": "many" } }),
+    );
+    assert!(wrong.is_err());
+}
+
+/// The example of the crate's README: its lines run here, and each of them stands there.
+#[test]
+fn the_example_of_the_readme_gives_what_it_says() -> Result<(), DatasetError> {
+    let readme = include_str!("../README.md");
+    let records = [
+        json!({ "depot": "Northgate", "parcels": 12840, "revenue": 51360.5 }),
+        json!({ "depot": "Harbour", "parcels": 9870, "revenue": null }),
+    ];
+    let columns = [
+        Column::text("depot", "Depot"),
+        Column::number("parcels", "Parcels"),
+        Column::number("revenue", "Revenue").unit("EUR"),
+    ];
+    let table = Dataset::from_records(columns, &records)?
+        .share_of("parcels", "Share")?
+        .sorted_by("parcels", Order::Descending)?
+        .as_of("2026-12-14T06:00:00Z")?
+        .source("dispatch log");
+    let first = json!([{ "value": 56.5 }, { "value": 12840 }, { "value": 51360.5 }]);
+    assert_eq!(table.placed()["rows"][0]["cells"], first);
+    assert_eq!(table.placed()["rows"][1]["cells"][2], json!({}));
+    let figure = Figure::new(48210)?
+        .previous(45310)?
+        .period("week 49")
+        .good(Good::Up);
+    let placed = json!({ "value": 48210, "previous": 45310, "period": "week 49", "good": "up" });
+    assert_eq!(figure.placed(), placed);
+    for line in [
+        r#"    json!({ "depot": "Northgate", "parcels": 12840, "revenue": 51360.5 }),"#,
+        r#"    json!({ "depot": "Harbour", "parcels": 9870, "revenue": null }),"#,
+        r#"let columns = [Column::text("depot", "Depot"), Column::number("parcels", "Parcels"), Column::number("revenue", "Revenue").unit("EUR")];"#,
+        "let table = Dataset::from_records(columns, &records)?",
+        r#"    .share_of("parcels", "Share")?"#,
+        r#"    .sorted_by("parcels", Order::Descending)?"#,
+        r#"    .as_of("2026-12-14T06:00:00Z")?"#,
+        r#"assert_eq!(table.placed()["rows"][0]["cells"], json!([{ "value": 56.5 }, { "value": 12840 }, { "value": 51360.5 }]));"#,
+        r#"assert_eq!(table.placed()["rows"][1]["cells"][2], json!({}));"#,
+        r#"let figure = Figure::new(48210)?.previous(45310)?.period("week 49").good(Good::Up);"#,
+        r#"assert_eq!(figure.placed(), json!({ "value": 48210, "previous": 45310, "period": "week 49", "good": "up" }));"#,
+    ] {
+        assert!(readme.contains(line), "the README has no line {line:?}");
+    }
+    Ok(())
 }
