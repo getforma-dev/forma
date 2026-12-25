@@ -385,6 +385,39 @@ impl PageSurfaces {
         Ok(SurfaceUpdate(event))
     }
 
+    /// Writes `new` as HTML for the first response of a page, and records what it offers, as
+    /// [`show`](Self::show) does for a full paint. With the feature `ssr`.
+    ///
+    /// The block beside the HTML names the activity of the paint, so the page can tell its bridge that it shows it.
+    /// `shows` is the state of the run that the surface was drawn from, as the page is to send it back with its
+    /// first request. A server that keeps the state to itself gives none.
+    ///
+    /// **Keep it before you answer**, as with any other change: a press on a served button is taken only from a
+    /// thread that has recorded it.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was written: see [`RenderError`](crate::ssr::RenderError). Then nothing is recorded either.
+    #[cfg(feature = "ssr")]
+    pub fn serve(
+        &mut self,
+        new: &Surface,
+        shows: Option<&Value>,
+        views: &[crate::ssr::Views],
+        page: &crate::ssr::Page,
+    ) -> Result<crate::ssr::SurfaceHtml, crate::ssr::RenderError> {
+        use crate::ssr::RenderError;
+        let html = crate::ssr::written(new, views, page, Some(&activity_id(new.id())), shows)?;
+        // On a copy, so that a paint which does not fit into one event leaves nothing behind.
+        let mut recorded = self.clone();
+        // The paint itself stands in the block. Only what it offers is kept.
+        let _in_the_block = recorded
+            .show(None, new)
+            .map_err(|_| RenderError::TooLarge)?;
+        *self = recorded;
+        Ok(html)
+    }
+
     /// Takes a surface off the page. Nothing on it can be used any more.
     ///
     /// The page may lose the run that says so. [`remove_again`](Self::remove_again) says it once more.

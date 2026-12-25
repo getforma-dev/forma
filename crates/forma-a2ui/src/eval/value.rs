@@ -50,6 +50,31 @@ impl Resolved<'_> {
         self.view().truth()
     }
 
+    /// The member of an object with that name, or nothing. Of two with one name the last counts.
+    #[cfg(feature = "ssr")]
+    pub(crate) fn member(&self, name: &str) -> Self {
+        match self {
+            Self::Json(Value::Object(members)) => {
+                members.get(name).map_or(Self::Nothing, Self::Json)
+            }
+            Self::Made(Value::Object(members)) => {
+                members.get(name).cloned().map_or(Self::Nothing, Self::Made)
+            }
+            Self::Object(members) => {
+                let mut members = members.iter().rev();
+                let found = members.find(|(known, _)| *known == name);
+                found.map_or(Self::Nothing, |(_, member)| member.clone())
+            }
+            _ => Self::Nothing,
+        }
+    }
+
+    /// Whether it is an object, and no list.
+    #[cfg(feature = "ssr")]
+    pub(crate) fn is_object(&self) -> bool {
+        self.view().is_object()
+    }
+
     /// A copy as JSON. In an object what is nothing is left out, and in a list it is `null`, as `JSON.stringify` has it.
     #[must_use]
     pub fn to_json(&self) -> Value {
@@ -79,6 +104,22 @@ pub(super) enum View<'r> {
 }
 
 impl<'r> View<'r> {
+    /// A copy as JSON, as [`Resolved::to_json`] makes it.
+    pub(super) fn to_json(self) -> Value {
+        match self {
+            Self::Nothing => Value::Null,
+            Self::Json(value) => value.clone(),
+            Self::List(items) => items.iter().map(Resolved::to_json).collect(),
+            Self::Object(members) => {
+                let there = members
+                    .iter()
+                    .filter(|(_, member)| !matches!(member, Resolved::Nothing));
+                let members = there.map(|(name, member)| ((*name).to_owned(), member.to_json()));
+                Value::Object(members.collect())
+            }
+        }
+    }
+
     pub(super) fn is_absent(self) -> bool {
         matches!(self, Self::Nothing | Self::Json(Value::Null))
     }
@@ -330,12 +371,12 @@ pub(super) fn read_number(text: &str) -> f64 {
 }
 
 /// `\s` of ECMA-262, which `trim` takes away too. Rust's `is_whitespace` is another set.
-pub(super) fn is_space(character: char) -> bool {
+pub(crate) fn is_space(character: char) -> bool {
     crate::regex::is_space(character)
 }
 
 /// The length of a text in JavaScript: a character past U+FFFF counts two.
-pub(super) fn units(text: &str) -> usize {
+pub(crate) fn units(text: &str) -> usize {
     units_up_to(text, usize::MAX)
 }
 

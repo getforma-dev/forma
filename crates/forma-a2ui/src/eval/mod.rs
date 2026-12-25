@@ -46,7 +46,12 @@ pub use checks::{evaluate_checks, CheckResult, CheckResults, UNCHECKED};
 pub use functions::COMPUTED;
 #[doc(hidden)]
 pub use template::{parse_template, Part};
+#[cfg(feature = "ssr")]
+pub(crate) use value::is_space;
+pub(crate) use value::units;
 pub use value::Resolved;
+#[cfg(feature = "ssr")]
+pub(crate) use view::fit_with_children;
 pub use view::{derive, fit, Field, Kind};
 
 use std::fmt;
@@ -58,7 +63,7 @@ use crate::data::index;
 use crate::pointer;
 use crate::types::ErrorCode;
 use budget::Own;
-use value::{in_order, is_longer, json_number, units, View, NULL};
+use value::{in_order, is_longer, json_number, View, NULL};
 
 // The caps of one binding: `packages/a2ui/src/engine/limits.ts`.
 const MAX_NESTING: usize = 100;
@@ -319,9 +324,11 @@ impl<'a> Run<'a> {
         let around_it = pointer::names(around).map_err(|error| wrong(around, error))?;
         let names = around_it.chain(pointer::names(own).map_err(|error| wrong(own, error))?);
         let mut length = 0;
+        let mut parts = 0;
         let mut found = Some(self.evaluation.data);
         for name in names {
             let name = name.map_err(|error| wrong(own, error))?;
+            parts += 1;
             length += 1 + units(&name) + name.matches(['~', '/']).count();
             found = match found {
                 Some(Value::Array(items)) => index(&name).and_then(|index| items.get(index)),
@@ -332,6 +339,7 @@ impl<'a> Run<'a> {
         if length > MAX_PATH {
             return Err(long().into());
         }
+        self.evaluation.budget.listen(parts, length);
         Ok(found.map_or(Resolved::Nothing, Resolved::Json))
     }
 

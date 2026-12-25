@@ -357,6 +357,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "forma-ag-ui",
+ "forma-ir",
  "regex-lite",
  "ryu-js",
  "serde",

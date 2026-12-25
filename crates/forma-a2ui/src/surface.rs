@@ -79,6 +79,97 @@ impl Surface {
         Ok(surface)
     }
 
+    /// The surface that these messages make on a page that has none: one `createSurface`, then `updateComponents`
+    /// and `updateDataModel` for it, as a model writes them. The catalog that the `createSurface` names becomes the
+    /// surface's own.
+    ///
+    /// # Errors
+    ///
+    /// Why a page would refuse a message, as [`component`](Self::component) and [`data`](Self::data) say it. Also
+    /// when the messages are about more than one surface, delete one, or bring a component a second time: a
+    /// surface here is one screen, and not the way to it.
+    pub fn from_messages(
+        messages: &[Value],
+        catalogs: &[Arc<Catalog>],
+    ) -> Result<Self, Vec<Problem>> {
+        let refused = |index: usize, says: &str| {
+            vec![Problem {
+                code: ErrorCode::ValidationFailed,
+                surface_id: String::new(),
+                component_id: None,
+                path: format!("/{index}"),
+                message: says.to_owned(),
+            }]
+        };
+        let mut surface: Option<Self> = None;
+        for (index, message) in messages.iter().enumerate() {
+            let body = |kind: &str| message.get(kind).filter(|body| body.is_object());
+            let own = |surface: &Option<Self>, body: &Value| {
+                let id = body.get("surfaceId").and_then(Value::as_str);
+                surface.as_ref().map(Self::id) == id
+            };
+            if let Some(body) = body("createSurface") {
+                if surface.is_some() {
+                    return Err(refused(
+                        index,
+                        "A second createSurface: these messages make one surface.",
+                    ));
+                }
+                let id = body
+                    .get("surfaceId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                // The surface's own catalog comes first.
+                let named = body.get("catalogId").and_then(Value::as_str);
+                let mut ordered = catalogs.to_vec();
+                ordered.sort_by_key(|catalog| Some(catalog.id()) != named);
+                if named.is_some() && ordered.first().map(|catalog| catalog.id()) != named {
+                    return Err(refused(
+                        index,
+                        "The createSurface names a catalog that the server does not have.",
+                    ));
+                }
+                let mut made = Self::new(id, &ordered)?;
+                if body.get("sendDataModel") == Some(&Value::Bool(true)) {
+                    made.send_data_model();
+                }
+                made.components_of(body)?;
+                if let Some(data) = body.get("dataModel") {
+                    made.data("/", data.clone())?;
+                }
+                surface = Some(made);
+            } else if let Some(body) = body("updateComponents").filter(|body| own(&surface, body)) {
+                if let Some(surface) = &mut surface {
+                    surface.components_of(body)?;
+                }
+            } else if let Some(body) = body("updateDataModel").filter(|body| own(&surface, body)) {
+                let path = body.get("path").and_then(Value::as_str).unwrap_or("/");
+                let value = body.get("value").cloned().unwrap_or(Value::Null);
+                if let Some(surface) = &mut surface {
+                    surface.data(path, value)?;
+                }
+            } else {
+                let says = "Only one createSurface, and updateComponents and updateDataModel for its surface, make a surface here.";
+                return Err(refused(index, says));
+            }
+        }
+        surface.ok_or_else(|| refused(0, "There is no createSurface."))
+    }
+
+    /// Adds the components of the body of a message.
+    fn components_of(&mut self, body: &Value) -> Result<(), Vec<Problem>> {
+        let components = body.get("components").and_then(Value::as_array);
+        for component in components.into_iter().flatten() {
+            let mut settings = component.as_object().cloned().unwrap_or_default();
+            let text =
+                |value: Option<Value>| value.as_ref().and_then(Value::as_str).map(str::to_owned);
+            let id = text(settings.remove("id")).unwrap_or_default();
+            let name = text(settings.remove("component")).unwrap_or_default();
+            self.component(&id, &name, Value::Object(settings))?;
+        }
+        Ok(())
+    }
+
     /// Asks the page to return the data of this surface with every request, what a person typed included.
     ///
     /// Only the application's own code should decide that, never what a model wrote.
@@ -210,7 +301,7 @@ impl Surface {
         &self.id
     }
 
-    #[cfg(feature = "agui")]
+    #[cfg(any(feature = "agui", feature = "ssr"))]
     pub(crate) fn catalogs(&self) -> &[Arc<Catalog>] {
         &self.catalogs
     }
