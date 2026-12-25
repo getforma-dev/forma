@@ -577,14 +577,18 @@ impl From<Unreadable> for Rejection {
     }
 }
 
-/// The state that a thread has, and the default if no run has left any.
+/// The state that a thread has, and the default if no run has left any. A run that sets none leaves the
+/// empty object that it started from, which is no state either.
 pub(crate) fn read_state<S: DeserializeOwned + Default>(
     stored: Option<&Value>,
 ) -> Result<S, Unreadable> {
-    stored.map_or_else(
-        || Ok(S::default()),
-        |state| S::deserialize(state).map_err(|_| Unreadable),
-    )
+    let Some(state) = stored else {
+        return Ok(S::default());
+    };
+    S::deserialize(state).or_else(|_| match state {
+        Value::Object(none) if none.is_empty() => Ok(S::default()),
+        _ => Err(Unreadable),
+    })
 }
 
 /// Whether the content of a tool result is text that reads as a `T` in JSON. A
@@ -793,7 +797,7 @@ impl TrustedInput {
         if self.state.as_object().is_some_and(Map::is_empty) {
             return Ok(kept);
         }
-        S::deserialize(&self.state).map_err(|_| Unreadable)
+        read_state(Some(&self.state))
     }
 
     /// The context entries the application allows.

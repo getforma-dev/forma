@@ -57,6 +57,8 @@ pub mod build;
 mod capabilities;
 mod catalog;
 mod check;
+#[cfg(feature = "conversation")]
+pub mod conversation;
 mod data;
 mod diff;
 #[cfg(feature = "eval")]

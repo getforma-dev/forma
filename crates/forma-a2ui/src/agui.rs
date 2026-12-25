@@ -483,6 +483,26 @@ impl PageSurfaces {
         Ok(SurfaceUpdate(event))
     }
 
+    /// The surface as the page of this request has it, as the `old` of [`show`](Self::show): what the runs of this
+    /// thread sent of it, with the data that the page returned in place of what was sent, so that what a person
+    /// typed since is in it.
+    ///
+    /// It comes from this server's own record, and not from a state that is drawn again. So it is right also where
+    /// the screen shows data that the thread does not hold, such as rows of a database that somebody else changed.
+    ///
+    /// `None` when the page does not say that it has all of the thread's last run ([`PageRequest::shown`]), or
+    /// the thread has no such surface. Then `show` paints in full.
+    #[must_use]
+    pub fn shown(&mut self, request: &PageRequest, surface_id: &str) -> Option<Surface> {
+        request.shown(surface_id)?;
+        self.recall(&request.catalogs);
+        let held = self.page.as_ref()?.surface(surface_id)?;
+        let returned = request.data.as_ref();
+        let returned = returned.and_then(|data| data.surfaces.get(surface_id));
+        let returned = returned.map(|data| json!(data));
+        Surface::recalled(surface_id, held, &request.catalogs, returned)
+    }
+
     /// Records what a whole surface offers.
     fn issue(&mut self, new: &Surface) {
         self.issued.issue(new);
@@ -847,6 +867,13 @@ fn too_large(surface_id: &str) -> Problem {
         path: String::new(),
         message: format!("Must fit into one event of {MAX_EVENT} bytes with all of its data, because a page reads no larger one"),
     }
+}
+
+/// Whether a surface was refused for its size alone.
+#[cfg(feature = "conversation")]
+pub(crate) fn is_too_large(problems: &[Problem]) -> bool {
+    let [problem] = problems else { return false };
+    *problem == too_large(&problem.surface_id)
 }
 
 /// Whether a page reads an event of this size.

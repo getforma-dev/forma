@@ -101,6 +101,9 @@ pub struct TestPage {
     /// What no other page has, for the ids that this one makes.
     mark: String,
     runs: usize,
+    /// Whether the page names the last run that it has all of, and that run.
+    names_runs: bool,
+    last_run: Option<String>,
 }
 
 /// What a page holds after some runs.
@@ -126,6 +129,8 @@ impl TestPage {
             thread_id: format!("thread-{mark}"),
             mark,
             runs: 0,
+            names_runs: false,
+            last_run: None,
         }
     }
 
@@ -155,6 +160,15 @@ impl TestPage {
         self
     }
 
+    /// Makes it a page that names the last run that it has all of, as the `parentRunId` of each request:
+    /// `conversation` of `@getforma/a2ui/conversation` does. An endpoint whose state is the server's
+    /// (`RunEndpoint::state_from_thread`) sends changes only to such a page.
+    #[must_use]
+    pub fn naming_runs(mut self) -> Self {
+        self.names_runs = true;
+        self
+    }
+
     /// Opens this thread in place of a new one: a second tab, for example.
     #[must_use]
     pub fn on_thread(mut self, thread_id: &str) -> Self {
@@ -171,7 +185,7 @@ impl TestPage {
             thread_id: self.thread_id.clone(),
             run_id: format!("run-{}-{}", self.mark, self.runs + 1),
             protocol_version: Some(PROTOCOL_VERSION.to_owned()),
-            parent_run_id: None,
+            parent_run_id: self.last_run.clone().filter(|_| self.names_runs),
             state: self.state().filter(|_| self.says_state).cloned(),
             messages: self.messages().filter(sent).cloned().collect(),
             tools: Some(self.tools.clone()).filter(|tools| !tools.is_empty()),
@@ -268,6 +282,7 @@ impl TestPage {
     /// As [`run`](Self::run).
     pub async fn reload(&mut self) -> Result<Vec<Event>, Refused> {
         self.held = Held::default();
+        self.last_run = None;
         let mut input = self.request();
         input.forwarded_props = Some(json!({"forma": {"replay": {"version": 1}}}));
         self.run(input).await
@@ -287,6 +302,12 @@ impl TestPage {
     pub async fn run(&mut self, input: RunAgentInput) -> Result<Vec<Event>, Refused> {
         self.runs += 1;
         let events = self.send(&input).await?;
+        // To ask for the thread is no run of it, so the page still has the run that it had.
+        let props = input.forwarded_props.as_ref();
+        if props.and_then(|props| props.pointer("/forma/replay")).is_none() {
+            let is_over = matches!(events.last(), Some(Event::RunFinished(_)));
+            self.last_run = is_over.then(|| input.run_id.clone());
+        }
         self.held.take(input, &events);
         Ok(events)
     }
