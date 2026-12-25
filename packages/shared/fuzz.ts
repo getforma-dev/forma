@@ -84,7 +84,7 @@ function odd(random: Random): Json {
   }
 }
 
-export function changeText(text: string, random: Random): string {
+function changeText(text: string, random: Random): string {
   const characters = [...text];
   const from = random.below(characters.length + 1);
   const to = Math.min(from + random.below(4), characters.length);
@@ -125,7 +125,7 @@ function change(part: Json, whole: Json, other: Json, random: Random): Json {
 }
 
 /** Another input that is close to `value`. `other` gives parts to put in. */
-export function mutate(value: Json, other: Json, random: Random): Json {
+function mutate(value: Json, other: Json, random: Random): Json {
   let next = value;
   for (let changes = 1 + random.below(4); changes > 0; changes -= 1) {
     next = typeof next === 'string' ? changeText(next, random) : changeAt(next, random.below(count(next)), part => change(part, value, other, random));

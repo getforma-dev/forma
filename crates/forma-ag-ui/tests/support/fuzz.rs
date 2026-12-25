@@ -50,8 +50,13 @@ pub(crate) fn exercise_request(input: &[u8]) -> bool {
             return false;
         }
     };
-    let value: Value = serde_json::from_slice(input).expect("what was read is JSON");
-    assert!(depth(&value) <= MAX_DEPTH, "nested {} deep", depth(&value));
+    assert!(
+        std::str::from_utf8(input).is_ok(),
+        "a request that is no text"
+    );
+    // Half a character, written as an escape, is JSON and no `Value`. It passes where nobody reads it.
+    let deepest = serde_json::from_slice(input).map_or(0, |value| depth(&value));
+    assert!(deepest <= MAX_DEPTH, "nested {deepest} deep");
     assert!(read.messages.len() <= limits.messages);
     assert!(read.thread_id.len() <= MAX_ID && read.run_id.len() <= MAX_ID);
     let written = serde_json::to_vec(&read).expect("a request is JSON");

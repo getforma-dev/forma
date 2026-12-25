@@ -49,10 +49,11 @@ const depth = value => (typeof value === 'object' && value !== null ? 1 + Math.m
 const DEEPEST = 100;
 
 const BASIC = 'spec/vendor/a2ui/upstream/catalogs/basic/v1';
-const files = folder('spec/agent-ui/corpus/validation').filter(({ cases }) => cases !== undefined);
+const CORPUS = 'spec/agent-ui/corpus/validation';
+const files = readdirSync(`${ROOT}${CORPUS}`).filter(file => file.endsWith('.json')).map(name => ({ name, ...read(`${CORPUS}/${name}`) })).filter(({ cases }) => cases !== undefined);
 const groups = [
-  { documents: [read(`${BASIC}/catalog.json`)], lists: folder(`${BASIC}/examples`).map(({ messages }) => messages) },
-  ...files.map(({ catalogs, cases }) => ({ documents: Object.values(catalogs).map(it => (typeof it === 'string' ? read(it) : it)), lists: cases.map(({ messages }) => messages) })),
+  { name: 'the gallery', documents: [read(`${BASIC}/catalog.json`)], lists: folder(`${BASIC}/examples`).map(({ messages }) => messages) },
+  ...files.map(({ name, catalogs, cases }) => ({ name, documents: Object.values(catalogs).map(it => (typeof it === 'string' ? read(it) : it)), lists: cases.map(({ messages }) => messages) })),
 ];
 
 /**
@@ -78,8 +79,8 @@ function judged(messages, catalogs, validation) {
   return wire({ verdicts, surfaces: Object.fromEntries(surfaces) });
 }
 
-for (const [index, { documents, lists }] of groups.entries()) {
-  test(`the page and the server give one answer to messages of the kind ${index}`, { timeout: Infinity }, async () => {
+for (const { name, documents, lists } of groups) {
+  test(`the page and the server give one answer to messages like those of ${name}`, { timeout: Infinity }, async () => {
     const catalogs = documents.map(catalogFromDocument);
     await ask({ catalogs: documents });
     await campaign(lists.filter(messages => JSON.stringify(messages).length < 20_000), async input => {
@@ -102,7 +103,6 @@ for (const [index, { documents, lists }] of groups.entries()) {
 
 test('the page and the server give one answer to a pattern', { timeout: Infinity }, async () => {
   const patterns = JSON.stringify(read('packages/a2ui/tests/fixtures/regex.json')).match(/(?<="(?:pattern|inside|outside)":)"(?:[^"\\]|\\.)*"/g).map(text => JSON.parse(text));
-
   const processor = new MessageProcessor({ catalogs: [basicCatalog] });
   processor.processMessages({ version: '1.0', createSurface: { surfaceId: 's', catalogId: basicCatalog.id } });
   const surface = processor.surface('s');

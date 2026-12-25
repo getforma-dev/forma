@@ -125,7 +125,7 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm run build -w packages/compiler -w packages/build -w packages/core -w packages/ag-ui -w packages/a2ui
+      - run: npm run build
       - run: npm test -w packages/ag-ui -- tests/fuzz
       - run: npm test -w packages/a2ui -- tests/fuzz
         if: always()

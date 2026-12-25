@@ -126,6 +126,13 @@ impl Random {
 
 /// Another input that is close to `input`. `other` gives parts to put in.
 pub fn mutate(input: &[u8], other: &[u8], random: &mut Random) -> Vec<u8> {
+    if random.below(16) == 0 && !input.is_empty() {
+        // Often no character any more.
+        let mut bytes = input.to_vec();
+        let place = random.below(bytes.len());
+        bytes[place] = u8::try_from(random.below(256)).unwrap_or_default();
+        return bytes;
+    }
     let changes = 1 + random.below(4);
     if let Ok(mut value) = serde_json::from_slice::<Value>(input) {
         let other = serde_json::from_slice(other).unwrap_or(Value::Null);
