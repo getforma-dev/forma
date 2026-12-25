@@ -24,7 +24,7 @@ string or a pending checklist does not authorize publication.
 
 3.2.N (N≥1) is the `@getforma/cli` bridge line. The [compiler exception](#compiler-321-exception) is separate. The
 [CLI changelog](../packages/cli/CHANGELOG.md) links the published packages
-and source tags for 3.2.1 to 3.2.5. The coordinated framework baseline stays at 3.2.0.
+and source tags for 3.2.1 to 3.2.6. The coordinated framework baseline stays at 3.2.0.
 From 3.3.0 the coordinated set is nine packages.
 
 - **Bridge releases.** `@getforma/cli@3.2.N` holds only `packages/cli`, with its
