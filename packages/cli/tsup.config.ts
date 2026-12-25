@@ -38,6 +38,21 @@ const notices: Plugin = {
 };
 
 /**
+ * Leaves out Ajv, which the MCP SDK's server brings for one thing: to check what a person answered when a server asks
+ * them something (elicitation). forma mcp never asks. It was 230,000 of the chunk's 361,000 bytes. A server that did
+ * ask would get this error, and tests/mcp-nonet.test.ts sees Ajv come back if the SDK moves the file.
+ */
+const withoutAjv: Plugin = {
+  name: 'without-ajv',
+  setup(build) {
+    build.onLoad({ filter: /[\\/]@modelcontextprotocol[\\/]sdk[\\/]dist[\\/]esm[\\/]validation[\\/]ajv-provider\.js$/ }, () => ({
+      contents: "export class AjvJsonSchemaValidator { getValidator() { throw new Error('forma mcp is built without a JSON Schema validator'); } }",
+      loader: 'js',
+    }));
+  },
+};
+
+/**
  * Shortens the names in the bundled packages, for the packed budget (tests/slow/pack-size.test.ts). Our own names stay,
  * and so does the line that names each module: a stack trace says where, and tests/mcp-nonet.test.ts reads which
  * modules are in. That is also why the output as a whole is shortened only in its syntax, below.
@@ -71,5 +86,5 @@ export default defineConfig({
   esbuildOptions(options) {
     options.minifySyntax = true;
   },
-  esbuildPlugins: [notices, shortenPackages],
+  esbuildPlugins: [notices, withoutAjv, shortenPackages],
 });

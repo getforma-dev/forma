@@ -25,6 +25,8 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   pass `forma verify full`. `forma check` reports it with TypeScript 5 or 6, so
   the done rule in the `AGENTS.md` block, the skill and the MCP instructions now
   asks for both.
+- The download is 52,000 bytes smaller. It held a JSON Schema validator (Ajv)
+  that `forma mcp` never used.
 
 - `forma catalog build`, `check` and `diff`, for an app that declares A2UI
   catalogs (experimental). `check` writes nothing. It finds files that are out
