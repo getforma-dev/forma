@@ -115,6 +115,9 @@ test('CI has one job for each part, and the release asks for both', () => {
   assert.deepEqual(legs.map(({ job, part }) => ({ job, part })), [{ job: 'check', part: 'framework' }, { job: 'check-agent-ui', part: 'agent-ui' }]);
   assert.deepEqual(Object.keys(check.strategy.matrix), ['include']);
   assert.equal(check.name, '${{ matrix.job }}');
+  // The split brings the time down, not a higher limit; without one a job may run for six hours.
+  assert.equal(check['timeout-minutes'], '${{ matrix.minutes }}');
+  for (const { job, minutes } of legs) assert(minutes > 0 && minutes <= 25, `${job} may take ${minutes} minutes`);
   assert(!('if' in check) && !('continue-on-error' in check));
   const commands = check.steps.filter(step => step.run?.includes('npm run check'));
   assert.equal(commands.length, 1);
