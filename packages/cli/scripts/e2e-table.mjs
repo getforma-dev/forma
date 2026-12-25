@@ -1063,7 +1063,7 @@ main.push(
       exit: 2,
       codes: ['CLI-012'],
       text: [
-        "forma: CLI-012 Shape the generator does not cover (router layouts): a page inside a router layout (its navigation group's owners, navigation.ts and the branch in main.rs) is not generated",
+        "forma: CLI-012 Shape the generator does not cover (a browser page or a router layout): a page inside a router layout (its navigation group's owners, navigation.ts and the branch in main.rs) is not generated",
         'next: forma docs recipes/add-layout',
       ],
       files: { absent: ['admin/src/settings'] },
