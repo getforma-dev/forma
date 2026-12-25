@@ -64,6 +64,51 @@ describe('an exported file', () => {
     expect(text).toContain('"code":"THREAD_BUSY"');
   });
 
+  it('a number that names something is in no path of it, however short it is, and an index of a list stays', async () => {
+    const set = watched();
+    const rows = Array.from({ length: 14 }, (_, n) => ({ tags: [n] }));
+    await set.run([
+      { type: 'STATE_SNAPSHOT', snapshot: { log: rows, pins: {}, shops: rows } },
+      { type: 'STATE_DELTA', delta: [{ op: 'add', path: '/pins/1234', value: 1 }, { op: 'add', path: '/log/-', value: 1 }, { op: 'copy', from: '/pins/1234', path: '/pins/2345' }, { op: 'replace', path: '/log/14', value: 2 }] },
+      { type: 'CUSTOM', name: 'x', value: { from: '4711', path: '8812', at: { path: 'usage' } } }, { type: 'RAW', event: { path: '/7733', from: '6644' } },
+      snapshot([
+        create('s', { dataModel: { customers: {}, shops: {}, rows, 'a/b': rows }, components: [
+          { id: 'root', component: 'Column', children: ['one', 'two', 'three', 'four'] }, label('one', { '@path': '/customers/4711/name' }), label('two', { '@path': '/rows/12/tags/0' }), label('three', '${/customers/42/name} ${/rows/13/tags/0}'),
+          label('four', { '@path': '/a~1b/11/tags/0' }),
+        ] }),
+        data('/customers/4711', { name: 'Ada', orders: rows }), data('/customers/42', 'x'), data('/late/2024', 'x'), data('/rows/14', { tags: [] }), data('/rows/15/tags', [1]), data('/rows/15/tags/0', 2), data('/rows/3977', 'x'), data('/shops/12', 'x'),
+      ]),
+    ]);
+    const { dataModel } = set.processor.surface('s')!;
+    dataModel.set('/customers/5822', 'x');
+    dataModel.set('/customers/12', 'x');
+    set.processor.report({ code: 'EXECUTION_ERROR', level: 'error', origin: 'host', message: '', surfaceId: 's', path: '/customers/6933' });
+    const recording = set.record();
+    const names = ['4711', '42', '2024', '3977', '1234', '2345', '8812', '7733', '6644', '5822', '6933'];
+    /** Every text of it that holds a digit. What is counted and measured is a number, and no text. */
+    const textsOf = (each: Recording): string => (JSON.stringify([each.steps.map(({ message }) => message), each.runs.map(({ events }) => events), each.reports]).match(/"(?:[^"\\]|\\.)*\d(?:[^"\\]|\\.)*"/g) ?? []).join(' ');
+    for (const name of names) expect(textsOf(recording), name).toContain(name);
+    const scrubbed = scrub(recording, [BASIC]);
+    for (const name of names) expect(textsOf(scrubbed), name).not.toContain(name);
+    // A word of the standard stays as a name in a path, and not where it is anything else.
+    expect(JSON.stringify(scrubbed)).not.toContain('usage');
+    // One stand-in for the name of a member, and for the same name in a path.
+    const engine = again(scrubbed);
+    const [surface] = engine.surfaceIds().map(id => engine.surface(id)!);
+    const paths = surface!.componentIds().flatMap(id => { const { text } = surface!.component(id).definition() as Fields; return typeof text === 'object' ? [(text as { '@path': string })['@path']] : []; });
+    expect(surface!.dataModel.get(paths[0]!)).toMatch(/^[A-Z][a-z]{2}$/);
+    // The number 12 is the name of a customer in a path only, and there is a row 12.
+    expect(paths.slice(1)).toEqual([expect.stringMatching(/^\/\w{4}\/12\/\w{4}\/0$/), expect.stringMatching(/^\/\w~1\w\/11\/\w{4}\/0$/)]);
+    const written = scrubbed.steps.map(({ message }) => (message as { updateDataModel?: { path: string } } | undefined)?.updateDataModel?.path ?? '');
+    expect(written.filter(path => /^\/\w{4}\/1[45]\b/.test(path))).toHaveLength(3);
+    expect(written.at(-1)).toMatch(/^\/\w{9}\/\d\d$/);
+    expect(written.at(-1)).not.toMatch(/12$/);
+    // A name that holds a list in one place and an object in another.
+    expect(written.filter(path => /^\/\w{5}\/\d\d$/.test(path) && !path.endsWith('12'))).toHaveLength(1);
+    const delta = (scrubbed.runs[0]!.events[2]!.event as { delta: { path: string }[] }).delta;
+    expect(delta[3]!.path).toMatch(/^\/\w{3}\/14$/);
+  });
+
   it('is as long as the whole one, and says how each thing was built', async () => {
     const recording = await telling();
     const scrubbed = scrub(recording, [BASIC]);

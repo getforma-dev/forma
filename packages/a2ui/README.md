@@ -426,7 +426,8 @@ three methods of the processor and the `set` of each data model, and `takeAway()
 **A file for a bug report or a test.** *Export to a file* puts a stand-in of the same length in the place of everything
 that a person typed or the agent said: texts, data and its names, ids, paths, arguments of tools, state, metadata and
 what was thrown. A replay of the file still draws the same components. The names of the standards and of your catalogs
-stay, and so do yes and no, times between events, and numbers of one digit. *Leave everything in* exports it as it was.
+stay, and so do yes and no, times between events, numbers of one digit, and in a path the index of an item in a list. Any
+other number in a path is a name, such as a customer's, and gets a stand-in. *Leave everything in* exports it as it was.
 Do not commit such a file. Read the file before you hand it on: that a text was written twice can be seen in it.
 
 ```ts

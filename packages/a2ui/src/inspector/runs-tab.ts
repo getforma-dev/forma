@@ -13,7 +13,7 @@ export function runsTab(desk: Desk): Tab {
   const list = new List({ label: 'Runs', choose: () => refresh() });
   const request = new Tree('The request');
   const isWhole = el('input', { type: 'checkbox' });
-  const warning = el('p', {}, 'Stand-ins of the same length take the place of what people typed and what the agent said. Only names of the standards and of your catalogs, yes and no, and numbers of one digit stay.');
+  const warning = el('p', {}, 'Stand-ins of the same length take the place of what people typed and what the agent said. Only names of the standards and of your catalogs, yes and no, numbers of one digit, and the places of items in a list stay.');
   const scrubbed = warning.textContent;
   isWhole.addEventListener('change', () => { warning.textContent = isWhole.checked ? LEAVE_IN : scrubbed; });
   const runOf = (): LoggedRun | undefined => log.runs.find(Number(list.chosen));

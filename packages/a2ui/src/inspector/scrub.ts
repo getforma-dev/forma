@@ -7,6 +7,7 @@ import { check, type Look } from '../../../shared/check.js';
 import type { Catalog } from '../engine/catalog.js';
 import { isObject, nestsDeeper, own } from '../engine/json.js';
 import { pointerTo } from '../engine/check.js';
+import { indexOf } from '../engine/data-model.js';
 import type { Action } from './engine.js';
 import { failureCodes, isKnownWarning, REPORT_CODES } from './explain.js';
 import type { Named } from './meter.js';
@@ -20,6 +21,8 @@ const DIGITS = '123456789';
 /** A message that was refused may nest deeper than any that is read. */
 const DEEPEST = 100;
 const OPERATIONS = ['createSurface', 'updateComponents', 'updateDataModel', 'deleteSurface'];
+/** Members of an event, a request and a message that hold data from its root. */
+const DOCUMENTS = ['dataModel', 'snapshot', 'state', 'content'];
 const DATE = /^\d{4}-\d\d-\d\d(?=$|[T ])/;
 const TIME = /^\d\d:\d\d(?=$|:)/;
 const SCHEME = /^(?:https?:\/\/|data:|mailto:|tel:)/i;
@@ -85,6 +88,8 @@ function fill(shape: string, count: number): string {
   return left > 0 ? made + fill(/A|a/.test(shape) ? 'a' : '0', left - 1) : made;
 }
 
+const unescaped = (segment: string): string => segment.replace(/~1/g, '/').replace(/~0/g, '~');
+
 const mapped = (value: Fields, member: (key: string, value: unknown) => [string, unknown]): Fields => Object.fromEntries(Object.entries(value).map(([key, each]) => member(key, each)));
 
 class Scrubber {
@@ -92,8 +97,12 @@ class Scrubber {
   readonly #catalogs: readonly Catalog[];
   /** The names in the tables of the catalogs: settings, and members of what a setting holds. */
   readonly #names = new Set<string>(['componentId', 'path']);
-  /** Members of objects in the data that look like the index of a list. */
+  /** Members of objects that look like the index of a list. */
   readonly #digits = new Set<string>();
+  /** How long the longest list of each name in the data is. The data itself has the name "". */
+  readonly #lists = new Map<string, number>();
+  /** Names in the data that hold an object somewhere. A number below one may be the name of anybody. */
+  readonly #maps = new Set<string>();
 
   constructor(catalogs: readonly Catalog[]) {
     this.#catalogs = catalogs;
@@ -103,26 +112,65 @@ class Scrubber {
     }
   }
 
-  /** Has to see everything before anything is replaced: "7" may be a row in one place, and the name of a member in another. */
-  look(value: unknown): void {
-    if (Array.isArray(value)) value.forEach(each => this.look(each));
-    else if (isObject(value)) for (const [key, each] of Object.entries(value)) {
-      if (/^\d+$/.test(key)) this.#digits.add(key);
-      this.look(each);
+  /**
+   * Has to see everything before anything is replaced: "7" may be a row in one place, and the name of a member in another.
+   * `name` is what the value is called in the data, and is absent for what is not data. `isRow` says that it is in a list of that name.
+   */
+  look(value: unknown, name?: string, isRow = false): void {
+    if (Array.isArray(value)) {
+      if (name !== undefined) this.#lists.set(name, Math.max(value.length, this.#lists.get(name) ?? 0));
+      for (const each of value) this.look(each, name, true);
+    } else if (isObject(value)) {
+      if (name !== undefined && !isRow) this.#maps.add(name);
+      // The path of an operation may be left out, and is the root then.
+      const { surfaceId, path = surfaceId === undefined ? undefined : '/' } = value;
+      for (const [key, each] of Object.entries(value)) {
+        if (/^\d+$/.test(key)) this.#digits.add(key);
+        if (OPERATIONS.includes(key)) this.look(each);
+        else if (name !== undefined) this.look(each, key);
+        else if (key === 'value' && typeof path === 'string') this.look(each, ...this.#written(path));
+        else this.look(each, DOCUMENTS.includes(key) ? '' : undefined);
+      }
     }
+  }
+
+  /** What the value that is written at a path is called, and whether it is in a list. A list gets longer by what is written after its last item. */
+  #written(path: string): [name: string, isRow: boolean] {
+    let name = '';
+    let isRow = false;
+    for (const segment of path.split('/').filter(Boolean).map(unescaped)) {
+      const length = this.#lists.get(name) ?? 0;
+      const index = segment === '-' ? length : indexOf(segment);
+      isRow = index >= 0 && index <= length;
+      if (!isRow) name = segment;
+      else if (index === length) this.#lists.set(name, length + 1);
+    }
+    return [name, isRow];
+  }
+
+  /** Whether a number in a path says nothing about anybody: it has one digit, or a list of this name in the recording is as long. */
+  #isIndex(segment: string, name: string): boolean {
+    if (this.#digits.has(segment)) return false;
+    const index = indexOf(segment);
+    return index >= 0 && (index < 10 || (!this.#maps.has(name) && index <= (this.#lists.get(name) ?? 0)));
   }
 
   readonly text = (value: string): string => (this.#catalogs.some(({ id }) => id === value) ? value : this.#standIns.of(value));
 
   readonly #key = (name: string): string => {
-    if (this.#names.has(name) || EVENT_KEYS.has(name) || BRIDGE_KEYS.has(name) || (/^(\d{1,4}|10000)$/.test(name) && !this.#digits.has(name))) return name;
+    if (this.#names.has(name) || EVENT_KEYS.has(name) || BRIDGE_KEYS.has(name)) return name;
     return this.#standIns.of(name);
   };
 
-  readonly pointer = (path: string): string => path.split('/').map(segment => {
-    if (segment === '' || segment === '.' || segment === '-') return segment;
-    return this.#key(segment.replace(/~1/g, '/').replace(/~0/g, '~')).replace(/~/g, '~0').replace(/\//g, '~1');
-  }).join('/');
+  readonly pointer = (path: string): string => {
+    /** What the list is called that a number would be the index of. */
+    let list = '';
+    return path.split('/').map(segment => {
+      if (segment === '' || segment === '.' || segment === '-' || this.#isIndex(segment, list)) return segment;
+      list = unescaped(segment);
+      return this.#key(list).replace(/~/g, '~0').replace(/\//g, '~1');
+    }).join('/');
+  };
 
   /** A number of the same length. One digit stays: it is a count, a weight or a level. */
   #number(value: number): number {
@@ -204,7 +252,7 @@ class Scrubber {
   readonly any = (value: unknown, key = ''): unknown => {
     if (typeof value === 'string') {
       if (own(KINDS, key)?.has(value)) return value;
-      return key === 'path' || key === 'from' ? this.pointer(value) : this.text(value);
+      return (key === 'path' || key === 'from') && value.startsWith('/') ? this.pointer(value) : this.text(value);
     }
     if (Array.isArray(value)) return value.map(each => this.any(each));
     if (!isObject(value)) return this.data(value);
