@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { worked } from '../../../ag-ui/tests/processor-time.js';
 import { parseTemplate } from '../../src/engine/expression.js';
 import { MAX_EXPRESSION_LENGTH, MAX_EXPRESSION_PARTS } from '../../src/engine/limits.js';
 
@@ -34,9 +35,9 @@ it.each([
 ])('%s ends with an error, soon', (_, template) => {
   // The fastest of three, because a busy machine may stop one of them for longer than the limit.
   const times = [0, 0, 0].map(() => {
-    const start = performance.now();
+    const start = worked();
     expect(read(template)).toMatch(/^(EXPRESSION_ERROR|RECURSION_LIMIT_EXCEEDED)$/);
-    return performance.now() - start;
+    return worked() - start;
   });
   // It takes less than one. Work that grows with the square of 10,000 characters takes 50 on a fast machine.
   expect(Math.min(...times)).toBeLessThan(20);

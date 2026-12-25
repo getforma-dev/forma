@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { activities, selectState, state, steps, text, type EventFamily, type Middleware } from '../../src/index.js';
+import { worked } from '../processor-time.js';
 import { FINISHED, REQUEST, STARTED, frame, message, respond } from '../support.js';
 
 const FIXTURES = new URL('../../../../spec/vendor/ag-ui/upstream/spec/1.0/fixtures/', import.meta.url);
@@ -144,13 +145,13 @@ describe('enforcement', () => {
   });
 
   it('strips ten thousand unknown things in one pass each', async () => {
-    const began = performance.now();
+    const began = worked();
     const { events, client, result } = await respond([frame(STARTED, unknowns(5_000, 5_000), FINISHED)]);
     expect(result.status).toBe('finished');
     expect(events[1]).toEqual({ type: 'MESSAGES_SNAPSHOT', messages: [] });
     expect(client.store.warnings()).toHaveLength(100);
     // Well under a second. One pass for each of them would take minutes.
-    expect(performance.now() - began).toBeLessThan(20_000);
+    expect(worked() - began).toBeLessThan(20_000);
   }, 30_000);
 
   it('an event with more unknown things than that is refused, and nothing of it is seen', async () => {

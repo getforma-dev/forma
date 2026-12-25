@@ -2,6 +2,7 @@
 import Ajv from 'ajv/dist/2020.js';
 import formats from 'ajv-formats';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { worked } from '../../../ag-ui/tests/processor-time.js';
 import type { Json } from '../../src/engine/json.js';
 import { formOf, type Form } from '../../src/approvals/response-schema.js';
 import { DONE, object, openPage } from './support.js';
@@ -155,9 +156,9 @@ const OUTSIDE: [string, unknown][] = [
 
 describe('outside of the subset', () => {
   it.each(OUTSIDE)('%s gives no form', (_name, schema) => {
-    const begun = performance.now();
+    const begun = worked();
     expect(formOf(schema, undefined)).toBeUndefined();
-    expect(performance.now() - begun).toBeLessThan(500);
+    expect(worked() - begun).toBeLessThan(500);
     expect(({} as Record<string, unknown>).title).toBeUndefined();
   });
 

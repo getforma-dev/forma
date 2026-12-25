@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { worked } from '../../../ag-ui/tests/processor-time.js';
 import { ACTION_MESSAGE, A2UI_RENDERER_TO_AGENT_SCHEMA } from '../../src/generated/renderer-to-agent-schema.js';
 import { resolveAction, resolveDynamic, type Catalog } from '../../src/engine.js';
 import { MAX_ACTION_BYTES } from '../../src/engine/limits.js';
@@ -75,9 +76,9 @@ describe('an event', () => {
     model.set('/list/9998', 0);
     expect(() => send(bound(5, '/list'))).toThrow(tooLarge);
     // A list of a list costs one copy of what it holds: 5,000 times 20,000 values would be 100 million.
-    const begun = performance.now();
+    const begun = worked();
     expect(() => send(bound(5_000, '/list'))).toThrow(tooLarge);
-    expect(performance.now() - begun).toBeLessThan(2_000);
+    expect(worked() - begun).toBeLessThan(2_000);
 
     // What it carries is never more than its bytes as JSON, in any script and with every escape.
     for (const [character, bytes] of [['x', 1], ['"', 2], ['\u20ac', 3], ['\u{1F600}', 4]] as const) {

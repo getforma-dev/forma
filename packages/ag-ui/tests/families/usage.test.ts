@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createAgUiClient, selectUsage, usage, type TokenUsage } from '../../src/index.js';
 import { replayFetch } from '../../src/testing.js';
+import { worked } from '../processor-time.js';
 import { FINISHED, REQUEST, STARTED, frame, respond } from '../support.js';
 
 const finished = (...entries: TokenUsage[]) => ({ ...FINISHED, usage: entries });
@@ -40,9 +41,9 @@ describe('token usage', () => {
   });
 
   it('50,000 entries of one model in one event take well under a second', async () => {
-    const began = performance.now();
+    const began = worked();
     const counted = await read(finished(...Array.from({ length: 50_000 }, () => ({ totalTokens: 1 }))));
-    const took = performance.now() - began;
+    const took = worked() - began;
     expect(counted).toEqual({ entries: [{ totalTokens: 50_000 }], total: { totalTokens: 50_000 } });
     // The whole run takes about 100 ms, and 400 on a slow machine. Copying the group for each entry takes 5 seconds on a fast one.
     expect(took).toBeLessThan(2_000);

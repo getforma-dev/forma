@@ -66,10 +66,15 @@ async function told(page: Page) {
   return nodes.filter(({ ignored }) => !ignored);
 }
 
-/** What a screen reader comes past in the surface: the role and the name of each thing it stops at, and the texts. */
+/**
+ * What a screen reader comes past in the surface: the role and the name of each thing it stops at, and the texts. Without
+ * the line in which the page says that something is new: when that comes and goes is a matter of time.
+ */
 export async function heard(page: Page): Promise<string[]> {
   const skipped = new Set(['RootWebArea', 'none', 'generic', 'InlineTextBox', 'region', 'paragraph', 'LineBreak', 'main']);
-  return (await told(page)).filter(({ role, name }) => !skipped.has(String(role?.value)) && name?.value !== 'Assistant').map(({ role, name }) => `${String(role?.value)}: ${String(name?.value ?? '')}`);
+  const nodes = await told(page);
+  const news = new Set(nodes.filter(({ name }) => String(name?.value).endsWith(': new content')).flatMap(({ nodeId, parentId = '' }) => [nodeId, parentId]));
+  return nodes.filter(({ nodeId, role, name }) => !news.has(nodeId) && !skipped.has(String(role?.value)) && name?.value !== 'Assistant').map(({ role, name }) => `${String(role?.value)}: ${String(name?.value ?? '')}`);
 }
 
 export interface Spoken { role: string; name: string; description: string; value: unknown; states: Record<string, unknown> }

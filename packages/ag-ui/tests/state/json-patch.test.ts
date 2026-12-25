@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { JsonPatchOperation } from '../../src/index.js';
 import { applyPatch } from '../../src/json-patch.js';
 import { resolveLimits } from '../../src/limits.js';
+import { worked } from '../processor-time.js';
 
 const patch = (document: unknown, ...operations: object[]) => applyPatch(document, operations as JsonPatchOperation[], resolveLimits());
 const NUMBERS = Array.from({ length: 45_000 }, (_, index) => index);
@@ -84,9 +85,9 @@ describe('a patch', () => {
 
   it('thirty copies that each double the document stop at the cap, before it has grown', () => {
     const doubling = Array.from({ length: 30 }, () => ({ op: 'copy', from: '/a', path: '/a/-' }));
-    const began = performance.now();
+    const began = worked();
     expect(() => patch({ a: [1] }, ...doubling)).toThrow('over maxPatchedValues (100000)');
-    expect(performance.now() - began).toBeLessThan(2_000);
+    expect(worked() - began).toBeLessThan(2_000);
   });
 
   // Each takes no more room than the document, so only the work is over.

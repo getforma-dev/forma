@@ -1,5 +1,6 @@
 // The tree is judged from what a message changes. Here a slow judge that looks at the whole surface each time gives the answer to compare with.
 import { expect, it } from 'vitest';
+import { worked } from '../../../ag-ui/tests/processor-time.js';
 import { FORMA_VALIDATION, PERMISSIVE_VALIDATION, STRICT_VALIDATION, type ValidationConfig } from '../../src/engine.js';
 import { references } from '../../src/engine/check.js';
 import { MAX_NESTING, MAX_NODES } from '../../src/engine/limits.js';
@@ -191,10 +192,10 @@ it('an update of one component costs the same on a large surface', () => {
     const { errors, send } = page(validation, [CATALOG]);
     send(create(wide(count), { dataModel: { rows: [1, 2, 3] } }));
     const messages = Array.from({ length: 1_000 }, (_, index) => update(index % 2 === 0 ? box('t5', 'list') : text('t5', index)));
-    const from = performance.now();
+    const from = worked();
     send(...messages);
     expect(errors()).toEqual([]);
-    return performance.now() - from;
+    return worked() - from;
   };
   for (const validation of [FORMA_VALIDATION, PERMISSIVE_VALIDATION, STRICT_VALIDATION]) {
     const best = [90, 9_000].map(count => Math.min(...Array.from({ length: 5 }, () => time(count, validation))));
