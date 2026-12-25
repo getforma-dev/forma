@@ -8,6 +8,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 
 ## [3.2.6]
 
+[Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.6) ·
+[Source](https://github.com/getforma-dev/forma/tree/cli-v3.2.6/packages/cli)
+
 - `forma check` finds JSON that the build of a browser page refuses. An imported
   `.json` file with a trailing comma, with a comment or with nothing in it is
   `CHECK-001` at that file. Before, the answer was "no findings".
