@@ -306,7 +306,7 @@ A Forma build with `ssr` writes one compiled module for each view and names them
 | Caps | 2,097,152 bytes of HTML, 1,048,576 bytes of the block, the budget of one drawing (`eval`), 100,000 places in the data, 12 levels of components, and a DOM id of 1,024 characters. [SSR.md](../../docs/design/agent-ui/SSR.md) has the reasons |
 | A page that is stored | The HTML holds one person's data. Send `Cache-Control: no-store` with it |
 
-`Surface::from_messages` makes a surface of what a model wrote: one `createSurface`, and the `updateComponents` and `updateDataModel` that follow for it.
+`Surface::from_messages` makes a surface of what a model wrote: one `createSurface`, and the `updateComponents` and `updateDataModel` that follow for it. Each is checked as a page checks it. Messages with `sendDataModel` or `metadata` on the surface are refused: whether a page returns what a person types is yours to decide, with `send_data_model` on the surface.
 
 ## Let a model draw
 

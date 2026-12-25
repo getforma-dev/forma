@@ -164,6 +164,112 @@ fn each_surface_starts_with_a_full_budget() {
     }
 }
 
+#[test]
+fn a_long_path_or_a_long_key_of_a_key_hint_is_not_read_again_for_every_row() {
+    let stage = Stage::new();
+    // Each of so many columns has a list of its own over `/one`, with a hint for its one row.
+    let with = |rows: usize, path: &str, one: Value| {
+        let mut components = rows_of((
+            "Column",
+            json!({
+                "children": { "componentId": "inner", "path": "/one" },
+                "@metadata": { "extensions": { "dev_getforma_key": { "version": 1, "path": path } } },
+            }),
+        ));
+        components.push(("inner", "Divider", json!({})));
+        let mut data = so_many(rows);
+        data["one"] = json!([one]);
+        stage.surface(&components, data)
+    };
+    for surface in [
+        with(400, &"a/".repeat(450_000), json!({})),
+        with(4_990, "id", json!({ "id": "a".repeat(900_000) })),
+    ] {
+        let started = Instant::now();
+        assert!(stage.render(&surface).is_ok());
+        // A fraction of a second in an unoptimized build. Read for every row, each of them takes over half a minute there.
+        assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+    }
+}
+
+#[test]
+fn a_label_counts_as_text_also_where_it_is_left_to_the_page() {
+    let stage = Stage::new();
+    // It is not ASCII, so the HTML has none of it, and no cap on the HTML sees it.
+    let components = rows_of((
+        "Divider",
+        json!({ "@accessibility": { "label": { "@path": "/label" } } }),
+    ));
+    let with = |rows: usize| {
+        let mut data = so_many(rows);
+        data["label"] = json!("\u{e9}".repeat(400_000));
+        stage.render(&stage.surface(&components, data))
+    };
+    // Ten million characters are 25 of them.
+    let drawn = with(25).expect("25 rows");
+    assert!(!tree_of(&drawn).contains("aria-label"));
+    assert_eq!(with(26), Err(RenderError::TooLarge));
+}
+
+#[test]
+fn each_row_that_a_key_is_looked_for_in_counts_as_a_value() {
+    let stage = Stage::new();
+    // The rules of the first list take most of the million values, and the second list has 9,000 rows.
+    let rule =
+        json!({ "condition": { "@call": "not", "args": { "value": false } }, "message": "Never." });
+    let with = |hint: Value| {
+        let mut list = json!({ "children": { "componentId": "row", "path": "/rows" } });
+        if !hint.is_null() {
+            list["@metadata"] = json!({ "extensions": { "dev_getforma_key": hint } });
+        }
+        let components = vec![
+            ("root", "Column", json!({ "children": ["ruled", "list"] })),
+            (
+                "ruled",
+                "List",
+                json!({ "children": { "componentId": "box", "path": "/ruled" } }),
+            ),
+            (
+                "box",
+                "CheckBox",
+                json!({ "label": "Agree", "value": true, "@checks": vec![rule.clone(); 1_000] }),
+            ),
+            ("list", "List", list),
+            ("row", "Divider", json!({})),
+        ];
+        let mut data = so_many(9_000);
+        data["ruled"] = json!(vec![0; 331]);
+        stage.render(&stage.surface(&components, data))
+    };
+    assert!(with(Value::Null).is_ok());
+    assert_eq!(
+        with(json!({ "version": 1, "path": "id" })),
+        Err(RenderError::TooLarge)
+    );
+}
+
+#[test]
+fn a_row_at_a_place_of_more_than_1_024_characters_refuses_the_surface() {
+    let stage = Stage::new();
+    // Written in two steps, because no single message brings data with so long a path.
+    let with = |length: usize| {
+        let (outer, inner) = ("n".repeat(400), "m".repeat(length));
+        let list =
+            json!({ "children": { "componentId": "row", "path": format!("/{outer}/{inner}") } });
+        let components = [("root", "List", list), ("row", "Divider", json!({}))];
+        let mut surface = stage.surface(&components, json!({}));
+        let written = surface.data(&format!("/{outer}"), json!({ inner: [0] }));
+        written.expect("data");
+        stage.render(&surface)
+    };
+    assert_eq!(keys_of(&with(400).expect("a place of 804")).len(), 2);
+    let refused = with(700);
+    assert!(
+        matches!(&refused, Err(RenderError::Surface(problems)) if problems[0].path.starts_with("/dataModel/")),
+        "{refused:?}"
+    );
+}
+
 /// So many components, one inside the other: tabs, whose view has a list and a part that comes and goes around its
 /// child, which is as deep as a view of the Basic Catalog goes.
 fn nested(levels: usize) -> Vec<(String, &'static str, Value)> {

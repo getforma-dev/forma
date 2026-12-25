@@ -28,9 +28,9 @@ pub(super) struct Named<'a> {
 }
 
 /// Elements that have no role, or one that takes no name.
-const NAMELESS: [&str; 17] = [
+const NAMELESS: [&str; 18] = [
     "b", "code", "del", "div", "em", "i", "ins", "mark", "p", "pre", "s", "small", "span",
-    "strong", "sub", "sup", "time",
+    "strong", "sub", "sup", "time", "u",
 ];
 
 /// Whether an element is a picture, and whether it has no role or one that takes no name.
@@ -93,10 +93,10 @@ pub(super) fn settings_of(value: &Resolved<'_>, frame: &str, budget: &Budget) ->
         let text = text.trim_matches(crate::eval::is_space);
         (!text.is_empty()).then(|| text.to_owned())
     };
-    let live = match value.member("live").to_json() {
-        Value::String(live) => ["off", "polite", "assertive"]
-            .into_iter()
-            .find(|known| *known == live),
+    let live = match value.member("live") {
+        // Looked at and not copied: it may be as long as a message.
+        Resolved::Json(Value::String(live)) => known_live(live),
+        Resolved::Made(Value::String(live)) => known_live(&live),
         _ => None,
     };
     Some(Settings {
@@ -109,6 +109,11 @@ pub(super) fn settings_of(value: &Resolved<'_>, frame: &str, budget: &Budget) ->
         live,
         hidden: value.member("hidden").to_boolean(),
     })
+}
+
+fn known_live(live: &str) -> Option<&'static str> {
+    let mut known = ["off", "polite", "assertive"].into_iter();
+    known.find(|known| *known == live)
 }
 
 /// Whether a page may find that two names have the same letters and digits, whatever their case, their width and their
@@ -189,6 +194,11 @@ mod tests {
             assert_eq!(written(control), added(row, "control"), "{}", row["name"]);
             assert_eq!(written(element), added(row, "element"), "{}", row["name"]);
         }
+    }
+
+    #[test]
+    fn the_elements_that_take_no_name_are_those_of_the_page() {
+        assert_eq!(fixture()["nameless"], json!(NAMELESS));
     }
 
     #[test]

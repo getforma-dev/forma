@@ -106,13 +106,14 @@ const below = (path: string, segment: string | number): string => `${path === '/
 
 /**
  * Where a row holds what tells it from the others, if the agent said so: `dev_getforma_key` with a `path` that starts at
- * the row. A path that cannot be read says nothing. The hint only saves work, so it is no reason to refuse anything.
+ * the row. A path that cannot be read says nothing, and neither does one that is too long. The hint only saves work, so it
+ * is no reason to refuse anything.
  */
 function keyField({ surface }: View, { componentId }: Held): readonly string[] | undefined {
   const path = formaExtension(surface.component(componentId).property('@metadata') as Metadata | undefined, 'key')?.path;
   if (typeof path !== 'string') return undefined;
   try {
-    const { relative, segments } = dataPath(path);
+    const { relative, segments } = dataPath(readable(path));
     return relative ? segments : undefined;
   } catch {
     return undefined;

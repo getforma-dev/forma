@@ -381,7 +381,7 @@ pub(crate) fn units(text: &str) -> usize {
 }
 
 /// Whether a text is longer than `most` units, without reading much more of it than that.
-pub(super) fn is_longer(text: &str, most: usize) -> bool {
+pub(crate) fn is_longer(text: &str, most: usize) -> bool {
     // A unit is at most three bytes, and at least one.
     text.len() > most && (text.len() / 3 > most || units_up_to(text, most) > most)
 }

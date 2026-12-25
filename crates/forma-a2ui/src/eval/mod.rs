@@ -46,6 +46,7 @@ pub use checks::{evaluate_checks, CheckResult, CheckResults, UNCHECKED};
 pub use functions::COMPUTED;
 #[doc(hidden)]
 pub use template::{parse_template, Part};
+pub(crate) use value::is_longer;
 #[cfg(feature = "ssr")]
 pub(crate) use value::is_space;
 pub(crate) use value::units;
@@ -63,7 +64,7 @@ use crate::data::index;
 use crate::pointer;
 use crate::types::ErrorCode;
 use budget::Own;
-use value::{in_order, is_longer, json_number, View, NULL};
+use value::{in_order, json_number, View, NULL};
 
 // The caps of one binding: `packages/a2ui/src/engine/limits.ts`.
 const MAX_NESTING: usize = 100;

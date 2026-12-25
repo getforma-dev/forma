@@ -438,7 +438,7 @@ pub const MAX_HTML: usize = 2_097_152;   pub const MAX_BLOCK: usize = 1_048_576;
 // with `agui` too: the same HTML, and it records what `show(None, new)` records. `shows`: the state as the page is to send it back, or `None` when the server keeps it to itself (4.4)
 impl PageSurfaces { pub fn serve(&mut self, new: &Surface, shows: Option<&Value>, views: &[Views], page: &Page) -> Result<SurfaceHtml, RenderError>; }
 // crates/forma-a2ui/src/surface.rs gains one constructor, for a surface that a model wrote
-impl Surface { pub fn from_messages(messages: &[Value], catalogs: &[Arc<Catalog>]) -> Result<Self, Vec<Problem>>; }   // one createSurface, then updateComponents and updateDataModel for it
+impl Surface { pub fn from_messages(messages: &[Value], catalogs: &[Arc<Catalog>]) -> Result<Self, Vec<Problem>>; }   // one createSurface, then updateComponents and updateDataModel for it. Refuses `sendDataModel` and `metadata`
 // crates/forma-ir/src/walker/arrangement.rs gains one reader (FORMA-510), beside text_slots
 pub fn elements(module: &IrModule) -> Result<Vec<MarkupElement<'_>>, IrError>;   // before the server listens: every element of a module's own markup. The first is its root
 #[non_exhaustive] pub struct MarkupElement<'m> { pub tag: &'m str, pub attributes: Vec<(&'m str, &'m str)>, pub bound: Vec<(&'m str, u16)> }   // what it writes as it stands, and what it binds, each with its slot

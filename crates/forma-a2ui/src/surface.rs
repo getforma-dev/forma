@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::catalog::Catalog;
-use crate::check::Problem;
+use crate::check::{operation, Problem};
 use crate::pointer;
 use crate::regex::refused_in;
 use crate::typed::Component;
@@ -83,77 +83,68 @@ impl Surface {
     /// and `updateDataModel` for it, as a model writes them. The catalog that the `createSurface` names becomes the
     /// surface's own.
     ///
+    /// Whether the page returns the data is not for the messages to say: call
+    /// [`send_data_model`](Self::send_data_model) on the surface.
+    ///
     /// # Errors
     ///
-    /// Why a page would refuse a message, as [`component`](Self::component) and [`data`](Self::data) say it. Also
-    /// when the messages are about more than one surface, delete one, or bring a component a second time: a
-    /// surface here is one screen, and not the way to it.
+    /// Why a page would refuse a message: each is checked whole before it is read. Also when the messages create
+    /// more than one surface, delete one, or bring a component a second time: a surface here is one screen, and not
+    /// the way to it. And when a `createSurface` holds `sendDataModel`, which only the application's own code may
+    /// decide, or `metadata`, which a surface here cannot keep.
     pub fn from_messages(
         messages: &[Value],
         catalogs: &[Arc<Catalog>],
     ) -> Result<Self, Vec<Problem>> {
-        let refused = |index: usize, says: &str| {
+        let refused = |path: &str, says: &str| {
             vec![Problem {
                 code: ErrorCode::ValidationFailed,
                 surface_id: String::new(),
                 component_id: None,
-                path: format!("/{index}"),
+                path: path.to_owned(),
                 message: says.to_owned(),
             }]
         };
-        let mut surface: Option<Self> = None;
-        for (index, message) in messages.iter().enumerate() {
-            let body = |kind: &str| message.get(kind).filter(|body| body.is_object());
-            let own = |surface: &Option<Self>, body: &Value| {
-                let id = body.get("surfaceId").and_then(Value::as_str);
-                surface.as_ref().map(Self::id) == id
-            };
-            if let Some(body) = body("createSurface") {
-                if surface.is_some() {
-                    return Err(refused(
-                        index,
-                        "A second createSurface: these messages make one surface.",
-                    ));
-                }
-                let id = body
-                    .get("surfaceId")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                // The surface's own catalog comes first.
-                let named = body.get("catalogId").and_then(Value::as_str);
-                let mut ordered = catalogs.to_vec();
-                ordered.sort_by_key(|catalog| Some(catalog.id()) != named);
-                if named.is_some() && ordered.first().map(|catalog| catalog.id()) != named {
-                    return Err(refused(
-                        index,
-                        "The createSurface names a catalog that the server does not have.",
-                    ));
-                }
-                let mut made = Self::new(id, &ordered)?;
-                if body.get("sendDataModel") == Some(&Value::Bool(true)) {
-                    made.send_data_model();
-                }
-                made.components_of(body)?;
-                if let Some(data) = body.get("dataModel") {
-                    made.data("/", data.clone())?;
-                }
-                surface = Some(made);
-            } else if let Some(body) = body("updateComponents").filter(|body| own(&surface, body)) {
-                if let Some(surface) = &mut surface {
+        let mut page = Validator::new(catalogs.to_vec(), ValidationConfig::outgoing());
+        let mut made: Option<Self> = None;
+        for message in messages {
+            // After this an update is for the one surface that is there.
+            page.check(message)?;
+            match (operation(message), &mut made) {
+                (Some(("createSurface", body)), None) => {
+                    if body.get("sendDataModel").is_some() {
+                        let says = "\"sendDataModel\" is the application's to decide: call send_data_model on the surface.";
+                        return Err(refused("/sendDataModel", says));
+                    }
+                    if body.get("metadata").is_some() {
+                        let says = "A surface that is made of messages cannot keep \"metadata\".";
+                        return Err(refused("/metadata", says));
+                    }
+                    let id = body.get("surfaceId").and_then(Value::as_str);
+                    // The surface's own catalog comes first.
+                    let named = body.get("catalogId").and_then(Value::as_str);
+                    let mut ordered = catalogs.to_vec();
+                    ordered.sort_by_key(|catalog| Some(catalog.id()) != named);
+                    let mut surface = Self::new(id.unwrap_or_default(), &ordered)?;
                     surface.components_of(body)?;
+                    if let Some(data) = body.get("dataModel") {
+                        surface.data("/", data.clone())?;
+                    }
+                    made = Some(surface);
                 }
-            } else if let Some(body) = body("updateDataModel").filter(|body| own(&surface, body)) {
-                let path = body.get("path").and_then(Value::as_str).unwrap_or("/");
-                let value = body.get("value").cloned().unwrap_or(Value::Null);
-                if let Some(surface) = &mut surface {
+                (Some(("updateComponents", body)), Some(surface)) => surface.components_of(body)?,
+                (Some(("updateDataModel", body)), Some(surface)) => {
+                    let path = body.get("path").and_then(Value::as_str).unwrap_or("/");
+                    let value = body.get("value").cloned().unwrap_or(Value::Null);
                     surface.data(path, value)?;
                 }
-            } else {
-                let says = "Only one createSurface, and updateComponents and updateDataModel for its surface, make a surface here.";
-                return Err(refused(index, says));
+                _ => {
+                    let says = "Only one createSurface, and updateComponents and updateDataModel for its surface, make a surface here.";
+                    return Err(refused("", says));
+                }
             }
         }
-        surface.ok_or_else(|| refused(0, "There is no createSurface."))
+        made.ok_or_else(|| refused("", "There is no createSurface."))
     }
 
     /// Adds the components of the body of a message.

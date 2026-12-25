@@ -20,8 +20,8 @@ use super::views::{Compiled, Facts, Given, View, Views, CONTROL};
 use super::RenderError;
 use crate::check::Scope;
 use crate::eval::{
-    derive, evaluate_checks, fit_with_children, resolve_dynamic, units, Budget, Evaluation, Field,
-    Resolved,
+    derive, evaluate_checks, fit_with_children, is_longer, resolve_dynamic, units, Budget,
+    Evaluation, Field, Resolved,
 };
 use crate::pointer;
 use crate::types::ValidationResultSeverity as Severity;
@@ -166,7 +166,8 @@ fn key_text(value: Option<&Value>) -> Option<String> {
         number @ Value::Number(_) => Cow::Owned(Resolved::Json(number).to_text().into_owned()),
         _ => return None,
     };
-    if units(&text) > MAX_KEY {
+    // Many rows may share one long text.
+    if is_longer(&text, MAX_KEY) {
         return None;
     }
     let mut key = String::from("=");
@@ -608,10 +609,10 @@ impl<'a> Drawing<'a> {
         if !counted || count > MAX_NODES {
             return Err(self.too_large());
         }
-        // No row is at a place with a long path. The last row has the longest.
-        if count > 0 && units(&below(&list, &(count - 1).to_string())) > MAX_PATH {
-            return Err(self.too_large());
+        if count == 0 {
+            return Ok(Vec::new());
         }
+        // No row is at a place that is too long: `Surface::paint` refuses data with a longer path than `MAX_PATH`.
         let at = |index: usize| below(&list, &index.to_string());
         let plain = |index: usize| {
             let path = at(index);
@@ -636,7 +637,7 @@ impl<'a> Drawing<'a> {
             return Ok((0..count).map(plain).collect());
         }
         // Each row is looked at.
-        if count > 0 && self.budget.look_over(count).is_none() {
+        if self.budget.look_over(count).is_none() {
             return Err(self.too_large());
         }
         let keys: Vec<Option<String>> = all
@@ -679,17 +680,19 @@ fn pairs<'p>(attributes: &'p [(&'static str, String)]) -> Vec<(&'p str, &'p str)
 }
 
 /// Where a row holds what tells it from the others, if the agent said so: `dev_getforma_key` with a `path` that
-/// starts at the row. A path that cannot be read says nothing.
+/// starts at the row. A path that cannot be read says nothing, and neither does one that is longer than a data path may
+/// be: every instance of the component would take it apart again.
 fn key_field(component: &Value) -> Option<Vec<String>> {
     let hint = component
         .get("@metadata")?
         .get("extensions")?
         .get("dev_getforma_key")?;
-    if hint.get("version")? != 1 {
+    // JavaScript has one kind of number: 1.0 is 1.
+    if hint.get("version")?.as_f64() != Some(1.0) {
         return None;
     }
     let path = hint.get("path")?.as_str()?;
-    if path.starts_with('/') {
+    if path.starts_with('/') || is_longer(path, MAX_PATH) {
         return None;
     }
     let own = if path == "." { "" } else { path };

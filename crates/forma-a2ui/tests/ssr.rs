@@ -336,8 +336,20 @@ fn a_template_draws_a_row_for_each_item_and_names_it_by_its_place_or_its_key() {
     // The values are those of the row's place, whatever it is called.
     assert_eq!(words_of(tree_of(&keyed)), words);
 
-    // A hint of another version says nothing, and neither does a path that does not start at the row.
+    // To a page 1.0 is 1. And a path may have 1,024 characters, of which those of empty parts say nothing.
+    let long = |more: usize| format!("id{}", "/".repeat(more));
+    for same in [
+        json!({ "version": 1.0, "path": "id" }),
+        json!({ "version": 1, "path": long(1_022) }),
+    ] {
+        assert_eq!(keys_of(&rows(same)), keys);
+    }
+
+    // A hint of another version says nothing, and neither does a path that does not start at the row or is too long.
     for nothing in [
+        json!({ "version": 1, "path": long(1_023) }),
+        json!({ "version": 1.5, "path": "id" }),
+        json!({ "version": "1", "path": "id" }),
         json!({ "version": 2, "path": "id" }),
         json!({ "version": 1, "path": "/id" }),
         json!({ "version": 1 }),
@@ -924,7 +936,7 @@ fn a_call_with_members_that_the_standard_does_not_know_never_reaches_a_drawing()
 #[test]
 fn a_surface_is_made_of_one_createsurface_and_what_follows_for_it() {
     let stage = Stage::new();
-    let create = |id: &str| json!({ "version": "1.0", "createSurface": { "surfaceId": id, "catalogId": REPORTS, "sendDataModel": true } });
+    let create = |id: &str| json!({ "version": "1.0", "createSurface": { "surfaceId": id, "catalogId": REPORTS } });
     let components = |id: &str| json!({ "version": "1.0", "updateComponents": { "surfaceId": id, "components": [{ "id": "root", "component": "SummaryTable", "title": { "@path": "/title" }, "rows": [] }] } });
     let data = json!({ "version": "1.0", "updateDataModel": { "surfaceId": "s", "path": "/title", "value": "Sales" } });
     let surface = Surface::from_messages(
@@ -937,10 +949,7 @@ fn a_surface_is_made_of_one_createsurface_and_what_follows_for_it() {
     assert_eq!(keys_of(&html), ["SummaryTable:root"]);
     assert!(tree_of(&html).contains("Sales"));
     let paint = &block_of(&html)["messages"][0]["createSurface"];
-    assert_eq!(
-        (&paint["catalogId"], &paint["sendDataModel"]),
-        (&json!(REPORTS), &json!(true))
-    );
+    assert_eq!(paint["catalogId"], REPORTS);
 
     for (refused, why) in [
         (vec![components("s")], "no createSurface"),
@@ -969,6 +978,79 @@ fn a_surface_is_made_of_one_createsurface_and_what_follows_for_it() {
             "{why}"
         );
     }
+}
+
+#[test]
+fn a_message_that_a_page_would_refuse_makes_no_surface_and_nothing_of_one_is_dropped_unsaid() {
+    let stage = Stage::new();
+    let create = json!({ "version": "1.0", "createSurface": { "surfaceId": "s", "catalogId": BASIC, "components": [{ "id": "root", "component": "Text", "text": { "@path": "/a" } }] } });
+    let update = json!({ "version": "1.0", "updateDataModel": { "surfaceId": "s", "path": "/a", "value": "Ada" } });
+    let made = Surface::from_messages(&[create.clone(), update.clone()], &stage.catalogs);
+    assert!(made.is_ok());
+
+    let with = |at: &str, member: &str, value: Value| {
+        let mut messages = [create.clone(), update.clone()];
+        let message = messages.iter_mut().find_map(|it| it.pointer_mut(at));
+        message.expect("the place")[member] = value;
+        messages
+    };
+    for (messages, path) in [
+        (with("", "version", json!("0.1")), "/version"),
+        (with("", "version", Value::Null), "/version"),
+        (with("", "extra", json!(1)), "/extra"),
+        (with("/createSurface", "theme", json!({})), "/theme"),
+        (
+            with("/createSurface", "components", json!("none")),
+            "/components",
+        ),
+        (with("/updateDataModel", "root", json!("root")), "/root"),
+        // A page takes this one, and a surface here would lose it.
+        (
+            with("/createSurface", "metadata", json!({ "extensions": {} })),
+            "/metadata",
+        ),
+    ] {
+        let Err(problems) = Surface::from_messages(&messages, &stage.catalogs) else {
+            panic!("{path} was dropped");
+        };
+        assert_eq!(problems[0].path, path, "{problems:?}");
+    }
+}
+
+#[test]
+fn messages_cannot_turn_on_send_data_model_and_the_application_can() {
+    let stage = Stage::new();
+    let messages = |flag: Option<Value>| {
+        let mut create = json!({ "version": "1.0", "createSurface": { "surfaceId": "s", "catalogId": BASIC, "components": [{ "id": "root", "component": "TextField", "label": "Card number", "value": { "@path": "/card" } }] } });
+        if let Some(flag) = flag {
+            create["createSurface"]["sendDataModel"] = flag;
+        }
+        [create]
+    };
+    for flag in [json!(true), json!(false)] {
+        let refused = Surface::from_messages(&messages(Some(flag)), &stage.catalogs);
+        let problems = refused.expect_err("the flag was taken from a message");
+        assert_eq!(problems[0].path, "/sendDataModel");
+        assert!(problems[0].message.contains("send_data_model"));
+    }
+
+    // Neither the page nor the server's own record says that this surface returns what a person types.
+    let returns = |surface: &Surface| {
+        let mut shown = PageSurfaces::default();
+        let html = shown.serve(surface, None, &stage.views, &page());
+        let html = html.expect("html");
+        let paint = block_of(html.as_str())["messages"][0]["createSurface"].clone();
+        (
+            paint["sendDataModel"].clone(),
+            json!(shown)["issued"]["surfaces"]["s"]["sendDataModel"].clone(),
+        )
+    };
+    let mut surface = Surface::from_messages(&messages(None), &stage.catalogs).expect("a surface");
+    let (page, record) = returns(&surface);
+    assert_eq!(page, Value::Null);
+    assert_ne!(record, json!(true));
+    surface.send_data_model();
+    assert_eq!(returns(&surface), (json!(true), json!(true)));
 }
 
 #[test]
