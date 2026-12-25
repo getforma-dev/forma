@@ -11,9 +11,14 @@ const field = (more: Body = {}): Body => ({ id: 'one', component: 'TextField', l
 const OTHER = { id: 'two', component: 'TextField', label: 'Two', value: at('/two') };
 
 async function draw(page: Page, dataModel: Body, ...components: Body[]): Promise<void> {
-  const all = [{ id: 'root', component: 'Column', children: components.map(({ id }) => id) }, ...components];
+  const all = [{ id: 'root', component: 'Column', children: components.map(({ id }) => id).filter(id => id !== 'word') }, ...components];
   await page.evaluate(body => { globalThis.stage = rig.draw({ catalogId: rig.basicCatalog.id, ...body }); }, { components: all, dataModel });
 }
+/** Something to press. By a script, the press leaves the focus where it is, as one on a touch screen does. */
+const ADD = [{ id: 'add', component: 'Button', child: 'word', action: { event: { name: 'add', context: { one: at('/one') } } } }, { id: 'word', component: 'Text', text: 'Add' }] as const;
+const press = (page: Page): Promise<void> => page.evaluate(() => globalThis.stage.find('[data-a2ui-id=add]').click());
+/** What each action told the agent of the field. */
+const sent = (page: Page): Promise<unknown> => page.evaluate(() => globalThis.stage.actions.map(({ context }) => context.one));
 const data = (page: Page, path: string, value: unknown): Promise<void> => page.evaluate(([path, value]) => globalThis.stage.send(rig.messages.data(path, value)), [path, value] as const);
 const model = (page: Page): Promise<unknown> => page.evaluate(() => { rig.describeView(globalThis.stage.view); return globalThis.stage.surface.dataModel.get('/'); });
 const focused = (page: Page): Promise<unknown> => page.evaluate(() => { const { value, selectionStart, selectionEnd } = document.activeElement as HTMLInputElement; return [value, selectionStart, selectionEnd]; });
@@ -38,7 +43,7 @@ for (const variant of ['shortText', 'longText', 'number', 'obscured']) test.desc
     await select(page, 2);
   };
 
-  test('in the middle of a word it leaves the text and the caret alone, and shows when they leave', async ({ page }) => {
+  test('in the middle of a word it leaves the text and the caret alone, and their words are in the data when they leave', async ({ page }) => {
     await start(page);
     await page.keyboard.type('5');
     await data(page, '/one', '77');
@@ -49,11 +54,57 @@ for (const variant of ['shortText', 'longText', 'number', 'obscured']) test.desc
     await data(page, '/one', '99');
     expect(await focused(page)).toEqual(['125634', 4, 4]);
     await page.getByLabel('Two').click();
-    await expect(page.getByLabel('One')).toHaveValue('99');
-    expect(await model(page)).toEqual({ one: '99', two: '' });
+    await expect(page.getByLabel('One')).toHaveValue('125634');
+    expect(await model(page)).toEqual({ one: '125634', two: '' });
     // Now nobody is typing in it, so the next one shows at once.
     await data(page, '/one', '100');
     await expect(page.getByLabel('One')).toHaveValue('100');
+  });
+
+  // Three ways to press Add: with the mouse, with the keyboard, and without leaving the field.
+  const PRESSES = {
+    mouse: (page: Page) => page.getByRole('button', { name: 'Add' }).click(),
+    keyboard: async (page: Page) => { await page.keyboard.press('Tab'); await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); },
+    touch: press,
+  };
+  for (const [name, pressAdd] of Object.entries(PRESSES)) test(`words typed after the last press win, those that were sent do not, and without any the agent's value stands: ${name}`, async ({ page }) => {
+    await draw(page, { one: '', two: '' }, field({ variant }), OTHER, ...ADD);
+    const one = page.getByLabel('One');
+    await one.click();
+    await page.keyboard.type('12');
+    await press(page);
+    // Typed after the press, and then the agent empties the field with its answer to it.
+    await select(page, 0, 2);
+    await page.keyboard.type('34');
+    await data(page, '/one', '');
+    await expect(one).toHaveValue('34');
+    await pressAdd(page);
+    expect([await sent(page), await model(page)]).toEqual([['12', '34'], { one: '34', two: '' }]);
+    // They typed nothing since, so the field is as the agent leaves it.
+    await data(page, '/one', '');
+    await page.getByLabel('Two').click();
+    await expect(one).toHaveValue('');
+    expect(await model(page)).toEqual({ one: '', two: '' });
+    // Sent, and answered while they are still in the field.
+    await one.click();
+    await page.keyboard.type('56');
+    await press(page);
+    await data(page, '/one', '78');
+    await page.keyboard.press('Tab');
+    await expect(one).toHaveValue('78');
+    // In the field, and not a key.
+    await one.click();
+    await data(page, '/one', '9');
+    await page.keyboard.press('Tab');
+    await expect(one).toHaveValue('9');
+    // Typed, answered, and left with no press at all.
+    await one.click();
+    await page.keyboard.press('End');
+    await page.keyboard.type('0');
+    await data(page, '/one', '');
+    await page.keyboard.press('Tab');
+    await expect(one).toHaveValue('90');
+    expect([await sent(page), await model(page)]).toEqual([['12', '34', '56'], { one: '90', two: '' }]);
   });
 
   test('after a paste and an undo too, and the undo still knows the way back', async ({ page }) => {
@@ -127,7 +178,7 @@ test.describe('a number', () => {
 });
 
 test('a secret is in the data and nowhere in the markup, while it is typed, changed by the agent and after they left', async ({ page }) => {
-  await draw(page, { one: 'hunter2', two: '' }, field({ variant: 'obscured' }), OTHER);
+  await draw(page, { one: 'hunter2', two: '' }, field({ variant: 'obscured' }), OTHER, ...ADD);
   const markup = (): Promise<string> => page.evaluate(() => globalThis.stage.host.innerHTML);
   await page.getByLabel('One').click();
   await page.keyboard.press('End');
@@ -136,6 +187,15 @@ test('a secret is in the data and nowhere in the markup, while it is typed, chan
     expect(await markup()).not.toContain('hunter2');
   }
   expect(await model(page)).toEqual({ one: 'hunter2XYZ', two: '' });
+  // The agent's change waits, and what they typed takes its place.
+  await data(page, '/one', '');
+  await page.getByLabel('Two').click();
+  await expect(page.getByLabel('One')).toHaveValue('hunter2XYZ');
+  expect(await markup()).not.toContain('hunter2');
+  await page.getByLabel('One').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('!');
+  await press(page);
   await data(page, '/one', '');
   await page.getByLabel('Two').click();
   await expect(page.getByLabel('One')).toHaveValue('');
@@ -276,13 +336,14 @@ function numbers(seed: number): (below: number) => number {
 
 for (const variant of ['shortText', 'longText', 'number', 'obscured']) test(`whatever a person and an agent do in turn, the field, the caret and the data are those of a plain model: ${variant}`, async ({ page }) => {
   const random = numbers(variant.length);
-  await draw(page, { one: '', two: '' }, field({ variant }), OTHER);
+  await draw(page, { one: '', two: '' }, field({ variant }), OTHER, ...ADD);
   await page.getByLabel('One').click();
-  let [text, from, to, agent, typed] = ['', 0, 0, '', false];
+  /** `agent` is what the data holds. `typed` says that they typed since they came, and `isTheirs` that they did since the last press. */
+  let [text, from, to, agent, typed, isTheirs] = ['', 0, 0, '', false, false];
   const written = (): string => (variant === 'number' ? text.replace(/^(\d*),(\d*)$/, (all, whole: string, part: string) => (whole + part === '' || /^[1-9]\d{0,2},\d{3}$/.test(all) ? all : `${whole}.${part}`)) : text);
-  const put = (piece: string): void => { text = text.slice(0, from) + piece + text.slice(to); from = to = from + piece.length; agent = written(); typed = true; };
+  const put = (piece: string): void => { text = text.slice(0, from) + piece + text.slice(to); from = to = from + piece.length; agent = written(); typed = isTheirs = true; };
   for (let step = 0; step < 120; step += 1) {
-    const action = random(8);
+    const action = random(9);
     if (action < 3) {
       const key = '0123456789,'[random(11)]!;
       await page.keyboard.type(key);
@@ -304,10 +365,16 @@ for (const variant of ['shortText', 'longText', 'number', 'obscured']) test(`wha
       await data(page, '/one', agent);
       // Nothing is held before the first key, and a browser puts the caret behind a new text.
       if (!typed) { text = agent; from = to = await page.evaluate(() => (document.activeElement as HTMLInputElement).selectionStart!); }
+    } else if (action === 7) {
+      await press(page);
+      if (isTheirs) agent = written();
+      isTheirs = false;
+      expect((await sent(page) as unknown[]).at(-1)).toBe(agent);
     } else {
       await page.getByLabel('Two').focus();
       await page.getByLabel('One').focus();
-      [text, typed] = [agent, false];
+      if (isTheirs) agent = written();
+      [text, typed, isTheirs] = [agent, false, false];
       [from, to] = [text.length, text.length];
       await select(page, from);
     }
