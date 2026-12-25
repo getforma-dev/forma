@@ -13,7 +13,7 @@ use std::time::Duration;
 use std::time::Instant;
 use std::{error, fmt};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::ser::{Formatter, Serializer};
 use serde_json::Value;
 #[cfg(feature = "axum")]
@@ -113,13 +113,20 @@ pub struct Thread {
     interrupt_ids: VecDeque<String>,
     /// How many messages went to make room.
     left_out: usize,
-    /// As the last run left it. `None` before the first one, and when it is too large.
+    /// As the last run left it. `None` before the first one, and when it is too large. It may be null, so as
+    /// JSON none is no member at all.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     state: Option<Value>,
     activities: Vec<Shown>,
     /// The last run stopped before its end, or one did and none has painted since. The
     /// activities may not fit the state then.
     cut: bool,
     kept: BTreeMap<String, Value>,
+}
+
+/// Reads a member that is there, null included.
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(deserializer).map(Some)
 }
 
 /// An activity, and the message it stands behind. `None` is the start.
@@ -569,11 +576,21 @@ impl Thread {
 
     /// Takes the messages of a snapshot. One the thread had keeps its origin.
     pub(crate) fn replace(&mut self, messages: &[Message]) {
+        // Of two with one id a page keeps the last, in the place of the first.
+        let mut places = HashMap::new();
+        let mut once: Vec<&Message> = Vec::with_capacity(messages.len());
+        for message in messages {
+            let at = id_of(message).map(|id| *places.entry(id).or_insert(once.len()));
+            match at.and_then(|at| once.get_mut(at)) {
+                Some(first) => *first = message,
+                None => once.push(message),
+            }
+        }
         // One that carries an activity names them all.
-        if messages.iter().any(|it| matches!(it, Message::Activity(_))) {
+        if once.iter().any(|it| matches!(it, Message::Activity(_))) {
             self.activities.clear();
             let mut after = None;
-            for message in messages {
+            for message in &once {
                 match message {
                     Message::Activity(message) => self.show(after.clone(), message.clone()),
                     _ => after = id_of(message).map(str::to_owned),
@@ -585,8 +602,8 @@ impl Thread {
             .iter()
             .filter_map(|entry| Some((id_of(&entry.message)?, entry.origin)))
             .collect();
-        self.entries = messages
-            .iter()
+        self.entries = once
+            .into_iter()
             .filter(|message| !matches!(message, Message::Activity(_) | Message::Unknown(_)))
             .map(|message| Entry {
                 message: message.clone(),
@@ -599,7 +616,8 @@ impl Thread {
 
     /// Ends a run, and waits for the page tools it called. A run that did not
     /// end `in_order` may have stopped in the middle of a call: one without a
-    /// result whose arguments are no JSON goes. A message that says nothing goes too.
+    /// result whose arguments are no JSON goes. A message that says nothing goes too, and
+    /// so does a result without a call before it.
     ///
     /// A call from before waits on, unless a snapshot answered it or took it out.
     ///
@@ -626,6 +644,12 @@ impl Thread {
         self.entries.retain(|entry| {
             !matches!(&entry.message, Message::Assistant(message)
                 if message.tool_calls.is_none() && message.content.as_deref().unwrap_or("").is_empty())
+        });
+        // An agent may send a result for a call that nobody made. A provider refuses a history with one.
+        let mut calls = BTreeSet::new();
+        self.entries.retain(|entry| {
+            calls.extend(calls_of(&entry.message).map(|call| call.id.clone()));
+            !matches!(&entry.message, Message::Tool(result) if !calls.contains(&result.tool_call_id))
         });
         let unanswered: Vec<String> = unanswered(&self.entries)
             .map(|call| call.id.clone())

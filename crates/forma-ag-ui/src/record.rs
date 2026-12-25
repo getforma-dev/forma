@@ -19,7 +19,8 @@ use crate::store::{Entry, Origin, StoreError, Thread, ThreadStore};
 use crate::types::{
     AssistantMessage, DeveloperMessage, Event, FunctionCall, Interrupt, Message, RunErrorEvent,
     RunFinishedEvent, RunFinishedOutcome, SystemMessage, TextMessageRole, ToolCall,
-    ToolCallResultEventContent, ToolMessage, ToolMessageContent, UserMessage, UserMessageContent,
+    ToolCallResultEvent, ToolCallResultEventContent, ToolMessage, ToolMessageContent, UserMessage,
+    UserMessageContent,
 };
 
 /// How long a run that was stopped waits for the store before it lets go of the thread.
@@ -419,24 +420,7 @@ impl Record {
                     self.add_arguments(&id.clone(), delta);
                 }
             }
-            Event::ToolCallResult(event) => {
-                self.thread.say(Message::Tool(ToolMessage {
-                    id: event.message_id.clone(),
-                    content: match event.content.clone() {
-                        ToolCallResultEventContent::String(text) => {
-                            ToolMessageContent::String(text)
-                        }
-                        ToolCallResultEventContent::Array(parts) => {
-                            ToolMessageContent::Array(parts)
-                        }
-                    },
-                    tool_call_id: event.tool_call_id.clone(),
-                    error: None,
-                    encrypted_value: None,
-                    metadata: None,
-                    subagent_run_id: event.subagent_run_id.clone(),
-                }));
-            }
+            Event::ToolCallResult(event) => self.answer(event),
             Event::MessagesSnapshot(event) => {
                 let mut messages = event.messages.iter();
                 self.painted |= messages.any(|message| matches!(message, Message::Activity(_)));
@@ -449,6 +433,35 @@ impl Record {
                 self.thread.paint(event);
             }
             Event::ActivityDelta(event) => self.thread.change_activity(event),
+            _ => {}
+        }
+    }
+
+    /// As the page does it: a call is answered once, so the first answer stands, and no result takes the place
+    /// of what somebody said or of the answer to another call.
+    fn answer(&mut self, event: &ToolCallResultEvent) {
+        let content = match event.content.clone() {
+            ToolCallResultEventContent::String(text) => ToolMessageContent::String(text),
+            ToolCallResultEventContent::Array(parts) => ToolMessageContent::Array(parts),
+        };
+        let result = Message::Tool(ToolMessage {
+            id: event.message_id.clone(),
+            content,
+            tool_call_id: event.tool_call_id.clone(),
+            error: None,
+            encrypted_value: None,
+            metadata: None,
+            subagent_run_id: event.subagent_run_id.clone(),
+        });
+        let mut messages = self.thread.entries().iter().map(|entry| &entry.message);
+        let answer = messages.find_map(|message| match message {
+            Message::Tool(known) if known.tool_call_id == event.tool_call_id => Some(&known.id),
+            _ => None,
+        });
+        let is_again = answer.map(|id| *id == event.message_id);
+        match (is_again, self.thread.message_mut(&event.message_id)) {
+            (None, None) => self.thread.say(result),
+            (Some(true), Some(known)) => *known = result,
             _ => {}
         }
     }
