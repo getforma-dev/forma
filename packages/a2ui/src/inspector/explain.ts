@@ -65,6 +65,20 @@ const SERVER: Readonly<Record<string, string>> = {
   BODY_TOO_LARGE: 'The request is larger than the server takes. The history is the server\'s, so the page need not send all of it.',
   BUDGET_SPENT: 'The person has used what the server allows for now.',
   INVALID_INPUT: 'The server could not read the request.',
+  NO_OWNER: 'The server does not know whose request this is. The person has to sign in, or the session is over.',
+  CROSS_SITE: 'The browser says that the request came from another site. The page and the agent must have one origin.',
+  METHOD_NOT_ALLOWED: 'A run is asked for with POST, and this request had another method.',
+  NOT_JSON: 'The content type of the request is not application/json.',
+  MALFORMED_JSON: 'The body of the request is not JSON.',
+  TOO_COMPLEX: 'The request nests too deep, or holds too many values.',
+  BODY_UNREADABLE: 'The connection broke before the whole request was there.',
+  BODY_TOO_SLOW: 'The request took longer to arrive than the server waits.',
+  MESSAGE_ID_USED: 'Another message of the thread has this id. Each new message needs its own.',
+  ACTION_MALFORMED: 'What the page sent for a press is not what the standard describes.',
+  ACTION_NOT_ISSUED: 'The server never sent a component with this action, or has replaced it since.',
+  ACTION_CONTEXT: 'The context of the action has not the entries that its component names.',
+  ACTION_CATALOG_NOT_FOUND: 'The server does not have the catalog of the component that was pressed.',
+  ACTION_REPEATED: 'The server took this press before.',
 };
 export const failureCodes: ReadonlySet<string> = new Set(Object.keys(SERVER));
 
