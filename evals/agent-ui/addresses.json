@@ -3,7 +3,7 @@
     "https://example.com", "http://example.com/a?b=c#d", "HTTPS://EXAMPLE.COM/", "https://example.com:8443/", "https://[::1]/", "https://example.com?mail=a@b.example"
   ],
   "mailAndPhone": [
-    "mailto:ada@example.com", "MAILTO:ada@example.com", "mailto:ada@example.com,bob@example.com", "mailto:", "mailto:?to=ada@example.com", "mailto:ada%2Bnews@example.com",
+    "mailto:ada@example.com", "MAILTO:ada@example.com", "mailto:ada@example.com,bob@example.com", "mailto:", "mailto:?to=ada@example.com", "mailto:ada%2Bnews@example.com", "mailto:jos%C3%A9%20%7Ea@example.com?cc=%22Ada%22%3Cada%25@example.com%3e", "mailto:ada@example.com?subject=100%&body=5%1more%01",
     "mailto:ada@example.com?subject=Order%20A-2291&body=Hello%0D%0AAda", "mailto:ada@example.com?SUBJECT=Hello&Cc=bob@example.com&bcc=eve@example.com", "mailto:ada@example.com?subject=", "mailto:ada@example.com?subject=Lunch?&body=1+1=2", "mailto:jos\u00e9@example.com",
     "mailto:ada@example.com,bob@example.com?cc=eve@example.com%2Cjoe@example.com", "mailto:ada@example.com?subject=I%27m%20late%2C%20sorry&body=It%27s%20me%2C%0AAda%5C",
     "tel:+123", "tel:5550134", "TEL:+1-555-0134", "tel:+1(555)013.4", "tel:(02)5550134", "tel:1"
@@ -13,7 +13,10 @@
     "mailto:a@b.example?attach=/etc/passwd", "mailto:a@b.example?ATTACHMENT=/etc/passwd", "mailto:a@b.example?subject=Hello&attach=/etc/passwd", "mailto:?attach=/etc/passwd&to=a@b.example", "mailto:a@b.example&attach=/etc/passwd", "mailto:a@b.example?%61ttach=/etc/passwd", "mailto:a@b.example?subject=Hello&amp;attach=/etc/passwd",
     "mailto:a@b.example?subject=x,attachment=/etc/passwd", "mailto:a@b.example?body=Hi,attachment=/etc/passwd", "mailto:?to=a@b.example,attachment=/etc/passwd", "mailto:a@b.example?cc=c@b.example,attachment=/etc/passwd",
     "mailto:a@b.example',attachment='/etc/passwd", "mailto:a@b.example%27,attachment=%27/etc/passwd", "mailto:a@b.example%5C047,attachment=%5C047/etc/passwd", "mailto:a@b.example%5c0047,attachment=%5c0047/etc/passwd",
-    "mailto:?to=a@b.example%27%2Cattachment=%27/etc/passwd", "mailto:a@b.example?CC=%27%2Cattachment=%27/etc/passwd", "mailto:a@b.example?subject=x&bcc=%5C047%2Cattachment=%5C047/etc/passwd", "mailto:?cc='", "mailto:a@b.example?subject='x", "mailto:a@b.example?body=It's",
+    "mailto:?to=a@b.example%27%2Cattachment=%27/etc/passwd", "mailto:a@b.example?CC=%27%2Cattachment=%27/etc/passwd", "mailto:a@b.example?subject=x&bcc=%5C047%2Cattachment=%5C047/etc/passwd", "mailto:?cc='",
+    "mailto:a@b.example%01attachment=/etc/passwd%01", "mailto:?cc=a@b.example%01attachment=/etc/passwd%01", "mailto:a@b.example%1message=/etc/passwd%01", "mailto:a@b.example%1message=/etc/passwd", "mailto:?to=a@b.example%1message=/etc/passwd", "mailto:a@b.example?subject=x&BCC=%1message=/etc/passwd",
+    "mailto:a%00@b.example", "mailto:a%1f@b.example", "mailto:a%7F@b.example", "mailto:?to=a%7f@b.example", "mailto:a@b.example%axBcc:x@y.example", "mailto:?cc=a@b.example%Dx", "mailto:a%@b.example", "mailto:a@b.example%", "mailto:a@b.example%4", "mailto:?cc=a%4g@b.example", "mailto:?cc=a%+1@b.example", "mailto:a%%41@b.example",
+    "mailto:a@b.example?subject='x", "mailto:a@b.example?body=It's",
     "mailto:a@b.example?subject=x%0d%0aX-Header:y", "mailto:a@b.example?subject=x%0Ay", "mailto:a@b.example?body=x%0Ay&subject=x%0Dy", "mailto:%0aBcc:x@y", "mailto:x@y%0D", "mailto:?to=x@y%0AX-Header:y", "mailto:a@b.example?cc=x@y%0dX-Header:y", "mailto:a@b.example?BCC=x@y%0AX-Header:y",
     "mailto:a@b.example?in-reply-to=1", "mailto:a@b.example?subjects=Hello", "mailto:a@b.example?xsubject=Hello", "mailto:a@b.example?\u017fubject=Hello", "mailto:a@b.example?subject", "mailto:a@b.example?", "mailto:a@b.example?subject=Hello&", "mailto:a@b.example?&subject=Hello", "mailto:a@b.example#top", "mailto:a@b.example?subject=No.#1",
     "mailto:a@b.example?subject=Hello there", " mailto:a@b.example", "mailto:a@b.example\n", "mailto:a@b.example\\", "mailto:a\u200b@b.example", "mailto:a@b.example?subject=\u202eolleH", "\ufefftel:+123",

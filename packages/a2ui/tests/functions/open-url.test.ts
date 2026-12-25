@@ -66,7 +66,7 @@ describe('an address', () => {
 
   it.each([
     ['tel:', '1', '*'], ['tel:', '-', ''], ['tel:+', '(', '#'], ['tel:', '1-', '%'], ['mailto:', 'a', '#'], ['mailto:', 'a@b,', '&'], ['mailto:?', 'to=&', ''], ['mailto:?', 'to=a&', 'attach=a'],
-    ['mailto:?body=', 'a', '#'], ['mailto:', '%0', '%0a'], ['mailto:?cc=', '%2', '%27'], ['mailto:?', 'cc=a&', 'cc=%5c'], ['mailto:?', 'subject=%0&', 'subject=%0d'], ['mailto:?body=', '%0a', ','], ['mailto:?body=', '?to=', '#'], ['https://', 'a', '@b'], ['https://a/', 'a', ' '],
+    ['mailto:?body=', 'a', '#'], ['mailto:', '%0', '%0a'], ['mailto:?cc=', '%2', '%27'], ['mailto:', '%41', '%1m'], ['mailto:?bcc=', '%41', '%01'], ['mailto:?', 'to=%41&', 'to=%'], ['mailto:?', 'cc=a&', 'cc=%5c'], ['mailto:?', 'subject=%0&', 'subject=%0d'], ['mailto:?body=', '%0a', ','], ['mailto:?body=', '?to=', '#'], ['https://', 'a', '@b'], ['https://a/', 'a', ' '],
   ])('that almost fits is refused in linear time: %s%s…%s', (start, middle, end) => {
     // The short one first: a pattern that is not linear fails on it in seconds, and would take an hour for the long one.
     for (const length of [50_000, 1_000_000]) {

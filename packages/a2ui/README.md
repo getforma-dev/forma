@@ -103,7 +103,7 @@ A page from `forma-server` allows pictures of its own origin, and no sound or fi
 
 A button of the agent may open a complete `http` or `https` address, an e-mail with `mailto:` or a phone number with `tel:`,
 when a person presses it. An e-mail may name recipients, a subject and a text, and nothing else. After the `?` a comma is
-written `%2C` and an apostrophe `%27`, and a recipient has no apostrophe:
+written `%2C` and an apostrophe `%27`, and a recipient has no apostrophe and no control character:
 [some mail programs](https://nvd.nist.gov/vuln/detail/CVE-2022-4055) would read them as the start of another field, such as
 a file to add. To see each address before it opens, or to refuse it, pass `onOpenUrl`. Only `true` opens it:
 

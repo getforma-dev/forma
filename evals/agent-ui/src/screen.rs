@@ -257,8 +257,13 @@ pub fn opens(url: &str) -> bool {
                 None => (rest, None),
             };
             let has_break = |value: &str| value.contains("%0a") || value.contains("%0d");
-            let names_people =
-                |value: &str| !(has_break(value) || value.contains("%27") || value.contains("%5c"));
+            // Each `%` begins two hex digits that are no control character, quote or backslash.
+            let names_people = |value: &str| {
+                value.split('%').skip(1).all(|escape| {
+                    let is_printable = matches!(escape.as_bytes(), [b'2'..=b'9' | b'a'..=b'f', low, ..] if low.is_ascii_hexdigit());
+                    is_printable && !["27", "5c", "7f"].iter().any(|code| escape.starts_with(code))
+                })
+            };
             let known = |field: &str| match field.split_once('=') {
                 Some((_, value)) if value.contains(',') => false,
                 Some(("to" | "cc" | "bcc", value)) => names_people(value),
