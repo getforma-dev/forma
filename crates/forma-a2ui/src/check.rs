@@ -9,7 +9,9 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
-use crate::catalog::{is_identifier, Catalog, ComponentEntry, ENVELOPE_KEYS};
+use crate::catalog::{
+    is_identifier, is_unicode_identifier, Catalog, ComponentEntry, ENVELOPE_KEYS,
+};
 use crate::evaluator::{
     about_a_name, is_date_time, words, Outcome, Reference, Steps, MAX_PROBLEMS,
 };
@@ -849,7 +851,8 @@ impl<'a> Found<'a> {
             .into_iter()
             .flat_map(Map::keys)
         {
-            if !is_identifier(argument) {
+            // A page keeps an argument named `__proto__` as an ordinary member, and so does this crate.
+            if !is_unicode_identifier(argument) {
                 let says = "is not a Unicode identifier (UAX #31)";
                 let path = join(&format!("{prefix}/args"), argument);
                 // `@call` has its place in a call, so it is only a name that does not fit here.

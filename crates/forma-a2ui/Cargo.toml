@@ -18,7 +18,8 @@ publish = false
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json.workspace = true
+# `float_roundtrip`: a number that a page sends back is the one that was sent. Without it one sum in twelve is its neighbour.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 # A component id is a Unicode identifier (UAX #31), and std has no table for those. serde's derive already builds it.
 unicode-ident = "1"
 # A catalog's `pattern`, matched in linear time without backtracking. No dependency of its own, and `\d` and `\w` mean ASCII, as in ECMA-262.

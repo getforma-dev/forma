@@ -452,7 +452,8 @@ fn free_id(
         return Err(Rejection::TooComplex);
     }
     let has_id = |message| id_of(message) == Some(id);
-    if thread.message(id).is_some() || new.iter().any(has_id) || words.contains(id) {
+    let is_taken = thread.message(id).is_some() || thread.has_activity(id);
+    if is_taken || new.iter().any(has_id) || words.contains(id) {
         return Err(Rejection::MessageIdUsed);
     }
     Ok(())

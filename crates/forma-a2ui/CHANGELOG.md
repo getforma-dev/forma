@@ -38,3 +38,5 @@
 - `PageSurfaces::page`, `add`, `written` and `unwritten` carry a surface that is written while its run is open: in full the first time, then as changes, and in full again when a page has no room for a change. Nothing on such a surface can be used until it is written to its end. After messages that did not fit into one event, the next ones go out as a full paint. `examples/surface_server.rs` has a recorded model draw a plan, and now needs the feature `agent` too.
 - `SurfaceState::sends_data_model`: a `Validator` keeps whether a surface was created to return its data, so one that is painted anew still does (FORMA-516).
 - With the feature `testing`, `testing::SurfacePage` holds the surfaces that a handler sends, types into them and presses what is on them (FORMA-526).
+- A number is read exactly (FORMA-532). Before, one sum in twelve, such as 1.4000000000000001, became its neighbour, and a press that carried it back was refused.
+- An argument of a call may have the name `__proto__`, `constructor` or `prototype`, as on a page (FORMA-532).
