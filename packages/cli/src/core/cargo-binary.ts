@@ -39,7 +39,7 @@ export interface CargoPackage {
   defaultRun: string | null;
   /** The names of its bin targets, in cargo's order. */
   bins: string[];
-  /** The name of its library, where [lib] gives it one that is not the package's (BB-278). */
+  /** The name of its library, where it has one (BB-278). */
   lib?: string;
 }
 
@@ -92,7 +92,7 @@ export function parseMetadata(stdout: string): CargoMeta | null {
       manifest: pkg.manifest_path,
       defaultRun: typeof pkg.default_run === 'string' && pkg.default_run !== '' ? pkg.default_run : null,
       bins,
-      ...(lib !== undefined && lib.replace(/-/g, '_') !== pkg.name.replace(/-/g, '_') ? { lib } : {}),
+      ...(lib !== undefined ? { lib } : {}),
     });
   }
   const members = Array.isArray(raw.workspace_default_members) ? raw.workspace_default_members.filter((m): m is string => typeof m === 'string') : null;

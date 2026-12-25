@@ -64,11 +64,12 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `forma agents --client claude` accepts its own `forma-stack` entry with
   `--docs-only` after `mcp`, leaves it as it is and refreshes the rules. It
   refused with `CLI-009`, and its next line took the flag away.
-- `forma verify full` no longer says done of an app whose workspace holds a
-  crate outside the app that does not compile, when `target/` was copied from
-  another checkout. It rebuilds every crate of the workspace that was built in
-  the other folder, however many there are, and names the first eight. Before,
-  it rebuilt only those inside the app, and at most 64.
+- `forma verify full` no longer takes a crate that another checkout built for
+  this one's, when `target/` was copied from there. Before the build it cleans
+  every crate of the workspace and of the app that was built in another folder,
+  also when the app itself was built here since the copy, and names the first
+  eight. It said done of crates that do not compile here. This does not cover a
+  `CARGO_TARGET_DIR` that several checkouts share.
 - `VERIFY-001` gives what a build script threw, whatever it threw: a string, an
   object, or an error with a name of its own. The message was
   "Node.js v24.22.0".

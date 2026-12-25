@@ -18,7 +18,7 @@ const MANIFEST = JSON.stringify({ routes: { '/': { mode: 'ssr' } }, aliases: {} 
 async function run(units: Record<string, 'here' | 'elsewhere'>, more: string[] = [], stop = false) {
   const workspace = realpathSync.native(tempDir());
   const root = makeStack(path.join(workspace, 'apps', 'bakery'));
-  write(path.join(workspace, 'Cargo.toml'), '[workspace]\nmembers = ["apps/*", "crates/*"]\nresolver = "2"\n');
+  write(path.join(workspace, 'Cargo.toml'), '[workspace]\nmembers = ["apps/*", "crates/*"]\nexclude = ["apart"]\nresolver = "2"\n');
   write(path.join(root, 'src', 'main.rs'), 'fn main() {}\n');
   const admin = path.join(root, 'admin');
   write(path.join(admin, 'package.json'), JSON.stringify({ name: 'admin', private: true, scripts: { 'build:ssr': 'node build.cjs' }, dependencies: { '@getforma/core': '=3.2.0' } }));
@@ -26,12 +26,25 @@ async function run(units: Record<string, 'here' | 'elsewhere'>, more: string[] =
   write(path.join(admin, 'build.ts'), "import { build } from '@getforma/build';\nawait build({ app: 'app', ssr: true, entryPoints: [{ entry: 'src/home/app.tsx', outfile: 'home.js' }], routes: { '/': { js: ['home'], css: [] } } });\n");
   write(path.join(admin, 'src/home/app.tsx'), "import { mount } from '@getforma/core';\n");
 
+  // The app's own library has a name of its own; one path dependency is a crate that the workspace excludes.
+  write(path.join(root, 'Cargo.toml'), '[package]\nname = "app"\nversion = "0.1.0"\n\n[lib]\nname = "app_core"\n\n[dependencies]\napart = { path = "../../apart" }\n');
+  write(path.join(root, 'src', 'lib.rs'), 'pub fn core() {}\n');
+  write(path.join(workspace, 'apart', 'Cargo.toml'), '[package]\nname = "apart"\nversion = "0.1.0"\n');
+  write(path.join(workspace, 'apart', 'src', 'lib.rs'), 'pub fn apart() {}\n');
+
   const debug = path.join(workspace, 'target', 'debug');
   const other = path.join(realpathSync.native(tempDir()), 'main', 'target', 'debug');
   const at = (where: 'here' | 'elsewhere') => (where === 'here' ? debug : other).replaceAll(' ', '\\ ');
   for (const [name, where] of Object.entries(units)) {
     if (name === 'app') write(path.join(debug, 'app.d'), `${at(where)}/app: src/main.rs\n`);
-    write(path.join(debug, 'deps', `${name}-0123456789abcdef.d`), `${at(where)}/deps/lib${name}-0123456789abcdef.rlib: src/lib.rs\n`);
+    if (name === 'app') units['app-unit'] ??= where;
+  }
+  for (const [unit, where] of Object.entries(units)) {
+    const [, kind, name] = /^(lib:|build:|)(.+?)(?:-unit)?$/.exec(unit)!;
+    if (kind === 'build:') {
+      const script = `build/${name}-0123456789abcdef/build_script_build-0123456789abcdef`;
+      write(path.join(debug, `${script}.d`), `${at(where)}/${script}: build.rs\n`);
+    } else if (unit !== 'app') write(path.join(debug, 'deps', `${name}-0123456789abcdef.d`), `${at(where)}/deps/lib${name}-0123456789abcdef.rlib: src/lib.rs\n`);
   }
   const member = (name: string, dir: string, targets: object[]) => ({ name, id: name, manifest_path: path.join(dir, 'Cargo.toml'), targets });
   const crate = (name: string, lib = name) => {
@@ -56,7 +69,7 @@ async function run(units: Record<string, 'here' | 'elsewhere'>, more: string[] =
   return { cleans: calls.filter((c) => c.startsWith('clean ')), info: (data as { info: string[] }).info.join('\n') };
 }
 
-describe.skipIf(process.platform === 'win32')('BB-278: the clean before the build covers the workspace', () => {
+describe.skipIf(process.platform === 'win32')('BB-278: the clean before the build covers the workspace, whatever was built here since the copy', () => {
   it('members outside the app root whose units name another folder, by package or library name, and no other', async () => {
     const { cleans, info } = await run({ app: 'elsewhere', shop: 'elsewhere', prices: 'elsewhere', fresh: 'here' });
     expect(cleans).toEqual(['clean --locked -p app -p shop -p price-list']);
@@ -79,8 +92,26 @@ describe.skipIf(process.platform === 'win32')('BB-278: the clean before the buil
     expect((await run(units, more, true)).cleans).toHaveLength(1);
   }, 60_000);
 
-  it('an app that was built where it stands is not cleaned, whatever an old unit says', async () => {
-    expect((await run({ app: 'here', shop: 'here', prices: 'here' })).cleans).toEqual([]);
-    expect((await run({ app: 'here', shop: 'elsewhere' })).cleans).toEqual([]);
+  // Every state of a target/ whose dep-info can say where a unit was built, and what verify cleans in it. `lib:`, `build:`
+  // and a plain name are the app's own library, a build script and a crate. With real cargo: tests/slow/bb-278.test.ts.
+  // Two states leave no such trace. Copied with the times it had: cargo itself rebuilds what a later checkout wrote.
+  // A CARGO_TARGET_DIR that two checkouts share: each unit names the shared folder, whichever checkout it is of.
+  it.each<[string, Parameters<typeof run>[0], string[]]>([
+    ['fresh: nothing is built', {}, []],
+    ['built where it stands', { app: 'here', shop: 'here', prices: 'here' }, []],
+    ['copied, or the app was moved', { app: 'elsewhere', shop: 'elsewhere', prices: 'elsewhere' }, ['app', 'shop', 'price-list']],
+    ['copied, then the app crate built here', { app: 'here', shop: 'elsewhere', prices: 'elsewhere' }, ['shop', 'price-list']],
+    ['copied, then built here with nothing to compile', { app: 'here', 'app-unit': 'elsewhere', shop: 'here' }, ['app']],
+    ["copied, then only the app's main.rs built here: its library is left", { app: 'here', 'lib:app_core': 'elsewhere' }, ['app']],
+    ["copied, then the app's crate built here: its build script is left", { app: 'here', 'build:app': 'elsewhere' }, ['app']],
+    ["a member's build script is left", { app: 'here', shop: 'here', 'build:shop': 'elsewhere' }, ['shop']],
+    ['a path crate that the workspace excludes', { app: 'here', apart: 'elsewhere' }, ['apart']],
+    ["a crate of the registry under another folder's name is cargo's own to judge", { app: 'here', serde: 'elsewhere', price_list: 'elsewhere' }, []],
+    ['a shared target folder', { app: 'here', shop: 'here', prices: 'here', 'build:shop': 'here' }, []],
+  ])('%s', async (_what, units, cleaned) => {
+    const { cleans, info } = await run(units);
+    expect(cleans).toEqual(cleaned.length ? [`clean --locked ${cleaned.map((name) => `-p ${name}`).join(' ')}`] : []);
+    if (cleaned.length) expect(info).toContain('built in another folder (main)');
+    else expect(info).not.toContain('built in another folder');
   }, 60_000);
 });

@@ -396,41 +396,70 @@ export function builtElsewhere(debugDir: string, artifacts: readonly string[]): 
   return null;
 }
 
+/** What tells the units of a package in a target folder: its name, and the names of its library and its bins. */
+export interface PackageUnits {
+  name: string;
+  targets: readonly string[];
+}
+
 /**
- * Whether a unit of a crate under `<debugDir>/deps` (`<name>-<hash>.d`, its
- * names as Rust writes them) was built in another folder (BB-193). A path
- * crate that is no package cargo was asked to build has no dep-info of its
- * own in debugDir, only in deps/. Asked only once builtElsewhere found the
- * target built elsewhere (the caller): a stale unit there cleans nothing on
- * a run that was built here.
+ * The debug folder in which a unit of a package was built, when that is not
+ * `debugDir`, or null (BB-193, BB-278). cargo rewrites the dep-info of
+ * builtElsewhere for a unit that it left alone; the ones read here,
+ * `deps/<target>-<hash>.d` and the build script's in
+ * `build/<package>-<hash>/`, are rustc's own and say where the unit was
+ * compiled. Only the names of the package's own targets count: `cargo clean
+ * -p` removes every unit of these, so the next run finds none.
  */
-export function depsBuiltElsewhere(debugDir: string): (names: readonly string[]) => boolean {
-  const deps = path.join(debugDir, 'deps');
-  let here: string;
-  let entries: string[];
-  try {
-    here = realpathSync.native(deps);
-    entries = readdirSync(deps);
-  } catch {
-    return () => false;
-  }
-  return (names) => {
-    const stems = new Set(names.map((n) => n.replace(/-/g, '_')));
-    for (const entry of entries) {
-      const m = /^(.+)-[0-9a-f]{1,64}\.d$/.exec(entry);
-      if (m === null || !stems.has(m[1])) continue;
-      const read = readRegular(path.join(deps, entry), DEP_INFO_CAP);
-      const target = read.ok ? depInfoTarget(read.text) : null;
-      if (target === null || !path.isAbsolute(target)) continue;
-      let real = path.dirname(target);
-      try {
-        real = realpathSync.native(real);
-      } catch {
-        // The folder it was built in is gone: its own spelling stands.
-      }
-      if (!sameFile(real, here)) return true;
+export function depsBuiltElsewhere(debugDir: string): (pkg: PackageUnits) => string | null {
+  const units = (folder: string, entry: RegExp): Map<string, string[]> => {
+    const found = new Map<string, string[]>();
+    let entries: string[] = [];
+    try {
+      entries = readdirSync(path.join(debugDir, folder));
+    } catch {
+      // No such folder: nothing was built there.
     }
-    return false;
+    for (const name of entries) {
+      const m = entry.exec(name);
+      if (m) found.set(m[1], [...(found.get(m[1]) ?? []), path.join(debugDir, folder, name)]);
+    }
+    return found;
+  };
+  const deps = units('deps', /^(.+)-[0-9a-f]{1,64}\.d$/);
+  const scripts = units('build', /^(.+)-[0-9a-f]{1,64}$/);
+  const scriptInfo = (dir: string): string[] => {
+    try {
+      return readdirSync(dir).filter((f) => /^build_script_.*\.d$/.test(f)).map((f) => path.join(dir, f));
+    } catch {
+      return [];
+    }
+  };
+  /** The folder a dep-info file names as its own, when it is not the one it is in. */
+  const other = (file: string): string | null => {
+    const read = readRegular(file, DEP_INFO_CAP);
+    const target = read.ok ? depInfoTarget(read.text) : null;
+    if (target === null || !path.isAbsolute(target)) return null;
+    const dir = path.dirname(target);
+    try {
+      return sameFile(realpathSync.native(dir), realpathSync.native(path.dirname(file))) ? null : dir;
+    } catch {
+      // The folder it was built in is gone: its own spelling stands.
+      return dir;
+    }
+  };
+  return ({ name, targets }) => {
+    for (const target of new Set(targets.map((t) => t.replace(/-/g, '_')))) {
+      for (const file of deps.get(target) ?? []) {
+        const dir = other(file);
+        if (dir !== null) return path.dirname(dir);
+      }
+    }
+    for (const file of (scripts.get(name) ?? []).flatMap(scriptInfo)) {
+      const dir = other(file);
+      if (dir !== null) return path.dirname(path.dirname(dir));
+    }
+    return null;
   };
 }
 
@@ -777,6 +806,16 @@ function nameWhy(kind: 'package name' | 'name', v: TomlValue | undefined): strin
 export function crateArtifacts(dir: string, cargoToml: string): string[] {
   const doc = readToml(cargoToml);
   return doc ? artifactsOf(dir, doc) : [];
+}
+
+/** The package of the Cargo.toml in `dir` as depsBuiltElsewhere asks for it; null when it holds none that can be read. */
+export function packageUnits(dir: string, cargoToml: string): PackageUnits | null {
+  const doc = readToml(cargoToml);
+  const name = doc && packageName(doc);
+  if (!doc || !name) return null;
+  const bins = artifactsOf(dir, { ...doc, lib: null, package: { ...tableOf(doc.package), autolib: false } });
+  const lib = artifactsOf(dir, doc).filter((artifact) => !bins.includes(artifact));
+  return { name, targets: [...bins, ...lib.map((artifact) => artifact.slice('lib'.length))] };
 }
 
 /**
