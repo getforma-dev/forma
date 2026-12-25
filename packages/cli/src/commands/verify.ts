@@ -87,7 +87,7 @@ import { embedEvidence, embedFoldersOf, METADATA_ARGS, parseMetadata, readBinary
 import { targetOwner, unitOrigins, type UnitOrigins } from '../core/cargo-units.js';
 import { appCrates, type AppCrate } from '../core/crates.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
-import { changedInputs, inBuildWorking, inputsChanged, outsideCargo, snapshotInputs, type InputSources } from '../core/inputs.js';
+import { changedInputs, inBuildWorking, inputsChanged, outsideCargo, runChanges, snapshotInputs, type InputSnapshot, type InputSources, type Unwatched } from '../core/inputs.js';
 import { bundleCodes, loadBundle } from '../core/knowledge.js';
 import { CONFIG_FILE_CAP, findProject, notReadReason, npxLine, readJsonFile, readRegular, reinstallLine, restoreCommand, serverNear, type Project } from '../core/project.js';
 import {
@@ -229,6 +229,13 @@ export function shownInputs(changed: readonly string[], ctx: { root: string }): 
   const names = changed.slice(0, STALE_SHOWN).map((file) => projectPath(file, ctx));
   const more = changed.length - names.length;
   return more > 0 ? `${names.join(', ')} and ${more} more` : names.join(', ');
+}
+
+/** The info line for the imports that verify could not follow out of the npm folder: a file that they lead to may change unseen. */
+function unwatchedInfo(places: readonly Unwatched[], ctx: { root: string }): string {
+  const [{ file, line, column }, ...more] = places;
+  const others = more.length === 0 ? '' : `, and at ${more.length} other place${more.length === 1 ? '' : 's'}`;
+  return `not watched while verify ran: files outside the npm folder that verify could not follow the imports to, at ${projectPath(file, ctx)}${line > 0 ? `:${line}:${column}` : ''}${others}; if one changed meanwhile, run verify again`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1249,8 +1256,11 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     const catalogue = catalogueFor(report.versions.core);
     const skip = [path.dirname(manifestPath), ...(config?.calls?.others ?? []), ...(config?.diagnosticsJson ? [config.diagnosticsJson] : (config?.diagnosticsMaybe ?? [])).map((file) => path.resolve(project.npmDir, file))];
     // What this run's steps read: the frontend build always, the cargo step in verify full on an app with a server.
-    const sources: InputSources = { npmDir: project.npmDir, rust: level === 'full' && project.mode === 'stack', env };
+    // Where the pages' imports could not be followed to files outside the npm folder, each place once (BB-290).
+    const unwatched = new Map<string, Unwatched>();
+    const sources: InputSources = { npmDir: project.npmDir, rust: level === 'full' && project.mode === 'stack', env, unwatched: (at) => unwatched.set(JSON.stringify(at), at) };
     const before = snapshotInputs(project.root, skip, sources);
+    let atBuildEnd: InputSnapshot | null = null;
     // verify's own files go under the safe-write controls (plan §10, BB-003):
     // a symlinked target/ or target/forma-cli refuses CLI-017 before any write.
     // The lock and the pidfile are created only by link() from a claim file
@@ -1307,6 +1317,8 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       complete = await runLevels(level, project.mode === 'ts-only', live, stoppable(st, live, {
         build: async () => {
           const built = await buildLevel(level, project, config, manifestPath, session, env, st, ctx.cwd);
+          // Not of a stopped run, which has little time left for its answer (BB-122).
+          if (!session.abortedBy) atBuildEnd = snapshotInputs(project.root, skip, sources, () => session.checkAnswerTime());
           manifest = manifestOfRun();
           return built;
         },
@@ -1344,7 +1356,8 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       st.next.push(VERIFY_NEXT.again(level));
     }
     manifest = manifestOfRun();
-    let changed = outsideCargo(changedInputs(before, snapshotInputs(project.root, skip, sources, () => session.checkAnswerTime())), project, st.cargoWrites ?? []);
+    const changes = runChanges(before, atBuildEnd, snapshotInputs(project.root, skip, sources, () => session.checkAnswerTime()));
+    let changed = outsideCargo(changes.changed, project, st.cargoWrites ?? []);
     if (config?.outputUnknown) {
       // The folder in admin/ that the run wrote a manifest.json into is what the build wrote, not what it read.
       const wrote = changed.filter((f) => path.basename(f) === 'manifest.json' && isInsideRel(path.relative(project.npmDir, path.dirname(f)))).map((f) => path.dirname(f) + path.sep);
@@ -1358,6 +1371,10 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     }
     const errors = st.diagnostics.filter((d) => d.severity === 'error');
     const done = level === 'full' && complete && errors.length === 0 && !stale && st.steps.dist !== 'skipped';
+    if (st.steps.build === 'ok' && unwatched.size > 0) st.info.push(unwatchedInfo([...unwatched.values()], { root: project.root }));
+    if (changes.duringBuild.length > 0) {
+      st.info.push(`outside the npm folder, ${shownInputs(changes.duringBuild, { root: project.root })} changed while the build ran; if the build did not write ${changes.duringBuild.length === 1 ? 'it' : 'them'}, run forma verify ${level} again`);
+    }
     if (stale) {
       const files = shownInputs(changed, { root: project.root });
       st.info.push(`inputs changed while verify ran: ${files}`);
