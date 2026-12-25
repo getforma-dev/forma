@@ -19,6 +19,103 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   names its own source, so check passes on a clean clone with no build. On an
   owner of a navigation group it is `BUILD-827`, as the build refuses it.
 
+## [3.2.6]
+
+[Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.6) ·
+[Source](https://github.com/getforma-dev/forma/tree/cli-v3.2.6/packages/cli)
+
+- `forma check` finds JSON that the build of a browser page refuses. An imported
+  `.json` file with a trailing comma, with a comment or with nothing in it is
+  `CHECK-001` at that file. Before, the answer was "no findings".
+- A `package.json` inside the app that holds a comment or a trailing comma is
+  `CHECK-001` where the build reads it: in a linked package that a page imports,
+  or in a folder above a page's files. `forma check` accepted both, as in
+  `tsconfig.json`, but npm and the build do not.
+- JSX or TypeScript syntax in a `.js`, `.mjs` or `.cjs` file that a browser page
+  imports is `CHECK-001` at that file, and so are types in a `.jsx` file: the
+  build takes neither there. With `allowJs` in `tsconfig.json` the answer was
+  "no findings".
+- `forma mcp` starts in an app whose `admin/` was installed by pnpm, or by npm
+  with `install-strategy=linked`. It refused with `CLI-015`, although the CLI
+  was inside the app's own `admin/node_modules`.
+- `forma add` takes a source file that starts with a UTF-8 byte order mark, and
+  keeps the mark. For such a `src/main.rs` it said that imports were missing
+  which were there.
+- `VERIFY-001` gives the error of a build script that threw. Where the source
+  line that Node.js prints above it held `Error:`, it gave that line.
+- The entry that `forma agents --client codex` and `--client claude-desktop`
+  print has the app's true path when it holds invisible characters, such as
+  those in some emoji, or two spaces in a row. It named a folder that was not
+  there.
+- `forma explain CLI-012` names both next lines that the refusal can print, each
+  with its case: a page that the browser renders, and a router layout. The
+  heading of `CLI-012` names both as well; it said "router layouts" only.
+- The CLI suggests `npm ci` only beside a lockfile that npm accepts, and
+  `npm install` elsewhere: where `package-lock.json` is not JSON, for example
+  with merge markers left in it, and where it lags an override, a folder of the
+  workspace, what a package linked from a folder of the app asks for, or a
+  package further down. npm refused the `npm ci` that it suggested there, and
+  the same refusal came back.
+- Where esbuild or the compiler is installed and does not load, or the install
+  is older than its lockfile, the suggested install command works in the folder
+  where you ran the CLI: `cd admin && npm ci` at the app root. It was a bare
+  `npm ci`, which fails there, or installs another project. In an app without a
+  lockfile the command is `npm install`, from `forma verify` too.
+- In an app that pnpm or yarn installed, the commands that install its packages
+  or pin the CLI are those of pnpm or yarn. They were npm's, which fail over
+  pnpm's `node_modules`, or leave a second lockfile beside yarn's.
+- For an app that yarn installed with Plug'n'Play, `CLI-003` says that the CLI
+  reads `node_modules` only and how to switch yarn to it. It called Forma not
+  installed, and the `yarn install` that it suggested changed nothing.
+- Where the app's `node_modules` is a link to another folder, as in a git
+  worktree that shares another checkout's packages, each suggested install
+  command first removes the link, and the message says so. The `npm ci` that it
+  suggested emptied the other checkout's `node_modules`.
+- Where `package-lock.json` was made on another platform, as npm 10 writes one,
+  and has no program of esbuild for this machine, `forma check` and
+  `forma verify` say so and give `npx -y npm@11 install`, which completes it.
+  They suggested `npm ci`, which changed nothing.
+- `npx @getforma/cli agents` in an app that pins another CLI version, and has
+  none installed, gives the line that installs the version its rules are for. It
+  gave `npm ci`, which installed the pinned one, and the rules did not fit it.
+- `forma agents --client claude` accepts its own `forma-stack` entry with
+  `--docs-only` after `mcp`, leaves it as it is and refreshes the rules. It
+  refused with `CLI-009`, and its next line took the flag away.
+- `forma verify full` no longer takes a crate that another checkout built for
+  this one's, when `target/` was copied from there. Before the build it cleans
+  every crate of the workspace and of the app that was built in another folder,
+  also when the app itself was built here since the copy, and names the first
+  eight. It said done of crates that do not compile here. The same holds for a
+  `CARGO_TARGET_DIR` or a cargo `build-dir` that several checkouts share, also
+  where the other checkout's crate made the build fail. There, a crate that does
+  not say where it was built, such as one with a build script, is built again in
+  each run.
+- `VERIFY-001` gives what a build script threw, whatever it threw: a string, an
+  object, or an error with a name of its own. The message was
+  "Node.js v24.22.0".
+- Where esbuild refuses a file outside the app, `forma check` withholds its text
+  and says that `forma verify build` shows the reason. It named
+  `npx tsc --noEmit`, which accepts such files and prints nothing.
+- On macOS, `forma check` finds an import, or an entry in `build.ts`, that spells
+  an accented file name in another Unicode form than the disk. The two look the
+  same and macOS opens both, but the build cannot resolve it. The answer was
+  "no findings".
+- On a release candidate of `@getforma/compiler` 3.2.0, `forma check` and
+  `forma verify` name the Babel version that it does not work with, as on 3.2.0
+  itself. They reported a false `BUILD-611` on pages that are right.
+- Where a browser page imports by a pattern, such as
+  `` import(`./i18n/${lang}.json`) ``, `forma check` says that it did not check
+  the files that match, and that `forma verify build` builds them. It said
+  nothing of them.
+- `forma verify` no longer counts the files of another git worktree inside the
+  app, such as those in `.claude/worktrees/`, or of any cargo target folder. An
+  edit or a build there made the run `stale`.
+- `forma verify` says `stale` when a file outside `admin/` that the build reads
+  changed after the build: one of a linked package, or one that a relative import
+  or a path of `tsconfig.json` leads to. It said done. One that changed while the
+  build ran may be the build's own work, so an info line names it. Another line
+  says where `verify` could not follow an import to such files.
+
 ## [3.2.5]
 
 [Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.5) ·

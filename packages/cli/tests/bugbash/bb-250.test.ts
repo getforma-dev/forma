@@ -54,7 +54,7 @@ describe('BB-250: each kind of dependency that npm leaves out', () => {
   ])('%s: CLI-003 has the flags in its message and next line, and names the kinds', async (_name, sign, kinds) => {
     const admin = app();
     sign(admin);
-    const line = ['npm ci', ...kinds.split(' and ').map((kind) => `--include=${kind}`)].join(' ');
+    const line = ['npm install', ...kinds.split(' and ').map((kind) => `--include=${kind}`)].join(' ');
     const refused = JSON.parse((await forma(admin, ['check', '--json'])).out);
     expect(refused).toMatchObject({ code: 'CLI-003', next: [line] });
     expect(refused.message).toContain(`run ${line}, then forma check again (npm can leave out ${kinds} dependencies)`);
@@ -68,16 +68,16 @@ describe('BB-250: each kind of dependency that npm leaves out', () => {
     const admin = app();
     other(admin);
     const refused = JSON.parse((await forma(admin, ['check', '--json'])).out);
-    expect(refused).toMatchObject({ code: 'CLI-003', next: ['npm ci'] });
+    expect(refused).toMatchObject({ code: 'CLI-003', next: ['npm install'] });
     expect(refused.message).not.toContain('dependencies');
   });
 
   it('forma mcp and forma verify give the flag too', async () => {
     vi.stubEnv('npm_config_omit', 'optional');
     const { structuredContent } = await call(await connect(path.dirname(app())), 'check');
-    expect(structuredContent).toMatchObject({ code: 'CLI-003', next: [expect.stringContaining('npm ci --include=optional')], message: expect.stringContaining('npm can leave out optional dependencies') });
+    expect(structuredContent).toMatchObject({ code: 'CLI-003', next: [expect.stringContaining('npm install --include=optional')], message: expect.stringContaining('npm can leave out optional dependencies') });
     const built = stackApp("console.error('Error: The package \"@esbuild/linux-x64\" could not be found, and is needed by esbuild.'); process.exitCode = 1;");
-    expect((await verify(built, 'build')).data.next).toEqual([expect.stringMatching(/^npm ci --include=optional in admin\//)]);
+    expect((await verify(built, 'build')).data.next).toEqual([expect.stringMatching(/^npm install --include=optional in admin\//)]);
   }, 60_000);
 });
 
