@@ -71,7 +71,7 @@ const Dataset = named('Dataset', object({
     name: [optional(string), 'What the row is, for the first column. A date is written as "2026-12-07".'],
     cells: [rows('@index', {
       value: [optional(number), 'The number, in a column of numbers.'],
-      text: [optional(string), 'What the cell shows: a text, or a date as "2026-12-07". Beside a number: how the application itself writes it.'],
+      text: [optional(string), 'What the cell shows: a text, or a date as "2026-12-07". Beside a number: how the application itself writes it, with its unit.'],
     }), 'One cell for each column after the first, in their order. An empty cell is {}.'],
   }), 'The rows, in the order to show them.'],
   total: [optional(integer), 'How many rows there are in all, when these are the first of more.'],
@@ -86,7 +86,7 @@ const Figure = defineComponent({
     label: [bound(string), 'What the number is, in a few words.'],
     figure: [bound(object({
       value: [number, 'The number now.'],
-      text: [optional(string), 'How the application itself writes it.'],
+      text: [optional(string), 'How the application itself writes it, with its unit.'],
       unit: [optional(string), 'As for a column.'],
       previous: [optional(number), 'The number of the period before. Left out when it is not known.'],
       period: [optional(string), 'The period before, in words: "week 49".'],
@@ -140,7 +140,7 @@ export default defineCatalog({
 | A rule on a list in an object, and on a list in a row: `'data.rows.said'`, `'data.rows.cells.said'` | Not in the generator: `"data.rows" is not a list of objects. There is none`. It looks for the list among the settings only. The page's renderer and the evaluator in Rust walk such a path already: both were run with it | D1 changes `read.ts` (find the list by its path) and `emit.ts` (the types of its rows, and of the functions in `derive`): about 30 lines. In the copy the generator's own tests still passed |
 | The first cell of a row as a heading, and the others not | No. The compiler wants one fixed element for a row of a list (BUILD-613) | The name of a row is a field beside its cells, `name` |
 | A list in another order than the data's | No | Sorting, below |
-| A value that the first HTML shows plainly and the page then writes in the person's language | Half: `inPage` has one fixed first value | A rule of the stylesheet shows the plain number meanwhile (section 5) |
+| A value that the first HTML shows plainly and the page then writes in the person's language | Half: `inPage` has one fixed first value | The plain value is an element of its own beside it, and a rule of the stylesheet hides it once the other has words (section 5) |
 | A setting that takes a path and nothing else | No. The standard has it: a catalog may refer to `DataBinding` (`a2ui_protocol.md:605`) | Not asked for yet (section 3) |
 
 **Sorting.** Two things, kept apart. How the rows stand is in the data: `sorted` of a column, written by whoever put the rows in order, and `aria-sort` is that and nothing else. What a person asks for is in `sortBy` and `descending`. A press on a heading writes both and raises `sort`: the other way round if the rows stand by this column, else the largest first for numbers and the smallest first for the rest. The application's server gets the action ([BRIDGE.md](BRIDGE.md) 3.2) and sends the rows in the new order, with their `sorted`. Whether it asks a model for that is its own choice.
@@ -183,17 +183,18 @@ A model then writes `{"id": "trend", "component": "LineChart", "title": "Parcels
 - `/app/parcels: Dataset, "Parcels delivered in each week". 12 rows. "Week of" (date, ascending), "Parcels" (number)`
 - `/app/shares: Dataset, "Each depot's part of all parcels". 5 rows. "Depot" (text), "Share" (number, "percent"), "Parcels" (number)`
 
+A table that is cut says so in this line, `200 of 12,400 rows` in place of `12 rows`. So a model does not name a part as the whole, and knows that `more` is of use.
 No cell is in it. A heading is, so an application that makes columns out of values, one for each customer, tells the model those values. Before D2 the application says the same in the conversation, as the comment on `with_data` advises.
 
 **The application aggregates, always.** No component sums, averages, groups or samples. One thing a component works out, from two numbers that stand beside each other: the change of a `Figure`.
-**A share needs the whole**, and a component sees only the rows it was sent. `Dataset::from_records` has the records before it cuts, so it makes the column: `share_of("parcels")` puts the shares, in percent, before the other numbers. The cut comes last, when the table is placed. It is an error when a value is missing or negative, when the sum is 0, or when the unit is `percent`. That a column holds averages it cannot see. `sorted_by` puts all records in order, also before the cut, and writes `sorted`.
+**A share needs the whole**, and a component sees only the rows it was sent. `Dataset::from_records` takes all the records, and a `Dataset` keeps them until it is placed. So it makes the column: `share_of("parcels")` puts the shares, in percent, before the other numbers. The cut comes last, when the table is placed. It is an error when a value is missing or negative, when the sum is 0, or when the unit is `percent`. That a column holds averages it cannot see. `sorted_by` puts all records in order, also before the cut, and writes `sorted`.
 **The sentence of a chart** is worked out from the rows it has, and says "rows", because the data has no other word for them:
 - A line: "12 rows from 21 Sep to 7 Dec 2026. Lowest 38,120 (5 Oct), highest 48,210 (7 Dec). 1 row has no value."
 - Several lines: "12 rows from 21 Sep to 7 Dec 2026. Northgate: lowest 9,870 (5 Oct), highest 12,840 (7 Dec). Harbour: lowest …"
 - Bars: "5 rows. Highest: Northgate, 12,840. Lowest: Hillcrest, 5,690."
 - Any chart that is cut, by itself or by `total`: "12 of 180 rows. Of these the highest: Northgate, 12,840. …" It never claims the highest of all.
 
-**A page is sent a page of rows.** A surface holds 10,000 rows of lists ([SECURITY.md](SECURITY.md) section 6), and a cell is one. So a table of six columns can have about 1,600 rows, and a server refuses a surface past the cap. `Dataset::from_records` cuts at 200 rows unless told otherwise, and writes `total`.
+**A page is sent a page of rows.** A surface holds 10,000 rows of lists ([SECURITY.md](SECURITY.md) section 6), and a cell is one. So a table of six columns can have about 1,600 rows, and a server refuses a surface past the cap. A `Dataset` is cut to 200 rows when it is placed, unless told otherwise, and `total` is written then.
 
 **What keeps a chart from saying what the data does not.**
 
@@ -243,20 +244,38 @@ A component is a compiled view, as in the Basic Catalog: one module for the page
 
 | | In the first HTML, and with scripts off | When the page has taken over |
 |---|---|---|
-| `Figure` | The name. The number as JSON writes it, `48210`, or the application's own text | The number in the person's language. The change, as an arrow and in words |
-| `Table` | The caption, the headings with `aria-sort`, every cell, `asOf` and the source. Numbers as above. The headings look like buttons and do nothing | Numbers and dates in the person's language. "200 of 12,400 rows". The buttons work |
+| `Figure` | The name. The number as JSON writes it with its unit as the data has it, `48210 EUR`, or the application's own text | The number in the person's language. The change, as an arrow and in words |
+| `Table` | The caption, the headings with `aria-sort`, every cell, `asOf` and the source. Numbers as JSON writes them, and the unit in the heading: `Share percent` over `28.4`. The headings look like buttons and do nothing. That the table is cut is not said: below | Numbers and dates in the person's language, each number with its unit, and the headings without. "200 of 12,400 rows". The buttons work |
 | `LineChart`, `BarChart` | The title, and the table behind "Data table", which opens without a script. With scripts off the plot's box is not there (`@media (scripting: none)`). With scripts on it is empty, and as high as it will be | The plot and the sentence. Nothing moves down |
 
-- **A plain value, then a written one.** Every cell has the same two elements, so no view asks what kind it is. The name of a row has them too, in its `<th scope="row">`: `<td><span class="a2ui-plain">{() => cell.text}</span><span class="a2ui-said" data-value={() => cell.value}>{() => cell.said}</span></td>`.
+- **A plain value, then a written one.** Every cell has the same three elements, so no view asks what kind it is: what the data has as text, what it has as a number, and what the page writes. All that the data has is text of the first HTML, which a person can select, copy and find with scripts off. The stylesheet hides what is said better beside it. It adds nothing but the dash of an empty cell.
+
+```tsx
+<td class="a2ui-value"><span class="a2ui-plain">{() => cell.text}</span><span class="a2ui-number">{() => cell.value}</span><span class="a2ui-said">{() => cell.said}</span></td>
+```
+
+```css
+/* The application's own text goes before the number, and what the page wrote goes before both. */
+.a2ui-plain:not(:empty) ~ :is(.a2ui-number, .a2ui-unit), .a2ui-number:empty + .a2ui-unit, .a2ui-value > :has(~ .a2ui-said:not(:empty)),
+/* The numbers have their units now, so the headings give theirs up. */
+table:has(.a2ui-number:not(:empty) + .a2ui-said:not(:empty)) .a2ui-unit { display: none }
+/* Neither a text nor a number. One more rule hides `said` here from the eye only, in the usual way. */
+.a2ui-value:not(:has(> .a2ui-plain:not(:empty), > .a2ui-number:not(:empty)))::before { content: '\2013' }
+```
 
 | A cell | The first HTML shows | `said`, from the page | Then it shows |
 |---|---|---|---|
 | Text, or a number with its own `text` | The text | Empty | The text |
-| A date | `2026-12-07` | "7 Dec 2026" | `said`. The plain one is hidden, so nothing stands twice: `.a2ui-plain:has(+ .a2ui-said:not(:empty))` |
-| A number | `48210`, from the attribute: `.a2ui-plain:empty + .a2ui-said:empty::before { content: attr(data-value) }` | "48,210" | `said` |
-| Empty | A dash, from the same kind of rule for `:not([data-value])` | "no value" | The dash. The words are there for a screen reader |
+| A date | `2026-12-07` | "7 Dec 2026" | `said` |
+| A number, also 0 | `45310`, under a heading with `EUR` | "€45,310" | `said`, under a heading without |
+| Empty | A dash | "no value" | The dash. The words are there for a screen reader |
 
-- `said` finds the kind in `props.data.columns`, at the place of the cell and one. An application that wants no change between the two writes `text` itself, as [SSR.md](SSR.md) section 3 says of every formatted value. Without the stylesheet a number is blank until the page runs. A copy of this markup was compiled and drawn, and these rules held in Chrome.
+- The name of a row has the first and the last of the three, in its `<th scope="row">`. The number of a `Figure` has all three, and its unit after the number: `<span class="a2ui-unit">{() => props.figure.unit}</span>`.
+- **The unit is in the first HTML**, as the data has it: `EUR`, `percent`, `kg`. A heading is `{() => column.label} <span class="a2ui-unit">{() => column.unit}</span>`. A number's own `text` holds its unit, because the heading may lose it.
+- `said` finds the kind and the unit in `props.data.columns`, at the place of the cell and one. An application that wants no change between the two writes `text` itself, as [SSR.md](SSR.md) section 3 says of every formatted value.
+- **What the first HTML does not say:** that a table is cut. The sentence needs the number of rows, which a view cannot count. An application whose readers may have no scripts writes it into `source`, which is there: "dispatch log, the first 200 of 12,400".
+- Without the stylesheet nothing is missing, but a value that is there in two ways stands twice, and an empty cell has no dash.
+- A copy of this markup was compiled, drawn by the server and taken over by the page. In Chrome the rules held at each step, `window.find` found the numbers and the units of the first HTML, and the page alone drew the same elements.
 - **No plot from the server: recommended.** A plot there would need a third rule, a scale, held to the last digit in two languages, and round steps need a logarithm. Size L, for a picture that is there a moment earlier. It reopens when somebody needs a chart where no script runs.
 - **A policy without inline styles is enough.** Geometry is SVG attributes: `d`, `x`, `y`, `width`, `transform`. Colours and sizes are classes of `@getforma/a2ui-data/data.css`. There is no `style` attribute, no `<style>`, and no HTML sink, so Trusted Types has nothing to refuse. The directive `style-src-attr` is about the `style` attribute. The first chart ticket holds this with a test under the strict policy of [SECURITY.md](SECURITY.md) section 4.
 - **What the chart grammars leave to the page.** Vega-Lite draws 200 pixels wide unless told. Its `"container"` width is for single and layered views, and needs a size from outside the plot. Its `fit` "can not always ensure that all content remains visible". Its page on size has no word about a small screen or about text. These components have no size setting at all.
@@ -306,7 +325,7 @@ What an outside catalog cannot do today, and ticket D1 adds for every catalog, b
 
 **In the page**, beside the Basic Catalog: `new MessageProcessor({ catalogs: [basicCatalog, dataCatalog] })`, and one more stylesheet.
 **On the wire**, in one surface: the surface names the Basic Catalog, and a component of this one says `"@catalogId"` (`a2ui_protocol.md:517-528`). Our page draws such a surface already (A-08 in [acceptance-matrix.md](acceptance-matrix.md)).
-**For a model behind our server**, not yet. `ModelKit::new` takes one document, and `@catalogId` is among what a model does not write (`crates/forma-a2ui/src/agent/tool.rs`). Ticket D2: the kit takes several documents, tells the model of all their components, and writes `@catalogId` itself from the component's name. It also takes the tables with their sentences (section 3). Until then a model draws a `Table` or a `Figure` as a whole surface. The text about this catalog, written by the generator in the copy of section 2, is 6,345 bytes, beside 20,568 for the Basic Catalog.
+**For a model behind our server**, not yet. `ModelKit::new` takes one document, and `@catalogId` is among what a model does not write (`crates/forma-a2ui/src/agent/tool.rs`). Ticket D2: the kit takes several documents, tells the model of all their components, and writes `@catalogId` itself from the component's name. It also takes the tables with their sentences (section 3). Until then a model draws a `Table` or a `Figure` as a whole surface. The text about this catalog, written by the generator in the copy of section 2, is about 6,400 bytes, beside 20,568 for the Basic Catalog.
 **The id** follows [PROFILE.md](PROFILE.md) ("Catalog ids") and FORMA-503: the document is served at its address, and `v1` never changes once it is released.
 
 ## 8. What the wire allows
@@ -326,8 +345,8 @@ Not filed. **D1 and D2 are the first step.** Each later one is of use without th
 
 | | Ticket | Size | Holds |
 |---|---|---|---|
-| D1 | `Table` and `Figure`, the package, the data | L | The package and its catalog. `Table`, `Figure`, `data.css`. `Dataset::from_records` in `forma-a2ui`, with `sorted_by` and `share_of`. In the generator the rule on a nested list: `read.ts` and `emit.ts` (section 2). The three additions of section 7. Tests: every string as text; each kind of cell before and after the page runs; the mark while a sort is on its way and after it failed; no row, one, 200, more than the cap; missing and negative values; the same DOM from the server and from the page; scripts off; 200 % and 320 pixels; both colour schemes as pictures; the size ratchet |
-| D2 | A model draws with two catalogs | M | `ModelKit` with several documents, and `@catalogId` written for the model. `with_dataset`, and the line for a model in place of the shape. An example: a `Column` with two `Figure`s, a `Text` and a `Table` |
+| D1 | `Table` and `Figure`, the package, the data | L | The package and its catalog. `Table`, `Figure`, `data.css`. `Dataset::from_records` in `forma-a2ui`, with `sorted_by` and `share_of`. In the generator the rule on a nested list: `read.ts` and `emit.ts` (section 2). The three additions of section 7. Tests: every string as text; each kind of cell before and after the page runs; with scripts off every number is text that can be found and copied, and its unit is in sight; shares and order before the cut; the mark while a sort is on its way and after it failed; no row, one, 200, more than the cap; missing and negative values; the same DOM from the server and from the page; scripts off; 200 % and 320 pixels; both colour schemes as pictures; the size ratchet |
+| D2 | A model draws with two catalogs | M | `ModelKit` with several documents, and `@catalogId` written for the model. `with_dataset`, and the line for a model in place of the shape, which says when the table is cut. An example: a `Column` with two `Figure`s, a `Text` and a `Table` |
 | D3 | `LineChart` | M | `plot.js`: scale, steps, the line with its gaps, names at the ends, the sentence, a new width. Its table. Tests under the strict policy, in forced colours, in print |
 | D4 | `BarChart` | S | On D3 |
 | D5 | Sorting in the page, for a table that is whole | M | The third rule, "the order of a list by a state", with its decision in [DEFINITION.md](DEFINITION.md) section 8. In the page only: the first HTML keeps the order of the data |
