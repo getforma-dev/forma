@@ -349,6 +349,20 @@ test.describe('a field that a person is typing in', () => {
     expect(await model(page)).toEqual({ n: 70 });
   });
 
+  test('gives way to what a function of the page writes in its place, and keeps its words where one writes elsewhere', async ({ page }) => {
+    const put = (path: string, value: unknown): Body => ({ ...GO, action: { functionCall: { '@call': 'put', args: { path, value } } } });
+    for (const [path, value, one, two] of [['/one', '', '', 'other'], ['/one', 'filled in', 'filled in', 'other'], ['/two', 'filled in', 'mine', 'filled in']] as const) {
+      await draw(page, [{ id: 'root', component: 'Column', children: ['one', 'two', 'go'] }, FIELDS[1]!, FIELDS[2]!, put(path, value), text('word', 'Go')], { one: 'word', two: 'other' });
+      await page.getByLabel('One').fill('mine');
+      await data(page, '/one', 'theirs');
+      await press(page);
+      await page.getByLabel('Two').click();
+      await expect(page.getByLabel('One'), `${path} = ${value}`).toHaveValue(one);
+      expect(await model(page)).toEqual({ one, two });
+      await page.evaluate(() => { globalThis.stage.view.dispose(); globalThis.stage.host.remove(); });
+    }
+  });
+
   test('takes its words along when its row moves, and leaves them where they were when the agent binds it to something else', async ({ page }) => {
     const LIST = [{ id: 'root', component: 'Column', children: { path: '/rows', componentId: 'cell' }, '@metadata': { extensions: { dev_getforma_key: { version: 1, path: 'id' } } } }, { id: 'cell', component: 'Entry', label: at('id'), value: at('text') }];
     await draw(page, LIST, { rows: [{ id: 'a', text: '' }, { id: 'b', text: '' }] });

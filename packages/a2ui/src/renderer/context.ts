@@ -5,7 +5,7 @@ import { LATE, newBudget, resolveDynamic, type Budget, type Evaluation, type Rea
 import { A2uiError, reportOf } from '../engine/errors.js';
 import { evaluateChecks, spend } from '../engine/functions.js';
 import { readAt } from '../engine/data-model.js';
-import { copyJson, isObject, type Json } from '../engine/json.js';
+import { copyJson, isObject, jsonEquals, type Json } from '../engine/json.js';
 import { isLong, resolvePath } from '../engine/pointer.js';
 import type { ComponentModel } from '../engine/surface.js';
 import type { ValidationResult } from '../generated/types.js';
@@ -100,6 +100,7 @@ export class Context implements RenderContext {
           this.view.report(error, instance);
         }
       }),
+      stands: () => typing.words !== undefined && jsonEquals(surface.dataModel.get(placeOf(typing.words.path)) ?? null, typing.words.value),
     };
     return {
       value: this.property(name, as, held),
@@ -206,11 +207,9 @@ export class Context implements RenderContext {
         for (const each of typing) each.keep();
         const isUserActivated = event?.isTrusted === true;
         const action = resolveAction(property, componentId, { surface, scope, read: path => surface.dataModel.get(path), isUserActivated, inAction: true, budget: newBudget() });
-        if (action !== undefined) {
-          // They are sent now, so what the agent answers counts.
-          for (const each of typing) each.words = undefined;
-          surface.dispatch(action);
-        }
+        // They are sent now, so what the agent answers counts. So does what a function of the page wrote in their place.
+        for (const each of typing) if (action !== undefined || !each.stands()) each.words = undefined;
+        if (action !== undefined) surface.dispatch(action);
         if (isOnce) this.clicks.ran(event, property);
       } catch (error) {
         surface.report(reportOf(error, componentId));
@@ -356,6 +355,8 @@ export interface Typing {
   place(): string | undefined;
   /** Writes it once more. Where no update has come since, that changes nothing. */
   keep(): void;
+  /** Whether the data still says it. */
+  stands(): boolean;
 }
 
 /** Whether a field that shows this says `text`. A field never shows a yes or no as a text, so that one is no matter. */
