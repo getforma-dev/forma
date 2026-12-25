@@ -90,6 +90,21 @@ function fill(shape: string, count: number): string {
 
 const unescaped = (segment: string): string => segment.replace(/~1/g, '/').replace(/~0/g, '~');
 
+/** What is known of the names in one kind of place: how long the longest list of a name is, and which names hold an object. */
+interface Known { readonly lists: Map<string, number>; readonly objects: Set<string> }
+const known = (): Known => ({ lists: new Map(), objects: new Set() });
+
+/** Where a value is: what it is called, and whether that is a name in a message or in the data. The data itself has the name "". */
+interface Spot { readonly name: string; readonly isSetting: boolean }
+const DATA: Spot = { name: '', isSetting: false };
+
+/** The spot of a member. Below an operation are the names of its message, up to the data that it brings. */
+function below({ name, isSetting }: Spot, key: string): Spot {
+  if (OPERATIONS.includes(key)) return { name: key, isSetting: true };
+  const isData = (name === 'createSurface' && key === 'dataModel') || (name === 'updateDataModel' && key === 'value');
+  return isSetting && isData ? DATA : { name: key, isSetting };
+}
+
 const mapped = (value: Fields, member: (key: string, value: unknown) => [string, unknown]): Fields => Object.fromEntries(Object.entries(value).map(([key, each]) => member(key, each)));
 
 class Scrubber {
@@ -99,10 +114,10 @@ class Scrubber {
   readonly #names = new Set<string>(['componentId', 'path']);
   /** Members of objects that look like the index of a list. */
   readonly #digits = new Set<string>();
-  /** How long the longest list of each name in the data is. The data itself has the name "". */
-  readonly #lists = new Map<string, number>();
-  /** Names in the data that hold an object somewhere. A number below one may be the name of anybody. */
-  readonly #maps = new Set<string>();
+  /** A number below a name that holds an object may be the name of anybody. */
+  readonly #data = known();
+  /** The lists of the messages, such as `components`, and what the components are set to. One name may be here and in the data. */
+  readonly #settings = known();
 
   constructor(catalogs: readonly Catalog[]) {
     this.#catalogs = catalogs;
@@ -112,47 +127,62 @@ class Scrubber {
     }
   }
 
+  readonly #knownOf = ({ isSetting }: Spot): Known => (isSetting ? this.#settings : this.#data);
+
   /**
    * Has to see everything before anything is replaced: "7" may be a row in one place, and the name of a member in another.
-   * `name` is what the value is called in the data, and is absent for what is not data. `isRow` says that it is in a list of that name.
+   * `spot` is absent for what is neither in a message nor data. `isRow` says that the value is in a list of that name.
    */
-  look(value: unknown, name?: string, isRow = false): void {
+  look(value: unknown, spot?: Spot, isRow = false): void {
     if (Array.isArray(value)) {
-      if (name !== undefined) this.#lists.set(name, Math.max(value.length, this.#lists.get(name) ?? 0));
-      for (const each of value) this.look(each, name, true);
+      if (spot !== undefined) {
+        const { lists } = this.#knownOf(spot);
+        lists.set(spot.name, Math.max(value.length, lists.get(spot.name) ?? 0));
+      }
+      for (const each of value) this.look(each, spot, true);
     } else if (isObject(value)) {
-      if (name !== undefined && !isRow) this.#maps.add(name);
+      const numbers = Object.keys(value).filter(key => /^\d+$/.test(key));
+      for (const key of numbers) this.#digits.add(key);
+      // The names in a setting are a catalog's, unless one is a number.
+      if (spot !== undefined && !isRow && (!spot.isSetting || numbers.length > 0)) this.#knownOf(spot).objects.add(spot.name);
       // The path of an operation may be left out, and is the root then.
       const { surfaceId, path = surfaceId === undefined ? undefined : '/' } = value;
+      const isWritten = typeof path === 'string' && (spot === undefined || (spot.isSetting && spot.name === 'updateDataModel'));
       for (const [key, each] of Object.entries(value)) {
-        if (/^\d+$/.test(key)) this.#digits.add(key);
-        if (OPERATIONS.includes(key)) this.look(each);
-        else if (name !== undefined) this.look(each, key);
-        else if (key === 'value' && typeof path === 'string') this.look(each, ...this.#written(path));
-        else this.look(each, DOCUMENTS.includes(key) ? '' : undefined);
+        if (isWritten && key === 'value') this.look(each, ...this.#written(path));
+        else if (spot !== undefined || OPERATIONS.includes(key)) this.look(each, below(spot ?? DATA, key));
+        else this.look(each, DOCUMENTS.includes(key) ? DATA : undefined);
       }
     }
   }
 
-  /** What the value that is written at a path is called, and whether it is in a list. A list gets longer by what is written after its last item. */
-  #written(path: string): [name: string, isRow: boolean] {
-    let name = '';
+  /** The spot of a value that is written at a path, and whether it is in a list. A list gets longer by what is written after its last item. */
+  #written(path: string): [spot: Spot, isRow: boolean] {
+    let spot = DATA;
     let isRow = false;
     for (const segment of path.split('/').filter(Boolean).map(unescaped)) {
-      const length = this.#lists.get(name) ?? 0;
+      const { lists } = this.#knownOf(spot);
+      const length = lists.get(spot.name) ?? 0;
       const index = segment === '-' ? length : indexOf(segment);
       isRow = index >= 0 && index <= length;
-      if (!isRow) name = segment;
-      else if (index === length) this.#lists.set(name, length + 1);
+      if (!isRow) spot = below(spot, segment);
+      else if (index === length) lists.set(spot.name, length + 1);
     }
-    return [name, isRow];
+    return [spot, isRow];
   }
 
-  /** Whether a number in a path says nothing about anybody: it has one digit, or a list of this name in the recording is as long. */
-  #isIndex(segment: string, name: string): boolean {
-    if (this.#digits.has(segment)) return false;
+  /**
+   * Whether a number in a path says nothing about anybody: it has one digit, or a list of this name in the recording is as long.
+   * `places` are the kinds of place that the path may lead to. `isFirst` says that the number comes right after the name.
+   */
+  #isIndex(segment: string, name: string, places: readonly Known[], isFirst: boolean): boolean {
     const index = indexOf(segment);
-    return index >= 0 && (index < 10 || (!this.#maps.has(name) && index <= (this.#lists.get(name) ?? 0)));
+    if (index < 0) return false;
+    const isIn = ({ lists }: Known): boolean => index <= (lists.get(name) ?? -1);
+    const isListed = places.some(isIn) && !places.some(({ objects }) => objects.has(name));
+    // A member elsewhere may have this number for its name. Right after the name of a list in a message it is an index all the same.
+    if (this.#digits.has(segment)) return isListed && isFirst && places.includes(this.#settings) && isIn(this.#settings);
+    return index < 10 || isListed;
   }
 
   readonly text = (value: string): string => (this.#catalogs.some(({ id }) => id === value) ? value : this.#standIns.of(value));
@@ -162,13 +192,20 @@ class Scrubber {
     return this.#standIns.of(name);
   };
 
-  readonly pointer = (path: string): string => {
-    /** What the list is called that a number would be the index of. */
-    let list = '';
+  /** The path of an error may lead into its message, into one component of it, or into the data, and does not say which. */
+  readonly pointer = (path: string, isOfError = false): string => {
+    let spot = DATA;
+    let isFirst = true;
     return path.split('/').map(segment => {
-      if (segment === '' || segment === '.' || segment === '-' || this.#isIndex(segment, list)) return segment;
-      list = unescaped(segment);
-      return this.#key(list).replace(/~/g, '~0').replace(/\//g, '~1');
+      if (segment === '' || segment === '.' || segment === '-') return segment;
+      if (this.#isIndex(segment, spot.name, isOfError ? [this.#settings, this.#data] : [this.#knownOf(spot)], isFirst)) {
+        isFirst = false;
+        return segment;
+      }
+      const name = unescaped(segment);
+      spot = below(spot, name);
+      isFirst = true;
+      return this.#key(name).replace(/~/g, '~0').replace(/\//g, '~1');
     }).join('/');
   };
 
@@ -291,7 +328,7 @@ export function scrub(recording: Recording, catalogs: readonly Catalog[]): Recor
     })),
     reports: reports.map(({ at, step, code, level, origin, message, surfaceId, path, componentId, detail }) => ({
       at, code: REPORT_CODES.has(code) ? code : 'EXECUTION_ERROR', level: level === 'warning' ? level : 'error', origin: ['message', 'renderer', 'host'].includes(origin) ? origin : 'host',
-      message: text(message), surfaceId: text(surfaceId), ...(step !== undefined && { step }), ...(path !== undefined && { path: pointer(path) }),
+      message: text(message), surfaceId: text(surfaceId), ...(step !== undefined && { step }), ...(path !== undefined && { path: pointer(path, true) }),
       ...(componentId !== undefined && { componentId: text(componentId) }), ...(detail !== undefined && { detail: text(detail) }),
     })),
   };

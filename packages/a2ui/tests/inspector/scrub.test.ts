@@ -10,7 +10,7 @@ import type { Schema } from '../../../shared/check.js';
 import { readRecording, type Recording } from '../../src/inspector/recording.js';
 import { scrub } from '../../src/inspector/scrub.js';
 import { BRIDGE_KEYS, EVENT_KEYS, EVENT_TYPES, KINDS } from '../../src/inspector/words.js';
-import { append, BASIC, components, create, data, label, shown, snapshot, type Fields } from '../bridge/support.js';
+import { append, BASIC, components, create, data, label, patch, shown, snapshot, type Fields } from '../bridge/support.js';
 import { again, watched } from './support.js';
 
 const NAME = 'Ada Lovelace', FIRST = 'Lovelace', STREET = '12 St James Square', CARD = '4111111111111111', TOKEN = 'sk_live_9aXbQ77zzK', MAIL = 'ada@example.org';
@@ -107,6 +107,67 @@ describe('an exported file', () => {
     expect(written.filter(path => /^\/\w{5}\/\d\d$/.test(path) && !path.endsWith('12'))).toHaveLength(1);
     const delta = (scrubbed.runs[0]!.events[2]!.event as { delta: { path: string }[] }).delta;
     expect(delta[3]!.path).toMatch(/^\/\w{3}\/14$/);
+  });
+
+  it('an index of a list in a message stays, so an error leads to the component that it is about', async () => {
+    const set = watched();
+    const filler = (from: number, count: number): Fields[] => Array.from({ length: count }, (_, n) => label(`t${from + n}`, 'x'));
+    const pick = (id: string, wrong: number): Fields => ({ id, component: 'ChoicePicker', label: 'x', value: { '@path': '/picked' }, options: Array.from({ length: 14 }, (_, n) => ({ label: n === wrong ? 7 : 'x', value: `v${n}` })) });
+    await set.run([
+      // A member of the data has the number of a component for its name, and one the name of a setting.
+      snapshot([create('s', { dataModel: { customers: { 14: 'Ada' }, options: { 12: 'Ada' }, picked: [] }, components: [label('root', { '@path': '/customers/14' }), label('bound', { '@path': '/options/12' }), label('late', { '@path': '/children/12' })] }), components([...filler(0, 16), { id: 'column', component: 'Column', children: filler(0, 14).map(({ id }) => id) }])]),
+      append([components([...filler(20, 14), label('wrong', 7), label('last', 'x')])]),
+      append([components([pick('few', 2)])]), append([components([pick('many', 12)])]),
+      append([create('new', { components: [...filler(40, 11), label('bad', 7)] })]),
+    ]);
+    set.processor.report({ code: 'DATA_ERROR', level: 'error', origin: 'message', message: '', surfaceId: 's', path: '/customers/14' });
+    set.processor.report({ code: 'DATA_ERROR', level: 'error', origin: 'message', message: '', surfaceId: 's', path: '/options/12' });
+    const recording = set.record();
+    const scrubbed = scrub(recording, [BASIC]);
+    /** A component that nothing leads to is reported too, without a path. */
+    const pathsOf = ({ reports }: Recording): string[] => reports.flatMap(({ path }) => path ?? []);
+    expect(pathsOf(recording)).toEqual(['/components/14/text', '/components/0/options/2/label', '/components/0/options/12/label', '/components/11/text', '/customers/14', '/options/12']);
+    // The data has an object of the name `options`, so a number after it may be a name, and an error does not say where it leads.
+    expect(pathsOf(scrubbed)).toEqual(['/components/14/text', '/components/0/options/2/label', expect.stringMatching(/^\/components\/0\/options\/(?!12)\d\d\/label$/), '/components/11/text', expect.stringMatching(/^\/\w{9}\/(?!14)\d\d$/), expect.stringMatching(/^\/options\/(?!12)\d\d$/)]);
+    // What a component is bound to is in the data, whatever a setting of that name holds.
+    const text = JSON.stringify(scrubbed);
+    expect(text).not.toMatch(/"@path":"[^"]*\/(?:12|14)"/);
+    expect(text.match(/"@path":"\/children\/\d\d"/g)?.length).toBeGreaterThan(0);
+    // Without that object the place of the option is certain.
+    const other = watched();
+    await other.run([snapshot([create('s', { components: [pick('root', 12)] })])]);
+    expect(pathsOf(scrub(other.record(), [BASIC]))).toEqual(['/components/0/options/12/label']);
+  });
+
+  it('a number that is a name inside a setting is in no path of an error', async () => {
+    const set = watched();
+    const extensions = (com_example_a: unknown, com_example_b: unknown): Fields => ({ '@metadata': { extensions: { com_example_a, com_example_b } } });
+    const many = Array.from({ length: 14 }, () => ({ 12: 'Ada' }));
+    await set.run([snapshot([create('s', { components: [{ ...label('root', 'x'), ...extensions(many, many) }, { ...label('other', 'x'), ...extensions(many, { 12: 'Ada' }) }] })])]);
+    const way = '/components/0/@metadata/extensions/com_example_';
+    for (const path of [`${way}a/12`, `${way}a/0/12`, `${way}b/12`]) set.processor.report({ code: 'DATA_ERROR', level: 'error', origin: 'message', message: '', surfaceId: 's', path });
+    const ends = scrub(set.record(), [BASIC]).reports.flatMap(({ path }) => path?.split('/').slice(6) ?? []);
+    const hidden = expect.stringMatching(/^(?!12)\d\d$/) as unknown;
+    expect(ends).toEqual(['12', '0', hidden, hidden]);
+  });
+
+  it('an index stays in the path of a change to a message, and in what the change brings', async () => {
+    const set = watched();
+    const operation = '/a2ui_operations/1/updateComponents/components';
+    const texts = Array.from({ length: 16 }, (_, n) => label(`t${n}`, 'x'));
+    await set.run([
+      // The data has an object of each name that is a list in the message.
+      snapshot([create('s', { dataModel: { components: { 13: 'Ada' }, children: { 11: 'Ada' } }, components: [label('root', 'x'), { id: 'list', component: 'List', children: { componentId: 'root', path: '/rows' } }] }), components(texts)]),
+      patch([{ op: 'replace', path: `${operation}/13/text`, value: 'y' }, { op: 'add', path: `${operation}/-`, value: { id: 'more', component: 'Column', children: Array.from({ length: 13 }, (_, n) => `t${n}`) } }, { op: 'replace', path: `${operation}/16/children/11`, value: 't0' }]),
+      append([create('t', { dataModel: { rows: texts, late: {} } })]),
+      patch([{ op: 'replace', path: '/a2ui_operations/2/createSurface/dataModel/rows/12', value: 'x' }, { op: 'add', path: '/a2ui_operations/2/createSurface/dataModel/late/4711', value: 'x' }]),
+    ]);
+    const { events } = scrub(set.record(), [BASIC]).runs[0]!;
+    const paths = events.flatMap(({ event }) => ((event as { patch?: { path: string }[] }).patch ?? []).map(({ path }) => path));
+    expect(paths).toEqual([
+      `${operation}/13/text`, `${operation}/-`, `${operation}/16/children/11`, '/a2ui_operations/-',
+      expect.stringMatching(/^\/a2ui_operations\/2\/createSurface\/dataModel\/\w{4}\/12$/), expect.stringMatching(/^\/a2ui_operations\/2\/createSurface\/dataModel\/\w{4}\/(?!4711)\d{4}$/),
+    ]);
   });
 
   it('is as long as the whole one, and says how each thing was built', async () => {
