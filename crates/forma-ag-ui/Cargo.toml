@@ -18,7 +18,8 @@ publish = false
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json.workspace = true
+# `float_roundtrip`: a number that a page sends back is the one that was sent. Without it one sum in twelve is its neighbour.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 # Only behind the `axum` feature, and only what a response body needs.
 axum = { version = "0.8", default-features = false, optional = true }
 futures-core = { version = "0.3", default-features = false, optional = true }
