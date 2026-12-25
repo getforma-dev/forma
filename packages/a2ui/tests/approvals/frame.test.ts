@@ -89,7 +89,7 @@ it('a catalog that cannot draw a form is told to the developer, and nothing is s
   const { basicCatalog } = await import('../../src/basic.js');
   const { Button: _, ...components } = basicCatalog.components;
   const page = openPage({ catalog: { ...basicCatalog, components } });
-  page.replies.push([{ type: 'RUN_FINISHED', outcome: { type: 'interrupt', interrupts: [{ id: 'i', reason: 'approval' }] } }]);
+  page.answer([{ type: 'RUN_FINISHED', outcome: { type: 'interrupt', interrupts: [{ id: 'i', reason: 'approval' }] } }]);
   await page.run();
   expect(told.splice(0).join()).toContain('Button');
   expect(page.requests).toHaveLength(1);

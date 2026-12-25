@@ -19,7 +19,7 @@ own 0.x line. It is not part of the coordinated Forma release.
 | `@getforma/a2ui/define` | The words a catalog of your own components is declared in. For a build, in Node | Works |
 | `@getforma/a2ui/build` | `writeCatalog`: the document, types, page, server notes and model instructions of a declared catalog. For a build, in Node | Works |
 | `@getforma/a2ui/inspector` | A panel for development, beside your page: events, messages, surfaces, problems, and a replay of each run. Not in a production build | Works |
-| `@getforma/a2ui/testing` | Helpers for an application's tests | Works |
+| `@getforma/a2ui/testing` | [Tests for your components](#test-your-components), without an agent and with or without a browser | Works |
 
 ```ts
 import { MessageProcessor, renderSurfaces } from '@getforma/a2ui';
@@ -279,6 +279,7 @@ run brings, and it writes what the next request says for A2UI. The server's half
 [`forma-a2ui`](../../crates/forma-a2ui/README.md), and any agent behind upstream's A2UI middleware works too.
 
 ```ts
+// page.ts
 import { activities, createAgUiClient, snapshots, state, text, type RunRequest } from '@getforma/ag-ui';
 import { MessageProcessor, renderSurfaces } from '@getforma/a2ui';
 import { createSurfaceBridge, type BridgeRequest } from '@getforma/a2ui/ag-ui';
@@ -286,7 +287,7 @@ import { basicCatalog } from '@getforma/a2ui/basic';
 
 const threadId = crypto.randomUUID();
 const processor = new MessageProcessor({ catalogs: [basicCatalog] });
-renderSurfaces(processor, document.querySelector('main')!, { label: 'Reports assistant' });
+export const views = renderSurfaces(processor, document.querySelector('main')!, { label: 'Reports assistant' });
 const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state()] });
 const bridge = createSurfaceBridge(processor);
 
@@ -398,7 +399,7 @@ first one: which message was refused, at which place, with the value that is the
 import { inspect } from '@getforma/a2ui/inspector';
 
 const options = { label: 'Reports assistant' };
-const views = renderSurfaces(processor, document.querySelector('main')!, options);
+export const views = renderSurfaces(processor, document.querySelector('main')!, options);
 const takeAway = inspect({ processor, views, client, options });
 ```
 
@@ -418,7 +419,7 @@ another way. `options` is what the page gave `renderSurfaces`, so that a replay 
 **It is only in a build for development.** The entry has two files, and your bundler picks one by the condition
 `development`. Watch mode of the Forma build asks for it, and Vite and webpack do in their development modes. Any other
 build gets a function that does nothing. The Forma build says so when a page names it. With esbuild alone, set
-`conditions: ['development', 'module']`. A test in Node that uses `replay` needs it too: `node --conditions=development`.
+`conditions: ['development', 'module']`. A test in Node that uses `replay` needs it too: `node --conditions=development`. [`drawRecording`](#test-your-components) does not.
 
 **It only reads.** The page draws, sends and says the same with it and without it. It keeps the last 10,000 events and
 10,000 messages, as text, also while the panel is closed. To see them it puts a function of its own before `client.run`,
@@ -442,6 +443,162 @@ await player.go(player.length); // or any step before it
 A recording has the messages, what a person changed in the data, and when each run ended. It does not have what only the
 page knew, such as which tab was open or where the focus was. What a screen reader is told of new content follows a timer, in
 a replay as on the page.
+
+## Test your components
+
+`@getforma/a2ui/testing` draws what an agent would send, and says what the agent would hear. It needs a DOM and nothing
+else: no agent, no server and no browser. In Vitest that is the environment `happy-dom` or `jsdom`.
+
+```ts
+// total.test.ts, beside catalog.ts
+import { afterEach, expect, it } from 'vitest';
+import { basicCatalog } from '@getforma/a2ui/basic';
+import { drawSurface, type TestScreen } from '@getforma/a2ui/testing';
+import { catalog } from './generated/page.js';
+
+let screen: TestScreen | undefined;
+afterEach(() => screen?.dispose());
+
+it('a total follows the data', async () => {
+  screen = await drawSurface(catalog, {
+    components: [{ id: 'root', component: 'Total', label: 'Today', amount: { '@path': '/amount' } }],
+    dataModel: { amount: '4 orders' },
+  });
+  expect(screen.element('root').textContent).toBe('Today: 4 orders');
+  await screen.write('/amount', '5 orders');
+  expect(screen.element('root').textContent).toBe('Today: 5 orders');
+});
+
+it('the agent hears what was typed when the button is pressed', async () => {
+  screen = await drawSurface([basicCatalog, catalog], {
+    components: [
+      { id: 'root', component: 'Column', children: ['note', 'send'] },
+      { id: 'note', component: 'TextField', label: 'Note', value: { '@path': '/note' } },
+      { id: 'send', component: 'Button', child: 'word', action: { event: { name: 'send_order', context: { note: { '@path': '/note' } } } } },
+      { id: 'word', component: 'Text', text: 'Send' },
+    ],
+  });
+  const field = screen.element('note').querySelector('input')!;
+  field.value = 'Leave at the desk';
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  screen.element('send').click();
+  expect(screen.actions()).toMatchObject([{ name: 'send_order', context: { note: 'Leave at the desk' } }]);
+});
+```
+
+| | |
+|---|---|
+| `drawSurface(catalogs, surface, options)` | One whole surface, from the members of a `createSurface`. The first catalog is the one that a component means when it names none |
+| `openScreen(catalogs, options)` | A page without a surface, for messages that you `send` yourself, as they came or piece by piece |
+| `options` | Those of `MessageProcessor` and `renderSurfaces`, such as `locale`, `now` and `mediaOrigins`, and `host`, the element to draw in |
+| `screen.send(...messages)`, `write(path, value)` | The agent speaks again, or changes the data |
+| `screen.element(id)`, `data(path)`, `tree()` | What a person sees, what the page holds, and every component with what became of it. Of several with one id, say which: `element('row', { index: 1 })`, `{ surfaceId: 'orders' }` |
+| `screen.actions()` | What the page would tell the agent, the oldest first |
+
+**What the page reports as an error fails the test**, with the code, the component and the place in the message: a setting
+of the wrong type, a component that never came, one that threw. One that throws only when its data changes fails it too, with
+what was thrown and without its name. If it happens after a press, the next call of the screen throws it, or `dispose()`.
+For a test that expects an error, `reports()` gives everything that was reported, and then none of it is thrown.
+
+**A value of the wrong type in the data is only a warning**, as on the page: the component is drawn without it, and the test
+passes. To be sure that there was none, look at what is drawn, or end the test with `expect(screen.reports()).toEqual([])`.
+
+**Take every surface off the page after its test.** A surface has timers, and in Node they outlive the document of the test
+file. One that goes off then fails the whole run, on a slow machine only, with `document is not defined`.
+
+| The surface came from | Take it away with |
+|---|---|
+| `drawSurface`, `openScreen` or `drawRecording` | `screen.dispose()`, which also throws an error that came late |
+| `renderSurfaces`, in your test or in a page that it loads | `dispose()` of what `renderSurfaces` returned |
+
+**In a browser**, with Playwright, the same functions run on a page that only your tests have:
+
+```ts
+// stage.ts, the script of stage.html
+import { basicCatalog } from '@getforma/a2ui/basic';
+import { drawSurface, type TestScreen } from '@getforma/a2ui/testing';
+import { catalog } from './generated/page.js';
+
+declare global {
+  var drawn: TestScreen;
+  var draw: (surface: Parameters<typeof drawSurface>[1]) => Promise<void>;
+}
+globalThis.draw = async surface => { globalThis.drawn = await drawSurface([catalog, basicCatalog], surface); };
+```
+
+```ts
+// total.spec.ts
+import { expect, test } from '@playwright/test';
+import type {} from './stage.js';
+
+test('a total is as wide as its words', async ({ page }) => {
+  await page.goto('/stage.html');
+  await page.evaluate(() => draw({
+    components: [{ id: 'root', component: 'Total', label: 'Today', amount: { '@path': '/amount' } }], dataModel: { amount: '4 orders' },
+  }));
+  await expect(page.getByText('Today: 4 orders')).toBeVisible();
+  await page.evaluate(() => drawn.write('/amount', '5 orders'));
+  await expect(page.getByText('Today: 5 orders')).toBeVisible();
+  expect(await page.evaluate(() => drawn.actions())).toEqual([]);
+});
+```
+
+**A run that happened becomes a test.** *Export to a file* in the [inspector](#see-what-the-agent-sent) writes a recording.
+This draws the page as it was at the end of it, with what the person had typed:
+
+```ts
+// orders.test.ts
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { basicCatalog } from '@getforma/a2ui/basic';
+import { drawRecording } from '@getforma/a2ui/testing';
+
+it('two orders and a note are drawn without a mistake', async () => {
+  const screen = await drawRecording(readFileSync('tests/fixtures/orders.json', 'utf8'), basicCatalog);
+  expect(screen.reports()).toEqual([]);
+  expect(screen.tree().children?.map(({ type, children }) => [type, children?.length])).toEqual([['Text', undefined], ['List', 2], ['TextField', undefined]]);
+  screen.dispose();
+});
+```
+
+Texts, names and ids in the file are stand-ins, unless you left everything in. To go through a recording step by step, take `replay` of the
+inspector. To give the same run to your whole page, with its client, take
+[`recordedAnswers`](../ag-ui/README.md#test-your-page-without-an-agent) of `@getforma/ag-ui/testing`.
+
+**Your whole page** is tested with an agent that you write down, `scriptAgent` of the same entry. `paint(messages)` makes the
+event that carries a surface. The page here is the one of [the section above](#carry-it-on-ag-ui), which exports its `views`
+so that the test can take them away:
+
+```ts
+// page.test.ts, beside page.ts
+import { afterEach, expect, it, vi } from 'vitest';
+import { message, scriptAgent } from '@getforma/ag-ui/testing';
+import { basicCatalog } from '@getforma/a2ui/basic';
+import { paint } from '@getforma/a2ui/testing';
+
+let page: typeof import('./page.js') | undefined;
+afterEach(() => {
+  page?.views.dispose();
+  vi.unstubAllGlobals();
+});
+
+it('the page draws what the agent paints, and the next request says what it shows', async () => {
+  const total = { id: 'root', component: 'Button', child: 'word', action: { event: { name: 'refresh' } } };
+  const orders = paint([{ version: '1.0', createSurface: { surfaceId: 'orders', catalogId: basicCatalog.id, components: [total, { id: 'word', component: 'Text', text: '4 orders' }] } }]);
+  const agent = scriptAgent([...message('m1', 'Here are your orders.'), orders], message('m2', 'Nothing is new.'));
+  vi.stubGlobal('fetch', agent.fetch);
+  document.body.innerHTML = '<main></main>';
+
+  page = await import('./page.js');
+  const main = document.querySelector('main')!;
+  expect(main.textContent).toContain('4 orders');
+  main.querySelector('button')!.click();
+  await vi.waitFor(() => expect(agent.requests).toHaveLength(2));
+  expect(agent.requests[1]?.forwardedProps).toMatchObject({ a2uiAction: { userAction: { name: 'refresh' } }, forma: { surface: { surfaceId: 'orders' } } });
+});
+```
+
+A production build of a page that names the entry says so, because it has the whole renderer in it.
 
 ## When the page is loaded again, and Back and Forward
 

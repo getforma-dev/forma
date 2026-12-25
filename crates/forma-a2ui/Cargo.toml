@@ -42,6 +42,8 @@ build = []
 eval = ["dep:ryu-js"]
 # Writes a checked surface as HTML, with the message that paints it beside it.
 ssr = ["eval", "dep:forma-ir"]
+# A page with surfaces for the tests of a handler. Not for a release build.
+testing = ["agui", "eval", "forma-ag-ui/testing"]
 
 [dev-dependencies]
 # The fixture encoders, for views that no compiler would let through.
@@ -58,6 +60,10 @@ tower = { version = "0.5", features = ["util"] }
 [[test]]
 name = "agui"
 required-features = ["agui"]
+
+[[test]]
+name = "testing"
+required-features = ["testing", "agent"]
 
 [[example]]
 name = "surface_server"

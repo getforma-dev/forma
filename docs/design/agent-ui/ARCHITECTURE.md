@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D47, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D51, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -100,7 +100,8 @@ All paths are under `packages/ag-ui/src/`.
 | `parameters.ts` | A tool's `parameters` as a table for `check` | `readParameters` | FORMA-470 |
 | `families/interrupts.ts` | Pending interrupts and the resume entries; lets go of a question that another page answered; what a form shows | `interrupts`, `selectInterrupts`, `selectAnswerable`, `resume`, `PendingInterrupt` | FORMA-472, FORMA-474, FORMA-517 |
 | `families/snapshots.ts`, `families/metadata.ts`, `families/usage.ts` | Three files: message snapshots reconciled by id; metadata, last write wins; token usage per provider and model | `snapshots`, `metadata`, `usage`, `selectUsage`, `RunUsage`, `TokenCounts` | FORMA-471 |
-| `forma.ts`, `testing.ts` | A tracked getter over the store; fixture replay | `mirror`; `replayFetch` | FORMA-473; FORMA-469 starts `testing.ts` and FORMA-526 completes it |
+| `forma.ts` | A tracked getter over the store | `mirror` | FORMA-473 |
+| `testing.ts`, `testing/agent.ts`, `testing/recorded.ts` | An agent that a test writes down, over the real framing; the runs of a recording as its answers (D48) | `scriptAgent`, `message`, `pause`, `cut`, `hang`, `refuse`, `ScriptStep`, `Script`, `Answer`, `ScriptedAgent`; `recordedAnswers` | FORMA-526 |
 
 The schema calls the union of events `Event`, which is also the DOM's name. So the modules import it as `AgUiEvent`: `import type { Event as AgUiEvent } from './generated/types.js'`.
 
@@ -977,7 +978,8 @@ All paths are under `packages/a2ui/src/`.
 | `inspector/scrub.ts`, `inspector/words.ts` | The stand-ins of an exported file; the words of the standards that stay in it | FORMA-525 |
 | `inspector/panel.ts`, `inspector/desk.ts`, `inspector/{runs,events,messages,surfaces,problems,replay}-tab.ts`, `inspector/frame.ts` | The panel, what its tabs share, each tab, and the page of its own in which a replay stands | FORMA-525 |
 | `inspector/parts.ts`, `inspector/style.ts`, `inspector/surfaces.ts`, `inspector/explain.ts` | The list that draws only the rows in sight, and a value as a tree; the look; what a surface shows and reads; what each code means | FORMA-525 |
-| `testing/` | The conformance helpers, `describeView` and the catalog loader from JSON Schema (`catalogFromDocument`) | FORMA-476 and FORMA-486 start it, FORMA-526 completes it |
+| `testing/catalog.ts` | The catalog loader from JSON Schema, `catalogFromDocument`. `describeView` is in `renderer/describe.ts` | FORMA-476, FORMA-486 |
+| `testing/screen.ts`, `testing/recorded.ts`, `testing/paint.ts` | `openScreen` and `drawSurface`, the surfaces of a test on a page, whose errors fail it; `drawRecording`, the same from a file of the inspector; `paint`, the event that carries a surface (D48). They import `engine/`, `renderer/`, and of `bridge/` the one function in `carriage.ts` that writes the event | FORMA-526 |
 
 **D16. One view per file, four tickets by set.** Each component is `basic/<Name>.tsx`: a compiled view, with its handlers and `inPage` functions. FORMA-486 wrote six of them, with only the settings that its cases need, and the other twelve were `pending` for the generator until FORMA-489 to FORMA-492 wrote them. Each of those tickets added its own files and touched nothing else, so the four were built at once. [DEFINITION.md](DEFINITION.md) section 9 says how. FORMA-478 creates `basic/functions.ts`, and `basic/index.ts` joins its `functions`. Code that a view's handlers share goes beside it, in `basic/<name>-values.ts`: a name that differs from the view's only in case is refused, because macOS takes one for the other.
 
@@ -1108,6 +1110,41 @@ export interface Replay { length: number; position: number; go(position: number)
 
 Cost if wrong: a page that freezes its client or its processor cannot be inspected. An application whose own code puts a function before the same methods keeps it, because each inspector takes back only its own. A hook is then one subscription in `processMessages` and one in `run`, and nothing of the panel changes.
 
+```ts
+// testing.ts, the entry ./testing of @getforma/a2ui, beside describeView and catalogFromDocument
+export function drawSurface(catalogs, surface: Omit<CreateSurface, 'surfaceId' | 'catalogId'>, options?: ScreenOptions): Promise<TestScreen>;
+export function openScreen(catalogs, options?: ScreenOptions): TestScreen;                     // no surface yet. `catalogs`: one, or a list with the preferred one first
+export function drawRecording(text: string, catalogs, options?): Promise<TestScreen>;          // throws a TypeError for any other file
+export function paint(messages: readonly AgentToRendererMessage[], messageId?: string);    // an ACTIVITY_SNAPSHOT
+export interface TestScreen {
+  processor: MessageProcessor<ComponentImplementation>; host: HTMLElement;
+  send(...messages: AgentToRendererMessage[]): Promise<void>; write(path: string, value: unknown, surfaceId?: string): Promise<void>;
+  element(id: string, which?: { surfaceId?: string; index?: number }): HTMLElement; data(path?: string, surfaceId?: string): unknown; tree(surfaceId?: string): ViewNode;
+  actions(): UserAction[]; reports(): A2uiReport[]; dispose(): void;
+}
+// testing.ts, the entry ./testing of @getforma/ag-ui
+export function scriptAgent(...answers: Answer[]): ScriptedAgent;                          // { fetch, requests, open, answer(...more) }
+export type Answer = Script | Response | ((request: RunAgentInput) => Script | Response | Promise<Script | Response>);   // Script: Iterable or AsyncIterable of ScriptStep
+export function recordedAnswers(text: string): Answer[];
+```
+
+**D48. A test speaks the protocol, on one clock, and an error that nobody asked about fails it.** The kits are for whoever builds an application with an agent and wants to know, without a model, that their components, their page and their endpoint work (FORMA-526).
+
+| Question | Decision |
+|---|---|
+| Where the scripted agent stands | In place of `fetch`, with the real framing. So the client, the bridge and the page's own code all run, and any other AG-UI client can be tested with it |
+| What it adds | The start and the end of a run, with the ids of the request. A list that begins with `RUN_STARTED` goes out as it stands, so a stream with a mistake in it can be written too |
+| Whose clock | The test runner's. A pause is a `setTimeout`, as the reader's own timeouts are. A clock of the kit would move the agent and not the page, and a test of a timeout would then say something that no page does |
+| When a screen is asked | After a turn: what goes wrong while a component draws is reported a moment later. So `drawSurface`, `send` and `write` are awaited, and each throws what was reported by then. What comes later, after a press, is thrown by the next call or by `dispose`. `reports()` is the way to expect an error |
+| Which errors a screen hears | What the page reports, and what reaches `onError` of `@getforma/core`: a component that throws in an effect or in a later run of a binding is told to nobody else. `reports()` has it as `EXECUTION_ERROR`, without a surface and a component, which core does not know. A warning throws nothing |
+| When a page is taken down | By the test, with `dispose()` of the screen or of what `renderSurfaces` returned. The timers of a surface outlive the document of a test file in Node, and the kit cannot know of a page that somebody mounted without it. The examples of the README are tests of this package, and one that leaves a surface behind fails |
+| What a recording is on the page | Two things. `recordedAnswers` gives the run to the whole page, and `drawRecording` draws where the surfaces ended, with what a person typed. Neither imports `inspector/`, which only its own entry may name, so each reads the file with a table of the members it needs, through `packages/shared/recording.ts` |
+| What the server's page is | `TestPage` of `forma-ag-ui` with the messages, the state and the ids that `@getforma/ag-ui` would send, and `SurfacePage` of `forma-a2ui` with the page's half of the bridge. Both put a page together with the crates' own `Thread` and `Validator`. `Sequencer` holds each answer to the rules without being asked, and the stream is framed as `SseDecoder` frames it. One that has not ended after `responseTimeoutMs` of the client fails the test, where it would hang. A press says what `resolveAction` says, which one file of presses, `packages/a2ui/tests/fixtures/presses.json`, holds on both sides. `write` changes the data and looks for no field: which path a component writes is in its view, and the server has none. |
+| What a recording is on the server | `TestPage::replay` sends its requests again. The ids that a server gives out are matched by their order, and each run has to end in the same way. The words are not compared: another model, or a file with stand-ins, says others |
+| What reaches a page | Nothing. No page entry imports a testing module, a test on the bundle of all page entries holds that, and the Forma build says so for a page that names one |
+
+Cost if wrong: `Sequencer` also guards `Run`, so a mistake in it would let both sides pass. The crate's own tests therefore keep a second reader that is written from the text of the standard, and `e2e/agent-ui` holds the servers to the official client. A test that wants the time between recorded events has to write its pauses itself.
+
 **The application starts runs, not the bridge.** It subscribes to `onAction`, ignores a press while a run is open, and calls `client.run` with what `bridge.input({ action })` returns. `input` is a promise because the capabilities may load a catalog document.
 
 ## 7. `forma-ag-ui`
@@ -1122,6 +1159,7 @@ Cost if wrong: a page that freezes its client or its processor cannot be inspect
 | `src/trust.rs`, `src/store.rs` | `TrustPolicy`, `DefaultTrustPolicy`, `Admitted`, `TrustedInput`, `Dropped`, `reads_as`, `result_reads_as`; `Thread`, `Entry`, `Origin`, `ThreadStore`, `Stored`, `StoreError`, `MemoryThreadStore` | FORMA-467; FORMA-520 adds the state, the activities and what a run keeps to `Thread` |
 | `src/replay.rs` | A thread as snapshots, and the request that asks for them. Private, behind the `axum` feature | FORMA-520 |
 | `src/record.rs` | `ThreadSink`, the sink of a run on a stored thread: what goes to the page also goes into the thread. Behind the `axum` feature | FORMA-467 |
+| `src/testing/` | `TestPage`, `Refused`: a page for the tests of a handler, and a recorded run sent again (D48). Behind the `testing` feature, which turns on `axum` | FORMA-526 |
 | `src/interrupt.rs`, `src/audit.rs` | The interrupt outcome and the check of a resuming request, which a `Thread` keeps and asks; `AuditSink` and the default that writes log lines | FORMA-472, and FORMA-474 joins it to the thread, FORMA-517 adds the approval state; FORMA-519 |
 | `src/axum.rs` | `RunRequest`, the extractor; `RunEndpoint`, what a route needs; `Owner`; the refusal of cross-site requests | FORMA-467 |
 | `examples/run_server.rs`, `examples/run_server/agent.rs` | The server the verification lane starts, with one route for each way a run can go; the guarded `POST /agent`, with two page tools and an approval | FORMA-466. FORMA-468 adds the scenarios it needs; FORMA-467 and FORMA-474 |
@@ -1313,6 +1351,7 @@ The crate is not a second engine. It checks and builds what our own server sends
 | `src/surface.rs`, `src/diff.rs` | `Surface`: components with their actions, and data; `diff`, `Difference` (D21) | FORMA-483 |
 | `src/action.rs`, `src/returned_data.rs` | `read_message`; `IssuedActions`, `decode_action`, `DecodedAction`, `ActionError` (AS-10); `read_data_model` (AS-15) | FORMA-483 |
 | `src/agui.rs` | The carriage of [BRIDGE.md](BRIDGE.md): `PageRequest`, what a request says about the page's surfaces; `PageSurfaces` and `SurfaceUpdate`, what takes the page to the next one | FORMA-484; FORMA-516 adds `page`, `add`, `written` and `unwritten`, for a surface that is written while its run is open |
+| `src/testing.rs` | `SurfacePage`: a `TestPage` that holds surfaces, types and presses (D48) | FORMA-526 |
 | `src/eval/`, `src/ssr/`, `src/server.rs` | Bindings and the functions that need no language data, with the browser's answers; a checked surface as HTML, with the paint beside it; the helper for a `forma-server` page. Their exports are in [SSR.md](SSR.md) section 10 | FORMA-508; FORMA-510; FORMA-512 |
 | `src/agent/` | The model kit. `rules.md` is the text that holds for every catalog; `tool.rs` the tool's schema; `model.rs` `Provider` and the messages; `draw.rs` `ModelKit`, `Drawing` and the loop; `answer.rs` what a model may send; `repair.rs` the report to it; `shape.rs` data without its values; `usage.rs` tokens; `recorded.rs` a provider for tests. For a screen that arrives while the model writes (D47): `stream.rs` `StreamingProvider`, `Piece` and the loop of `ModelKit::stream`; `reader.rs` what is complete in a text that is still arriving; `settle.rs` what takes a page from the surface it shows to another one; `rules-streaming.md` the two sentences that only a streaming kit adds | FORMA-514; FORMA-516 adds the four of D47 |
 | `src/build.rs`, `src/build/` | A catalog document to Rust builders: `shape.rs` reads the schemas, `names.rs` makes the names and comments, `build.rs` writes the file | FORMA-502 |
@@ -1576,6 +1615,7 @@ What `Validator` gives for a refused message:
 | `server` | `src/server.rs`, and turns on `ssr` | `forma-server` | off |
 | `agent` | `src/agent/`. No network client, no async runtime, no name of a provider | | off |
 | `build` | `src/build.rs`, for a build script and the CLI | | off |
+| `testing` | `src/testing.rs`, and turns on `agui` and `eval` | `forma-ag-ui` with its `testing` | off |
 
 **D41. The walker draws an arrangement itself, and asks its caller only what stands where (FORMA-509).** A surface is made of components that are compiled and loaded before the server listens, as a page is. Which of them stand where is decided for each request. `forma_ir::walk_children` walks one after another into one output and under one budget. So the HTML of a surface is written by the code that writes a page: its escaping, its value rules, its markers and its keyed rows. The exports are in [SSR.md](SSR.md) section 10.
 
@@ -1718,8 +1758,8 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | The 14 functions | new | 1,200 | 4,608: `regex.ts` 2,671, `functions.ts` 979, `date.ts` 906 |
 | **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** | **3,602**. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |
 | **`@getforma/a2ui/approvals`** | new. Not in the plan, and not in the total | **4,700** of its own | 4,575 added to a page that has everything else. The gate measures that difference |
-| **Reserve** | | **21,000**: 500 of the first plan, and the 20,500 by which the ceiling was raised on 2026-12-24 | 777 are left. The groups above took the rest, each over its line, and FORMA-511 took 191 for the takeover of a server's drawing |
-| **Total** | **38,506 and 13,309** | **68,500** | **67,723**. The rows above are of 2026-12-24, before FORMA-511, and add up to 67,476 |
+| **Reserve** | | **21,000**: 500 of the first plan, and the 20,500 by which the ceiling was raised on 2026-12-24 | 713 are left. The groups above took the rest, each over its line, and FORMA-511 took 191 for the takeover of a server's drawing |
+| **Total** | **38,506 and 13,309** | **68,500** | **67,787**. The rows above are of 2026-12-24, before FORMA-511, and add up to 67,476 |
 
 - `node scripts/agent-ui-size-where.mjs` prints the "Built" column, groups and rows, and with `--modules` every module. A compressor shares what repeats, so the rows of a group do not add up to the group. The five groups add up to 66,464, about 1,000 less than the page as the script cuts it, which is 19 bytes larger than the gate's. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
 - What a page loads later is not in its size. A catalog's document is a file of its own behind an `import()`.
@@ -1728,7 +1768,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 - A page that names only `text()`, `steps()` and `activities()` has its own line: 9,800 bytes gzip for `@getforma/ag-ui`, the sum of the five rows it loads. The proof's consumer, which does that much with 14 event types and no chunks, is 6,393. FORMA-470's size test holds the line: `packages/ag-ui/tests/size.test.ts`. Built: 9,707, which leaves 93.
 - The gate is the one ceiling, plus a ratchet per entry: growth fails until the pull request accepts it with `--write` (FORMA-459). The lines above are for planning: a module may pass its line while its group holds.
 - A group takes from the reserve only with a note in the pull request that does it.
-- Gate G3 (FORMA-499) passed with this ceiling and left it as it is. A page with everything is less than a third of that of the official renderer for Lit, as the [benchmark](../../../bench/agent-ui/README.md) measures it. What comes next, such as reasoning and subagents, has 777 bytes and what it can take out.
+- Gate G3 (FORMA-499) passed with this ceiling and left it as it is. A page with everything is less than a third of that of the official renderer for Lit, as the [benchmark](../../../bench/agent-ui/README.md) measures it. What comes next, such as reasoning and subagents, has 713 bytes and what it can take out.
 - `./approvals` may add 4,700 bytes gzip to the page that has everything else (its measure moves by about 30 with changes elsewhere, because the two share chunks) (`ADDED_ENTRIES` in `scripts/agent-ui-size.mjs`).
 - `./adopt` may add 2,000 bytes gzip to the page that has everything else, and adds 1,927 (`ADDED_ENTRIES`, [SSR.md](SSR.md) section 8): 1,572 as FORMA-511 built it, and the two things of D50. A page that does not import it pays 191 bytes gzip for what makes the takeover possible, from the reserve. Each part measured alone: the late functions in the engine and in a binding 71, the kernel's second look at what a server left out 68, the frame that `mount.ts` takes in place of making one 44, the bridge's `served` 18, and the mark of a component without a view 12.
 
@@ -1807,6 +1847,14 @@ This is the options paper that FORMA-493 asks for when the ceiling is crossed. *
 
 - **Recommendation: A**, with the number set at FORMA-499 from the measured page. B takes features that the profile adopts, and still has no room. C moves the number without making a page smaller. The cuts can be taken one by one later, each with its own decision: 2 costs a user of the page nothing.
 
+**D51. A remote agent is one more writer of a run, and the code that reaches it is a crate of its own (FORMA-521).** [GATEWAY.md](GATEWAY.md) is the design, and nothing of it is built. Three things in it bind other tickets now.
+
+- **The two crates of sections 7 and 8 open no connection, with any feature.** What connects to a remote agent is a third crate, `forma-agent-gateway`, which depends on both and on which nothing depends. So AS-24 stays true as it is written, and a server without a remote agent compiles no HTTP client.
+- **That crate has no path of its own to the page.** It writes through `Run`, `ThreadSink` and `PageSurfaces::add`, so D18, D19, D24 and D31 hold for a remote agent as they do for a model.
+- **What it reads, it reads with a reader that `forma-ag-ui` gains**: `src/read.rs`, pure, with no dependency and no feature. `RunRequest` gains `keep`, which saves a note of the server's before the run starts, so that an answer is not sent to the agent twice, and `calls_work`, which says whether the thread answers a request alone. FORMA-522 then adds the order of reasoning and subagents to `sequence.rs` for a server that passes them on, and a place in `Thread` for the encrypted value, which stops at the server.
+
+The cost if it is wrong is a fifth name in the inventories. A feature of `forma-a2ui` would hold the same code, and would make AS-24 false for that feature.
+
 ## 10. Seams for tickets that own no module above
 
 A ticket named as owner, or after "adds", in a module table plugs in there. The rest plug in here.
@@ -1819,7 +1867,7 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-500, FORMA-503, FORMA-504, FORMA-505 | Each `Catalog` has an `id` that carries its version and a `document`. The build (`packages/build/src/catalogs.ts`) and the CLI call `writeCatalog`, which writes and compares them. The order of `ProcessorOptions.catalogs` is the preference, and no match is `CATALOG_NOT_FOUND`. One `defineCatalog` call gives the document and, through `src/build.rs`, the Rust builders | The engine's rules |
 | FORMA-570 | The modules of the views, in the manifest (D42). FORMA-512 reads them with `forma-server`'s `AssetManifest`, which has to get the member `catalogs` first | The format of FMIR, the routes |
 | FORMA-501, FORMA-512 | The build keeps a surface's entry out of the shared chunks. The helper for a `forma-server` page is `src/server.rs` of `forma-a2ui`, behind the feature `server`: a published crate cannot depend on one that is not. `forma-server` gains a place in a page for reviewed HTML, and `lang` | The packages, the crates' default features |
-| FORMA-506, FORMA-507 | Design notes beside this file. A new catalog is a new `Catalog`, in its own package | `basic/` |
+| FORMA-506, FORMA-507, FORMA-521 | Design notes beside this file. A new catalog is a new `Catalog`, in its own package. A remote agent is a crate of its own (D51) | `basic/`, the four packages |
 | FORMA-513 | Compares the page of `src/ssr.rs` with the browser's tree while it takes over, and the page after that with one that only mounted, node by node, over the gallery's corpus. Reads the renderer through `describeView` | Hand-written package sources |
 | FORMA-508 to FORMA-510 | `src/eval/` and `src/ssr/` (D46), with the key and mark of section 5. `ssr/` reads keys, state and the two rules of `server.json`, and draws `inPage` values as their first value and a late function as nothing ([SSR.md](SSR.md) sections 2 and 3). It makes one `Budget` for each drawing, which every evaluation shares, and refuses a surface that spends it. `PageSurfaces` gains `serve`. FORMA-509 is in `forma-ir` | `validate.rs` |
 | FORMA-511 | `adopt/surfaces.ts`, the entry `./adopt`, which hands the tree of `drawRoot` to core's strict adoption. Core adopts a tree whole or not at all: on a mismatch the surface is mounted over the server's HTML. It adds `SurfaceBridge.served` (D45), and `Evaluation.computed` for the functions that wait until the page has taken over ([SSR.md](SSR.md) section 4). `mount.ts` takes a frame in place of making one, and the kernel makes anew, when the page has taken over, what a server left out or drew as an empty box | The lists of `kernel.ts` |

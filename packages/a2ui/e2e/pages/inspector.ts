@@ -1,5 +1,6 @@
 // A page with an agent, as the README has it, that a test can mount the inspector beside. The test is the agent.
 import { activities, createAgUiClient, selectMessages, snapshots, state, text, tools, type RunAgentInput, type RunResult } from '@getforma/ag-ui';
+import { cut, refuse, scriptAgent, type ScriptStep } from '@getforma/ag-ui/testing';
 import { createSurfaceBridge } from '../../src/ag-ui.js';
 import { basicCatalog } from '../../src/basic.js';
 import { MessageProcessor, renderSurfaces, type A2uiReport, type SurfacesOptions, type UserAction } from '../../src/index.js';
@@ -17,9 +18,8 @@ function page(options: SurfacesOptions = { label: 'Reports assistant' }) {
   const actions: UserAction[] = [];
   processor.onReport(report => reports.push(report));
   processor.onAction(action => actions.push(action));
-  let answer: (request: RunAgentInput) => Response;
-  const fetch = async (_url: unknown, init?: RequestInit): Promise<Response> => answer(JSON.parse(String(init?.body)) as RunAgentInput);
-  const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state(), tools()], fetch: fetch as typeof globalThis.fetch, limits: { maxResponseEvents: 200_000 } });
+  const agent = scriptAgent();
+  const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state(), tools()], fetch: agent.fetch, limits: { maxResponseEvents: 200_000 } });
   const bridge = createSurfaceBridge(processor);
   let runs = 0;
   return {
@@ -27,15 +27,11 @@ function page(options: SurfacesOptions = { label: 'Reports assistant' }) {
     said: () => selectMessages(client.store).map(({ content }) => content),
     send: (...messages: Body[]): void => processor.processMessages(messages),
     /** For a test that calls `client.run` by itself. */
-    answerWith(next: typeof answer): void { answer = next; },
+    answer: agent.answer,
     inspect: (): (() => void) => inspect({ processor, views, client, options }),
     /** One run. `end` is its last event, and `null` cuts it. A `response` takes the place of the stream. */
-    async run(events: Body[], { end = { type: 'RUN_FINISHED' }, response, more = {} }: { end?: Body | null; response?: { status: number; body: Body }; more?: Partial<RunAgentInput> } = {}): Promise<RunResult> {
-      answer = ({ threadId, runId }) => {
-        if (response) return new Response(JSON.stringify(response.body), { status: response.status, headers: { 'Content-Type': 'application/json' } });
-        const all = [{ type: 'RUN_STARTED', threadId, runId }, ...events, ...(end ? [end.type === 'RUN_FINISHED' ? { threadId, runId, ...end } : end] : [])];
-        return new Response(all.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } });
-      };
+    async run(events: Body[], { end = { type: 'RUN_FINISHED' }, response, more = {} }: { end?: Body | null; response?: Response; more?: Partial<RunAgentInput> } = {}): Promise<RunResult> {
+      agent.answer(response ?? [...events, end ?? cut] as ScriptStep[]);
       const result = await client.run({ threadId: 'thread', runId: `run-${runs += 1}`, messages: [], ...await bridge.input(), ...more }, bridge.hooks(client.store));
       bridge.settled(result);
       return result;
@@ -64,6 +60,6 @@ const drawn = (root: ParentNode): string[] => [...root.querySelectorAll('.a2ui-s
   return copy.outerHTML;
 });
 
-export const bench = { drawn, page, messages, events, inspect, readRecording, replay, basicCatalog, MessageProcessor, renderSurfaces };
+export const bench = { refuse, drawn, page, messages, events, inspect, readRecording, replay, basicCatalog, MessageProcessor, renderSurfaces };
 export type Bench = typeof bench;
 Object.assign(globalThis, { bench });

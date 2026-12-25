@@ -26,6 +26,10 @@ fn so_many(rows: usize) -> Value {
     json!({ "rows": vec![0; rows] })
 }
 
+/// Far more than any of these takes, also on a busy machine: 1 to 6 seconds without optimization. What they guard
+/// against took minutes with it.
+const SOON: std::time::Duration = std::time::Duration::from_secs(90);
+
 #[test]
 fn a_surface_past_the_html_cap_is_refused_and_one_at_the_cap_is_written() {
     let stage = Stage::new();
@@ -117,7 +121,7 @@ fn thousands_of_rules_in_every_row_refuse_the_surface_soon() {
     let started = Instant::now();
     assert_eq!(stage.render(&surface), Err(RenderError::TooLarge));
     // A million values are looked at and no more: 333 of the rows. In an unoptimized build that takes under a second.
-    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+    assert!(started.elapsed() < SOON, "{:?}", started.elapsed());
     // A hundred rows of them are drawn.
     assert!(stage
         .render(&stage.surface(&components, so_many(100)))
@@ -188,7 +192,7 @@ fn a_long_path_or_a_long_key_of_a_key_hint_is_not_read_again_for_every_row() {
         let started = Instant::now();
         assert!(stage.render(&surface).is_ok());
         // A fraction of a second in an unoptimized build. Read for every row, each of them takes over half a minute there.
-        assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+        assert!(started.elapsed() < SOON, "{:?}", started.elapsed());
     }
 }
 

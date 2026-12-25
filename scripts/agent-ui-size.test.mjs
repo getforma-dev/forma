@@ -41,6 +41,21 @@ test('the total is all page code once: never larger than its parts, never missin
   assert(total.raw >= measure(code).raw);
 });
 
+test('a page that names every page entry of both packages has nothing of their tests in it', async () => {
+  const { page, added } = await measureEntries();
+  const all = [page, ...Object.keys(added).map(entry => `export * from ${JSON.stringify(entry)};`)].join('\n');
+  // A sentence of each testing entry, which the bundle keeps.
+  const sentences = /has no answer to request|Call reports\(\) first/;
+  const { code, inputs } = await bundle(all);
+  assert.doesNotMatch(code.toString(), sentences);
+  assert.deepEqual(inputs.filter(path => /dist\/testing\.js$/.test(path)), []);
+  // And the sentences are the right ones: a page that names an entry has its own.
+  for (const name of ['ag-ui', 'a2ui']) {
+    const wrong = await bundle(`export * from "@getforma/${name}/testing";`);
+    assert.match(wrong.code.toString(), sentences, name);
+  }
+});
+
 test('what a page loads later is no part of its size, and is still part of the bundle that the guards read', async () => {
   const { code, loaded } = await bundle('export { basicCatalog } from "@getforma/a2ui/basic";');
   assert.match(code.toString(), /The text content to display/);

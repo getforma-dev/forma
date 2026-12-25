@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { activities, createAgUiClient, selectMessages, text, type Message } from '../../src/index.js';
-import { replayFetch } from '../../src/testing.js';
-import { FINISHED, REQUEST, STARTED, frame, message, respond } from '../support.js';
+import { scriptAgent } from '../../src/testing.js';
+import { FINISHED, REQUEST, STARTED, frame, message, respond, wire } from '../support.js';
 
 const START = { type: 'TEXT_MESSAGE_START', messageId: 'm' };
 const run = (...events: unknown[]) => respond([frame(STARTED, ...events)], { families: [text(), activities()] });
@@ -27,7 +27,7 @@ describe('text messages', () => {
     const open = async (...last: unknown[]) => selectMessages((await run(START, ...last)).client.store).map(each => each.open);
     expect(await open({ type: 'RUN_ERROR', message: 'x' })).toEqual([false]);
     expect(await open()).toEqual([true]);
-    const client = createAgUiClient({ url: '/run', families: [text()], fetch: replayFetch([STARTED, START], []).fetch });
+    const client = createAgUiClient({ url: '/run', families: [text()], fetch: scriptAgent([STARTED, START], wire()).fetch });
     await client.run(REQUEST);
     await client.run({ ...REQUEST, runId: 'r2' });
     expect(selectMessages(client.store).map(each => each.open)).toEqual([false]);
@@ -43,13 +43,13 @@ describe('text messages', () => {
 
   it('shows what the page sent beside the answer, content parts included', async () => {
     const parts: Message = { id: 'u', role: 'user', content: [{ type: 'text', text: 'hi' }] };
-    const client = createAgUiClient({ url: '/run', families: [text()], fetch: replayFetch([STARTED, ...message('m', 'hello'), FINISHED]).fetch });
+    const client = createAgUiClient({ url: '/run', families: [text()], fetch: scriptAgent([STARTED, ...message('m', 'hello'), FINISHED]).fetch });
     await client.run({ ...REQUEST, messages: [parts] });
     expect(selectMessages(client.store)).toEqual([{ ...parts, open: false }, { id: 'm', role: 'assistant', content: 'hello', open: false }]);
   });
 
   it('replaces a message that changes and leaves the others as they are', async () => {
-    const client = createAgUiClient({ url: '/run', families: [text()], fetch: replayFetch([STARTED, ...message('a', '1'), ...message('b', '1'), FINISHED]).fetch });
+    const client = createAgUiClient({ url: '/run', families: [text()], fetch: scriptAgent([STARTED, ...message('a', '1'), ...message('b', '1'), FINISHED]).fetch });
     const seen: Message[][] = [];
     client.store.subscribe(() => seen.push(client.store.conversation()));
     await client.run(REQUEST);
@@ -60,7 +60,7 @@ describe('text messages', () => {
   });
 
   it('selectMessages gives the same object again for a message that did not change, and a new one when it closes', async () => {
-    const client = createAgUiClient({ url: '/run', families: [text()], fetch: replayFetch([STARTED, ...message('a', '1'), ...message('b', '1', '2'), FINISHED]).fetch });
+    const client = createAgUiClient({ url: '/run', families: [text()], fetch: scriptAgent([STARTED, ...message('a', '1'), ...message('b', '1', '2'), FINISHED]).fetch });
     const seen = new Set<unknown>();
     client.store.subscribe(() => { for (const each of selectMessages(client.store)) seen.add(each); });
     await client.run(REQUEST);

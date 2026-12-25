@@ -126,7 +126,7 @@ test('leads from the button to the cause of what went wrong', async ({ page }) =
     await globalThis.desk.run([e.add('a', m.components('s', [{ id: 'title', component: 'Text', text: 42 }]))]);
     await globalThis.desk.run([e.paint('b', m.create('t'), m.components('t', [{ id: 'root', component: 'Column', children: ['chart', 'total'] }, { id: 'total', component: 'Text', text: { '@path': '/totl' } }]), m.data('t', '/total', 7))]);
     await globalThis.desk.run([], { end: null });
-    await globalThis.desk.run([], { response: { status: 409, body: { error: 'It was answered.', code: 'INTERRUPT_ANSWERED' } } });
+    await globalThis.desk.run([], { response: bench.refuse(409, 'INTERRUPT_ANSWERED', 'It was answered.') });
     await globalThis.desk.run([{ type: 'STEP_STARTED', stepName: 'look' }, { type: 'STEP_FINISHED', stepName: 'look' }]);
   });
   const opener = page.getByRole('button', { name: /^Inspector/ });
@@ -411,22 +411,18 @@ test('a page behaves the same with the inspector and without it', async ({ page 
     log.splice(0);
 
     const hooks = bridge.hooks(client.store);
-    const answers = new Map<string, () => Response>();
-    const send = (events: object[], runId: string) => {
-      answers.set(runId, () => new Response([{ type: 'RUN_STARTED', threadId: 'thread', runId }, ...events, { type: 'RUN_FINISHED', threadId: 'thread', runId }].map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } }));
-      return client.run({ threadId: 'thread', runId, messages: [] }, {
-        onRequest(input) { log.push(`request ${JSON.stringify(input)}`); hooks.onRequest(input); },
-        onEvent(event) { hooks.onEvent(event); log.push(`event ${event.type}`); if (event.type === 'STATE_SNAPSHOT') throw new Error('a hook of the page'); },
-        onBytes: total => log.push(`bytes ${total}`),
-      });
-    };
-    set.answerWith(({ runId }) => answers.get(runId)!());
+    const send = (runId: string) => client.run({ threadId: 'thread', runId, messages: [] }, {
+      onRequest(input) { log.push(`request ${JSON.stringify(input)}`); hooks.onRequest(input); },
+      onEvent(event) { hooks.onEvent(event); log.push(`event ${event.type}`); if (event.type === 'STATE_SNAPSHOT') throw new Error('a hook of the page'); },
+      onBytes: total => log.push(`bytes ${total}`),
+    });
     const { reportError } = globalThis;
     globalThis.reportError = error => void log.push(`error ${String(error)}`);
     const run = async (events: object[], runId: string): Promise<void> => {
-      const promise = send(events, runId);
+      set.answer(events as Parameters<typeof set.answer>[0]);
+      const promise = send(runId);
       // One while the other is open, which nobody handles.
-      void send([], `${runId}-late`);
+      void send(`${runId}-late`);
       const result = await promise;
       log.push(`settled ${JSON.stringify(result)} after ${turns}`);
       turns = undefined;

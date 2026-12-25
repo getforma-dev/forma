@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { createAgUiClient, selectState, state } from '../../src/index.js';
-import { replayFetch } from '../../src/testing.js';
-import { FINISHED, REQUEST, STARTED, frame, respond } from '../support.js';
+import { scriptAgent } from '../../src/testing.js';
+import { FINISHED, REQUEST, STARTED, frame, respond, wire } from '../support.js';
 
 const snapshot = (value: unknown) => ({ type: 'STATE_SNAPSHOT', snapshot: value });
 const delta = (...operations: unknown[]) => ({ type: 'STATE_DELTA', delta: operations });
 
 describe('the run state', () => {
   it('goes back with the next request, except when there is none or it is null', async () => {
-    const replay = replayFetch([STARTED, FINISHED], [STARTED, snapshot(0), FINISHED], [STARTED, snapshot(null), FINISHED], [STARTED, FINISHED]);
+    const replay = scriptAgent([STARTED, FINISHED], [STARTED, snapshot(0), FINISHED], [STARTED, snapshot(null), FINISHED], [STARTED, FINISHED]);
     const client = createAgUiClient({ url: '/run', families: [state()], fetch: replay.fetch });
     for (const runId of ['1', '2', '3', '4']) expect((await client.run({ ...REQUEST, runId })).status).toBe('finished');
     expect(replay.requests.map(request => ('state' in request ? request.state : 'absent'))).toEqual(['absent', 'absent', 0, 'absent']);
@@ -21,7 +21,7 @@ describe('the run state', () => {
 
   it('the changes of a run build on the state its request carried', async () => {
     const replace = delta({ op: 'replace', path: '/n', value: 2 });
-    const replay = replayFetch([STARTED, replace, FINISHED], [STARTED, FINISHED, STARTED, delta({ op: 'add', path: '/m', value: 3 }), FINISHED], []);
+    const replay = scriptAgent([STARTED, replace, FINISHED], [STARTED, FINISHED, STARTED, delta({ op: 'add', path: '/m', value: 3 }), FINISHED], wire());
     const client = createAgUiClient({ url: '/run', families: [state()], fetch: replay.fetch });
     const given = { n: 1 };
     await client.run({ ...REQUEST, state: given });
@@ -37,7 +37,7 @@ describe('the run state', () => {
   it('that says the same stays the same object, from run to run and over a snapshot, and one that differs is taken', async () => {
     const plan = { plan: { a: 1 }, n: 0 };
     const other = { plan: { a: 1 }, n: 1 };
-    const replay = replayFetch([STARTED, snapshot(plan), FINISHED], [STARTED, FINISHED], [STARTED, snapshot({ n: 0, plan: { a: 1 } }), FINISHED], [STARTED, FINISHED], [STARTED, snapshot(plan), FINISHED]);
+    const replay = scriptAgent([STARTED, snapshot(plan), FINISHED], [STARTED, FINISHED], [STARTED, snapshot({ n: 0, plan: { a: 1 } }), FINISHED], [STARTED, FINISHED], [STARTED, snapshot(plan), FINISHED]);
     const client = createAgUiClient({ url: '/run', families: [state()], fetch: replay.fetch });
     const held: unknown[] = [];
     for (const [index, more] of [{}, {}, {}, { state: other }, {}].entries()) {
@@ -49,7 +49,7 @@ describe('the run state', () => {
   });
 
   it('after a null state the request carries none, so its run starts from the empty object', async () => {
-    const replay = replayFetch([STARTED, snapshot(null), FINISHED], [STARTED, delta({ op: 'add', path: '/a', value: 1 }), FINISHED]);
+    const replay = scriptAgent([STARTED, snapshot(null), FINISHED], [STARTED, delta({ op: 'add', path: '/a', value: 1 }), FINISHED]);
     const client = createAgUiClient({ url: '/run', families: [state()], fetch: replay.fetch });
     await client.run(REQUEST);
     await client.run({ ...REQUEST, runId: 'r2' });
@@ -61,7 +61,7 @@ describe('the run state', () => {
     const holders = Array.from({ length: 9 }, (_, index) => ({ op: 'add', path: '/a'.repeat(index + 1), value: {} }));
     // Ten objects around the value, and the request around them.
     for (const [levels, first] of [[53, 'finished'], [54, 'rejected']] as const) {
-      const replay = replayFetch([STARTED, delta(...holders, { op: 'add', path: '/a'.repeat(10), value: nested(levels) }), FINISHED], [STARTED, FINISHED]);
+      const replay = scriptAgent([STARTED, delta(...holders, { op: 'add', path: '/a'.repeat(10), value: nested(levels) }), FINISHED], [STARTED, FINISHED]);
       const client = createAgUiClient({ url: '/run', families: [state()], fetch: replay.fetch });
       expect([(await client.run(REQUEST)).status, (await client.run({ ...REQUEST, runId: 'r2' })).status], String(levels)).toEqual([first, 'finished']);
     }

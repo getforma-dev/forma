@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { activities, createAgUiClient, metadata, selectActivities, text, type ActivityMessage } from '../../src/index.js';
-import { replayFetch } from '../../src/testing.js';
+import { scriptAgent } from '../../src/testing.js';
 import { FINISHED, REQUEST, STARTED, frame, message, respond } from '../support.js';
 
 const snapshot = (content: unknown, more = {}) => ({ type: 'ACTIVITY_SNAPSHOT', messageId: 'act', activityType: 'search', content, ...more });
@@ -36,7 +36,7 @@ describe('activities', () => {
     const events = [first, snapshot({ c: 2, a: { b: 1 } }, event), delta([{ op: 'replace', path: '/c', value: 2 }], { metadata: { m: { x: 1 } } }), delta([]),
       snapshot({ a: { b: 1 }, c: 3 }, event), snapshot({ a: { b: 1 }, c: 3 }), snapshot({ a: { b: 1 }, c: 3 }, { ...event, metadata: { m: { x: 2 } } }), delta([], { activityType: 'other' })];
     const seen: (ActivityMessage | undefined)[] = [];
-    const client = createAgUiClient({ url: '/run', families: [activities(), metadata()], fetch: replayFetch([STARTED, ...events, FINISHED]).fetch });
+    const client = createAgUiClient({ url: '/run', families: [activities(), metadata()], fetch: scriptAgent([STARTED, ...events, FINISHED]).fetch });
     await client.run(REQUEST, { onEvent: ({ type }) => { if (type.startsWith('ACTIVITY')) seen.push(selectActivities(client.store)[0]); } });
     expect(seen.map((activity, index) => index > 0 && activity === seen[index - 1])).toEqual([false, true, true, true, false, false, false, false]);
     const last = { id: 'act', role: 'activity', content: { a: { b: 1 }, c: 3 } };

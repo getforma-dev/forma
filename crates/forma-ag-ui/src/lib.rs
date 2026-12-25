@@ -7,6 +7,8 @@
 //! A request is read by [`parse_input`], and a [`TrustPolicy`] decides what of
 //! it counts, against the server's own record in a [`ThreadStore`]. With the
 //! `axum` feature, `RunRequest` is the extractor that does all of it.
+//!
+//! With the `testing` feature, `testing::TestPage` runs a handler in a test, as a page would.
 #![forbid(unsafe_code)]
 
 #[cfg(feature = "axum")]
@@ -26,6 +28,8 @@ mod run;
 mod sequence;
 pub mod sse;
 mod store;
+#[cfg(feature = "testing")]
+pub mod testing;
 mod trust;
 
 #[cfg(feature = "axum")]

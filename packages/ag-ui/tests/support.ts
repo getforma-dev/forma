@@ -1,4 +1,5 @@
 import { createAgUiClient, type AgUiClient, type ClientOptions, type Event as AgUiEvent, type RunRequest, type RunResult } from '../src/index.js';
+export { message } from '../src/testing.js';
 
 const encoder = new TextEncoder();
 const bytesOf = (part: string | Uint8Array): Uint8Array => (typeof part === 'string' ? encoder.encode(part) : part);
@@ -9,12 +10,8 @@ export const STARTED = { type: 'RUN_STARTED', threadId: 't', runId: 'r' };
 export const FINISHED = { type: 'RUN_FINISHED', threadId: 't', runId: 'r' };
 export const frame = (...events: unknown[]): string => events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('');
 
-/** One text message, whole. */
-export const message = (id: string, ...deltas: string[]): unknown[] => [
-  { type: 'TEXT_MESSAGE_START', messageId: id },
-  ...deltas.map(delta => ({ type: 'TEXT_MESSAGE_CONTENT', messageId: id, delta })),
-  { type: 'TEXT_MESSAGE_END', messageId: id },
-];
+/** An answer that holds these events and nothing else, for a stream that is no run. */
+export const wire = (...events: unknown[]): Response => new Response(frame(...events), { headers: { 'Content-Type': 'text/event-stream' } });
 
 /** A server the test drives: it sends what it is told, when it is told, and records what reached it. */
 export function server(answer: { status?: number; type?: string | null; responds?: boolean } = {}) {

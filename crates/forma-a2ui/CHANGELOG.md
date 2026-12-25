@@ -39,3 +39,4 @@
 - `SurfaceState::sends_data_model`: a `Validator` keeps whether a surface was created to return its data, so one that is painted anew still does (FORMA-516).
 - `ssr::render` writes a label that has only the spaces around it outside ASCII. Before, it left such a label to the page (FORMA-513).
 - `ssr::render` writes nothing in the place of an empty text, where the walker of a page writes U+200B. So the stylesheet finds an empty error, hint or label `:empty`, with scripts off too. `hydrateSurfaces` of `@getforma/a2ui/adopt` puts the text node there that core takes over.
+- With the feature `testing`, `testing::SurfacePage` holds the surfaces that a handler sends, types into them and presses what is on them (FORMA-526).

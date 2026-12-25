@@ -3,12 +3,12 @@ import { createComputed, createList, createRoot, defineComponent, disposeCompone
 import { expect, it } from 'vitest';
 import { mirror } from '../src/forma.js';
 import { createAgUiClient, createRunStore, selectMessages, snapshots, text } from '../src/index.js';
-import { replayFetch } from '../src/testing.js';
+import { scriptAgent } from '../src/testing.js';
 import { FINISHED, REQUEST, STARTED, message } from './support.js';
 
 it('a page that draws a list of messages runs a row again only when its own message changed', async () => {
   const restated = { type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'b', role: 'assistant', content: 'xy' }, { id: 'a', role: 'assistant', content: 'one' }, { id: 'c', role: 'user', content: 'new' }] };
-  const client = createAgUiClient({ url: '/run', families: [text(), snapshots()], fetch: replayFetch([STARTED, ...message('a', '1'), ...message('b', 'x', 'y'), restated, FINISHED]).fetch });
+  const client = createAgUiClient({ url: '/run', families: [text(), snapshots()], fetch: scriptAgent([STARTED, ...message('a', '1'), ...message('b', 'x', 'y'), restated, FINISHED]).fetch });
   const runs: string[] = [];
   const parent = document.createElement('ul');
   let first: Element | null = null;
@@ -40,7 +40,7 @@ it('a mirror made in a component goes with it', async () => {
     return h('p', null, () => { reads.push(status()); return status(); }) as HTMLElement;
   });
   const node = Status() as HTMLElement;
-  const run = (runId: string) => createAgUiClient({ url: '/run', families: [], store, fetch: replayFetch([STARTED, FINISHED]).fetch }).run({ ...REQUEST, runId });
+  const run = (runId: string) => createAgUiClient({ url: '/run', families: [], store, fetch: scriptAgent([STARTED, FINISHED]).fetch }).run({ ...REQUEST, runId });
   await run('1');
   expect([node.textContent, reads]).toEqual(['finished', ['idle', 'running', 'finished']]);
   disposeComponent(node);

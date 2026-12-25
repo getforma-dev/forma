@@ -352,6 +352,79 @@ async fn greet(sink: ChannelSink) -> Result<(), RunError<ChannelError>> {
 }
 ```
 
+## Test your handler
+
+With the feature `testing`, `TestPage` is a page for a test. It sends what `@getforma/ag-ui` sends, to your router and
+without a socket, and it holds what your handler writes to the rules of the protocol.
+
+```toml
+[dev-dependencies]
+forma-ag-ui = { version = "0.1", features = ["testing"] }
+```
+
+```rust
+#[tokio::test]
+async fn a_report_is_deleted_only_after_a_yes() {
+    let database = Database::default();
+    let mut page = TestPage::new(router(database.clone()), "/agent").header("cookie", "session=ada");
+
+    page.run(page.saying("delete spring")).await.unwrap();
+    assert_eq!(page.questions()[0].message.as_deref(), Some("Delete the spring report?"));
+    assert!(database.deleted().is_empty());
+
+    page.run(page.answering(&ResumeEntryStatus::Resolved, None)).await.unwrap();
+    assert_eq!(database.deleted(), ["spring"]);
+    assert_eq!(page.last_words(), "The spring report is deleted.");
+}
+
+#[tokio::test]
+async fn the_page_books_the_seats() {
+    let mut page = TestPage::new(router(Database::default()), "/agent").tool("book");
+    let events = page.run(page.saying("book 1")).await.unwrap();
+    assert!(events.iter().any(|event| matches!(event, Event::ToolCallStart(_))));
+
+    page.run(page.returning(|call| {
+        assert_eq!(call.function.arguments, r#"{"seats":1}"#);
+        Ok(json!({"seat": "12A"}))
+    }))
+    .await
+    .unwrap();
+    assert_eq!(page.last_words(), "The seats are booked.");
+}
+```
+
+`run` sends one request, a `RunAgentInput`, and gives the events, typed, or the refusal with its status and code. These
+make the request that a page would send next, with the conversation so far. Change in it what your test is about:
+
+| | |
+|---|---|
+| `page.saying(words)` | The person says something |
+| `page.answering(status, payload)` | Every open question gets this answer. `page.questions()` has them |
+| `page.returning(tool)` | The tools of the page have run: `tool` gives the result of each call that waits, or why it did not run |
+| `page.request()` | None of these: the conversation, the state and the tools |
+| `page.reload()` | The page is loaded again and asks for its thread. It sends this one itself |
+
+`.header(…)` is what your sign-in reads, `.tool(name)` offers a tool, `.with_state(…)` makes it a page that says its state,
+and `.on_thread(id)` opens a thread that another page has, as a second tab.
+
+**A breach of the protocol fails the test**, whatever the test is about: `event 2 of the answer to run-… breaks the
+protocol: the message `m` is not open`, with the event and what came before it. `Run` lets none out, so this is about streams that are
+written by hand and about layers around your handler. Such a stream has to end with the blank line of its last event: without
+it a page takes the answer for one that was cut, and so does the test. An answer that never ends fails too, after the five minutes that a page
+waits. With Tokio's feature `test-util`, `#[tokio::test(start_paused = true)]` lets them pass at once, and every `sleep` of
+your handler.
+
+**A run that happened becomes a test.** The [inspector](../../packages/a2ui/README.md#see-what-the-agent-sent) of
+`@getforma/a2ui` exports what a page sent and got. This sends it again:
+
+```rust
+page.replay(include_str!("fixtures/deleted-report.json")).await;
+```
+
+Every run has to end as it did: finished, with as many questions or calls that wait, cancelled, failed or refused. The ids that your server
+gives out are replaced by those of the new conversation. An exported file has stand-ins for what was said and for the names of tools,
+so give your agent a recorded model there, and not one that goes by the words. Your clock is not the recording's.
+
 ## Run the example
 
 [`examples/run_server.rs`](examples/run_server.rs) has a route for each way a run can go.

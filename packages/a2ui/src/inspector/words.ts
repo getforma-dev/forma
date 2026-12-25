@@ -13,9 +13,9 @@ export const EVENT_KEYS: ReadonlySet<string> = new Set(('type messageId timestam
   + 'protocolVersion tools description parameters context forwardedProps resume interruptId status payload interrupts reason responseSchema expiresAt interruptIds pendingToolCallIds '
   + 'text mimeType subtype entityId parentSubagentRunId parentToolCallId provider model usage inputTokens outputTokens totalTokens reasoningTokens cachedInputTokens cacheWriteInputTokens').split(' '));
 
-/** The names of members that BRIDGE.md and PROFILE.md give, and those of A2UI's messages from a page. */
+/** The names of members that BRIDGE.md and PROFILE.md give, and those of A2UI's messages from a page. What a page can draw is under the version, "1.0", and without it a server refuses the request. */
 export const BRIDGE_KEYS: ReadonlySet<string> = new Set(('a2ui_operations a2uiAction userAction forma surface shows paint replay a2ui version leftOut a2uiRendererCapabilities a2uiRendererDataModel supportedCatalogIds '
-  + 'inlineCatalogs surfaces surfaceId sourceComponentId action dev_getforma_key dev_getforma_placeholder lines').split(' '));
+  + 'inlineCatalogs surfaces surfaceId sourceComponentId action dev_getforma_key dev_getforma_placeholder lines 1.0').split(' '));
 
 /** The values that say what kind of thing something is, for the members that hold one. */
 export const KINDS: Readonly<Record<string, ReadonlySet<string>>> = {

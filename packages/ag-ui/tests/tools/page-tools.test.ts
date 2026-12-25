@@ -3,7 +3,7 @@ import {
   createAgUiClient, createToolRegistry, selectPendingToolCalls, selectToolCalls, tools,
   type AgUiClient, type Tool, type ToolCallView, type ToolMessage, type ToolRegistry,
 } from '../../src/index.js';
-import { FINISHED, REQUEST, STARTED, frame, message, server } from '../support.js';
+import { FINISHED, REQUEST, STARTED, frame, message, server, wire } from '../support.js';
 import { answers, call, page, saysWhy } from './page.js';
 
 // Registered as read-only throughout, so that nobody is asked. What consent adds is in consent.test.ts.
@@ -290,7 +290,7 @@ describe('the answers in the next request', () => {
   it('an answer waits until the run that carries it has started, however often a request fails', async () => {
     const registry = createToolRegistry();
     registry.register(PAY, () => 'paid', 'read-only');
-    const { client, run, answerAll, requests } = page(registry, [STARTED, ...call('c', 'pay'), FINISHED], [], [{ type: 'RUN_ERROR', message: 'busy' }], [STARTED, FINISHED]);
+    const { client, run, answerAll, requests } = page(registry, [STARTED, ...call('c', 'pay'), FINISHED], wire(), wire({ type: 'RUN_ERROR', message: 'busy' }), [STARTED, FINISHED]);
     await run();
     await answerAll();
     expect((await run()).status).toBe('truncated');
@@ -312,7 +312,7 @@ describe('a request that is refused before a run', () => {
     let finish: (value: string) => void = () => undefined;
     const registry = createToolRegistry();
     registry.register(PAY, () => new Promise(resolve => { finish = resolve; }), 'read-only');
-    const { client, run, requests } = page(registry, [STARTED, ...call('c', 'pay'), FINISHED], [BUSY], [BUSY], [STARTED, FINISHED]);
+    const { client, run, requests } = page(registry, [STARTED, ...call('c', 'pay'), FINISHED], wire(BUSY), wire(BUSY), [STARTED, FINISHED]);
     await run();
     const [pending] = selectPendingToolCalls(client.store) as [ToolCallView];
     const running = state === 'forgotten' ? undefined : registry.run(pending);

@@ -53,6 +53,13 @@ async function telling(): Promise<Recording> {
 }
 
 describe('an exported file', () => {
+  it('a request still says what the page can draw, so that a server takes it again', () => {
+    const forwardedProps = { forma: { a2ui: { version: 1, a2uiRendererCapabilities: { '1.0': { supportedCatalogIds: [BASIC.id] } } } } };
+    const run = { at: 0, status: 'finished', warnings: [], bytes: 0, events: [], missing: 0, request: { threadId: 't', runId: 'r', messages: [], forwardedProps } };
+    const recording = { format: 'forma-a2ui-recording', version: 1, scrubbed: false, startedAt: '2026-12-01T00:00:00.000Z', catalogs: [], labels: [], before: [], steps: [], runs: [run], reports: [] } as const;
+    expect(scrub(recording, [BASIC]).runs[0]!.request).toMatchObject({ forwardedProps });
+  });
+
   it('a name, an address, a card number and a token are in no place of a scrubbed file', async () => {
     const recording = await telling();
     const whole = JSON.stringify(recording);

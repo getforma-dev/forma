@@ -72,3 +72,4 @@
 - `hydrateSurfaces` takes over a surface that has a picture, a sound or a film at an address that a server leaves out for its form, such as `/shop/../a.png` (FORMA-513). The page writes the address when it has taken over. Before, it drew the whole surface again.
 - In a page that arrives drawn an empty text takes no room, before the page takes over and after it. Before, a button and a field were as high as if they had an error to show.
 - A dialog that is opened by what opens another dialog is one thing to press, also when the inner one becomes a button later. A film or a sound that turns out not to be there is read out with the button that it stands in.
+- `@getforma/a2ui/testing` (FORMA-526): `drawSurface`, `openScreen` and `drawRecording` put surfaces on the page of a test, where whatever the page reports as an error fails it. `paint` makes the event that carries a surface.

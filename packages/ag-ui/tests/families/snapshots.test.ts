@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { activities, createAgUiClient, selectActivities, selectMessages, snapshots, text, type Message } from '../../src/index.js';
-import { replayFetch } from '../../src/testing.js';
+import { scriptAgent } from '../../src/testing.js';
 import { FINISHED, REQUEST, STARTED, frame, message, respond } from '../support.js';
 
 const FAMILIES = [text(), activities(), snapshots()];
@@ -13,7 +13,7 @@ const ids = (messages: readonly Message[]) => messages.map(({ id }) => id).join(
 /** The conversation a page holds, then what it holds after the snapshot. */
 async function restate(held: Message[], ...given: Message[]): Promise<{ before: Message[]; after: Message[] }> {
   let before: Message[] = [];
-  const client = createAgUiClient({ url: '/run', families: FAMILIES, fetch: replayFetch([STARTED, snapshot(...held), { type: 'CUSTOM', name: 'now', value: 0 }, snapshot(...given), FINISHED]).fetch });
+  const client = createAgUiClient({ url: '/run', families: FAMILIES, fetch: scriptAgent([STARTED, snapshot(...held), { type: 'CUSTOM', name: 'now', value: 0 }, snapshot(...given), FINISHED]).fetch });
   const { status } = await client.run(REQUEST, { onEvent: event => { if (event.type === 'CUSTOM') before = client.store.conversation(); } });
   expect([status, client.store.warnings()]).toEqual(['finished', []]);
   expect(before).toEqual(held);
@@ -32,7 +32,7 @@ describe('a message snapshot', () => {
     expect(after.map((message, index) => message === before[index])).toEqual([true, true, false]);
 
     const views: unknown[] = [];
-    const client = createAgUiClient({ url: '/run', families: FAMILIES, fetch: replayFetch([STARTED, ...message('m', 'x'), snapshot({ id: 'm', role: 'assistant', content: 'x' }), FINISHED]).fetch });
+    const client = createAgUiClient({ url: '/run', families: FAMILIES, fetch: scriptAgent([STARTED, ...message('m', 'x'), snapshot({ id: 'm', role: 'assistant', content: 'x' }), FINISHED]).fetch });
     await client.run(REQUEST, { onEvent: ({ type }) => { if (type === 'TEXT_MESSAGE_END' || type === 'MESSAGES_SNAPSHOT') views.push(selectMessages(client.store)[0]); } });
     expect(views).toHaveLength(2);
     expect(views[1]).toBe(views[0]);
@@ -52,7 +52,7 @@ describe('a message snapshot', () => {
   it('an activity it dropped is gone from selectActivities, one it kept is the same object, and a later change still finds it', async () => {
     const later = { type: 'ACTIVITY_DELTA', messageId: 'keep', activityType: 'x', patch: [{ op: 'add', path: '/m', value: 2 }] };
     const seen: Message[][] = [];
-    const client = createAgUiClient({ url: '/run', families: FAMILIES, fetch: replayFetch([STARTED, snapshot(activity('drop'), activity('keep', { n: 1 })), snapshot(activity('keep', { n: 1 })), later, { ...later, messageId: 'drop' }, FINISHED]).fetch });
+    const client = createAgUiClient({ url: '/run', families: FAMILIES, fetch: scriptAgent([STARTED, snapshot(activity('drop'), activity('keep', { n: 1 })), snapshot(activity('keep', { n: 1 })), later, { ...later, messageId: 'drop' }, FINISHED]).fetch });
     await client.run(REQUEST, { onEvent: () => seen.push(selectActivities(client.store)) });
     expect(seen.map(ids)).toEqual(['', 'drop keep', 'keep', 'keep', 'keep', 'keep']);
     expect(seen[2]?.[0]).toBe(seen[1]?.[1]);
