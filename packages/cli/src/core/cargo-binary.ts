@@ -39,6 +39,8 @@ export interface CargoPackage {
   defaultRun: string | null;
   /** The names of its bin targets, in cargo's order. */
   bins: string[];
+  /** The name of its library, where [lib] gives it one that is not the package's (BB-278). */
+  lib?: string;
 }
 
 export interface CargoMeta {
@@ -57,6 +59,8 @@ export interface CargoMeta {
 /** The most packages and bins of one answer read. */
 const META_PACKAGES = 1024;
 const META_BINS = 4096;
+/** What cargo calls the target of a package's library: `lib`, or its crate types. */
+const LIB_KINDS: ReadonlySet<unknown> = new Set(['lib', 'rlib', 'dylib', 'cdylib', 'staticlib', 'proc-macro']);
 
 /** Reads the stdout of `cargo metadata --format-version 1`; null when it is not that. */
 export function parseMetadata(stdout: string): CargoMeta | null {
@@ -75,9 +79,12 @@ export function parseMetadata(stdout: string): CargoMeta | null {
     const pkg = p as { name?: unknown; id?: unknown; manifest_path?: unknown; default_run?: unknown; targets?: unknown };
     if (typeof pkg.name !== 'string' || typeof pkg.manifest_path !== 'string') continue;
     const bins: string[] = [];
+    let lib: string | undefined;
     for (const t of Array.isArray(pkg.targets) ? pkg.targets.slice(0, META_BINS) : []) {
       const target = t as { name?: unknown; kind?: unknown } | null;
-      if (target && typeof target.name === 'string' && Array.isArray(target.kind) && target.kind.includes('bin')) bins.push(target.name);
+      if (!target || typeof target.name !== 'string' || !Array.isArray(target.kind)) continue;
+      if (target.kind.includes('bin')) bins.push(target.name);
+      else if (target.kind.some((kind) => LIB_KINDS.has(kind))) lib = target.name;
     }
     packages.push({
       name: pkg.name,
@@ -85,6 +92,7 @@ export function parseMetadata(stdout: string): CargoMeta | null {
       manifest: pkg.manifest_path,
       defaultRun: typeof pkg.default_run === 'string' && pkg.default_run !== '' ? pkg.default_run : null,
       bins,
+      ...(lib !== undefined && lib.replace(/-/g, '_') !== pkg.name.replace(/-/g, '_') ? { lib } : {}),
     });
   }
   const members = Array.isArray(raw.workspace_default_members) ? raw.workspace_default_members.filter((m): m is string => typeof m === 'string') : null;

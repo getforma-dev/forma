@@ -60,6 +60,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `forma agents --client claude` accepts its own `forma-stack` entry with
   `--docs-only` after `mcp`, leaves it as it is and refreshes the rules. It
   refused with `CLI-009`, and its next line took the flag away.
+- `forma verify full` no longer says done of an app whose workspace holds a
+  crate outside the app that does not compile, when `target/` was copied from
+  another checkout. It rebuilds every crate of the workspace that was built in
+  the other folder, and names them. Before, it rebuilt only those inside the app.
 
 ## [3.2.5]
 
