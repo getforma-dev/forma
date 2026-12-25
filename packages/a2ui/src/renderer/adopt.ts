@@ -3,7 +3,7 @@
 //
 // Nothing here adopts or draws. Core's `hydrateIsland` takes the nodes, for the tree that `mountSurface` mounts, and
 // `mount.ts` does everything around it. A drawing that core refuses is mounted in its place.
-import { createEffect, createSignal, hydrateIsland } from '@getforma/core';
+import { createEffect, createSignal, h, hydrateIsland } from '@getforma/core';
 import { isObject, own } from '../engine/json.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import { CONTENT } from './dialog.js';
@@ -194,6 +194,7 @@ export function hydrateSurfaces(
             // 4.
             const enterAgain = takeOut(content);
             kernel.computed = new Set(Array.isArray(computed) ? computed.map(each => `${BASIC} ${each}`) : []);
+            kernel.box = () => h('div', { hidden: true });
             /** What the tree holds. Its nodes are on the page already, so there is nothing to put there. */
             const drawn: { node: Node; instances: Position } = { node: new DocumentFragment(), instances: () => [] };
             try {

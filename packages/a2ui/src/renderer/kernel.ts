@@ -140,6 +140,8 @@ export interface View {
   computed?: ReadonlySet<string> | undefined;
   /** What looks again at each position that holds something a server did not draw as the page does. `./adopt` runs them in one `commit` when the page has taken over. */
   late?: (() => void)[] | undefined;
+  /** Describes the empty box that a server leaves in the place of a component without a view. `./adopt` gives it. */
+  box?: (() => unknown) | undefined;
   /**
    * Runs `write`, which writes a signal that a list follows. Every such write goes through here, one after the other
    * and each once. In core a write inside an effect runs the effects that wait inside that effect: thousands of
@@ -494,7 +496,8 @@ function draw(view: View, instance: Held, retry: () => void): Node {
         instance.recheck = undefined;
       });
       const context = new Context(view, instance, place);
-      return dress(implementationOf(catalog, type)?.render(context), { [ID]: componentId }, element => {
+      // The empty box of a server for a component without a view is not the component's to draw.
+      return dress(instance.round === '' ? view.box?.() : implementationOf(catalog, type)?.render(context), { [ID]: componentId }, element => {
         view.owners.set(element, instance);
         keepAccessible(view, instance, context, element);
       });

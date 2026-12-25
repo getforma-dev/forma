@@ -1,7 +1,7 @@
 // What a server sends for a surface, and the page's part of taking it over. Until `forma-a2ui` writes the first
 // (FORMA-510), it is made here: the tree that the kernel itself draws while a page takes over, in the frame and with
 // the block of docs/design/agent-ui/SSR.md sections 2 and 4.1, in the marks of docs/parity-rules.md.
-import { createRoot } from '@getforma/core';
+import { createRoot, h } from '@getforma/core';
 import { hydrateSurfaces } from '../../src/adopt.js';
 import { MessageProcessor, type A2uiReport, type Catalog, type MountOptions, type ProcessorOptions, type UserAction } from '../../src/index.js';
 import { createView, drawRoot } from '../../src/renderer/kernel.js';
@@ -43,6 +43,7 @@ export function served(catalogs: readonly Catalog<ComponentImplementation>[], se
     const all = { v: 1, messages, computed: COMPUTED, locale, ...(timeZone !== undefined && { timeZone }), mediaOrigins, ...block };
     return createRoot(dispose => {
       const view = createView(surface, `a2ui-${surface.id}`, { mediaOrigins, label }, () => true);
+      view.box = () => h('div', { hidden: true });
       view.computed = new Set(Array.isArray(all.computed) ? (all.computed as string[]).map(name => `${BASIC} ${name}`) : []);
       const frame = document.createElement('section');
       frame.className = 'a2ui-surface';

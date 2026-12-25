@@ -1,6 +1,6 @@
 // The adapter between the kernel and a compiled view. A view holds markup and bindings and no guard, so each setting is
 // handed over under its own name, resolved, and always in the type that its catalog declares.
-import { createComputed, createSignal, h, untrack } from '@getforma/core';
+import { createComputed, createSignal, untrack } from '@getforma/core';
 import type { Schema, SchemaNode } from '../../../shared/check.js';
 import type { Catalog, ComponentEntry } from '../engine/catalog.js';
 import { isObject, own } from '../engine/json.js';
@@ -15,9 +15,9 @@ import { formsOf, kindsOf, type Get, type Kind, type Rule } from './values.js';
 export function createCatalog({ id, schema, components, functions = {}, document, root }: CatalogParts): Catalog<ComponentImplementation> {
   const drawnBy = (parts: CatalogParts['components'][string]): ComponentImplementation | undefined => {
     const impl = 'impl' in parts ? parts.impl : 'draw' in parts ? compiled(schema, parts) : undefined;
-    // A component that draws itself has no view for a server, which leaves an empty box in its place (docs/design/agent-ui/SSR.md section 2).
+    // A component that draws itself has no view for a server (docs/design/agent-ui/SSR.md section 2).
     const browserOnly = !('draw' in parts);
-    return impl && { browserOnly, render: context => (browserOnly && context.adopting() ? h('div', { hidden: true }) : dress(impl.render(context), {}, element => root?.(element, context))) };
+    return impl && (root || browserOnly) ? { browserOnly, render: context => dress(impl.render(context), {}, element => root?.(element, context)) } : impl;
   };
   return {
     id, protocolVersion: '1.0', functions, document,

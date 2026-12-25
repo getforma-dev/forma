@@ -17,8 +17,9 @@ export interface ComponentImplementation {
    */
   render(context: RenderContext): unknown;
   /**
-   * True for what `createCatalog` makes of a component that has no view: a server leaves an empty, hidden box in its
-   * place, and so does this while the page takes that over. The component is drawn when `adopting()` has turned false.
+   * True for a component that has no view, which `createCatalog` says of a part with `impl` and no `draw`. A server
+   * leaves an empty, hidden box in its place. A page that takes the server's drawing over keeps that box until it has,
+   * and draws the component then: `render` is not called before.
    */
   readonly browserOnly?: boolean | undefined;
 }
