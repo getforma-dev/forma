@@ -11,35 +11,57 @@ import type { BuildConfig } from './entries.js';
 import { parseJson } from './json.js';
 import { CONFIG_FILE_CAP, containedPath, notReadReason, readJsonFile, readRegular } from './project.js';
 import { isInsideRel, projectPath, projectText, quoteArg, type PathContext, type RawDiagnostic } from './render.js';
+import { compareMinor, majorMinor } from './versions.js';
 
 /** The folder of released documents, beside `catalog.ts`. */
 export const PUBLISHED_FOLDER = 'published';
 
+/**
+ * How build.ts names the standard catalog (`BASIC_CATALOG` of @getforma/build): by the words that a page imports. It
+ * comes with @getforma/a2ui, so there is no file of it here.
+ */
+const BASIC_CATALOG = '@getforma/a2ui/basic';
+/** The first Forma minor whose build knows that name. An older one takes it for a path, and fails. */
+const KNOWS_BASIC = '3.3';
+
 /** One `catalog.ts`. */
 export interface CatalogSource {
+  /** As build.ts writes it. */
+  name: string;
   /** Absolute, as build.ts names it. */
   file: string;
   folder: string;
 }
 
-/** The catalogs build.ts names; null when it may name some that cannot be read without running it. */
-export function catalogSources(config: BuildConfig | null): CatalogSource[] | null {
+/**
+ * The catalogs build.ts names; null when it may name some that cannot be read without running it. The standard catalog
+ * is left out where the app's own @getforma/build knows its name, which its version says.
+ */
+export function catalogSources(config: BuildConfig | null, npmDir: string): CatalogSource[] | null {
   if (config?.notRead || config?.parseError || config?.catalogs === 'unread') return null;
   if (!config?.catalogs) return [];
-  return config.catalogs.files.map((name) => {
+  return config.catalogs.files.flatMap((name) => {
+    if (name === BASIC_CATALOG && knowsBasic(npmDir)) return [];
     const file = path.resolve(path.dirname(config.file), name);
-    return { file, folder: path.dirname(file) };
+    return [{ name, file, folder: path.dirname(file) }];
   });
+}
+
+function knowsBasic(npmDir: string): boolean {
+  const read = readJsonFile(path.join(npmDir, 'node_modules', '@getforma', 'build', 'package.json'));
+  const minor = read.ok && isObject(read.value) && typeof read.value.version === 'string' ? majorMinor(read.value.version) : null;
+  return minor !== null && compareMinor(minor, KNOWS_BASIC) >= 0;
 }
 
 /** What the build refuses of the list, in its words, at the place where build.ts gives it. */
 export function catalogListProblems(config: BuildConfig, sources: readonly CatalogSource[]): RawDiagnostic[] {
   if (config.catalogs === undefined || config.catalogs === 'unread') return [];
-  const { files, line, column } = config.catalogs;
+  const { line, column } = config.catalogs;
   const output = config.outputUnknown ? null : path.resolve(path.dirname(config.file), config.outputDir ?? 'dist');
   const folders = new Set<string>();
-  return sources.flatMap(({ file, folder }, i) => {
-    const refuse = (code: string, why: string): RawDiagnostic[] => [{ layer: 'lint', code, strict: true, page: '', file: config.file, line, column, message: `catalogs names ${projectText(files[i])}${why}` }];
+  return sources.flatMap(({ name, file, folder }) => {
+    const refuse = (code: string, why: string): RawDiagnostic[] => [{ layer: 'lint', code, strict: true, page: '', file: config.file, line, column, message: `catalogs names ${projectText(name)}${why}` }];
+    if (name === BASIC_CATALOG) return refuse(BUNDLE_FAILURE, `, which is not a file: as the name of the standard catalog it needs @getforma/build ${KNOWS_BASIC}`);
     if (!isFile(file)) return refuse(BUNDLE_FAILURE, ', which is not a file');
     if (output !== null && isInsideRel(path.relative(output, file))) return refuse(BUNDLE_FAILURE, ', which is inside outputDir: the build replaces outputDir whole, and would delete the declaration');
     const real = realpathSync(folder);
@@ -142,7 +164,7 @@ export function documentsToCompare(sources: readonly CatalogSource[], args: { ol
   return { from, to: readDocument(workingDocument(beside ?? only(sources, ctx)), ctx) };
 }
 
-export const NO_CATALOG = 'build.ts names no A2UI catalog. One that is declared in a catalog.ts is named in the catalogs list of its build() call';
+export const NO_CATALOG = 'build.ts names no A2UI catalog of its own. One that is declared in a catalog.ts is named in the catalogs list of its build() call';
 
 function only(sources: readonly CatalogSource[], ctx: PathContext): CatalogSource {
   if (sources.length === 1) return sources[0];
