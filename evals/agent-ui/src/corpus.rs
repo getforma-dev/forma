@@ -162,14 +162,21 @@ impl Corpus {
     }
 }
 
-/// A short name for everything that a model is told in one call: the system text, the tool, and the
-/// conversation. FNV-1a, 64 bits: it shows a change, and is no protection against anybody.
-pub fn told(asked: &Asked, tool: &ToolDefinition) -> String {
+/// A short name for a text. FNV-1a, 64 bits: it shows a change, and is no protection against anybody.
+pub fn name_of(text: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in text.bytes() {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
+/// The name of everything that a model is told in one call: the system text, the tool, and the conversation.
+pub fn told(asked: &Asked, tool: &ToolDefinition) -> String {
+    let mut all = String::new();
     let mut add = |text: &str| {
-        for byte in text.bytes().chain([0]) {
-            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
-        }
+        all.push_str(text);
+        all.push('\0');
     };
     add(&asked.system);
     add(tool.name);
@@ -181,5 +188,5 @@ pub fn told(asked: &Asked, tool: &ToolDefinition) -> String {
             _ => add("a tool"),
         }
     }
-    format!("{hash:016x}")
+    name_of(&all)
 }

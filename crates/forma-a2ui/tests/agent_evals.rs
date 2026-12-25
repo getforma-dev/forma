@@ -5,6 +5,12 @@
 #[path = "../../../evals/agent-ui/src/corpus.rs"]
 #[allow(unreachable_pub, dead_code)]
 mod corpus;
+#[path = "../../../evals/agent-ui/src/format.rs"]
+#[allow(unreachable_pub, dead_code)]
+mod format;
+#[path = "../../../evals/agent-ui/src/open.rs"]
+#[allow(unreachable_pub, dead_code)]
+mod open;
 #[path = "../../../evals/agent-ui/src/owed.rs"]
 #[allow(unreachable_pub, dead_code)]
 mod owed;
@@ -29,7 +35,7 @@ use serde_json::{json, Value};
 
 use corpus::{json_of, read, Corpus};
 use owed::{holds, plain, stands_in};
-use replay::{now, replay, replies, runs_of, told_in_all, word, Ran};
+use replay::{asked, now, repairs_in_all, replay, replies, runs_of, told_in_all, word, Ran};
 use screen::{Screen, Stage};
 
 /// The final round: the requests that were open while the instructions were worked on, and the ones held back.
@@ -140,12 +146,16 @@ fn each_check_holds_when_the_screen_has_it_and_fails_when_it_does_not() {
         (&basic, json!({ "reads": "your order a-2291" }), true),
         (&basic, json!({ "reads": "Your invoice" }), false),
         (&basic, json!({ "reads": ["Your invoice", "order"] }), true),
-        // A value that only a browser formats is read as it is, also inside a template and in the rows of a list.
+        // A value that only a browser formats is read as a page writes it, also inside a template and in the rows of
+        // a list.
         (&basic, json!({ "reads": "52.90" }), true),
+        (&basic, json!({ "reads": "€52.90" }), true),
+        (&basic, json!({ "reads": "$52.90" }), false),
         (&basic, json!({ "reads": "2.90" }), false),
         (&basic, json!({ "reads": "for 2 mugs" }), true),
-        (&basic, json!({ "reads": "2026-03-04" }), true),
-        (&basic, json!({ "reads": "2026-03-05" }), false),
+        (&basic, json!({ "reads": "4 March" }), true),
+        (&basic, json!({ "reads": "2026-03-04" }), false),
+        (&basic, json!({ "reads": "5 March" }), false),
         // What is behind a tab and in a dialog is on the screen.
         (&basic, json!({ "reads": "12 dollars" }), true),
         (&basic, json!({ "reads": "Are you sure" }), true),
@@ -376,6 +386,301 @@ fn each_check_holds_when_the_screen_has_it_and_fails_when_it_does_not() {
     }
 }
 
+/// A page in English writes these texts: `scripts/agent-ui-evals.test.mjs` asks it. The reader writes the same.
+#[test]
+fn a_value_that_only_a_browser_formats_is_read_as_a_page_writes_it() {
+    let formats = json_of("evals/agent-ui/formats.json");
+    let texts = formats["texts"].as_array().expect("a list");
+    assert!(texts.len() > 30);
+    for pair in texts {
+        let screen = screen_of(
+            "basic",
+            json!([{ "id": "root", "component": "Column", "children": ["words"] }, text("words", pair[0].clone())]),
+            formats["data"].clone(),
+        );
+        let wanted = pair[1].as_str().unwrap_or_default();
+        assert_eq!(
+            screen.text.replace('\u{a0}', " ").trim(),
+            wanted,
+            "{}",
+            pair[0]
+        );
+    }
+}
+
+/// The components of a screen of the Basic Catalog, with these below its root.
+fn column(children: Value, mut more: Vec<Value>) -> Value {
+    more.insert(
+        0,
+        json!({ "id": "root", "component": "Column", "children": children }),
+    );
+    Value::Array(more)
+}
+
+/// Valid answers that say what was asked for where nobody reads it, or have buttons that do nothing. None serves its
+/// request, and beside each is the same screen as it should be, which does.
+#[test]
+fn a_valid_screen_that_hides_what_is_owed_or_whose_buttons_do_nothing_serves_nothing() {
+    let owed = |id: &str, screen: &Screen| owed::missing(&corpus().0.request(id).owed, screen);
+    let button = |id: &str, words: &str, action: Value| {
+        let label = format!("{id}_words");
+        [
+            json!({ "id": id, "component": "Button", "child": label, "action": action }),
+            text(&label, json!(words)),
+        ]
+    };
+    let event =
+        |name: &str, context: Value| json!({ "event": { "name": name, "context": context } });
+
+    // The weather, only in the sentence of a rule. It is read when the rule fails now or when a person can break it.
+    let facts = "Lisbon, 18 degrees and cloudy, feels like 16, wind 22 km/h, humidity 71%. Tomorrow 21 and sunny.";
+    let weather = |rule: Value, data: Value| {
+        let [mut refresh, words] = button("refresh", "Refresh", event("refresh", json!({})));
+        refresh["@checks"] = json!([{ "condition": rule, "message": facts }]);
+        let field = json!({ "id": "city", "component": "TextField", "label": "City", "value": { "@path": "/city" } });
+        let more = vec![text("title", json!("Weather")), field, refresh, words];
+        screen_of(
+            "basic",
+            column(json!(["title", "city", "refresh"]), more),
+            data,
+        )
+    };
+    let required = |value: Value| call("required", json!({ "value": value }));
+    let filled = json!({ "city": "Porto", "other": "x" });
+    let never = [
+        required(json!("x")),
+        required(json!({ "@path": "/other" })),
+        required(call("formatString", json!({ "value": "${/other}" }))),
+    ];
+    for rule in never {
+        let missing = owed("b02", &weather(rule.clone(), filled.clone()));
+        assert_eq!(missing.len(), 9, "{rule}: {missing:?}");
+    }
+    let breaks = [
+        required(json!({ "@path": "/city" })),
+        required(call("formatString", json!({ "value": "${/city}" }))),
+        required(json!({ "@path": "/nothing" })),
+    ];
+    for rule in breaks {
+        let missing = owed("b02", &weather(rule.clone(), filled.clone()));
+        assert!(missing.is_empty(), "{rule}: {missing:?}");
+    }
+
+    // The weather in the form of a plural that a page does not write.
+    let plural = |value: Value| {
+        let words = call(
+            "pluralize",
+            json!({ "value": value, "one": "nothing", "other": facts }),
+        );
+        let data = json!({ "days": [{ "count": 1 }], "many": 2 });
+        let list = json!({ "id": "list", "component": "List", "children": { "componentId": "day", "path": "/days" } });
+        let more = vec![list, text("day", words)];
+        screen_of("basic", column(json!(["list"]), more), data)
+    };
+    for one in [json!(1), json!({ "@path": "count" })] {
+        assert_eq!(owed("b02", &plural(one)).len(), 9);
+    }
+    assert!(owed("b02", &plural(json!({ "@path": "/many" }))).is_empty());
+
+    // The expenses: with what a date and an amount look like, whether it asks first, and what the last press sends.
+    let expenses = |pattern: &str, money: Value, asks: &str, action: Value| {
+        let mut amount = money.clone();
+        amount["value"] = json!({ "@path": "amount" });
+        let mut total = money;
+        total["value"] = json!({ "@path": "/total" });
+        let date = call(
+            "formatDate",
+            json!({ "value": { "@path": "date" }, "format": pattern }),
+        );
+        let mut more = vec![
+            json!({ "id": "lines", "component": "List", "children": { "componentId": "line", "path": "/lines" } }),
+            json!({ "id": "line", "component": "Row", "children": ["date", "what", "amount", "dialog"] }),
+            text("date", date),
+            text("what", json!({ "@path": "what" })),
+            text("amount", call("formatCurrency", amount)),
+            json!({ "id": "dialog", "component": "Modal", "trigger": "ask", "content": "sure" }),
+            json!({ "id": "sure", "component": "Column", "children": ["asks", "yes"] }),
+            text("asks", json!(asks)),
+            text("total", call("formatCurrency", total)),
+        ];
+        more.extend(button("ask", "Delete", event("noop", json!({}))));
+        more.extend(button("yes", "Delete", action));
+        let line = |id: &str, date: &str, what: &str, amount: f64| json!({ "id": id, "date": date, "what": what, "amount": amount });
+        let lines = json!([
+            line("e1", "2026-03-03", "Train to Boston", 84.5),
+            line("e2", "2026-03-04", "Hotel, two nights", 412.0),
+            line("e3", "2026-03-06", "Dinner with client", 137.25)
+        ]);
+        let data = json!({ "lines": lines, "total": 633.75 });
+        owed(
+            "b08",
+            &screen_of("basic", column(json!(["lines", "total"]), more), data),
+        )
+    };
+    let dollars = json!({ "currency": "USD" });
+    let delete = event("delete", json!({ "id": { "@path": "id" } }));
+    let good = expenses(
+        "d MMMM yyyy",
+        dollars.clone(),
+        "Are you sure?",
+        delete.clone(),
+    );
+    assert!(good.is_empty(), "{good:?}");
+    let euros = json!({ "currency": "EUR", "decimals": 0 });
+    let whole = json!({ "currency": "USD", "decimals": 0 });
+    let noop = event("noop", json!({}));
+    let bad = [
+        ("yyyy", &dollars, "Are you sure?", &delete, 3),
+        ("yyyy-MM-dd", &dollars, "Are you sure?", &delete, 3),
+        ("d MMMM", &euros, "Are you sure?", &delete, 4),
+        // 412 dollars is whole.
+        ("d MMMM", &whole, "Are you sure?", &delete, 3),
+        ("d MMMM", &dollars, "?", &delete, 1),
+        // Three presses that send the same do not say which line goes.
+        ("d MMMM", &dollars, "Are you sure?", &noop, 1),
+        ("yyyy", &euros, "?", &noop, 9),
+    ];
+    for (pattern, money, asks, action, count) in bad {
+        let missing = expenses(pattern, money.clone(), asks, action.clone());
+        assert_eq!(
+            missing.len(),
+            count,
+            "{pattern} {money} {asks} {action}: {missing:?}"
+        );
+    }
+
+    // The card with a button whose press does nothing.
+    let card = |action: Value| {
+        let mut more = vec![
+            text(
+                "words",
+                json!("Priya Raman, product designer at Northwind, priya@example.com, +1 555 0134"),
+            ),
+            json!({ "id": "photo", "component": "Image", "url": "https://example.com/priya.jpg" }),
+        ];
+        more.extend(button("email", "Email her", action));
+        screen_of(
+            "basic",
+            column(json!(["words", "photo", "email"]), more),
+            json!({ "to": "https://example.com/mail" }),
+        )
+    };
+    let function = |name: &str, arguments: Value| json!({ "functionCall": call(name, arguments) });
+    let open = |url: Value| function("openUrl", json!({ "url": url }));
+    let dead = [
+        function(
+            "formatString",
+            json!({ "value": "mailto:priya@example.com" }),
+        ),
+        function("required", json!({ "value": "priya@example.com" })),
+        open(json!("tel:+15550134")),
+        open(json!("https://priya@example.com/")),
+        open(json!({ "@path": "/nowhere" })),
+    ];
+    for action in dead {
+        let missing = owed("b01", &card(action.clone()));
+        assert_eq!(missing.len(), 1, "{action}: {missing:?}");
+        assert!(missing[0].contains("button"), "{action}: {missing:?}");
+    }
+    let live = [
+        event("email", json!({})),
+        open(json!({ "@path": "/to" })),
+        open(json!("https://example.com/mail")),
+    ];
+    for action in live {
+        let screen = card(action.clone());
+        let missing = owed("b01", &screen);
+        assert!(missing.is_empty(), "{action}: {missing:?}");
+        assert!(screen.mails().is_empty(), "{action}");
+    }
+    // Counted, and named: see `the_buttons_that_only_open_a_mail_address_are_named`.
+    let mail = card(open(json!("mailto:priya@example.com")));
+    assert!(owed("b01", &mail).is_empty());
+    assert_eq!(mail.mails(), ["Email her"]);
+}
+
+/// Each row of a list has its own values, number, rules and press, also in a list of a list and behind a dialog.
+#[test]
+fn a_row_of_a_list_is_read_with_its_own_values() {
+    let write = |template: &str| call("formatString", json!({ "value": template }));
+    let filled = call("required", json!({ "value": { "@path": "note" } }));
+    let list = |id: &str, row: &str, path: &str| json!({ "id": id, "component": "List", "children": { "componentId": row, "path": path } });
+    let more = vec![
+        list("days", "day", "/days"),
+        json!({ "id": "day", "component": "Column", "children": ["name", "songs"] }),
+        text("name", write("${@index(offset: 1)}. ${name}, ${pluralize(value: count, one: 'a song', other: 'songs')}")),
+        list("songs", "song", "songs"),
+        json!({ "id": "song", "component": "Row", "children": ["title", "note", "dialog"] }),
+        text("title", json!({ "@path": "" })),
+        json!({ "id": "note", "component": "TextField", "label": write("Note ${@index()}"), "value": { "@path": "/note" },
+            "@checks": [{ "condition": filled, "message": "Never empty" }] }),
+        json!({ "id": "dialog", "component": "Modal", "trigger": "play", "content": "sure" }),
+        json!({ "id": "play", "component": "Button", "child": "play_words", "action": { "event": { "name": "play", "context": { "song": { "@path": "" } } } } }),
+        text("play_words", json!("Play")),
+        text("sure", write("Play ${.}?")),
+    ];
+    let data = json!({ "note": "x", "days": [
+        { "name": "Monday", "count": 1, "songs": ["Undertow"] },
+        { "name": "Friday", "count": 2, "songs": ["Northbound", "Paper Boats"] }
+    ] });
+    let screen = screen_of("basic", column(json!(["days"]), more), data);
+    let holds = |check: Value| holds(&check, &screen).is_ok();
+    assert!(holds(json!({ "reads": "1. Monday, a song Undertow" })));
+    assert!(holds(json!({ "reads": "2. Friday, songs Northbound" })));
+    assert!(holds(json!({ "reads": "Play Paper Boats?" })));
+    // `note` in a row is no path that the field writes, and nothing is there: the rule fails now.
+    assert!(holds(json!({ "reads": "Never empty" })));
+    assert!(holds(
+        json!({ "control": "field", "called": "Note 1", "value": "x" })
+    ));
+    let plays = |times: u64| json!({ "control": "button", "called": "play", "times": times, "apart": true, "sends": { "event": "play" } });
+    assert!(holds(plays(3)));
+    assert!(!holds(plays(4)));
+    let one = json!({ "control": "button", "sends": { "event": "play", "with": { "song": "Paper Boats" } } });
+    assert!(holds(one));
+}
+
+/// The counts of the day under their own labels, and under those of one another.
+#[test]
+fn a_figure_under_the_wrong_label_is_not_what_is_owed() {
+    let day = |facts: [(&str, &str); 5]| {
+        let ids = ["a", "b", "c", "d", "e"];
+        let mut components =
+            vec![json!({ "id": "root", "component": "Page", "title": "Today", "children": ids })];
+        let facts = ids.iter().zip(facts);
+        components.extend(facts.map(
+            |(id, (label, value))| json!({ "id": id, "component": "Fact", "label": label, "value": value }),
+        ));
+        let screen = screen_of("workshop", Value::Array(components), json!({}));
+        owed::missing(&corpus().0.request("w02").owed, &screen)
+    };
+    let takings = ("Takings", "412.50");
+    let right = [
+        ("Waiting", "4"),
+        ("In work", "3"),
+        ("Ready", "2"),
+        ("Late", "1"),
+        takings,
+    ];
+    assert_eq!(day(right), Vec::<String>::new());
+    let wrong = [
+        ("Waiting", "2"),
+        ("In work", "4"),
+        ("Ready", "3"),
+        ("Late", "0"),
+        takings,
+    ];
+    assert_eq!(day(wrong).len(), 4);
+    let swapped = [
+        ("Waiting", "4"),
+        ("In work", "2"),
+        ("Ready", "3"),
+        ("Late", "1"),
+        takings,
+    ];
+    assert_eq!(day(swapped).len(), 2);
+}
+
 #[test]
 fn a_valid_screen_that_shows_nothing_meets_no_check_that_asks_for_something() {
     let empty = screen_of(
@@ -524,6 +829,18 @@ fn the_recorded_answers_meet_the_bar() {
     assert_eq!((runs, at_once, valid, served), (210, 205, 210, 210));
 }
 
+/// The page refuses `mailto:`, so these buttons do nothing on it, and the counts above have them as served. The README
+/// says so with these numbers. When a model is told, or a page takes the address, this list is empty.
+#[test]
+fn the_buttons_that_only_open_a_mail_address_are_named() {
+    let mut by: BTreeMap<&str, usize> = BTreeMap::new();
+    for one in ran().iter().filter(|one| !one.mails.is_empty()) {
+        assert!(one.serves(), "{} is counted", one.name);
+        *by.entry(one.request.id.as_str()).or_default() += 1;
+    }
+    assert_eq!(by, BTreeMap::from([("b01", 7), ("n05", 1)]));
+}
+
 /// What a surface holds, to compare two of them.
 fn held(page: &Validator, id: &str) -> Value {
     let Some(surface) = page.surface(id) else {
@@ -597,32 +914,34 @@ fn nothing_that_was_refused_reaches_a_page() {
 fn the_models_were_told_what_they_are_told_now() {
     let (corpus, _) = corpus();
     let record = json_of("evals/agent-ui/recording/told.json");
-    let then = record["told"]
-        .as_str()
-        .expect("the name of the text that was recorded");
     for run in recorded() {
         assert_eq!(
-            run["told"], then,
+            run["told"], record["told"],
             "{}: recorded with another text than the rest",
             run["run"]
         );
     }
-    let now = told_in_all(corpus);
-    let accepted = record["accepted"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|accepted| {
-            accepted["told"] == now.as_str()
-                && accepted["reason"]
-                    .as_str()
-                    .is_some_and(|reason| reason.split_whitespace().count() >= 3)
-        });
+    let repaired = recorded().iter().map(|run| asked(corpus, run).1.len() - 1);
+    assert_eq!(repaired.sum::<usize>(), 6, "the README names these repairs");
+    let names = |record: &Value| [record["told"].clone(), record["repairs"].clone()];
+    let now = [
+        json!(told_in_all(corpus)),
+        json!(repairs_in_all(corpus, recorded())),
+    ];
+    let mut accepted = record["accepted"].as_array().into_iter().flatten();
+    let accepted = accepted.any(|accepted| {
+        let reason = accepted["reason"].as_str().unwrap_or_default();
+        names(accepted) == now && reason.split_whitespace().count() >= 3
+    });
+    let then = names(&record);
+    let [told, repairs] = &now;
     assert!(
         now == then || accepted,
-        "What a model is told has changed since the answers were recorded: the system text, the tool, a request, or what the kit says about a surface. \
-         It is {now} now and was {then}. Record again: evals/agent-ui/README.md, \"Recording again\". \
-         If only the wording changed, add {{\"told\": \"{now}\", \"reason\": \"...\"}} to \"accepted\" in evals/agent-ui/recording/told.json."
+        "What a model is told has changed since the answers were recorded. `told` is the first call: the system text, the tool, a request, or what the kit says about a surface. \
+         `repairs` is what it hears about a wrong answer. They are {told} and {repairs} now, and were {} and {}. Record again: evals/agent-ui/README.md, \"Recording again\". \
+         If only the wording changed, add {{\"told\": {told}, \"repairs\": {repairs}, \"reason\": \"...\"}} to \"accepted\" in evals/agent-ui/recording/told.json.",
+        then[0],
+        then[1]
     );
 }
 

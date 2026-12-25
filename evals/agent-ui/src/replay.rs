@@ -5,11 +5,11 @@ use std::future::Future;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
-use forma_a2ui::agent::{Attempt, Outcome, Recorded, Reply, ToolCall, Usage};
+use forma_a2ui::agent::{Asked, Attempt, ModelKit, Outcome, Recorded, Reply, ToolCall, Usage};
 use forma_a2ui::Validator;
 use serde_json::{json, Value};
 
-use super::corpus::{told, Corpus, Request};
+use super::corpus::{name_of, told, Corpus, Request};
 use super::owed::missing;
 use super::screen::{Screen, Stage};
 
@@ -76,6 +76,8 @@ pub struct Ran<'a> {
     pub after: Validator,
     /// What the request is owed and the screen lacks. `Err` when there is no screen to read.
     pub missing: Result<Vec<String>, String>,
+    /// The buttons whose press only opens a `mailto:` address, which a page refuses.
+    pub mails: Vec<String>,
     /// Every call's tokens in, tokens out and seconds, as the provider counted them.
     pub cost: Vec<(u64, u64, f64)>,
 }
@@ -119,11 +121,14 @@ pub fn replay<'a>(corpus: &'a Corpus, stage: &Stage, run: &Value) -> Ran<'a> {
     let (mut after, mut attempts) = (before.clone(), Vec::new());
     let drawn = now(kit.draw(&model, &mut after, &corpus.drawing(request), &mut attempts));
     let sent = drawn.unwrap_or_default();
-    let missing = if sent.is_empty() {
+    let screen = if sent.is_empty() {
         Err("no answer was valid".to_owned())
     } else {
-        Screen::read(&after, &request.surface, stage).map(|screen| missing(&request.owed, &screen))
+        Screen::read(&after, &request.surface, stage)
     };
+    let mails = screen.as_ref().map(Screen::mails).unwrap_or_default();
+    let mails = mails.into_iter().map(str::to_owned).collect();
+    let missing = screen.map(|screen| missing(&request.owed, &screen));
     let count = |call: &Value, name: &str| call[name].as_u64().unwrap_or_default();
     let calls = run["calls"].as_array().expect("calls").iter();
     Ran {
@@ -152,6 +157,7 @@ pub fn replay<'a>(corpus: &'a Corpus, stage: &Stage, run: &Value) -> Ran<'a> {
         before,
         after,
         missing,
+        mails,
     }
 }
 
@@ -163,7 +169,7 @@ pub fn runs_of(text: &str) -> Vec<Value> {
         .collect()
 }
 
-/// One name for all that the models are told, for every request and both ways to ask. A recording was
+/// One name for what the models are told in the first call of each request, both ways to ask. A recording was
 /// made with one such text, and answers nothing about another.
 pub fn told_in_all(corpus: &Corpus) -> String {
     let mut all = String::new();
@@ -177,9 +183,34 @@ pub fn told_in_all(corpus: &Corpus) -> String {
             all.push_str(&told(&model.asked()[0], kit.tool()));
         }
     }
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in all.bytes() {
-        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+    name_of(&all)
+}
+
+/// The name of all that the models are told in the repairs of a recording, from the answers that they repair. The order
+/// of the runs is not in it.
+pub fn repairs_in_all(corpus: &Corpus, runs: &[Value]) -> String {
+    let mut all = Vec::new();
+    for run in runs {
+        let (kit, asked) = asked(corpus, run);
+        let repairs = asked.iter().skip(1);
+        all.extend(repairs.map(|asked| told(asked, kit.tool())));
     }
-    format!("{hash:016x}")
+    all.sort_unstable();
+    name_of(&all.concat())
+}
+
+/// What the kit asks of a model in each call of a recorded run, as it says it today.
+pub fn asked<'a>(corpus: &'a Corpus, run: &Value) -> (&'a ModelKit, Vec<Asked>) {
+    let request = corpus.request(run["request"].as_str().expect("a request"));
+    let kit = corpus.kit(request);
+    let kit = if run["how"] == "stream" {
+        &kit.streaming
+    } else {
+        &kit.whole
+    };
+    let model = Recorded::new(replies(run));
+    let mut page = corpus.page(request);
+    // How the run ends is not the question here.
+    let _ = now(kit.draw(&model, &mut page, &corpus.drawing(request), &mut Vec::new()));
+    (kit, model.asked())
 }

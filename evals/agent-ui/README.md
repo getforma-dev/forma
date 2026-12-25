@@ -11,17 +11,19 @@ Recorded on 2026-12-25. 210 runs: thirty requests, seven runs each.
 | 1 | An answer that the checks refuse reaches a page | Never | None of the 6 that were refused, of 216 answers | Met |
 | 2 | The first answer is valid | At least 95 % of at least 200 runs | 205 of 210 (97.6 %, 95 % range 95 to 99) | Met |
 | 3 | An answer is valid after at most two repairs | At least 98 % | 210 of 210 (100 %, 98 to 100) | Met |
-| 4 | A person finds everything that the request is owed | At least 90 % | 210 of 210 (100 %, 98 to 100) | Met |
-| 5 | A request that no run serves | None | None | Met |
+| 4 | A person finds everything that the request is owed | At least 90 % | 210 of 210 (100 %, 98 to 100). 202 without the `mailto:` buttons | Met |
+| 5 | A request that no run serves | None | None. `b01` without the `mailto:` buttons | Met only if those count |
 
-**Gate G6 is passed.** It took three rounds on the twenty open requests. The first round missed rule 3 and the second missed rule 2, each by one run.
+**Gate G6 is passed if a `mailto:` button counts, and that is open.** All seven runs of `b01`, which asks for a button to email somebody, and one run of `n05` have a button that opens a `mailto:` address. A page refuses that address ([PROFILE.md](../../docs/design/agent-ui/PROFILE.md), "Addresses"), so on a page the press does nothing. The Basic Catalog's guide accepts it, and nothing that a model is told says otherwise. The counts here have the eight buttons as served, and the report and a test name them. Without them rule 4 stands at 202 of 210 (96.2 %) and is met, and rule 5 is missed. Either the page takes the address, or the instructions say that it does not and the requests are recorded again.
+
+It took three rounds on the twenty open requests. The first round missed rule 3 and the second missed rule 2, each by one run.
 
 | Finding | |
 |---|---|
 | The only answer that was ever refused, in 490 runs | One that is no JSON: 18 first answers, 17 of them from the smallest model. Every one ends in the same stray characters where its last brackets belong. No answer broke a rule of the catalog, of the tree or of the data |
 | What made the repairs work | The report now says what stands at the broken place and which brackets are open there, and the broken answer is no longer sent back. Runs with such a first answer that ended valid: 2 of 5 before, 6 of 8 after, 5 of 5 in the final round |
 | What the last rule costs | Asking for JSON "as a formatter writes it" took the first answers from 132 to 136 of 140 valid. It also made the answers 27 % longer and 36 % slower at the median. The two larger models pay that and gain nothing |
-| Express | Not built. On our own screens it would save about 39 % of the output tokens, by an estimate that no compiler has read |
+| Express | Not built. On our own screens it would save about 49 % of the output tokens against the answers as models write them now, and 39 % against the same JSON without a blank. It is an estimate that no compiler has read |
 
 ## What is here
 
@@ -29,9 +31,11 @@ Recorded on 2026-12-25. 210 runs: thirty requests, seven runs each.
 |---|---|
 | `requests.json` | The thirty requests: what a person asks, the screen that is up, the data that the application places, and what the request is owed |
 | `recording/open.jsonl`, `recording/held.jsonl` | The final round, one run a line: each answer as the model wrote it, with its tokens and seconds |
-| `recording/told.json` | The name of the text that the models were told, and the changes of wording that were accepted since |
+| `recording/told.json` | The names of the text that the models were told, first and in repairs, and the changes of wording that were accepted since |
 | `src/record.rs` | The recorder, an example of the crate `forma-a2ui`. It asks the models. Not for CI |
 | `src/corpus.rs`, `src/replay.rs` | The requests as an application has them ready, and a recorded run through the kit again |
+| `src/open.rs`, `src/format.rs` | A surface laid open, with the texts that a page in English writes for numbers, amounts, dates and plurals |
+| `formats.json` | Calls of those functions, each with its text. The page and `src/format.rs` are both held to it |
 | `src/screen.rs`, `src/owed.rs` | What a person finds on a surface, read from the HTML that a server writes, and the checks on it |
 | `src/report.rs` | The tables of this page |
 | `views/` | The compiled views of the example catalog, for the server's HTML. `scripts/agent-ui-evals.test.mjs` holds them to their sources |
@@ -71,11 +75,12 @@ The kinds of control are `button`, `tab`, `field`, `switch`, `choice`, `slider`,
 |---|---|
 | `called` | Its name has the words, or one of a list |
 | `times` | There are at least so many of them |
+| `apart` | With `times`: so many of them send different things. Else nobody could tell which line was pressed |
 | `value` | It shows that: `on` or `off`, exactly the chosen options, the number, the text |
 | `options` | It offers each of them |
 | `range` | It goes from the first to the second |
 | `off` | It cannot be pressed at first |
-| `sends` | A press sends something. With `event`, an event of that name. With `with`, its context has each entry, a path replaced by what the data holds there |
+| `sends` | A press sends an event or opens an address. A call of any other function does nothing, and so does an address that a page refuses, except that `mailto:` is counted and named. With `event`, an event of that name. With `with`, its context has each entry, a path replaced by what the data holds there |
 
 **It is read from the page, not from the messages.** `forma_a2ui::ssr` writes the surface as HTML, with the compiled views that a server draws with, and the checks read that. A valid answer whose components show nothing has nothing to read, and fails. Words are compared without regard to capitals, to the signs of Markdown and to the zeros that end a decimal, and a number is never found inside a longer one.
 
@@ -85,13 +90,13 @@ A server writes what a page shows at first. A person gets to more than that, so 
 |---|---|
 | `Tabs` | Every tab, one under the other, each under its title |
 | `Modal` | What opens it, and under it what it holds |
-| `formatNumber`, `formatCurrency`, `formatDate` | The value that is formatted, as it is. Only a browser formats it |
-| `pluralize` | Its `other` text |
-| The message of a rule in `@checks` | Read, as if the rule had failed |
+| The template of a list | Each row, with its own values and its own buttons |
+| `formatNumber`, `formatCurrency`, `formatDate`, `pluralize` | The text that a page in English writes. A server leaves it to the browser |
+| The message of a rule in `@checks` | Read if the rule fails now, or if its condition reads what a control on the screen writes. A rule that nobody can break is not read |
 | The value and the limits of a date field | As the component has them. A server leaves them to the page, which knows the time zone |
 | A component that an update left behind | Not read. No message deletes a component, and a page does not draw one that the root does not reach |
 
-`each_check_holds_when_the_screen_has_it_and_fails_when_it_does_not` has every check and every fact in a form that holds and in forms that do not, on one screen of each catalog.
+`each_check_holds_when_the_screen_has_it_and_fails_when_it_does_not` has every check and every fact in a form that holds and in forms that do not, on one screen of each catalog. `a_valid_screen_that_hides_what_is_owed_or_whose_buttons_do_nothing_serves_nothing` has valid answers that would please a careless reader: the facts in a rule that never fails or in a plural that is not written, a date as its year, euros for dollars, and buttons that do nothing.
 
 ## How it was recorded
 
@@ -200,13 +205,23 @@ Rules 1 to 3 are the bar that the model study proposed. Rules 4 and 5 were propo
 - **With 210 runs the number can tell 95 % from 85 %.** A set-up that truly serves 95 % passes a bar of 90 % in more than 99 of 100 recordings. One that truly serves 85 % passes in about 2 of 100.
 - **Rule 5 is the hole that the study found.** There one request was answered validly eleven times and drawn as four empty panels eleven times. A request that is never served has a cause that is not chance: the catalog, the instructions or the list.
 
-A list is written before the first answer to its request. Afterwards it changes only when it contradicts the request itself, such as a sum that is wrong, and this page names each such change. There was none. Three lists changed before any answer of this evaluation: trying the study's lists on the study's answers showed a wrong sum in `b10`, and that `b09` asked for words where a slider has limits. `n10` asks for a rating in the same way, so it got the same choice of ways.
+A list is written before the first answer to its request. Afterwards it changes only when it contradicts the request itself, such as a sum that is wrong, or when a review finds that it lets a bad screen pass, and this page names each such change.
+
+A review after the final round found four lists that did. They were made stricter with the answers in sight, so they are no longer blind. The recorded answers all meet them, and the served counts of all three rounds are the same with them.
+
+| List | What changed |
+|---|---|
+| `b08` | The amounts are in dollars, a date as `2026-03-03` is not written out, and a question mark alone does not ask first. The last press has to be there three times and say which line it deletes |
+| `w02`, `w09`, `n01` | Each count or amount stands beside its own label |
+| `b04`, `b05`, `b10`, `n06`, `n09` | The buttons of the lines send different things (`apart`) |
+
+Three lists changed before any answer of this evaluation: trying the study's lists on the study's answers showed a wrong sum in `b10`, and that `b09` asked for words where a slider has limits. `n10` asks for a rating in the same way, so it got the same choice of ways.
 
 ## Express: build it or not
 
 Express is upstream's compact notation: one line for each component, `save = Button(label, Event("save"))`, in place of JSON. Upstream reports 45 % fewer input tokens and 63 % fewer output tokens.
 
-Counted with the same provider. Upstream's own cases have both notations for the same screens (`conformance/agent/express/compiler.yaml`). For our screens, one recorded answer of each request was written again in Express by `express-pairs.mjs`, after the rules that those cases state. No compiler has read that text, so it is an estimate.
+Counted with the same provider. Upstream's own cases have both notations for the same screens (`conformance/agent/express/compiler.yaml`). For our screens, one recorded answer of each request was written again in Express by `express-pairs.mjs`, after the rules that those cases state. No compiler has read that text, so it is an estimate. The answer that was taken is the first valid one of each request in the files. That gives 28 answers of claude-haiku-5-5 and 2 of claude-sonnet-5-6, and 21 of the 30 are not formatted as the rules ask, while the two larger models formatted all of their 120. So for those models the JSON is longer than in this sample, and Express saves more than the 49 % that the second row gives.
 
 | The same screens | As JSON | In Express | Express takes |
 |---|---|---|---|
@@ -225,7 +240,7 @@ Counted with the same provider. Upstream's own cases have both notations for the
 
 | Reason | |
 |---|---|
-| Upstream's 63 % is the size of its cases | They are a few components each, so the envelope of a message is most of the JSON. On our screens Express saves about 39 % of the output against compact JSON |
+| Upstream's 63 % is the size of its cases | They are a few components each, so the envelope of a message is most of the JSON. On our screens Express saves about 49 % of the output against JSON as models write it now, and 39 % against compact JSON |
 | The input is saved already | Our instructions are signatures and take 48 % fewer tokens than the document. What is left to save is the tool's schema, and that does not need a new notation: an answer as text between tags saves it too |
 | The largest saving is not to write data at all | The application places its data and the model binds to it. In the study that took 37 % off the output. An application that does so has less left for Express to shorten |
 | It is a second language to keep right | A compiler, a decompiler for the examples in the prompt, and a reader for a stream: 311 cases of upstream in six suites. And a second kind of answer for the repair loop |
@@ -240,7 +255,9 @@ One thing speaks for it. The only failure that was measured is a mistake in clos
 
 Then the compiler comes first, and this folder measures the two notations on the same thirty requests.
 
-**If the decision is wrong**, screens that write their own data cost about 39 % more output tokens and time than they could.
+The saving is large, and it does not carry the decision by itself. The decision rests on the last four reasons: the input is saved, data that the application places needs no notation, a second language has to be kept right, and nobody has measured how reliably a model writes it.
+
+**If the decision is wrong**, screens that write their own data cost about twice the output tokens that they could: 98 % more than in Express as models write JSON now, and 64 % more if they wrote it compact.
 
 ## Running it
 
@@ -254,7 +271,8 @@ cargo test -p forma-a2ui --features agent,ssr --test agent_evals -- --nocapture
 |---|---|
 | `the_recorded_answers_meet_the_bar` | A change of the checks takes the recorded answers below the bar, or moves a count of this page |
 | `nothing_that_was_refused_reaches_a_page` | Something of a refused answer is returned, or a page would not take what is returned |
-| `the_models_were_told_what_they_are_told_now` | The system text, the tool, a request, or what the kit says about a surface has changed since the recording |
+| `the_models_were_told_what_they_are_told_now` | The system text, the tool, a request, what the kit says about a surface, or what it says in one of the six recorded repairs has changed since the recording |
+| `the_buttons_that_only_open_a_mail_address_are_named` | Other runs than those eight have a button that only opens a `mailto:` address |
 | `the_same_answers_in_random_pieces_end_in_the_same_surface` | An answer that arrives in pieces ends elsewhere than the whole one |
 
 **What a model is told, and what came of it.**
@@ -277,13 +295,17 @@ When the test says that the text has changed. It needs the Claude Code command l
    cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- record --open --out evals/agent-ui/recording/open.jsonl
    cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- record --held --out evals/agent-ui/recording/held.jsonl
    ```
-3. Write what `record_surfaces told` prints into `recording/told.json` as `told`, and empty `accepted`.
+3. Write the two names that `record_surfaces told evals/agent-ui/recording/*.jsonl` prints into `recording/told.json`, and empty `accepted`.
 4. Run the test. It prints the tables of this page. Put the counts into the test and into this page.
 
-**A change that is only wording** needs no new recording. Add one line to `accepted` in `recording/told.json`, with the name that the test prints and the reason, where a reviewer sees it:
+**A change that is only wording** needs no new recording. Add one line to `accepted` in `recording/told.json`, with the two names that the test prints and the reason, where a reviewer sees it. `told` is the first call of every request, and `repairs` is what the kit says about the wrong answers of the recording:
 
 ```json
-{ "told": "6f3ba1b02e47b4f1", "accepted": [{ "told": "0123456789abcdef", "reason": "A comma in the rule on dates. No rule changed." }] }
+{
+  "told": "6f3ba1b02e47b4f1",
+  "repairs": "9ef8177efa2fdd26",
+  "accepted": [{ "told": "0123456789abcdef", "repairs": "fedcba9876543210", "reason": "A comma in the rule on dates. No rule changed." }]
+}
 ```
 
 ### Another model, another catalog
@@ -311,7 +333,9 @@ Without the compiled views of that catalog a report counts what is valid, and no
 - **One provider, through a command line.** Its models, at default effort. The command line adds about 1,100 tokens of its own to each call, today's date among them, and offers the tool under its own name and with its own description. An application calls its provider directly.
 - **Seven runs of a request.** The numbers of one request are coarse, and so are those of the largest model, which had 30 runs.
 - **A list says that what it names is there.** It does not say that the screen is good to look at, that its order makes sense, or that nothing is on it that nobody asked for, unless the list names it. All 70 held-back runs met their lists, so the lists may be easier than they should be.
-- **The reader is not a browser.** It reads a value that a browser formats as it is, a date field from its component, and tabs and dialogs laid open. A screen that only works once its script runs is not seen as a person sees it.
+- **The repairs are of one kind.** All six in the recording are about an answer that is no JSON. What the kit says about an answer that a rule refuses was never needed, so a change of that text does not make the recording stale.
+- **A figure is tied to its label in three lists only**, `w02`, `w09` and `n01`, and only where the label stands right before it. Elsewhere, as in `b02`, a figure under the wrong label passes.
+- **The reader is not a browser.** It formats numbers, dates and plurals with its own code, in English, and reads a date field from its component, and tabs and dialogs laid open. A screen that only works once its script runs is not seen as a person sees it.
 - **The rounds differ by less than chance in their first answers.** What the formatting rule gains is shown on the three worst requests (1 of 18 against 10 of 18) and is not shown on all twenty.
 - **The Express figures for our screens are an estimate.**
 - **The held-back requests were recorded once.** They are open now. A next change of the instructions needs new ones to hold back.

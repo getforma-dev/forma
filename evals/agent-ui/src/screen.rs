@@ -2,35 +2,24 @@
 //!
 //! It is read from the HTML that `forma_a2ui::ssr` writes, and not from the messages, so a valid answer
 //! that shows nothing has nothing here either. A server writes what a page shows at first, and a person
-//! can get to more than that. So the surface is laid open before it is drawn:
+//! can get to more than that. So the surface is laid open before it is drawn: `open.rs` says how. Three things
+//! are not in that HTML:
 //!
 //! | In the surface | Here |
 //! |---|---|
-//! | `Tabs` | Every tab, one under the other, each under its title. The tabs themselves are read from the surface as it is |
-//! | `Modal` | What opens it, and under it what it holds |
-//! | `formatNumber`, `formatCurrency`, `formatDate` | The value that is formatted, as it is. Only a browser formats it |
-//! | `pluralize` | Its `other` text |
-//! | The message of a rule in `@checks` | Read, as if the rule had failed |
+//! | The tabs themselves | From the HTML of the surface as it is |
+//! | The message of a rule in `@checks` | Read when the rule fails now, or when a person can make it fail: it reads what a control writes |
 //! | The value and the limits of a date field | As the component has them. A server leaves them to the page, which knows the time zone |
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use forma_a2ui::eval::{parse_template, Part};
 use forma_a2ui::ssr::{render, Page, Views};
 use forma_a2ui::{Catalog, Surface, Validator};
 use serde_json::{json, Map, Value};
 
 use super::corpus::{json_of, root, Corpus};
-
-/// The functions of the Basic Catalog that a server leaves to the browser, and the argument that is read
-/// in their place.
-const LATE: [(&str, &str); 4] = [
-    ("formatNumber", "value"),
-    ("formatCurrency", "value"),
-    ("formatDate", "value"),
-    ("pluralize", "other"),
-];
+use super::open::Open;
 
 /// The catalogs with the views that a build compiled for them.
 pub struct Stage {
@@ -68,6 +57,11 @@ impl Stage {
         stage
     }
 
+    fn catalog(&self, id: &str) -> Result<&Arc<Catalog>, String> {
+        let found = self.catalogs.iter().find(|catalog| catalog.id() == id);
+        found.ok_or_else(|| format!("no views of the catalog {id}"))
+    }
+
     fn html(&self, create: &Value) -> Result<String, String> {
         let page = Page {
             locale: "en-US".to_owned(),
@@ -95,6 +89,13 @@ pub enum Kind {
     Picture,
 }
 
+impl Kind {
+    /// Whether it takes what a person enters.
+    pub fn is_input(self) -> bool {
+        !matches!(self, Self::Button | Self::Tab | Self::Picture)
+    }
+}
+
 /// Something on the screen that a person uses, or a picture.
 #[derive(Debug, Clone)]
 pub struct Control {
@@ -118,7 +119,7 @@ pub struct Screen {
     pub text: String,
     pub controls: Vec<Control>,
     components: HashMap<String, Value>,
-    data: Value,
+    open: Open,
 }
 
 impl Screen {
@@ -133,39 +134,39 @@ impl Screen {
             .filter_map(|id| surface.component(id).cloned())
             .collect();
         let components = reached(components);
-        let data = surface.data();
+        let catalog = stage.catalog(surface.catalog_id().unwrap_or_default())?;
+        let open = Open::of(surface, catalog);
         let create = |components: &[Value]| {
             let mut body = json!({ "surfaceId": id, "catalogId": surface.catalog_id(), "components": components });
+            let data = surface.data();
             if data != json!({}) {
-                body["dataModel"] = data.clone();
+                body["dataModel"] = data;
             }
             json!({ "version": "1.0", "createSurface": body })
         };
         let as_it_is = stage.html(&create(&components))?;
-        let open = laid_open(&components);
-        // What cannot be laid open is read as it is.
-        let (html, components) = match stage.html(&create(&open)) {
-            Ok(html) => (html, open),
-            Err(_) => (as_it_is.clone(), components),
-        };
-        let tree = parse(tree_of(&html));
+        let html = stage.html(&create(&open.components))?;
+        let (mut controls, mut words) = (Vec::new(), Vec::new());
+        collect(
+            &parse(tree_of(&html)),
+            &Around::default(),
+            &mut controls,
+            &mut words,
+        );
+        let inputs = controls.iter().filter(|control| control.kind.is_input());
+        let inputs: Vec<&str> = inputs
+            .filter_map(|control| control.component.as_deref())
+            .collect();
+        words.extend(open.said(&inputs));
+        let components = open.components.iter().filter_map(|component| {
+            Some((component["id"].as_str()?.to_owned(), component.clone()))
+        });
         let mut screen = Self {
-            text: String::new(),
-            controls: Vec::new(),
-            components: components
-                .into_iter()
-                .filter_map(|component| Some((component["id"].as_str()?.to_owned(), component)))
-                .collect(),
-            data,
+            text: words.join(" "),
+            controls,
+            components: components.collect(),
+            open,
         };
-        let mut words = Vec::new();
-        collect(&tree, &Around::default(), &mut screen.controls, &mut words);
-        // What a rule says when it fails is on the screen as soon as a person gets something wrong.
-        for component in screen.components.values() {
-            let rules = component["@checks"].as_array().into_iter().flatten();
-            words.extend(rules.filter_map(|rule| rule["message"].as_str().map(str::to_owned)));
-        }
-        screen.text = words.join(" ");
         // A server leaves the value and the limits of a date field to the page, which knows the time zone.
         for control in screen
             .controls
@@ -178,9 +179,7 @@ impl Screen {
                 .and_then(|id| screen.components.get(id));
             let setting = |name: &str| {
                 let setting = component.and_then(|component| component.get(name))?;
-                let path = setting.get("@path").and_then(Value::as_str);
-                let held = path.map_or(Some(setting), |path| screen.data.pointer(path));
-                held.and_then(Value::as_str).map(str::to_owned)
+                screen.open.value(setting).as_str().map(str::to_owned)
             };
             control.least = setting("min").unwrap_or_default();
             control.most = setting("max").unwrap_or_default();
@@ -202,8 +201,9 @@ impl Screen {
         Ok(screen)
     }
 
-    /// What a press of this control sends: the name of each event with its context, a path in it replaced by
-    /// what the data holds there. A call of a function is an event without a name.
+    /// What a press of this control sends: the name of each event with its context, as the data has it now. An
+    /// address that it opens has no name, and its context is the address. A call of any other function does nothing
+    /// that a person or the application sees, and an address that a page refuses opens nothing.
     pub fn sends(&self, control: &Control) -> Vec<(String, Map<String, Value>)> {
         let component = control
             .component
@@ -212,31 +212,58 @@ impl Screen {
         let settings = component.and_then(Value::as_object).into_iter().flatten();
         let mut sent = Vec::new();
         for (_, setting) in settings {
-            if setting.get("functionCall").is_some_and(Value::is_object) {
-                sent.push((String::new(), Map::new()));
+            let call = &setting["functionCall"];
+            if call["@call"] == "openUrl" {
+                let address = self.open.value(&call["args"]["url"]);
+                if address
+                    .as_str()
+                    .is_some_and(|url| opens(url) || is_mail(url))
+                {
+                    sent.push((String::new(), Map::from_iter([("url".to_owned(), address)])));
+                }
             }
-            let Some(name) = setting.get("event").and_then(|event| event.get("name")) else {
-                continue;
-            };
-            let context = setting["event"].get("context").and_then(Value::as_object);
-            let context = context.into_iter().flatten().map(|(key, value)| {
-                let path = value.get("@path").and_then(Value::as_str);
-                let held = match path {
-                    Some(path) if path.starts_with('/') => {
-                        self.data.pointer(path).cloned().unwrap_or(Value::Null)
-                    }
-                    // A path inside a row, or a call: it is there, and what it holds is not known here.
-                    _ if value.is_object() => json!({ "bound": true }),
-                    _ => value.clone(),
-                };
-                (key.clone(), held)
-            });
-            if let Some(name) = name.as_str().filter(|name| !name.is_empty()) {
+            let event = &setting["event"];
+            let context = event["context"].as_object().into_iter().flatten();
+            let context = context.map(|(key, value)| (key.clone(), self.open.value(value)));
+            if let Some(name) = event["name"].as_str().filter(|name| !name.is_empty()) {
                 sent.push((name.to_owned(), context.collect()));
             }
         }
         sent
     }
+
+    /// The names of the buttons whose press only opens a `mailto:` address.
+    pub fn mails(&self) -> Vec<&str> {
+        let only_mail = |control: &&Control| {
+            let sent = self.sends(control);
+            let mail = |(_, context): &(String, Map<String, Value>)| {
+                let url = context.get("url").and_then(Value::as_str);
+                url.is_some_and(is_mail)
+            };
+            !sent.is_empty() && sent.iter().all(|sent| sent.0.is_empty() && mail(sent))
+        };
+        let controls = self.controls.iter().filter(only_mail);
+        controls.map(|control| control.name.as_str()).collect()
+    }
+}
+
+/// Whether a page opens an address: `checkAddress` of `packages/a2ui/src/engine/address.ts`, for what a person sees.
+fn opens(url: &str) -> bool {
+    let hidden = |one: char| one.is_whitespace() || one.is_control() || one == '\\';
+    let lower = url.to_ascii_lowercase();
+    let host = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .and_then(|rest| rest.split(['/', '?', '#']).next());
+    !url.contains(hidden)
+        && host
+            .is_some_and(|host| !host.is_empty() && !host.starts_with(':') && !host.contains('@'))
+}
+
+/// A page refuses `mailto:` too (`PROFILE.md`, "Addresses"), and the Basic Catalog's guide accepts it. No instruction
+/// says so to a model. The checks count such a press, and the report names each one: the README says what that hides.
+fn is_mail(url: &str) -> bool {
+    url.to_ascii_lowercase().starts_with("mailto:")
 }
 
 /// The components that the root reaches. An update can leave one behind, because no message deletes a
@@ -273,130 +300,6 @@ fn reached(components: Vec<Value>) -> Vec<Value> {
         .into_iter()
         .filter(|component| found.contains(&id(component)))
         .collect()
-}
-
-/// The components of a surface with every tab and every dialog laid open, and with the values that only a
-/// browser formats left as they are.
-fn laid_open(components: &[Value]) -> Vec<Value> {
-    let mut open = Vec::new();
-    for component in components {
-        let id = component["id"].as_str().unwrap_or_default();
-        match component["component"].as_str() {
-            Some("Modal") => {
-                let children = json!([component["trigger"], component["content"]]);
-                open.push(json!({ "id": id, "component": "Column", "children": children }));
-            }
-            Some("Tabs") => {
-                let mut children = Vec::new();
-                for (at, tab) in component["tabs"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .enumerate()
-                {
-                    let title = format!("{id}__title_{at}");
-                    open.push(json!({ "id": title, "component": "Text", "text": unformatted(&tab["title"]) }));
-                    children.extend([json!(title), tab["child"].clone()]);
-                }
-                open.push(json!({ "id": id, "component": "Column", "children": children }));
-            }
-            _ => open.push(unformatted(component)),
-        }
-    }
-    open
-}
-
-/// A value with each call of a late function replaced by the argument that it formats.
-fn unformatted(value: &Value) -> Value {
-    match value {
-        Value::Array(items) => items.iter().map(unformatted).collect(),
-        Value::Object(members) => {
-            let name = members.get("@call").and_then(Value::as_str);
-            let argument = |name: &str| members.get("args").and_then(|args| args.get(name));
-            if let Some((_, read)) = LATE.iter().find(|(late, _)| Some(*late) == name) {
-                return match argument(read).map(unformatted) {
-                    Some(Value::Number(number)) => json!(number.to_string()),
-                    Some(other) => other,
-                    None => Value::Null,
-                };
-            }
-            if let (Some("formatString"), Some(Value::String(template))) = (name, argument("value"))
-            {
-                if let Some(plain) = plain_template(template) {
-                    return json!({ "@call": "formatString", "args": { "value": plain } });
-                }
-            }
-            let members = members.iter();
-            Value::Object(
-                members
-                    .map(|(key, value)| (key.clone(), unformatted(value)))
-                    .collect(),
-            )
-        }
-        other => other.clone(),
-    }
-}
-
-/// A template with each call of a late function replaced by its argument. `None` when it has none, or
-/// cannot be written again.
-fn plain_template(template: &str) -> Option<String> {
-    let parts = parse_template(template).ok()?;
-    if !parts.iter().any(has_late) {
-        return None;
-    }
-    let mut written = String::new();
-    for part in &parts {
-        match plain(part) {
-            Part::Text(text) => written.push_str(&text.replace("${", "\\${")),
-            other => written.push_str(&format!("${{{}}}", expression(&other)?)),
-        }
-    }
-    Some(written)
-}
-
-fn has_late(part: &Part) -> bool {
-    let Part::Call(name, arguments) = part else {
-        return false;
-    };
-    LATE.iter().any(|(late, _)| late == name) || arguments.iter().any(|(_, part)| has_late(part))
-}
-
-fn plain(part: &Part) -> Part {
-    let Part::Call(name, arguments) = part else {
-        return part.clone();
-    };
-    if let Some((_, read)) = LATE.iter().find(|(late, _)| late == name) {
-        let argument = arguments.iter().find(|(name, _)| name == read);
-        return argument.map_or(Part::Null, |(_, part)| plain(part));
-    }
-    let arguments = arguments.iter();
-    Part::Call(
-        name.clone(),
-        arguments
-            .map(|(name, part)| (name.clone(), plain(part)))
-            .collect(),
-    )
-}
-
-/// A part as it is written inside `${…}`.
-fn expression(part: &Part) -> Option<String> {
-    Some(match part {
-        Part::Null => "null".to_owned(),
-        Part::Bool(value) => value.to_string(),
-        Part::Number(number) => number.to_string(),
-        Part::Text(text) => format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'")),
-        Part::Path(path) => {
-            let fits = |one: char| one.is_alphanumeric() || "_@~/.-".contains(one);
-            path.chars().all(fits).then(|| path.clone())?
-        }
-        Part::Call(name, arguments) => {
-            let mut written = Vec::new();
-            for (name, part) in arguments {
-                written.push(format!("{name}:{}", expression(part)?));
-            }
-            format!("{name}({})", written.join(", "))
-        }
-    })
 }
 
 /// The components in a surface's HTML, without its frame and the block beside it.

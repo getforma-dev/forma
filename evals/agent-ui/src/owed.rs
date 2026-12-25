@@ -14,11 +14,12 @@
 //! |---|---|
 //! | `called` | Its name has the words, or one of a list |
 //! | `times` | There are at least so many of them |
+//! | `apart` | With `times`: so many of them send different things, so the application can tell which was pressed |
 //! | `value` | It shows that: `on` or `off`, exactly the chosen options, the number, the text |
 //! | `options` | It offers each of them |
 //! | `range` | It goes from the first to the second |
 //! | `off` | It cannot be pressed at first |
-//! | `sends` | A press sends something. With `event`, an event of that name. With `with`, its context has each entry: `null` stands for any value |
+//! | `sends` | A press sends an event or opens an address. With `event`, an event of that name. With `with`, its context has each entry: `null` stands for any value |
 //!
 //! Words are compared without regard to capitals, to the signs of Markdown and to the zeros that end a
 //! decimal. A number is never found inside a longer one.
@@ -135,7 +136,7 @@ fn fits(control: &Control, check: &Value, screen: &Screen) -> bool {
         "slider" => control.kind == Kind::Slider,
         "date" => control.kind == Kind::Date,
         "picture" => control.kind == Kind::Picture,
-        "any" => !matches!(control.kind, Kind::Button | Kind::Tab | Kind::Picture),
+        "any" => control.kind.is_input(),
         other => panic!("there is no kind of control {other:?}"),
     };
     let name = plain(&control.name);
@@ -143,7 +144,7 @@ fn fits(control: &Control, check: &Value, screen: &Screen) -> bool {
     let offered: Vec<String> = control.options.iter().map(|option| plain(option)).collect();
     let facts = check.as_object().expect("a check").iter();
     kind && facts.into_iter().all(|(fact, wants)| match fact.as_str() {
-        "control" | "times" => true,
+        "control" | "times" | "apart" => true,
         "called" => entries(wants)
             .iter()
             .any(|words| name.contains(words.as_str())),
@@ -229,13 +230,19 @@ pub fn holds(check: &Value, screen: &Screen) -> Result<(), String> {
         check.get("control").is_some(),
         "a check is reads, lacks, control or either: {check}"
     );
-    let found = screen
+    let mut found = Vec::new();
+    for control in screen
         .controls
         .iter()
-        .filter(|control| fits(control, check, screen))
-        .count();
+        .filter(|one| fits(one, check, screen))
+    {
+        let sent = screen.sends(control);
+        if check["apart"] != true || !found.contains(&sent) {
+            found.push(sent);
+        }
+    }
     let times = check.get("times").and_then(Value::as_u64).unwrap_or(1);
-    if u64::try_from(found).is_ok_and(|found| found >= times) {
+    if u64::try_from(found.len()).is_ok_and(|found| found >= times) {
         Ok(())
     } else {
         failed()

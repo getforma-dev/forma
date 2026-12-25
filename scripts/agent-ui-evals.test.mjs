@@ -7,6 +7,8 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'no
 import { join, resolve } from 'node:path';
 import { compileViews } from '@getforma/build/catalogs';
 import * as compiler from '@getforma/compiler';
+import { basicCatalog } from '@getforma/a2ui/basic';
+import { MessageProcessor, newBudget, resolveDynamic } from '@getforma/a2ui/engine';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const CATALOG = resolve(ROOT, 'packages/a2ui/tests/fixtures/workshop');
@@ -28,6 +30,20 @@ test('the compiled views of the workshop catalog are what its sources compile to
   assert.deepEqual(json(join(VIEWS, 'manifest.json')), manifest, 'write the views again');
   assert.deepEqual(readdirSync(VIEWS).sort(), [...names.map(name => `${name}.ir`), 'manifest.json'].sort());
   for (const name of names) assert(readFileSync(join(VIEWS, `${name}.ir`)).equals(modules.get(name)), `${name}.ir is not the module of ${name}.tsx: write the views again`);
+});
+
+test('a page in English writes the texts that the reader of the evaluation is held to', () => {
+  const { data, texts } = json(resolve(ROOT, 'evals/agent-ui/formats.json'));
+  const processor = new MessageProcessor({ catalogs: [basicCatalog], locale: 'en-US', timeZone: 'UTC' });
+  processor.processMessages({ version: '1.0', createSurface: { surfaceId: 's', catalogId: basicCatalog.id, components: [{ id: 'root', component: 'Column', children: [] }], dataModel: data } });
+  const surface = processor.surface('s');
+  const written = value => resolveDynamic(value, { surface, scope: { path: '/' }, read: path => surface.dataModel.get(path), isUserActivated: false, inAction: false, budget: newBudget() });
+  // Intl puts spaces of several kinds, which differ between its versions.
+  for (const [call, text] of texts) {
+    if (text === null) assert.throws(() => written(call), { code: 'EXPRESSION_ERROR' }, JSON.stringify(call));
+    else assert.equal(written(call).replace(/\s/g, ' '), text, JSON.stringify(call));
+  }
+  assert.ok(texts.length > 30);
 });
 
 test('the requests are thirty: ten of the study, ten for the Basic Catalog, ten for an application, half of the new ones held back', () => {

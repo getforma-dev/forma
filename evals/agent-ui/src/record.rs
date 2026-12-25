@@ -5,7 +5,7 @@
 //! cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- record --out <file.jsonl> [--open | --held]
 //!     [--only b01,w03] [--plan claude-haiku-5-5:2+1,claude-sonnet-5-6:2+1,claude-opus-5-6:1+0] [--calls 300] [--ledger <file>]
 //! cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- report <file.jsonl>... [--each]
-//! cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- told
+//! cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- told <file.jsonl>...
 //! ```
 //!
 //! `print <id>` shows what a model is told for a request, `said <file.jsonl> <run>` what it was told in each
@@ -29,6 +29,10 @@
 
 #[allow(unreachable_pub, dead_code)]
 mod corpus;
+#[allow(unreachable_pub, dead_code)]
+mod format;
+#[allow(unreachable_pub, dead_code)]
+mod open;
 #[allow(unreachable_pub, dead_code)]
 mod owed;
 #[allow(unreachable_pub, dead_code)]
@@ -56,7 +60,7 @@ use forma_a2ui::agent::{
 use serde_json::{json, Value};
 
 use corpus::{Corpus, Request};
-use replay::{now, runs_of, told_in_all, word};
+use replay::{asked, now, repairs_in_all, runs_of, told_in_all, word};
 
 /// The name under which the command line offers the schema of an answer as a tool.
 const OFFERED_AS: &str = "StructuredOutput";
@@ -534,7 +538,11 @@ fn main() -> Result<(), String> {
             Ok(())
         }
         Some("told") => {
-            println!("{}", told_in_all(&Corpus::load()));
+            // The two names of `recording/told.json`, for the text of today and these recorded answers.
+            let corpus = Corpus::load();
+            let files = arguments[1..].iter();
+            let runs: Vec<Value> = files.flat_map(|file| runs_of(&std::fs::read_to_string(file).unwrap_or_else(|error| panic!("{file}: {error}")))).collect();
+            println!("{:#}", json!({ "told": told_in_all(&corpus), "repairs": repairs_in_all(&corpus, &runs) }));
             Ok(())
         }
         Some("print") => {
@@ -576,12 +584,7 @@ fn main() -> Result<(), String> {
             let (file, name) = (arguments.get(1).ok_or("said needs <file.jsonl> <run>")?, arguments.get(2).ok_or("said needs <file.jsonl> <run>")?);
             let runs = runs_of(&std::fs::read_to_string(file).map_err(|error| error.to_string())?);
             let run = runs.iter().find(|run| run["run"] == name.as_str()).ok_or("no such run")?;
-            let request = corpus.request(run["request"].as_str().unwrap_or_default());
-            let kit = corpus.kit(request);
-            let kit = if run["how"] == "stream" { &kit.streaming } else { &kit.whole };
-            let model = forma_a2ui::agent::Recorded::new(replay::replies(run));
-            let _ = now(kit.draw(&model, &mut corpus.page(request), &corpus.drawing(request), &mut Vec::new()));
-            for (call, asked) in model.asked().iter().enumerate() {
+            for (call, asked) in asked(&corpus, run).1.iter().enumerate() {
                 let said = asked.messages.iter().filter_map(|message| match message {
                     Message::User(text) => Some(text.as_str()),
                     _ => None,
@@ -590,6 +593,6 @@ fn main() -> Result<(), String> {
             }
             Ok(())
         }
-        _ => Err("usage: record_surfaces record --out <file.jsonl> ... | report <file.jsonl>... [--each] | told | print <id> | said <file.jsonl> <run> | screen <file.jsonl> <run>".to_owned()),
+        _ => Err("usage: record_surfaces record --out <file.jsonl> ... | report <file.jsonl>... [--each] | told <file.jsonl>... | print <id> | said <file.jsonl> <run> | screen <file.jsonl> <run>".to_owned()),
     }
 }
