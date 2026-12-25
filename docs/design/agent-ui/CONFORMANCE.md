@@ -115,8 +115,10 @@ It runs with the crate's tests, with no model, no key and no network, in about t
 | An answer that the checks refuse reaches a page | Never | None |
 | The first answer is valid | At least 95 % | 205 (97.6 %) |
 | An answer is valid after at most two repairs | At least 98 % | 210 (100 %) |
-| A person finds everything that the request is owed | At least 90 % | 210 (100 %) |
-| A request that no run serves | None | None |
+| A person finds everything that the request is owed | At least 90 % | 210 (100 %). 202 without the `mailto:` buttons |
+| A request that no run serves | None | None. `b01` without the `mailto:` buttons |
+
+The gate is open until this is settled: a page refuses a `mailto:` address, and the last two counts take such a button as working. [`evals/agent-ui`](../../../evals/agent-ui/README.md) says what closes it.
 
 The test also fails when what a model is told has changed since the recording, and says how to record again. It sends the same answers through `ModelKit::stream` in random pieces, which have to end in the same surface.
 
