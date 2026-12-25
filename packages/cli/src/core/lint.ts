@@ -51,7 +51,7 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
-import { appImports, BUILD_EXTENSIONS, filesTried, isFile, jsonError, RELATIVE, type AppImports, type NotStrict, type Unused } from './app-imports.js';
+import { appImports, BUILD_EXTENSIONS, filesTried, folderListings, isFile, jsonError, RELATIVE, type AppImports, type Listed, type NotStrict, type Unused } from './app-imports.js';
 import { BUNDLE_FAILURE, missingEntry } from './compiler.js';
 import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
@@ -692,10 +692,10 @@ function analyzeCached(file: string): FileAnalysis | null {
   return 'why' in read ? null : read;
 }
 
-/** Whether a file is at `p`; a path that may not be looked at counts as one. */
-function maybeFile(p: string): boolean {
+/** Whether the build finds a file at `p`; a path that may not be looked at counts as one. */
+function maybeFile(p: string, listed: Listed): boolean {
   try {
-    return !statSync(p).isDirectory();
+    return !statSync(p).isDirectory() && listed(p);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     return code !== 'ENOENT' && code !== 'ENOTDIR';
@@ -703,14 +703,17 @@ function maybeFile(p: string): boolean {
 }
 
 /** Whether the app's build finds a file for a relative import (or a path in build.ts), as esbuild resolves one (BB-169). */
-function buildResolves(fromDir: string, specifier: string): boolean {
+function buildResolves(fromDir: string, specifier: string, listed: Listed): boolean {
   // A `?query` or `#hash` is tried as part of the name, and then without.
   return [specifier, specifier.replace(/[?#].*$/, '')].some((name) => {
     const base = path.resolve(fromDir, name);
     const index = BUILD_EXTENSIONS.slice(1).map((ext) => path.join(base, `index${ext}`));
-    return [...filesTried(base), ...index, path.join(base, 'package.json')].some(maybeFile);
+    return [...filesTried(base), ...index, path.join(base, 'package.json')].some((p) => maybeFile(p, listed));
   });
 }
+
+/** Whether only the Unicode form of its name keeps the build from a file that it does not find (BB-280). */
+const otherForm = (fromDir: string, specifier: string): boolean => buildResolves(fromDir, specifier, () => true);
 
 /** The extensions esbuild loads with no `loader` option, as it compares them: by case (BB-184). */
 const BUILD_LOADERS = new Set(['.js', '.cjs', '.mjs', '.jsx', '.ts', '.cts', '.mts', '.tsx', '.css', '.json', '.txt']);
@@ -825,7 +828,7 @@ export function reactiveReadsFrom(
       const lead = leads(dir, at.specifier);
       if (built) leads.notStrict(dir, at.specifier).forEach((bad) => hooks.onManifest?.(bad));
       // A file, which the build opens; else there is none, or only a folder outside the app root.
-      if (lead !== null && 'file' in lead && isFile(lead.file)) {
+      if (lead !== null && 'file' in lead && isFile(lead.file) && leads.listed(lead.file)) {
         const loaded = at.attributes ? null : unloadable(lead.file);
         if (loaded !== null) hooks.onNoLoader?.(file, at, loaded, byName || lead.byName);
         const own = built ? inApp(lead.file, root) : null;
@@ -833,7 +836,7 @@ export function reactiveReadsFrom(
           if (path.extname(own) === '.json' && (!at.attributes || at.type === 'json')) hooks.onJson?.(own, byName || lead.byName);
           leads.notStrict(path.dirname(own)).forEach((bad) => hooks.onManifest?.(bad));
         }
-      } else if (!at.handled && RELATIVE.test(at.specifier) && !buildResolves(dir, at.specifier)) hooks.onUnresolved?.(file, at, byName);
+      } else if (!at.handled && RELATIVE.test(at.specifier) && !buildResolves(dir, at.specifier, leads.listed)) hooks.onUnresolved?.(file, at, byName);
     }
     for (const specifier of [...analysis.imports, ...required.filter((at) => at.unused).map((at) => at.specifier)]) {
       const lead = leads(dir, specifier);
@@ -904,10 +907,13 @@ function noLoader(file: string, ctx: PathContext): string {
   return `No loader is configured for ${ext.startsWith('"') ? ext : `"${ext}"`} files: ${projectPath(file, ctx)}`;
 }
 
-/** esbuild's words for a file that is not there. */
-function notResolved(specifier: string): string {
+/** What a reader cannot see: the two names look the same. */
+const OTHER_FORM = 'its folder holds that name in another Unicode form';
+
+/** esbuild's words for a file that is not there for an import in the folder `dir`, and why where that does not show. */
+function notResolved(specifier: string, dir: string): string {
   const shown = projectText(specifier);
-  return `Could not resolve ${shown.startsWith('"') ? shown : `"${shown}"`}`;
+  return `Could not resolve ${shown.startsWith('"') ? shown : `"${shown}"`}${otherForm(dir, specifier) ? `: ${OTHER_FORM}` : ''}`;
 }
 
 /** Where build.ts names `outfile`, for CHECK-102's location: its first quoted occurrence. */
@@ -972,6 +978,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   // `browser`: the page is not server-rendered, so only this layer reads it.
   const files: Array<{ page: string; file: string; browser: boolean }> = [];
   const seenFiles = new Set<string>();
+  const listed = folderListings();
   for (const e of config.entryPoints) {
     const own = [path.resolve(base, e.entry)];
     const ssrEntry = config.ssrEntryPoints[e.page];
@@ -982,6 +989,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       if (!contained(e.page, file)) continue;
       const browser = !(ssrBuild && e.ssr);
       if (browser && !existsSync(file)) layer.diagnostics.push(missingEntry('lint', e.page, file));
+      else if (browser && !listed(file)) layer.diagnostics.push({ ...missingEntry('lint', e.page, file), message: `build.ts names this entry, but ${OTHER_FORM}` });
       else files.push({ page: e.page, file, browser });
     }
   }
@@ -1002,8 +1010,8 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   // BB-169: a navigation group's client file, which the build bundles with the
   // group's pages. A note, though the build fails: check-fast.test.ts holds check to exit 0 of one.
   for (const { client, line, column } of ssrBuild ? (config.navigationClients ?? []) : []) {
-    if (!isInsideRel(path.relative(project.root, path.resolve(base, client))) || buildResolves(base, client)) continue;
-    add({ layer: 'lint', code: BUNDLE_FAILURE, strict: false, page: '', file: config.file, line, column, message: notResolved(client) });
+    if (!isInsideRel(path.relative(project.root, path.resolve(base, client))) || buildResolves(base, client, listed)) continue;
+    add({ layer: 'lint', code: BUNDLE_FAILURE, strict: false, page: '', file: config.file, line, column, message: notResolved(client, base) });
   }
 
   // CHECK-103: pages the reader could not find are named once, on build.ts.
@@ -1029,7 +1037,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   } else {
     const unparsed = new Set<string>();
     const packages = linkedPackages(project);
-    const leads = appImports(project.root, packages);
+    const leads = appImports(project.root, packages, listed);
     const linked = new Set<string>();
     const jsons = new Set<string>();
     const manifests = new Set<string>();
@@ -1081,7 +1089,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
           layer.unparsed.push({ page, ...at });
         },
         onUnresolved: (importer, { specifier, line, column }, byName) => {
-          if (browser || byName) add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: notResolved(specifier) });
+          if (browser || byName) add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: notResolved(specifier, path.dirname(realOrNull(importer) ?? importer)) });
         },
         onNoLoader: (importer, { line, column }, loaded, byName) => {
           if (browser || byName) add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: noLoader(loaded, ctx) });
