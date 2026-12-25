@@ -1,30 +1,44 @@
 /** The TypeScript and the data that are written for a catalog: the types a view draws with, the page's parts, and the server's notes. */
 import type { CheckTable } from './checks.ts';
 import { isAbsent, type Given, type GivenField } from './derive.ts';
-import { CHECKED, EVERY, type Derived, type ReadCatalog, type ReadComponent } from './read.ts';
+import { CHECKED, EVERY, listAt, type Derived, type ReadCatalog, type ReadComponent } from './read.ts';
 import { doc, key, literal, placeName, tableRows } from './typescript.ts';
 
 const block = (fields: readonly string[]): string => (fields.length === 0 ? '{}' : `{ ${fields.join('; ')} }`);
 const entries = (record: Readonly<Record<string, string | number | boolean>>): string => `{ ${Object.entries(record).map(([name, value]) => `${key(name)}: ${literal(value)}`).join(', ')} }`;
 
-/** The TypeScript type of a value. `more` are fields that each row of a list has beside its own. */
-function typeOf(type: Given, more: readonly string[] = []): string {
-  if (type.kind === 'object') return block([...type.fields.map(field => typed(field)), ...more]);
+/** The fields that a rule gives each row of a list, by the list's dotted path. */
+type Worked = (list: string) => readonly string[];
+const NOTHING: Worked = () => [];
+
+/** The TypeScript type of a value. `path` is its name, with a dot before each field: the rows of a list there have what `worked` gives them beside their own. */
+function typeOf(type: Given, path = '', worked = NOTHING): string {
+  if (type.kind === 'object') return block(type.fields.map(field => typed(field, `${path}.${field.name}`, worked)));
   if (type.kind === 'list') {
-    const item = typeOf(type.item, more);
+    const item = type.item.kind === 'object' ? block([...type.item.fields.map(field => typed(field, `${path}.${field.name}`, worked)), ...worked(path)]) : typeOf(type.item);
     return / \| /.test(item) && type.item.kind !== 'object' ? `(${item})[]` : `${item}[]`;
   }
   return type.values?.map(literal).join(' | ') ?? type.kind;
 }
-const typed = (field: GivenField, more?: readonly string[]): string => `${key(field.name)}${isAbsent(field) ? '?' : ''}: ${typeOf(field.type, more)}`;
+const typed = (field: GivenField, path = field.name, worked = NOTHING): string => `${key(field.name)}${isAbsent(field) ? '?' : ''}: ${typeOf(field.type, path, worked)}`;
 const typedRule = ({ name, type, absent }: Derived): string => `${key(name)}${absent ? '?' : ''}: ${typeOf(type)}`;
+
+/** The type of one row of the list at a dotted path: `TableProps['data']['rows'][number]['cells'][number]`. */
+function rowOf({ name, settings }: Pick<ReadComponent, 'name' | 'settings'>, list: string): string {
+  return list.split('.').reduce((written, part, index, parts) => {
+    const here = listAt(settings, parts.slice(0, index + 1).join('.')).type;
+    return `${written}[${literal(part)}]${here?.kind === 'list' ? '[number]' : ''}`;
+  }, `${name}Props`);
+}
 
 /** For each component with a view: `<Name>Props`, `<Name>Handlers`, and `<Name>Derive` for the functions of its `inPage` values. */
 export function emitProps(components: readonly ReadComponent[]): string {
-  return components.filter(({ browserOnly }) => !browserOnly).map(({ name, doc: about, settings, state, derived, checks }) => {
+  return components.filter(({ browserOnly }) => !browserOnly).map(component => {
+    const { name, doc: about, settings, state, derived, checks } = component;
     const states = Object.entries(state).map(([own, first]) => `${key(own)}: ${typeof first}`);
+    const worked: Worked = path => derived.filter(({ list }) => list === path).map(typedRule);
     const lines = [
-      ...settings.map(field => `${doc(field.doc, '  ')}  ${typed(field, derived.filter(({ list }) => list === field.name).map(typedRule))};\n`),
+      ...settings.map(field => `${doc(field.doc, '  ')}  ${typed(field, field.name, worked)};\n`),
       ...states.map(field => `  /** State of the page. */\n  ${field};\n`),
       ...derived.filter(({ list }) => list === undefined).map(rule => `  /** Worked out from the others. */\n  ${typedRule(rule)};\n`),
       ...Object.entries({ ...(checks && CHECKED), ...EVERY }).map(([own, kind]) => `  ${own}: ${kind};\n`),
@@ -32,7 +46,7 @@ export function emitProps(components: readonly ReadComponent[]): string {
     const written = [...settings.filter(({ bound }) => bound).map(field => `${key(field.name)}: ${typeOf(field.type)}`), ...states];
     const raised = settings.filter(({ type }) => type.kind === 'boolean' && type.role === 'action').map(field => literal(field.name));
     const later = derived.filter(({ first }) => first !== undefined)
-      .map(({ target, list, type }) => `  ${key(target)}: (props: ${name}Props${list === undefined ? '' : `, row: ${name}Props[${literal(list)}][number]`}) => ${typeOf(type)};\n`);
+      .map(({ target, list, type }) => `  ${key(target)}: (props: ${name}Props, row: ${list === undefined ? 'undefined' : rowOf(component, list)}, page: PageLocale) => ${typeOf(type)};\n`);
     return `${doc(about)}export interface ${name}Props {\n${lines.join('')}}\n`
       + `export type ${name}Handlers = Handlers<${name}Props, ${block(written)}, ${raised.join(' | ') || 'never'}>;\n`
       + (later.length > 0 ? `export interface ${name}Derive {\n${later.join('')}}\n` : '');
@@ -69,7 +83,7 @@ export function emitPage({ id, components }: ReadCatalog, { header, runtime, typ
     const inside = Object.fromEntries(settings.flatMap(each => (each.inside === undefined ? [] : [[each.name, each.inside]])));
     const first = Object.fromEntries(derived.flatMap(each => (each.first === undefined ? [] : [[each.target, each.first]])));
     const rules = derived.flatMap(({ target, list, expression }) => (expression === undefined ? [] : [
-      `        ${key(target)}: ${list === undefined ? 'props' : `(props, row: ${name}Props[${literal(list)}][number]${/\bhas\(/.test(expression) ? ', has' : ''})`} => ${expression},\n`,
+      `        ${key(target)}: ${list === undefined ? 'props' : `(props, row: ${rowOf(component, list)}${/\bhas\(/.test(expression) ? ', has' : ''})`} => ${expression},\n`,
     ]));
     const some = (field: string, record: Readonly<Record<string, string | number | boolean>>): string[] => (Object.keys(record).length > 0 ? [`${field}: ${entries(record)}`] : []);
     const lines = [

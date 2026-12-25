@@ -37,7 +37,7 @@ export const CHECKED = { invalid: 'boolean', error: 'string', hint: 'string' } a
 const RESERVED = ['id', 'component', ...Object.keys(EVERY)];
 /** What `types.ts` writes or uses beside the shared types: some for each component, and some once. */
 const WRITTEN = ['Props', 'Handlers', 'Derive'];
-const USED = ['Handlers', 'Record', 'NonNullable'];
+const USED = ['Handlers', 'PageLocale', 'Record', 'NonNullable'];
 
 const isObject = (value: unknown): value is JsonSchema => typeof value === 'object' && value !== null && !Array.isArray(value);
 const own = <T>(record: Readonly<Record<string, T>>, name: string): T | undefined => (Object.hasOwn(record, name) ? record[name] : undefined);
@@ -175,7 +175,7 @@ function readComponent(name: string, schema: RawSchema, notes: Drawing, model: M
         settings.push({ ...each, bound: false, inside: field.name });
       }
     }
-    for (const list of Object.keys(keys)) if (!keyed.has(list)) refuse(`keys names "${list}", which is not a list of objects. There is ${names(keyed)}`);
+    for (const list of Object.keys(keys)) if (!keyed.has(list)) refuse(`keys names "${list}", which is not a list of objects. There is ${names([...keyed].sort())}`);
   }
 
   const sources = new Map<string, Source>([
@@ -189,14 +189,14 @@ function readComponent(name: string, schema: RawSchema, notes: Drawing, model: M
     let row: RowsOf | undefined;
     if (dot !== -1) {
       const list = target.slice(0, dot);
-      const rows = settings.find(each => each.name === list)?.type;
-      if (rows?.kind !== 'list' || rows.key === undefined || rows.item.kind !== 'object') return refuse(`derive["${target}"]: "${list}" is not a list of objects. There is ${names(settings.filter(each => each.type.kind === 'list' && each.type.key !== undefined).map(each => each.name))}`, rule.at);
+      const { type: rows, inRows } = listAt(settings, list);
+      if (rows?.kind !== 'list' || rows.key === undefined || rows.item.kind !== 'object') return refuse(`derive["${target}"]: "${list}" is not a list of objects. There is ${names([...keyed].sort())}`, rule.at);
       const fields = new Map<string, Source>([
         ...rows.item.fields.map((field): [string, Source] => [field.name, { type: field.type, absent: isAbsent(field) }]),
         ...derived.filter(each => each.list === list).map((each): [string, Source] => [each.name, each]),
       ]);
       if (fields.has(own)) refuse(`derive["${target}"] is already a field of the row. Choose another name`, rule.at);
-      row = { list, key: rows.key, fields };
+      row = { list, key: rows.key, fields, inRows };
     }
     derived.push({ target, name: own, ...(row && { list: row.list }), ...('inPage' in rule && { first: rule.inPage }), ...evaluate(target, rule, sources, row, refuse) });
   }
@@ -217,6 +217,21 @@ function readComponent(name: string, schema: RawSchema, notes: Drawing, model: M
     },
     allowedParents: limitOf(schema, 'allowedParents'), allowedChildren: limitOf(schema, 'allowedChildren'),
   };
+}
+
+/**
+ * What stands at a dotted path below the settings: "data.rows.cells" is the list `cells` in each row of `rows` in the
+ * setting `data`. `inRows` says that the way there leads through the rows of another list.
+ */
+export function listAt(settings: readonly Setting[], path: string): { readonly type: Given | undefined; readonly inRows: boolean } {
+  const [first, ...way] = path.split('.');
+  let type = settings.find(each => each.name === first && each.inside === undefined)?.type;
+  let inRows = false;
+  for (const name of way) {
+    if (type?.kind === 'list') { inRows = true; type = type.item; }
+    type = type?.kind === 'object' ? type.fields.find(field => field.name === name)?.type : undefined;
+  }
+  return { type, inRows };
 }
 
 /** What stands in the document for "not written here": a path or a call. */

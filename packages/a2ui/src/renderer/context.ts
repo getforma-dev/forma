@@ -16,7 +16,7 @@ import { DoubleClicks, happensElsewhere } from './double-click.js';
 import type { Held, References, View } from './kernel.js';
 import { wordsFor, type Messages } from './messages.js';
 import { tracked } from './tracked.js';
-import type { Count, RenderContext, WritableBinding } from './types.js';
+import type { Count, PageLocale, RenderContext, WritableBinding } from './types.js';
 
 /** Keeps the components it is given drawn. The kernel's own, handed in because the kernel makes the contexts. */
 export type Place = (view: View, parent: Held, property: string, references: References) => Node;
@@ -230,6 +230,10 @@ export class Context implements RenderContext {
 
   get messages(): Messages | undefined {
     return this.view.messages;
+  }
+
+  get page(): PageLocale {
+    return this.view.surface.environment;
   }
 
   adopting(): boolean {

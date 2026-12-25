@@ -126,6 +126,48 @@ describe('the compiled views of a catalog', () => {
     expect(readdirSync(join(root, 'catalogs/notes')).sort()).toEqual(['Note.ts', 'Pile.ts', 'catalog.ts', 'generated']);
   });
 
+  it('come out of a package that brings a catalog: its views and notes under its id, and its document at the path of its id', async () => {
+    const { root, dist, write, read, config } = application();
+    const id = 'https://packages.example/catalogs/charts/v1/catalog.json';
+    const notes = { Bars: { keys: { bars: 'name' } } };
+    const document = JSON.stringify({ catalogId: id, components: {} });
+    const install = (): void => {
+      write('node_modules/@acme/charts/package.json', JSON.stringify({ name: '@acme/charts', version: '1.0.0', type: 'module', exports: { './views.json': './dist/views.json' } }));
+      write('node_modules/@acme/charts/dist/views.json', JSON.stringify({ id, server: notes, views: { Bars: 'views/Bars.ir' }, document: 'catalog.json' }));
+      write('node_modules/@acme/charts/dist/views/Bars.ir', 'as it was released');
+      write('node_modules/@acme/charts/dist/catalog.json', document);
+    };
+    const named = { ...config, catalogs: [...config.catalogs!, '@acme/charts'] };
+    // In an application of its own: Node remembers where it found no package.
+    const without = application();
+    await expect(build({ ...without.config, catalogs: [...without.config.catalogs!, '@acme/charts'] })).rejects.toThrow("BUILD-809 catalogs names '@acme/charts', and no @acme/charts that can give a server the views of its catalog is installed where the build looks for it. Install one that has ./views.json in the application, or take '@acme/charts' out of catalogs");
+    expect(existsSync(without.dist)).toBe(false);
+
+    install();
+    const { manifest } = await build(named);
+    expect(Object.keys(manifest.catalogs!)).toEqual([ID, id, BASIC]);
+    const { views, server } = manifest.catalogs![id]!;
+    expect(server).toEqual(notes);
+    const bytes = readFileSync(join(dist, views.Bars!));
+    expect(bytes.toString()).toBe('as it was released');
+    expect(views).toEqual({ Bars: `Bars.${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.ir` });
+    expect(manifest.assets[views.Bars!]).toEqual({ immutable: true, integrity: digest(bytes) });
+    expect(read('dist/catalogs/charts/v1/catalog.json')).toBe(document);
+    expect(manifest.assets['catalogs/charts/v1/catalog.json']).toMatchObject({ integrity: digest(Buffer.from(document)) });
+    // Nothing is written into the package or beside the application's own catalog for it.
+    expect(readdirSync(join(root, 'node_modules/@acme/charts/dist')).sort()).toEqual(['catalog.json', 'views', 'views.json']);
+
+    // Without a server, the document alone. And the application's own catalog of that id goes before the package's.
+    const plain = await build({ ...named, ssr: false });
+    expect(plain.manifest.catalogs).toBeUndefined();
+    expect(read('dist/catalogs/charts/v1/catalog.json')).toBe(document);
+    write('catalogs/notes/catalog.ts', CATALOG.replace(ID, id));
+    const both = await build(named);
+    expect(Object.keys(both.manifest.catalogs!)).toEqual([id, BASIC]);
+    expect(Object.keys(both.manifest.catalogs![id]!.views)).toEqual(['Note', 'Pile']);
+    expect(JSON.parse(read('dist/catalogs/charts/v1/catalog.json'))).toMatchObject({ title: 'Notes' });
+  });
+
   it('have the same bytes in another folder, and a change in one view changes one module', async () => {
     const [one, other] = [application(), application()];
     const first = await build(one.config);

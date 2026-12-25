@@ -159,6 +159,13 @@ export interface BuildConfig {
    * Basic Catalog's views for its server. No file is written and no document is
    * served. Beside a `catalog.ts` the name changes nothing, and without `ssr` it
    * does nothing, which the build says.
+   *
+   * A catalog that another package brings is named in the same way, with its
+   * scope: `catalogs: ['@getforma/a2ui-data']`. The package has `./views.json`,
+   * which names the catalog's id, its notes for a server, its compiled views and
+   * its document. The document goes into the output at the path of its id, and
+   * with `ssr` the manifest lists the views. `BUILD-809` when the package is not
+   * installed or has no `./views.json`.
    */
   catalogs?: readonly string[];
   /** Directory containing .woff2 font files to copy */

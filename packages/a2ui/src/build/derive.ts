@@ -24,7 +24,7 @@ export const isAbsent = ({ required, type, default: fallback }: GivenField): boo
 /** What a rule can name: the settings, the states with their first values, and in a list the fields of the row. */
 export interface Source { readonly type: Given; readonly absent: boolean; /** Of a state. */ readonly first?: Value }
 export type Sources = ReadonlyMap<string, Source>;
-export interface RowsOf { readonly list: string; readonly key: string; readonly fields: Sources }
+export interface RowsOf { readonly list: string; readonly key: string; readonly fields: Sources; /** The list is in each row of another one, so no one path from the settings leads to it. */ readonly inRows?: boolean }
 type Refuse = (message: string, at?: Trace) => never;
 
 export const names = (all: Iterable<string>): string => [...all].join(', ') || 'none';
@@ -44,8 +44,9 @@ export function evaluate(target: string, rule: Rule, props: Sources, row: RowsOf
     const [key, setting] = [member('row', row.key), member('props', rule.keyIn)];
     if (source.type.kind === 'list') return { type: { kind: 'boolean' }, absent: false, expression: `has(${setting}, ${key})` };
     if (source.first === undefined) return { type: { kind: 'boolean' }, absent: false, expression: `${key} === ${setting}` };
+    if (row.inRows) return refuse(`${said}: "${rule.keyIn}" is a state, and "${row.list}" is a list in each row of another. A state that names no row counts as its first value, and here nobody could say of which list. Bind a setting instead`, rule.at);
     // A state can outlive the row it names. It then counts as its first value.
-    return { type: { kind: 'boolean' }, absent: false, expression: `${key} === (has(${member('props', row.list)}, ${setting}, ${literal(row.key)}) ? ${setting} : ${literal(source.first)})` };
+    return { type: { kind: 'boolean' }, absent: false, expression: `${key} === (has(${row.list.split('.').reduce(member, 'props')}, ${setting}, ${literal(row.key)}) ? ${setting} : ${literal(source.first)})` };
   }
 
   const results: Value[] = [];

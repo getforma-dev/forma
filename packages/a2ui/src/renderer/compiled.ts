@@ -8,7 +8,7 @@ import { dress, keepControls, keepPressable } from './element.js';
 import { listen } from './gestures.js';
 import type { Messages } from './messages.js';
 import type { CatalogParts, ComponentParts, Has } from './parts.js';
-import type { ComponentImplementation, Count, RenderContext, WritableBinding } from './types.js';
+import type { ComponentImplementation, Count, PageLocale, RenderContext, WritableBinding } from './types.js';
 import { formsOf, kindsOf, type Get, type Kind, type Rule } from './values.js';
 
 /** A catalog that a page can draw, from the parts that the generator wrote. */
@@ -58,7 +58,7 @@ function compiled(schema: Schema, parts: ComponentParts<never>): ComponentImplem
     if (set === undefined) sets.set(list, set = new Set<unknown>(field === undefined ? list : list.map(each => each[field])));
     return set.has(value);
   };
-  const rules = Object.entries({ ...derive, ...later } as Record<string, (props: object, row?: object, has?: Has) => unknown>).map(([target, work]): Rule => {
+  const rules = Object.entries({ ...derive, ...later } as Record<string, (props: object, row?: object, has?: Has | PageLocale) => unknown>).map(([target, work]): Rule => {
     const dot = target.lastIndexOf('.');
     return {
       list: target.slice(0, Math.max(dot, 0)), name: target.slice(dot + 1),
@@ -66,7 +66,7 @@ function compiled(schema: Schema, parts: ComponentParts<never>): ComponentImplem
         if (!Object.hasOwn(first, target)) return work(props, row, has);
         if (context.adopting()) return first[target];
         try {
-          return work(props, row);
+          return work(props, row, context.page);
         } catch (detail) {
           // Thrown on, it would take the row off the page and keep it off.
           context.report({ code: 'DATA_ERROR', level: 'warning', path: `/${target.replaceAll('.', '/')}`, detail, message: `Component "${context.componentId}": "${target}" could not be worked out, and has its first value.` });
