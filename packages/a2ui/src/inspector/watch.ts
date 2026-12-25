@@ -8,7 +8,7 @@ import { isObject } from '../engine/json.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import type { SurfaceModel } from '../engine/surface.js';
 import { stateOf } from './engine.js';
-import { textOf, type Log, type LoggedRun, type LoggedStep } from './log.js';
+import { bodyOf, textOf, valueOf, type Log, type LoggedRun, type LoggedStep } from './log.js';
 import { Meter, type FrameOf } from './meter.js';
 
 /** The part of `AgUiClient` that is read. By its shape, so that a page without `@getforma/ag-ui` needs none of its types. */
@@ -50,6 +50,11 @@ function around<A extends unknown[], R>(target: object, name: string, ours: (ori
   };
 }
 
+function lastOf<T>(items: readonly T[], isIt: (item: T) => boolean): T | undefined {
+  for (let index = items.length - 1; index >= 0; index -= 1) if (isIt(items[index] as T)) return items[index];
+  return undefined;
+}
+
 const textOfDetail = (detail: unknown): string => {
   try {
     return (detail instanceof Error ? `${detail.name}: ${detail.message}` : textOf(detail) ?? String(detail));
@@ -76,11 +81,27 @@ export function watch(log: Log, { processor, client, frameOf }: Watched): () => 
   let isCounting = false;
   let last: LoggedStep | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** The messages that the page may not have drawn yet, with the components that each names. */
+  let undrawn: { readonly step: LoggedStep; readonly ids: ReadonlySet<unknown> }[] = [];
 
   const step = (more: Pick<LoggedStep, 'call' | 'by'> & Partial<LoggedStep>): LoggedStep => {
     const added = log.steps.add({ ...log.stamp(), ...(event !== undefined && { event }), ...more });
     log.changed();
     return added;
+  };
+
+  /**
+   * The step that a report is about. The page draws after a message was read, and often after several, so an error from
+   * there belongs to the last message for its surface, and before that to one that sent its component just now.
+   */
+  const causeOf = ({ surfaceId, componentId }: A2uiReport): LoggedStep | undefined => {
+    // The engine is reading this message, or ending a run.
+    if (current && (isJudged || current.end)) return current;
+    const { items } = log.steps;
+    const surface = short(surfaceId);
+    const named = componentId === undefined ? undefined : lastOf(undrawn, ({ step, ids }) => !step.refused && step.about === surface && ids.has(componentId));
+    // An end without a surface is one for all of them.
+    return named?.step ?? lastOf(items, ({ refused, about, surfaceId, end }) => !refused && (about ?? surfaceId ?? (end && surface)) === surface) ?? items.at(-1);
   };
 
   /** Writes down what the page calls each surface that it shows. */
@@ -122,7 +143,10 @@ export function watch(log: Log, { processor, client, frameOf }: Watched): () => 
         const step = log.steps.items.at(-1);
         last = step?.call === calls ? step : undefined;
         // Some of the drawing is done in the microtasks after a call.
-        timer = setTimeout(() => quietly(count));
+        timer = setTimeout(() => {
+          undrawn = [];
+          quietly(count);
+        });
       });
     }
   };
@@ -142,6 +166,10 @@ export function watch(log: Log, { processor, client, frameOf }: Watched): () => 
             const text = textOf(value);
             current = step({ call, by: 'agent', ...(text !== undefined && { text }) });
             isJudged = true;
+            // From the text: to read the message itself once more could run code of the page.
+            const { surfaceId, components } = bodyOf(valueOf(text)) ?? {};
+            if (typeof surfaceId === 'string') current.about = short(surfaceId);
+            if (Array.isArray(components)) undrawn.push({ step: current, ids: new Set(components.map(component => (isObject(component) ? component.id : undefined))) });
           });
         }
         return value;
@@ -198,7 +226,7 @@ export function watch(log: Log, { processor, client, frameOf }: Watched): () => 
   stops.push(processor.onReport((report: A2uiReport) => quietly(() => {
     const { detail, code, level, origin, message, surfaceId, path, componentId } = report;
     if (current && isJudged && level === 'error' && origin !== 'host') current.refused = true;
-    const about = current ?? log.steps.items.at(-1);
+    const about = causeOf(report);
     log.reports.add({
       ...log.stamp(), ...(about && { step: about.seq }), code, level, origin, message: short(message), surfaceId: short(surfaceId),
       ...(path !== undefined && { path: short(path) }), ...(componentId !== undefined && { componentId: short(componentId) }), ...(detail !== undefined && { detail: short(textOfDetail(detail)) }),

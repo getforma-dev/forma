@@ -23,7 +23,7 @@ export function problemsTab(desk: Desk): Tab {
     side.show(key, () => {
       if (report) {
         const step = log.steps.find(report.step);
-        return [aboutOne(desk, report), jump(desk, 'Messages', step?.seq, step?.refused ? 'The message' : 'The last message before it')];
+        return [aboutOne(desk, report), jump(desk, 'Messages', step?.seq, step?.refused ? 'The message' : 'The message before it')];
       }
       if (!run) return [];
       return [

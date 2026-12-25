@@ -164,6 +164,26 @@ test('leads from the button to the cause of what went wrong', async ({ page }) =
   await expect(side(page)).toContainText('No component reads it.');
 });
 
+test('shows an error of the drawing under the message that it was drawn for', async ({ page }) => {
+  await start(page);
+  await page.evaluate(async () => {
+    const { messages: m, events: e } = bench;
+    await globalThis.desk.run([
+      e.paint('b', m.create('b'), m.components('b', [{ id: 'root', component: 'Text', text: { '@call': 'formatString', args: { value: '${nofn(1)}' } } }])),
+      e.paint('c', m.create('c'), m.components('c', [{ id: 'root', component: 'Text', text: 'Fine' }])), e.add('c', m.data('c', '/x', 1)),
+    ]);
+  });
+  await show(page);
+  await expect(side(page)).toContainText('Error: EXPRESSION_ERROR');
+  await side(page).getByRole('button', { name: 'The message before it' }).click();
+  await expect(side(page).getByRole('heading').first()).toHaveText('updateComponents b');
+  await expect(side(page)).toContainText('Error: EXPRESSION_ERROR');
+  const rows = list(page, 'Messages').getByRole('option');
+  await rows.filter({ hasText: 'updateDataModel' }).click();
+  await expect(side(page).getByRole('heading').first()).toHaveText('updateDataModel c');
+  await expect(side(page)).not.toContainText('EXPRESSION_ERROR');
+});
+
 test('a recorded run replays to the same DOM', async ({ page }) => {
   await start(page);
   const live: string[][] = [];

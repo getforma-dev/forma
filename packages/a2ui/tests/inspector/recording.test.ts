@@ -74,6 +74,35 @@ describe('a recording', () => {
     expect(set.log.reports.items[0]!.step).toBe(set.log.steps.items[2]!.seq);
   });
 
+  it('puts an error that comes after several messages were read under the one that it is about', async () => {
+    const set = watched();
+    const steps = (): (string | undefined)[] => set.log.reports.items.map(({ step }) => set.log.steps.find(step)?.text);
+    const error = (surfaceId: string, componentId?: string) => set.processor.report({ code: 'EXPRESSION_ERROR', level: 'error', origin: 'message', message: 'x', surfaceId, ...(componentId !== undefined && { componentId }) });
+    const [b, more, title, other, wrong] = [surface('b', 'b'), data('/x', 1, 'b'), components([label('title', 'b')], 'b'), surface('c', 'c'), components([{ id: 'root', component: 'Text', text: 7 }], 'b')];
+    set.processor.processMessages([b, more, title]);
+    set.processor.processMessages([other, wrong]);
+    set.processor.processMessages([data('/x', 1, 'c')]);
+    set.log.reports.items = [];
+    // The page draws after all of them: the message that sent the component, else the last that the surface has, and never one that was refused.
+    error('b', 'root');
+    error('b', 'title');
+    error('b', 'never');
+    error('b');
+    expect(steps()).toEqual([b, title, title, title].map(each => JSON.stringify(each)));
+    // Those are drawn by now. An error that comes later is one for what came later.
+    await new Promise(resolve => setTimeout(resolve, 5));
+    const later = data('/x', 2, 'b');
+    set.processor.processMessages([later, data('/x', 3, 'c')]);
+    error('b', 'root');
+    error('nobody');
+    expect(steps().slice(4)).toEqual([later, data('/x', 3, 'c')].map(each => JSON.stringify(each)));
+    // The end of the run is about every surface.
+    await new Promise(resolve => setTimeout(resolve, 5));
+    set.processor.complete();
+    error('b', 'root');
+    expect(set.log.steps.find(set.log.reports.items.at(-1)!.step)?.end).toBe('complete');
+  });
+
   it('has a listener that sends messages itself in the order in which they were applied', () => {
     const set = watched();
     set.processor.onSurfaceCreated(({ id }) => { if (id === 's') set.processor.processMessages([data('/from', 'the page'), surface('second', 't')]); });

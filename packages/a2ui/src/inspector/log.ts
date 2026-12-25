@@ -1,6 +1,7 @@
 // What the inspector keeps of a page's runs. Everything from outside is kept as JSON text, made when it was seen: a text
 // holds on to no surface and no run, it cannot change afterwards, and its length is what the caps count.
 import type { ReportCode } from '../engine/errors.js';
+import { isObject } from '../engine/json.js';
 import type { Action } from './engine.js';
 import type { Drawn } from './meter.js';
 
@@ -52,6 +53,8 @@ export interface LoggedStep extends Numbered {
   /** For `end`, the one surface it is about. For what a person changed, where: the text says it too. */
   readonly surfaceId?: string;
   readonly path?: string;
+  /** The surface that the message names. */
+  about?: string;
   /** The page refused the message, so it changed nothing. */
   refused?: boolean;
   /** On the last step of a call: what that call did to the page. */
@@ -59,7 +62,7 @@ export interface LoggedStep extends Numbered {
 }
 
 export interface LoggedReport extends Numbered {
-  /** The step during which it came, or the last one before it. */
+  /** The step during which it came. For what came while the page drew, the one that it was most likely drawn for. */
   readonly step?: number;
   readonly code: ReportCode;
   readonly level: 'error' | 'warning';
@@ -134,6 +137,9 @@ export function textOf(value: unknown): string | undefined {
     return undefined;
   }
 }
+
+/** What a message asks for: the first of its members that is an object. */
+export const bodyOf = (message: unknown): Record<string, unknown> | undefined => (isObject(message) ? Object.values(message).find(isObject) : undefined);
 
 export const valueOf = (text: string | undefined): unknown => (text === undefined ? undefined : JSON.parse(text));
 

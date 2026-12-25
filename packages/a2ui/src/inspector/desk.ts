@@ -1,11 +1,10 @@
 // What the tabs of the panel share. Each tab reads the log, or the live surfaces, when it is asked to, and keeps nothing of them.
 import { readAt } from '../engine/data-model.js';
-import { isObject } from '../engine/json.js';
 import { parsePointer } from '../engine/pointer.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import type { SurfaceView } from '../renderer/mount.js';
 import { aboutReport } from './explain.js';
-import { valueOf, type Log, type LoggedReport, type LoggedRun } from './log.js';
+import { bodyOf, valueOf, type Log, type LoggedReport, type LoggedRun } from './log.js';
 import type { Drawn } from './meter.js';
 import { button, cut, el, List, preview, rowsOf, Side, table, type Row, type Rows } from './parts.js';
 
@@ -85,9 +84,7 @@ export function aboutOne(desk: Desk, report: LoggedReport): HTMLElement {
   const step = desk.log.steps.find(seq);
   let there: string | undefined;
   if (step?.refused && path !== undefined && step.text !== undefined) try {
-    const sent = valueOf(step.text);
-    const body = isObject(sent) ? Object.values(sent).find(isObject) : undefined;
-    there = preview(readAt(body as Parameters<typeof readAt>[0], parsePointer(path)));
+    there = preview(readAt(bodyOf(valueOf(step.text)) as Parameters<typeof readAt>[0], parsePointer(path)));
   } catch {
     // The path is one of the data.
   }

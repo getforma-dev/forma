@@ -1,7 +1,7 @@
 // The A2UI messages, with what became of each.
 import { isObject } from '../engine/json.js';
 import { aboutOne, countsOf, jump, numbered, ofRun, split, time, type Desk, type Tab } from './desk.js';
-import { valueOf, type LoggedStep } from './log.js';
+import { bodyOf, valueOf, type LoggedStep } from './log.js';
 import type { Drawn, Named } from './meter.js';
 import { counted, cut, el, List, Side, size, table, Tree } from './parts.js';
 
@@ -28,7 +28,7 @@ function outcomeOf({ log, hasViews }: Desk, step: LoggedStep): string {
 
 /** Of the components that a message names, which were built anew, changed, or neither. */
 function namedIn(message: unknown, { builtNames, changedNames }: Drawn): string | undefined {
-  const body = isObject(message) ? Object.values(message).find(isObject) : undefined;
+  const body = bodyOf(message);
   if (!Array.isArray(body?.components)) return undefined;
   const has = (names: readonly Named[], id: unknown): boolean => names.some(name => name.id === id && name.surfaceId === body.surfaceId);
   const ids = body.components.flatMap(component => (isObject(component) && typeof component.id === 'string' ? [component.id] : []));
