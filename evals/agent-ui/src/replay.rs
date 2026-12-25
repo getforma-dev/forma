@@ -78,8 +78,6 @@ pub struct Ran<'a> {
     pub missing: Result<Vec<String>, String>,
     /// Every call's tokens in, tokens out and seconds, as the provider counted them.
     pub cost: Vec<(u64, u64, f64)>,
-    /// The name of all that the model was told in its first call, now.
-    pub told: String,
 }
 
 impl Ran<'_> {
@@ -147,7 +145,6 @@ pub fn replay<'a>(corpus: &'a Corpus, stage: &Stage, run: &Value) -> Ran<'a> {
                 )
             })
             .collect(),
-        told: told(&model.asked()[0], kit.tool()),
         request,
         how,
         attempts,

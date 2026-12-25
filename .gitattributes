@@ -339,3 +339,8 @@ spec/vendor/*/MANIFEST.sha256 text eol=lf
 # The AG-UI frames are compared with the encoder's output byte for byte
 # (crates/forma-ag-ui/tests/sse.rs), and an event stream ends its lines in LF.
 crates/forma-ag-ui/tests/fixtures/*.sse text eol=lf
+
+# The evaluation of generated surfaces names the text that its models were told, and compares it with today's
+# (crates/forma-a2ui/tests/agent_evals.rs). Its compiled views are held to their sources byte by byte.
+/evals/agent-ui/** text eol=lf
+/evals/agent-ui/views/*.ir binary

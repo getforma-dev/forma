@@ -45,20 +45,18 @@ pub struct Request {
     pub owed: Vec<Value>,
 }
 
-/// A catalog as an application has it: the document, and the kit for whole answers and for streamed ones.
+/// A catalog as an application has it: the kit for whole answers, and the one for streamed ones.
 pub struct Kit {
-    pub document: Value,
     pub whole: ModelKit,
     pub streaming: ModelKit,
 }
 
 impl Kit {
-    fn new(document: Value, instructions: &'static str) -> Self {
-        let whole = ModelKit::new(&document, instructions).expect("a catalog and its instructions");
+    fn new(document: &Value, instructions: &'static str) -> Self {
+        let whole = ModelKit::new(document, instructions).expect("a catalog and its instructions");
         Self {
             streaming: whole.clone().streaming(),
             whole,
-            document,
         }
     }
 
@@ -93,21 +91,21 @@ impl Corpus {
             (
                 "basic".to_owned(),
                 Kit::new(
-                    json_of("spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json"),
+                    &json_of("spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json"),
                     BASIC,
                 ),
             ),
             (
                 "workshop".to_owned(),
                 Kit::new(
-                    json_of("packages/a2ui/tests/fixtures/workshop/generated/catalog.json"),
+                    &json_of("packages/a2ui/tests/fixtures/workshop/generated/catalog.json"),
                     WORKSHOP,
                 ),
             ),
         ];
         kits.extend(
             more.into_iter()
-                .map(|(name, document, instructions)| (name, Kit::new(document, instructions))),
+                .map(|(name, document, instructions)| (name, Kit::new(&document, instructions))),
         );
         Self {
             requests: requests
