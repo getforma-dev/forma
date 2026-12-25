@@ -1317,7 +1317,7 @@ Writing is `async`, because a page that stops reading has to slow the producer, 
 | Names | One that the application's own code vouches for: fixed text, a tool that the policy allows, or one on the list of `names`. A model can put a sentence into the name of a tool, so of any other the record has the size |
 | Ids | They have to join the record to the thread, and pages and models choose some of them. One that looks like an id is recorded as it is. In place of any other there is a mark of it, always the same |
 | A server that died | Leaves a run without `run.ended`. The next server writes no end in its name: it does not know one. Its log has another id |
-| No record | A replay, and a run that only asks the open questions again: no code of the application's runs. A request that is refused, but for an answer in it that did not count, which leaves one record whatever number of answers it had. When the store fails, each answer has a record with the code `STORE_FAILED`: the store may have it all the same, and the retry then passes for a repeated one |
+| No record | A replay, and a run that only asks the open questions again: no code of the application's runs. A request that is refused, but for an answer in it that did not count, which leaves one record whatever number of answers it had. When the store fails, hangs or panics, each answer and each result of a page tool has a record with the code `STORE_FAILED`: the store may have it all the same, and the retry then passes for a repeated one |
 
 The cost if it is wrong: an application that does not use `input.tool` has the yes on record and not what followed from it. The README says so where it shows the log.
 

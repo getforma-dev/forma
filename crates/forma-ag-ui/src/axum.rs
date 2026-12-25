@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 use std::future::{poll_fn, Future};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::pin::pin;
 use std::sync::Arc;
 use std::task::Poll;
@@ -649,7 +650,7 @@ impl<O> RunRequest<O> {
         let (waits, page) = oneshot::channel();
         let begun = tokio::spawn(self.begin(work, page)).await;
         drop(waits);
-        // A store that panics has failed.
+        // It ends without a result when the runtime stops, or a part of it panics.
         begun.unwrap_or(Err(Rejection::StoreFailed))
     }
 
@@ -690,14 +691,17 @@ impl<O> RunRequest<O> {
             // Until the run has ended, what the store has is a run that was cut. If this process
             // dies now, nobody else would say so, and the page would take the thread for whole.
             let was_cut = thread.set_cut(asks_again.is_empty() || thread.is_cut());
-            let save = store.save(&owner, &ids.thread_id, revision, &thread);
+            let save = async {
+                let save = store.save(&owner, &ids.thread_id, revision, &thread);
+                save.await
+            };
             let saved = while_somebody_waits(save, page).await;
-            // One that hangs has failed.
+            // One that hangs or panics has failed.
             let revision = saved
                 .map_or(Err(Rejection::StoreFailed), |it| it.map_err(refusal))
                 .inspect_err(|error| {
                     if let (Some(audit), Rejection::StoreFailed) = (&input.audit, error) {
-                        audit.unsaved(input.answers(), error.code());
+                        audit.unsaved(&input, &thread, &consents, error.code());
                     }
                 })?;
             thread.set_cut(was_cut);
@@ -761,7 +765,8 @@ impl<O> RunRequest<O> {
 }
 
 /// Does the work while `page` is open and [`SAVE_TIME`] longer. `None` if it takes more:
-/// a store that hangs must not keep the thread closed when nobody waits any more.
+/// a store that hangs must not keep the thread closed when nobody waits any more. `None`
+/// too if it panics, because the store may have saved by then, and that goes on record.
 async fn while_somebody_waits<T>(
     work: impl Future<Output = T>,
     page: oneshot::Receiver<()>,
@@ -771,9 +776,14 @@ async fn while_somebody_waits<T>(
         let _ = page.await;
         sleep(SAVE_TIME).await;
     });
-    poll_fn(|cx| match work.as_mut().poll(cx) {
-        Poll::Ready(done) => Poll::Ready(Some(done)),
-        Poll::Pending => late.as_mut().poll(cx).map(|()| None),
+    poll_fn(|cx| {
+        // After a panic the work is not polled again.
+        let polled = catch_unwind(AssertUnwindSafe(|| work.as_mut().poll(cx)));
+        match polled {
+            Ok(Poll::Ready(done)) => Poll::Ready(Some(done)),
+            Ok(Poll::Pending) => late.as_mut().poll(cx).map(|()| None),
+            Err(_) => Poll::Ready(None),
+        }
     })
     .await
 }

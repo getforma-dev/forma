@@ -242,6 +242,11 @@ pub enum AuditEvent {
         place: Place,
         /// What became of it.
         outcome: ToolOutcome,
+        /// `STORE_FAILED` if the page brought the result and it could not be saved. The page
+        /// sends it again. If the store has it nevertheless, this stays the only record of
+        /// the call. If not, the next one is without a code.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        code: Option<&'static str>,
         /// Why it was allowed. `None` if nothing here knows of a consent.
         consent: Option<Consent>,
         /// The arguments of the call.
@@ -881,42 +886,18 @@ impl RunAudit {
         }
     }
 
-    /// The store failed, so the request is refused with this code. It may have the answers
-    /// all the same. They count then when they come again, and no record would say that a
-    /// person gave them.
-    pub(crate) fn unsaved(&self, answers: &[Answer], code: &'static str) {
-        for answer in answers {
-            self.write(self.answer(answer, Some(code)));
-        }
-    }
-
-    fn consent_of(&self, input: &TrustedInput, answer: &Answer) -> Consent {
-        let mut known = input.answers().iter().chain(input.repeated_answers());
-        Consent::Question {
-            question: recorded_id(&answer.interrupt.id).into_owned(),
-            // An answer from somewhere else allows nothing here.
-            answer: match known.any(|known| known == answer) {
-                true => self.judged(answer),
-                false => AnswerOutcome::NotAsked,
-            },
-        }
-    }
-
-    /// The run is saved, and what its request brought counts now. The page says in
-    /// `consents` why its tools ran.
-    pub(crate) fn began(
+    /// What the page brought: answers, and results of its tools. It says in `consents` why
+    /// they ran.
+    fn brought(
         &self,
         input: &TrustedInput,
-        parent: Option<&str>,
         thread: &Thread,
         consents: &Map<String, Value>,
-    ) {
+        code: Option<&'static str>,
+    ) -> Vec<AuditEvent> {
         let settings = self.settings();
-        let mut events = vec![AuditEvent::RunBegan {
-            parent: parent.map(|id| recorded_id(id).into_owned()),
-        }];
         let answers = input.answers().iter();
-        events.extend(answers.map(|answer| self.answer(answer, None)));
+        let mut events: Vec<_> = answers.map(|answer| self.answer(answer, code)).collect();
         for result in input.results() {
             let call = thread.call(&result.tool_call_id);
             let said = consents
@@ -933,11 +914,54 @@ impl RunAudit {
                 name: Name::Ours(call.map(|it| it.function.name.clone()).unwrap_or_default()),
                 place: Place::Page,
                 outcome,
+                code,
                 consent: said.map(|said| Consent::Page { said }),
                 arguments: call.map(|it| settings.text(Kept::Arguments, &it.function.arguments)),
                 result: Some(result_of(settings, &result.content)),
             });
         }
+        events
+    }
+
+    /// The store failed, so the request is refused with this code. It may have what the page
+    /// brought all the same. When that comes again it passes for known, and no other record
+    /// would say that a person gave the answer or that the tool ran.
+    pub(crate) fn unsaved(
+        &self,
+        input: &TrustedInput,
+        thread: &Thread,
+        consents: &Map<String, Value>,
+        code: &'static str,
+    ) {
+        for event in self.brought(input, thread, consents, Some(code)) {
+            self.write(event);
+        }
+    }
+
+    fn consent_of(&self, input: &TrustedInput, answer: &Answer) -> Consent {
+        let mut known = input.answers().iter().chain(input.repeated_answers());
+        Consent::Question {
+            question: recorded_id(&answer.interrupt.id).into_owned(),
+            // An answer from somewhere else allows nothing here.
+            answer: match known.any(|known| known == answer) {
+                true => self.judged(answer),
+                false => AnswerOutcome::NotAsked,
+            },
+        }
+    }
+
+    /// The run is saved, and what its request brought counts now.
+    pub(crate) fn began(
+        &self,
+        input: &TrustedInput,
+        parent: Option<&str>,
+        thread: &Thread,
+        consents: &Map<String, Value>,
+    ) {
+        let mut events = vec![AuditEvent::RunBegan {
+            parent: parent.map(|id| recorded_id(id).into_owned()),
+        }];
+        events.extend(self.brought(input, thread, consents, None));
         let mut state = self.state();
         for answer in input.answers().iter().chain(input.repeated_answers()) {
             if let Some(call) = &answer.interrupt.tool_call_id {
@@ -969,6 +993,7 @@ impl RunAudit {
             name: settings.name(name),
             place: Place::Server,
             outcome: ToolOutcome::Answered,
+            code: None,
             consent,
             arguments: call.map(|it| settings.text(Kept::Arguments, &it.function.arguments)),
             result: Some(result_of(settings, content)),
@@ -1226,6 +1251,7 @@ impl Drop for OpenTool<'_> {
             name: Name::Ours(self.name.to_owned()),
             place: Place::Server,
             outcome: self.outcome,
+            code: None,
             consent: self.consent.take(),
             arguments: None,
             result: None,

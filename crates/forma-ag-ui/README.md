@@ -259,6 +259,8 @@ How to read it:
   waited for the sink then is lost with the process.
 - **An answer with the code `STORE_FAILED`** did not count as far as the server knows. If the store had it after all, a later run is
   given it, and its `approval.used` says `again`.
+- **A `tool.settled` with the code `STORE_FAILED`** is of a tool of the page, whose result could not be saved. The page sends the
+  result again. If the store had it after all, there is no second record. If not, the next one has no `code`. Both are of one call.
 - **A call in `open` of `run.ended`** waits for the page or for an answer, or the run was cut. For the last, nobody knows whether
   the tool did its work.
 - **`"place": "page"` is the page's word**, the consent too. `@getforma/ag-ui` says `allowed` (this one call), `scope` (agreed to

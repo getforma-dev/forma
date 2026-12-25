@@ -840,41 +840,56 @@ async fn a_page_that_stops_reading_and_a_stop_of_the_application_are_told_apart(
     }
 }
 
-/// A tool of the page's, and what the page says of the consent to it.
-async fn page_tool(consent: Value, error: Option<&str>) -> (Value, Vec<Value>) {
+/// An agent that calls a tool of the page's once, and is done when it has the result.
+fn payment_over(store: impl ThreadStore + 'static) -> (Server, Book) {
     let book = Book::new();
     let pay = Tool {
         name: "pay".into(),
         ..Default::default()
     };
     let policy = DefaultTrustPolicy::new().allow_page_tool(pay, |_| true);
-    let endpoint = RunEndpoint::new(MemoryThreadStore::new())
+    let endpoint = RunEndpoint::new(store)
         .policy(policy)
         .audit(book.audit.clone());
     let server = Server::new(endpoint, |input, mut run| async move {
-        if input.results().is_empty() {
+        if input.question().is_some() {
             run.tool_call_start("c", "pay").await.unwrap();
             run.tool_call_args("c", "{\"amount\":2}").await.unwrap();
         }
         let _ = run.complete().await;
     });
-    let offers = json!({"tools": [{"name": "pay", "description": ""}]});
-    server.run("ada", &with(ask("t", "Pay"), offers)).await;
-    let ended = book.of("run.ended").pop().unwrap();
-    assert_eq!(
-        ended["open"],
-        json!([{"call": "c", "name": "pay", "place": "page"}])
-    );
+    (server, book)
+}
 
+fn pay() -> Value {
+    let offers = json!({"tools": [{"name": "pay", "description": ""}]});
+    with(ask("t", "Pay"), offers)
+}
+
+/// The page brings the result of the tool, with what it says of the consent.
+fn paid(consent: &Value, error: Option<&str>) -> Value {
     let mut result =
         json!({"id": "c-result", "role": "tool", "toolCallId": "c", "content": "paid"});
     if let Some(error) = error {
         result["error"] = json!(error);
     }
     let back = json!({"messages": [result], "forwardedProps": {"forma": {"consent": consent}}});
-    let events = server.run("ada", &with(ask("t", ""), back.clone())).await;
+    with(ask("t", ""), back)
+}
+
+/// A tool of the page's, and what the page says of the consent to it.
+async fn page_tool(consent: Value, error: Option<&str>) -> (Value, Vec<Value>) {
+    let (server, book) = payment_over(MemoryThreadStore::new());
+    server.run("ada", &pay()).await;
+    let ended = book.of("run.ended").pop().unwrap();
+    assert_eq!(
+        ended["open"],
+        json!([{"call": "c", "name": "pay", "place": "page"}])
+    );
+
+    let events = server.run("ada", &paid(&consent, error)).await;
     // The page's answer again, after a lost response.
-    server.run("ada", &with(ask("t", ""), back)).await;
+    server.run("ada", &paid(&consent, error)).await;
     let mut settled = book.of("tool.settled");
     assert_eq!(settled.len(), 1);
     (settled.remove(0), events)
@@ -1351,13 +1366,16 @@ async fn a_question_that_was_not_saved_was_never_asked() {
     assert_eq!(shop.book.records().len(), 3);
 }
 
-/// What a store does after it has written the save that brings an answer.
-#[derive(Clone, Copy, PartialEq)]
+/// What a store does after it has written the save that brings an answer or a result.
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Then {
     /// Says so when the test lets it.
     Waits,
     Hangs,
     Fails,
+    Panics,
+    /// Fails, and has not written it.
+    HasNothing,
 }
 
 /// The third save of a thread brings the answer: the run that asks has two.
@@ -1365,8 +1383,24 @@ struct Slow {
     store: MemoryThreadStore,
     then: Then,
     saves: AtomicUsize,
-    has_written: Arc<tokio::sync::Notify>,
-    goes_on: Arc<tokio::sync::Notify>,
+    word: Arc<Word>,
+}
+
+#[derive(Default)]
+struct Word {
+    has_written: tokio::sync::Notify,
+    goes_on: tokio::sync::Notify,
+}
+
+fn slow(then: Then) -> (Slow, Arc<Word>) {
+    let word = Arc::new(Word::default());
+    let store = Slow {
+        store: MemoryThreadStore::new(),
+        then,
+        saves: AtomicUsize::new(0),
+        word: Arc::clone(&word),
+    };
+    (store, word)
 }
 
 impl ThreadStore for Slow {
@@ -1385,13 +1419,19 @@ impl ThreadStore for Slow {
         thread: &'a Thread,
     ) -> BoxFuture<'a, Result<u64, StoreError>> {
         Box::pin(async move {
+            let failed = Err(StoreError::Failed("no word came back".into()));
+            let is_third = self.saves.fetch_add(1, Ordering::SeqCst) == 2;
+            if is_third && self.then == Then::HasNothing {
+                return failed;
+            }
             let saved = self.store.save(owner, id, over, thread).await;
-            if self.saves.fetch_add(1, Ordering::SeqCst) == 2 {
-                self.has_written.notify_one();
+            if is_third {
+                self.word.has_written.notify_one();
                 match self.then {
-                    Then::Waits => self.goes_on.notified().await,
+                    Then::Waits => self.word.goes_on.notified().await,
                     Then::Hangs => std::future::pending().await,
-                    Then::Fails => return Err(StoreError::Failed("no word came back".into())),
+                    Then::Panics => std::panic::resume_unwind(Box::new("a bug in the store")),
+                    Then::Fails | Then::HasNothing => return failed,
                 }
             }
             saved
@@ -1405,52 +1445,53 @@ impl ThreadStore for Slow {
     }
 }
 
-/// Ada says yes, and hears nothing. Gives what the log has of her answer by then, and the
-/// records of the run that has the same answer again.
-async fn yes_and_no_word(then: Then) -> (Vec<Value>, Vec<Value>) {
-    let has_written = Arc::new(tokio::sync::Notify::new());
-    let goes_on = Arc::new(tokio::sync::Notify::new());
-    let shop = shop_over(Slow {
-        store: MemoryThreadStore::new(),
-        then,
-        saves: AtomicUsize::new(0),
-        has_written: Arc::clone(&has_written),
-        goes_on: Arc::clone(&goes_on),
-    });
-    let q = shop.asks("ada", "t").await;
-    let request = yes("t", &q);
-    let run = request["runId"].as_str().unwrap().to_owned();
-    if then == Then::Fails {
-        refused(shop.server.post("ada", &request).await, 503, "STORE_FAILED").await;
-    } else {
-        // The connection breaks when the store has the answer and has not said so.
-        let server = shop.server.clone();
-        let connection = tokio::spawn(async move { server.post("ada", &request).await });
-        has_written.notified().await;
+/// Ada's page sends this, hears nothing, and sends it again until it gets through. Gives the
+/// records of the first request, and those of the second.
+async fn sent_twice(
+    server: &Server,
+    book: &Book,
+    (then, word): (Then, &Word),
+    request: impl Fn() -> Value,
+) -> (Vec<Value>, Vec<Value>) {
+    let before = book.records().len();
+    let first = request();
+    let run = first["runId"].as_str().unwrap().to_owned();
+    if matches!(then, Then::Waits | Then::Hangs) {
+        // The connection breaks when the store has it and has not said so.
+        let server = server.clone();
+        let connection = tokio::spawn(async move { server.post("ada", &first).await });
+        word.has_written.notified().await;
         connection.abort();
         assert!(connection.await.unwrap_err().is_cancelled());
-        goes_on.notify_one();
+        word.goes_on.notify_one();
+    } else {
+        refused(server.post("ada", &first).await, 503, "STORE_FAILED").await;
     }
     if then == Then::Waits {
-        shop.book.after(&run).await;
+        book.after(&run).await;
     }
     // While the thread is busy the page tries again. The clock of the test goes by itself.
     let begun = tokio::time::Instant::now();
     let events = loop {
         assert!(begun.elapsed() < WAIT, "the thread stays closed");
-        let response = shop.server.post("ada", &yes("t", &q)).await;
+        let response = server.post("ada", &request()).await;
         if response.status() != 409 {
             break events(response).await;
         }
         tokio::time::sleep(Duration::from_secs(2)).await;
     };
     assert_eq!(events.last().unwrap()["outcome"]["type"], "success");
+    let new = book.records().split_off(before);
+    new.into_iter().partition(|it| it["run"] == run)
+}
+
+/// Ada says yes, and hears nothing.
+async fn yes_and_no_word(then: Then) -> (Vec<Value>, Vec<Value>) {
+    let (store, word) = slow(then);
+    let shop = shop_over(store);
+    let q = shop.asks("ada", "t").await;
+    let sent = sent_twice(&shop.server, &shop.book, (then, &word), || yes("t", &q)).await;
     assert_eq!(shop.refunds.load(Ordering::SeqCst), 1);
-    let mut first = shop.book.records();
-    let mut second = first.split_off(4);
-    first = second.clone();
-    first.retain(|it| it["run"] == run);
-    second.retain(|it| it["run"] != run);
     // Whoever looks for the yes finds it, before the refund, and once.
     let said = shop.book.of("approval.answered");
     let used = shop.book.of("approval.used");
@@ -1461,7 +1502,7 @@ async fn yes_and_no_word(then: Then) -> (Vec<Value>, Vec<Value>) {
     );
     assert_eq!((used.len(), &used[0]["again"]), (1, &json!(true)));
     assert!(said[0]["n"].as_u64() < used[0]["n"].as_u64());
-    (first, second)
+    sent
 }
 
 const AGAIN: [&str; 4] = ["run.began", "approval.used", "tool.settled", "run.ended"];
@@ -1483,11 +1524,47 @@ async fn an_answer_that_was_saved_is_on_record_when_the_connection_broke_meanwhi
 #[tokio::test(start_paused = true)]
 async fn an_answer_that_a_failing_store_may_have_is_on_record_with_the_failure() {
     // One that hangs also lets go of the thread, or the second yes would never get through.
-    for then in [Then::Fails, Then::Hangs] {
+    for then in [Then::Fails, Then::Hangs, Then::Panics] {
         let (first, second) = yes_and_no_word(then).await;
-        assert_eq!(kinds(&first), ["approval.answered"]);
+        assert_eq!(kinds(&first), ["approval.answered"], "{then:?}");
         assert_eq!(first[0]["code"], "STORE_FAILED");
         assert_eq!(kinds(&second), AGAIN);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_result_of_a_page_tool_is_on_record_whatever_the_store_says_of_it() {
+    let whole = ["run.began", "tool.settled", "run.ended"];
+    let failed = ["tool.settled"];
+    let again = ["run.began", "run.ended"];
+    for (then, of_first, of_second) in [
+        (Then::Waits, &whole[..], &again[..]),
+        (Then::Fails, &failed, &again),
+        (Then::Hangs, &failed, &again),
+        (Then::Panics, &failed, &again),
+        // It counts the second time, so that has its record too.
+        (Then::HasNothing, &failed, &whole),
+    ] {
+        let (store, word) = slow(then);
+        let (server, book) = payment_over(store);
+        server.run("ada", &pay()).await;
+        let consent = json!({"version": 1, "calls": {"c": "allowed"}});
+        let request = || paid(&consent, None);
+        let (first, second) = sent_twice(&server, &book, (then, &word), request).await;
+        assert_eq!(kinds(&first), of_first, "{then:?}");
+        assert_eq!(kinds(&second), of_second, "{then:?}");
+        for (records, is_failed) in [(&first, then != Then::Waits), (&second, false)] {
+            let settled = records.iter().filter(|it| it["event"] == "tool.settled");
+            for record in settled {
+                let code = is_failed.then_some("STORE_FAILED");
+                assert_eq!(record.get("code").and_then(Value::as_str), code, "{then:?}");
+                assert_eq!(
+                    [&record["call"], &record["name"], &record["outcome"]],
+                    [&json!("c"), &json!("pay"), &json!("ran")]
+                );
+                assert_eq!(record["consent"], json!({"by": "page", "said": "allowed"}));
+            }
+        }
     }
 }
 
