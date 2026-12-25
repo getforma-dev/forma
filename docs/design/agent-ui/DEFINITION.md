@@ -186,7 +186,7 @@ function keyIn(name): Rule;  function when(name, cases): Rule;  function inPage(
 interface Drawing {                                                    // private to the page and its server
   keys?: Record<ListName, FieldName | '@index'>;                       // `rows` gives these; `fromDocument` needs them written
   state?: Record<string, string | number | boolean>;                   // what a person changes that is not data, with its first value
-  derive?: Record<string, Rule>;                                       // 'name' for the component, 'list.name' for each row
+  derive?: Record<string, Rule>;                                       // 'name' for the component, 'list.name' for each row. 'data.rows.cells.name': a list by its dotted path
   browserOnly?: true;                                                  // the file exports a ComponentImplementation, not a view. No state, no derive
 }
 function defineComponent(declared: { description: string; props: Record<string, Field>; checks?: true;
@@ -207,6 +207,7 @@ interface ComponentParts<P> extends Omit<ComponentPlace, 'impl'> { draw: (props:
   inside?: Record<string, string>;                                     // a setting that is one field of another's object form: { svgPath: 'name' }
   derive?: Record<string, (props: P, row: never, has: Has) => string | number | boolean | undefined>;    // `keyIn` and `when`, as expressions
   first?: Record<string, string | number | boolean>; later?: object }                          // `inPage`: the first values, and the view file's `derive`
+type PageLocale = { readonly locale: string; readonly timeZone: string | undefined };         // the third argument of a function of `later`: what the standard's functions write in
 type Has = <T>(list: readonly T[], value: unknown, field?: keyof T) => boolean;   // is it in the list, which is read once for all rows that ask
 function componentParts<P>(parts: ComponentParts<P>): ComponentParts<P>;                      // checks a view against its generated type; no code of its own
 function extendSchema(base: string, rows: Schema): Schema;             // the rows after A2UI_SCHEMA; throws if `base` is another version's
@@ -227,7 +228,7 @@ const basicCatalog: Catalog<ComponentImplementation>;                  // create
 
 ## 6. What is generated, and where it goes
 
-All of it goes to `generated/` beside `catalog.ts` and is **committed**. So a reviewer sees each change to the contract, `tsc` works before any build, and any bundler can build the page. An application names its `catalog.ts` files in build.ts, as `catalogs`. The Forma build then writes the files before it bundles and on each save (FORMA-500). CI runs the check (FORMA-504).
+All of it goes to `generated/` beside `catalog.ts` and is **committed**. So a reviewer sees each change to the contract, `tsc` works before any build, and any bundler can build the page. An application names its `catalog.ts` files in build.ts, as `catalogs`. A catalog that a package brings is named there by the package, with its scope: `'@getforma/a2ui-data'`. The package has `./views.json`, with the catalog's id, its `server.json`, its compiled views and the file of its document (FORMA-604). The Forma build then writes the files before it bundles and on each save (FORMA-500). CI runs the check (FORMA-504).
 
 The build also puts each document into the output at the path of its id, and so does each released document in `published/`. `https://example.com/catalogs/reports/v1/catalog.json` is `catalogs/reports/v1/catalog.json` there, and in the manifest's `assets`. So an id has to be an http or https address with a folder and a name that ends in `.json`. The file is not marked immutable, because it may change until it is released.
 
@@ -290,6 +291,9 @@ A view is markup and bindings in the compiler's admitted subset ([subset.md](../
 | The key of a list | `rows(key, ...)`, or `keys` for a document from elsewhere. `'@index'` in either when rows have none: each row then has its position as `key` | The key of `createList` | The same |
 
 - **`keyIn` reads a text or a list of texts**, because the key of a row is a text. For a rating whose value is a number, declare `inPage(false)` and compare in the function. `when` reads a choice or a boolean: a setting, a state, or in a list a field of the row and an earlier derived value of it. `invalid` is none of these.
+- **A rule stands on any list of objects, by its path from the settings** (FORMA-604): `'rows.current'` for a setting that is a list, `'data.rows.said'` for a list in an object, and `'data.rows.cells.said'` for a list in each row of that one. The row that a rule or a function is given is a row of that list, with its key and the values that earlier rules gave it. A `when` reads the same list, named by the same path. `keyIn` over a state is refused for a list in each row of another: a state that names no row counts as its first value, and nobody could say of which of the lists.
+- **A function of `derive` is given the page's language and time zone** as its third argument, after the settings and the row, which is `undefined` for a value of the component: `count: (props, _, page) => new Intl.NumberFormat(page.locale).format(props.rows.length)`. They are `locale` and `timeZone` of the `MessageProcessor`, so a number that it writes is the one that `formatNumber` writes on the same surface. A time zone that is absent is the browser's own.
+- **A catalog with words of its own takes them from the application by making its functions from them.** The view's file exports a function that makes its `derive` from words, and `derive` itself in English. The catalog's entry lays the functions over the generated parts: `createCatalog({ ...parts, components: { ...parts.components, Table: { ...parts.components.Table, later: tableValues(words) } } })`. Nothing of this is in a page that does not use the catalog. `@getforma/a2ui-data` does it (`createDataCatalog`). The words reach only what the page writes: a server draws the first value.
 - **A function in `derive` must give a value whatever is absent.** One that throws is reported as a warning (`DATA_ERROR`) with the component and the rule, and the value is then `first`, until something that it read changes.
 - **It may see half a message.** A list may arrive after the settings of the same message, so for a moment a setting can name a key that no row has yet: `props.lines.find(...)?.text ?? ''`. The function then runs again with both.
 - **There are two rules and there will be no third without a new decision.** A value that needs more is `inPage`, or belongs in the data. So no derived value is ever written in Rust by hand. The price is that an `inPage` value is right only once the page runs.

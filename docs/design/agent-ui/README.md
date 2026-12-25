@@ -18,7 +18,7 @@ With both, a Forma app can show a screen that an agent composed from the app's o
 | [A11Y-CHECK.md](A11Y-CHECK.md) | What a person listens for with a screen reader, step by step, in twenty minutes (FORMA-495) |
 | [SSR.md](SSR.md) | What the first HTML of a surface holds, how the page takes it over, and what FORMA-508 to FORMA-513 build (FORMA-507) |
 | [GATEWAY.md](GATEWAY.md) | How a remote agent joins an application through its own server: one run step by step, who holds the thread, what the agent may ask for and learn, and the tickets that would build it (FORMA-521) |
-| [DATA-CATALOG.md](DATA-CATALOG.md) | A proposal, not decided: figures, tables and two charts as a second catalog of Forma's own, the one shape of data they bind to, what the first HTML holds of them, and the tickets that would build it (FORMA-506) |
+| [DATA-CATALOG.md](DATA-CATALOG.md) | Forma Data, a second catalog of Forma's own in `@getforma/a2ui-data`: figures, tables and two charts, the one shape of data they bind to, and what the first HTML holds of them. `Table` and `Figure` are built (FORMA-604), and section 10 says what the build changed. The charts and a model with two catalogs are its next tickets (FORMA-506) |
 | [UPSTREAM.md](UPSTREAM.md) | The runbook for an upstream update: the weekly report, the commands, what needs a person (FORMA-538) |
 | [acceptance-matrix.md](acceptance-matrix.md) | Each rule of the standards we adopt, traced to a test and a ticket (FORMA-456) |
 

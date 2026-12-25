@@ -631,6 +631,27 @@ await build({
 | Without `ssr` | Nothing, and the build says so. An empty `catalogs` stays what it was |
 | Without `@getforma/a2ui` | `BUILD-809`, as for a `catalog.ts` |
 
+**A catalog that a package brings** is named by the package, with its scope:
+
+```ts
+await build({
+  // ...
+  ssr: true,
+  catalogs: ["src/catalogs/reports/catalog.ts", "@getforma/a2ui-data"],
+});
+```
+
+| | With the name of a package in `catalogs` |
+|---|---|
+| The package | Has `./views.json` among its exports: `{ "id", "server", "views", "document" }`, with the catalog's id, its `server.json`, a file for each compiled view and the file of its document, each beside `views.json` |
+| In the output | The document, at the path its id names: `a2ui/catalogs/data/v1/catalog.json` for `https://getforma.dev/a2ui/catalogs/data/v1/catalog.json`. A server reads it there, as it reads your own |
+| With `ssr: true` | `catalogs` in the manifest has the package's catalog after your own and before the Basic Catalog. Its views are copied as they were released, each a file of `assets` |
+| Written | Nothing in the package, and no `generated/` folder |
+| A catalog of your own with the same id | Goes before the package's, in the manifest and in the output |
+| Without the package, or without `./views.json` in it | `BUILD-809`, before anything is written |
+
+A name is a package when it is no file and reads `@scope/name`. Any other name that is no file is refused as before.
+
 `forma catalog build` writes the same files without a build, and `forma catalog check`
 finds what is out of date or changed after its release. Both call
 `runCatalogs(files, { check })` of `@getforma/build/catalogs`, which passes over

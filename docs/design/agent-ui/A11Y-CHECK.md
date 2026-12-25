@@ -1,6 +1,6 @@
 # Listening to a surface: the check that a person does
 
-The tests read what Chrome tells a screen reader, and an audit finds what a rule can find. Neither hears it. So once before a release, and after a change of `renderer/accessibility.ts`, `focus.ts` or `announce.ts`, one person does this with VoiceOver on a Mac. It takes twenty minutes. What the design decided is D33 in [ARCHITECTURE.md](ARCHITECTURE.md).
+The tests read what Chrome tells a screen reader, and an audit finds what a rule can find. Neither hears it. So once before a release, and after a change of `renderer/accessibility.ts`, `focus.ts` or `announce.ts`, one person does this with VoiceOver on a Mac. It takes twenty minutes, and five more for part 6 after a change of `packages/a2ui-data/src/Table.tsx`, `Figure.tsx` or `data.css`. What the design decided is D33 in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Before you start
 
@@ -45,6 +45,15 @@ The words that VoiceOver adds differ from version to version: "edit text" or "te
 | 5.4 | Find the offer: read on with VO and the right arrow from the last button | "An offer: Porto for 90 euros" |
 | 5.5 | "Take the name away" | "Travel helper". You are not at the top of the page: the next Tab goes to "Day" |
 | 5.6 | "Write a long answer". Do nothing for half a minute | "Here is what the agent found" and a first train, and then, every few seconds, only the trains that were added. Never "Here is what the agent found" again |
+| **6** | **A table and a figure of Forma Data** (5 minutes) * | Run `npm run gallery -w packages/a2ui-data`, and open the address that it prints with `?page=Table` after it |
+| 6.1 | Read from the top with VO and the right arrow, into the second surface | "Parcels by depot, week 50", then "A press on a column heading sorts by it.", and that it is a table of 6 columns and 6 rows |
+| 6.2 | Go into the table with VO, Shift and the down arrow. Move along the headings with VO and the right arrow | "Depot", "button". At "Parcels": "descending", or "sorted descending". No heading says "percent" or "EUR", and none says an arrow or a triangle |
+| 6.3 | Go down one row with VO and the down arrow, and along it | "Northgate", then each value with its heading: "Share, 28.4%", "Parcels, 12,840", "Revenue, €51,360.50" |
+| 6.4 | Go to the row "Eastfield", and to its "Revenue" | "no value". Not "dash", not "0", and not silence |
+| 6.5 | Go back to the heading "Revenue" and press VO and the space key | Nothing is read out, and the rows have not moved: the page asked the application and the gallery does not answer. Under the table stands what was asked: `sort_rows {"by":"revenue","descending":true}` |
+| 6.6 | Make the window as narrow as it goes, and press Tab until the table has the focus | "Parcels by depot, week 50", "region". The left and right arrows move the table, and the names of the depots stay in sight |
+| 6.7 | Open the same address with `?page=Figure`. Read the first surface | "Parcels delivered", "48,210", "up 6.4% from week 49 (45,310)", then when it was read. No arrow is read out |
+| 6.8 | Read the ninth, "Nothing at its path yet" | "Parcels delivered", "no value" |
 
 ## What to write down
 

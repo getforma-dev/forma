@@ -1,9 +1,9 @@
 # Figures, tables and charts: a second catalog of Forma's own (FORMA-506)
 
-**Status: proposed, not decided.** Nothing here is built, and no code changed for it. The pictures are drawings with invented data, not screenshots. It is for whoever decides whether to build it, and for whoever then builds the tickets of section 9.
+**Status: decided on 2026-12-25, and the first step is built (FORMA-604).** The name `@getforma/a2ui-data`, the four components and the first step are decided. `Table` and `Figure` are built, in the page and in the first HTML of a server, with `Dataset` in `forma-a2ui`. The two charts, a model that draws with two catalogs, and sorting in the page are not built: section 9. Sections 1 to 8 are the design as it was decided. Where the build changed a shape of it, section 10 says what and why, and the code is right where the two differ. The pictures are drawings with invented data, made before anything was built. `npm run gallery -w packages/a2ui-data` shows what is built.
 How a catalog is declared is in [DEFINITION.md](DEFINITION.md), the first HTML in [SSR.md](SSR.md), what a surface must hold in [SECURITY.md](SECURITY.md), and the bytes in [ARCHITECTURE.md](ARCHITECTURE.md) section 9.
 
-## The proposal on one page
+## The design on one page
 
 The Basic Catalog has 18 components and neither a table nor a chart (`a2ui_protocol.md:1244-1263`). Every application that shows data needs both.
 
@@ -52,7 +52,7 @@ For a person who asks an agent about figures that an application holds: orders, 
 
 ## 2. The components
 
-`packages/a2ui-data/src/catalog.ts`, in the vocabulary of [DEFINITION.md](DEFINITION.md) section 5. No component names its parents: by the standard every parent is then allowed (`a2ui_protocol.md:822`), also one of an application's own catalog.
+`packages/a2ui-data/src/catalog.ts`, in the vocabulary of [DEFINITION.md](DEFINITION.md) section 5. The file as built has `Figure` and `Table`, and other derived values than the listing below: section 10. No component names its parents: by the standard every parent is then allowed (`a2ui_protocol.md:822`), also one of an application's own catalog.
 
 ```ts
 import { action, boolean, bound, choice, dateTime, defineCatalog, defineComponent, inPage, integer, named, number, object, optional, rows, string } from '@getforma/a2ui/define';
@@ -133,11 +133,11 @@ export default defineCatalog({
 | A figure with its change | `Figure`. The change is no setting: the component works it out from `value` and `previous` | So the change can never disagree with the two numbers |
 | A heat map; an event feed | Left out | In a heat map colour alone carries the value. `List` with a template draws a feed (section 1) |
 
-**Is the vocabulary enough?** Almost. The generator refuses this declaration today, for one reason, the first row. With that changed in a copy, it writes all files.
+**Is the vocabulary enough?** Almost. The generator refused this declaration for one reason, the first row. FORMA-604 changed that, and it writes all files.
 
 | Asked | Has it | Then |
 |---|---|---|
-| A rule on a list in an object, and on a list in a row: `'data.rows.said'`, `'data.rows.cells.said'` | Not in the generator: `"data.rows" is not a list of objects. There is none`. It looks for the list among the settings only. The page's renderer and the evaluator in Rust walk such a path already: both were run with it | D1 changes `read.ts` (find the list by its path) and `emit.ts` (the types of its rows, and of the functions in `derive`): about 30 lines. In the copy the generator's own tests still passed |
+| A rule on a list in an object, and on a list in a row: `'data.rows.said'`, `'data.rows.cells.said'` | Not in the generator: `"data.rows" is not a list of objects. There is none`. It looks for the list among the settings only. The page's renderer and the evaluator in Rust walk such a path already: both were run with it | Built with FORMA-604: `read.ts` finds the list by its path, and `emit.ts` writes the types of its rows and of the functions in `derive`. All three rules may stand on such a list. `keyIn` over a state is refused for a list in each row of another, because nobody could say of which list the state's first value is ([DEFINITION.md](DEFINITION.md) section 8) |
 | The first cell of a row as a heading, and the others not | No. The compiler wants one fixed element for a row of a list (BUILD-613) | The name of a row is a field beside its cells, `name` |
 | A list in another order than the data's | No | Sorting, below |
 | A value that the first HTML shows plainly and the page then writes in the person's language | Half: `inPage` has one fixed first value | The plain value is an element of its own beside it, and a rule of the stylesheet hides it once the other has words (section 5) |
@@ -187,7 +187,7 @@ A table that is cut says so in this line, `200 of 12,400 rows` in place of `12 r
 No cell is in it. A heading is, so an application that makes columns out of values, one for each customer, tells the model those values. Before D2 the application says the same in the conversation, as the comment on `with_data` advises.
 
 **The application aggregates, always.** No component sums, averages, groups or samples. One thing a component works out, from two numbers that stand beside each other: the change of a `Figure`.
-**A share needs the whole**, and a component sees only the rows it was sent. `Dataset::from_records` takes all the records, and a `Dataset` keeps them until it is placed. So it makes the column: `share_of("parcels")` puts the shares, in percent, before the other numbers. The cut comes last, when the table is placed. It is an error when a value is missing or negative, when the sum is 0, or when the unit is `percent`. That a column holds averages it cannot see. `sorted_by` puts all records in order, also before the cut, and writes `sorted`.
+**A share needs the whole**, and a component sees only the rows it was sent. `Dataset::from_records` takes all the records, and a `Dataset` keeps them until it is placed. So it makes the column: `share_of("parcels", "Share")` puts the shares, in percent and to one decimal, before the other numbers, under that heading. The cut comes last, when the table is placed. It is an error when a value is missing or negative, when the sum is 0, or when the unit is `percent`. That a column holds averages it cannot see. `sorted_by` puts all records in order, also before the cut, and writes `sorted`.
 **The sentence of a chart** is worked out from the rows it has, and says "rows", because the data has no other word for them:
 - A line: "12 rows from 21 Sep to 7 Dec 2026. Lowest 38,120 (5 Oct), highest 48,210 (7 Dec). 1 row has no value."
 - Several lines: "12 rows from 21 Sep to 7 Dec 2026. Northgate: lowest 9,870 (5 Oct), highest 12,840 (7 Dec). Harbour: lowest …"
@@ -280,7 +280,7 @@ table:has(.a2ui-number:not(:empty) + .a2ui-said:not(:empty)) .a2ui-unit { displa
 - **A policy without inline styles is enough.** Geometry is SVG attributes: `d`, `x`, `y`, `width`, `transform`. Colours and sizes are classes of `@getforma/a2ui-data/data.css`. There is no `style` attribute, no `<style>`, and no HTML sink, so Trusted Types has nothing to refuse. The directive `style-src-attr` is about the `style` attribute. The first chart ticket holds this with a test under the strict policy of [SECURITY.md](SECURITY.md) section 4.
 - **What the chart grammars leave to the page.** Vega-Lite draws 200 pixels wide unless told. Its `"container"` width is for single and layered views, and needs a size from outside the plot. Its `fit` "can not always ensure that all content remains visible". Its page on size has no word about a small screen or about text. These components have no size setting at all.
 
-**Bytes, gzip. Estimates: nothing is built.** Two measures stand behind them. All of `SummaryTable`, a table of three columns with one handler, is 710 in a page ([DEFINITION.md](DEFINITION.md) section 11). Four modules of plain logic in `basic/` are 6,506 for 916 lines, about 7 a line (`regex.ts`, `functions.ts`, `date.ts`, and `markdown.ts` with `rich-text.ts`; [ARCHITECTURE.md](ARCHITECTURE.md) section 9). The estimates take 8.
+**Bytes, gzip. Estimates, made before the build. What was measured is in section 10.** Two measures stand behind them. All of `SummaryTable`, a table of three columns with one handler, is 710 in a page ([DEFINITION.md](DEFINITION.md) section 11). Four modules of plain logic in `basic/` are 6,506 for 916 lines, about 7 a line (`regex.ts`, `functions.ts`, `date.ts`, and `markdown.ts` with `rich-text.ts`; [ARCHITECTURE.md](ARCHITECTURE.md) section 9). The estimates take 8.
 
 | Part | From | Estimate |
 |---|---|---|
@@ -315,13 +315,13 @@ table:has(.a2ui-number:not(:empty) + .a2ui-said:not(:empty)) .a2ui-unit { displa
 | For | It is built as an application builds a catalog: `define`, `createCatalog`, a stylesheet, nothing private. Whatever it lacks, every application lacks. Its bytes and its version are its own | No fifth name. It can reach what the package keeps to itself |
 | Against | A fifth name in the inventories and in every release. Three things it cannot reach today, below | The byte gate counts every page entry of the package, or gets another exception. The Basic Catalog would no longer be the only catalog that is built with private parts |
 
-What an outside catalog cannot do today, and ticket D1 adds for every catalog, beside the rule on a nested list (section 2):
+What an outside catalog could not do, and FORMA-604 added for every catalog, beside the rule on a nested list (section 2):
 
-| Missing | Today | Then |
+| Missing | Before | Now |
 |---|---|---|
-| The page's language and time zone, in a function of `derive` | The processor has them (`locale`, `timeZone`). A view's function is given `props`, the row and `has` | It is given them too. Else a number here and one of `formatNumber` could differ on one surface |
-| The application's words | `Messages` is for the package's own sentences | `createDataCatalog({ words })`, with English as the default: "No rows.", "Data table", "up", "no value" |
-| A package's catalog in the build | `catalogs` takes the path of a `catalog.ts`, or `'@getforma/a2ui/basic'` | It takes a package that has `./views.json` and the generated files beside it (D42) |
+| The page's language and time zone, in a function of `derive` | The processor has them (`locale`, `timeZone`). A view's function was given `props` and the row | It is given them as its third argument, `PageLocale`. Else a number here and one of `formatNumber` could differ on one surface. 21 bytes gzip in the page of the gate |
+| The application's words | `Messages` is for the package's own sentences | `createDataCatalog({ words })`, with English as the default: "No rows.", "no value", "up {amount}". It needs nothing new in `@getforma/a2ui`: the functions of `derive` are made from the words, and laid over the generated parts as `later`, which `createCatalog` takes. No byte in a page that does not use the package ([DEFINITION.md](DEFINITION.md) section 8) |
+| A package's catalog in the build | `catalogs` took the path of a `catalog.ts`, or `'@getforma/a2ui/basic'` | It takes the name of a package, with its scope: `catalogs: ['@getforma/a2ui-data']`. The package has `./views.json`, which names the id, the notes for a server, the compiled views and the document. The document goes into the output at the path of its id, and with `ssr` the manifest lists the views (D42) |
 
 **In the page**, beside the Basic Catalog: `new MessageProcessor({ catalogs: [basicCatalog, dataCatalog] })`, and one more stylesheet.
 **On the wire**, in one surface: the surface names the Basic Catalog, and a component of this one says `"@catalogId"` (`a2ui_protocol.md:517-528`). Our page draws such a surface already (A-08 in [acceptance-matrix.md](acceptance-matrix.md)).
@@ -341,11 +341,11 @@ What an outside catalog cannot do today, and ticket D1 adds for every catalog, b
 
 ## 9. The tickets
 
-Not filed. **D1 and D2 are the first step.** Each later one is of use without the next.
+**D1 and D2 are the first step.** Each later one is of use without the next. D1 is built: FORMA-604. D2 is FORMA-605, the charts are FORMA-606 and FORMA-607, and sorting in the page is FORMA-608. D6 is not filed.
 
 | | Ticket | Size | Holds |
 |---|---|---|---|
-| D1 | `Table` and `Figure`, the package, the data | L | The package and its catalog. `Table`, `Figure`, `data.css`. `Dataset::from_records` in `forma-a2ui`, with `sorted_by` and `share_of`. In the generator the rule on a nested list: `read.ts` and `emit.ts` (section 2). The three additions of section 7. Tests: every string as text; each kind of cell before and after the page runs; with scripts off every number is text that can be found and copied, and its unit is in sight; shares and order before the cut; the mark while a sort is on its way and after it failed; no row, one, 200, more than the cap; missing and negative values; the same DOM from the server and from the page; scripts off; 200 % and 320 pixels; both colour schemes as pictures; the size ratchet |
+| D1 | `Table` and `Figure`, the package, the data. **Built, FORMA-604** | L | The package and its catalog. `Table`, `Figure`, `data.css`. `Dataset::from_records` in `forma-a2ui`, with `sorted_by` and `share_of`. In the generator the rule on a nested list: `read.ts` and `emit.ts` (section 2). The three additions of section 7. Tests: every string as text; each kind of cell before and after the page runs; with scripts off every number is text that can be found and copied, and its unit is in sight; shares and order before the cut; the mark while a sort is on its way and after it failed; no row, one, 200, more than the cap; missing and negative values; the same DOM from the server and from the page; scripts off; 200 % and 320 pixels; both colour schemes as pictures; the size ratchet |
 | D2 | A model draws with two catalogs | M | `ModelKit` with several documents, and `@catalogId` written for the model. `with_dataset`, and the line for a model in place of the shape, which says when the table is cut. An example: a `Column` with two `Figure`s, a `Text` and a `Table` |
 | D3 | `LineChart` | M | `plot.js`: scale, steps, the line with its gaps, names at the ends, the sentence, a new width. Its table. Tests under the strict policy, in forced colours, in print |
 | D4 | `BarChart` | S | On D3 |
@@ -353,7 +353,64 @@ Not filed. **D1 and D2 are the first step.** Each later one is of use without th
 | D6 | What a model does with it | S | Twenty questions about data, as FORMA-515 asks of the Basic Catalog: a valid first reply, the component that fits the question, and no row written in place |
 
 **D1 and D2** answer questions 1 and 5 with what the Basic Catalog cannot say, in the first HTML and with scripts off, and questions 3 and 4 as a sorted table and a column of shares. And they prove the shape of the data, on which the two charts only draw. **D1 alone** is enough for an application that writes its own surfaces, because on the wire the two catalogs mix already. For a model it is the limit on the first page.
-**With the build**, elsewhere: a fifth name in the inventories and in section 2 of [ARCHITECTURE.md](ARCHITECTURE.md), which needs its own word because the approved plan names four; a row for the catalog in [PROFILE.md](PROFILE.md); the steps of [A11Y-CHECK.md](A11Y-CHECK.md).
+**With the build**, elsewhere: a fifth name in the inventories and in section 2 of [ARCHITECTURE.md](ARCHITECTURE.md), which the decision of 2026-12-25 gave its word (D54); a row for the catalog in [PROFILE.md](PROFILE.md); the steps of [A11Y-CHECK.md](A11Y-CHECK.md), part 6; rows M-36 to M-41 of the [acceptance matrix](acceptance-matrix.md).
+
+## 10. What is built, and what the build changed (FORMA-604)
+
+| Built | Where |
+|---|---|
+| The catalog, with `Figure` and `Table`. Its document, types, page, notes for a server and text for a model are generated and committed | `packages/a2ui-data/src/catalog.ts`, `src/generated/` |
+| The two views, the values that the page works out, the handler of a press | `src/Figure.tsx`, `src/Table.tsx`, with `said.ts` (numbers and dates), `words.ts` and `reach.ts` |
+| `dataCatalog`, `createDataCatalog({ words })`, `data.css`, `./views.json`, `./catalog.json` | `src/index.ts`, `src/data.css`, `scripts/views.mjs` |
+| `Dataset` and `Figure` for a server: from records, in order, with shares, cut when placed | `crates/forma-a2ui/src/dataset.rs` |
+| The same DOM from the server and from the page, for every entry of the package's gallery | Gate G5: `packages/a2ui/e2e/server-parity.spec.ts`, the group "every entry of the gallery of Forma Data" |
+
+The package imports `@getforma/a2ui`, `@getforma/a2ui/define` and `@getforma/core`, and nothing that an application could not import. What it had to work around is the list at the end of this section.
+
+**Shapes that the build changed.** The code is right where it differs from sections 2 to 7.
+
+| | The design said | Built | Why |
+|---|---|---|---|
+| The catalog's document | Four components | `Figure` and `Table`. The two charts join it with their tickets | A document says what a renderer can draw. `v1` is not released, so it may still grow |
+| `reach`, the `tabindex` of the box | An `inPage` value | A `ref` of the box, which looks at its size with a `ResizeObserver` and sets `tabindex`, `role="region"` and `aria-labelledby` while the box scrolls | A function of `derive` is given values. Whether a box scrolls is known to the browser alone, and changes with the window |
+| The derived values of `Table` | `said` for a row and a cell, `count`, `reach` | `data.rows.said`, `data.rows.cells.said`, `count`, `offer` and `whole` for the button, `hint` for the caption, `read` for `asOf`, `lang` | The button for more has words and is hidden while there is nothing more. A table whose headings sort says so once, in its caption. The catalog's words need their language |
+| The derived values of `Figure` | `said`, `change`, `direction`, `tone` | Those, with `read` and `lang`. `direction` is `none` until both numbers are there, then `up`, `down` or `same` | "flat" would have drawn an arrow in the first HTML for a figure that has no number before |
+| The change of a figure | A percentage | To one decimal, "up 6.4%". Between two percentages, points to one decimal | It is read at a glance, and both numbers stand beside it in full |
+| `asOf` | A `<time>` | Two elements, as for every value: the text of the data, and what the page writes | The text of a `<time>` without `datetime` has to be a time that a machine reads, and what the page writes is for a person |
+| A unit after its heading, the sentence in a caption | `{() => column.label} <span class="a2ui-unit">`: a space between a text of the data and an element | The label and the title are elements of their own, and the space stands between two elements | Beside the marker of a text that a server wrote, Chrome leaves a space out of what it tells a screen reader. A heading would be read as one word with its unit, on a page that took a server's HTML over and not on one that drew it |
+| Where a number stands in its cell | Not said | Numbers, a dash in a column of numbers, and a number in the application's own words stand at the end, by a rule for each of the first sixteen columns: `table:has(thead th:nth-child(3)[data-kind="number"]) tbody > tr > :nth-child(3)` | A cell does not know its column, and a view computes nothing. A stylesheet can tell by the place. Past the sixteenth column a number still stands at the end, and a dash does not |
+| `share_of("parcels")` | One argument | `share_of("parcels", "Share")`: the heading is the second. The key of the column is `parcelsShare`, and a share has one decimal | A heading is a word of the application's language. Fifteen digits of a share in the first HTML help nobody |
+| What makes a `Dataset` | `from_records` | Also `from_keyed_records`, for records whose first column does not tell them apart, `first` for how many rows are placed, and `total` for a part that a query with a limit returned | Two depots of one name are two rows, and a page leaves out a row that repeats a key. An application with a million records does not load them: it asks its database for the first 200 and for the count |
+| A table with nothing at its path, and one past the cap | The headings, and "No rows." across them | "No rows." only for a table that has columns. Without columns the caption stands alone | A table that has not come, or that was left out because it has more rows than a surface holds, is no table of no rows. For the second the frame says "Part of this could not be shown." |
+| A share of a part | Not said | Refused: `total` and `share_of` together are an error when the total is more than the records | A share needs the whole |
+| `catalogs` in the build | A package that has `./views.json` and the generated files beside it | The package is named with its scope. `views.json` has a member `document`, the file of the catalog's document beside it | `'reports'` could be a folder or a package. A list that names its document needs no convention about file names |
+| The application's words | `createDataCatalog({ words })` | The same, by nothing new in `@getforma/a2ui` (section 7) | The 60 bytes that the gate has for this step are better kept |
+
+**The shape of the data carries the charts.** The two chart declarations of section 2 were written against the data as it is built, with the markup of section 5 for a view: a figure, its sentence, a place for the plot, and the table behind "Data table". The generator wrote their files, the compiler made a module for a server of each with no diagnostic, and their types check. So FORMA-606 and FORMA-607 add a plot and no field.
+
+**What a `Dataset` holds, and whether an iterator would do.** It keeps a row for each record until it is placed: 195 bytes for a record of six short columns as measured, so about 200 MB for a million (`crates/forma-a2ui/tests/dataset_memory.rs`). The records themselves are read one at a time and never held. An iterator that keeps only what it will place would give the same table in memory for 200 rows: a sum for the share, the 200 best rows for the order, and a count. It needs the order and the cut before the first record, so it is another way to call it, `Dataset::new(columns).sorted_by(...).first(200).records(iterator)`. It is not built, because the application that has a million records has a database that does all three, and tells the table with `total`. It reopens when somebody has the records and no database.
+
+**How many rows.** A surface holds 10,000 rows of lists, of which a column, a row and a cell are one each. `Dataset::first` refuses more, and a page that is sent more draws the table without rows and without headings, and reports `RECURSION_LIMIT_EXCEEDED`. The first HTML has a cap of its own, 2 MiB for the components of a surface ([SSR.md](SSR.md)): a row of two columns is 427 bytes there, so such a table reaches it near 4,900 rows, just before the other cap, and one of six columns does not reach it. Past it the server writes nothing of the surface, and the page draws it.
+
+**Bytes as built, gzip.**
+
+| Part | Estimate of section 5 | Measured |
+|---|---|---|
+| `@getforma/a2ui-data`, added to a page that has `@getforma/a2ui` and the Basic Catalog | 2,060 for the catalog, `Table` and `Figure` | 2,553. The allowance is 3,500 (`ADDED_ENTRIES` in `scripts/agent-ui-size.mjs`) |
+| `data.css`, linked | 1,300 | 2,013. The rules for the three ways of a value and for where a number stands are what the estimate did not have |
+| A page that does not use the package | 60 at most, for what every catalog gains | 21: the language and the time zone for a function of `derive`. The rule on a nested list, the words and the build cost a page nothing |
+
+**What the package had to work around.** Each is something that every application with a catalog of its own meets.
+
+| | What | Today | What would mend it |
+|---|---|---|---|
+| 1 | The colours and the space of a stylesheet beside `basic.css` | `basic.css` resolves the page's properties into names of its own, `--_a2ui-fg` and the others, which are private. `data.css` resolves the same properties again in the same words, and a test holds the two together (`packages/a2ui-data/tests/catalog.test.ts`) | Resolved names that a stylesheet of another catalog may read |
+| 2 | The compiled views of a package that brings a catalog | `compileViews` of `@getforma/build/catalogs` is internal. `scripts/views.mjs` runs a whole build of an application with no page, and takes the views out of its manifest | A public call that compiles the views of one catalog |
+| 3 | Whether data is still on its way | A function of `derive` is given values, and cannot ask. So a table without columns says nothing of its rows, whether they have not come or were left out, and a figure shows a dash until its number comes, where a component of the Basic Catalog would wait (`RenderContext.awaited`) | `awaited`, or the instance, for such a function |
+| 4 | An `inPage` value that is absent at first | A first value is a text, a number or a boolean. So `lang` is `""` in the first HTML, on elements that are empty there | A first value of nothing |
+| 5 | A rule over an action | `when` reads a choice or a boolean, and an action is neither. So a heading is written twice, as a button and as words, in the two branches of a `createShow` | Nothing: this is what `createShow` is for |
+| 6 | Gate G5 for a catalog of another package | The rig and the comparison are tests of `@getforma/a2ui`. The package's gallery is a group there, and its own browser tests import the server of that rig by its path | A place for the rig that two packages share, when a third catalog comes |
+| 7 | A row of a list that is plain markup | The compiler makes a template of such a row for the page: its markup as a string, parsed once. The string is the view's own and holds nothing of an agent, but the rule of these packages is that a page entry has no HTML in a string, and the source guard refuses the bundle. The row of a cell is written as calls of `h`, which the compiler leaves as they are. No view of the Basic Catalog has such a row | A way to say so for a file or a build, where the rule holds |
 
 ## Sources
 

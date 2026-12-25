@@ -169,6 +169,7 @@ Each one sits in an extension point and carries a version.
 | The actions a component can raise | The catalog document: `metadata.extensions.dev_getforma_actions` on a component | `version` inside the entry | Ignores it |  | FORMA-488 |
 | The server-rendering handshake | A JSON block in the frame of a surface that the server drew, with the paint beside the HTML ([SSR.md](SSR.md) 4.1) | `v` in the block | Is not involved: it draws from the stream as usual |  | FORMA-507, FORMA-511 |
 | Catalog ids | Addresses under `https://getforma.dev/a2ui/catalogs/` | The version is part of the address | Treats them as any custom catalog |  | FORMA-503 |
+| The catalog Forma Data: a table and a figure | A catalog of its own, `https://getforma.dev/a2ui/catalogs/data/v1/catalog.json`, which a surface names in `catalogId` or a component in `@catalogId` ([DATA-CATALOG.md](DATA-CATALOG.md)) | `v1` in the id | Is never sent it, because it does not list the catalog. For a component of it that arrives all the same it answers `CATALOG_NOT_FOUND` |  | FORMA-506, FORMA-604 |
 <!-- end: additions -->
 
 ## Upstream policy

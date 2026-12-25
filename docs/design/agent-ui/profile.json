@@ -3441,6 +3441,22 @@
       "versionField": "The version is part of the address",
       "peer": "Treats them as any custom catalog",
       "covers": []
+    },
+    {
+      "id": "forma-data-catalog",
+      "protocol": "a2ui",
+      "title": "The catalog Forma Data: a table and a figure",
+      "status": "addition",
+      "use": "Every application that shows numbers: the Basic Catalog has no table",
+      "rule": null,
+      "ticket": [
+        "FORMA-506",
+        "FORMA-604"
+      ],
+      "where": "A catalog of its own, `https://getforma.dev/a2ui/catalogs/data/v1/catalog.json`, which a surface names in `catalogId` or a component in `@catalogId` ([DATA-CATALOG.md](DATA-CATALOG.md))",
+      "versionField": "`v1` in the id",
+      "peer": "Is never sent it, because it does not list the catalog. For a component of it that arrives all the same it answers `CATALOG_NOT_FOUND`",
+      "covers": []
     }
   ]
 }

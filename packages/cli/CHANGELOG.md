@@ -6,6 +6,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 
 ## [Unreleased]
 
+- `forma check` and `forma catalog` pass over the name of a package that brings
+  an A2UI catalog in the `catalogs` list of build.ts (experimental), such as
+  `@getforma/a2ui-data`, where the app's `@getforma/build` knows such a name.
+  With an older build it is a finding that says what it needs.
 - `forma catalog build`, `check` and `diff`, for an app that declares A2UI
   catalogs (experimental). `check` writes nothing. It finds files that are out
   of date and a published catalog that changed without a new id, and it
