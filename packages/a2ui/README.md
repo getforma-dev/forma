@@ -731,7 +731,7 @@ open before the page was loaded: [draw it](#when-the-agent-asks) as on any page.
 | | |
 |---|---|
 | The page needs an island | Whatever it does. The build gives a page without one no script, and says no more than `no interactive region`: the surface is then shown and never becomes live |
-| Its size | With an island beside the surface `@getforma/build` stops with `BUILD-819`: the route has about 30,300 bytes gzip of `@getforma/core`, where a page may have 28,420 by default. Allow it for the route: `sizeBudgets: { version: 1, routes: { '/reports': { forma: { error: 31_000 } } } }`. With `renderInterrupts` the agent UI code is over its 68,500 too, at about 72,600: `agentUi: { error: 74_000 }` |
+| Its size | A page with an island and a surface fits. With `renderInterrupts` it has about 72,700 bytes gzip of agent UI code, where a page may have 68,500, and `@getforma/build` stops with `BUILD-819`. Allow it for the route: `sizeBudgets: { version: 1, routes: { '/reports': { agentUi: { error: 74_000 } } } }` |
 | `threadId` | One of each person's own, never a constant. A page that stays open while somebody else signs in sends its state under the new cookie. The server refuses a thread that is not theirs |
 | Where to call it | In the page's entry, or in a `ref` or an effect. Never in the body of a component, and not for an element that is an island itself |
 | `host` | The element whose children the frames are, or a function that gives that element for a surface id. A frame anywhere else is not looked at |
