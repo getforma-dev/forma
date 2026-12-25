@@ -10,7 +10,7 @@ import { basicCatalog } from '../../packages/a2ui/dist/basic.js';
 import { callFunction, FORMA_VALIDATION, MessageProcessor, newBudget, STRICT_VALIDATION } from '../../packages/a2ui/dist/engine.js';
 import { catalogFromDocument } from '../../packages/a2ui/dist/testing.js';
 import { createAgUiClient, selectState, state } from '../../packages/ag-ui/dist/index.js';
-import { replayFetch } from '../../packages/ag-ui/dist/testing.js';
+import { scriptAgent } from '../../packages/ag-ui/dist/testing.js';
 import { campaign } from '../../packages/shared/fuzz.ts';
 import { wellFormed } from '../../packages/shared/json.ts';
 
@@ -154,7 +154,7 @@ test('the page and the server make the same of a patch', { timeout: Infinity }, 
     if (!isObject(input) || input.doc === undefined || !Array.isArray(input.patch)) return false;
     const { doc, patch } = wire(input);
     const ids = { threadId: 't', runId: 'r' };
-    const { fetch } = replayFetch([{ type: 'RUN_STARTED', ...ids }, { type: 'STATE_SNAPSHOT', snapshot: doc }, { type: 'STATE_DELTA', delta: patch }, { type: 'RUN_FINISHED', ...ids }]);
+    const { fetch } = scriptAgent([{ type: 'RUN_STARTED', ...ids }, { type: 'STATE_SNAPSHOT', snapshot: doc }, { type: 'STATE_DELTA', delta: patch }, { type: 'RUN_FINISHED', ...ids }]);
     const client = createAgUiClient({ url: '/run', families: [state()], fetch });
     const { status } = await client.run({ ...ids, messages: [] });
     const isTaken = status === 'finished' && client.store.warnings().length === 0;
