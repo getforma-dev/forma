@@ -6,6 +6,12 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 
 ## [Unreleased]
 
+## [3.2.6]
+
+- Where `package-lock.json` is not JSON, for example with merge markers left in
+  it, the CLI suggests `npm install`, which settles it. It suggested `npm ci`,
+  which npm refuses there.
+
 ## [3.2.5]
 
 [Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.5) ·

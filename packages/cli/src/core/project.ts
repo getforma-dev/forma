@@ -82,12 +82,26 @@ export function npmLock(npmDir: string): unknown {
   }
 }
 
+/** Whether the lockfile that npm reads was read, and is no JSON object: merge markers, an empty file, one cut short (BB-262). */
+function lockIsNotJson(npmDir: string): boolean {
+  const name = ['npm-shrinkwrap.json', 'package-lock.json'].find((file) => isFile(path.join(npmDir, file)));
+  const text = name === undefined ? null : npmFile(npmDir, name, CARGO_LOCK_CAP);
+  if (text === null) return false;
+  try {
+    const lock: unknown = parseJson(text);
+    return lock === null || typeof lock !== 'object' || Array.isArray(lock);
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Whether npm refuses npm ci in the app's npm folder (BB-251): its lockfile
- * does not hold a package that package.json declares, at a version in its
- * range. One that npmLock does not give is not known to.
+ * is no JSON object, or does not hold a package that package.json declares, at
+ * a version in its range. One that npmLock does not give else is not known to.
  */
 function lockDisagrees(npmDir: string): boolean {
+  if (lockIsNotJson(npmDir)) return true;
   const lock = npmLock(npmDir) as { packages: Record<string, { peerDependencies?: Record<string, unknown> }> } | null;
   if (lock === null) return false;
   try {
