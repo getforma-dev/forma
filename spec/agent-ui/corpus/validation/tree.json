@@ -89,9 +89,9 @@
         {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Box","children":{"componentId":"b","path":"/rows"}}]}},
         {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"a","component":"Box","children":{"componentId":"b","path":"/rows"}}]}}
       ],
-      "forma": [null,null,{"code":"INTEGRITY_ERROR","path":"/value"},null,{"code":"INTEGRITY_ERROR","path":"/components"},null,null],
-      "permissive": [null,null,{"code":"INTEGRITY_ERROR","path":"/value"},null,{"code":"INTEGRITY_ERROR","path":"/components"},null,null],
-      "strict": [null,null,{"code":"INTEGRITY_ERROR","path":"/value"},null,{"code":"INTEGRITY_ERROR","path":"/components"},{"code":"INTEGRITY_ERROR","path":"/components"},{"code":"INTEGRITY_ERROR","path":"/components"}]
+      "forma": [null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"},null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/components"},null,null],
+      "permissive": [null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"},null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/components"},null,null],
+      "strict": [null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"},null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/components"},{"code":"INTEGRITY_ERROR","path":"/components"},{"code":"RECURSION_LIMIT_EXCEEDED","path":"/components"}]
     },
     {
       "name": "a tree that doubles at every level",
@@ -102,8 +102,8 @@
         {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"c12","component":"Box","children":["c13"]}]}},
         {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"c12","component":"Box","children":[]}]}}
       ],
-      "forma": [null,{"code":"INTEGRITY_ERROR","path":"/components"},null,{"code":"INTEGRITY_ERROR","path":"/components"},null],
-      "permissive": [null,{"code":"INTEGRITY_ERROR","path":"/components"},null,{"code":"INTEGRITY_ERROR","path":"/components"},null],
+      "forma": [null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/components"},null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/components"},null],
+      "permissive": [null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/components"},null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/components"},null],
       "strict": [{"code":"INTEGRITY_ERROR","path":"/components/11/children/0"},{"code":"INTEGRITY_ERROR"},{"code":"INTEGRITY_ERROR"},{"code":"INTEGRITY_ERROR"},{"code":"INTEGRITY_ERROR"}]
     },
     {
@@ -179,8 +179,8 @@
         {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"c13","component":"Box","children":["c14","c14"]}]}},
         {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"c13","component":"Text","text":"c13"}]}}
       ],
-      "forma": [null,null,{"code":"INTEGRITY_ERROR","path":"/components"},null],
-      "permissive": [null,null,{"code":"INTEGRITY_ERROR","path":"/components"},null],
+      "forma": [null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/components"},null],
+      "permissive": [null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/components"},null],
       "strict": [null,{"code":"INTEGRITY_ERROR","path":"/components/11/children/0"},{"code":"INTEGRITY_ERROR","path":"/components/0/children/0"},{"code":"INTEGRITY_ERROR","path":"/components/0"}]
     },
     {
@@ -191,9 +191,9 @@
         {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/rows","value":null}},
         {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/rows/9999","value":1}}
       ],
-      "forma": [null,null,null,{"code":"INTEGRITY_ERROR","path":"/value"}],
-      "permissive": [null,null,null,{"code":"INTEGRITY_ERROR","path":"/value"}],
-      "strict": [null,null,null,{"code":"INTEGRITY_ERROR","path":"/value"}]
+      "forma": [null,null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"}],
+      "permissive": [null,null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"}],
+      "strict": [null,null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"}]
     }
   ]
 }

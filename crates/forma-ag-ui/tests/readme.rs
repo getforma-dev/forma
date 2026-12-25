@@ -131,7 +131,7 @@ async fn reply(
         });
     }
 
-    // 3. Your model decides what follows, from `input.history()` and what is settled.
+    // 3. Your model decides what follows, from `input.answered_history()` and what is settled.
     match your_model(&input, &settled).await {
         Next::Say(text) => run.text(id("answer"), text).await?,
         Next::Book(seats) if input.page_tools().iter().any(|tool| tool.name == "book") => {
@@ -163,9 +163,13 @@ fn question(id: String, report: &str) -> Interrupt {
 
 /// The report to delete, from the question this server kept. Only the yes comes from the page.
 fn approved(answer: &Answer) -> Option<&str> {
-    let said = answer.entry.payload.as_ref();
     let is_yes = answer.entry.status == ResumeEntryStatus::Resolved
-        && said.is_some_and(|payload| payload["approved"] == json!(true));
+        && match &answer.entry.payload {
+            // To a question without a schema that is a yes. To one with a schema it is not
+            // enough: the page could not show the whole question.
+            None => answer.interrupt.response_schema.is_none(),
+            Some(payload) => payload["approved"] == json!(true),
+        };
     let report = answer.interrupt.metadata.as_ref()?.get("report")?;
     report.as_str().filter(|_| is_yes)
 }
@@ -247,6 +251,36 @@ async fn the_agent_of_the_readme_acts_on_a_message_that_came_with_the_answers() 
         end,
         json!({"type": "success", "pendingToolCallIds": ["r3/book"]})
     );
+}
+
+/// What the forms of `@getforma/a2ui` send for the question of the README.
+#[tokio::test]
+async fn the_agent_of_the_readme_takes_the_plain_yes_that_a_form_sends() {
+    for (entry, deleted) in [
+        (json!({"status": "resolved"}), &["spring"][..]),
+        (json!({"status": "cancelled"}), &[]),
+        (
+            json!({"status": "resolved", "payload": {"approved": false}}),
+            &[],
+        ),
+        (json!({"status": "resolved", "payload": true}), &[]),
+    ] {
+        let database = Database::default();
+        let app = router(database.clone());
+        let asked = outcome(&app, "r1", &["delete spring"], json!([])).await;
+        let interrupt = &asked["interrupts"][0];
+        assert_eq!(interrupt["responseSchema"], Value::Null);
+        let mut answer = entry.clone();
+        answer["interruptId"] = interrupt["id"].clone();
+        outcome(&app, "r2", &["delete spring"], json!([answer])).await;
+        assert_eq!(*database.0.lock().unwrap(), deleted, "{entry}");
+    }
+    // Beside a schema it is no answer to what was asked.
+    let mut interrupt = question("i".into(), "spring");
+    interrupt.response_schema = Some([("type".into(), json!("object"))].into());
+    let entry = json!({"interruptId": "i", "status": "resolved"});
+    let entry = serde_json::from_value(entry).unwrap();
+    assert_eq!(approved(&Answer { interrupt, entry }), None);
 }
 
 /// The code of a text without its indentation, comments of a test's own and empty lines.

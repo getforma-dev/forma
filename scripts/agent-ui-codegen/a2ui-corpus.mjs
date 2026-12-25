@@ -19,6 +19,7 @@
 import Ajv from 'ajv/dist/2020.js';
 import { buildSync } from 'esbuild';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { isIPv6 } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
@@ -144,6 +145,20 @@ export function readCatalogs() {
     }).filter(catalog => catalog.protocolVersion === '1.0');
 }
 
+/** `uri` as RFC 3986 writes it: a scheme, then a host and a path or a path alone, then what follows `?` and `#`. The host may be an IPv6 address in brackets. */
+const CHAR = String.raw`(?:[\w.~!$&'()*+,;=:@-]|%[\da-f]{2})`;
+const HOST = String.raw`(?:(?:[\w.~!$&'()*+,;=:-]|%[\da-f]{2})*@)?(?:\[(?:v[\da-f]+\.[\w.~!$&'()*+,;=:-]+|([\da-f:.]+))\]|(?:[\w.~!$&'()*+,;=-]|%[\da-f]{2})*)(?::\d*)?`;
+const URI = new RegExp(`^[a-z][a-z\\d+.-]*:(?://${HOST}(?:/${CHAR}*)*|/?(?:${CHAR}+(?:/${CHAR}*)*)?)(?:\\?(?:${CHAR}|[/?])*)?(?:#(?:${CHAR}|[/?])*)?$`, 'i');
+const isUri = text => {
+  const found = URI.exec(text);
+  return found !== null && (found[1] === undefined || isIPv6(found[1]));
+};
+
+/** The formats that a date, a time and both have in JSON Schema: those of RFC 3339, where a time has its offset. A second 60 is a leap second. */
+const isDate = text => /^\d{4}-\d\d-\d\d$/.test(text) && !Number.isNaN(Date.parse(text)) && new Date(text).toISOString().startsWith(text);
+const isTime = text => /^(?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|60)(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i.test(text);
+const isDateTime = text => /^.{10}T/i.test(text) && isDate(text.slice(0, 10)) && isTime(text.slice(11));
+
 /**
  * The raw schemas, judged by ajv: `judge(definition)(value)` is the first error, or undefined.
  *
@@ -151,10 +166,13 @@ export function readCatalogs() {
  * `a2ui.mjs` lists is taken out, a JSON Schema inside a catalog document only
  * has to be a boolean or an object, and of the formats only `uri` is a rule. It
  * is judged by the platform's own URL parser, not by the pattern of the tables.
+ *
+ * With `whole` nothing is taken out, and `uri` and the formats of dates are
+ * rules as RFC 3986 and RFC 3339 write them.
  */
-export function rawSchemas() {
+export function rawSchemas({ whole = false } = {}) {
   const schemas = new Map(A2UI.documents.map(({ file, path }) => [file, readJson(join(REPOSITORY, A2UI.vendor, path))]));
-  for (const [pointer, { was }] of Object.entries(A2UI.model.unread)) leaveOut(file => schemas.get(file), pointer, was);
+  if (!whole) for (const [pointer, { was }] of Object.entries(A2UI.model.unread)) leaveOut(file => schemas.get(file), pointer, was);
   const meta = 'https://json-schema.org/draft/2020-12/schema';
   const loosen = value => {
     if (Array.isArray(value)) return value.map(loosen);
@@ -164,7 +182,7 @@ export function rawSchemas() {
     const { $ref: _, ...rest } = copy;
     return { type: ['boolean', 'object'], ...rest };
   };
-  const ajv = new Ajv({ strict: false, formats: { uri: text => !/\s/.test(text) && URL.canParse(text), date: true, time: true, 'date-time': true } });
+  const ajv = new Ajv({ strict: false, formats: whole ? { uri: isUri, date: isDate, time: isTime, 'date-time': isDateTime } : { uri: text => !/\s/.test(text) && URL.canParse(text), date: true, time: true, 'date-time': true } });
   for (const schema of schemas.values()) ajv.addSchema(loosen(schema));
   // The catalog refers to the common types as if they were beside it.
   const common = schemas.get('common_types.json');

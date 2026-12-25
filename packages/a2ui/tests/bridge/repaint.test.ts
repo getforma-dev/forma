@@ -290,3 +290,27 @@ describe('a patch', () => {
     expect(bridge.trusted()).toBe(false);
   });
 });
+
+it('a request that never went out puts nothing in doubt, so the next change is still a small one', async () => {
+  const { run, processor, bridge, client, requests, asked } = page();
+  const press = { name: 'go', surfaceId: 's', sourceComponentId: 'root', timestamp: '2026-12-23T10:00:00Z', context: {} };
+  await run({ events: [snapshot(FORM)], end: { type: 'RUN_FINISHED', outcome: { type: 'interrupt', interrupts: [{ id: 'i', reason: 'approval' }] } } });
+  const live = processor.surface('s');
+  live!.dataModel.set('/note', 'typed');
+  // A press, an undo and Back, while a question is open. The client sends none of them.
+  for (const request of [{ action: press }, { paint: true }, { paint: true, shows: { a: 1 } }]) {
+    const result = await client.run({ threadId: 't', runId: 'never', messages: [], ...await bridge.input(request) }, bridge.hooks(client.store));
+    bridge.settled(result);
+    expect(result.status).toBe('rejected');
+    expect([requests.length, bridge.trusted()]).toEqual([1, true]);
+  }
+  await run([append([data('/total', 3)])], {}, { resume: [{ interruptId: 'i', status: 'cancelled' }] });
+  expect(asked().forma.surface).toMatchObject({ surfaceId: 's' });
+  expect([processor.surface('s') === live, live!.dataModel.get('/')]).toEqual([true, expect.objectContaining({ note: 'typed', total: 3 })]);
+  // The thread as the server has it may be asked for at any time.
+  await run({ end: { type: 'RUN_FINISHED', outcome: { type: 'interrupt', interrupts: [{ id: 'j', reason: 'approval' }] } } });
+  expect((await run([], { replay: true })).status).toBe('finished');
+  // One that went out and was refused is another matter.
+  await run({ response: () => new Response('{}', { status: 500 }) });
+  expect(bridge.trusted()).toBe(false);
+});

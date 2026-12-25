@@ -94,7 +94,7 @@ describe('versioned application size budgets', () => {
     expect(routeSizeFailure([plain, surface])?.message).toContain('/chat (islands) agent UI code 1,000 B against 900 B');
     expect(routeSizeFailure([plain, surface])?.message).not.toContain('/ (');
     applySizeBudgets([surface], config, 'framework');
-    expect(surface.budget!.metrics.agentUi).toMatchObject({ source: 'framework', effective: { error: 48_000 }, severity: 'ok' });
+    expect(surface.budget!.metrics.agentUi).toMatchObject({ source: 'framework', effective: { error: 68_500 }, severity: 'ok' });
     expect(() => validateSizeBudgets({ version: 1, defaults: { agentUI: { error: 10 } } }, ['/'])).toThrow('BUILD-826');
   });
   it('requires an explicit valid qualification selector', () => {

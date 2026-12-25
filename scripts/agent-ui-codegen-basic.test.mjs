@@ -35,12 +35,12 @@ test('every component has its place, its types and its signature, and one withou
   const names = Object.keys(declared.document.components);
   assert.equal(names.length, 18);
   for (const name of names) {
-    assert.match(text('basic-page.ts'), new RegExp(`^    ${name}: (/\\* @__PURE__ \\*/ component<${name}Props>\\(\\{|\\{ at: [A-Z_]+_COMPONENT)`, 'm'), name);
+    assert.match(text('basic-page.ts'), new RegExp(`^    ${name}: (/\\* @__PURE__ \\*/ componentParts<${name}Props>\\(\\{|\\{ at: [A-Z_]+_COMPONENT)`, 'm'), name);
     assert.match(text('basic-props.ts'), new RegExp(`^export interface ${name}Props \\{\\n[^]*?  domId: string;\\n\\}$`, 'm'), name);
     assert.match(text('basic-instructions.md'), new RegExp(`^${name} \\{\\n`, 'm'), name);
   }
   for (const [name, ticket] of Object.entries(declared.pending)) assert.match(ticket, /^FORMA-\d+$/, name);
-  assert.deepEqual(Object.keys(JSON.parse(text('basic-server.json'))).sort(), ['ChoicePicker', 'DateTimeInput', 'Icon', 'Modal', 'Slider', 'Tabs', 'TextField']);
+  assert.deepEqual(Object.keys(JSON.parse(text('basic-server.json'))).sort(), ['ChoicePicker', 'DateTimeInput', 'Icon', 'Image', 'Modal', 'Slider', 'Tabs', 'TextField']);
 });
 
 test('what upstream changes reaches the files with no edit, and what no longer fits stops the run', () => {

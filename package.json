@@ -17,7 +17,8 @@
     "emit:corpus": "npm run emit:corpus -w packages/compiler --",
     "test:e2e": "bash e2e/sync-fixtures.sh && bash e2e/ssr/build.sh && bash e2e/frame/build.sh && bash e2e/fixtures/apps/build.sh && bash e2e/skew/build.sh && npx playwright test",
     "test:e2e:ci": "npx playwright test",
-    "check": "bash scripts/check.sh"
+    "check": "bash scripts/check.sh",
+    "bench:agent-ui": "node bench/agent-ui/run.mjs"
   },
   "devDependencies": {
     "@babel/core": "7.29.7",

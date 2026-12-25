@@ -51,7 +51,7 @@ pub(crate) const REFERENCES: [&str; 15] = [
 ];
 
 /// Keywords that say something to a person or a tool, and nothing about a value.
-const ANNOTATIONS: [&str; 10] = [
+pub(crate) const ANNOTATIONS: [&str; 10] = [
     "$comment",
     "title",
     "description",

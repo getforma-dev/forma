@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { ROOT } from './agent-ui-size.mjs';
 import { EXPERIMENTAL_CRATES, EXPERIMENTAL_NPM_PACKAGES } from './experimental-line.mjs';
-import { isVendored, readManifest, readProvenance, SOURCES, VENDOR_ROOT, verifySource } from './agent-ui-vendor.mjs';
+import { isInside, isVendored, movePin, readManifest, readProvenance, SOURCES, VENDOR_ROOT, verifySource, writeFiles, writeSource } from './agent-ui-vendor.mjs';
 
 // A private copy, so a planted fault never touches the vendored files.
 function copyOf(t, name) {
@@ -78,4 +78,31 @@ test('every file that a test of agent UI may read keeps its line ends on Windows
     assert.deepEqual(rules.filter((_, index) => index % 3 === 0 && rules[index + 2] !== 'lf'), [], folder);
     assert.equal(rules.length, 3 * listed.length);
   }
+});
+
+test('the pin moves to a commit of a clone: its files are copied and what is gone is taken away', t => {
+  const root = copyOf(t, 'ag-ui');
+  const clone = mkdtempSync(join(tmpdir(), 'agent-ui-clone-'));
+  t.after(() => rmSync(clone, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', ['-C', clone, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
+  git('init', '--quiet');
+  mkdirSync(join(clone, 'spec/1.0'), { recursive: true });
+  for (const [path, text] of [['LICENSE', 'MIT'], ['spec/1.0/schema.json', '{}'], ['outside.txt', 'x']]) writeFileSync(join(clone, path), text);
+  git('add', '--all');
+  git('commit', '--quiet', '--message=x');
+  const before = readProvenance('ag-ui', root);
+  movePin('ag-ui', { commit: git('rev-parse', 'HEAD'), committed: '2027-01-02T00:00:00Z', retrieved: '2027-01-03' }, root);
+  assert.equal(writeSource('ag-ui', clone, root), 2);
+  assert.deepEqual(readProvenance('ag-ui', root), { ...before, commit: git('rev-parse', 'HEAD'), committed: '2027-01-02T00:00:00Z', retrieved: '2027-01-03' });
+  assert.deepEqual([...readManifest('ag-ui', root).keys()], ['upstream/LICENSE', 'upstream/spec/1.0/schema.json']);
+  assert.deepEqual(verifySource('ag-ui', root), []);
+});
+
+test('a path that leaves the folder is refused before anything is written', t => {
+  for (const path of ['spec/1.0/../../../../x', '../x', '/x', 'spec//x', 'spec/./x', 'spec/.GIT/config', 'spec\\x', '']) assert.equal(isInside(path), false, path);
+  for (const path of ['LICENSE', 'spec/1.0/..x', 'spec/1.0/a b.json']) assert.equal(isInside(path), true, path);
+  const root = copyOf(t, 'ag-ui');
+  assert.throws(() => writeFiles('ag-ui', new Map([['LICENSE', Buffer.from('x')], ['spec/1.0/../../../../planted', Buffer.from('x')]]), root), /is not a path inside the folder/);
+  assert.equal(existsSync(join(root, 'planted')), false);
+  assert.deepEqual(verifySource('ag-ui', root), [], 'the copy that was there is still whole');
 });

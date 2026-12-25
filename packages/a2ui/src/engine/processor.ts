@@ -96,10 +96,21 @@ export class MessageProcessor<out I = unknown> {
    * run is reported again, so this goes past the surface's own rule of one report until the component is sent again.
    */
   complete(surfaceId?: string): void {
+    this.settle(surfaceId);
     if (!this.#validation.requireComplete) return;
     for (const id of surfaceId === undefined ? this.surfaceIds() : [surfaceId]) {
       for (const problem of this.#surfaces.get(id)?.unresolved() ?? []) this.#report({ ...problem, code: 'INTEGRITY_ERROR', level: 'error', origin: 'message', surfaceId: id });
     }
+  }
+
+  /**
+   * The end of a run that broke off, for one surface or for all: what is still missing does not come, and the page says
+   * so to the person. Nothing is reported, because the agent did not get to its end. `complete` does this too.
+   */
+  settle(surfaceId?: string): void {
+    runWithOwner(null, () => batch(() => {
+      for (const id of surfaceId === undefined ? this.surfaceIds() : [surfaceId]) this.#surfaces.get(id)?.settle();
+    }));
   }
 
   /** The catalogs of this page, preferred first. */

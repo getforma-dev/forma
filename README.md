@@ -131,7 +131,9 @@ Cross-framework performance campaigns, competitor applications and historical
 Grand Prix results live in the independent
 [Forma Grand Prix laboratory](https://github.com/getforma-dev/forma-grandprix).
 Its workflows run there against exact Forma source revisions. Framework unit,
-integration and focused regression checks remain in this repository.
+integration and focused regression checks remain in this repository. So does the
+[comparison of the experimental A2UI renderer](bench/agent-ui/README.md), because
+a decision of its plan depends on it.
 
 `packages/` and `crates/` hold the implementation; `e2e/` holds cross-package
 fixtures; `docs/` holds guides, contracts and retained evidence. The former

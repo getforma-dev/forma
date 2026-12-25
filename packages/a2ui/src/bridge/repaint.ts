@@ -12,9 +12,13 @@ export function targetOf(message: unknown): string | undefined {
   return typeof body?.surfaceId === 'string' ? body.surfaceId : undefined;
 }
 
+const targetsOf = (kind: string) => (messages: readonly unknown[]): Set<string> =>
+  new Set(messages.flatMap(message => (isObject(message) && Object.hasOwn(message, kind) ? targetOf(message) ?? [] : [])));
+
 /** The surfaces that these messages create. */
-export const createdBy = (messages: readonly unknown[]): Set<string> =>
-  new Set(messages.flatMap(message => (isObject(message) && Object.hasOwn(message, 'createSurface') ? targetOf(message) ?? [] : [])));
+export const createdBy = targetsOf('createSurface');
+/** The surfaces that these messages delete. */
+export const deletedBy = targetsOf('deleteSurface');
 
 export const removal = (surfaceId: string): unknown => ({ version: '1.0', deleteSurface: { surfaceId } });
 

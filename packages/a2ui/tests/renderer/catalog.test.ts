@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { basicCatalog, BASIC_CATALOG_ID, createBasicCatalog } from '../../src/basic.js';
 import { A2UI_BASIC_SCHEMA, ICON_COMPONENT } from '../../src/generated/basic-schema.js';
 import type { IconProps } from '../../src/generated/basic-props.js';
-import { component, createCatalog, MessageProcessor, mountSurface, type A2uiReport, type Catalog, type ComponentImplementation, type Gesture, type MountOptions, type Parts, type RenderContext } from '../../src/index.js';
+import { componentParts, createCatalog, MessageProcessor, mountSurface, type A2uiReport, type Catalog, type ComponentImplementation, type Gesture, type MountOptions, type ComponentParts, type RenderContext } from '../../src/index.js';
 import { parts as controls } from '../fixtures/controls/generated/page.js';
 import type { SheetProps } from '../fixtures/controls/generated/types.js';
 import { catalog as reports, parts } from '../fixtures/reports/generated/page.js';
@@ -49,7 +49,7 @@ describe('createCatalog', () => {
 
   it('an action is true for a view when the agent sent one', () => {
     let props: SummaryTableProps | undefined;
-    const SummaryTable = component<SummaryTableProps>({ ...parts.components.SummaryTable as Parts<never> as Parts<SummaryTableProps>, draw: given => { props = given; return h('p', null); } });
+    const SummaryTable = componentParts<SummaryTableProps>({ ...parts.components.SummaryTable as ComponentParts<never> as ComponentParts<SummaryTableProps>, draw: given => { props = given; return h('p', null); } });
     const table = { id: 'root', component: 'SummaryTable', title: 'T', rows: [] };
     const { send } = draw(createCatalog({ ...parts, components: { SummaryTable } }), [table]);
     expect(props!.select).toBe(false);
@@ -59,7 +59,7 @@ describe('createCatalog', () => {
 
   it('a setting with an object form gives a view its fields by name, and is then absent itself', async () => {
     let props: IconProps | undefined;
-    const Icon = component<IconProps>({ at: ICON_COMPONENT, draw: given => { props = given; return h('i', null); }, inside: { svgPath: 'name' }, first: { path: '' }, later: { path: ({ name, svgPath }: IconProps) => svgPath ?? `icon ${name}` } });
+    const Icon = componentParts<IconProps>({ at: ICON_COMPONENT, draw: given => { props = given; return h('i', null); }, inside: { svgPath: 'name' }, first: { path: '' }, later: { path: ({ name, svgPath }: IconProps) => svgPath ?? `icon ${name}` } });
     const { surface, send, reports } = draw(createCatalog({ ...parts, id: 'icons', schema: A2UI_BASIC_SCHEMA, components: { Icon } }), [{ id: 'root', component: 'Icon', name: { svgPath: { '@path': '/p' } } }], { p: 'M0 0' });
     const now = (): unknown[] => [props!.name, props!.svgPath, props!.path];
     expect(now()).toEqual([undefined, 'M0 0', 'M0 0']);
@@ -81,7 +81,7 @@ describe('createCatalog', () => {
 
   it('also when its other form is any text, and when a field of the object can be one word only', async () => {
     let props: { mark?: string; shape?: string } | undefined;
-    const Mark = component<{ mark?: string; shape?: string }>({ at: 0, draw: given => { props = given; return h('i', null); }, inside: { shape: 'mark' } });
+    const Mark = componentParts<{ mark?: string; shape?: string }>({ at: 0, draw: given => { props = given; return h('i', null); }, inside: { shape: 'mark' } });
     const schema = [{ p: { id: 2, component: 'Mark', mark: 1 }, q: 2, c: 1 }, { u: [2, 3] }, { t: 'string' }, { t: 'object', p: { shape: 'round' } }] as const;
     const { send, reports } = draw(createCatalog({ ...parts, id: 'marks', schema, components: { Mark } }), [{ id: 'root', component: 'Mark', mark: { shape: 'round' } }]);
     expect([props!.mark, props!.shape]).toEqual([undefined, 'round']);
@@ -95,8 +95,8 @@ describe('createCatalog', () => {
 describe('a handler', () => {
   /** The Sheet with one handler: what it is given is handed out. */
   function press(handle: (gesture: Gesture<SheetProps, { lines: object[]; tags: string[]; title: string }, never>) => void) {
-    const Sheet = component<SheetProps>({
-      ...controls.components.Sheet as Parts<never> as Parts<SheetProps>,
+    const Sheet = componentParts<SheetProps>({
+      ...controls.components.Sheet as ComponentParts<never> as ComponentParts<SheetProps>,
       draw: props => h('div', { 'data-key': 'whole' }, h('b', null, 'x'), h('p', { 'data-key': () => props.title }, h('i', null))),
       on: { click: handle as never },
     });

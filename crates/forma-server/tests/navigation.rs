@@ -140,6 +140,7 @@ async fn every_typed_document_policy_change_changes_admission_identity() {
     let expected = initial(&plain)["policy"].clone();
     for extension in [
         PolicyExtensions::new().img_src("https:"),
+        PolicyExtensions::new().media_src("'self'"),
         PolicyExtensions::new().frame_src("'self'"),
         PolicyExtensions::new().form_action("https://example.test"),
         PolicyExtensions::new().allow_popups(),

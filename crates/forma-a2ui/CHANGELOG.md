@@ -9,6 +9,8 @@
 - `check_message`, `check_component` and `check_call`: every reason a page would refuse a message, with the standard's code, a JSON Pointer and the component id. `references`, `nested_calls` and `read_older_keys` beside them.
 - The generated check table is `forma_a2ui::table`.
 - `Validator`: holds each surface of a page and checks every message against it before it is sent, with `ValidationConfig` and `complete` for the end of a run. `refusal_of` makes one report of several problems.
+- `Surface::component` and `Surface::add` refuse a pattern of `regex` that a page would not run. Before, the surface was painted, and the field said that it could not be checked.
+- `check_pattern`: whether a page runs a pattern of the `regex` function, by the standard's dialect and safety check. The model kit asks it about each pattern that a model writes, and sends a refused one back.
 - `Surface`: components with their actions, and data, checked while they are added and written as one `createSurface`.
 - `diff`: the least that takes a page from one surface to the next, or a full paint. Its messages are applied to the old surface before it gives them back.
 - `IssuedActions`, `decode_action` and `take_once`: only an action that a surface of this thread offers now is taken, with the context it was offered with, and held to what the catalog declares in `dev_getforma_actions`.
@@ -23,6 +25,8 @@
 - `PageSurfaces::remove_again` sends the removals once more that a page may have lost with its connection. Returned data of a surface that the thread does not have no longer costs the data of the others, and a refused press on a surface that the thread has brings a full paint (FORMA-484).
 - `IssuedActions::issue_state` records what a surface offers that a `Validator` holds, such as one a model wrote. Only components that the root reaches offer anything.
 - The `agent` feature, off by default: `ModelKit` makes the system text and one tool from a catalog, and `draw` asks a model, checks the answer and has it corrected at most twice. An answer is drawn whole or not at all. The application implements `Provider`; the crate makes no network call. Its own data goes to the page under `/app`, and the model gets only the shape of it. `Recorded` answers from a list, for tests.
+- The `build` feature, off by default: `build::write_builders` writes Rust builders from a catalog document, for a build script. What is not in the catalog does not compile, and neither does a required setting that was forgotten. `Surface::add` takes them and ends in `Surface::component`. `typed` has what their settings take: a value, a `path`, or a call. An event that a catalog declares in `dev_getforma_actions` binds its own context (FORMA-502).
+- `PageSurfaces::of` and `keep`: a thread keeps what its surfaces offer, so it goes when the thread is deleted or expires, and after a replay the server knows the surfaces that its page was given (FORMA-520). `PageRequest::shown` is `None` for a page that has not the thread's last run. After 256 messages with changes a surface is painted in full.
 - `PageSurfaces::show` refuses a surface whose full paint is over 1,048,576 bytes, before anything is recorded and also when little of it changed: a page reads no larger event.
-- `PageSurfaces::show` sends a full paint once its changes since the last one hold more than 50,000 JSON values: a page refuses a change that fills an activity past 100,000.
+- `PageSurfaces::show` sends a full paint once its changes since the last one hold more than 50,000 JSON values: a page refuses a change that fills an activity past 100,000. It counts from what the thread was shown.
 - `PageSurfaces` and `IssuedActions` read what a later version of this crate saved, so a release can be taken back.

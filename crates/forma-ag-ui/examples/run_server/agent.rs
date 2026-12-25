@@ -6,6 +6,7 @@
 //! | something with `send` | Has the page ask them, with its tool `confirm` |
 //! | `book 2` | Has the page book two seats, with its tool `book` |
 //! | `delete the spring report` | Stops to ask for approval, and deletes it in the run that brings a yes |
+//! | `delete the draft report` | The same, by a question without a schema: a yes has no payload then |
 //! | anything else | Says how long the conversation is |
 //!
 //! What this file does not name is not taken from a request.
@@ -255,7 +256,8 @@ fn report_in(words: &str) -> Option<&str> {
         .filter(|report| !report.is_empty())
 }
 
-/// The question, which can be answered for ten minutes.
+/// The question, which can be answered for ten minutes. For a draft it asks for a yes and
+/// nothing else, so it has no schema.
 fn approval(id: String, report: &str) -> Interrupt {
     let schema = json!({
         "type": "object",
@@ -266,7 +268,9 @@ fn approval(id: String, report: &str) -> Interrupt {
         id,
         reason: "approval".to_owned(),
         message: Some(format!("Delete the {report} report?")),
-        response_schema: schema.as_object().cloned().map(BTreeMap::from_iter),
+        response_schema: (report != "draft")
+            .then(|| schema.as_object().cloned().map(BTreeMap::from_iter))
+            .flatten(),
         expires_at: Some(rfc3339(SystemTime::now() + Duration::from_secs(600))),
         metadata: Some(BTreeMap::from([("report".to_owned(), json!(report))])),
         ..Default::default()
@@ -281,14 +285,15 @@ fn report_of(answer: &Answer) -> &str {
 }
 
 /// Carries an answer out, and says so. What to delete comes from the interrupt
-/// that this server kept, and only the approval from the request.
+/// that this server kept, and only the approval from the request. A question
+/// without a schema is answered by the status alone.
 fn settle(answer: &Answer, delete: impl Fn(&str) -> bool) -> String {
     let (report, entry) = (report_of(answer), &answer.entry);
     let is_approved = entry.status == ResumeEntryStatus::Resolved
-        && entry
-            .payload
-            .as_ref()
-            .is_some_and(|it| it["approved"] == json!(true));
+        && match &entry.payload {
+            None => answer.interrupt.response_schema.is_none(),
+            Some(payload) => payload["approved"] == json!(true),
+        };
     if !is_approved {
         format!("The {report} report stays.")
     } else if delete(&answer.interrupt.id) {

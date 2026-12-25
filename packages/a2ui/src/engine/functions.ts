@@ -11,6 +11,8 @@ import { resolvePath } from './pointer.js';
 
 /** How many things a surface keeps for its functions. A page needs a few; an agent that asks for more only makes it slower. */
 const MAX_KEPT = 100;
+/** What making one of them counts for, in values: an Intl formatter takes as long as some ten. An agent that names 200 currencies in turn has each made again. */
+const MAKING = 50;
 
 /** Takes work from a budget. Throws RECURSION_LIMIT_EXCEEDED when that is used up. */
 export function spend(budget: Budget, what: keyof Budget, amount: number): void {
@@ -83,11 +85,16 @@ export function callFunction(call: FunctionCall, evaluation: Evaluation): unknow
         hasTaken ||= holdsBinding(part);
         return value;
       },
-      spend: (what, amount) => spend(budget, what, amount),
+      spend(what, amount) {
+        spend(budget, what, amount);
+        // A step is some ten microseconds of work on a pattern: ten of the values that a drawing may look at.
+        if (what === 'steps') spend(budget, 'values', amount * 10);
+      },
       once<T>(key: string, make: () => T): T {
         // A key is the function's own: another function may use the same one, or build one from an agent's text.
         const place = `${catalog.id} ${call['@call']} ${key}`;
         if (!kept.has(place)) {
+          spend(budget, 'values', MAKING);
           const made = make();
           if (kept.size >= MAX_KEPT) kept.clear();
           kept.set(place, made);
@@ -113,10 +120,15 @@ export interface CheckResults {
 
 /**
  * Runs the check rules of a component. A rule whose condition cannot be resolved has failed, and its failure goes to
- * `evaluation.failed` when that is there. Each rule has a budget of its own, but for the input, which all of them share.
+ * `evaluation.failed` when that is there. Each rule has a budget of its own, but for the input and the values, which
+ * all of them share. Throws RECURSION_LIMIT_EXCEEDED when there are more rules than the evaluation may still look at.
  */
 export function evaluateChecks(rules: unknown, evaluation: Evaluation): CheckResults {
-  const validationResults = (Array.isArray(rules) ? rules : []).flatMap((rule: unknown) => failedCheck(isObject(rule) ? rule : {}, evaluation) ?? []);
+  const all: readonly unknown[] = Array.isArray(rules) ? rules : [];
+  // Every row of a template judges every rule again. A component without rules has nothing to judge, also in a drawing
+  // that has done all its work: it is not left out.
+  if (all.length > 0) spend(evaluation.budget, 'values', all.length);
+  const validationResults = all.flatMap(rule => failedCheck(isObject(rule) ? rule : {}, evaluation) ?? []);
   const errors = validationResults.filter(({ severity }) => severity === 'error');
   return { isValid: errors.length === 0, validationErrors: errors.flatMap(({ message }) => message ?? []), validationResults };
 }
@@ -137,6 +149,9 @@ function failedCheck({ condition, message }: Record<string, unknown>, evaluation
   const found = typeof result.message === 'string' ? result.message : undefined;
   // A rule speaks for the function it calls. Data at a path speaks for itself.
   const text = isObject(condition) && Object.hasOwn(condition, '@call') ? said ?? found : found ?? said;
+  // Data may be an object of any size, and every row of a template makes a copy of it. The four members that the standard
+  // names are part of the rule.
+  spend(evaluation.budget, 'values', Math.max(0, Object.keys(result).length - 4));
   const { message: _, ...rest } = result;
   return { ...rest, valid: false, ...(text !== undefined && { message: text }), severity: rest.severity === 'warning' || rest.severity === 'info' ? rest.severity : 'error' };
 }

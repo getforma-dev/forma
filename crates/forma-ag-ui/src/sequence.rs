@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::check::check;
 use crate::interrupt::has_readable_expiry;
-use crate::patch::{self, PatchError};
+use crate::patch::{self, PatchError, MAX_STATE};
 use crate::schema::{EVENT, SCHEMA};
 use crate::sse::write_json;
 use crate::types::{
@@ -22,11 +22,14 @@ use crate::PROTOCOL_VERSION;
 /// check events that come from somewhere else. It keeps a copy of the state and
 /// of each activity, because a change is only legal against a value the page has.
 ///
-/// It is stricter than the standard in five places, each to rule out a stream
+/// It is stricter than the standard in six places, each to rule out a stream
 /// whose reading is in doubt:
 ///
 /// - A change that does not apply is refused. The page would skip it and go on
 ///   with another value than the agent.
+/// - A state of more than 100,000 values is refused, with one more for every 16
+///   characters of a text. `@getforma/ag-ui` takes no larger one, because the page
+///   sends it back with every request.
 /// - An item keeps the form it was first sent in, chunks or explicit events,
 ///   also when it is reopened.
 /// - A chunk without an id continues the main run's stream, or that of the
@@ -52,6 +55,8 @@ pub struct Sequencer {
     made: Vec<String>,
     answered: BTreeSet<String>,
     state: Option<Value>,
+    /// The state is no larger than this. It is counted again only when that could matter.
+    state_size: usize,
     activities: BTreeMap<String, Activity>,
 }
 
@@ -186,6 +191,9 @@ pub enum SequenceError {
     },
     /// A state change needs the state of the request, or a snapshot sent before.
     NoState,
+    /// The state would have more than 100,000 values, with one more for every 16
+    /// characters of a text. A page refuses it. Send only what the page needs.
+    StateTooLarge,
     /// An activity change needs a snapshot of that activity, sent before. For one of
     /// an earlier run see [`Sequencer::continue_activity`].
     NoActivity {
@@ -257,6 +265,7 @@ impl fmt::Display for SequenceError {
             Self::MixedForms { id } => write!(f, "`{id}` mixes chunks and explicit events"),
             Self::FirstChunk { missing } => write!(f, "the first chunk of an item carries its `{missing}`"),
             Self::NoState => f.write_str("a state change needs a baseline: the state of the request, or a snapshot"),
+            Self::StateTooLarge => write!(f, "a page takes no state of more than {MAX_STATE} values, and 16 characters of a text count as one"),
             Self::NoActivity { id } => write!(f, "a change of the activity `{id}` needs its snapshot first"),
             Self::PatchDoesNotApply { operation, reason } => write!(f, "operation {operation} of the patch does not apply: {reason}"),
             Self::ActivityNotAnObject { id } => write!(f, "the content of the activity `{id}` stays an object"),
@@ -284,6 +293,7 @@ impl Sequencer {
         write_json(&state, io::sink()).map_err(|_| SequenceError::TooDeep)?;
         Ok(Self {
             page_tools: page_tools.iter().cloned().collect(),
+            state_size: state.as_ref().map_or(0, patch::count_values),
             state,
             ..Self::default()
         })
@@ -376,13 +386,33 @@ impl Sequencer {
                 self.answered.insert(event.tool_call_id.clone());
             }
             Event::StateSnapshot(_) => {
-                self.state = value.get_mut("snapshot").map(Value::take);
+                let snapshot = value.get_mut("snapshot").map(Value::take);
+                let size = snapshot.as_ref().map_or(0, patch::count_values);
+                if size > MAX_STATE {
+                    return Err(SequenceError::StateTooLarge);
+                }
+                (self.state, self.state_size) = (snapshot, size);
             }
             Event::StateDelta(event) => {
                 plain(&event.delta, "/delta")?;
                 let state = self.state.as_mut().ok_or(SequenceError::NoState)?;
-                patch::apply(state, operations(&mut value, "delta"), false)
-                    .map_err(|error| refused_patch(error, ""))?;
+                let is_copy = |it: &JsonPatchOperation| matches!(it, JsonPatchOperation::Copy(_));
+                let copies = event.delta.iter().any(is_copy);
+                let added = value.get("delta").map_or(0, patch::count_values);
+                let operations = operations(&mut value, "delta");
+                let refused = |error| refused_patch(error, "");
+                if !copies && self.state_size + added <= MAX_STATE {
+                    patch::apply(state, operations, false).map_err(refused)?;
+                    self.state_size += added;
+                } else {
+                    let mut next = state.clone();
+                    patch::apply(&mut next, operations, false).map_err(refused)?;
+                    let size = patch::count_values(&next);
+                    if size > MAX_STATE {
+                        return Err(SequenceError::StateTooLarge);
+                    }
+                    (*state, self.state_size) = (next, size);
+                }
             }
             Event::Custom(_) => {}
             // These stand aside from chunks: the stream they arrive in goes on.

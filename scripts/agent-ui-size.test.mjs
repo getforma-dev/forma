@@ -14,8 +14,12 @@ test('growth, a missing or stale ratchet and the ceiling each fail; shrinking an
   assert.deepEqual(sizeFailures({ entries: { a: { ...size(1000), gzip: 1002 }, b: size(2000) }, total }, ratchets), []);
   assert.deepEqual(sizeFailures({ entries: { a: { ...size(1000), gzip: 1003 }, b: size(2000) }, total }, ratchets), ['a grew to 1003 B gzip from 1000 B']);
   assert.deepEqual(sizeFailures({ entries: { a: size(1000), c: size(1) }, total }, ratchets), ['c has no ratchet', 'b has a ratchet and is not a public entry']);
-  assert.match(sizeFailures({ entries: ratchets, total: size(CEILING_GZIP + 1) }, ratchets)[0], /48001 B gzip, over the 48000 B ceiling/);
+  assert.match(sizeFailures({ entries: ratchets, total: size(CEILING_GZIP + 1) }, ratchets)[0], /68501 B gzip, over the 68500 B ceiling/);
   assert.match(sizeFailures({ entries: { a: size(1000), b: size(2000) }, total }, { a: { raw: 3000 }, b: size(2000) })[0], /a grew/, 'a ratchet without a figure refuses');
+  const adds = gzip => ({ entries: ratchets, total, added: { a: { gzip, allowance: 500 } } });
+  assert.deepEqual(sizeFailures(adds(500), ratchets), []);
+  assert.deepEqual(sizeFailures(adds(501), ratchets), ['a adds 501 B gzip to a page, over its allowance of 500 B']);
+  assert.equal(sizeFailures(adds(undefined), ratchets).length, 1, 'an entry that was not measured refuses');
 });
 
 test('the ratchet file has one line for each public entry and is what --write writes', () => {
@@ -26,7 +30,10 @@ test('the ratchet file has one line for each public entry and is what --write wr
 });
 
 test('the total is all page code once: never larger than its parts, never missing one, without the development entries', async () => {
-  const { entries, total } = await measureEntries();
+  const { entries, total, page, added } = await measureEntries();
+  // What only some pages have is not in it, and is measured by what it adds.
+  assert.deepEqual(Object.keys(added), publicEntries().filter(entry => entry.adds !== undefined).map(entry => entry.specifier));
+  for (const [entry, { gzip }] of Object.entries(added)) assert(!page.includes(`"${entry}"`) && gzip > 1_000 && gzip < entries[entry].gzip, entry);
   const pages = publicEntries().filter(entry => entry.page).map(entry => entry.specifier);
   assert(!pages.some(entry => /testing|inspector/.test(entry)));
   assert(total.raw >= Math.max(...pages.map(entry => entries[entry].raw)));

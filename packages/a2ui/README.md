@@ -1,7 +1,7 @@
 # @getforma/a2ui
 
 For a page that draws a screen an agent composed, by the A2UI 1.0 standard, only from
-the component catalogs it was built with. Today it draws six of the standard's components, in a simple form.
+the component catalogs it was built with. It draws all 18 components of the standard's Basic Catalog, and components of your own.
 
 **Experimental and unpublished.** This package is being built in the open on its
 own 0.x line. It is not part of the coordinated Forma release.
@@ -10,8 +10,10 @@ own 0.x line. It is not part of the coordinated Forma release.
 |---|---|---|
 | `@getforma/a2ui` | The engine and the renderer | Works |
 | `@getforma/a2ui/engine` | The engine alone, without a DOM | Works |
-| `@getforma/a2ui/basic` | The standard's 18 basic components | Text, Row, Column, List, Card and Button in a simple form, and the 14 functions |
+| `@getforma/a2ui/basic` | The standard's 18 basic components and its 14 functions | Works |
+| `@getforma/a2ui/basic.css` | The stylesheet of those components | Works |
 | `@getforma/a2ui/ag-ui` | A2UI carried by an AG-UI run | Works |
+| `@getforma/a2ui/approvals` | The questions of an agent that stops to ask, as forms | Works |
 | `@getforma/a2ui/define` | The words a catalog of your own components is declared in. For a build, in Node | Works |
 | `@getforma/a2ui/build` | `writeCatalog`: the document, types, page, server notes and model instructions of a declared catalog. For a build, in Node | Works |
 | `@getforma/a2ui/inspector` | A development panel. Not for production pages | Empty |
@@ -28,14 +30,63 @@ processor.onReport(report => { /* what went wrong, for you and for the agent */ 
 processor.processMessages(messages);   // as they arrive
 ```
 
+The 18 are Text, Image, Icon, Video, AudioPlayer, Row, Column, List, Card, Tabs, Modal, Divider, Button, TextField, CheckBox,
+ChoicePicker, Slider and DateTimeInput.
+
+An agent may write Markdown in a Text. `basicCatalog` shows it as it is written, `## Orders` too. To draw headings, lists, emphasis
+and code, make the catalog with `richText`:
+
+```ts
+import { createBasicCatalog, richText } from '@getforma/a2ui/basic';
+
+const basicCatalog = createBasicCatalog({ components: { Text: { impl: richText } } });
+```
+
 Each surface stands in a frame with your label, which no message can change or cover.
 What a component throws in a binding after its first run reaches only `onError` of
 `@getforma/core`, and a production build prints nothing about it. Register that handler.
 
 ## Components of your own
 
-Declare them in a `catalog.ts`, write a view for each, and let `writeCatalog` write the rest. The page then imports
-`catalog` from `generated/page` and passes it to `MessageProcessor`, beside `basicCatalog` or in place of it.
+Declare them in a `catalog.ts`, and write a view for each, a file of the same name beside it:
+
+```ts
+// catalog.ts
+import { bound, defineCatalog, defineComponent, string } from '@getforma/a2ui/define';
+
+export default defineCatalog({
+  catalogId: 'https://example.com/catalogs/reports/v1/catalog.json', title: 'Reports',
+  components: {
+    Total: defineComponent({
+      description: 'One number with its name.',
+      props: { label: [string, 'What the number counts.'], amount: [bound(string), 'The number as it is shown, with its unit.'] },
+    }),
+  },
+});
+```
+
+```tsx
+// Total.tsx
+import { h } from '@getforma/core';
+import type { TotalProps } from './generated/types';
+
+export function Total(props: TotalProps) {
+  return <p class="total">{() => props.label}: <strong>{() => props.amount}</strong></p>;
+}
+```
+
+The Forma build writes the rest when you name the file in `build.ts`, as `catalogs: ['src/catalogs/reports/catalog.ts']`. Without that
+build, run these lines with Node when the declaration changes:
+
+```ts
+// write.ts, beside catalog.ts
+import { writeCatalog } from '@getforma/a2ui/build';
+import declared from './catalog.ts';
+
+writeCatalog(declared, import.meta.dirname);
+```
+
+The page then imports `catalog` from `generated/page` and passes it to `MessageProcessor`, beside `basicCatalog` or in place of it.
 [How a component and a catalog are declared](../../docs/design/agent-ui/DEFINITION.md) has two examples in full.
 
 Pictures, sound and films load from the page's own origin only. To allow another one, name every origin you want,
@@ -44,6 +95,180 @@ your own too, and allow it in the page's policy as well:
 ```ts
 renderSurfaces(processor, main, { mediaOrigins: [location.origin, 'https://media.example/shop/'] });
 ```
+
+A page from `forma-server` allows pictures of its own origin, and no sound or film: a route names their sources with
+`PolicyExtensions::media_src`.
+
+## How it looks
+
+Link `@getforma/a2ui/basic.css` once. Without it everything is there and usable, and nothing is arranged. With the Forma
+build, name it before your own stylesheet:
+
+```ts
+cssEntries: [{ input: ['node_modules/@getforma/a2ui/dist/basic.css', 'src/styles/app.css'], outfile: 'app.css' }],
+```
+
+A page from `forma-server` loads it with no change to its policy. It is one cascade layer, `a2ui`, so any rule of yours
+that is in no layer wins, without `!important`. No rule in it matches anything outside of what the package draws: a
+surface, and what `renderStatuses` and `renderInterrupts` put beside surfaces.
+
+What the renderer adds around the components has classes of its own. `basic.css` styles each of them, and a page with a
+look of its own can:
+
+| Class | What it is |
+|---|---|
+| `a2ui-surface`, `a2ui-surface-label`, `a2ui-surface-content` | The frame of a surface, your label in it, and the box that everything of the agent is in |
+| `a2ui-surface-layer` | The box around an open dialog, over the rest of its surface |
+| `a2ui-placeholder` | The room that is kept for a component that has not come, and for a surface that is being made. Its height is set in code |
+| `a2ui-surface-notice` | The sentence in the frame, under what the agent drew, when a part of a surface is missing. It is there and empty before |
+| `a2ui-status`, `a2ui-status-text` | What `renderStatuses` draws, and its sentence. It holds an `a2ui-placeholder` while a surface is being made, and is there and empty when it has nothing to say |
+| `a2ui-questions`, `a2ui-questions-text` | What `renderInterrupts` draws, and its sentence. Each question in it is an `a2ui-surface`. It is there and empty when nothing is asked |
+| `a2ui-media-notice` | The line of a player. The sentence in it is hidden while there is something to play |
+| `a2ui-count` | How many options the filter of a ChoicePicker leaves. It is there and empty before a person filters |
+| `[data-a2ui-id][inert][aria-hidden="true"]` | A component that the agent hid from a screen reader. It is drawn and cannot be used, and `basic.css` gives the controls in it the look of a button that does nothing |
+| `a2ui-surface-news` | The line that is only heard. It hides itself. Leave it alone |
+
+**If your page has a reset**, such as `* { padding: 0; border: 0 }`, more is needed. In no layer it wins over the whole
+sheet, and fields, buttons and the frame lose their edges. Put it in a layer, and say the order of the layers before
+anything else. The first line that names a layer gives it its place, so that line has a file of its own, in front:
+
+```ts
+cssEntries: [{ input: ['src/styles/layers.css', 'node_modules/@getforma/a2ui/dist/basic.css', 'src/styles/app.css'], outfile: 'app.css' }],
+```
+
+```css
+/* src/styles/layers.css */
+@layer reset, a2ui, app;
+```
+
+```css
+/* src/styles/app.css */
+@layer reset {
+  * { margin: 0; padding: 0; border: 0 solid; }
+}
+@layer app {
+  /* Your own rules, here or in no layer. */
+}
+```
+
+The build joins the files as they are and follows no `@import`, so the reset itself has to be in one of them. A page
+that links its stylesheets itself can link `layers.css` first, and there `@import url(reset.css) layer(reset);` works too.
+
+**With Tailwind 4**, as in the `dashboard` template, the build reads one file. Keep `tailwind: true` and the one input,
+and begin that file so:
+
+```css
+/* src/styles/dashboard.css */
+@layer theme, base, a2ui, components, utilities;
+@import "tailwindcss";
+@import "@getforma/a2ui/basic.css";
+```
+
+A surface takes its font, its size and its line height from your page. Its colours, space and lines come from the custom
+properties of the standard's web renderers, which you set on `:root` or on anything around a surface:
+
+| Property | What it is | Without it |
+|---|---|---|
+| `--a2ui-color-background`, `--a2ui-color-on-background` | The surface and its text. Set both | `--bg` and `--fg` of a Forma page, else the browser's `Canvas` and `CanvasText` |
+| `--a2ui-color-primary`, `--a2ui-color-on-primary`, `--a2ui-color-primary-hover` | A primary button, a chosen option, the open tab | `--accent` of a Forma page, else a blue. The text on it is white or black, whichever can be read |
+| `--a2ui-color-secondary`, `--a2ui-color-on-secondary`, `--a2ui-color-secondary-hover` | A default button | A tint of the text colour |
+| `--a2ui-color-surface`, `--a2ui-color-on-surface` | A Card | A lighter tint |
+| `--a2ui-color-input`, `--a2ui-color-on-input` | A field | The background and the text |
+| `--a2ui-color-border`, `--a2ui-border-width`, `--a2ui-border-radius` | Every line, edge and corner. An avatar stays round | `--border` of a Forma page for lines that divide. The edge of a field contrasts 3 to 1 |
+| `--a2ui-grid-base`, `--a2ui-spacing-xs` to `-l` | Space. The base is the middle step, and the others halve and double it | `0.5rem` |
+| `--a2ui-font-size`, `--a2ui-font-scale`, `--a2ui-font-size-s` to `-2xl` | The size of text, and the step to a caption and to a heading | Your page's size, and 1.2 |
+| `--a2ui-top` | The height of a header that stays at the top of your page, such as `64px`. The label of a surface stays in sight below it. Without it a sticky or fixed header covers the label | `0px` |
+| `--a2ui-line-height-body`, `--a2ui-line-height-headings`, `--a2ui-font-family-title`, `--a2ui-font-family-monospace` | Lines and families | Your page's, 1.2 for a heading, and a monospace family for code |
+| `--a2ui-color-muted`, `--a2ui-color-error`, `--a2ui-color-focus` | A caption and a hint, a failed rule, the focus ring. These three are Forma's | `--muted` of a Forma page; a red; the text colour |
+
+In one element the surfaces come first, then what is being made, then what the agent asks. They stand apart by a margin above
+each but the first. If the element has a `gap`, take the margin away: `.a2ui-surface, .a2ui-status, .a2ui-questions { margin: 0; }`.
+
+`.a2ui-dark` or `.a2ui-light` on a surface or on anything around it fixes its scheme. Of two, one inside the other, the
+nearer one wins. The five names of a Forma page are not read under a class, since your page wrote them for its own scheme.
+Set the `--a2ui-color-*` properties to give such a surface colours of its own.
+
+Without a class a surface has the `color-scheme` of your page: declare `color-scheme: light dark` there, as the Forma
+templates do, and it follows the person. A page that is dark by its own colours and declares no scheme gets white
+surfaces: declare `color-scheme: dark`, or set `--a2ui-color-background` and `--a2ui-color-on-background`.
+
+Some pages use `--accent`, `--border` or `--muted` for something else: a length, or a pale background, as `--muted` and
+`--accent` are in shadcn/ui. A caption or a borderless button would then be too faint to read. Set
+`--a2ui-color-primary`, `--a2ui-color-border` and `--a2ui-color-muted`, which are read first.
+
+In a Row nothing is narrower than its longest word. When one of its children has a `weight` and they do not all fit side
+by side, the last ones go to the next line. A child with a weight counts there with its longest word, or with `8rem` for
+a picture, a player, a slider, tabs or a field that is or stands in it. A text without a weight counts with `8rem`, or
+its length if it is shorter. Anything else without a weight, such as a Column or a Card, counts with
+its full width, each text in it on one line: give it a weight if it holds a long text. A Row without a weight, or of only
+words, icons and dividers, scrolls sideways.
+
+`npm run gallery -w packages/a2ui` in this repository shows every component in each state, light, dark and from right to
+left.
+
+## Parts of the Basic Catalog in your own way
+
+Text is plain unless you name `richText`, which draws headings, lists, emphasis and code. Icons come from a default set
+unless you give a path for a name, on a grid of 24 by 24. Your function also gets the paths that an agent sends:
+
+```ts
+import { createBasicCatalog, richText, type IconDerive } from '@getforma/a2ui/basic';
+
+const paths: Record<string, string> = { home: 'M4 11l8-7 8 7v9H4z' };
+const path: IconDerive['path'] = ({ name = '', svgPath }) => svgPath ?? paths[name] ?? '';   // '' is drawn from the default set
+const catalog = createBasicCatalog({ components: { Text: { impl: richText }, Icon: { later: { path } } } });
+```
+
+## While a surface arrives
+
+A component that has not arrived takes no space, and appears in its place without touching what is there. What is still
+missing when the run ends, or cannot be drawn at all, is said in one sentence below the surface. Why goes to `onReport`.
+
+```ts
+import { createSignal } from '@getforma/core';
+import { renderStatuses, renderSurfaces } from '@getforma/a2ui';
+
+const messages = { lang: 'de', close: 'Schließen', building: 'Wird vorbereitet.', incomplete: 'Ein Teil fehlt.', icons: { shoppingCart: 'Warenkorb' } };
+renderSurfaces(processor, main, {
+  messages,
+  fallbacks: { error: ({ componentId }) => myNote(componentId) },   // in its place, instead of the sentence. Null shows nothing
+});
+// One sentence while surfaces are being made, or when one failed. What failed before the last question is left out.
+const [earlier, setEarlier] = createSignal(bridge.statuses());
+renderStatuses(() => bridge.statuses().filter(status => !earlier().includes(status)), main, { messages });
+// And before each question, in `run` below: setEarlier(bridge.statuses());
+```
+
+| | |
+|---|---|
+| The end of a run | The bridge knows it. Without the bridge call `processor.complete()`, or `processor.settle()` when the run broke off, or nobody can say that something is missing |
+| `fallbacks` | `pending` for what may still come, `error` for the rest. Each makes a new element or gives null. One that throws, or gives an element a second time, is reported, and the page stands |
+| `messages` | Every word that the package says by itself. Give the same to `renderSurfaces`, `renderStatuses` and `renderInterrupts`. Those you leave out stay English and are marked so. `lang` is only needed when yours are not in the language of the page |
+| Room for what will come | An agent that knows can keep it: `"dev_getforma_placeholder": { "version": 1, "lines": { "chart": 12 } }` in the metadata extensions of the component that names `chart`. The box is empty and has the class `a2ui-placeholder` |
+| One line for the last question | `statuses()` also holds what the agent gave up earlier in the conversation. An entry that did not change is the same object, so the filter above finds it. It also hides an activity that failed before and fails again without `building` or a new paint in between: its entry did not change. Without the filter the sentence stays beside what is right now |
+| The place of the status | At the end of the element you give it. Surfaces that come later into the same element go before it, so it does not stand over them. The questions of the agent stand after it. If you add elements of your own to that element, give the status one of its own, under it |
+| A film or a sound | Says that it is not available when the run is over without an address, or at once when the page refuses the address |
+
+## For a person who does not see the page
+
+Each component has a name, a role and its errors for a screen reader, and works with the keyboard alone. When an agent
+paints the surface again, a person stays in the field that they were in. New content is announced once it is quiet:
+"Reports assistant: new content", with your label.
+
+- An agent can give any component a label, a description, a live region or `hidden` with `@accessibility`.
+- In a component of your own, put `data-control` on the element that a person uses, if it is not the component's own element. The label goes there. Name the element with a `<label>`.
+- In development `onReport` gets a warning for a control that has no name.
+- Give two surfaces that stand beside each other different labels: `label: surfaceId => names[surfaceId]`. The label is how a person tells one region from the other.
+
+An agent keeps what a person is doing in a row when the list changes its order, if it says which field is the key of a row. Without
+that, rows are matched by their place, as the standard has it, and what was typed stays at the place:
+
+```json
+{ "id": "orders", "component": "List", "children": { "path": "/orders", "componentId": "order" },
+  "@metadata": { "extensions": { "dev_getforma_key": { "version": 1, "path": "id" } } } }
+```
+
+[The check with a screen reader](../../docs/design/agent-ui/A11Y-CHECK.md) takes a person twenty minutes.
 
 ## Carry it on AG-UI
 
@@ -83,14 +308,118 @@ await run(); // the first paint
 
 | | |
 |---|---|
-| Changes only | While `trusted()`, the request says so, and a Forma server sends what changed. After a run that failed, was cut or was stopped the next one is a full paint, and so it is now and then after many changes. That costs what a person had typed, unless the surface returns its data |
+| Changes only | While `trusted()`, the request says so, and a Forma server sends what changed. After a run that failed, was cut or was stopped the next one is a full paint, and so it is now and then after many changes. A surface of more than 50,000 JSON values is painted in full every time. A full paint costs what a person had typed, unless the surface returns its data |
 | `settled` | Call it with the result of every run, before the next `input()`. Without it the bridge trusts nothing |
 | Undo | `run({ paint: true, shows: now }, { state: earlier })`: draw the state I send, the page shows this other one |
 | A press that waits | Nothing waits but reports of what went wrong. They go out with the next request and start none |
 | An old page | `failure.code` is `A2UI_CATALOG_MISMATCH` when the server has none of the page's catalogs, as after a release. Ask the person to load the page again |
-| `statuses()` | The activities that have a status in place of a surface: `building`, `retrying` or `failed`. Tracked. The words are yours |
+| `statuses()` | The activities that have a status in place of a surface: `building`, `retrying` or `failed`. Tracked. `renderStatuses` shows them, or you do |
 | One client | One bridge, with its processor, serves one client. What a person typed goes back to the agent that made the surface, and to no other |
 | `inlineCatalogs` | Off. Turn it on only for an agent that you know takes catalogs from a page |
+
+## When the agent asks
+
+An agent that needs a yes, or a detail, ends its run with a question. `renderInterrupts` draws each one as a form, in a
+frame with your label, and sends the answers. Name `interrupts()` among the families of the client above, and add:
+
+```ts
+import { interrupts, resume, selectAnswerable } from '@getforma/ag-ui';
+import { mirror } from '@getforma/ag-ui/forma';
+import { renderInterrupts } from '@getforma/a2ui/approvals';
+
+renderInterrupts(mirror(client.store, selectAnswerable), document.querySelector('main')!, {
+  catalog: basicCatalog,
+  label: 'Reports assistant',
+  answer: entries => run({}, resume(client.store, entries)),
+});
+```
+
+The question is the agent's. The buttons and all other words are the package's, or yours through `messages`, so an agent
+cannot name the button that a person presses. No message of the agent reaches a form.
+
+While a question is open the client sends nothing but the answers, and a request for the thread (`replay`). A press on a surface,
+Undo and Back then come to nothing: `run` gives the status `rejected`. Say so to the person, and put these lines in place of
+`processor.onAction` above:
+
+```ts
+import { selectInterrupts } from '@getforma/ag-ui';
+
+processor.onAction(action => {
+  if (selectInterrupts(client.store).length > 0) document.querySelector('.a2ui-questions')?.scrollIntoView();
+  else void run({ action });
+});
+```
+
+| The interrupt | The form | What goes out |
+|---|---|---|
+| No `responseSchema` | The message, "Approve" and "Decline" | `resolved` without a payload, or `cancelled` |
+| A schema in the table below | The message, an input for each property, "Send" and "Decline" | `resolved` with an object that fits the schema, or `cancelled` |
+| Any other schema | The message, a sentence that more was asked for than can be shown, "Approve" and "Decline" | `resolved` **without a payload**, or `cancelled` |
+| No `message`, and no `title` or `description` in a schema of the table below, or only one that repeats the name of its property, such as `Approved` for `approved` | The `reason`, a sentence that the question could not be shown, and "Decline". A `reason` such as `tool_call` tells nobody what they agree to | `cancelled` |
+| Its time is over | The message, and "Continue without an answer" | `cancelled`. Nothing else may go out before it. The time does not count for an answer that a run already had |
+
+A server that asks with a schema takes `resolved` without a payload for what it is: a yes to the message alone. If that is
+not enough, it does not do the thing, and says so. It checks each payload too, because a request need not come from a form.
+
+| In the schema | Input |
+|---|---|
+| The whole: `type: "object"` with at most 50 `properties`. Also `required`, `title`, `description`, `$schema`, and `additionalProperties` if it is `true` or `false` | The form |
+| `type: "string"`, with `minLength`, `maxLength` | A text field, with several lines if `maxLength` is over 200 or the default has lines |
+| `type: "string"` with `format`: `email`, `date` or `date-time` | A text field that takes an address, a date, a date with a time. A time goes out with the zone of the person's clock |
+| `type: "number"` or `"integer"`, with `minimum`, `maximum` | A number field |
+| `type: "boolean"` | Yes or No, and neither until the person picks one |
+| `enum` of texts, numbers, `true` and `false`, or `oneOf` with nothing but `const` and `title` in each. At most 50 | One of a list |
+| `type: "array"` whose `items` are such a list, with or without `uniqueItems` | Several of a list. With nothing picked it goes out as `[]` if it is `required`, and not at all if it is not |
+| `anyOf` of one of these and `{ "type": "null" }`, in either order | That input, which may be left empty. What is empty goes out as `null` if the property is `required`, and not at all if it is not |
+| Each of them: `title`, `description`, `default` | The label, or else the name; a line below the input; what is there from the start. A default that does not fit is left out |
+
+- **Everything else is outside**, a keyword that is not known too, and one thing outside makes the whole schema so. That
+  holds for `pattern`, any other `anyOf`, `$ref`, an object in the object, a list of free text, a name or a text of more than 1,000
+  characters, and two names or two options that look the same. Letters of two scripts that look alike, such as the Latin
+  and the Cyrillic a, are not taken for the same.
+- What a person leaves empty is not in the payload. Do not put the default in its place: they may have taken it out.
+- Several questions are answered together, as the standard asks. Each has its own form, and an answer can be changed until
+  the last one has its own. More than 32 at once can only be declined.
+- After a run that failed the form stands again with what was entered. If another page was faster, the form goes and says so.
+- If the server does not know the question any more, as after a restart, the form says that the answer did not count. It then has
+  no button, and leaves with the next run.
+- All forms together hold 10,000 inputs and options. A question that finds no room is one without fields.
+- No form takes a press for half a second after one of them came or changed, so the second click of a double click never
+  answers a question. The buttons look as always meanwhile.
+
+## When the page is loaded again, and Back and Forward
+
+The server has the thread with its surfaces. Keep the thread's id in the address, and put these lines in place of the first
+paint above:
+
+```ts
+// Another tab may have a run open, and a request that is refused for it counts as one of the 60 a minute.
+const LATER = ['THREAD_BUSY', 'TOO_MANY_RUNS', 'TOO_MANY_REQUESTS'];
+let result = await run({ replay: true });
+for (let wait = 200; LATER.includes(result?.failure?.code ?? ''); wait = Math.min(2 * wait, 5_000)) {
+  await new Promise(resolve => setTimeout(resolve, wait));
+  result = await run({ replay: true });
+}
+if (!bridge.trusted()) await run({ paint: true }); // a new thread, or its last run was cut
+```
+
+A run of another tab can take a minute with a slow model. Show that the page waits for it.
+
+The browser's history is your part: one entry for each state that the page showed. To draw the surface of an entry is the
+server's, as for Undo:
+
+```ts
+history.replaceState(selectState(client.store), '');
+async function say(content: string) {
+  await run({}, { messages: [...client.store.conversation(), { id: crypto.randomUUID(), role: 'user', content }] });
+  history.pushState(selectState(client.store), '');
+}
+addEventListener('popstate', ({ state }) => {
+  if (state) void run({ paint: true, shows: selectState(client.store) }, { state });
+});
+```
+
+The conversation stays as it is. A reload after Back shows the surface that the person went back to.
 
 ## Versions of a catalog
 
@@ -120,6 +449,6 @@ cd <application>
 npm install @getforma/core ./vendor/getforma-ag-ui-0.1.0.tgz ./vendor/getforma-a2ui-0.1.0.tgz
 ```
 
-`@getforma/core` 3.2 or later is a peer. Only `@getforma/a2ui/ag-ui` needs
+`@getforma/core` 3.2 or later is a peer. Only `@getforma/a2ui/ag-ui` and `@getforma/a2ui/approvals` need
 `@getforma/ag-ui`; leave that archive out if you carry A2UI another way.
 npm cannot install one folder of a git repository, so a git address does not work here.

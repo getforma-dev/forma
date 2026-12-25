@@ -37,7 +37,7 @@ Each drew the same two components, on the server and in the browser. They are th
 | Valid first replies from a model | 10 of 10 | 10 of 10 | 10 of 10 | not run: the text is made as in the sketches |
 | Two reviews, of 30 each: a developer's view; bytes, compiler, Rust and upkeep | 19; 20 | 23; 16 | 16; 27 | |
 
-Bytes and model runs do not separate the sketches: 339 bytes apart against a ceiling of 48,000, and ten easy requests each. What lasts does. Types first needs hand-written Rust and a compiler that knows this package. Schema first needs two type engines that agree. Document first makes a developer write JSON Schema.
+Bytes and model runs do not separate the sketches: 339 bytes apart against a ceiling of 68,500, and ten easy requests each. What lasts does. Types first needs hand-written Rust and a compiler that knows this package. Schema first needs two type engines that agree. Document first makes a developer write JSON Schema.
 Kept from schema first: the vocabulary with a sentence beside each setting, and derived values as data. From types first: handlers that write only what is bound and raise only what is declared, positions in errors, and the event's name in the declaration. From document first: the document as the centre, upstream's file read as it is, drawing notes kept out of it, and a printed props type that the compiler reads unchanged.
 
 ## 3. An application's own component, in full
@@ -107,8 +107,12 @@ export default fromDocument(document, {
   ChoicePicker: {
     keys: { options: 'value' }, state: { filter: '' },
     derive: {
+      // The data may name several options where one can be chosen. `spare` is each after the first: nothing is, until the page runs.
+      group: inPage(''), picked: inPage(''), 'options.named': keyIn('value'), 'options.spare': inPage(false),
+      'options.chosen': when('options.named', { true: when('options.spare', { true: false, false: true }), false: false }),
+      'options.hidden': inPage(false),
       type: when('variant', { multipleSelection: 'checkbox', mutuallyExclusive: 'radio' }),
-      'options.chosen': keyIn('value'), 'options.hidden': inPage(false),
+      role: when('variant', { multipleSelection: 'group', mutuallyExclusive: 'radiogroup' }),
     },
   },   // the other entries are in section 9
 });
@@ -119,30 +123,47 @@ export default fromDocument(document, {
 ```tsx
 import { createList, createShow, h } from '@getforma/core';
 import type { ChoicePickerDerive, ChoicePickerHandlers, ChoicePickerProps } from '../generated/basic-props';
+import { counted } from './choice-values';
 
 export function ChoicePicker(props: ChoicePickerProps) {
   return (
-    <fieldset class="a2ui-choice" data-style={() => props.displayStyle} aria-invalid={() => props.invalid}>
-      <legend id={props.domId}>{() => props.label}</legend>
-      {createShow(() => props.filterable, () => <input type="search" aria-labelledby={props.domId} /> as HTMLElement)}
-      {createList(() => props.options, option => option.value, option => (
-        <label hidden={() => option.hidden}>
-          <input type={() => props.type} name={props.domId} data-key={() => option.value} checked={() => option.chosen} />
-          <span>{() => option.label}</span>
-        </label> as HTMLElement
-      ))}
-      <p class="a2ui-error" role="alert">{() => props.error}</p>
-      <p class="a2ui-hint">{() => props.hint}</p>
+    <fieldset class="a2ui-choice" id={() => props.group} role={() => props.role} data-style={() => props.displayStyle} aria-invalid={() => props.invalid} aria-describedby={props.domId}>
+      <legend>{() => props.label}</legend>
+      {createShow(() => props.filterable, () => <input type="search" value={() => props.filter} aria-labelledby={() => props.group} aria-label="Filter" /> as HTMLElement)}
+      <div class="a2ui-options">
+        {createList(() => props.options, option => option.value, option => (
+          <label hidden={() => option.hidden}>
+            <input type={() => props.type} name={props.domId} data-key={() => option.value} checked={() => option.chosen} />
+            <span>{() => option.label}</span>
+          </label> as HTMLElement
+        ))}
+      </div>
+      {createShow(() => props.filterable, () => <p class="a2ui-count" role="status" ref={counted(props)}></p> as HTMLElement)}
+      <div class="a2ui-notes" id={props.domId}>
+        <p class="a2ui-error" aria-live="polite">{() => props.error}</p>
+        <p class="a2ui-hint" aria-live="polite">{() => props.hint}</p>
+      </div>
     </fieldset>
   );
 }
-export const derive: ChoicePickerDerive = { 'options.hidden': (props, option) => !(option.label ?? '').toLowerCase().includes(props.filter.toLowerCase()) };
+export const derive: ChoicePickerDerive = {
+  // The field above the options is named after all of them, also when the agent gives them another name.
+  group: ({ domId }) => `${domId}-group`,
+  picked({ options, value }) {
+    const keys = new Set(options.map(option => option.value));
+    return value.find(key => keys.has(key)) ?? '';
+  },
+  'options.spare': (props, option) => props.variant === 'mutuallyExclusive' && option.value !== props.picked,
+  // Without the field nobody could take the filter away again.
+  'options.hidden': (props, option) => props.filterable && !(option.label ?? '').toLowerCase().includes(props.filter.toLowerCase()),
+};
 export const on: ChoicePickerHandlers = {
   input({ event, key, set }) { if (key === undefined) set('filter', (event.target as HTMLInputElement).value); },
-  change({ key, props, set }) {
+  change({ event, key, props, set }) {
     if (key === undefined) return;
-    const others = props.value.filter(value => value !== key);
-    set('value', props.variant === 'mutuallyExclusive' ? [key] : others.length < props.value.length ? others : [...props.value, key]);
+    // Of several, one that is not among the options stays: the agent put it there, and nobody has taken it away.
+    const others = props.variant === 'multipleSelection' ? props.value.filter(value => value !== key) : [];
+    set('value', (event.target as HTMLInputElement).checked ? [...others, key] : others);
   },
 };
 ```
@@ -151,16 +172,16 @@ export const on: ChoicePickerHandlers = {
 
 ```ts
 // @getforma/a2ui/define: no DOM, no import, never in a page
-type Field = readonly [holds: Node, sentence: string] | Named;         // a setting without a sentence does not compile
-const string, number, integer, boolean, date, time, dateTime, media, json, child, children: Node;
-function choice<V extends string>(...values: V[]): Node<V>;  function listOf<T>(items: Node<T>): Node<T[]>;
-function object(fields: Record<string, Field>): Node;                  // closed: no other field is allowed
-function rows<F>(key: TextFieldOf<F> | '@index', fields: F): Node;     // a list of objects. Adds "No two rows share it." to the key's sentence.
+type Field = readonly [holds: SettingType, sentence: string] | Named;         // a setting without a sentence does not compile
+const string, number, integer, boolean, date, time, dateTime, media, json, child, children: SettingType;
+function choice<V extends string>(...values: V[]): SettingType<V>;  function listOf<T>(items: SettingType<T>): SettingType<T[]>;
+function object(fields: Record<string, Field>): SettingType;                  // closed: no other field is allowed
+function rows<F>(key: TextFieldOf<F> | '@index', fields: F): SettingType;     // a list of objects. Adds "No two rows share it." to the key's sentence.
                                                                        // '@index': rows with no key, each given its position as `key`
-function named<T>(name: string, holds: Node<T>, sentence: string): Named<T>;   // `$defs/<name>`, for a type used twice. A capital first
-function bound<T>(holds: Node<T>): Node<T>;                            // the value, `{"@path"}` or `{"@call"}`. An object needs one required field
-function optional<T>(holds: Node<T>, fallback?: T): Node<T>;           // a setting is required unless this is said. No default with `bound`
-function action(event: string, context?: Record<string, SettingName | Field>): Node;
+function named<T>(name: string, holds: SettingType<T>, sentence: string): Named<T>;   // `$defs/<name>`, for a type used twice. A capital first
+function bound<T>(holds: SettingType<T>): SettingType<T>;                            // the value, `{"@path"}` or `{"@call"}`. An object needs one required field
+function optional<T>(holds: SettingType<T>, fallback?: T): SettingType<T>;           // a setting is required unless this is said. No default with `bound`
+function action(event: string, context?: Record<string, SettingName | Field>): SettingType;
 function keyIn(name): Rule;  function when(name, cases): Rule;  function inPage(first: string | number | boolean): Rule;
 interface Drawing {                                                    // private to the page and its server
   keys?: Record<ListName, FieldName | '@index'>;                       // `rows` gives these; `fromDocument` needs them written
@@ -169,28 +190,29 @@ interface Drawing {                                                    // privat
   browserOnly?: true;                                                  // the file exports a ComponentImplementation, not a view. No state, no derive
 }
 function defineComponent(declared: { description: string; props: Record<string, Field>; checks?: true;
-  allowedParents?: string[]; allowedChildren?: string[] } & Omit<Drawing, 'keys'>): Component;
+  allowedParents?: string[]; allowedChildren?: string[] } & Omit<Drawing, 'keys'>): DeclaredComponent;
 function defineCatalog(declared: { catalogId: string; title: string; description: string; instructions?: string;
-  components: Record<string, Component> }): DeclaredCatalog;           // a component's name is its key here
+  components: Record<string, DeclaredComponent> }): DeclaredCatalog;           // a component's name is its key here
 function fromDocument(document: object, drawing: Record<string, Drawing>, options?: { pending?: Record<string, Ticket> }): DeclaredCatalog;
 // @getforma/a2ui/build: Node only. Returns the paths that changed, or with `check` would, from `folder`. Throws CatalogError { file?, line?, column? }
 function writeCatalog(declared: DeclaredCatalog, folder: string, options?: { check?: boolean }): string[];
 function emitCatalog(declared: DeclaredCatalog, folder: string): Map<string, string>;   // the same files as text
 // @getforma/a2ui: what a generated page.ts calls. `root` runs once for each instance
 function createCatalog(parts: CatalogParts): Catalog<ComponentImplementation>;
-interface CatalogParts { id: string; schema: Schema; components: Record<string, Parts | Placed>;
+interface CatalogParts { id: string; schema: Schema; components: Record<string, ComponentParts | ComponentPlace>;
   document: () => Promise<unknown>; functions?: Record<string, FunctionEntry>; root?: (element: Element, context: RenderContext) => void }
-interface Placed { at: number; allowedParents?: string[]; allowedChildren?: string[]; impl?: ComponentImplementation }   // no `impl`: checked, and drawn as the fallback
-interface Parts<P> extends Omit<Placed, 'impl'> { draw: (props: P) => unknown; on?: Handlers<P, never, never>;
+interface ComponentPlace { at: number; allowedParents?: string[]; allowedChildren?: string[]; impl?: ComponentImplementation }   // no `impl`: checked, and drawn as the fallback
+interface ComponentParts<P> extends Omit<ComponentPlace, 'impl'> { draw: (props: P) => unknown; on?: Handlers<P, never, never>;
   keys?: Record<string, string>; defaults?: Record<string, Value>; state?: Record<string, Value>;   // names as in `Drawing`: 'rows.tone' is a field of each row
   inside?: Record<string, string>;                                     // a setting that is one field of another's object form: { svgPath: 'name' }
-  derive?: Record<string, (props: P, row: never) => string | number | boolean | undefined>;    // `keyIn` and `when`, as expressions
+  derive?: Record<string, (props: P, row: never, has: Has) => string | number | boolean | undefined>;    // `keyIn` and `when`, as expressions
   first?: Record<string, string | number | boolean>; later?: object }                          // `inPage`: the first values, and the view file's `derive`
-function component<P>(parts: Parts<P>): Parts<P>;                      // checks a view against its generated type; no code of its own
+type Has = <T>(list: readonly T[], value: unknown, field?: keyof T) => boolean;   // is it in the list, which is read once for all rows that ask
+function componentParts<P>(parts: ComponentParts<P>): ComponentParts<P>;                      // checks a view against its generated type; no code of its own
 function extendSchema(base: string, rows: Schema): Schema;             // the rows after A2UI_SCHEMA; throws if `base` is another version's
-type Handlers<P, Written, Raised extends string> = { [E in 'click' | 'change' | 'input' | 'keydown' | 'close']?: (gesture: Gesture<P, Written, Raised>) => void };
+type Handlers<P, Written, Raised extends string> = { [E in 'click' | 'change' | 'input' | 'focusout' | 'keydown' | 'close']?: (gesture: Gesture<P, Written, Raised>) => void };
 interface Gesture<P, Written, Raised extends string> { readonly event: Event; readonly props: Readonly<P>; readonly key: string | undefined;
-  set<K extends keyof Written>(name: K, value: Written[K]): void; raise(name: Raised): void }
+  set<K extends keyof Written>(name: K, value: Written[K]): void; raise(name: Raised, how?: 'once'): void }
 // @getforma/a2ui/basic. Each entry is laid over the generated one of that name, whose place and limits it keeps. An unknown name throws
 function createBasicCatalog(options?: { components?: Record<string, { impl: ComponentImplementation } | { later: object }> }): Catalog<ComponentImplementation>;
 const basicCatalog: Catalog<ComponentImplementation>;                  // createBasicCatalog()
@@ -246,7 +268,7 @@ A view is markup and bindings in the compiler's admitted subset ([subset.md](../
 - **An attribute that may be absent needs a cast.** `value={() => props.value}` fails `tsc` when the type says `?`, because `@getforma/core` does not type an absent value there, though it draws one as no attribute. Until it does (FORMA-541), write `value={() => props.value as string}`, and the same for `placeholder`, `src`, `href`, `title`, `min` and `max`. The compiler accepts the cast and refuses `?? ''`. Text, `data-*` and `aria-*` need none. Three more are typed too narrowly: `poster` takes no function, so write `poster={(() => props.posterUrl) as unknown as string}`. `controls` is not known on `<audio>`, so write that element as `h('audio', { controls: true, src: () => props.url as string })`. The attribute `tabindex` is written `tabIndex`.
 - **Only an error makes a control invalid**, and only that disables it. A warning or an info leaves it enabled and shows as `hint`. A plain `false` is an error. For a rule whose condition is a call, the rule's message wins over the result's. For one bound to data, the result's wins (`a2ui_protocol.md`, "`DynamicBoolean` and `CheckRule` Coercion").
 - **A server holds a value to its format before it is sent.** The page's table checks `uri` only, so it never refuses a date that a server let through. A date-time may leave out its zone: a date field writes it that way.
-- **Handlers run in the browser only.** The adapter listens on the instance's own element. An event from a nested component reaches its parents too, and `key` is the nearest `data-key` in the component's own markup, so an option inside a tab cannot switch the tab. `set` takes a bound setting or a state, and `raise` a setting that holds an action. Both are `RenderContext.bind` and `RenderContext.action` underneath. A handler runs under no owner, because what it opens must outlive it.
+- **Handlers run in the browser only.** The adapter listens on the instance's own element. An event from a nested component reaches its parents too, and `key` is the nearest `data-key` in the component's own markup, so an option inside a tab cannot switch the tab. `set` takes a bound setting or a state, and `raise` a setting that holds an action. Both are `RenderContext.bind` and `RenderContext.action` underneath. `raise(name, 'once')` counts a double click as one press, by the rule for Button in section 9. A handler runs under no owner, because what it opens must outlive it. `openDialog` opens a dialog of the component's own markup: see section 9.
 - **`set` writes where the agent bound the setting, at once.** A setting with a fixed value, with a call or left out has no place to write to: nothing happens, what the person did stays in the control, and development says so. The same goes for a component that has left. A path that cannot be written is reported as `DATA_ERROR`. Nothing else writes: not a drawing, not a value that comes in.
 - **Do not write a list of rows.** `set('rows', props.rows.filter(...))` replaces the agent's list with what the view was given of it. An address that this page refuses, a field that is not declared and a row without a key are then gone from the data, and a boolean that was left out is `false`. While a person types, it also writes back the other rows as they were. For a field in each row, take a child template (`children`) with a field component bound to a relative path: each cell then has a binding of its own. A list of plain values, such as the chosen keys, is written whole and loses nothing but entries that do not fit.
 - **`close` is the exception.** A `<dialog>` fires it, for Escape too, and it does not bubble. The adapter listens for it in the capture phase and gives it only to the component whose own markup fired it, so closing a modal inside a modal leaves the outer one open.
@@ -281,21 +303,65 @@ Upstream's vendored file is their only declaration. When it changes, the generat
 | Component | Its entry in `basic/catalog.ts`, beside upstream's document |
 |---|---|
 | Text, Video, AudioPlayer, Row, Column, List, Card, Divider, Button, CheckBox | none |
-| Image | `alt`: `inPage('')`, from `description`, which may be absent. An image without the attribute is read out by its address. FORMA-489 adds it |
-| ChoicePicker | section 4 |
+| Image | `alt`: `inPage('')`, from `description`, which may be absent. An image without the attribute is read out by its address |
+| ChoicePicker | section 4. `group`, the id by which its filter is named: `inPage('')`, from `domId` |
 | Tabs | `keys: { tabs: '@index' }`, `state: { open: '0' }`. `tabs.selected` is `keyIn('open')`; `tabs.state` and `tabs.tabindex` are `when('tabs.selected', ...)`. `tabs.tab` and `tabs.panel`, the ids with which a tab and its panel name each other: `inPage('')`, from `domId` and `key` |
-| Modal | `state: { open: false }` |
-| TextField | `type` and `multiline`: `when('variant', ...)` |
-| DateTimeInput | `type`: `when('enableDate', ...)` over `when('enableTime', ...)`. `shown`, `earliest` and `latest`: `inPage('')`, from `value`, `min` and `max` |
-| Slider | `step`: `inPage('any')`, from `min`, `max` and `steps`. A browser moves a slider into its range. The adapter puts it back on its value when `min`, `max` or `step` change, so the view does nothing for it |
-| Icon | `path`: `inPage('')`, from the default icon set. `name` can be a word or an object with `svgPath`, and the view gets both as `name` and `svgPath` |
+| Modal | `state: { open: false, title: '' }`. `title` is the name of the dialog: the label in `@accessibility`, or else read out of the trigger when a person presses it |
+| TextField | `multiline`, `secret` and `keyboard`: `when('variant', ...)`. `state: { stage: '' }`, and `wrong`, `problem`, `advice` and `quiet`: `inPage`, for the checks of a field that a person types in |
+| DateTimeInput | `type`: `when('enableDate', ...)` over `when('enableTime', ...)`. `shown`, `earliest` and `latest`: `inPage('')`, from `value`, `min` and `max`. The four of TextField for its checks. `state: { stage: '', form: '' }`: beside the stage, the last value that was one |
+| Slider | `step`: `inPage('any')`, from `min`, `max` and `steps` (`basic/slider-values.ts`). `empty`: `inPage(false)`, and `said`, what a reader hears: `inPage('')`, both from `value`. A browser moves a slider into its range. The adapter puts it back on its value when `min`, `max` or `step` change, so the view does nothing for it |
+| Icon | `path`: `inPage('')`, from `svgPath`. `name` can be a word or an object with `svgPath`, and the view gets both as `name` and `svgPath`. A word with no `path` is drawn from the default set |
 
 - **Only what is open is in the tree**, as upstream's `tabs_switch_content` and `modal_open_shows_content` require. Tabs draws a panel in `createShow(() => tab.selected, ...)`, and Modal its dialog and content in `createShow(() => props.open, ...)`. What a closed panel held in state is gone. What it held in the data is not.
-- **Tabs moves focus from its `keydown` handler**: the arrow keys, Home and End `set` the open tab and focus its button, since only that one can be reached with Tab. Modal calls `showModal()` after its `click` handler has `set` `open`, and `close()` from its close button. Its `close` handler sets `open` back. The browser then keeps focus inside and returns it.
-- **DateTimeInput converts both ways**, because a native control accepts only its own format: `2026-01-31T09:30:00Z` would draw an empty field. Its `input` handler converts back before `set`. A value with a zone is shown in the person's and written back with a zone. One without is written back without, and with its seconds, as `two_way_binding_inputs_checkbox_choice_slider_datetime` expects. HTML from the server shows the field empty until the page runs.
-- **An application replaces a part of a component with `createBasicCatalog`**, and passes the result in place of `basicCatalog`. Its own icons: `{ Icon: { later: { path } } }`, where `path` is typed by `IconDerive['path']`, which `./basic` exports. The default set stays in the bundle. Rich text: `{ Text: { impl: richText } }`, where `richText` is an export of `./basic` (FORMA-489) that a page pays for only if it names it. The server draws the generated entry: no path for an icon, and plain text.
+- **Tabs moves focus from its `keydown` handler**: the arrow keys, Home and End `set` the open tab and focus its button, since only that one can be reached with Tab. When the open tab disappears in an update, the first one opens, as section 8 says of a state whose row is gone.
+- **A dialog is opened with `openDialog`, never with `showModal()`.** The browser's top layer covers everything, also the label that says who drew the surface (AS-12). Modal's `click` handler calls `set('open', true)`, then `openDialog(dialog)`, and its close button calls `close()`. Its `close` handler sets `open` back. What `openDialog` does is the table below.
+- **What opens a Modal need not be a button.** The agent may name a text or a picture. The view marks the box around it with `data-press`, directly in its element: while nothing in it can take the focus, the box is itself a button, for Enter, Space and a screen reader. While it is empty, because the trigger has not arrived, it is none.
+- **Row, Column and List say their settings in attributes**: `data-justify`, `data-align` and `data-direction`, always there and always one of the catalog's words, on `a2ui-row`, `a2ui-column` and `a2ui-list`. A stylesheet arranges them (FORMA-496). Without one everything is there, in order and usable, and nothing is arranged. A List has no `role="list"`, because that role takes only list items, and a child may be a button or a field.
+
+| A dialog that `openDialog` opened | |
+|---|---|
+| Where it is | In a box of the class `a2ui-surface-layer` at the end of `a2ui-surface-content`, which it cannot leave. That box becomes as high as the dialog needs. A dialog is never higher than the window without the label: what is in it scrolls |
+| The label | Stays at the top edge of the window while the surface is there, in front of the dialog. If it has no background of its own it gets the browser's. A page that covers the top of the window itself, with a sticky or fixed header, sets the custom property `--a2ui-top` to that height, on `:root` or on anything around the surface: `--a2ui-top: 64px`. It is a length, so a zero is `0px`. Without it the label is behind the header. The label and the dialog then stay below it, and the dialog is that much lower |
+| The rest of the surface | `inert`, for the pointer, the keyboard and a screen reader. So is what arrives in it meanwhile. `basic.css` dims it with the box around the dialog, `.a2ui-surface-layer`, which lies over it. The page around the surface stays as it was, so there is no `aria-modal` |
+| Focus | Goes to the dialog, which is read out by its name. Tab goes round in it. Afterwards it goes back to where it was, else to the first thing in the component that takes it, else to the dialog below or to the surface. Never away from something else on the page. An element that contains the surface, such as a `<main tabindex="-1">`, is not something else: focus on it counts as nowhere, because a click on the label puts it there |
+| Escape | Closes it, also when nothing has the focus because the agent took it away, or when a click on the label gave it to something around the surface. Not when the focus is elsewhere on the page, which includes a field in the shadow root of a component that the surface is slotted into. If that root is closed, the focus of anything in it counts as elsewhere, unless the component itself has a `tabindex`: then it counts as the component's. Of several dialogs, the one the person is in |
+| Its end | `close()`, Escape, the component leaving, or its part of the view leaving, alone or with an element around it. The view hears `close` for the first two |
+| The handlers | Go on hearing what happens in it. `event.currentTarget` is then the dialog |
+| A server | Draws nothing for it: no dialog is open before a person opens one |
+| A style of its own | `position`, `top`, `max-width`, `max-height`, `overflow` and `box-sizing` of the dialog are set, because the label depends on them. The rest is a stylesheet's. It can keep the close button in sight while a long content scrolls |
+| Its name | `aria-label`. An `aria-labelledby` that points at the trigger reads nothing in Chrome, because the trigger is inert then |
+- **Button is disabled with `aria-disabled`**, so the Tab key still finds it and a screen reader says why nothing happens. The reason stands inside the button, which is the component's one element, and is hidden there from the button's name.
+- **A double click on a Button is one press.** Its second click is dropped when the first one ran the same action of the same Button, and that action is an event, or a function that needs a person's gesture, such as `openUrl`. Nothing else is dropped: not the third click of a quick row, not a click after a refused one, not a click on another Button or a new action that has just come to stand there. Any other function that runs here, such as a step up, counts every click. The action is compared as the agent wrote it, so a double click sends one event also when the data changed between its clicks. `renderer/double-click.ts` does this for `raise('action', 'once')`.
+- **Enter held down is one press**, and a control inside the button has its own press. A press that a script makes sends an event too, but never counts as a person's: what needs one, such as `openUrl`, is refused. "On its way" can mean no more here than these: the page knows when an action has left, and nothing in the standard says that the agent took it or is done with it. The application knows whether a run is open, and ignores a press while one is ([ARCHITECTURE.md](ARCHITECTURE.md), D17).
+- **A press is lost when its label is replaced under the mouse.** An update that gives a Button another `child`, or a child of another type, between the press and the release takes away the element that was pressed, and a browser then fires no click. New text, new data and a new `variant` lose nothing. `basic.css` ends this for a label that holds no control, with `pointer-events: none` on it. A page without that stylesheet still loses the press.
+- **ChoicePicker writes a list of texts in both variants.** Of several, a value that is not among the options stays in the list, because the agent put it there. Of one, it gives way. The filter is not data: it hides options and changes no choice, and it does nothing once `filterable` is gone. The options are a list in the component, as upstream has it, and only their labels can be bound. A list with several values where one can be chosen is the agent's mistake: the first that is an option is shown, and the data stays as it is until a person chooses. HTML from the server marks each of them, because only the page can tell the first one.
+- **Slider writes at every step while it is dragged**, not at the end. What else shows the number follows the hand, and the agent hears nothing before an action. With `steps` it writes the number of the step without what a division leaves behind, and the last step is `max` also where 100 is divided in three. Without, it writes thousandths of the range or less, not the fifteen digits of a pixel. The number beside it is what the data holds. Without a number a native slider still stands in the middle. It then has `data-empty`, a reader hears a dash and not that number, and a press where it stands writes it.
+- **DateTimeInput converts both ways**, because a native control accepts only its own format: `2026-01-31T09:30:00Z` would draw an empty field. Its `input` handler converts back before `set` (`basic/date-time-values.ts`). HTML from the server shows the field empty until the page runs.
+  - A date with a time and a zone names a moment. A control that shows a time shows it on the person's clock, and it is written back with that clock's zone: `2026-01-31T11:00:00+01:00`. An empty field that takes a date and a time is written with a zone if `min` or `max` has one. A time alone, in an empty field, is written without: `min` and `max` do not say on which clock it is meant.
+  - A moment that falls outside the years 1 to 9999 on the person's clock is shown as none, because a control has no such date. So a `max` of `9999-12-31T23:59:59Z` is no limit east of UTC either.
+  - Anything else is shown as it is written: a value without a zone, a time without a date, and the day of a value where only a day can be picked, so midnight UTC is the same day in New York. What the control does not show stays in the value as it was.
+  - Seconds stay, also when they are zero and the browser leaves them out: `two_way_binding_inputs_checkbox_choice_slider_datetime` expects that. Only a value with neither seconds nor a zone stays without them.
+  - An hour that the clocks skip becomes the one after it. Of an hour that comes twice, the one with the zone that the value had is written, or else the first. A zone with seconds, from before 1900, cannot be written, so that moment is written in UTC.
+  - A `min` or `max` that is no date, such as `soon`, is no limit, and in development it is a warning in `onReport`, as any setting that does not fit.
+  - What is no date leaves the field empty. Where a browser has no such control, the field is a line of text, and what is typed there and is no date is written as `""`.
+  - A date outside `min` and `max` is written and marked invalid, with the browser's own sentence, whether a person entered it, the agent sent it or a limit moved. The sentence comes from a control that is not on the page (`rangeSentence`), so it is always about the value and the limits of now. It disables nothing: only a check does.
+- **A field that a person types in is judged when they leave it** (`basic/typed-values.ts`). Until then the sentence of a rule that failed is seen under the field and is its description, but the field is not marked invalid and nothing is read out. The same goes for a field that is still empty. A value that came wrong is marked at once. What is marked stays so until it is right. While a person corrects it, the sentence of the rule that fails now is only seen, and it is read out if one still fails when they leave. So a sentence is read out once each time they leave, and never at a key.
+- **What a person picks is judged as it is**: a CheckBox, a ChoicePicker and a Slider are marked, and their sentence is read out, as soon as a rule fails, also when the surface arrives. None of them is ever half entered. And a box that nobody ticked looks the same as one that somebody unticked, so only the mark tells a person that something is wanted. An agent that does not want a form to begin so gives the rule the severity `warning`, or puts it on the button alone.
+- **Every input marks its notes in one way**: a box of the class `a2ui-notes` with the id of the component, which describes the control. In it `.a2ui-error` and `.a2ui-hint` have `aria-live="polite"`. Not `role="alert"`: that one interrupts, and a person who goes on to the next field would not hear its name. It is also read out when a surface arrives with it. Button has its notes inside itself, where they are read with it and never by themselves.
+- **A view marks its control with `data-control`**, where that is not its own element: the `<input>` in its label, the `<video>` in its box, the list of tabs. What an agent says with `@accessibility` goes there (D33 in [ARCHITECTURE.md](ARCHITECTURE.md)). Name the control with a label, a legend or a text that is seen, and give it no `aria-label` that changes: the agent's would be overwritten.
+- **The filter of a ChoicePicker** has the name of the whole picker, also the one an agent gives, or else "Filter". The line `.a2ui-count` under the options says how many are left, such as "3 of 12", when the person stops typing.
+- **A number field writes a point for a decimal comma.** `1,234` has two readings: it is written as `1.234` if the person's own language has the comma, and as typed if not. What has marks of both kinds is written as typed, and a `numeric` check then refuses it. A point is always a decimal one: `1.234` is written as it is, also for a person who means one thousand two hundred and thirty-four, and no check on the form of a number sees it. So an agent that asks for an amount gives its `numeric` check a sensible `min` and `max`.
+- **A secret is not in the page's markup.** `value` as a binding is also an attribute, which a style sheet and a recorder of the page can read. So the field for `obscured` is filled by `unseen` in `basic/text-values.ts`, and is empty in HTML from the server. `unseen` also answers for the field's `defaultValue`, which the adapter reads to put a field back when a person leaves it. Its text is in the data like any other, and travels where the agent binds it. A browser is asked not to fill in a saved password (`autocomplete="new-password"`): an agent's form is not the application's sign-in.
+- **Image, Video and AudioPlayer say whether there is something to see or hear**, as `data-state` on their element: `absent` (no address, or one that the page refuses), `loading`, `ready` or `failed` (`basic/media-values.ts`). The stylesheet finds the state there, and `data-variant` and `data-fit`.
+  - An Image shows its description where the picture is missing, which is the browser's own doing. Without a description it is decoration, and a screen reader passes it by.
+  - A player says in a sentence that it is not available, but not while its address may still be on its way ([ARCHITECTURE.md](ARCHITECTURE.md) D32). A component of your own asks `RenderContext.awaited(name)` for that. The sentence is one of `MountOptions.messages`, where an application replaces or translates it. The description of an AudioPlayer stands above it and is its name. A Video has no setting for a name but `@accessibility`: without it there is a warning in development.
+  - A player never starts by itself. Another address stops it. One that is taken away stops it and empties it, which a browser does not do when only the attribute goes.
+- **The default icons are a file of their own** (`basic/icons.ts`), which a page asks for when it draws the first icon that has no path. They are drawn for this package on a grid of 24, with a round pen of 2, and come under its license. The path of an agent or of an application is filled, on the same grid. An icon is 1.5 times as large as the text around it, from the start.
+- **An icon is decoration, unless a button has nothing else in it.** Then it says its name in words: `shoppingCart` is "shopping cart", and `moreVert` is "more" (`basic/icon-values.ts`). These words are English unless the application gives its own in `MountOptions.messages.icons`, and a path has none. The label an agent gives is better: `@accessibility` on the button, or on the icon. The name stands in `data-name`, so a stylesheet can turn `arrowBack`, `arrowForward`, `send` and the volumes around in a text that runs from right to left (FORMA-496).
+- **Text is plain unless the page names `richText`.** Plain, `# Title` is shown as it is written. Rich, it is headings, lists up to 8 deep, emphasis, strong and code, made of elements and text nodes (`basic/markdown.ts`). HTML is shown as text, a link as its words and a picture as its description. Tables, quotes and rules are not read. A text of more than 100,000 characters is drawn as written, and each element counts for 1,000 characters of what a surface may draw. While a text grows, the blocks before the change stay as they are.
+- **An application replaces a part of a component with `createBasicCatalog`**, and passes the result in place of `basicCatalog`. Its own icons: `{ Icon: { later: { path } } }`, where `path` is typed by `IconDerive['path']`, which `./basic` exports. A name for which it gives `''` comes from the default set, and a page that has a path for every name never asks for that set. Such a `path` also has to give `svgPath`, if agents may send one. Rich text: `{ Text: { impl: richText } }`, where `richText` is an export of `./basic` that a page pays for only if it names it. The server draws the generated entry: no path for an icon, and plain text.
 - `basic/index.ts` calls `createCatalog({ ...parts, functions, root })`, with the replacements laid over `parts.components`. `weight` is on all 18 and is drawn by none: `root` sets it as `flex-grow` on the instance's element, as a style property, which a strict policy allows. The server leaves it out.
-- While the views are being written, `pending` names each component with no view, and its ticket. They are checked and drawn as the fallback. A listed component that has a view stops the run. The list is empty when FORMA-489 to FORMA-492 have landed.
+- `pending`, the last argument of `fromDocument`, names components that have no view yet, each with its ticket. They are checked and drawn as the fallback. A listed component that has a view stops the run. The Basic Catalog has none: FORMA-489 to FORMA-492 wrote the last twelve.
 
 ### How to add a component of the Basic Catalog
 
@@ -304,7 +370,7 @@ The adapter does the rest of section 7, so a component is one file, one line les
 1. **Write `packages/a2ui/src/basic/Image.tsx`.** It exports `Image(props: ImageProps)`, which returns one element with the class `a2ui-image`. If it needs them, also `on: ImageHandlers` and `derive: ImageDerive`. The types are in `../generated/basic-props`, imported without `.js`.
 2. **Take its line out of `pending`** in `basic/catalog.ts`. Its keys, states and rules are there already (the table above). A view that needs another value may add a rule to its own entry there.
 3. **Run `node scripts/agent-ui-codegen/basic.mjs`** and commit `generated/basic-page.ts`. When it conflicts in a merge, run it again. Never edit it.
-4. **Test it**, and take its cases out of `packages/a2ui/tests/conformance/pending-renderer.json`.
+4. **Test it.** Upstream's cases for it run in `packages/a2ui/e2e/conformance.spec.ts`, and each of them has to pass.
 
 | | |
 |---|---|
@@ -321,7 +387,7 @@ What goes wrong first:
 - `true` and `false` on `aria-*`: `false` takes the attribute away. Where a reader must hear "false", use a `when` rule that gives the words, as Tabs does.
 - Place `{props.child}` once, inside an element. In a part that comes and goes, place it in the branch of a `createShow`.
 - `key` is the nearest `data-key` of your own markup. An event of a component inside yours arrives too, with your key around it or none, so ask for the key before you act.
-- `event.currentTarget` is your element, and `set` has drawn when it returns: `set('open', true)`, then `showModal()`.
+- `event.currentTarget` is your element, or your dialog while that is open. `set` has drawn when it returns: `set('open', true)`, then `openDialog(own.querySelector('dialog'))`.
 - An address that is not allowed is absent, and `src` then is no attribute.
 - There is one id, `props.domId`, and a text joined to it does not compile. A field manages with it: put the input inside its label, and the hint and the error in one element with the id, for `aria-describedby`. Any further id comes from an `inPage` rule, as in Tabs.
 

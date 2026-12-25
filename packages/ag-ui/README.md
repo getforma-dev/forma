@@ -47,7 +47,7 @@ family reads still reaches `onEvent`, checked.
 | `steps()` | `selectSteps` | The phases of a run |
 | `activities()` | `selectActivities` | Activities and the changes to them |
 | `tools(registry)` | `selectToolCalls` | Tool calls, and [the tools that the page runs](#tools-the-page-runs) |
-| `interrupts()` | `selectInterrupts` | [What the agent asks](#answer-what-the-agent-asks) before it goes on |
+| `interrupts()` | `selectInterrupts`, `selectAnswerable` | [What the agent asks](#answer-what-the-agent-asks) before it goes on |
 | `state()` | `selectState` | The state shared with the agent: whole copies, and changes as JSON Patch. It goes back with the next request, so the server has to allow it |
 | `snapshots()` | `store.conversation()` | The conversation as the agent restates it, which is how a thread comes back after a reload |
 | `metadata()` | `message.metadata` | Gathers the metadata of each event onto the message or tool call it builds. Name it last |
@@ -84,7 +84,7 @@ This is the whole of it. The agent can book seats with a tool that the page runs
 
 ```ts
 import {
-  createAgUiClient, createToolRegistry, interrupts, resume, selectInterrupts, selectPendingToolCalls, text, tools,
+  createAgUiClient, createToolRegistry, interrupts, resume, selectInterrupts, selectPendingToolCalls, snapshots, text, tools,
   type RunRequest, type RunResult,
 } from '@getforma/ag-ui';
 
@@ -95,7 +95,7 @@ registry.register({
 }, args => api.book(args), 'side-effects');
 
 const threadId = crypto.randomUUID();
-const client = createAgUiClient({ url: '/agent', families: [text(), interrupts(), tools(registry)] });
+const client = createAgUiClient({ url: '/agent', families: [text(), snapshots(), interrupts(), tools(registry)] });
 const { store } = client;
 
 type Request = Pick<RunRequest, 'messages' | 'resume'>;
@@ -146,6 +146,31 @@ export const tryAgain = async () => goOn(sent ? await run(sent) : { status: 'fin
   what the person said last and all that follows it. Go by bytes, not by the number of messages, because one long answer or
   a few pictures can be enough.
 - What `say` gives back is a `RunResult`. If its `status` is not `finished`, show `failure.message` and "Try again".
+
+## When the page is loaded again
+
+Keep the thread's id where a reload finds it, such as in the address. The server has the rest, and gives it back as
+snapshots, so `snapshots()` and what you use of `state()`, `activities()` and `interrupts()` have to be among the families.
+
+```ts
+await client.run({ threadId, runId: crypto.randomUUID(), messages: [], forwardedProps: { forma: { replay: { version: 1 } } } });
+```
+
+- No agent runs for it. The store then holds the conversation, the state, and the questions that wait for an answer.
+- `failure.code` is `THREAD_BUSY` while a run is open: for a moment when the page was loaded again during one, and as long
+  as the agent takes when another tab has it. Ask again, and wait longer each time, up to 5 seconds. Each request counts as
+  one of the 60 a minute, so go on after `TOO_MANY_REQUESTS` and `TOO_MANY_RUNS` too.
+- `store.outcome()?.type` is `cancelled` if the last run was cut. The person may want to ask again.
+- A call of a page tool that the closed page left open is in the conversation without a result. It is not run again, because
+  the first page may have done so. Your agent hears that nobody answered.
+- After a lost connection, do this before you let the person repeat something that changes data. The run may have been
+  finished, and only its answer got lost.
+- A page that has part of a conversation gets the rest without asking, at the head of its next run. Without `snapshots()` it
+  cannot take that in, and every later answer brings it again.
+- A page that opened an empty thread and waited has nothing that shows what another tab said since. If two tabs may open one
+  new thread, do this once more before its first words.
+
+This needs a server with `forma-ag-ui`. Another one ignores the member, and may answer the last message again.
 
 ## Tools the page runs
 
@@ -229,7 +254,13 @@ async function decide(open: readonly PendingInterrupt[]): Promise<ResumeEntry[]>
 }
 ```
 
-The server decides what a payload means. Here a `resolved` entry with `approved: true` is a yes, and all else is a no.
+With [`@getforma/a2ui`](../a2ui/README.md#when-the-agent-asks) on the page, `renderInterrupts` draws a form for each question
+and gives you the entries. It reads `selectAnswerable(store)`: what is pending, and after a run that had the answers broke
+off the same questions again, because the same answers may go out again. `expired` is then `false`: the answers were in time.
+
+The server decides what a payload means. Here `approved: true` says yes, and `cancelled` says no. To a question without a
+`responseSchema` a `resolved` entry is a yes without any payload, and that is what `renderInterrupts` sends. The
+[README of `forma-ag-ui`](../../crates/forma-ag-ui/README.md#ask-before-you-act) reads both.
 
 - A request that leaves one out, answers one twice, names another or resolves an expired one settles
   `rejected`. `failure.message` names the interrupt, and all of them still wait.
@@ -243,9 +274,13 @@ The server decides what a payload means. Here a `resolved` entry with `approved:
   and the run finishes with the interrupts. The message it sent is in the conversation and goes out with the answers, so
   [your agent](../../crates/forma-ag-ui/README.md#the-agent) gets both in one request. A second
   tab on the thread learns of the question in the same way.
-- If another tab answered first, `failure.code` is `INTERRUPT_ANSWERED`. The question is then gone from
+- If another tab answered first, `failure.code` is `INTERRUPT_ANSWERED`, also when more was asked and answered since. The question is then gone from
   `selectInterrupts(store)`, and the next request goes on with the thread. A message or tool result that waited behind the
   question did not count yet. Send the conversation again without the answers, as `tryAgain` above does.
+- If the server does not know the question any more, as after a restart of one that keeps threads in memory, the answer is
+  left out and the run goes on. The questions are then in `selectAnswerable(store)` once more, with `lost: true`, until the next
+  run. Tell the person that their answer did not count. `renderInterrupts` does.
+- A request for the thread as the server has it (`replay`) may go out while a question is open.
 - Without `interrupts()` the client does not hold the next request back, and the server asks again each time.
 
 These hold for a server with `forma-ag-ui`. Another one may not know an answer that comes again.

@@ -1,4 +1,6 @@
+import { readFileSync, writeFileSync } from 'node:fs';
 import { formaClientPlugin } from '@getforma/compiler';
+import { transform } from 'esbuild';
 import { defineConfig } from 'tsup';
 
 // ESM only, like @getforma/build and @getforma/compiler: one copy of the module state,
@@ -6,7 +8,7 @@ import { defineConfig } from 'tsup';
 // application does not import adds nothing to its page.
 export default defineConfig({
   entry: {
-    index: 'src/index.ts', engine: 'src/engine.ts', basic: 'src/basic.ts', 'ag-ui': 'src/ag-ui.ts', inspector: 'src/inspector.ts', testing: 'src/testing.ts',
+    index: 'src/index.ts', engine: 'src/engine.ts', basic: 'src/basic.ts', 'ag-ui': 'src/ag-ui.ts', approvals: 'src/approvals.ts', inspector: 'src/inspector.ts', testing: 'src/testing.ts',
     // For a build, in Node. The vendored schemas the generator reads are bundled into ./build.
     define: 'src/define.ts', build: 'src/build/index.ts',
   },
@@ -22,5 +24,11 @@ export default defineConfig({
   esbuildPlugins: [formaClientPlugin()],
   esbuildOptions(options) {
     Object.assign(options, { jsx: 'transform', jsxFactory: 'h', jsxFragment: 'Fragment' });
+  },
+  // The stylesheet of the Basic Catalog, as a page links it: the same rules without their comments. No target is
+  // named, so nothing in it is rewritten for an older browser.
+  async onSuccess() {
+    const { code } = await transform(readFileSync('src/basic/basic.css', 'utf8'), { loader: 'css', minify: true });
+    writeFileSync('dist/basic.css', code);
   },
 });

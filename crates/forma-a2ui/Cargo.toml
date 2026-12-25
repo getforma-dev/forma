@@ -32,6 +32,8 @@ default = []
 agui = ["dep:forma-ag-ui"]
 # The model kit: what a model is told, and the loop that checks its answer. It makes no network call.
 agent = []
+# Writes Rust builders from a catalog, for a build script.
+build = []
 
 [dev-dependencies]
 # Reads upstream's suites as YAML 1.2: `on` and `yes` are strings. Pure Rust, builds on 1.85, and is maintained.
@@ -50,6 +52,10 @@ required-features = ["agui"]
 name = "surface_server"
 required-features = ["agui"]
 
+[[example]]
+name = "write_builders"
+required-features = ["build"]
+
 [[test]]
 name = "agent_kit"
 required-features = ["agent"]
@@ -57,6 +63,10 @@ required-features = ["agent"]
 [[test]]
 name = "agent_replay"
 required-features = ["agent"]
+
+[[test]]
+name = "generated_builders"
+required-features = ["build"]
 
 [lints]
 workspace = true

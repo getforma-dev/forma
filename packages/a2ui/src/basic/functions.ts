@@ -7,6 +7,7 @@ import { parseTemplate } from '../engine/expression.js';
 import { MAX_EXPRESSION_PARTS } from '../engine/limits.js';
 import { A2UI_BASIC_SCHEMA, BASIC_FUNCTIONS } from '../generated/basic-schema.js';
 import type { ValidationResult } from '../generated/types.js';
+import { wordsFor } from '../renderer/messages.js';
 import { formatDate } from './date.js';
 import { parsePattern } from './regex.js';
 
@@ -93,7 +94,7 @@ const EXECUTE: Readonly<Record<string, Execute>> = {
   length: check(({ value, ...bounds }, context) => isWithin(Array.isArray(value) ? value.length : countCharacters(textOf(value, context)), bounds)),
   numeric: check(({ value, ...bounds }) => isWithin(toNumber(value), bounds)),
   email: check(({ value }, context) => /^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(textOf(value, context)), {
-    code: 'INVALID_EMAIL', message: 'Please enter a valid email address (e.g. user@example.com).', severity: 'error',
+    code: 'INVALID_EMAIL', message: wordsFor('email').text, severity: 'error',
   }),
 
   formatString: ({ value }, context) => {

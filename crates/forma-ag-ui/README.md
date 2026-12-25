@@ -122,7 +122,7 @@ async fn reply(
         });
     }
 
-    // 3. Your model decides what follows, from `input.history()` and what is settled.
+    // 3. Your model decides what follows, from `input.answered_history()` and what is settled.
     match your_model(&input, &settled).await {
         Next::Say(text) => run.text(id("answer"), text).await?,
         Next::Book(seats) if input.page_tools().iter().any(|tool| tool.name == "book") => {
@@ -176,9 +176,13 @@ fn question(id: String, report: &str) -> Interrupt {
 
 /// The report to delete, from the question this server kept. Only the yes comes from the page.
 fn approved(answer: &Answer) -> Option<&str> {
-    let said = answer.entry.payload.as_ref();
     let is_yes = answer.entry.status == ResumeEntryStatus::Resolved
-        && said.is_some_and(|payload| payload["approved"] == json!(true));
+        && match &answer.entry.payload {
+            // To a question without a schema that is a yes. To one with a schema it is not
+            // enough: the page could not show the whole question.
+            None => answer.interrupt.response_schema.is_none(),
+            Some(payload) => payload["approved"] == json!(true),
+        };
     let report = answer.interrupt.metadata.as_ref()?.get("report")?;
     report.as_str().filter(|_| is_yes)
 }
@@ -189,6 +193,9 @@ Then `input.answers()` has each interrupt as you kept it, with the entry that an
 
 - Take what to do from the interrupt, and only the decision from the entry. The
   payload is not checked against a `response_schema`.
+- A question without a `response_schema` asks for a yes or a no, and a yes is `Resolved` without a
+  payload. That is what the forms of `@getforma/a2ui` send. Give a schema when you need more than that. An
+  entry without a payload is then a yes to the message alone, from a page that could not show the rest.
 - An id is used once on a thread. A run that repeats one ends with an error, because
   an old answer would fit the new question. A random id is the easy way.
 - `answers()` has an answer once. If the page sends the same answers again,
@@ -206,10 +213,69 @@ The page sends the same request again with a new run id, and nothing counts twic
 |---|---|---|
 | The answer to a question | The question | One more run, and `question()` has it |
 | That a tool result arrived | The result | One more run. `results()` is empty, and the result is in the history |
-| That its answers arrived | The answers | One more run, with `repeated_answers()`. Other answers than before are refused |
+| That its answers arrived | The answers | One more run, with `repeated_answers()`. Other answers than before are refused, and so are answers to an older question |
 | The question of the agent | Whatever it has | The run asks again, and your code does not run. Nothing of the request is kept: the page sends it with the answers, and your code gets both |
 
 The last row holds for a second tab on the same thread too.
+
+## When a page is loaded again
+
+A page asks for its thread with `"forwardedProps": {"forma": {"replay": {"version": 1}}}` and no messages. The same endpoint
+answers, and your code does not run:
+
+| It gets | As |
+|---|---|
+| The state | `STATE_SNAPSHOT` |
+| The conversation, with what your runs drew at its place | `MESSAGES_SNAPSHOT` |
+| The open questions | The end of the run, as when they were asked |
+
+Any AG-UI client reads that. A page that lost a response, or a second tab, gets the same without asking, at the head of its next
+run: its messages show what it is missing. That run starts from the state of the thread, and not from the older one in the
+request. A page that sends none of its earlier messages is not caught up. It has to ask.
+
+**Change the state before the last words of a run.** A page that has all the messages counts as up to date. If it lost a change
+that came after them, or in a run that said nothing, nobody notices, and its older state replaces the thread's.
+
+**Two tabs that both opened an empty thread** are such pages. When one has spoken, the first words of the other name nothing of
+the thread, and its empty state replaces what the first one made. If your page can be open twice on a new thread, have it ask
+once more before its first words.
+
+- The run ends as the thread's last one did. If that one was cut, this one ends as cancelled, and the page should have your
+  code draw the state again. A run counts as cut until it has ended. So it is the same after your server died in the middle of
+  one, and while one is open in another process that shares the store.
+- A conversation over 1 MiB comes without its oldest turns, and `metadata.forma.leftOut` says how many messages are missing.
+- While a run is open in the same process, the answer is `THREAD_BUSY`: for a moment after a reload, and as long as your model takes when another
+  tab has it. Each try counts as one of the 60 requests a minute, so the page waits longer each time. The
+  [README of `@getforma/a2ui`](../../packages/a2ui/README.md#when-the-page-is-loaded-again-and-back-and-forward) has the loop.
+- It costs no budget, so it counts as one of the owner's 4 open runs until its last event is handed to the connection.
+- If a run was cut between the state and what is drawn from it, and the next one only asked a question, the replay ends with the
+  question. What is drawn may then be older than the state, until the next run.
+- **A tool the page never answered** stays open, because a slow tab may still answer it, and no other page runs it.
+  Give your model `input.answered_history()`: it says after such a call that no result came back.
+- **An approval nobody gave** is asked again by every page that opens the thread. Once its time is over it can only be
+  cancelled, and your code then gets an answer with the status `Cancelled`.
+
+## What a thread keeps, and for how long
+
+The last 200 messages up to 4 MiB, by whole turns, so that no answer stands without its question and no result without its
+call. Beside them the state, and the last content of what your runs drew. A run may not send a state of more than 100,000 values,
+because no page takes it. `run.keep("notes", value)` puts something of yours
+with it, and `input.kept("notes")` reads it in the next run. The page never gets that.
+
+A `Thread` is one value with all of this in it. So there is one row to delete, or to let expire:
+
+| | `MemoryThreadStore` | A store of your own |
+|---|---|---|
+| Expiry | After 24 idle hours, or what you give to `idle` | Yours: delete rows by the time of their last `load` or `save` |
+| One conversation | `store.delete(owner, thread_id)` | A `DELETE` with both in its `WHERE` |
+| A person | `store.delete_owner(owner)` | A `DELETE` by owner |
+
+`Arc<MemoryThreadStore>` is a store too, so your route that deletes can share it with the endpoint. A run that is still open
+when its thread is deleted ends with `THREAD_NOT_SAVED`, and does not bring it back. That rests on the comparison in `save`.
+
+**A page that still shows the conversation can bring a part of it back.** It sends its state with its next request, and that
+makes a new thread with the same id. So after a deletion close or reload the pages that have the thread open, or give the person
+a new thread id.
 
 ## What counts of a request
 
@@ -221,7 +287,8 @@ The last row holds for a second tab on the same thread too.
 | State, which a page with `state()` sends | Refused until you `allow_state` with a check |
 | Tools, context, `forwardedProps` | Dropped until you allow each one by name |
 | The result of a tool the page ran | Taken once, for a call this server made and waits for, if it passes the check you gave with the tool. One that does not refuses the request, or is dropped if a question follows it |
-| Answers in `resume` | Taken once, for the questions of the thread's last run. An answer to an older question is dropped |
+| Answers in `resume` | Taken once, for the questions of the thread's last run. An answer to an older question, a decline too, is refused with `INTERRUPT_ANSWERED`, or gets the question that is open now. A page with another client than ours then has to let go of the question itself: see that code in the table below. One to a question that the thread does not know, as after a restart of a server that keeps threads in memory, is dropped, and the page says so to the person |
+| A state | Has room of its own: whatever a page of ours accepted fits, beside a full request |
 | More than 2 MiB, 60 requests a minute, 4 open runs, or 1 on a thread | Refused |
 
 Loosening is a call that says so, such as `allow_context("time zone")`. The custom event
@@ -235,7 +302,7 @@ A refusal is an HTTP error with `{"error": "…", "code": "…"}`, never a strea
 | `THREAD_BUSY`, `THREAD_CHANGED`, `STORE_FAILED` | Try again in a moment. After a lost connection the old run needs one to end |
 | `RUN_ID_USED` | Try again, which makes a new run id. A browser sends a request a second time by itself if the connection dies before the response, and the first one had started the run |
 | `INTERRUPT_UNCOVERED`, `INTERRUPT_REPEATED`, `INTERRUPT_STATUS`, `INTERRUPT_EXPIRED` | Answer again: each question once, and cancel one whose time is over |
-| `INTERRUPT_ANSWERED`, `INTERRUPT_NOT_PENDING` | Tell the person. Another tab was faster, and the question is gone from `selectInterrupts`. What waited behind it did not count yet: send it again without `resume` |
+| `INTERRUPT_ANSWERED`, `INTERRUPT_NOT_PENDING` | Tell the person. Another tab was faster, and the question is gone from `selectInterrupts`. What waited behind it did not count yet: send it again without `resume`. The official client keeps the question and sends nothing without an answer to it, so make that client anew, or empty its `pendingInterrupts` |
 | `TOOL_RESULT_REFUSED`, `TOOL_RESULT_INVALID` | Say something new. The call was answered, or the result does not read as you asked |
 | `BODY_TOO_LARGE` | Send less, or every later request fails too. The history is the server's, so what the person said last and all that follows it is enough |
 | `TOO_MANY_REQUESTS`, `TOO_MANY_RUNS`, `BUDGET_SPENT` | Wait |

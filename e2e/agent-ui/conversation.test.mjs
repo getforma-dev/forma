@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import { HttpAgent } from '@ag-ui/client';
 import { createAgUiClient, createToolRegistry, interrupts, resume, selectInterrupts, selectPendingToolCalls, selectState, state, text, tools } from '../../packages/ag-ui/dist/index.js';
 import { startServer } from './server.mjs';
-import { LIMIT_MS, assertValid, called, eventsIn, isEvent, isRequest, said } from './support.mjs';
+import { LIMIT_MS, assertValid, called, cutting, eventsIn, isEvent, isRequest, said } from './support.mjs';
 
 let server;
 before(async () => { server = await startServer(); });
@@ -154,42 +154,6 @@ test('a message that waited behind a question is acted on once the question has 
   assert.deepEqual(heard, ['The spring report is deleted.', 'One moment.', 'The page said: {"seat":"12A"}']);
 });
 
-/**
- * Cuts one response after some of its events. `lost`: the server did all of its work and the page heard a part.
- * `closed`: the connection closes there, so the server stops its run too.
- */
-function cutting(fetch, which, events, how) {
-  let count = 0;
-  return async (url, init) => {
-    const isCut = count++ === which;
-    if (!isCut) return fetch(url, init);
-    const connection = new AbortController();
-    const response = await fetch(url, { ...init, signal: connection.signal });
-    if (!response.ok) { count--; return response; }
-    const heard = [];
-    if (how === 'lost') {
-      const whole = await response.text();
-      heard.push(...whole.split(/(?<=\n\n)/).slice(0, events));
-    } else {
-      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-      let sofar = '';
-      while (sofar.split('\n\n').length <= events) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        sofar += value;
-      }
-      connection.abort();
-      reader.cancel().catch(() => undefined);
-      heard.push(...sofar.split(/(?<=\n\n)/).slice(0, events));
-    }
-    if (events === 0) throw new TypeError('the connection was lost');
-    return new Response(new ReadableStream({
-      start(out) { for (const block of heard) out.enqueue(new TextEncoder().encode(block)); },
-      pull(out) { out.error(new TypeError('the connection was lost')); },
-    }), { headers: response.headers });
-  };
-}
-
 /** What an application does for one message: sends it, runs the tools, approves what is asked, and tries again what failed. */
 async function converse(page, message) {
   let result = await page.run({ messages: [...page.store.conversation(), message] });
@@ -288,4 +252,34 @@ test('a second tab is asked too, and the one whose answer comes second hears why
   const [settled, reply] = third.store.conversation().slice(-2);
   assert.equal(settled.content, 'The spring report was deleted before.');
   assert.match(reply.content, /^This conversation has \d+ messages\.$/);
+});
+
+test('a page of the official client that holds an older question is refused until it lets go of it', async t => {
+  t.mock.method(console, 'error', () => undefined); // it prints each refusal
+  const open = () => new HttpAgent({ url: `${server.origin}/agent`, threadId: 'older', headers: browserHeaders(server.origin, 'ben'), fetch: line(server.origin, 'ben', {}).fetch });
+  let runs = 0;
+  const say = (agent, content) => { agent.addMessage(words(`older-user-${++runs}`, content)); return agent.runAgent({ runId: `older-${runs}` }); };
+  const answer = (agent, how) => agent.runAgent({ runId: `older-${++runs}`, resume: agent.pendingInterrupts.map(how) });
+  const held = agent => agent.pendingInterrupts.map(({ id }) => id);
+  const [faster, slower] = [open(), open()];
+  await say(faster, 'delete the spring report');
+  await say(slower, 'hello?');
+  assert.deepEqual(held(slower), ['older-1/spring']);
+  // The other page answers that question, and one that this page never hears of.
+  await answer(faster, no);
+  await say(faster, 'delete the spring report');
+  assert.notDeepEqual(held(faster), held(slower));
+  await answer(faster, no);
+
+  for (const how of [no, yes]) {
+    await assert.rejects(answer(slower, how), /409.*INTERRUPT_ANSWERED/s);
+    await assert.rejects(say(slower, 'How long is this?'), /not addressed by resume/);
+  }
+  // Either way out: a new client on the thread, or the old one without the question.
+  const anew = open();
+  slower.pendingInterrupts = [];
+  for (const agent of [anew, slower]) {
+    await say(agent, 'How long is this?');
+    assert.match(agent.messages.at(-1).content, /^This conversation has \d+ messages\.$/);
+  }
 });

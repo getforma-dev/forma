@@ -69,7 +69,7 @@ export function emitPage({ id, components }: ReadCatalog, { header, runtime, typ
     const inside = Object.fromEntries(settings.flatMap(each => (each.inside === undefined ? [] : [[each.name, each.inside]])));
     const first = Object.fromEntries(derived.flatMap(each => (each.first === undefined ? [] : [[each.target, each.first]])));
     const rules = derived.flatMap(({ target, list, expression }) => (expression === undefined ? [] : [
-      `        ${key(target)}: ${list === undefined ? 'props' : `(props, row: ${name}Props[${literal(list)}][number])`} => ${expression},\n`,
+      `        ${key(target)}: ${list === undefined ? 'props' : `(props, row: ${name}Props[${literal(list)}][number]${/\bhas\(/.test(expression) ? ', has' : ''})`} => ${expression},\n`,
     ]));
     const some = (field: string, record: Readonly<Record<string, string | number | boolean>>): string[] => (Object.keys(record).length > 0 ? [`${field}: ${entries(record)}`] : []);
     const lines = [
@@ -78,10 +78,10 @@ export function emitPage({ id, components }: ReadCatalog, { header, runtime, typ
       ...(rules.length > 0 ? [`derive: {\n${rules.join('')}      }`] : []),
       ...some('first', first), ...(exports.derive ? [`later: ${local(name, 'derive')}`] : []),
     ];
-    return `    ${name}: /* @__PURE__ */ component<${name}Props>({\n${lines.map(line => `      ${line},\n`).join('')}    }),\n`;
+    return `    ${name}: /* @__PURE__ */ componentParts<${name}Props>({\n${lines.map(line => `      ${line},\n`).join('')}    }),\n`;
   });
 
-  const names = [...(drawn.length > 0 ? ['component'] : []), ...(own ? ['createCatalog', 'extendSchema'] : [])];
+  const names = [...(drawn.length > 0 ? ['componentParts'] : []), ...(own ? ['createCatalog', 'extendSchema'] : [])];
   const imports = [
     names.length > 0 ? `import { ${names.join(', ')}, type CatalogParts } from '${runtime}';\n` : `import type { CatalogParts } from '${runtime}';\n`,
     own ? '' : `import { A2UI_BASIC_SCHEMA, ${components.map(({ name }) => placeName(`${name}Component`)).join(', ')} } from '${rows}';\n`,

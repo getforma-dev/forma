@@ -442,7 +442,7 @@ fn a_surface_draws_10_000_nodes_and_no_more() {
     assert_eq!(validator.check(&message), Ok(()));
     assert_eq!(
         seen(validator.check(&write("/rows/4999", &json!(0)))),
-        ["INTEGRITY_ERROR /value row"]
+        ["RECURSION_LIMIT_EXCEEDED /value row"]
     );
     let wider = update(&json!([boxed("row", &json!(["cell", "extra"]))]));
     assert_eq!(seen(validator.check(&wider)).len(), 1);

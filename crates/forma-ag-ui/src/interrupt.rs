@@ -30,6 +30,8 @@ pub struct Answer {
     /// from nothing the request says.
     pub interrupt: Interrupt,
     /// What came back. The payload is not checked against the response schema.
+    /// One that is resolved without a payload is a yes to the message alone: the
+    /// page could not ask for what the schema describes.
     pub entry: ResumeEntry,
 }
 

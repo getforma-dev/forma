@@ -189,6 +189,41 @@ fn a_mistake_is_found_where_it_is_made_and_changes_nothing() {
     assert!(Surface::new("__proto__", &[pairs::basic()]).is_err());
 }
 
+/// A page takes such a component, and then the person can never go on. Whoever writes the surface hears it.
+#[test]
+fn a_pattern_that_a_page_refuses_is_found_while_the_surface_is_built() {
+    let rule = |pattern: &str| {
+        let call = json!({ "@call": "regex", "args": { "value": { "@path": "/code" }, "pattern": pattern } });
+        json!({ "label": "Code", "value": { "@path": "/code" }, "@checks": [
+            { "condition": { "@path": "/ok" } },
+            { "condition": { "@call": "and", "args": { "values": [true, call] } }, "message": "Two letters and a number." },
+        ] })
+    };
+    let mut surface = orders();
+    let place = "/components/0/@checks/1/condition/args/values/1/args/pattern";
+    for pattern in ["(a+)+", r"^\p{L}+$"] {
+        let refused = surface.component("total", "TextField", rule(pattern));
+        let problems = refused.expect_err(pattern);
+        assert!(problems[0]
+            .message
+            .starts_with("Component 'total' has a pattern that a page refuses. "));
+        let wanted = one(ErrorCode::ExpressionError, place, "total");
+        assert_eq!(seen::<()>(Err(problems)), wanted, "{pattern}");
+    }
+    // Nothing has changed, so the id is free, and a pattern that a page runs is taken.
+    surface
+        .component("total", "TextField", rule("^[A-Z]{2}[0-9]+$"))
+        .expect("the pattern is right");
+    // What somebody else wrote is still judged as a page does it, and a page takes the message.
+    let mut page = Validator::new(vec![pairs::basic()], ValidationConfig::strict());
+    let mut field = rule("(a+)+");
+    field["id"] = json!("root");
+    field["component"] = json!("TextField");
+    let create = json!({ "version": "1.0", "createSurface": {
+        "surfaceId": "s", "catalogId": pairs::basic().id(), "components": [field] } });
+    assert_eq!(page.check(&create), Ok(()));
+}
+
 /// The settings are the open part of a component. What the standard describes has one place.
 #[test]
 fn a_described_name_in_the_settings_is_refused_and_not_written_twice() {

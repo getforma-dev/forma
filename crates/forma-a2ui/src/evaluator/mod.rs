@@ -9,9 +9,13 @@ mod compile;
 mod format;
 mod pattern;
 
-pub(crate) use compile::{Compiler, Place};
+#[cfg(feature = "build")]
+pub(crate) use compile::ANNOTATIONS;
+#[cfg(any(feature = "agent", feature = "build"))]
+pub(crate) use compile::COMMON_TYPES;
 #[cfg(feature = "agent")]
-pub(crate) use compile::{COMMON_TYPES, REFERENCES};
+pub(crate) use compile::REFERENCES;
+pub(crate) use compile::{Compiler, Place};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;

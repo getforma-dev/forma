@@ -2,7 +2,7 @@
 import type { Rig } from './pages/rig.js';
 import { expect, test } from './support/page.js';
 declare const rig: Rig;
-declare global { var stage: ReturnType<Rig['draw']>; var heard: unknown[] }
+declare global { var stage: ReturnType<Rig['draw']>; var noticed: unknown[] }
 
 const SURFACE = {
   dataModel: { rows: [{ id: 'a', tags: [{ t: 'x' }, { t: 'y' }] }, { id: 'b', tags: [{ t: 'z' }] }] },
@@ -15,22 +15,22 @@ const SURFACE = {
 test('an action runs before the click is over, with the component and the row it was pressed in', async ({ page }) => {
   await page.evaluate(surface => {
     globalThis.stage = rig.draw(surface);
-    globalThis.heard = [];
-    const { stage, heard } = globalThis;
-    stage.host.addEventListener('click', () => heard.push('listener below the frame'));
-    stage.processor.onAction(({ sourceComponentId, context, surfaceId }) => heard.push({ sourceComponentId, context, surfaceId, active: navigator.userActivation.isActive }));
-    document.addEventListener('click', () => heard.push('end of the click'));
+    globalThis.noticed = [];
+    const { stage, noticed } = globalThis;
+    stage.host.addEventListener('click', () => noticed.push('listener below the frame'));
+    stage.processor.onAction(({ sourceComponentId, context, surfaceId }) => noticed.push({ sourceComponentId, context, surfaceId, active: navigator.userActivation.isActive }));
+    document.addEventListener('click', () => noticed.push('end of the click'));
   }, SURFACE);
   await page.getByRole('button', { name: 'y' }).click();
-  expect(await page.evaluate(() => globalThis.heard)).toEqual([
+  expect(await page.evaluate(() => globalThis.noticed)).toEqual([
     { sourceComponentId: 'open', surfaceId: 's', context: { tag: 'y', first: 'a', number: 1 }, active: true }, 'listener below the frame', 'end of the click',
   ]);
   // The keyboard presses a button too, and what stands around a button is no part of it.
-  await page.evaluate(() => { globalThis.heard.length = 0; });
+  await page.evaluate(() => { globalThis.noticed.length = 0; });
   await page.locator('[data-a2ui-id=open]').last().focus();
   await page.keyboard.press('Enter');
   await page.evaluate(() => document.querySelector<HTMLElement>('.a2ui-card')!.click());
-  expect(await page.evaluate(() => globalThis.heard.filter(each => typeof each === 'object'))).toMatchObject([{ context: { tag: 'z', number: 0 } }]);
+  expect(await page.evaluate(() => globalThis.noticed.filter(each => typeof each === 'object'))).toMatchObject([{ context: { tag: 'z', number: 0 } }]);
 });
 
 test('an action reads the data and the component as they are at that moment', async ({ page }) => {

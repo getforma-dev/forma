@@ -12,7 +12,7 @@ use forma_ag_ui::sse::frame;
 use forma_ag_ui::types::{
     ActivityDeltaEvent, ActivitySnapshotEvent, AddOperation, Event, JsonPatchOperation,
 };
-use forma_ag_ui::{DefaultTrustPolicy, Rejection, Run, RunError, Sink, TrustedInput};
+use forma_ag_ui::{count_values, DefaultTrustPolicy, Rejection, Run, RunError, Sink, TrustedInput};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -40,6 +40,11 @@ const ACTION: &str = "a2uiAction";
 const CATALOG_CONTEXT: &str = "A2UI Component Schema — available components for generating UI surfaces. Use these component names and properties when creating A2UI operations.";
 /// A page keeps no more error reports than this for a request (3.1).
 const MAX_MESSAGES: usize = 32;
+/// The messages that a surface's activity gathers after a full paint. The next one starts it anew, so what a
+/// thread keeps of a surface, and what a page is given again after a reload, has a bound.
+const MAX_CHANGES: usize = 256;
+/// The name under which a thread keeps its [`PageSurfaces`].
+const KEPT: &str = "forma.a2ui";
 /// A page takes no change that makes an activity hold more than 100,000 JSON values. It asks for changes only while
 /// it holds at most half of them, and the other half is for the changes of one run (2.4).
 const MAX_CHANGED_VALUES: usize = 50_000;
@@ -80,7 +85,8 @@ pub struct PageRequest {
     pub ignored: Vec<String>,
     /// The surface the page wants changes for, and the state it was drawn from.
     shows: Option<(String, Value)>,
-    /// Whether it names a surface at all. Only a page whose last run came to its end does (2.7).
+    /// Whether it names a surface at all, and has the thread's last run. Only a page whose last run came to its
+    /// end does (2.7).
     is_whole: bool,
 }
 
@@ -181,6 +187,9 @@ impl PageRequest {
             }
             Some((id?.to_owned(), state.clone()))
         });
+        // It may have missed a run, or another tab had one. Then it has another copy than it says, or than this
+        // server sent last.
+        let shows = shows.filter(|(_, state)| input.page_shows(state));
         let is_whole = shows.is_some();
         // The page has the surface, and a button on it that this server does not offer there. So it was drawn by
         // another release, and the difference between two surfaces of this one would not show it (6).
@@ -202,6 +211,9 @@ impl PageRequest {
 
     /// The state that the page's copy of a surface was drawn from, when the page has it whole and asks for
     /// changes only. Build the old surface from it, for [`PageSurfaces::show`].
+    ///
+    /// `None` too when that is not the state this thread's last run left: the page missed a run, or another tab
+    /// had one.
     ///
     /// **The page says so, and it can say anything.** Read it as you read the state. If it does not read, paint in
     /// full. A wrong one spoils that page's own picture and nothing else.
@@ -257,13 +269,14 @@ impl From<CapabilitiesError> for Rejection {
     }
 }
 
-/// What a server knows of the surfaces on a thread's page. Keep one with each thread. A new thread has the default.
+/// What a server knows of the surfaces on a thread's page. A thread keeps its own: [`of`](Self::of) reads it at the
+/// start of a run, and [`keep`](Self::keep) puts it back. So it goes when the thread is deleted or expires.
 ///
 /// It is plain data with serde. As JSON it holds what the surfaces offer. In memory it also holds the page as it was
-/// painted, once there was a full paint, and how much was added since. Then no change is sent that such a page
-/// would refuse.
+/// painted, from what the thread was shown or from the first full paint, and how much was added since. Then no change
+/// is sent that such a page would refuse.
 ///
-/// **Save it before you send the update.** A page that lost the connection still shows the old surface. What the
+/// **Keep it before you send the update.** A page that lost the connection still shows the old surface. What the
 /// new one does not offer any more can then not be pressed a second time there.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -273,14 +286,45 @@ pub struct PageSurfaces {
     /// the end.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     removed: Vec<String>,
+    /// How many messages each surface got since its last full paint.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    changes: BTreeMap<String, usize>,
     #[serde(skip)]
     page: Option<Validator>,
+    /// What drew the surfaces on the page, until `page` is made of it.
+    #[serde(skip)]
+    drawn: BTreeMap<String, Vec<Value>>,
     /// By surface, how many JSON values its activity may hold beyond the half that a page starts a run with.
     #[serde(skip)]
     added: BTreeMap<String, usize>,
 }
 
 impl PageSurfaces {
+    /// What the thread of this request has kept, with the surfaces as its page was shown them. The default for a
+    /// thread that has none.
+    #[must_use]
+    pub fn of(input: &TrustedInput) -> Self {
+        let kept = input.kept(KEPT).map(Self::deserialize);
+        let mut surfaces = kept.and_then(Result::ok).unwrap_or_default();
+        for activity in input.activities() {
+            let surface_id = activity.id.strip_prefix(ACTIVITY);
+            let surface_id = surface_id.and_then(|id| id.strip_prefix('-'));
+            let messages = activity.content.get(OPERATIONS).and_then(Value::as_array);
+            if let (Some(id), Some(messages)) = (surface_id, messages) {
+                // Nothing as a rule: a page names no surface that is over it. One that does gets a full paint.
+                surfaces.added.insert(id.to_owned(), over_half(messages));
+                surfaces.drawn.insert(id.to_owned(), messages.clone());
+            }
+        }
+        surfaces
+    }
+
+    /// Keeps it with the thread of this run. It is saved when the run ends, however it ends. Call it after each
+    /// change, and before you send what [`show`](Self::show) or [`remove`](Self::remove) gave.
+    pub fn keep<S: Sink>(&self, run: &mut Run<S>) {
+        run.keep(KEPT, json!(self));
+    }
+
     /// What the surfaces offer: for [`IssuedActions::take_once`], and for a surface that something else sends.
     pub fn issued(&mut self) -> &mut IssuedActions {
         &mut self.issued
@@ -290,7 +334,7 @@ impl PageSurfaces {
     ///
     /// `old` is what the page shows: built from [`PageRequest::shown`], or what you sent before in this same run,
     /// which every client has then. The page gets what changed. Without `old` it gets a full paint, and so it does
-    /// when a change would not do.
+    /// when a change would not do, and once 256 messages or 50,000 JSON values have come since the last one.
     ///
     /// # Errors
     ///
@@ -323,19 +367,17 @@ impl PageSurfaces {
         });
         let before = self.added.get(new.id()).copied().unwrap_or_default();
         let (event, added) = match changes {
-            Some((None, messages)) if self.page_takes(new.id(), &messages) => (None, before),
+            Some((None, messages)) if self.page_takes(new, &messages) => (None, before),
             Some((Some(event), messages))
-                if before + values(&messages) <= MAX_CHANGED_VALUES
+                if before + count(&messages) <= MAX_CHANGED_VALUES
                     && fits(&event)
-                    && self.page_takes(new.id(), &messages) =>
+                    && self.page_takes(new, &messages) =>
             {
-                (Some(event), before + values(&messages))
+                (Some(event), before + count(&messages))
             }
             _ => {
                 self.repaint(new, &creation)?;
-                // The content and its list are two more.
-                let painted = 2 + values([&creation]);
-                (Some(whole), painted.saturating_sub(MAX_CHANGED_VALUES))
+                (Some(whole), over_half([&creation]))
             }
         };
         self.added.insert(new.id().to_owned(), added);
@@ -348,6 +390,8 @@ impl PageSurfaces {
     /// The page may lose the run that says so. [`remove_again`](Self::remove_again) says it once more.
     pub fn remove(&mut self, surface_id: &str) -> SurfaceUpdate {
         self.issued.withdraw(surface_id);
+        self.changes.remove(surface_id);
+        self.drawn.remove(surface_id);
         self.added.remove(surface_id);
         if let Some(page) = &mut self.page {
             // To delete what is not there does nothing.
@@ -382,17 +426,43 @@ impl PageSurfaces {
         again.map(|event| SurfaceUpdate(Some(event))).collect()
     }
 
-    /// Whether the page takes these messages, as far as this server knows it. The differ does not know what
-    /// earlier surfaces left there.
-    fn page_takes(&mut self, surface_id: &str, messages: &[Value]) -> bool {
-        self.page.as_mut().is_none_or(|page| {
+    /// Whether the page takes these messages, as far as this server knows it, and there is room for them. The
+    /// differ does not know what earlier surfaces left there.
+    fn page_takes(&mut self, new: &Surface, messages: &[Value]) -> bool {
+        let changes = self.changes.get(new.id()).copied().unwrap_or_default() + messages.len();
+        if changes > MAX_CHANGES {
+            return false;
+        }
+        self.recall(new.catalogs());
+        let takes = self.page.as_mut().is_none_or(|page| {
             let mut messages = messages.iter();
-            messages.all(|message| page.check(message).is_ok()) && page.complete(surface_id).is_ok()
-        })
+            messages.all(|message| page.check(message).is_ok()) && page.complete(new.id()).is_ok()
+        });
+        if takes && changes > 0 {
+            self.changes.insert(new.id().to_owned(), changes);
+        }
+        takes
+    }
+
+    /// Makes the page of what drew it. A surface that this server would not send any more is not on it, so the next
+    /// change of it is a full paint.
+    fn recall(&mut self, catalogs: &[Arc<Catalog>]) {
+        let drawn = std::mem::take(&mut self.drawn);
+        if self.page.is_some() || drawn.is_empty() {
+            return;
+        }
+        let mut page = Validator::new(catalogs.to_vec(), ValidationConfig::outgoing());
+        for (surface_id, messages) in drawn {
+            if !messages.iter().all(|message| page.check(message).is_ok()) {
+                let _ = page.check(&deletion(&surface_id));
+            }
+        }
+        self.page = Some(page);
     }
 
     /// The page drops the surface it has and makes the new one.
     fn repaint(&mut self, new: &Surface, creation: &Value) -> Result<(), Vec<Problem>> {
+        self.recall(new.catalogs());
         let gone = deletion(new.id());
         let known = self.page.as_mut().is_some_and(|page| {
             let _ = page.check(&gone);
@@ -404,6 +474,7 @@ impl PageSurfaces {
             page.check(creation)?;
             self.page = Some(page);
         }
+        self.changes.remove(new.id());
         Ok(())
     }
 }
@@ -471,14 +542,15 @@ fn fits(event: &Event) -> bool {
     frame(event).map_or(true, |frame| frame.len() <= MAX_EVENT)
 }
 
-/// How many JSON values these are made of, each itself included, as a page counts them.
-fn values<'a>(all: impl IntoIterator<Item = &'a Value>) -> usize {
-    let count = |value: &Value| match value {
-        Value::Object(members) => 1 + values(members.values()),
-        Value::Array(items) => 1 + values(items),
-        _ => 1,
-    };
-    all.into_iter().map(count).sum()
+/// How many JSON values these messages are made of, as a page counts them.
+fn count<'a>(messages: impl IntoIterator<Item = &'a Value>) -> usize {
+    messages.into_iter().map(count_values).sum()
+}
+
+/// How far an activity with these messages is over the half that a page starts a run with. The content and its list
+/// are two values more.
+fn over_half<'a>(messages: impl IntoIterator<Item = &'a Value>) -> usize {
+    (2 + count(messages)).saturating_sub(MAX_CHANGED_VALUES)
 }
 
 /// Only what changed (2.4).

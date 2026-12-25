@@ -10,7 +10,7 @@ One corpus for two validators: the engine of `@getforma/a2ui` in the browser, an
 | `reports.json` | The same for messages with several things wrong: which one is told | People |
 | `extensions.json` | The same for metadata, and for the older names of a component's own keys | People |
 | `settings.json` | The same for bindings that stand where a catalog asks for plain settings | People |
-| `upstream-verdicts.json` | What upstream's own validator says about many small messages, whole and broken | `node scripts/a2ui-upstream-verdicts.mjs` |
+| `upstream-verdicts.json` | What upstream's own validator says about many small messages, whole and broken, and its safety check about many patterns of `regex` | `node scripts/a2ui-upstream-verdicts.mjs` |
 
 ## The cases
 

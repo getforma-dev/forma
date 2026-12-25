@@ -2,6 +2,8 @@
 import type { Scope } from '../engine/dynamic.js';
 import type { A2uiReport } from '../engine/errors.js';
 import type { ValidationResult } from '../generated/types.js';
+import type { Fallbacks } from './fallbacks.js';
+import type { Messages } from './messages.js';
 
 /** What a page's catalogs hold for each component: `Catalog<ComponentImplementation>`. */
 export interface ComponentImplementation {
@@ -16,8 +18,12 @@ export interface ComponentImplementation {
   render(context: RenderContext): unknown;
 }
 
-/** Hears the length of each text that will be drawn. It throws when the surface draws too much text already. */
-export type Count = (characters: number) => void;
+/**
+ * Hears what a value costs that will be drawn: the length of each text, how many `values` were looked at to make it
+ * where that is a list or an object, and how many `rows` a list of the component's own will draw. It throws when the
+ * surface holds too much already, or when this drawing has looked at all that it may. Call it before the work is done.
+ */
+export type Count = (characters: number, values?: number, rows?: number) => void;
 
 /** A setting that a person may change, where the agent bound it to the data. */
 export interface WritableBinding<T> {
@@ -54,11 +60,17 @@ export interface RenderContext {
    * getter, and its text counts and its data subscriptions stay for as long as the instance does.
    *
    * An `as` that makes text gives the length of each to `count`, inside a list too. Every row of a template may make
-   * one of the same large object, and only the surface as a whole can tell that it is too much.
+   * one of the same large object, and only the surface as a whole can tell that it is too much. One that reads a list
+   * says how long it is, and how many rows it will draw of it.
    */
   prop<T = unknown>(name: string, as?: (value: unknown, count: Count) => T): () => T | undefined;
   /** A tracked getter: whether the agent sent the property at all. */
   has(name: string): () => boolean;
+  /**
+   * A tracked getter: whether the property has no value and one may still be on its way, because no run has ended since
+   * the component was last sent. A component that says of something that it is missing waits until this is false.
+   */
+  awaited(name: string): () => boolean;
   /** The same getter as `prop` gives, with a way to write. For a property that a person changes. */
   bind<T = unknown>(name: string, as?: (value: unknown, count: Count) => T): WritableBinding<T>;
   /**
@@ -87,14 +99,39 @@ export interface RenderContext {
   /**
    * A handler that runs the action a property holds: at once, and never throwing. Give it to an element, or call it in
    * the handler of the person's gesture, with the event. It does nothing when the agent left the property out.
+   *
+   * With `'once'`, a double click that would send one event twice, or run one function twice that needs a person's
+   * gesture, does it once. Any other function runs for each click.
    */
-  action(name: string): (event?: Event) => void;
+  action(name: string): (event?: Event, how?: 'once') => void;
+  /**
+   * Opens a dialog of the component's own markup over the rest of the surface, and gives it the focus. The label of the
+   * surface stays in sight, and nothing else of the surface can be reached until the dialog fires `close`, which it does
+   * for the Escape key and for its own `close()`, or leaves the component, alone or with an element around it. Never use
+   * `showModal()`: it covers the label. A page with a header that stays in sight says how high it is in `--a2ui-top`, or
+   * the label is behind it.
+   *
+   * While it is open the dialog stands at the end of the surface, so an event in it does not reach the component's
+   * element. Listen on the dialog itself. Null, for a component that has left, does nothing.
+   */
+  openDialog(dialog: HTMLDialogElement | null): void;
   /**
    * The address, if the page may load a picture, a sound or a film from it: see `MountOptions.mediaOrigins`. An address
    * goes into an attribute only through here.
    */
   media(address: unknown): string | undefined;
-  /** An id for an element of this instance. No other instance on the page gets the same one. */
+  /** The words that the application gave in place of the package's own: `MountOptions.messages`. */
+  readonly messages: Messages | undefined;
+  /**
+   * The text of any value: nothing for null, compact JSON for an object or a list. Use it in an `as` that shows data of
+   * any type: the text of an object in the data is made once for all the components that show it, until the data changes.
+   */
+  text(value: unknown): string;
+  /**
+   * An id for an element of this instance. No other instance on the page gets the same one. It holds the id of every
+   * component around the instance, or a number where that would be more than 1,024 characters. An id that you make of it
+   * for each row of a list is as long again, and there may be 10,000 rows.
+   */
   domId(part?: string): string;
   /**
    * Tracked: true while the page takes over HTML from the server, which holds nothing that only a browser can know. Draw
@@ -108,9 +145,13 @@ export interface RenderContext {
 export interface MountOptions {
   /**
    * What the application calls the place where an agent draws. It stands above the surface, where no message and no
-   * component can change or cover it. The default is "Assistant".
+   * component can change or cover it. The default is `messages.label`, which is "Assistant".
    */
   label?: string;
+  /** What stands in for a component that has not arrived or cannot be drawn. Without it: nothing, and one sentence below the surface. */
+  fallbacks?: Fallbacks;
+  /** The words that the package itself says to a person, in place of its English ones: all of them or some. */
+  messages?: Messages;
   /**
    * Where the media of a surface may come from: origins, such as `https://media.example`. With a path that ends in "/",
    * only what is below it. The default is the page's own origin. A list replaces the default. The page's own policy
@@ -119,4 +160,10 @@ export interface MountOptions {
   mediaOrigins?: readonly string[];
   /** What every DOM id of the surface starts with. A page that draws one surface twice gives each its own. */
   idPrefix?: string;
+}
+
+/** What `renderSurfaces` takes. */
+export interface SurfacesOptions extends Omit<MountOptions, 'label'> {
+  /** As in `MountOptions`, for all surfaces or for each by its id. Two that stand beside each other are told apart by it. */
+  label?: string | ((surfaceId: string) => string);
 }
