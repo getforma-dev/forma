@@ -1,0 +1,133 @@
+// The surfaces of gate G5 that somebody wrote: ours of the gallery, upstream's, and those of an application's catalogs.
+// Random ones are in random.ts.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { readExamples } from '../../../../../scripts/agent-ui-codegen/a2ui-corpus.mjs';
+import { suitesFor } from '../../../../../scripts/agent-ui-profile.mjs';
+import { isFields, parseSuite, readUpstream, type Fields } from '../../../tests/conformance/suites.js';
+import type { Surface } from '../../pages/parity.js';
+import { HERE } from '../page.js';
+import { BASIC, CATALOGS, CONTROLS, REPORTS } from './server.js';
+
+const version = '1.0';
+export type Component = Fields & { id: string; component: string };
+
+/** One surface as an application writes it: whole, in one message. */
+export const surface = (id: string, catalogId: string, components: readonly Component[], dataModel: Fields = {}): Surface => ({ id, messages: [{ version, createSurface: { surfaceId: id, catalogId, components, dataModel } }] });
+
+/**
+ * What messages have made of each surface when all of them were read: a component that came twice is there once. What
+ * only the application may decide, and what a server cannot keep, is left out of the first message.
+ */
+export function madeBy(messages: readonly unknown[]): Map<string, Fields[]> {
+  const live = new Map<string, { create: Fields; components: Map<unknown, Fields>; data: Fields[] }>();
+  for (const message of messages) {
+    if (!isFields(message)) continue;
+    const { createSurface: create, updateComponents: components, updateDataModel: data, deleteSurface: gone } = message;
+    const take = (id: unknown, list: unknown): void => { for (const each of Array.isArray(list) ? list : []) if (isFields(each)) live.get(String(id))?.components.set(each.id, each); };
+    if (isFields(create)) {
+      const { components: first, sendDataModel: _, metadata: __, ...rest } = create;
+      live.set(String(create.surfaceId), { create: { version, createSurface: rest }, components: new Map(), data: [] });
+      take(create.surfaceId, first);
+    }
+    if (isFields(components)) take(components.surfaceId, components.components);
+    if (isFields(data)) live.get(String(data.surfaceId))?.data.push(message);
+    if (isFields(gone)) live.delete(String(gone.surfaceId));
+  }
+  return new Map([...live].map(([surfaceId, { create, components, data }]) => [surfaceId, [create, { version, updateComponents: { surfaceId, components: [...components.values()] } }, ...data]]));
+}
+
+/** The same surface under another id, because a page has many of them at once. */
+const named = (id: string, messages: readonly Fields[]): Surface => ({
+  id, messages: messages.map(message => Object.fromEntries(Object.entries(message).map(([name, body]) => [name, isFields(body) ? { ...body, surfaceId: id } : body]))),
+});
+const known = new Set(CATALOGS.map(({ catalogId }) => catalogId));
+/** Whether a server here has the catalog that the surface names. */
+const isOurs = ({ messages }: Surface): boolean => messages.every(({ createSurface }) => !isFields(createSurface) || known.has(String(createSurface.catalogId)));
+
+/** Every entry of the gallery: each of the 18 components in each of its states, the examples, and what an agent says for a screen reader. */
+export const gallery = (): Surface[] =>
+  (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../gallery/gallery.json'), 'utf8')) as { entries: { id: string; messages?: Fields[] }[] }).entries
+    .flatMap(({ id, messages = [] }) => [...madeBy(messages).values()].map(made => named(id, made)));
+
+/** The examples of the Basic Catalog, as upstream wrote them. */
+export const examples = (): Surface[] => readExamples().flatMap(({ file, messages }) => [...madeBy(messages).values()].map((made, at) => named(`example-${file.replace('.json', '')}${at > 0 ? `-${at}` : ''}`, made)));
+
+/** What stands on the page after each step of upstream's cases for a renderer, one of each. The cases for catalogs of their own are not here: nobody has a view for those. */
+export function cases(): Surface[] {
+  const found = new Map<string, Surface>();
+  const messagesIn = (value: unknown): Fields[] => (Array.isArray(value) ? value.flatMap(messagesIn) : !isFields(value) ? []
+    : value.version === version && Object.keys(value).some(key => /^(?:createSurface|update|deleteSurface)/.test(key)) ? [value] : Object.values(value).flatMap(messagesIn));
+  for (const { path } of suitesFor('renderer')) for (const testCase of parseSuite(path, readUpstream(path)).cases) {
+    let sent: Fields[] = [];
+    for (const [at, step] of [testCase.steps ?? testCase.turns ?? []].flat().entries()) {
+      const more = messagesIn(step);
+      if (more.length === 0) continue;
+      sent = sent.concat(more);
+      for (const made of madeBy(sent).values()) {
+        const one = named(`case-${testCase.name}-${at}`, made);
+        if (isOurs(one)) found.set(JSON.stringify(named('', made).messages), one);
+      }
+    }
+  }
+  return [...found.values()];
+}
+
+const at = (path: string) => ({ '@path': path });
+const text = (id: string, words: unknown): Component => ({ id, component: 'Text', '@catalogId': BASIC, text: words });
+const late = { '@call': 'formatNumber', catalogId: BASIC, args: { value: at('/number') } };
+
+/** An application's own components: lists in lists, states, `keyIn`, `when`, child positions in rows, one that only a browser can draw, and Basic's beside them. */
+export function ownCatalogs(): Surface[] {
+  const required = (path: string) => [{ condition: { '@call': 'required', catalogId: BASIC, args: { value: at(path) } }, message: 'Fill this in.' }];
+  const lines = [
+    { id: 'a', text: 'Milk', amount: 2, tone: 'good', sent: true, by: { name: 'Ada', tone: 'bad' }, seal: 'sealed', marks: [1, 2.5], steps: [{ text: 'Packed' }, { text: 'Sent <b>on</b>' }] },
+    { id: 'b', amount: 0.1 }, { id: 'c', text: 'x'.repeat(90), amount: -3, tone: 'bad', steps: [] },
+  ];
+  return [
+    surface('own-entry', CONTROLS, [{ id: 'root', component: 'Entry', label: 'Your name', value: at('/name'), '@checks': required('/name') }]),
+    surface('own-entry-secret', CONTROLS, [{ id: 'root', component: 'Entry', label: at('/label'), value: at('/name'), secret: true }], { label: 'PIN', name: '12 < 34' }),
+    surface('own-amount', CONTROLS, [{ id: 'root', component: 'Amount', label: 'How much', value: at('/number') }], { number: 1.5 }),
+    surface('own-amount-none', CONTROLS, [{ id: 'root', component: 'Amount', label: 'How much', value: at('/number') }]),
+    surface('own-level', CONTROLS, [{ id: 'root', component: 'Level', label: 'Heat', value: at('/number'), min: 1, max: 9, steps: 4 }], { number: 5 }),
+    surface('own-reference', CONTROLS, [{ id: 'root', component: 'Reference', name: at('/name'), link: at('/link'), named: at('/named'), copy: at('/copy') }], { name: ' Paper ', link: `${HERE}/media/picture-96x96-150.svg`, named: true, copy: 'Paper' }),
+    surface('own-player', CONTROLS, [{ id: 'root', component: 'Player', film: '/media/tone.wav', still: '/media/picture-300x300-30.svg', sound: '/media/missing-note.wav', skipped: true }]),
+    surface('own-sections', CONTROLS, [{ id: 'root', component: 'Sections', sections: [{ title: 'One', child: 'one' }, { title: at('/two'), child: 'two' }] }, text('one', 'The first'), text('two', 'The second')], { two: '2 & more' }),
+    surface('own-panels', CONTROLS, [
+      { id: 'root', component: 'Panels', panels: [{ id: 'p1', title: 'One', body: 'one', notes: { componentId: 'note', path: '/notes' } }, { id: 'p2', title: 'Two', body: 'two', notes: ['three', 'three'] }], footer: ['four'] },
+      text('one', 'The first'), text('two', late), text('three', 'Twice'), text('note', at('text')), text('four', 'Under all'),
+    ], { notes: [{ text: 'a' }, { text: 'b' }], number: 1234.5 }),
+    surface('own-popup', CONTROLS, [{ id: 'root', component: 'Popup', title: 'Open', content: 'inside' }, text('inside', 'Not on the page yet')]),
+    surface('own-photo', CONTROLS, [{ id: 'root', component: 'Photo', source: '/media/picture-600x400-210.svg', words: 'A hill', others: at('/others') }], { others: [{ id: '1', source: '/media/picture-96x96-150.svg' }, { id: '2', source: 'https://elsewhere.example/a.png' }] }),
+    surface('own-sheet', CONTROLS, [{ id: 'root', component: 'Sheet', title: 'Order 7', count: at('/count'), price: at('/number'), size: at('/size'), paid: at('/paid'), tags: ['a', 'c'], buyer: at('/buyer'), lines: at('/lines') }], { count: 3, number: 9.99, size: 'large', paid: true, buyer: { name: 'Zoë', age: 41 }, lines }),
+    surface('own-sheet-closed', CONTROLS, [{ id: 'root', component: 'Sheet', title: 'Order 8', open: false, lines: at('/lines') }], { lines }),
+    surface('own-table', REPORTS, [{ id: 'root', component: 'SummaryTable', title: 'Sales', rows: at('/rows'), asOf: '2026-12-24T10:00:00Z', selected: at('/chosen'), select: { event: { name: 'select_row' } } }],
+      { chosen: 'n', rows: [{ id: 'n', label: 'North', total: 12.5, tone: 'good', change: { percent: 3, direction: 'up' } }, { id: 's', label: 'South', total: 0 }, { id: 's', label: 'The same key', total: 1 }] }),
+    surface('own-periods', REPORTS, [{ id: 'root', component: 'PeriodPicker', label: 'Which months?', mode: 'several', periods: [{ name: 'May', from: '2026-05-01', to: '2026-05-31' }, { name: 'June', from: '2026-06-01' }], chosen: at('/chosen'), tone: 'good', '@checks': required('/chosen'), apply: { event: { name: 'compare' } } }], { chosen: ['June'] }),
+    surface('own-trend', REPORTS, [{ id: 'root', component: 'Card', '@catalogId': BASIC, child: 'trend' }, { id: 'trend', component: 'Trend', points: at('/points'), tone: 'plain', '@accessibility': { label: 'Sales over the year' } }], { points: [1, 2, 3] }),
+  ];
+}
+
+/** What random surfaces found, each made small. */
+export function found(): Surface[] {
+  const image: Component = { id: 'image', component: 'Image', url: '/media/picture-96x96-150.svg' };
+  const icon: Component = { id: 'icon', component: 'Icon', name: 'home' };
+  const button = (child: string, more: Fields = {}): Component => ({ id: 'root', component: 'Button', child, action: { event: { name: 'go' } }, ...more });
+  const basic = (id: string, components: readonly Component[], data?: Fields): Surface => surface(`found-${id}`, BASIC, components, data);
+  return [
+    // Each of the two places looked whether it is a button, and in a page that takes over the outer one looked first.
+    basic('modal-in-trigger', [{ id: 'root', component: 'Modal', trigger: 'inner', content: 'icon' }, { id: 'inner', component: 'Modal', trigger: 'image', content: 'icon' }, image, icon]),
+    // The holder of an empty text counted as words on the button, so that the icon did not say its name.
+    basic('icon-beside-nothing', [button('row'), { id: 'row', component: 'Row', children: ['icon', 'words'] }, icon, { id: 'words', component: 'Text', text: at('/nothing') }]),
+    // The sentence of a film that is not there came after the description of the button was made.
+    basic('film-in-button', [button('film', { '@checks': [{ condition: { '@call': 'not', args: { value: true } }, message: 'Not now' }] }), { id: 'film', component: 'Video', url: '/media/missing-film.mp4', '@accessibility': { label: 'A film' } }]),
+    // The server left such an address out, and the page refused the whole surface for it.
+    basic('address-with-dots', [{ id: 'root', component: 'Column', children: ['image', 'own', 'film', 'sound'] }, { ...image, url: '/x/../media/picture-96x96-150.svg' }, { id: 'own', component: 'Image', url: at('/address') }, { id: 'film', component: 'Video', url: './media/tone.wav', posterUrl: '/media/größe.svg' }, { id: 'sound', component: 'AudioPlayer', url: `${HERE}/media/%2E/tone.wav` }], { address: '/media/[1]/größe.svg' }),
+    // Not a fault: the rule that is asked first is late, so the sentence of the second one stands there until the page has asked it.
+    basic('late-rule', [button('words', { '@checks': [{ condition: { '@call': 'email', args: { value: { '@call': 'formatNumber', args: { value: 1 } } } }, message: 'The first' }, { condition: { '@call': 'not', args: { value: true } }, message: 'The second' }] }), { id: 'words', component: 'Text', text: 'Send' }]),
+    // Not to be mended here either: Chrome makes no room for the words of a picture that has no address, when they come after it.
+    basic('picture-of-words', [button('words'), { id: 'words', component: 'Image', url: at('/nothing'), description: 'A long description' }]),
+    // What stands around a label is no reason to leave the label to the page.
+    basic('label-with-spaces', [{ ...button('words'), '@accessibility': { label: '\u00a0Send\ufeff' } }, { id: 'words', component: 'Text', text: 'Send' }]),
+  ];
+}
