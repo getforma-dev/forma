@@ -409,7 +409,9 @@ and `.on_thread(id)` opens a thread that another page has, as a second tab.
 
 **A breach of the protocol fails the test**, whatever the test is about: `event 2 of the answer to run-… breaks the
 protocol: the message `m` is not open`, with the event and what came before it. `Run` lets none out, so this is about streams that are
-written by hand and about layers around your handler.
+written by hand and about layers around your handler. An answer that never ends fails too, after the five minutes that a page
+waits. With Tokio's feature `test-util`, `#[tokio::test(start_paused = true)]` lets them pass at once, and every `sleep` of
+your handler.
 
 **A run that happened becomes a test.** The [inspector](../../packages/a2ui/README.md#see-what-the-agent-sent) of
 `@getforma/a2ui` exports what a page sent and got. This sends it again:

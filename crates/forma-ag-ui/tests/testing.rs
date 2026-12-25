@@ -224,6 +224,30 @@ async fn an_answer_that_ends_too_early_or_is_for_another_run_fails() {
     assert_eq!(text, "the answer to RUN has a run called \"other\"");
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_never_ends_fails_when_a_page_would_give_up() {
+    let router = Server::new(
+        RunEndpoint::new(MemoryThreadStore::new()),
+        |input, mut run| async move {
+            let id = format!("{}/answer", input.run_id());
+            run.text(id, "One moment.").await.unwrap();
+            // The keep-alive of the endpoint goes on, and is no answer.
+            std::future::pending::<()>().await;
+            drop(run);
+        },
+    )
+    .into_router();
+    let mut page = TestPage::new(router, "/agent").header("x-test-user", "ada");
+    let result = tokio::spawn(async move { drop(page.run(page.saying("hello")).await) }).await;
+    let panic = result.expect_err("it ended").into_panic();
+    let text = panic.downcast::<String>().expect("a message");
+    assert!(
+        text.contains(" had not ended after 300 seconds, and a page waits no longer\nbefore it:\n"),
+        "{text}"
+    );
+    assert!(text.contains("One moment."), "{text}");
+}
+
 /// The file that the inspector writes for a page that made these requests and got these answers.
 fn file(runs: &[(Value, &str, Vec<Value>)]) -> String {
     let runs = runs.iter().map(|(request, status, events)| {

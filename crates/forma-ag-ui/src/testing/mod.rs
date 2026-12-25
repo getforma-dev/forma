@@ -50,11 +50,15 @@ use std::collections::hash_map::RandomState;
 use std::fmt::Write as _;
 use std::future::poll_fn;
 use std::hash::{BuildHasher, Hasher};
+use std::pin::Pin;
+use std::time::Duration;
 
-use axum::body::{to_bytes, Body};
+use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::Router;
+use futures_core::Stream;
 use serde_json::{json, Value};
+use tokio::time::timeout;
 use tower_service::Service;
 
 use crate::record::Record;
@@ -65,6 +69,9 @@ use crate::types::{
     UserMessageContent,
 };
 use crate::{Sequencer, Thread, PROTOCOL_VERSION};
+
+/// How long a page waits for a whole answer: `responseTimeoutMs` of `@getforma/ag-ui`.
+const PATIENCE: Duration = Duration::from_secs(300);
 
 /// Why the endpoint started no run: what a page has in `failure`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -274,8 +281,9 @@ impl TestPage {
     ///
     /// # Panics
     ///
-    /// When an event of the answer breaks a rule of the protocol, or when the answer ends in the middle of the run.
-    /// The message has the rule, the number of the event and the event.
+    /// When an event of the answer breaks a rule of the protocol, and when the answer ends in the middle of the run or
+    /// has not ended after five minutes, when a page gives up. The message has the rule, the number of the event and
+    /// the event. A test with `start_paused`, of Tokio, does not wait for a handler that sleeps.
     pub async fn run(&mut self, input: RunAgentInput) -> Result<Vec<Event>, Refused> {
         self.runs += 1;
         let events = self.send(&input).await?;
@@ -343,26 +351,32 @@ impl TestPage {
         let request = request
             .body(Body::from(body))
             .expect("the path and the headers of the test are right");
-        // A router is always ready.
-        let Ok(()) = poll_fn(|cx| Service::<Request<Body>>::poll_ready(&mut self.router, cx)).await;
-        let Ok(response) = self.router.call(request).await;
+        let (mut status, mut is_stream) = (StatusCode::OK, true);
+        let mut body = Vec::new();
+        let answer = async {
+            // A router is always ready.
+            let Ok(()) =
+                poll_fn(|cx| Service::<Request<Body>>::poll_ready(&mut self.router, cx)).await;
+            let Ok(response) = self.router.call(request).await;
+            status = response.status();
+            let kind = response.headers().get("content-type");
+            is_stream = kind.is_some_and(|kind| kind.as_bytes().starts_with(b"text/event-stream"));
+            let mut parts = response.into_body().into_data_stream();
+            while let Some(part) = poll_fn(|cx| Pin::new(&mut parts).poll_next(cx)).await {
+                body.extend_from_slice(&part.expect("the answer has a body to its end"));
+            }
+        };
+        let has_ended = timeout(PATIENCE, answer).await.is_ok();
 
-        let status = response.status();
-        let kind = response.headers().get("content-type");
-        let kind = kind.map(|kind| String::from_utf8_lossy(kind.as_bytes()).into_owned());
-        let body = to_bytes(response.into_body(), usize::MAX)
-            .await
-            .expect("the answer has a body to its end");
         let text = String::from_utf8_lossy(&body);
-        let is_stream = kind.is_some_and(|kind| kind.starts_with("text/event-stream"));
-        if status != StatusCode::OK || !is_stream {
+        if has_ended && (status != StatusCode::OK || !is_stream) {
             return Err(refused(status, &text));
         }
-        Ok(self.read(input, &text))
+        Ok(self.read(input, &text, has_ended))
     }
 
     /// The events of an answer, each held to the rules.
-    fn read(&self, input: &RunAgentInput, text: &str) -> Vec<Event> {
+    fn read(&self, input: &RunAgentInput, text: &str, has_ended: bool) -> Vec<Event> {
         let tools = input.tools.iter().flatten().map(|tool| tool.name.clone());
         let tools: Vec<String> = tools.collect();
         // A request that carries no state starts from the empty object.
@@ -393,6 +407,13 @@ impl TestPage {
                 started = &event.run_id;
             }
         }
+        assert!(
+            has_ended,
+            "the answer to {} had not ended after {} seconds, and a page waits no longer{}",
+            input.run_id,
+            PATIENCE.as_secs(),
+            before(&events)
+        );
         assert!(
             rules.is_over() && !events.is_empty(),
             "the answer to {} ends in the middle of the run{}",
