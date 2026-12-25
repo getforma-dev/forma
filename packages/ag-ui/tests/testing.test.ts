@@ -79,18 +79,26 @@ describe('scriptAgent', () => {
 
   it('makes an answer of the request, also piece by piece when the test says so', async () => {
     let go = (): void => undefined;
-    const { agent, run, said } = page([]);
+    const { agent, client, run, said } = page([]);
     agent.answer(({ runId }) => message('a', `This is ${runId}.`), async function* () {
       yield* message('b', 'One.');
       await new Promise<void>(resolve => { go = resolve; });
       yield* message('c', 'Two.');
     });
-    await run();
-    const running = run();
+    agent.answer(async function* () {
+      // The run has begun by now.
+      expect(client.store.status()).toBe('running');
+      await vi.waitFor(() => { expect(started).toEqual(['r1', 'r2', 'r3']); });
+    });
+    const started: string[] = [];
+    const note = { onEvent: (event: { type: string; runId?: unknown }) => { if (event.type === 'RUN_STARTED') started.push(String(event.runId)); } };
+    await run(note);
+    const running = run(note);
     await vi.waitFor(() => { expect(said()).toEqual(['This is r1.', 'One.']); });
     go();
     expect(await running).toEqual({ status: 'finished' });
     expect(said()).toEqual(['This is r1.', 'One.', 'Two.']);
+    expect(await run(note)).toEqual({ status: 'finished' });
   });
 
   it('gives up as a browser does when whoever reads it ends the request, and leaves no timer', async () => {

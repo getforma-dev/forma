@@ -341,7 +341,7 @@ question, or with a `RUN_ERROR`. A list that begins with `RUN_STARTED` goes out 
 | In place of a list | What the page gets |
 |---|---|
 | `refuse(409, 'THREAD_BUSY')` | A refusal, as `forma-ag-ui` writes it |
-| `request => message('m', request.runId)` | An answer to what it sent. `async function* (request) { … }` sends each step when it is ready |
+| `request => message('m', request.runId)` | An answer to what it sent. `async function* (request) { … }` sends each step when it is ready, always between a start and an end |
 | `() => { throw new TypeError('offline'); }` | No connection |
 
 `agent.requests` has each request as the page sent it, and `agent.answer(…)` adds answers later. A request that has no answer

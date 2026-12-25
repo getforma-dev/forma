@@ -18,6 +18,9 @@ export type Content = ActivityMessage['content'];
 
 export const isSurfaceActivity = (message: Message): message is ActivityMessage => message.role === 'activity' && message.activityType === ACTIVITY;
 
+/** 2.3: the event that paints an activity with these messages. */
+export const paintOf = (messageId: string, messages: readonly unknown[]) => ({ type: 'ACTIVITY_SNAPSHOT' as const, messageId, activityType: ACTIVITY, replace: true, content: { [OPERATIONS]: messages } });
+
 /** The activity that an event paints or changes, if it carries a surface. */
 export const activityOf = (event: AgUiEvent): string | undefined =>
   ((event.type === 'ACTIVITY_SNAPSHOT' || event.type === 'ACTIVITY_DELTA') && event.activityType === ACTIVITY ? event.messageId : undefined);

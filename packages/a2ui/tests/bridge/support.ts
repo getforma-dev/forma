@@ -1,4 +1,5 @@
 import { activities, createAgUiClient, interrupts, selectActivities, snapshots, state, text, tools, type RunAgentInput, type RunResult } from '../../../ag-ui/src/index.js';
+import { cut, scriptAgent, type Step } from '../../../ag-ui/src/testing.js';
 import { createSurfaceBridge, type BridgeOptions, type BridgeRequest } from '../../src/ag-ui.js';
 import { functions } from '../../src/basic/functions.js';
 import { MessageProcessor, type A2uiReport, type Catalog, type ProcessorOptions, type UserAction } from '../../src/engine.js';
@@ -31,8 +32,7 @@ export interface Answer {
   /** In place of a stream. */
   response?: () => Response | Promise<Response>;
 }
-const finished = (outcome?: Fields): Fields => ({ type: 'RUN_FINISHED', ...(outcome && { outcome }) });
-export const CANCELLED = finished({ type: 'cancelled' });
+export const CANCELLED: Fields = { type: 'RUN_FINISHED', outcome: { type: 'cancelled' } };
 export const FAILED: Fields = { type: 'RUN_ERROR', message: 'It failed.', code: 'FAILED' };
 
 /** What a page shows of each surface: its components and its data. */
@@ -47,20 +47,13 @@ export function shown(processor: MessageProcessor): Fields {
 /** A page with a client, an engine and the bridge between them, on one thread. */
 export function page({ options, bridging }: { options?: Partial<ProcessorOptions>; bridging?: BridgeOptions } = {}) {
   const processor = new MessageProcessor({ catalogs: [BASIC], locale: 'en-US', ...options });
-  const [reports, actions, requests, answers]: [A2uiReport[], UserAction[], RunAgentInput[], Answer[]] = [[], [], [], []];
+  const [reports, actions]: [A2uiReport[], UserAction[]] = [[], []];
   processor.onReport(report => reports.push(report));
   processor.onAction(action => actions.push(action));
   const bridge = createSurfaceBridge(processor, bridging);
-  const fetch = async (_url: unknown, init?: RequestInit): Promise<Response> => {
-    const input = JSON.parse(String(init?.body)) as RunAgentInput;
-    requests.push(input);
-    const { events = [], end = finished(), response } = answers.shift() ?? {};
-    if (response) return response();
-    const { threadId, runId } = input;
-    const all = [{ type: 'RUN_STARTED', threadId, runId }, ...events, ...(end ? [end.type === 'RUN_FINISHED' ? { threadId, runId, ...end } : end] : [])];
-    return new Response(all.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } });
-  };
-  const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state(), tools(), interrupts()], fetch: fetch as typeof globalThis.fetch });
+  const agent = scriptAgent();
+  const { requests } = agent;
+  const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state(), tools(), interrupts()], fetch: agent.fetch });
   let runs = 0;
   return {
     processor, bridge, client, reports, actions, requests,
@@ -68,7 +61,8 @@ export function page({ options, bridging }: { options?: Partial<ProcessorOptions
     contents: () => selectActivities(client.store).map(({ content }) => content),
     /** One request, as an application makes it, and its answer. */
     async run(answer: Answer | unknown[] = {}, request?: BridgeRequest, members: Partial<RunAgentInput> = {}): Promise<RunResult> {
-      answers.push(Array.isArray(answer) ? { events: answer } : answer);
+      const { events = [], end, response } = Array.isArray(answer) ? { events: answer } : answer;
+      agent.answer(response ?? [...events, ...(end === undefined ? [] : [end ?? cut])] as Step[]);
       const parts = await bridge.input(request);
       const result = await client.run({ threadId: 't', runId: `r${++runs}`, messages: [], ...parts, ...members }, bridge.hooks(client.store));
       bridge.settled(result);

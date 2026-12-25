@@ -175,7 +175,7 @@ describe('outside of the subset', () => {
       expect(page.host.textContent).toContain('Delete the spring report?');
       expect(page.host.textContent).toContain('More was asked for than can be shown here. Your answer goes without it.');
       expect(page.presses()).toEqual(['Approve', 'Decline']);
-      page.replies.push([DONE]);
+      page.answer([DONE]);
       page.press('Approve');
       // No payload: it would claim to be what the schema asks for.
       await vi.waitFor(() => expect(page.sent()).toEqual([{ interruptId: 'i', status: 'resolved' }]));
@@ -195,7 +195,7 @@ it('a schema that is inside is drawn whole, and what it sends fits', async () =>
   const kinds = Object.keys(schema.properties as object).map((_, index) => page.field(index).querySelector<HTMLInputElement>('input, textarea')!).map(({ localName, type }) => `${localName} ${type}`);
   expect(kinds).toEqual(['input text', 'input text', 'textarea textarea', 'input date', 'input datetime-local', 'input text', 'input text', 'input radio', 'input radio', 'input checkbox']);
   page.type(0, 'Ada');
-  page.replies.push([DONE]);
+  page.answer([DONE]);
   page.press('Send');
   await vi.waitFor(() => expect(page.sent()).toHaveLength(1));
   const { payload } = page.sent()![0]!;

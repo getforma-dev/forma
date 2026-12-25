@@ -1,9 +1,10 @@
 // The runs in a file that the inspector of `@getforma/a2ui` exported, as answers for `scriptAgent`.
-import { check, type Schema } from '../../../shared/check.js';
+import type { Schema } from '../../../shared/check.js';
+import { parseRecording } from '../../../shared/recording.js';
 import type { Event as AgUiEvent, RunAgentInput } from '../generated/types.js';
 import { cut, hang, refuse, type Answer, type Step } from './agent.js';
 
-/** What of a run is needed here. The whole format is in packages/a2ui/src/inspector/recording.ts. */
+/** What of a run is needed here. */
 interface RecordedRun {
   readonly status: string;
   readonly failure?: { readonly kind?: unknown; readonly status?: number; readonly code?: string; readonly message?: string };
@@ -32,15 +33,7 @@ const TABLE: Schema = [
  * for any other file, and for one that has not kept all of the events.
  */
 export function recordedAnswers(text: string): Answer[] {
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    throw new TypeError('This is no recording: it is not JSON.');
-  }
-  const [issue] = check(TABLE, 0, value, 1);
-  if (issue) throw new TypeError(`This is no recording that can be read: ${issue.path || 'the whole of it'} is ${issue.kind === 'missing' ? 'missing' : 'not right'}.`);
-  const { runs } = value as { readonly runs: readonly RecordedRun[] };
+  const { runs } = parseRecording(text, TABLE) as { readonly runs: readonly RecordedRun[] };
   // One without a request was refused by the page itself, and nothing was sent.
   return runs.flatMap((run, index) => (run.request ? [answerOf(run, run.request, index)] : []));
 }

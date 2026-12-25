@@ -9,7 +9,7 @@ type Wire = { readonly wire: 'pause'; readonly ms: number } | { readonly wire: '
 
 /**
  * The steps of one answer. They are what lies between the start and the end of a run, which are added. A list that
- * begins with `RUN_STARTED` is the whole of it, and goes out as it stands.
+ * begins with `RUN_STARTED` is the whole of it, and goes out as it stands. An async generator is always put into a run.
  */
 export type Script = Iterable<Step> | AsyncIterable<Step>;
 
@@ -71,6 +71,11 @@ async function* whole({ threadId, runId }: RunAgentInput, script: Script): Async
   const start: Step = { type: 'RUN_STARTED', threadId, runId };
   let isWhole: boolean | undefined;
   let isOver = false;
+  // Whoever thinks before the first step has said that the run began.
+  if (Symbol.asyncIterator in script) {
+    isWhole = false;
+    yield start;
+  }
   for await (const step of script) {
     const type = 'type' in step ? step.type : undefined;
     if (isWhole === undefined) {
