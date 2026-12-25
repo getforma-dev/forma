@@ -86,6 +86,34 @@ test('says what each message built anew, changed in place and left alone', async
   await expect(side(page)).toContainText('Built anew10');
 });
 
+test('looks at nothing for a tab that is not in sight', async ({ page }) => {
+  await start(page);
+  await converse(page);
+  // How often the panel reads what the surface shows, which only one of its tabs does.
+  await page.evaluate(() => {
+    const { desk } = globalThis;
+    const view = desk.views.view('s')!;
+    let reads = 0;
+    Object.assign(globalThis, { reads: () => reads });
+    desk.views.view = () => ({ ...view, get instances() { reads += 1; return view.instances; } });
+  });
+  const reads = async (): Promise<number> => {
+    await page.evaluate(async () => { for (let time = 0; time < 3; time += 1) { globalThis.desk.send(bench.messages.data('s', '/title', `${Math.random()}`)); await new Promise(resolve => setTimeout(resolve, 250)); } });
+    return page.evaluate(() => (globalThis as unknown as { reads(): number }).reads());
+  };
+  const rowsIn = (): Promise<number> => page.evaluate(() => document.querySelector('forma-a2ui-inspector')!.shadowRoot!.querySelectorAll('.row').length);
+  expect([await reads(), await rowsIn()]).toEqual([0, 0]);
+  await show(page);
+  expect(await reads()).toBe(0);
+  await tab(page, 'Surfaces');
+  const seen = await reads();
+  expect(seen).toBeGreaterThan(2);
+  await tab(page, 'Events');
+  expect(await reads()).toBe(seen);
+  await page.getByRole('button', { name: 'Close' }).click();
+  expect(await reads()).toBe(seen);
+});
+
 test('leads from the button to the cause of what went wrong', async ({ page }) => {
   await start(page);
   await converse(page);
@@ -337,12 +365,7 @@ test('a page behaves the same with the inspector and without it', async ({ page 
       const promise = send(events, runId);
       // One while the other is open, which nobody handles.
       void send([], `${runId}-late`);
-      // How many turns of the microtasks the page waits for the end.
-      let turns = 0;
-      let isOver = false;
-      void (async () => { while (!isOver && turns < 100_000) { await null; turns += 1; } })();
       const result = await promise;
-      isOver = true;
       log.push(`settled ${JSON.stringify(result)}`);
       bridge.settled(result);
     };

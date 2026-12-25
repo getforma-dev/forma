@@ -1,6 +1,6 @@
 // The words that say how something is built and nothing about anybody: those of the two standards, and Forma's own. An
 // export keeps them, with the names in the page's catalogs, and nothing else.
-// Verified by: packages/a2ui/tests/inspector/scrub.test.ts > "every word that is kept is in a standard's schema or in BRIDGE.md"
+// Verified by: packages/a2ui/tests/inspector/scrub.test.ts > "every word that is kept is in a standard's schema or in a design document"
 
 /** The types of the events. */
 export const EVENT_TYPES: ReadonlySet<string> = new Set(('TEXT_MESSAGE_START TEXT_MESSAGE_CONTENT TEXT_MESSAGE_END TEXT_MESSAGE_CHUNK TOOL_CALL_START TOOL_CALL_ARGS TOOL_CALL_END TOOL_CALL_CHUNK '
@@ -10,9 +10,10 @@ export const EVENT_TYPES: ReadonlySet<string> = new Set(('TEXT_MESSAGE_START TEX
 /** The names of members in an event and in a request. */
 export const EVENT_KEYS: ReadonlySet<string> = new Set(('type messageId timestamp rawEvent metadata subagentRunId role name delta toolCallId toolCallName parentMessageId content snapshot state messages activityType '
   + 'replace patch op path from value event source threadId runId parentRunId input outcome result message code stepName id toolCalls function arguments error encryptedValue '
-  + 'protocolVersion tools description parameters context forwardedProps resume interruptId status payload interrupts reason responseSchema expiresAt').split(' '));
+  + 'protocolVersion tools description parameters context forwardedProps resume interruptId status payload interrupts reason responseSchema expiresAt interruptIds pendingToolCallIds '
+  + 'text mimeType subtype entityId parentSubagentRunId parentToolCallId provider model usage inputTokens outputTokens totalTokens reasoningTokens cachedInputTokens cacheWriteInputTokens').split(' '));
 
-/** The names of members that BRIDGE.md gives, and those of A2UI's messages from a page. */
+/** The names of members that BRIDGE.md and PROFILE.md give, and those of A2UI's messages from a page. */
 export const BRIDGE_KEYS: ReadonlySet<string> = new Set(('a2ui_operations a2uiAction userAction forma surface shows paint replay a2ui version leftOut a2uiRendererCapabilities a2uiRendererDataModel supportedCatalogIds '
   + 'inlineCatalogs surfaces surfaceId sourceComponentId action dev_getforma_key dev_getforma_placeholder lines').split(' '));
 

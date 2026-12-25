@@ -1,0 +1,165 @@
+// What an exported file may hold: SECURITY.md, AS-16.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { AG_UI_SCHEMA } from '../../../ag-ui/src/generated/schema.js';
+import { A2UI_SCHEMA } from '../../src/generated/schema.js';
+import { A2UI_CAPABILITIES_SCHEMA } from '../../src/generated/capabilities-schema.js';
+import { A2UI_RENDERER_TO_AGENT_SCHEMA } from '../../src/generated/renderer-to-agent-schema.js';
+import type { Schema } from '../../../shared/check.js';
+import { readRecording, type Recording } from '../../src/inspector/recording.js';
+import { scrub } from '../../src/inspector/scrub.js';
+import { BRIDGE_KEYS, EVENT_KEYS, EVENT_TYPES, KINDS } from '../../src/inspector/words.js';
+import { append, BASIC, components, create, data, label, shown, snapshot, type Fields } from '../bridge/support.js';
+import { again, watched } from './support.js';
+
+const NAME = 'Ada Lovelace', FIRST = 'Lovelace', STREET = '12 St James Square', CARD = '4111111111111111', TOKEN = 'sk_live_9aXbQ77zzK', MAIL = 'ada@example.org';
+/** Each one as it can be written: in a text, as an id, in a path, as a member. */
+const SECRETS = [NAME, FIRST, 'lovelace', STREET, 'James', CARD, '4111', TOKEN, 'live', '9aXb', MAIL, 'example.org'];
+const everything = { [NAME]: STREET, [CARD]: Number(CARD), [TOKEN]: [MAIL, { [MAIL]: TOKEN }], deep: { [STREET]: NAME } };
+const extension = { extensions: { com_example_Lovelace: { [TOKEN]: MAIL } } };
+
+/** A run that holds all of them in every place that a run has. */
+async function telling(): Promise<Recording> {
+  const set = watched();
+  await set.run([
+    { type: 'TEXT_MESSAGE_START', messageId: TOKEN, role: 'assistant', name: NAME, metadata: everything }, { type: 'TEXT_MESSAGE_CONTENT', messageId: TOKEN, delta: `${NAME} lives at ${STREET}. ` }, { type: 'TEXT_MESSAGE_END', messageId: TOKEN },
+    { type: 'TOOL_CALL_START', toolCallId: CARD, toolCallName: FIRST }, { type: 'TOOL_CALL_ARGS', toolCallId: CARD, delta: JSON.stringify(everything) }, { type: 'TOOL_CALL_END', toolCallId: CARD }, { type: 'TOOL_CALL_RESULT', messageId: MAIL, toolCallId: CARD, content: JSON.stringify(everything) },
+    { type: 'STATE_SNAPSHOT', snapshot: { lovelace: everything } }, { type: 'STATE_DELTA', delta: [{ op: 'add', path: `/lovelace/${CARD}`, value: NAME }, { op: 'add', path: `/nobody/${TOKEN}`, value: NAME }] },
+    { type: 'CUSTOM', name: NAME, value: everything }, { type: 'RAW', event: everything, source: NAME }, { type: 'STEP_STARTED', stepName: NAME, metadata: { forma: { version: 1, ...everything } } }, { type: 'STEP_FINISHED', stepName: NAME },
+    snapshot([
+      create(NAME, { sendDataModel: true, metadata: extension, dataModel: { lovelace: everything, rows: [{ [MAIL]: NAME, value: TOKEN }], picked: [TOKEN], year: '1815-12-10', at: 'https://example.org/ada?token=sk_live_9aXbQ77zzK' }, components: [
+        { id: 'root', component: 'Column', children: ['Lovelace', 'list', 'button', 'pick', 'lovelace_missing'], '@metadata': extension, '@accessibility': { label: NAME } },
+        { ...label('Lovelace', { '@call': 'formatString', args: { value: `Dear \${/lovelace/${FIRST}}, card ${CARD}, \${formatNumber(value: 4111, decimals: ${CARD}, extra: '${TOKEN}')} \${/lovelace/${TOKEN}}` } }) },
+        { id: 'list', component: 'List', children: { componentId: 'row', path: '/rows' }, '@metadata': { extensions: { dev_getforma_key: { version: 1, path: MAIL }, dev_getforma_placeholder: { version: 1, lines: { lovelace_missing: 4 } } } } }, label('row', { '@path': MAIL }),
+        { id: 'button', component: 'Button', child: 'Lovelace', action: { event: { name: TOKEN, userMessage: `Send ${NAME}`, context: { [FIRST]: NAME, card: { '@path': `/lovelace/${CARD}` } } } }, '@checks': [{ condition: { '@call': 'regex', args: { value: NAME, pattern: FIRST } }, message: `Not ${NAME}` }] },
+        { id: 'pick', component: 'ChoicePicker', label: NAME, options: [{ label: NAME, value: TOKEN }, { label: STREET, value: CARD }], value: { '@path': '/picked' } },
+      ] }),
+    ], STREET, { metadata: everything }),
+    append([
+      data(`/lovelace/${CARD}`, NAME, NAME), data(`/nowhere/${CARD}`, NAME, FIRST), components([{ id: 'Lovelace', component: 'Text', text: Number(CARD), [FIRST]: 1 }], NAME), components([{ id: 'x', component: FIRST, lovelace: TOKEN }], NAME),
+      { version: NAME, [FIRST]: everything }, create(STREET, { catalogId: `https://example.org/${TOKEN}` }),
+    ], STREET),
+    append([data('/x', 1)], MAIL),
+  ], {}, { state: everything, messages: [{ id: TOKEN, role: 'user', content: NAME }], tools: [{ name: FIRST, description: NAME, parameters: { properties: { [TOKEN]: { type: 'string' } } } }], context: [{ description: NAME, value: TOKEN }], forwardedProps: { [TOKEN]: everything } });
+  set.processor.surface(NAME)!.dataModel.set('/typed', NAME);
+  set.processor.surface(NAME)!.dataModel.set(`/lovelace/${FIRST}`, STREET);
+  set.processor.report({ code: 'EXECUTION_ERROR', level: 'error', origin: 'host', message: `It failed for ${NAME}`, surfaceId: NAME, path: `/lovelace/${TOKEN}`, componentId: FIRST, detail: new Error(`${CARD} was refused`) });
+  // What the server says of a failure.
+  await set.run({ response: () => new Response(JSON.stringify({ error: `${NAME} may not`, code: TOKEN }), { status: 403 }) });
+  await set.run({ events: [], end: { type: 'RUN_ERROR', message: NAME, code: 'THREAD_BUSY' } });
+  set.log.labels.set(NAME, `The page of ${NAME}`);
+  return set.record();
+}
+
+describe('an exported file', () => {
+  it('a name, an address, a card number and a token are in no place of a scrubbed file', async () => {
+    const recording = await telling();
+    const whole = JSON.stringify(recording);
+    for (const secret of SECRETS) expect(whole, secret).toContain(secret);
+    const text = JSON.stringify(scrub(recording, [BASIC]));
+    for (const secret of [...SECRETS, 'Madrid', 'es-ES', '1815', new Date().getFullYear().toString()]) expect(text.toLowerCase(), secret).not.toContain(secret.toLowerCase());
+    // What says how it was built is there.
+    expect(text).toContain('"component":"ChoicePicker"');
+    expect(text).toContain('"code":"THREAD_BUSY"');
+  });
+
+  it('is as long as the whole one, and says how each thing was built', async () => {
+    const recording = await telling();
+    const scrubbed = scrub(recording, [BASIC]);
+    expect(scrubbed.scrubbed).toBe(true);
+    /** The same members in each object, in number, and each text and number as long as it was. */
+    const compare = (a: unknown, b: unknown, way: string): void => {
+      if (Array.isArray(a)) {
+        expect((b as unknown[]).length, way).toBe(a.length);
+        a.forEach((each, index) => compare(each, (b as unknown[])[index], `${way}/${index}`));
+      } else if (a !== null && typeof a === 'object') {
+        const [before, after] = [Object.entries(a), Object.entries(b as object)];
+        expect(after.map(([key]) => key.length), way).toEqual(before.map(([key]) => key.length));
+        before.forEach(([key, value], index) => compare(value, after[index]![1], `${way}/${key}`));
+      } else if (typeof a === 'string') expect((b as string).length, `${way} ${a} ${String(b)}`).toBe(a.length);
+      else if (typeof a === 'number') expect(String(b).length, way).toBe(String(a).length);
+      else expect(b, way).toBe(a);
+    };
+    const messagesOf = ({ steps }: Recording): unknown[] => steps.map(({ message }) => message);
+    expect(messagesOf(recording).length).toBeGreaterThan(9);
+    compare(messagesOf(recording), messagesOf(scrubbed), 'steps');
+    expect(scrubbed.catalogs).toEqual([BASIC.id]);
+    recording.runs.forEach((run, index) => compare(run.events, scrubbed.runs[index]!.events, `runs/${index}`));
+  });
+
+  it('a replay of it still draws: each id finds its component, each binding its value and each choice its option', async () => {
+    const recording = await telling();
+    const [whole, scrubbed] = [again(recording), again(scrub(recording, [BASIC]))];
+    const [surface] = scrubbed.surfaceIds().map(id => scrubbed.surface(id)!);
+    const [live] = whole.surfaceIds().map(id => whole.surface(id)!);
+    if (!surface || !live) throw new Error('nothing was made');
+    expect(surface.componentIds()).toHaveLength(live.componentIds().length);
+    const typesOf = (each: typeof surface): (string | undefined)[] => each.componentIds().map(id => each.component(id).type());
+    expect(typesOf(surface)).toEqual(typesOf(live));
+    const root = surface.component('root').definition() as unknown as { children: string[] };
+    expect(root.children.map(id => surface.component(id).type())).toEqual(['Text', 'List', 'Button', 'ChoicePicker', undefined]);
+    const all = shown(scrubbed)[surface.id] as { components: Fields[]; data: Record<string, unknown> };
+    const pick = all.components.find(({ component }) => component === 'ChoicePicker') as { options: { value: string }[]; value: { '@path': string } };
+    expect(surface.dataModel.get(pick.value['@path'])).toEqual([pick.options[0]!.value]);
+    expect(pick.options[0]!.value).not.toBe(pick.options[1]!.value);
+    const list = all.components.find(({ component }) => component === 'List') as { children: { path: string }; '@metadata': { extensions: { dev_getforma_key: { path: string }; dev_getforma_placeholder: { lines: Record<string, number> } } } };
+    const rows = surface.dataModel.get(list.children.path) as Record<string, string>[];
+    expect(rows[0]![list['@metadata'].extensions.dev_getforma_key.path]).toMatch(/^\S+ \S+$/);
+    expect(Object.keys(list['@metadata'].extensions.dev_getforma_placeholder.lines)).toEqual([root.children[4]]);
+    // A template keeps its calls and its paths, and what a person typed is where it was.
+    const text = all.components.find(({ id }) => id === root.children[0]) as { text: { args: { value: string } } };
+    expect(text.text.args.value).toMatch(/^X\S+ \$\{\/x+\/X\S+\}, .*\$\{formatNumber\(value: \d{4}, decimals: \d{16}, \w{5}: '.{18}'\)\} \$\{\/x+\/.*\}$/i);
+    expect(Object.values(all.data)).toHaveLength(6);
+    // A date is still one, and an address keeps its scheme.
+    expect(Object.values(all.data)).toEqual(expect.arrayContaining([expect.stringMatching(/^20\d\d-\d\d-\d\d$/), expect.stringMatching(/^https:\/\/\w{7}\.\w{3}\//)]));
+  });
+
+  it('gives one text one stand-in, and many texts of one shape as many', () => {
+    const base: Recording = { format: 'forma-a2ui-recording', version: 1, scrubbed: false, startedAt: '2026-01-01T00:00:00.000Z', catalogs: [], labels: [], before: [], steps: [], runs: [], reports: [] };
+    const of = (value: unknown): unknown => (scrub({ ...base, before: [{ message: { version: '1.0', updateDataModel: { surfaceId: 's', value } } }] }, [BASIC]).before[0]!.message as { updateDataModel: { value: unknown } }).updateDataModel.value;
+    for (const make of [
+      (n: number) => String.fromCharCode(97 + n % 26) + String.fromCharCode(97 + Math.floor(n / 26) % 26) + String.fromCharCode(97 + Math.floor(n / 676)), (n: number) => String(100_000 + n), (n: number) => `2026-${String(1 + Math.floor(n / 28) % 12).padStart(2, '0')}-${String(1 + n % 28).padStart(2, '0')}T0${Math.floor(n / 336)}:00`,
+      (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`, (n: number) => String.fromCodePoint(0x4e00 + n),
+    ]) {
+      const texts = Array.from({ length: 1_300 }, (_, n) => make(n));
+      expect(new Set(texts).size).toBe(1_300);
+      const made = of([...texts, ...texts]) as string[];
+      expect(new Set(made).size, texts[0]).toBe(1_300);
+      expect(made.slice(1_300)).toEqual(made.slice(0, 1_300));
+      expect(made.filter((each, index) => each === texts[index])).toEqual([]);
+    }
+    expect(of([true, false, null, 7, -3, 0])).toEqual([true, false, null, 7, -3, 0]);
+    expect(of([1234.5, -88, 0.25, 1e21])).toEqual([1111.1, -11, 0.12, 1]);
+    // An index of a list stays where no object has a member of that name.
+    expect(of({ 7: 'x' })).not.toHaveProperty('7');
+    expect(of(['...', '', ' ', '—'])).toEqual(['...', '', ' ', expect.stringMatching(/^[a-z]$/)]);
+  });
+
+  it('every word that is kept is in a standard\'s schema or in a design document', () => {
+    const keysOf = (schema: Schema): string[] => schema.flatMap(({ p = {}, m = {}, d }) => [...Object.keys(p), ...(d === undefined ? Object.keys(m) : [d])]);
+    const inEvents = new Set(keysOf(AG_UI_SCHEMA));
+    expect([...EVENT_KEYS].filter(key => !inEvents.has(key))).toEqual([]);
+    expect([...inEvents].filter(key => !EVENT_KEYS.has(key)), 'a member of the standard that a scrubbed file would hide').toEqual([]);
+    const types = AG_UI_SCHEMA.flatMap(({ d, m = {} }) => (d === 'type' && 'RUN_STARTED' in m ? Object.keys(m) : []));
+    expect(new Set(types)).toEqual(EVENT_TYPES);
+    const bridge = readFileSync(resolve(__dirname, '../../../../docs/design/agent-ui/BRIDGE.md'), 'utf8') + readFileSync(resolve(__dirname, '../../../../docs/design/agent-ui/PROFILE.md'), 'utf8') + readFileSync(resolve(__dirname, '../../../../docs/design/agent-ui/ARCHITECTURE.md'), 'utf8');
+    const inMessages = new Set([A2UI_SCHEMA, A2UI_CAPABILITIES_SCHEMA, A2UI_RENDERER_TO_AGENT_SCHEMA].flatMap(keysOf));
+    expect([...BRIDGE_KEYS].filter(key => !inMessages.has(key) && !new RegExp(`\\b${key}\\b`).test(bridge))).toEqual([]);
+    const values = new Set([...AG_UI_SCHEMA.flatMap(({ v = [], p = {}, m = {} }) => [...v, ...Object.values(p), ...Object.keys(m)])]);
+    expect(Object.values(KINDS).flatMap(each => [...each]).filter(word => !values.has(word) && !new RegExp(`\\b${word}\\b`).test(bridge))).toEqual([]);
+  });
+
+  it('is read back as it was written, and nothing else is read', async () => {
+    const recording = await telling();
+    for (const each of [recording, scrub(recording, [BASIC])]) expect(readRecording(JSON.stringify(each))).toEqual(each);
+    const refused = (change: object): string => { try { readRecording(JSON.stringify({ ...recording, ...change })); } catch (error) { return (error as Error).message; } return 'it was read'; };
+    expect(refused({ format: 'another' })).toBe('This is no recording that can be read: /format is not right.');
+    expect(refused({ version: 2 })).toMatch(/\/version is not right/);
+    expect(refused({ steps: undefined })).toMatch(/\/steps is missing/);
+    expect(refused({ steps: [{ at: 0, call: 0, turn: 0, by: 'somebody' }] })).toMatch(/\/steps\/0\/by is not right/);
+    expect(refused({ runs: [{}] })).toMatch(/\/runs\/0\/at is missing/);
+    expect(() => readRecording('{')).toThrow('it is not JSON');
+    expect(() => readRecording('null')).toThrow('This is no recording');
+  });
+});

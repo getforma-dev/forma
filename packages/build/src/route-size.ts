@@ -597,6 +597,19 @@ function partName(input: string, packages: Map<string, string | undefined>): str
   return `${name}/${relative(root, resolve(input)).split(sep).join('/')}`;
 }
 
+/**
+ * What the build says when a page still names the inspector of `@getforma/a2ui`. A production build resolves that entry
+ * to one that does nothing, so nobody downloads a panel for development, and whoever wonders where it is reads why.
+ *
+ * Verified by: packages/build/tests/route-size.test.ts > "says that the inspector of @getforma/a2ui is not in a production build of a page that names it"
+ */
+export function inspectorNotice(metafiles: readonly Metafile[]): string | undefined {
+  const packages = new Map<string, string | undefined>();
+  const inputs = metafiles.flatMap(({ outputs }) => Object.values(outputs)).flatMap((output) => Object.entries(output.inputs));
+  if (!inputs.some(([input, { bytesInOutput }]) => bytesInOutput > 0 && partName(input, packages) === '@getforma/a2ui/dist/inspector.js')) return undefined;
+  return 'The inspector of @getforma/a2ui is not in this build: inspect() does nothing in production. It is there in watch mode.';
+}
+
 /** How many parts a failure names. */
 const PARTS_SHOWN = 3;
 
