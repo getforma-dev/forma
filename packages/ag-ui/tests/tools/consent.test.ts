@@ -637,3 +637,82 @@ describe('the record', () => {
     expect(selectToolRecords(store)).toMatchObject([{ callId: 'b', answer: 'refused' }]);
   });
 });
+
+describe('what the server hears', () => {
+  const consentIn = (request: unknown) => (request as { forwardedProps?: { forma?: { consent?: unknown } } } | undefined)?.forwardedProps?.forma?.consent;
+
+  it('of each result that goes out, why its tool ran or did not', async () => {
+    const { registry, question } = setUp({ askTogether: true });
+    registry.register({ name: 'look', description: '' }, () => undefined, 'read-only');
+    registry.register({ name: 'agreed', description: '' }, () => undefined, 'side-effects');
+    registry.grant('agreed', 'until Ada Lovelace leaves');
+    const calls = [...remove('yes'), ...remove('no'), ...remove('broken'), ...remove('waits'), ...call('look', 'look'), ...call('agreed', 'agreed'), ...call('bad', 'delete_project', '{}')];
+    const { run, answerAll, requests } = page(registry, [STARTED, ...calls, FINISHED], [STARTED, FINISHED], [STARTED, FINISHED]);
+    vi.stubGlobal('reportError', () => undefined);
+    await run();
+    expect(consentIn(requests[0])).toBeUndefined();
+    void answerAll();
+    await settle();
+    question(0).say(true);
+    question(1).say(false);
+    question(2).fail(new Error('x'));
+    await settle();
+    await run({ forwardedProps: { theme: 'dark', forma: { paint: { version: 1 } } } });
+    expect((requests[1] as { forwardedProps: unknown }).forwardedProps).toEqual({
+      theme: 'dark',
+      forma: {
+        paint: { version: 1 },
+        consent: { version: 1, calls: { yes: 'allowed', no: 'refused', broken: 'failed', waits: 'unanswered', look: 'readOnly', agreed: 'scope', bad: 'notRun' } },
+      },
+    });
+    // It goes with the results, and those have arrived.
+    await run();
+    expect(consentIn(requests[2])).toBeUndefined();
+  });
+
+  it('of a tool that still runs when the conversation goes on, that the person allowed it', async () => {
+    const { registry, question } = setUp();
+    let finish = (_: string): void => undefined;
+    registry.register({ name: 'pay', description: '' }, () => new Promise<string>(resolve => { finish = resolve; }), 'side-effects');
+    const { run, answerAll, requests } = page(registry, [STARTED, ...call('c', 'pay'), FINISHED], [STARTED, FINISHED], [STARTED, FINISHED]);
+    await run();
+    const running = answerAll();
+    await settle();
+    question(0).say(true);
+    await settle();
+    await run();
+    expect((requests[1] as { messages: unknown[] }).messages.at(-1)).toMatchObject({ role: 'tool', toolCallId: 'c', error: expect.stringContaining('had not finished') });
+    expect(consentIn(requests[1])).toEqual({ version: 1, calls: { c: 'allowed' } });
+    // The answer is given, and what the tool says later changes nothing.
+    finish('paid');
+    await running;
+    await run();
+    expect(consentIn(requests[2])).toBeUndefined();
+  });
+
+  it('of a call that changed while the person was asked, what they said to the call that ran', async () => {
+    const { registry, question } = setUp({ askTogether: true });
+    const { client, run, requests } = page(registry, [STARTED, ...remove('c'), FINISHED], [STARTED, FINISHED]);
+    await run();
+    const [first] = selectPendingToolCalls(client.store);
+    if (!first) throw new Error('no call');
+    const before = registry.run(first);
+    await settle();
+    const after = registry.run({ ...first, function: { ...first.function, arguments: '{"id":"other"}' }, args: { id: 'other' } });
+    await settle();
+    question(1).say(true);
+    await Promise.all([before, after]);
+    expect(registry.records().map(({ answer }) => answer)).toEqual(['unanswered', 'allowed']);
+    await run();
+    expect(consentIn(requests[1])).toEqual({ version: 1, calls: { c: 'allowed' } });
+  });
+
+  it.each([['text', 'x'], ['a list', ['x']], ['a member of another kind', { forma: 'x' }]])('and leaves alone what the application set, when that is %s', async (_name, forwardedProps) => {
+    const { registry } = setUp({ consent: () => true });
+    const { run, answerAll, requests } = page(registry, [STARTED, ...remove('c'), FINISHED], [STARTED, FINISHED]);
+    await run();
+    await answerAll();
+    await run({ forwardedProps });
+    expect((requests[1] as { forwardedProps: unknown }).forwardedProps).toEqual(forwardedProps);
+  });
+});

@@ -11,6 +11,7 @@
 //! With the `testing` feature, `testing::TestPage` runs a handler in a test, as a page would.
 #![forbid(unsafe_code)]
 
+mod audit;
 #[cfg(feature = "axum")]
 mod axum;
 #[cfg(feature = "axum")]
@@ -32,6 +33,11 @@ mod store;
 pub mod testing;
 mod trust;
 
+pub use self::audit::{
+    recorded_id, AnswerOutcome, Audit, AuditEvent, AuditRecord, AuditSink, Consent, Content,
+    JsonLines, Kept, Name, OpenCall, PageConsent, PersonAction, Place, RunEnd, StoppedBy,
+    ToolOutcome, ToolUse,
+};
 #[cfg(feature = "axum")]
 pub use self::axum::{Owner, RunEndpoint, RunRequest};
 #[cfg(feature = "axum")]

@@ -2,8 +2,10 @@
 //! word, so a change on one side needs the same change on the other.
 #![allow(dead_code, clippy::print_stderr)]
 
+use std::fs::OpenOptions;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
+use std::{io, thread};
 
 use axum::extract::{FromRef, FromRequestParts, State};
 use axum::http::{request::Parts, StatusCode};
@@ -12,12 +14,13 @@ use axum::Router;
 use forma_ag_ui::testing::TestPage;
 use forma_ag_ui::types::{Event, Interrupt, ResumeEntryStatus, Tool, UserMessageContent};
 use forma_ag_ui::{
-    result_reads_as, rfc3339, Answer, ChannelError, ChannelSink, DefaultTrustPolicy,
-    MemoryThreadStore, Owner, Rejection, Run, RunEndpoint, RunError, RunIds, RunRequest, RunStream,
-    ThreadSink, ThreadSinkError, TrustedInput,
+    result_reads_as, rfc3339, Answer, Audit, AuditRecord, AuditSink, ChannelError, ChannelSink,
+    DefaultTrustPolicy, JsonLines, MemoryThreadStore, Owner, Rejection, Run, RunEndpoint, RunError,
+    RunIds, RunRequest, RunStream, ThreadSink, ThreadSinkError, TrustedInput,
 };
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
+use tokio::runtime::Handle;
 
 #[derive(Clone, Default)]
 struct Database(Arc<Mutex<Vec<String>>>);
@@ -29,6 +32,23 @@ impl Database {
 
     fn deleted(&self) -> Vec<String> {
         self.0.lock().unwrap().clone()
+    }
+
+    async fn try_delete(&self, approval: &str, report: &str) -> io::Result<()> {
+        self.delete_report(approval, report).await;
+        Ok(())
+    }
+
+    /// The first try fails, as when the connection was closed meanwhile.
+    async fn insert(&self, log: &str, n: u64, json: &str) -> io::Result<()> {
+        let row = format!("{log} {n} {json}");
+        let mut rows = self.0.lock().unwrap();
+        if rows.is_empty() {
+            rows.push(String::new());
+            return Err(io::Error::other("closed"));
+        }
+        rows.push(row);
+        Ok(())
     }
 }
 
@@ -202,6 +222,65 @@ async fn your_model(input: &TrustedInput, settled: &[String]) -> Next {
     }
 }
 
+fn audit_log() -> io::Result<Audit> {
+    let file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("audit.jsonl")?;
+    Ok(Audit::new(JsonLines::new(file)).names(&["approval", "find_report"]))
+}
+
+fn endpoint_with_a_log() -> io::Result<RunEndpoint> {
+    let audit = audit_log()?;
+    let endpoint = RunEndpoint::new(MemoryThreadStore::new()).audit(audit.clone());
+    Ok(endpoint)
+}
+
+async fn delete_on_record(
+    input: &TrustedInput,
+    answer: &Answer,
+    report: &str,
+    database: &Database,
+) -> io::Result<()> {
+    let deletion = database.try_delete(&answer.interrupt.id, report);
+    input
+        .tool("delete_report")
+        .under(answer)
+        .run(deletion)
+        .await?;
+    Ok(())
+}
+
+struct Traced;
+
+impl AuditSink for Traced {
+    fn record(&mut self, record: &AuditRecord) -> io::Result<()> {
+        let json = serde_json::to_string(record)?;
+        tracing::info!(target: "audit", %json);
+        Ok(())
+    }
+}
+
+struct Table {
+    database: Database,
+    runtime: Handle, // Handle::current() where you make it
+}
+
+impl AuditSink for Table {
+    fn record(&mut self, record: &AuditRecord) -> io::Result<()> {
+        let json = serde_json::to_string(record)?;
+        // The key is `log` and `n`, so a second try makes no second row.
+        let insert = || {
+            let row = self.database.insert(&record.log, record.n, &json);
+            self.runtime.block_on(row)
+        };
+        insert().or_else(|_| {
+            thread::sleep(Duration::from_secs(1));
+            insert()
+        })
+    }
+}
+
 async fn plain() -> RunStream {
     RunStream::spawn(|sink| async move {
         if let Err(error) = greet(sink).await {
@@ -307,6 +386,30 @@ async fn the_agent_of_the_readme_takes_the_plain_yes_that_a_form_sends() {
     let entry = json!({"interruptId": "i", "status": "resolved"});
     let entry = serde_json::from_value(entry).unwrap();
     assert_eq!(approved(&Answer { interrupt, entry }), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_table_of_the_readme_has_each_record_once_also_after_a_second_try() {
+    let database = Database::default();
+    let audit = Audit::new(Table {
+        database: database.clone(),
+        runtime: Handle::current(),
+    });
+    let endpoint = RunEndpoint::new(MemoryThreadStore::new()).audit(audit.clone());
+    let app = Router::new().route("/agent", post(agent)).with_state(App {
+        agent: endpoint,
+        database: Database::default(),
+    });
+    let mut page = TestPage::new(app, "/agent");
+    page.run(page.saying("hello")).await.unwrap();
+    assert!(audit.flush(Duration::from_secs(20)));
+    assert_eq!(audit.lost(), 0);
+    let rows = database.0.lock().unwrap().split_off(1);
+    let events = rows.iter().map(|row| {
+        let json = row.splitn(3, ' ').nth(2).unwrap();
+        serde_json::from_str::<Value>(json).unwrap()["event"].take()
+    });
+    assert_eq!(events.collect::<Vec<_>>(), ["run.began", "run.ended"]);
 }
 
 /// The code of a text without its indentation, comments of a test's own and empty lines.

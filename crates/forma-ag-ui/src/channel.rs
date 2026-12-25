@@ -15,6 +15,7 @@ use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{interval_at, timeout, Instant};
 
+use crate::audit::StoppedBy;
 use crate::limits::Slot;
 use crate::run::{abandoned, Sink};
 use crate::sse::{frame, KEEP_ALIVE, RESPONSE_HEADERS};
@@ -203,7 +204,7 @@ impl Drop for RunStream {
         // Closed first. A run that opens now either finds the channel closed or
         // is open in time for `cancel` to stop it.
         self.lines.close();
-        self.canceller.cancel();
+        self.canceller.stop(StoppedBy::Page);
     }
 }
 
@@ -217,7 +218,7 @@ enum Life {
     Open,
     /// The channel has the run's last event. There is nothing left to stop.
     Over,
-    Stopped,
+    Stopped(StoppedBy),
 }
 
 /// Stops a run on purpose. Clones stop the same run.
@@ -228,13 +229,24 @@ impl Canceller {
     /// Stops the run. Its work is dropped and its stream ends as cancelled. A run
     /// that is already over stays as it ended, and what its work still does goes on.
     pub fn cancel(&self) {
-        self.pass(Life::Open, Life::Stopped);
+        self.stop(StoppedBy::Application);
+    }
+
+    fn stop(&self, by: StoppedBy) {
+        self.pass(Life::Open, Life::Stopped(by));
     }
 
     /// Whether the run was stopped, by this handle, by the page or by a stall.
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
-        *self.0.borrow() == Life::Stopped
+        self.stopped_by().is_some()
+    }
+
+    fn stopped_by(&self) -> Option<StoppedBy> {
+        match *self.0.borrow() {
+            Life::Stopped(by) => Some(by),
+            Life::Open | Life::Over => None,
+        }
     }
 
     async fn cancelled(&self) {
@@ -242,7 +254,7 @@ impl Canceller {
         let _ = self
             .0
             .subscribe()
-            .wait_for(|life| *life == Life::Stopped)
+            .wait_for(|life| matches!(life, Life::Stopped(_)))
             .await;
     }
 
@@ -264,6 +276,12 @@ pub struct ChannelSink {
     lines: mpsc::Sender<Line>,
     last: Option<oneshot::Sender<Vec<Event>>>,
     canceller: Canceller,
+}
+
+impl ChannelSink {
+    pub(crate) fn stopped_by(&self) -> Option<StoppedBy> {
+        self.canceller.stopped_by()
+    }
 }
 
 /// Why a [`ChannelSink`] took no event. The run is over in each case.
@@ -324,7 +342,15 @@ impl Sink for ChannelSink {
             Err(_) => ChannelError::Stalled,
         };
         // Also between two runs, where `cancel` finds nothing to stop.
-        self.canceller.0.send_replace(Life::Stopped);
+        let by = match error {
+            ChannelError::Stalled => StoppedBy::Stall,
+            _ => StoppedBy::Page,
+        };
+        self.canceller.0.send_modify(|life| {
+            if !matches!(life, Life::Stopped(_)) {
+                *life = Life::Stopped(by);
+            }
+        });
         Err(error)
     }
 

@@ -232,6 +232,11 @@ registry.register(book, args => api.book(args), 'side-effects');
 `askedAt`, `answer`, `scope`, `decidedAt` and `ran`. Only the registry writes them. So draw "allowed by you" from
 a record, never from what the agent says.
 
+The server hears of it too, for its own record: the request that carries the results has
+`forwardedProps: {forma: {consent: {version: 1, calls: {"call-1": "allowed"}}}}`. The words are those of `answer`, and `scope`,
+`readOnly` or `notRun` where nobody was asked. A tool that still runs when the conversation goes on is among them. No name of a scope is in it. It is what the page says, so a server may write it down
+and may not rely on it.
+
 `selectToolCalls(store)` gives every call, the agent's own included, with `open`, `args` or `problem`, and `result`.
 
 ## Answer what the agent asks

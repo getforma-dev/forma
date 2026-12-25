@@ -205,6 +205,137 @@ Then `input.answers()` has each interrupt as you kept it, with the entry that an
 - This is the approval of something the *server* does. A page tool with side effects
   asks in the page, before it runs, and needs no interrupt.
 
+## Who approved this, and what did it cost
+
+Somebody asks that next month, when the conversation is gone. Give the endpoint an audit log:
+
+```rust
+fn audit_log() -> io::Result<Audit> {
+    let file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("audit.jsonl")?;
+    Ok(Audit::new(JsonLines::new(file)).names(&["approval", "find_report"]))
+}
+```
+
+```rust
+let audit = audit_log()?;
+let endpoint = RunEndpoint::new(MemoryThreadStore::new()).audit(audit.clone());
+```
+
+Each record is one line of JSON. It has the time, the owner, the thread, the run, and one of these:
+
+| `event` | When | Says |
+|---|---|---|
+| `run.began` | The request is saved, and your code runs next | The run that started this one, if the page named one |
+| `approval.asked` | The question is with the thread, before the page has it | The `question` (its id), its `reason` as the name, until when |
+| `approval.answered` | An answer came | `outcome`: `approved`, `changed` (a yes with something filled in), `declined`, `expired` (cancelled when the time was over, which is no refusal: nothing else can be sent then), `unjudged` (only you know what the payload means), `tooLate`, `answeredBefore`, `notAsked` (not on this thread of this owner), `incomplete`. The last four did not count, and nor did one with a `code` |
+| `approval.used` | Your code begins what an answer allows | The tool. `again` if an earlier run had the same answer |
+| `tool.settled` | A tool came to its end, or its call did | Where, the consent, and `outcome`: `ran`, `failed` (a tool of the page also when it still ran as the conversation went on), `notRun`, `unknown` (dropped halfway), `answered` (your run wrote a result, and nobody said that a tool ran) |
+| `action.taken`, `action.refused` | A person used something on a surface of `forma-a2ui` | The action, or the code of the refusal |
+| `run.ended` | The thread is saved | How, who stopped it, the tokens, and the calls that had no result by then |
+
+**Say what an answer allows, where you do it.** The crate sees an answer and does not know what you do with it. So name
+the work, and `approval.used` is on record before it begins:
+
+```rust
+let deletion = database.try_delete(&answer.interrupt.id, report);
+input
+    .tool("delete_report")
+    .under(answer)
+    .run(deletion)
+    .await?;
+```
+
+Without this the log has the yes and not what followed from it. For a tool without an approval, leave `under` out. If the thread
+has a call for it, `call(id)` joins the two. Look at the answer yourself first: `under` writes down, and forbids nothing.
+
+How to read it:
+
+- **One thing is one record**, also when the page loads the thread again, a second tab shows the question, or an answer is sent
+  twice. `log` and `n` are the key of a record. A log begins with an empty line, so skip those.
+- **A run without `run.ended`** is open, or the server died in it. Another `log` begins with each start of the server. What still
+  waited for the sink then is lost with the process.
+- **An answer with the code `STORE_FAILED`** did not count as far as the server knows. If the store had it after all, a later run is
+  given it, and its `approval.used` says `again`.
+- **A `tool.settled` with the code `STORE_FAILED`** is of a tool of the page, whose result could not be saved. The page sends the
+  result again. If the store had it after all, there is no second record. If not, the next one has no `code`. Both are of one call.
+- **A call in `open` of `run.ended`** waits for the page or for an answer, or the run was cut. For the last, nobody knows whether
+  the tool did its work.
+- **`"place": "page"` is the page's word**, the consent too. `@getforma/ag-ui` says `allowed` (this one call), `scope` (agreed to
+  before) or `readOnly`. Of another client `consent` is `null`.
+- **No `usage`** means that you gave none to `run.set_usage`, and not that the run was free. A run that only shows a question
+  or the thread again calls no code of yours, and has no records.
+- A page that closes and a person who presses stop are both `"stoppedBy": "page"`. The server sees one closed connection.
+
+### What is not in it
+
+No text of a message, no state, no arguments, no answer. A member such as `"message": {"bytes": 24}` says that there was something, and
+its size. A name that you did not list with `names` is `"unnamed"` with its size, because a model may have made it up. The tools of
+the page and those of `input.tool` need no listing. An id of letters, digits and `-_.:/` is there as it is, up to 128 characters, so
+make ids that say nothing about a person. In place of any other id there is a mark, and `recorded_id` gives the mark of an id.
+The owner is what your `Owner` gives.
+
+If you have to show what a person saw, keep it, one member at a time: `audit.keep(Kept::Message)` has the words of each question,
+and `Kept` lists the others. The log then holds what people wrote, up to 64 KiB for each member, and the deletion of a thread does not
+reach it. So whoever may read the log may read that, and it needs a period and a way to delete by owner. Tell the people whose words
+they are.
+
+### When the log cannot be written
+
+A run never waits for it. The sink has a thread of its own, and up to 8 MiB of records wait for it, some five thousand.
+
+| The sink | The run | The record |
+|---|---|---|
+| Is slow, or hangs | Goes on | Waits. When there is no more room, new ones are lost |
+| Gives an error, or panics | Goes on | Is lost. The sink gets the next one |
+
+What is lost is counted. The next record that is written has `"lost": 3`, and `audit.lost()` gives the sum: watch it as you watch
+your errors. If an act must not happen without its record, write that yourself in the transaction of the act. When your server has
+stopped, call `audit.flush(Duration::from_secs(10))`. It blocks its thread until all is written, and says whether it was.
+On a runtime of one thread give it to `spawn_blocking`.
+
+### Somewhere else
+
+A sink is a function that may block. To `tracing`:
+
+```rust
+struct Traced;
+
+impl AuditSink for Traced {
+    fn record(&mut self, record: &AuditRecord) -> io::Result<()> {
+        let json = serde_json::to_string(record)?;
+        tracing::info!(target: "audit", %json);
+        Ok(())
+    }
+}
+```
+
+To a database, with a second try:
+
+```rust
+struct Table {
+    database: Database,
+    runtime: Handle, // Handle::current() where you make it
+}
+
+impl AuditSink for Table {
+    fn record(&mut self, record: &AuditRecord) -> io::Result<()> {
+        let json = serde_json::to_string(record)?;
+        // The key is `log` and `n`, so a second try makes no second row.
+        let insert = || {
+            let row = self.database.insert(&record.log, record.n, &json);
+            self.runtime.block_on(row)
+        };
+        insert().or_else(|_| {
+            thread::sleep(Duration::from_secs(1));
+            insert()
+        })
+    }
+}
+```
+
 ## When the connection is lost
 
 The page sends the same request again with a new run id, and nothing counts twice:

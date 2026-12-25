@@ -39,6 +39,12 @@ axum = { version = "0.8", default-features = false, features = ["http1", "tokio"
 tokio = { version = "1.37", features = ["macros", "net", "rt-multi-thread", "test-util"] }
 futures-core = { version = "0.3", default-features = false }
 tower = { version = "0.5", features = ["util"] }
+# The README hands audit records to it.
+tracing.workspace = true
+
+[[test]]
+name = "audit"
+required-features = ["axum"]
 
 [[test]]
 name = "backpressure"

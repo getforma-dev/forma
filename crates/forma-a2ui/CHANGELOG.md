@@ -40,3 +40,4 @@
 - With the feature `testing`, `testing::SurfacePage` holds the surfaces that a handler sends, types into them and presses what is on them (FORMA-526).
 - A number is read exactly (FORMA-532). Before, one sum in twelve, such as 1.4000000000000001, became its neighbour, and a press that carried it back was refused.
 - An argument of a call may have the name `__proto__`, `constructor` or `prototype`, as on a page (FORMA-532).
+- `PageRequest::read` puts a press that was taken or refused into the audit log of the endpoint, if it has one (FORMA-519).

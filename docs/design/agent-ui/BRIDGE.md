@@ -230,6 +230,8 @@ interface FormaProps {
   paint?: { version: 1 };
   /** "Give me the thread as you have it. This is not a run of the agent." */
   replay?: { version: 1 };
+  /** "Why each tool of mine ran, or did not, whose call this request answers", also one that still runs and is answered as unfinished. By the id of the call. For the server's record only. */
+  consent?: { version: 1; calls: Record<string, 'allowed' | 'scope' | 'readOnly' | 'refused' | 'unanswered' | 'failed' | 'notRun'> };
   /** A2UI's messages and metadata from page to agent. */
   a2ui?: {
     version: 1;
@@ -247,6 +249,7 @@ A standard peer passes `forwardedProps` on untouched and gives it no meaning (S,
 | `forma.surface` | Ignores it, paints in full | Bytes, nothing else |
 | `forma.paint` | Ignores it, may answer the last message again | Undo needs a Forma server |
 | `forma.replay` | Ignores it, and may answer the last message again | A page that is loaded again starts empty |
+| `forma.consent` | Ignores it | The server's record does not say why a tool of the page ran |
 | `forma.a2ui` | Ignores it | Error reports, function messages, the data model, all catalogs but the preferred one |
 
 ### 4.1 `surface`

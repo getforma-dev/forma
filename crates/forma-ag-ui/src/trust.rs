@@ -9,6 +9,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
+use crate::audit::RunAudit;
 use crate::input::MAX_ID;
 use crate::interrupt::Answer;
 use crate::patch;
@@ -595,6 +596,8 @@ pub struct TrustedInput {
     pub(crate) last_state: Option<Value>,
     /// Whether the page has all that was said, by a run that came to its end.
     pub(crate) page_is_current: bool,
+    /// Where its run is on record, if the endpoint has an audit log.
+    pub(crate) audit: Option<RunAudit>,
 }
 
 /// What stands for the result of a call that has none, in
