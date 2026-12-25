@@ -88,8 +88,8 @@ describe('A. what crosses from the worker is plain data, the same as on the call
     const w = worker();
     const refusal = await w.entry(npmDir, entry(root, 'home')).catch((err: unknown) => err);
     expect(refusal).toBeInstanceOf(CliRefusal);
-    expect(refusal).toMatchObject({ code: 'CLI-003', exit: 3, next: ['npm ci'] });
-    expect((refusal as CliRefusal).message).toBe("esbuild's build service did not run (EPIPE), so no page was checked; run npm ci, then forma check again");
+    expect(refusal).toMatchObject({ code: 'CLI-003', exit: 3, next: ['npm install'] });
+    expect((refusal as CliRefusal).message).toBe("esbuild's build service did not run (EPIPE), so no page was checked; run npm install, then forma check again");
     // The stand-in's stop() is what revives it: the same worker, the same module.
     expect(await w.entry(npmDir, entry(root, 'home'))).toEqual([]);
   });

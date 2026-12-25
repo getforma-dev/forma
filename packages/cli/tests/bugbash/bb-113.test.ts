@@ -32,7 +32,7 @@ describe('BB-113: forma mcp, an install repaired after the compiler failed to lo
       for (let i = 0; i < 2; i++) {
         const broken = await session.call('check', { noTypes: true });
         expect(broken.isError).toBe(true);
-        expect(broken.structuredContent).toMatchObject({ code: 'CLI-003', message: `the installed ${pkg} failed to load (Error); run npm ci in admin/`, next: ['cd admin && npm ci'] });
+        expect(broken.structuredContent).toMatchObject({ code: 'CLI-003', message: `the installed ${pkg} failed to load (Error); run npm install in admin/`, next: ['cd admin && npm install'] });
       }
       write(path.join(nm, 'tokens', 'package.json'), JSON.stringify({ name: 'tokens', version: '1.0.0', main: 'index.js' }));
       write(path.join(nm, 'tokens', 'index.js'), '');
