@@ -217,10 +217,9 @@ export function hydrateSurfaces(
             }
             kernel.computed = undefined;
             if (!isLive) return drawn;
-            if (name.textContent !== kernel.label) {
-              name.textContent = kernel.label;
-              frame.setAttribute('aria-label', kernel.label);
-            }
+            // The label is the application's, and the server may have another.
+            if (name.textContent !== kernel.label) name.textContent = kernel.label;
+            if (frame.getAttribute('aria-label') !== kernel.label) frame.setAttribute('aria-label', kernel.label);
             // 5.
             setAdopting(false);
             const { late = [] } = kernel;

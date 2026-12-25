@@ -15,6 +15,7 @@ own 0.x line. It is not part of the coordinated Forma release.
 | `@getforma/a2ui/views.json` | The compiled views of those components, for a server. The Forma build copies them, and no page loads them | Works |
 | `@getforma/a2ui/ag-ui` | A2UI carried by an AG-UI run | Works |
 | `@getforma/a2ui/approvals` | The questions of an agent that stops to ask, as forms | Works |
+| `@getforma/a2ui/adopt` | `hydrateSurfaces`, for a page whose surfaces a server drew into the first HTML | Works. The server's half is not built yet |
 | `@getforma/a2ui/define` | The words a catalog of your own components is declared in. For a build, in Node | Works |
 | `@getforma/a2ui/build` | `writeCatalog`: the document, types, page, server notes and model instructions of a declared catalog. For a build, in Node | Works |
 | `@getforma/a2ui/inspector` | A development panel. Not for production pages | Empty |
@@ -421,6 +422,81 @@ addEventListener('popstate', ({ state }) => {
 ```
 
 The conversation stays as it is. A reload after Back shows the surface that the person went back to.
+
+## A page that arrives drawn
+
+A server can write a surface into the first HTML: its frame, the elements of its components, and beside them one block
+of JSON with the messages that paint it ([the design](../../docs/design/agent-ui/SSR.md)). A person then sees the surface
+before any script has run. `hydrateSurfaces` takes those nodes over. It makes none of them again, so the focus, the
+cursor and a film that plays stay as they are, and what a person typed meanwhile is typed again.
+
+Call it once, in place of `renderSurfaces`, before the first run. This is the whole page:
+
+```ts
+import { activities, createAgUiClient, selectState, snapshots, state, text, type RunRequest } from '@getforma/ag-ui';
+import { MessageProcessor } from '@getforma/a2ui';
+import { hydrateSurfaces } from '@getforma/a2ui/adopt';
+import { createSurfaceBridge, type BridgeRequest } from '@getforma/a2ui/ag-ui';
+import { basicCatalog } from '@getforma/a2ui/basic';
+
+const threadId = document.querySelector('main')!.dataset.thread!;
+const processor = new MessageProcessor({ catalogs: [basicCatalog] });
+const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state()] });
+const bridge = createSurfaceBridge(processor);
+
+// Takes over each surface that the server drew into <main>, and draws the ones that arrive later.
+const surfaces = hydrateSurfaces(processor, document.querySelector('main')!, { label: 'Reports assistant' });
+// The bridge learns what the server painted, so the first run keeps these nodes.
+for (const { paint } of surfaces.served) if (paint) bridge.served(paint);
+// One thread has one state, so any of its surfaces names the state they were drawn from.
+const drawnFrom = surfaces.served.find(({ shows }) => shows !== undefined)?.shows as RunRequest['state'];
+
+let isBusy = false;
+async function run(asks: BridgeRequest = {}, more: Partial<RunRequest> = {}) {
+  if (isBusy) return;
+  isBusy = true;
+  try {
+    // The store has no state before a run has started. Until then the request carries the one from the document.
+    const first = selectState(client.store) === undefined && drawnFrom !== undefined && { state: drawnFrom };
+    const request = { threadId, runId: crypto.randomUUID(), messages: client.store.conversation(), ...first, ...await bridge.input(asks), ...more };
+    const result = await client.run(request, bridge.hooks(client.store));
+    bridge.settled(result);
+    return result;
+  } finally {
+    isBusy = false;
+  }
+}
+
+processor.onAction(action => void run({ action }));
+// A frame that was refused and that the page could not draw itself stays as the server wrote it, and cannot be used.
+// Nothing brings its surface but a request, so ask once for all of them.
+if (surfaces.served.some(({ surfaceId, refusal }) => refusal && !surfaces.view(surfaceId))) void run({ paint: true });
+```
+
+`served` has one entry for each frame, in the order of the document:
+
+| `refusal` | What happened | On the page |
+|---|---|---|
+| none | Every node of the server was kept | The server's nodes, now live |
+| `html` | The page would have drawn something else: another value, key or element. Core says which rule on the console | The page's own drawing, in the frame's place, in the same turn |
+| `settings` | The server drew with another language, time zone or list of `mediaOrigins` than the page has | The same |
+| `messages` | The engine refused the paint, as it refuses one in a stream: a catalog the page was not built with, or a surface that events brought first | What the engine holds, in the frame's place. If it holds nothing, the frame stays and is `inert` |
+| `block`, `version` | The block is missing, is no JSON, has more than 1,048,576 bytes, or is of another version | The frame stays and is `inert`: it can be read and not used |
+| `repeated` | An earlier frame has the same surface id | This frame is removed |
+
+| | |
+|---|---|
+| Where to call it | In the page's entry, or in a `ref` or an effect. Never in the body of a component, and not for an element that is an island itself |
+| `host` | The element whose children the frames are, or a function that gives that element for a surface id. A frame anywhere else is not looked at |
+| How many | An engine holds 32 surfaces, so a document brings no more. The engine refuses the 33rd as it would in a stream |
+| What a person did before | A text, a choice, a check box and a slider are entered again, and each component hears it as it hears a person. A press is lost: nothing listened yet. A word that an input method was still composing stays as the letters it had |
+| What comes late | A number or a date that the browser formats, an icon's drawing, the ids of tabs: a server cannot know them, so they are written when the page has taken over. Format in your own code and send the text if it has to be in the first HTML |
+| A component of your own without a view | The server leaves an empty box for it, and the page draws the component when it has taken over |
+| An `impl` of your own in place of a view | Draw what the view draws while `context.adopting()` is true, as `richText` does. Otherwise the page refuses the server's HTML each time, and draws its own |
+| `label` | Yours is written if the server had another one |
+| `idPrefix` | Not an option here. The ids in the HTML are written, and start with `a2ui-<surface id>` |
+| The first run | It paints in full once, and the bridge keeps the nodes. From then on a Forma server sends changes |
+| `dispose()` | Takes away every frame: taken over, drawn later, and `inert` |
 
 ## Versions of a catalog
 

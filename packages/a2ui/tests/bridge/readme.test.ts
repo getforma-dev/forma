@@ -22,7 +22,7 @@ function errorsOf(code: string): string[] {
   const options: ts.CompilerOptions = {
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts', 'lib.dom.asynciterable.d.ts'],
     strict: true, noUncheckedIndexedAccess: true, exactOptionalPropertyTypes: true, skipLibCheck: true, noEmit: true, types: [],
-    paths: { '@getforma/ag-ui': [at('../../../ag-ui/src/index.ts')], '@getforma/ag-ui/forma': [at('../../../ag-ui/src/forma.ts')], '@getforma/a2ui': [at('../../src/index.ts')], '@getforma/a2ui/basic': [at('../../src/basic.ts')], '@getforma/a2ui/ag-ui': [at('../../src/ag-ui.ts')], '@getforma/a2ui/approvals': [at('../../src/approvals.ts')] },
+    paths: { '@getforma/ag-ui': [at('../../../ag-ui/src/index.ts')], '@getforma/ag-ui/forma': [at('../../../ag-ui/src/forma.ts')], '@getforma/a2ui': [at('../../src/index.ts')], '@getforma/a2ui/basic': [at('../../src/basic.ts')], '@getforma/a2ui/adopt': [at('../../src/adopt.ts')], '@getforma/a2ui/ag-ui': [at('../../src/ag-ui.ts')], '@getforma/a2ui/approvals': [at('../../src/approvals.ts')] },
   };
   const host = ts.createCompilerHost(options);
   const { fileExists, readFile, getSourceFile } = host;
@@ -39,6 +39,14 @@ function errorsOf(code: string): string[] {
 it('the page of the README compiles against the two packages', () => {
   expect(errorsOf(CODE)).toEqual([]);
   expect(errorsOf(CODE.replace('bridge.settled(result);', 'bridge.settle(result);')).join()).toMatch(/'settle' does not exist/);
+}, 60_000);
+
+it('the page that arrives drawn compiles, and holds its three duties', () => {
+  const drawn = /```ts\n([\s\S]*?)```/.exec(readFileSync(at('../../README.md'), 'utf8').split('## A page that arrives drawn')[1]!)![1]!;
+  expect(errorsOf(drawn)).toEqual([]);
+  // The paint for the bridge, the state for the first request, and the request for what could not be taken over.
+  for (const duty of ['bridge.served(paint)', '{ state: drawnFrom }', 'run({ paint: true })']) expect(drawn).toContain(duty);
+  expect(errorsOf(drawn.replace('surfaces.served.find', 'surfaces.refused.find')).join()).toMatch(/'refused' does not exist/);
 }, 60_000);
 
 it('the lines for a question of the agent compile in that page', () => {

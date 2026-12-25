@@ -180,19 +180,21 @@ test('text typed before the scripts load is kept, with the focus and the caret',
   expect(await page.evaluate(() => taken.actions.map(({ context }) => context))).toEqual([{ note: 'two loaXves' }]);
 });
 
-test('what a person chose before the scripts load is chosen again: a check box, a slider, a text area, check boxes of a group and a select', async ({ page }) => {
+test('what a person chose before the scripts load is chosen again: a check box, a slider, a text area, check boxes of a group, a select and a date', async ({ page }) => {
   const form = paint({
-    dataModel: { agree: false, level: 3, story: 'Once', many: ['x'], drink: 'tea' },
+    dataModel: { agree: false, level: 3, story: 'Once', many: ['x'], drink: 'tea', day: '' },
     components: [
-      { id: 'root', component: 'Column', children: ['agree', 'level', 'story', 'many', 'drink'] },
+      { id: 'root', component: 'Column', children: ['agree', 'level', 'story', 'many', 'drink', 'day'] },
       { id: 'agree', component: 'CheckBox', label: 'Agree', value: at('/agree') },
       { id: 'level', component: 'Slider', label: 'Level', min: 0, max: 10, value: at('/level') },
       { id: 'story', component: 'TextField', label: 'Story', variant: 'longText', value: at('/story') },
       { id: 'many', component: 'ChoicePicker', label: 'Many', variant: 'multipleSelection', options: [{ label: 'X', value: 'x' }, { label: 'Y', value: 'y' }], value: at('/many') },
       { id: 'drink', component: 'Choice', label: 'Drink', value: at('/drink') },
+      { id: 'day', component: 'DateTimeInput', label: 'Day', enableDate: true, value: at('/day') },
     ],
   }, 's', OWN);
   await arrive(page, await write(page, [[form]]), { script: false });
+  await page.locator('[data-a2ui-id=day] input').fill('2026-03-05');
   await page.getByLabel('Agree').check();
   await page.getByLabel('Level').focus();
   for (let times = 0; times < 2; times += 1) await page.keyboard.press('ArrowRight');
@@ -207,8 +209,9 @@ test('what a person chose before the scripts load is chosen again: a check box, 
     data: taken.processor.surface('s')!.dataModel.get('/'), left: taken.left(),
     fields: [...document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, textarea, select')].map(field => ((field as HTMLInputElement).type === 'checkbox' ? (field as HTMLInputElement).checked : field.value)),
   }));
-  expect(seen.data).toEqual({ agree: true, level: 3.2, story: 'Once upon a time', many: ['y'], drink: 'cake' });
-  expect(seen.fields).toEqual([true, '3.2', 'Once upon a time', false, true, 'cake']);
+  // The date is written in the form that the page works out for it, which it knows only when it has taken over.
+  expect(seen.data).toEqual({ agree: true, level: 3.2, story: 'Once upon a time', many: ['y'], drink: 'cake', day: '2026-03-05' });
+  expect(seen.fields).toEqual([true, '3.2', 'Once upon a time', false, true, 'cake', '2026-03-05']);
   // Each field is the one that the person used. Only the text of the text area is another node: core writes that anew.
   expect(seen.left).toEqual(['#text Once']);
   expect(over.first).toMatchObject({ created: 1, removed: 1, moved: 0 });
@@ -222,9 +225,13 @@ test('the radio button that a person chose before the scripts load is the one th
   await arrive(page, await write(page, [[pick]]), { script: false });
   await page.getByLabel('B', { exact: true }).check();
   await start(page);
-  const over = await takeOver(page);
-  expect(over).toMatchObject({ served: [{ surfaceId: 's' }], kept: over.nodes, errors: [] });
-  expect(over.first).toMatchObject({ created: 0, removed: 0, moved: 0, texts: 0 });
+  const written = await page.evaluate(() => {
+    const written: unknown[] = [];
+    globalThis.taken = rig.take(undefined, undefined, undefined, processor => processor.onSurfaceCreated(surface => surface.dataModel.subscribe('/pick', value => written.push(JSON.stringify(value)))));
+    return { written, first: taken.first, kept: taken.kept() === taken.nodes, served: taken.served, errors: [...rig.errors] };
+  });
+  // Only the button that the person chose is chosen again. The one that they left would write an empty choice first.
+  expect(written).toMatchObject({ written: ['["b"]'], first: { created: 0, removed: 0, moved: 0, texts: 0 }, kept: true, served: [{ surfaceId: 's' }], errors: [] });
   const seen = (): Promise<unknown> => page.evaluate(() => [[...document.querySelectorAll<HTMLInputElement>('input')].map(({ checked }) => checked), taken.processor.surface('s')!.dataModel.get('/pick'), document.activeElement?.getAttribute('data-key')]);
   expect(await seen()).toEqual([[false, true, false], ['b'], 'b']);
   await page.getByLabel('C', { exact: true }).check();
@@ -598,13 +605,18 @@ test('a page that takes over tells a screen reader nothing of what stood there, 
       { id: 'when', component: 'DateTimeInput', label: 'When', value: '2026-03-01', enableDate: true },
     ],
   });
-  await arrive(page, await write(page, [[news]]));
+  // And a component that the page makes when it takes over, because a server has no view of it.
+  const chart = paint({ components: [{ id: 'root', component: 'Card', child: 'trend' }, { id: 'trend', component: 'Trend', points: [1, 2, 3], tone: 'good' }] }, 'chart', REPORTS);
+  await arrive(page, await write(page, [[news], [chart]]));
   const over = await takeOver(page);
-  expect(over).toMatchObject({ served: [{ surfaceId: 's' }], kept: over.nodes, errors: [] });
+  expect(over).toMatchObject({ served: [{ surfaceId: 's' }, { surfaceId: 'chart' }], kept: over.nodes - 1, errors: [] });
+  expect(over.first).toMatchObject({ created: 1, removed: 1 });
   expect(over.first.texts + over.first.attributes).toBeGreaterThan(1);
   const heard = (): Promise<unknown> => page.evaluate(() => [document.querySelector('.a2ui-surface-news')?.textContent ?? null, [...document.querySelectorAll('[aria-live]')].map(region => region.getAttribute('aria-live')).filter(how => how === 'off').length]);
-  // Longer than the page waits before it speaks.
-  await page.waitForTimeout(1_400);
+  // No region is held back for what the takeover wrote, and when the page would speak of something new, it says nothing.
+  await page.waitForTimeout(300);
+  expect(await heard()).toEqual([null, 0]);
+  await page.waitForTimeout(1_100);
   expect(await heard()).toEqual([null, 0]);
   expect(await shown(page)).toContain('7.00');
   await page.evaluate(() => taken.send(rig.messages.components([{ id: 'root', component: 'Column', children: ['said', 'sum', 'when', 'more'] }, { id: 'more', component: 'Button', child: 'word', action: { event: { name: 'more' } } }, { id: 'word', component: 'Text', text: 'More' }])));
@@ -656,6 +668,16 @@ test('a full paint of a surface that was taken over stands where the frame stood
   }, ORDERS);
   expect(seen).toEqual({ gone: true, drawn: true, focused: true, caret: 4, value: 'bread' });
   expect(await standing(page)).toEqual(['above', 's', 'below']);
+  // Deleted for good, and made again in a later turn: it is drawn as any new surface is, and the server's frame is not asked again.
+  const again = await page.evaluate(async paint => {
+    taken.send(rig.messages.remove());
+    await new Promise(resolve => setTimeout(resolve));
+    const none = document.querySelectorAll('section').length;
+    taken.send(paint);
+    return { none, drawn: taken.view('s')?.element === document.querySelector('section'), errors: [...rig.errors] };
+  }, ORDERS);
+  expect(again).toEqual({ none: 0, drawn: true, errors: [] });
+  expect(await standing(page)).toEqual(['above', 'below', 's']);
 });
 
 test('a surface that asks for an approval is not answered by being taken over, and the question below it stays to be answered', async ({ page }) => {

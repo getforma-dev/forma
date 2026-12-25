@@ -32,8 +32,8 @@ export function mountSurface(surface: SurfaceModel<ComponentImplementation>, hos
 
 const labelOf = ({ label, messages }: MountOptions): string => label ?? wordsFor('label', messages).text;
 
-/** A surface that a server drew, as `./adopt` hands it to what draws: its frame on the page, and how the tree takes the nodes in it over. */
-export interface Served {
+/** The frame of a surface that a server drew, as `./adopt` hands it to what draws, and how the tree takes the nodes in it over. */
+export interface ServedFrame {
   readonly element: HTMLElement;
   readonly content: HTMLElement;
   /** Tracked: true until the nodes are taken over. */
@@ -51,10 +51,10 @@ export interface Place {
   readonly place?: ChildNode;
   readonly kept?: Kept | undefined;
   /** Draws in place of `make`: for a surface that a server drew, `./adopt` calls `make` with it. */
-  readonly draw?: (make: (served?: Served) => Mounted) => Mounted;
+  readonly draw?: (make: (served?: ServedFrame) => Mounted) => Mounted;
 }
 
-function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { idPrefix = `a2ui-${surface.id}`, ...options }: MountOptions, voice: Voice, room: Room, kept?: Kept, served?: Served): Mounted {
+function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { idPrefix = `a2ui-${surface.id}`, ...options }: MountOptions, voice: Voice, room: Room, kept?: Kept, served?: ServedFrame): Mounted {
   return createRoot(end => untrack(() => {
     const label = labelOf(options);
     const view = createView(surface, idPrefix, { ...options, label }, served?.adopting, room);
@@ -175,9 +175,7 @@ export function drawSurfaces(
       draw(isNew) {
         // Whoever sends the message must not own what it draws.
         const before = places.get(id);
-        // What a server drew is used once. A comment is taken away by whoever put it there.
-        places.delete(id);
-        const make = (served?: Served): Mounted => createUnownedRoot(() => mount(surface, into, { ...options, ...(label !== undefined && { label: typeof label === 'function' ? label(id) : label }) }, voice, room, before?.kept, served));
+        const make = (served?: ServedFrame): Mounted => createUnownedRoot(() => mount(surface, into, { ...options, ...(label !== undefined && { label: typeof label === 'function' ? label(id) : label }) }, voice, room, before?.kept, served));
         view = before?.draw ? before.draw(make) : make();
         views.set(id, { view, forget });
         if (before?.place?.parentNode === into) before.place.replaceWith(view.element);
