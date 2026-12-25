@@ -9,16 +9,18 @@ import { assertBuilt } from '../../e2e/support/page.js';
 
 const PACKAGE = resolve(import.meta.dirname, '../..');
 
-/** Calls `use` with the folder, which is inside this package, so that its files find what an application installs. */
-export async function withExamples<T>(use: (folder: string) => Promise<T>): Promise<T> {
+/** Writes them into a folder inside this package, so that they find what an application installs. Whoever asks takes the folder away. */
+export async function writeExamples(): Promise<{ folder: string; remove(): void }> {
   assertBuilt();
   const folder = mkdtempSync(join(PACKAGE, 'tests/testing/readme-'));
+  const remove = (): void => rmSync(folder, { recursive: true, force: true });
   try {
     for (const [name, code] of namedExamples(readFileSync(join(PACKAGE, 'README.md'), 'utf8'))) writeFileSync(join(folder, name), code);
     const { default: declared } = await import(pathToFileURL(join(folder, 'catalog.ts')).href) as { default: Parameters<typeof writeCatalog>[0] };
     writeCatalog(declared, folder);
-    return await use(folder);
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
+  } catch (error) {
+    remove();
+    throw error;
   }
+  return { folder, remove };
 }

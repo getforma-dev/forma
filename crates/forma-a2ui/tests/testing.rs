@@ -123,6 +123,18 @@ async fn a_second_surface_comes_and_goes_and_a_page_that_is_loaded_again_has_the
     assert_eq!(page.surface_ids().collect::<Vec<_>>(), ["shopping"]);
 }
 
+/// The page that the browser's inspector recorded had another server. This one takes its requests all the same: the file
+/// has stand-ins for what was said, and what the page can draw is in it as the page said it.
+#[tokio::test]
+async fn a_recording_of_a_page_with_surfaces_is_sent_again() {
+    let file = include_str!("../../../packages/a2ui/tests/fixtures/orders.json");
+    let mut page = TestPage::new(app(), "/agent").header("cookie", "visitor=ada");
+    let answers = page.replay(file).await;
+    assert_eq!(answers.len(), 2);
+    let surfaces = page.activities().map(|it| it.activity_type.as_str());
+    assert_eq!(surfaces.collect::<Vec<_>>(), ["a2ui-surface"]);
+}
+
 /// A page whose agent draws these messages, whatever it is asked.
 fn drawn(messages: Value) -> SurfacePage {
     let answer = move |body: String| async move {

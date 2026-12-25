@@ -53,8 +53,9 @@ export function scriptAgent(...answers: Answer[]): ScriptedAgent {
     requests,
     get open() { return open; },
     answer(...more) { answers.push(...more); },
-    async fetch(_url, init) {
-      const request = JSON.parse(String(init?.body)) as RunAgentInput;
+    async fetch(url, init) {
+      const request = requestIn(init?.body);
+      if (request === undefined) throw new Error(`the scripted agent was asked for something that is no run: ${init?.method ?? 'GET'} ${url instanceof Request ? url.url : String(url)}`);
       requests.push(request);
       const next = answers.shift();
       if (next === undefined) throw new Error(`the script has no answer to request ${requests.length} of the page (run "${request.runId}")`);
@@ -64,6 +65,16 @@ export function scriptAgent(...answers: Answer[]): ScriptedAgent {
       return new Response(play(whole(request, answer), init?.signal, () => { open -= 1; }), { headers: { 'Content-Type': 'text/event-stream' } });
     },
   };
+}
+
+/** The page may ask for other things with the same `fetch`. */
+function requestIn(body: unknown): RunAgentInput | undefined {
+  try {
+    const request = JSON.parse(String(body)) as Partial<RunAgentInput> | null;
+    return typeof request?.threadId === 'string' && typeof request.runId === 'string' ? request as RunAgentInput : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The steps with the start and the end of the run, and with the ids of the request. */

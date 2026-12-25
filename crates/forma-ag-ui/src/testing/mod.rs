@@ -295,15 +295,12 @@ impl TestPage {
     /// The text of the agent's last message. Empty when it has said nothing.
     #[must_use]
     pub fn last_words(&self) -> &str {
-        let said = |message| match message {
-            &Message::Assistant(ref message) => message.content.as_deref(),
-            _ => None,
-        };
         let entries = self.held.thread.entries().iter().rev();
-        entries
-            .map(|entry| &entry.message)
-            .find_map(said)
-            .unwrap_or_default()
+        let mut said = entries.filter_map(|entry| match &entry.message {
+            Message::Assistant(message) => message.content.as_deref(),
+            _ => None,
+        });
+        said.next().unwrap_or_default()
     }
 
     /// The state that the page holds.

@@ -279,6 +279,7 @@ run brings, and it writes what the next request says for A2UI. The server's half
 [`forma-a2ui`](../../crates/forma-a2ui/README.md), and any agent behind upstream's A2UI middleware works too.
 
 ```ts
+// page.ts
 import { activities, createAgUiClient, snapshots, state, text, type RunRequest } from '@getforma/ag-ui';
 import { MessageProcessor, renderSurfaces } from '@getforma/a2ui';
 import { createSurfaceBridge, type BridgeRequest } from '@getforma/a2ui/ag-ui';
@@ -535,23 +536,49 @@ test('a total is as wide as its words', async ({ page }) => {
 This draws the page as it was at the end of it, with what the person had typed:
 
 ```ts
+// orders.test.ts
 import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
 import { basicCatalog } from '@getforma/a2ui/basic';
 import { drawRecording } from '@getforma/a2ui/testing';
 
-const screen = await drawRecording(readFileSync('tests/orders.json', 'utf8'), basicCatalog);
+it('two orders and a note are drawn without a mistake', async () => {
+  const screen = await drawRecording(readFileSync('tests/fixtures/orders.json', 'utf8'), basicCatalog);
+  expect(screen.reports()).toEqual([]);
+  expect(screen.tree().children?.map(({ type, children }) => [type, children?.length])).toEqual([['Text', undefined], ['List', 2], ['TextField', undefined]]);
+  screen.dispose();
+});
 ```
 
-It waits for nothing and throws no report: read `screen.reports()`. To go through a recording step by step, take `replay` of the
+Texts, names and ids in the file are stand-ins, unless you left everything in. To go through a recording step by step, take `replay` of the
 inspector. To give the same run to your whole page, with its client, take
-[`recordedAnswers`](../ag-ui/README.md#test-your-page-without-an-agent) of `@getforma/ag-ui/testing`. For a page with an agent
-that you write yourself, `paint(messages)` makes the event that carries a surface:
+[`recordedAnswers`](../ag-ui/README.md#test-your-page-without-an-agent) of `@getforma/ag-ui/testing`.
+
+**Your whole page** is tested with an agent that you write down, `scriptAgent` of the same entry. `paint(messages)` makes the
+event that carries a surface. The page here is the one of [the section above](#carry-it-on-ag-ui):
 
 ```ts
-import { message, pause, scriptAgent } from '@getforma/ag-ui/testing';
+// page.test.ts, beside page.ts
+import { expect, it, vi } from 'vitest';
+import { message, scriptAgent } from '@getforma/ag-ui/testing';
+import { basicCatalog } from '@getforma/a2ui/basic';
 import { paint } from '@getforma/a2ui/testing';
 
-const agent = scriptAgent([...message('m1', 'Here are your orders.'), pause(500), paint(messages)]);
+it('the page draws what the agent paints, and the next request says what it shows', async () => {
+  const total = { id: 'root', component: 'Button', child: 'word', action: { event: { name: 'refresh' } } };
+  const orders = paint([{ version: '1.0', createSurface: { surfaceId: 'orders', catalogId: basicCatalog.id, components: [total, { id: 'word', component: 'Text', text: '4 orders' }] } }]);
+  const agent = scriptAgent([...message('m1', 'Here are your orders.'), orders], message('m2', 'Nothing is new.'));
+  vi.stubGlobal('fetch', agent.fetch);
+  document.body.innerHTML = '<main></main>';
+
+  await import('./page.js');
+  const main = document.querySelector('main')!;
+  expect(main.textContent).toContain('4 orders');
+  main.querySelector('button')!.click();
+  await vi.waitFor(() => expect(agent.requests).toHaveLength(2));
+  expect(agent.requests[1]?.forwardedProps).toMatchObject({ a2uiAction: { userAction: { name: 'refresh' } }, forma: { surface: { surfaceId: 'orders' } } });
+  vi.unstubAllGlobals();
+});
 ```
 
 A production build of a page that names the entry says so, because it has the whole renderer in it.

@@ -9,7 +9,7 @@ import { message, refuse, scriptAgent, type ScriptedAgent } from '@getforma/ag-u
 import { build } from 'esbuild';
 import ts from 'typescript';
 import { namedExamples } from '../../../scripts/agent-ui-readme.mjs';
-import { withExamples } from '../tests/testing/examples.js';
+import { writeExamples } from '../tests/testing/examples.js';
 import { HERE } from './support/page.js';
 
 const PACKAGE = resolve(import.meta.dirname, '..');
@@ -34,14 +34,15 @@ const serve = async (page: Page, script: string): Promise<void> => void await pa
   return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en"><title>Stage</title><body><script type="module" src="/stage.js"></script>' });
 });
 
-const example = withExamples(async folder => ({ stage: await bundle({ entryPoints: [join(folder, 'stage.ts')] }), spec: readFileSync(join(folder, 'total.spec.ts'), 'utf8') }));
+const { folder, remove } = await writeExamples();
+const [stage, spec] = await bundle({ entryPoints: [join(folder, 'stage.ts')] }).then(script => [script, readFileSync(join(folder, 'total.spec.ts'), 'utf8')] as const).finally(remove);
 
 // The test of the README is one of this file. What is its own is the server that has the page.
 const test = base.extend<{ stage: void }>({
   baseURL: HERE,
-  stage: [async ({ page }, use) => { await serve(page, (await example).stage); await use(); }, { auto: true }],
+  stage: [async ({ page }, use) => { await serve(page, stage); await use(); }, { auto: true }],
 });
-run('total.spec.ts', (await example).spec, { '@playwright/test': { expect, test } });
+run('total.spec.ts', spec, { '@playwright/test': { expect, test } });
 
 base('the page of an application talks to a scripted agent, as the README of @getforma/ag-ui routes it', async ({ page }) => {
   const { answerWith } = run<{ answerWith(page: Page, agent: ScriptedAgent): Promise<void> }>('answer-with.ts', namedExamples(readFileSync(resolve(PACKAGE, '../ag-ui/README.md'), 'utf8')).get('answer-with.ts')!, {});

@@ -351,10 +351,18 @@ fails and names itself.
 `@getforma/a2ui`, with its stand-ins for what was said, and give the file to the agent:
 
 ```ts
+// lost-answer.test.ts
 import { readFileSync } from 'node:fs';
+import { expect, it, vi } from 'vitest';
 import { recordedAnswers, scriptAgent } from '@getforma/ag-ui/testing';
+import { say } from './chat.js';
 
-const agent = scriptAgent(...recordedAnswers(readFileSync('tests/lost-order.json', 'utf8')));
+it('an answer that broke off is no answer', async () => {
+  const agent = scriptAgent(...recordedAnswers(readFileSync('tests/fixtures/lost-answer.json', 'utf8')));
+  vi.stubGlobal('fetch', agent.fetch);
+  expect(await say('Are there two seats?')).toEqual({ status: 'truncated' });
+  vi.unstubAllGlobals();
+});
 ```
 
 The page gets the same events in the same order, without the time between them, and each run ends as it did: also one that was

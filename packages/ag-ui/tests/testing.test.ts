@@ -22,6 +22,15 @@ describe('scriptAgent', () => {
     expect(agent.requests.map(({ runId }) => runId)).toEqual(['r1', 'r2', 'r3']);
   });
 
+  it('says so when the page asks it for something else', async () => {
+    const agent = scriptAgent([]);
+    await expect(agent.fetch('/api/seats')).rejects.toThrow('the scripted agent was asked for something that is no run: GET /api/seats');
+    await expect(agent.fetch(new URL('https://page.test/api'), { method: 'POST', body: '{"seats":2}' })).rejects.toThrow('no run: POST https://page.test/api');
+    // The answer is still there for the request that it is for.
+    expect((await agent.fetch('/run', { body: JSON.stringify(REQUEST) })).status).toBe(200);
+    expect(agent.requests).toEqual([REQUEST]);
+  });
+
   it('puts a run around the steps, with the ids of the request, and leaves a list that begins with one as it is', async () => {
     const question = { type: 'interrupt', interrupts: [{ id: 'i', reason: 'approval' }] } as const;
     const seen = async (answer: Answer) => {

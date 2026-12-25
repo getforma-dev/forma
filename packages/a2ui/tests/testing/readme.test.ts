@@ -1,9 +1,10 @@
 // The tests that the README shows, run as they stand there, for the catalog that the README declares.
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
-import { expect, it } from 'vitest';
-import { withExamples } from './examples.js';
+import { afterAll, expect, it } from 'vitest';
+import { writeExamples } from './examples.js';
 
 const at = (file: string): string => resolve(import.meta.dirname, file).replaceAll('\\', '/');
 
@@ -13,16 +14,22 @@ function errorsOf(files: string[]): string[] {
   const program = ts.createProgram(files, {
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts', 'lib.dom.asynciterable.d.ts'],
     strict: true, noUncheckedIndexedAccess: true, skipLibCheck: true, noEmit: true, types: ['node'], allowImportingTsExtensions: true, resolveJsonModule: true, jsx: ts.JsxEmit.React, jsxFactory: 'h',
-    paths: { ...entries, '@getforma/a2ui': [at('../../src/index.ts')] },
+    paths: { ...entries, '@getforma/a2ui/ag-ui': [at('../../src/ag-ui.ts')], '@getforma/ag-ui': [at('../../../ag-ui/src/index.ts')], '@getforma/ag-ui/testing': [at('../../../ag-ui/src/testing.ts')], '@getforma/a2ui': [at('../../src/index.ts')] },
   });
   return files.flatMap(file => ts.getPreEmitDiagnostics(program, program.getSourceFile(file))).map(({ file, messageText }) => `${file?.fileName.split('/').at(-1)}: ${ts.flattenDiagnosticMessageText(messageText, ' ')}`);
 }
 
-const checked = await withExamples(async folder => {
-  await import(/* @vite-ignore */ join(folder, 'total.test.ts'));
-  const files = ['total.test.ts', 'stage.ts', 'total.spec.ts'].map(name => join(folder, name));
-  expect(files.map(existsSync)).toEqual([true, true, true]);
-  return errorsOf(files);
-});
+// Their tests are tests of this file. One of them loads its page while it runs, so the folder stays until the last is over.
+const TESTS = ['total.test.ts', 'orders.test.ts', 'page.test.ts'];
+const { folder, remove } = await writeExamples();
+afterAll(remove);
+for (const name of TESTS) await import(/* @vite-ignore */ pathToFileURL(join(folder, name)).href);
 
-it('the examples of the README compile in an application', () => { expect(checked).toEqual([]); });
+it('the examples of the README compile in an application', () => {
+  const files = [...TESTS, 'page.ts', 'stage.ts', 'total.spec.ts'].map(name => join(folder, name));
+  expect(files.filter(file => !existsSync(file))).toEqual([]);
+  expect(errorsOf(files)).toEqual([]);
+  // And it would say so.
+  writeFileSync(join(folder, 'wrong.ts'), "import { drawSurface } from '@getforma/a2ui/testing';\ndrawSurface().nothing;");
+  expect(errorsOf([join(folder, 'wrong.ts')]).join()).toContain('Expected 2-3 arguments');
+});

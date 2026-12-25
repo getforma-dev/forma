@@ -19,3 +19,4 @@
 - A `Thread` keeps the state and the activities its runs left, and what `Run::keep` puts there for `TrustedInput::kept`. `TrustedInput::page_shows` says whether a page has the last run, and `answered_history` tells a model of the calls that nobody answered. Messages go by whole turns.
 - `SequenceError::StateTooLarge`: a run cannot send a state of more than 100,000 values, which `@getforma/ag-ui` refuses. `count_values` counts as the page does.
 - The state of a request has room of its own beside the 100,000 values of the rest, so a page can send back every state it accepted.
+- With the feature `testing`, `testing::TestPage` runs a handler in a test as a page would, over a whole conversation. An answer that breaks a rule of the protocol fails and names the event. `replay` sends a run that the inspector of `@getforma/a2ui` recorded (FORMA-526).

@@ -4,3 +4,4 @@ import { vi } from 'vitest';
 // The dialogs and the API of the application, which none of these tests asks.
 Object.assign(globalThis, { api: {}, askThePerson: vi.fn(), decide: vi.fn() });
 await import('readme:chat.test.ts');
+await import('readme:lost-answer.test.ts');
