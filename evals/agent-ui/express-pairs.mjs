@@ -87,10 +87,13 @@ if (command === 'pairs') {
   const runs = readFileSync(rest[0], 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
   // One answer for each request: the first run whose first answer was valid.
   const taken = new Map();
-  for (const run of runs) if (!taken.has(run.request) && run.outcomes[0] === 'valid') taken.set(run.request, run.calls[0].tool[0][1]);
-  console.log(`${taken.size} answers`);
-  write(rest[1], 'ours.json.txt', [...taken.values()].join('\n'));
-  write(rest[1], 'ours.express.txt', [...taken.values()].map(answer => block(JSON.parse(answer).messages, order)).join('\n'));
+  for (const run of runs) if (!taken.has(run.request) && run.outcomes[0] === 'valid') taken.set(run.request, { model: run.model, answer: run.calls[0].tool[0][1] });
+  const answers = [...taken.values()].map(({ answer }) => answer);
+  // The files begin with the smallest model, so most of the sample is its: say so beside the count.
+  const models = [...new Set([...taken.values()].map(({ model }) => model))].map(name => `${name} ${[...taken.values()].filter(({ model }) => model === name).length}`);
+  console.log(`${answers.length} answers: ${models.join(', ')}. ${answers.filter(answer => !answer.includes('\n')).length} are not formatted over several lines.`);
+  write(rest[1], 'ours.json.txt', answers.join('\n'));
+  write(rest[1], 'ours.express.txt', answers.map(answer => block(JSON.parse(answer).messages, order)).join('\n'));
 } else if (command === 'prompts') {
   const document = JSON.parse(read('spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json'));
   const instructions = read('packages/a2ui/src/generated/basic-instructions.md');
