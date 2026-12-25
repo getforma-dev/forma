@@ -6,6 +6,8 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 
 ## [Unreleased]
 
+## [3.2.6]
+
 - `forma mcp` starts in an app whose `admin/` was installed by pnpm, or by npm
   with `install-strategy=linked`. It refused with `CLI-015`, although the CLI
   was inside the app's own `admin/node_modules`.
@@ -20,6 +22,26 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   there.
 - `forma explain CLI-012` names both next lines that the refusal can print, each
   with its case: a page that the browser renders, and a router layout.
+- The CLI suggests `npm ci` only beside a lockfile that npm accepts, and
+  `npm install` elsewhere: where `package-lock.json` is not JSON, for example
+  with merge markers left in it, and where it lags an override, a package linked
+  from a folder of the app, or a package further down. npm refused the `npm ci`
+  that it suggested there, and the same refusal came back.
+- Where esbuild or the compiler is installed and does not load, or the install
+  is older than its lockfile, the suggested install command works in the folder
+  where you ran the CLI: `cd admin && npm ci` at the app root. It was a bare
+  `npm ci`, which fails there, or installs another project. In an app without a
+  lockfile the command is `npm install`, from `forma verify` too.
+- Where `package-lock.json` was made on another platform, as npm 10 writes one,
+  and has no program of esbuild for this machine, `forma check` and
+  `forma verify` say so and give `npx -y npm@11 install`, which completes it.
+  They suggested `npm ci`, which changed nothing.
+- `npx @getforma/cli agents` in an app that pins another CLI version, and has
+  none installed, gives the line that installs the version its rules are for. It
+  gave `npm ci`, which installed the pinned one, and the rules did not fit it.
+- `forma agents --client claude` accepts its own `forma-stack` entry with
+  `--docs-only` after `mcp`, leaves it as it is and refreshes the rules. It
+  refused with `CLI-009`, and its next line took the flag away.
 
 ## [3.2.5]
 

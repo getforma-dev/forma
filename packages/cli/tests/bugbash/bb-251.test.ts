@@ -3,8 +3,8 @@
 // CLI-003 said npm ci. npm refuses that (EUSAGE), since the lockfile does not
 // hold what package.json declares, and running forma again gave the same line.
 // npm ci is now offered only where the two agree, else npm install. A lockfile
-// that cannot be read, or has no entry of the app itself, is not known to
-// disagree.
+// that has no entry of the app itself is not known to disagree; one that is not
+// JSON does, since npm ci refuses it (BB-262).
 
 import { spawnSync } from 'node:child_process';
 import { renameSync, symlinkSync } from 'node:fs';
@@ -98,8 +98,14 @@ describe('BB-251: when the two agree', () => {
     expect(npmInstallVerb(dir)).toBe('ci');
   });
 
+  it('one that is not JSON disagrees', () => {
+    const dir = tempDir();
+    files(dir, TYPED);
+    write(path.join(dir, 'package-lock.json'), '{ "packages": ');
+    expect(npmInstallVerb(dir)).toBe('install');
+  });
+
   it.each([
-    ['one that forma cannot read', '{ "packages": '],
     ['one with no entry of the app itself', '{"lockfileVersion":3,"packages":{}}'],
     ['one of lockfile version 1', '{"lockfileVersion":1,"dependencies":{}}'],
   ])('%s is not known to disagree', (_name, lock) => {

@@ -213,10 +213,19 @@ describe('forma agents --client vscode', () => {
     }
   });
 
+  it('takes the entry with --docs-only after mcp, as the README gives it, for its own', () => {
+    const root = app();
+    const theirs = JSON.stringify({ mcpServers: { 'forma-stack': { type: 'stdio', command: 'node', args: [...ROOT_ARGS, '--docs-only'] } } });
+    put(root, '.mcp.json', theirs);
+    for (const client of ['claude', 'vscode'] as const) expect(agents(root, { client }).exit).toBe(0);
+    expect(read(root, '.mcp.json')).toBe(theirs);
+    expect(existsSync(path.join(root, 'AGENTS.md'))).toBe(true);
+  });
+
   it('refuses any other difference with CLI-009, as claude does, and writes nothing', () => {
     for (const entry of [
       { command: 'npx', args: ROOT_ARGS },
-      { command: 'node', args: [...ROOT_ARGS, '--docs-only'] },
+      { command: 'node', args: [...ROOT_ARGS, '--read-only'] },
       { type: 'sse', command: 'node', args: ROOT_ARGS },
       { command: 'node', args: ROOT_ARGS, env: { A: 'b' } },
     ]) {

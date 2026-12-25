@@ -34,8 +34,8 @@ import { escapeInvisible, projectText, quoteArg, stripUnsafe } from './render.js
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
 import { assertVersionsMatch, hoistedNext, installedAbove, lockedVersions, majorMinor, nextLinesFor, olderVersion, ownPackageDir, projectMinor, readVersions, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
-import { declaresPackage, includeDev, leftOut, notReadInfo, npmInstallVerb, npmLine, npxLine, readContained, readJsonFile } from './project.js';
-import { rangeAdmitsMinor } from './semver-range.js';
+import { declaresPackage, includeDev, notReadInfo, npmInstallVerb, npmLine, npxLine, readContained, readJsonFile, reinstallLine, type Project } from './project.js';
+import { npmAdmits, rangeAdmitsMinor } from './semver-range.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop', 'cursor', 'vscode'] as const;
 export type Client = (typeof CLIENTS)[number];
@@ -322,9 +322,10 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 }
 
 /**
- * Whether an existing forma-stack entry is ours: the same command and args;
- * other keys only `type: "stdio"` or an empty `env` (what `claude mcp add`
- * writes for the same launch).
+ * Whether an existing forma-stack entry is ours: the same command and args,
+ * with or without the README's --docs-only after them (BB-270); other keys
+ * only `type: "stdio"` or an empty `env` (what `claude mcp add` writes for the
+ * same launch).
  */
 function sameEntry(existing: unknown, ours: McpEntry): existing is Record<string, unknown> {
   if (!isPlainObject(existing)) return false;
@@ -338,8 +339,8 @@ function sameEntry(existing: unknown, ours: McpEntry): existing is Record<string
   return (
     existing.command === ours.command &&
     Array.isArray(args) &&
-    args.length === ours.args.length &&
-    args.every((a, i) => a === ours.args[i])
+    (args.length === ours.args.length || (args.length === ours.args.length + 1 && args.at(-1) === '--docs-only')) &&
+    ours.args.every((a, i) => a === args[i])
   );
 }
 
@@ -565,14 +566,14 @@ function installedCore(root: string): string | null {
   return isPlainObject(pkg) && typeof pkg.version === 'string' ? pkg.version : null;
 }
 
-/** The range admin/package.json declares for @getforma/core, or null when it declares none. */
-function declaredRange(root: string): string | null {
+/** The range admin/package.json declares for a package, @getforma/core if none is named, or null when it declares none. */
+function declaredRange(root: string, name = '@getforma/core'): string | null {
   const read = readJsonFile(path.join(root, 'admin', 'package.json'));
   const pkg = read.ok ? read.value : null;
   if (!isPlainObject(pkg)) return null;
   for (const field of ['dependencies', 'devDependencies']) {
     const deps = pkg[field];
-    const spec = isPlainObject(deps) ? deps['@getforma/core'] : undefined;
+    const spec = isPlainObject(deps) ? deps[name] : undefined;
     if (typeof spec === 'string') return aliasedRange(spec);
   }
   return null;
@@ -627,13 +628,12 @@ function blockCli(root: string): string | null {
  * npm ci would bring this CLI back, so the block is judged as before, and the
  * caller gives newerStampInfo's line.
  */
-function refuseOlderCli(root: string, cliVersion: string): void {
-  const npmDir = path.join(root, 'admin');
-  const locked = lockedVersions({ root, mode: 'stack', npmDir })?.('@getforma/cli') ?? null;
+function refuseOlderCli(project: Project, cliVersion: string, cwd: string = project.npmDir): void {
+  const locked = lockedVersions(project)?.('@getforma/cli') ?? null;
   if (locked === null || !olderVersion(cliVersion, locked)) return;
-  const dev = includeDev(npmDir);
+  const { cause, line, next, why } = reinstallLine(project.npmDir, { project, cwd });
   // The lock's version is read from the project, so the message is marked as CLI-001's is.
-  throw new CliRefusal('CLI-003', `This CLI is @getforma/cli ${cliVersion}, older than the ${locked} that admin/package-lock.json gives: the install is stale; run the next line in admin/${leftOut(dev)}`, [`npm ci${dev}`], {
+  throw new CliRefusal('CLI-003', `This CLI is @getforma/cli ${cliVersion}, older than the ${locked} that admin/package-lock.json gives: the install is stale; ${cause}run ${line} in admin/${why}`, [next], {
     untrusted_fields: ['message'],
   });
 }
@@ -643,6 +643,19 @@ function newerStampInfo(root: string, cliVersion: string): string[] {
   const stamped = blockCli(root);
   if (stamped === null || !olderVersion(cliVersion, stamped)) return [];
   return [`the block in AGENTS.md was written by a newer @getforma/cli (cli=${projectText(stamped, 60)}); this CLI, ${cliVersion}, writes its own block`];
+}
+
+/**
+ * Whether the app's own install brings a CLI other than `cliVersion` (BB-268),
+ * so that the rules written now would not fit it: by the lockfile, where what
+ * it gives is in the declared range, else by that range. A request that is no
+ * range is not known to.
+ */
+function bringsOtherCli(project: Project, cliVersion: string): boolean {
+  const range = declaredRange(project.root, '@getforma/cli') ?? '';
+  const locked = (lockedVersions(project, 'npm-shrinkwrap.json') ?? lockedVersions(project))?.('@getforma/cli') ?? null;
+  if (locked !== null && npmAdmits(range, locked) !== false) return locked !== cliVersion;
+  return npmAdmits(range, cliVersion) === false;
 }
 
 // ---------------------------------------------------------------------------
@@ -683,7 +696,7 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
     assertVersionsMatch(report);
   }
   // On purpose after the core gates: an installed core of another minor is CLI-001 even when this CLI is also older than the lock.
-  refuseOlderCli(root, opts.cliVersion);
+  refuseOlderCli(project, opts.cliVersion, opts.cwd);
   const info = newerStampInfo(root, opts.cliVersion);
   const block = renderBlock(opts.cliVersion);
   // A file over the read cap is never read (BB-032), and nothing can be
@@ -783,7 +796,7 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   const restore = `${npmInstallVerb(npmDir)}${dev}`;
   let line: string | null;
   if (opts.check) line = client === undefined || cli ? null : declared === null ? restore : install;
-  else line = declared === false ? install : cli ? null : restore;
+  else line = declared === false ? install : cli ? null : declared && bringsOtherCli(project, opts.cliVersion) ? install : restore;
   // In a workspace that hoists Forma, npm ci changes nothing: the version gate's own line stands in (BB-196).
   const hoisted = hoistedNext(npmDir);
   const lines = hoisted === null ? (line === null ? [] : [line]) : opts.check && client === undefined ? [] : hoisted;

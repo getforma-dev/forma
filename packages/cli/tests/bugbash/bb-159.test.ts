@@ -17,19 +17,19 @@ describe("BB-159: esbuild's own program is not there for this machine", () => {
     ['not installed', `Error: The package "@esbuild/darwin-arm64" could not be found, and is needed by esbuild.\n\nIf you are installing esbuild with npm, make sure\n${STACK}`, 'The package "@esbuild/darwin-arm64" could not be found, and is needed by esbuild'],
     ['of another version', `Error: Cannot start service: Host version "0.28.2" does not match binary version "0.25.0"\n${STACK}`, 'Host version "0.28.2" does not match binary version "0.25.0"'],
   ] as const) {
-    it(`${what}: CLI-003 with esbuild's words, exit 3, next npm ci`, async () => {
+    it(`${what}: CLI-003 with esbuild's words, exit 3, next npm install`, async () => {
       const r = await verify(stackApp(fails(stderr)), 'build');
       expect(r.data.diagnostics.map((d) => [d.layer, d.code])).toEqual([['build', 'CLI-003']]);
       expect(r.data.diagnostics[0].message).toContain(JSON.stringify(said).slice(1, -1));
-      expect(r.data.next).toEqual(['npm ci in admin/ (with network approval), then forma verify again']);
+      expect(r.data.next).toEqual(['npm install in admin/ (with network approval), then forma verify again']);
       expect(r.data.steps).toEqual({ build: 'failed' });
       expect(r.exit).toBe(3);
     }, 60_000);
   }
 
-  it('a TypeScript-only app: npm ci in the app root', async () => {
+  it('a TypeScript-only app: npm install in the app root', async () => {
     const r = await verify(tsOnlyApp(fails(OTHER)), 'full');
-    expect(r.data.next).toEqual(['npm ci in the app root (with network approval), then forma verify again']);
+    expect(r.data.next).toEqual(['npm install in the app root (with network approval), then forma verify again']);
     expect(r.exit).toBe(3);
   }, 60_000);
 

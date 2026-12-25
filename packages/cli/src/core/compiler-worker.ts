@@ -24,6 +24,7 @@ import { parentPort } from 'node:worker_threads';
 import { CliRefusal } from './codes.js';
 import { checkEntry, errnoOf, noHandleLeft, transformVerdict, type LoadedCompiler } from './compiler.js';
 import type { WorkerReply, WorkerRequest } from './compiler-host.js';
+import type { RunsIn } from './project.js';
 import type { OddWhy } from './source-guard.js';
 import { sessionToolchain } from './toolchain.js';
 
@@ -65,21 +66,21 @@ async function load<T>(pending: Promise<T>): Promise<T> {
 }
 
 /** The app's compiler, as this thread loaded it: its toolchain has no worker of its own. */
-function loadedCompiler(npmDir: string): Promise<{ compiler: LoadedCompiler | null; reason?: string }> {
-  return load(toolchain.compiler(npmDir) as Promise<{ compiler: LoadedCompiler | null; reason?: string }>);
+function loadedCompiler({ npmDir, at }: { npmDir: string; at?: RunsIn }): Promise<{ compiler: LoadedCompiler | null; reason?: string }> {
+  return load(toolchain.compiler(npmDir, at) as Promise<{ compiler: LoadedCompiler | null; reason?: string }>);
 }
 
 async function compilerFacts(req: Extract<WorkerRequest, { kind: 'compiler' }>): Promise<WorkerReply> {
-  const { compiler, reason } = await loadedCompiler(req.npmDir);
+  const { compiler, reason } = await loadedCompiler(req);
   if (!compiler) return { id: req.id, kind: 'compiler', compiler: null, ...(reason !== undefined ? { reason } : {}) };
   const { version, file, reportsReactiveReads, rows } = compiler;
   return { id: req.id, kind: 'compiler', compiler: { version, file, reportsReactiveReads, rows: [...(rows ?? [])] } };
 }
 
 async function entry(req: Extract<WorkerRequest, { kind: 'entry' }>): Promise<WorkerReply> {
-  const { compiler, reason } = await loadedCompiler(req.npmDir);
+  const { compiler, reason } = await loadedCompiler(req);
   if (!compiler) return { id: req.id, kind: 'failed', message: `the compiler worker has no compiler: ${reason}` };
-  const esbuild = await load(toolchain.esbuild(req.npmDir));
+  const esbuild = await load(toolchain.esbuild(req.npmDir, req.at));
   const unread: Array<{ file: string; why: OddWhy }> = [];
   let stalledMs: number | undefined;
   let machine: string | undefined;
@@ -90,6 +91,7 @@ async function entry(req: Extract<WorkerRequest, { kind: 'entry' }>): Promise<Wo
       onStalled: (_page, ms) => void (stalledMs = ms ?? req.deadlineMs),
       onMachine: (_page, errno) => void (machine = errno),
       lateError: () => caughtSince(since),
+      ...(req.at ? { at: req.at } : {}),
     });
     return {
       id: req.id,
