@@ -7,7 +7,7 @@ import { createEffect, createSignal, hydrateIsland } from '@getforma/core';
 import { isObject, own } from '../engine/json.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import { CONTENT } from './dialog.js';
-import { drawRoot } from './kernel.js';
+import { drawRoot, type Position } from './kernel.js';
 import { drawSurfaces, type Mounted, type Place, type SurfaceView } from './mount.js';
 import type { ComponentImplementation, MountOptions } from './types.js';
 
@@ -194,7 +194,8 @@ export function hydrateSurfaces(
             // 4.
             const enterAgain = takeOut(content);
             kernel.computed = new Set(Array.isArray(computed) ? computed.map(each => `${BASIC} ${each}`) : []);
-            let drawn: ReturnType<typeof drawRoot> | undefined;
+            /** What the tree holds. Its nodes are on the page already, so there is nothing to put there. */
+            const drawn: { node: Node; instances: Position } = { node: new DocumentFragment(), instances: () => [] };
             try {
               hydrateIsland(() => {
                 // Core does not tell its caller of a refusal (FORMA-571). An effect starts only when the nodes are taken,
@@ -206,14 +207,14 @@ export function hydrateSurfaces(
                     queueMicrotask(() => { if (frame.isConnected) mountOver(); });
                   };
                 });
-                drawn = drawRoot(kernel);
-                return drawn.node;
+                const { node, instances } = drawRoot(kernel);
+                drawn.instances = instances;
+                return node;
               }, content);
             } catch {
               // A refusal like any other. The page's own drawing meets the same fault, and reports it.
             }
             kernel.computed = undefined;
-            drawn ??= { node: content, instances: () => [] };
             if (!isLive) return drawn;
             if (name.textContent !== kernel.label) {
               name.textContent = kernel.label;

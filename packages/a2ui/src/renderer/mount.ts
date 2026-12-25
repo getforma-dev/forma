@@ -38,7 +38,7 @@ export interface Served {
   readonly content: HTMLElement;
   /** Tracked: true until the nodes are taken over. */
   readonly adopting: () => boolean;
-  /** Draws the root of `view` as `drawRoot` does, in a way that takes the nodes over, and gives what that gave. */
+  /** Draws the root of `view` as `drawRoot` does, in a way that takes the nodes of `content` over. The `node` that it gives is put at the end of them: an empty fragment. */
   take(view: View): ReturnType<typeof drawRoot>;
 }
 
@@ -115,7 +115,7 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
       for (const type of presses) document.removeEventListener(type, press, { capture: true });
     });
     const { node, instances } = served?.take(view) ?? drawRoot(view);
-    if (!served) content.append(node);
+    content.append(node);
     if (!gone) {
       // The status is not moved to the end instead: it is a live region, which a screen reader may read again or lose.
       if (!served) host.insertBefore(element, endOf(host));
