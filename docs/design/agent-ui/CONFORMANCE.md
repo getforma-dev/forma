@@ -124,14 +124,14 @@ Each must find no difference:
 | Upstream's examples | 43 | 42 | 42 | 42 | 42 |
 | Upstream's cases for a renderer, after each step | 37 | 24 | 24 | 24 | 24 |
 | The catalogs of an application | 16 | 16 | 16 | 16 | 16 |
-| What random surfaces found, made small | 13 | 13 | 13 | 13 | 13 |
+| What random surfaces found, made small | 15 | 15 | 15 | 15 | 15 |
 | Random surfaces | 240 | 240 | 240 | 240 | 240 |
-| All | 503 | 486 | 486 | 486 | 486 |
+| All | 505 | 488 | 488 | 488 | 488 |
 
 - The server writes only a surface that is whole. The others are surfaces that are still arriving, that hold components nobody refers to, or that need a catalog, a component or a function that is not there.
 - **Random surfaces** are made from the documents of three catalogs, with bindings, templates with and without keys, checks, calls in calls, states, choices, and texts in several scripts and with markup in them. The number of one is its seed. Each run takes the first 240. `FORMA_PARITY=1000` takes a thousand, or any other number. A surface with a difference is made as small as it goes before it is reported.
 - **The comparisons can fail.** A test puts faults into the HTML and into the page: an attribute more, less or other, a text, a marker, an order, a key, a node, or what stands in a field. The first comparison finds 710, the second 762 and the third 222, and none is missed. Each judges as it does for the gate. Core keeps three kinds by its contract, so the second cannot find them: an attribute that the page does not describe and rows in another order are found by the third, and rows without a key by the first.
-- **Only the first comparison sees a wrong attribute that the page puts right**, such as an `aria-description`: core does not compare what the page does not describe. Until the page takes over, and with scripts off, a person is told the wrong thing. So the first comparison does not take what the page writes later for a reason, and a second test holds it to every attribute of every surface that somebody wrote: less, other, or one more, 34,044 faults in all.
+- **Only the first comparison sees a wrong attribute that the page puts right**, such as an `aria-description`: core does not compare what the page does not describe. Until the page takes over, and with scripts off, a person is told the wrong thing. So the first comparison does not take what the page writes later for a reason, and a second test holds it to every attribute of every surface that somebody wrote: less, other, or one more, 34,237 faults in all.
 - A Button in a Button is the one arrangement that is refused on purpose: the parser takes the two apart ([SSR.md](SSR.md) section 2). The page then draws the surface itself, and a test holds that.
 
 **What a server leaves out** is a list in `packages/a2ui/e2e/support/parity/rules.ts`. Each entry has its reason and the section that decides it, and each is used by a surface above. Nothing else may differ.
@@ -157,7 +157,7 @@ Each must find no difference:
 |---|---|---|---|
 | Amount | 2 | 1 | an element |
 | AudioPlayer | 12 | 0 | `aria-labelledby`, `data-state`, `hidden`, `lang`, `src`, a text |
-| Button | 95 | 89 | `aria-describedby`, `aria-description`, a text |
+| Button | 97 | 90 | `aria-describedby`, `aria-description`, a text |
 | Card | 116 | 116 | Nothing |
 | CheckBox | 17 | 16 | `aria-describedby`, `aria-description` |
 | ChoicePicker | 27 | 0 | `aria-describedby`, `aria-description`, `aria-label`, `aria-labelledby`, `checked`, `id` |
@@ -166,7 +166,7 @@ Each must find no difference:
 | Divider | 26 | 26 | Nothing |
 | Entry | 2 | 1 | a text |
 | Icon | 131 | 129 | `aria-hidden`, `d` |
-| Image | 55 | 1 | `alt`, `data-state`, `src` |
+| Image | 57 | 1 | `alt`, `data-state`, `src` |
 | Level | 1 | 0 | `step` |
 | List | 16 | 16 | Nothing |
 | Modal | 14 | 8 | `role`, `tabindex` |
@@ -176,13 +176,13 @@ Each must find no difference:
 | Player | 1 | 1 | Nothing |
 | Popup | 1 | 1 | Nothing |
 | Reference | 1 | 1 | Nothing |
-| Row | 170 | 170 | Nothing |
+| Row | 172 | 172 | Nothing |
 | Sections | 1 | 1 | Nothing |
 | Sheet | 2 | 1 | `hidden` |
 | Slider | 13 | 0 | `aria-describedby`, `aria-description`, `aria-valuetext`, `data-empty`, `step` |
 | SummaryTable | 1 | 1 | Nothing |
 | Tabs | 10 | 0 | `aria-controls`, `aria-labelledby`, `id` |
-| Text | 573 | 537 | a text |
+| Text | 577 | 541 | a text |
 | TextField | 35 | 24 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
 | Trend | 1 | 0 | an element |
 | Video | 11 | 1 | `data-state`, `hidden`, `lang`, `poster`, `src`, a text |

@@ -140,5 +140,9 @@ export function found(): Surface[] {
     ...(['checkbox', 'chips'] as const).map(displayStyle => basic(`two-chosen-${displayStyle}`, [{ id: 'root', component: 'ChoicePicker', displayStyle, options: ['a', 'b', 'c'].map(value => ({ label: value.toUpperCase(), value })), value: at('/chosen') }], { chosen: ['b', 'a'] })),
     // What stands around a label is no reason to leave the label to the page.
     basic('label-with-spaces', [{ ...button('words'), '@accessibility': { label: '\u00a0Send\ufeff' } }, { id: 'words', component: 'Text', text: 'Send' }]),
+    // The page writes the words of a picture late, and the button was not told of it. Its own words stand apart then, and only a page that mounted read them again.
+    ...([['described', { description: 'It costs nothing.' }], ['empty', {}]] as const).map(([id, said]) => basic(`picture-between-words-${id}`, [
+      button('row', { '@accessibility': said }), { id: 'row', component: 'Row', children: ['buy', 'image', 'milk'] }, { id: 'buy', component: 'Text', text: 'Buy' }, { ...image, description: 'fresh' }, { id: 'milk', component: 'Text', text: 'milk' },
+    ])),
   ];
 }
