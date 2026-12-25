@@ -31,8 +31,15 @@ test('every surface of the gallery is taken over with every node that arrived', 
       return { id, refused: String(error).slice(0, 80) };
     }
   }), [ENTRIES, SETTINGS] as const);
+  /** The data of each surface as its messages make it, with nothing drawn. */
+  const data = await page.evaluate(entries => entries.map(({ id, messages }) => {
+    const { processor, host, send } = rig.stage();
+    host.remove();
+    send(...messages ?? []);
+    return [id, JSON.stringify(processor.surface(id)?.dataModel.get('/'))] as const;
+  }), ENTRIES);
   const served = written.filter((each): each is { id: string; html: string } => 'html' in each);
-  const seen = { first: [] as ({ id: string; lost: number; refusal?: string } & Counts)[], later: [] as ({ id: string } & Counts)[], errors: [] as string[], reports: [] as string[] };
+  const seen = { first: [] as ({ id: string; lost: number; refusal?: string; data: string } & Counts)[], later: [] as ({ id: string } & Counts)[], errors: [] as string[], reports: [] as string[] };
   // An engine holds 32 surfaces, so a document brings no more.
   for (let from = 0; from < served.length; from += 32) {
     await arrive(page, served.slice(from, from + 32).map(({ html }) => html).join(''), { policy: `${SERVER_POLICY}; img-src 'self'; media-src 'self'` });
@@ -41,7 +48,7 @@ test('every surface of the gallery is taken over with every node that arrived', 
       const all = (node: Node): Node[] => [node, ...[...node.childNodes].flatMap(all)];
       const before = frames.map(frame => ({ id: frame.dataset.a2uiSurface!, nodes: all(frame), count: rig.counter(frame) }));
       const taken = rig.take(undefined, {}, settings);
-      const first = before.map(({ id, nodes, count }) => ({ id, ...count(), lost: nodes.filter(node => !node.isConnected).length, ...taken.served.filter(({ surfaceId, refusal }) => surfaceId === id && refusal).map(({ refusal }) => ({ refusal: refusal! }))[0] }));
+      const first = before.map(({ id, nodes, count }) => ({ id, ...count(), data: JSON.stringify(taken.processor.surface(id)?.dataModel.get('/')), lost: nodes.filter(node => !node.isConnected).length, ...taken.served.filter(({ surfaceId, refusal }) => surfaceId === id && refusal).map(({ refusal }) => ({ refusal: refusal! }))[0] }));
       await new Promise(resolve => setTimeout(resolve, 300));
       return { first, later: before.map(({ id, count }) => ({ id, ...count() })), errors: [...rig.errors], reports: taken.codes() };
     }, SETTINGS);
@@ -57,6 +64,11 @@ test('every surface of the gallery is taken over with every node that arrived', 
   expect(seen.errors).toEqual([]);
   // Every node that arrived is still there, and none was moved.
   expect(seen.first.filter(({ lost, removed, moved }) => lost + removed + moved > 0).map(({ id }) => id)).toEqual([]);
+
+  // Nobody has touched a field, so nothing is answered: also where a browser shows another value than the agent sent,
+  // as it does for a slider without one.
+  expect(data.filter(([, json]) => json !== undefined && json !== '{}').length).toBeGreaterThan(60);
+  expect(seen.first.map(({ id, data }) => [id, data])).toEqual(data);
 
   const entry = new Map(ENTRIES.map(each => [each.id, each]));
   const holds = (id: string, ...words: string[]): boolean => words.some(word => JSON.stringify(entry.get(id)!.messages).includes(word));

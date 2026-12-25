@@ -5,7 +5,7 @@ import type { Counts, Rig } from './pages/rig.js';
 import { CDN, HERE, POLICY, expect, test } from './support/page.js';
 import { arrive, start, write } from './support/served.js';
 declare const rig: Rig;
-declare global { var taken: ReturnType<Rig['take']> }
+declare global { var taken: ReturnType<Rig['take']>; var served: Element }
 
 const dom = (counts: Partial<Counts> = {}): Counts => ({ created: 0, removed: 0, moved: 0, texts: 0, attributes: 0, ...counts });
 
@@ -237,6 +237,65 @@ test('the radio button that a person chose before the scripts load is the one th
   expect(await seen()).toEqual([[false, true, false], ['b'], 'b']);
   await page.getByLabel('C', { exact: true }).check();
   expect(await seen()).toEqual([[false, false, true], ['c'], 'c']);
+});
+
+test('a field that nobody touched is no answer, also where the browser shows another value than the agent sent', async ({ page }) => {
+  const dataModel = { high: 30, between: 4, lines: 'one\ntwo', drink: 'coffee', both: ['a', 'b'], note: '' };
+  const option = (value: string): object => ({ label: value, value });
+  const form = paint({
+    dataModel,
+    components: [
+      { id: 'root', component: 'Column', children: ['none', 'high', 'between', 'lines', 'drink', 'both', 'note'] },
+      { id: 'none', component: 'Slider', label: 'None', min: 0, max: 100, value: at('/none') },
+      { id: 'high', component: 'Slider', label: 'High', min: 0, max: 10, value: at('/high') },
+      { id: 'between', component: 'Slider', label: 'Between', min: 0, max: 9, steps: 3, value: at('/between') },
+      { id: 'lines', component: 'TextField', label: 'Lines', value: at('/lines') },
+      { id: 'drink', component: 'Choice', label: 'Drink', value: at('/drink') },
+      { id: 'both', component: 'ChoicePicker', label: 'Both', variant: 'mutuallyExclusive', options: [option('a'), option('b')], value: at('/both') },
+      { id: 'note', component: 'TextField', label: 'Note', value: at('/note') },
+    ],
+  }, 's', OWN);
+  const html = await write(page, [[form]]);
+  const fields = (): Promise<string[]> => page.locator('input:not([type=radio]), select').evaluateAll(all => all.map(field => (field as HTMLInputElement).value));
+  const checked = (): Promise<boolean[]> => page.locator('input[type=radio]').evaluateAll(all => all.map(field => (field as HTMLInputElement).checked));
+  await arrive(page, html);
+  // What the browser makes of each, and once the page knows its steps, of the third. Only the last is what the data holds.
+  expect(await fields()).toEqual(['50', '10', '4', 'onetwo', 'tea', '']);
+  // Of two that the server marked where one can be chosen it checks the last. The page takes the first, as in any surface.
+  expect(await checked()).toEqual([false, true]);
+  const over = await takeOver(page);
+  expect(over).toMatchObject({ served: [{ surfaceId: 's' }], kept: over.nodes, errors: [] });
+  const data = (): Promise<unknown> => page.evaluate(() => taken.processor.surface('s')!.dataModel.get('/'));
+  expect(await data()).toEqual(dataModel);
+  expect(await fields()).toEqual(['50', '10', '3', 'onetwo', 'tea', '']);
+  expect(await checked()).toEqual([true, false]);
+  // What a person did to such a field is an answer, and still the only one.
+  await arrive(page, html, { script: false });
+  await page.getByLabel('None').press('ArrowRight');
+  await page.getByLabel('Lines').fill('three');
+  await page.getByLabel('a', { exact: true }).check();
+  await start(page);
+  expect(await takeOver(page)).toMatchObject({ served: [{ surfaceId: 's' }], errors: [] });
+  expect(await data()).toEqual({ ...dataModel, none: expect.closeTo(51, 0), lines: 'three', both: ['a'] });
+  expect(await checked()).toEqual([true, false]);
+});
+
+test('an edit is entered again when the page has taken over: the component knows it, and what had to wait is there', async ({ page }) => {
+  const form = paint({ dataModel: { name: '', amount: 7 }, components: [
+    { id: 'root', component: 'Column', children: ['name', 'sum', 'late'] }, { id: 'name', component: 'Field', label: 'Name', value: at('/name') },
+    { id: 'sum', component: 'Text', text: { '@call': 'formatNumber', args: { value: at('/amount'), decimals: 2 } } }, { id: 'late', component: 'Probe', text: 'made by the page' },
+  ] }, 's', OWN);
+  await arrive(page, await write(page, [[form]]), { script: false });
+  await page.getByLabel('Name').fill('Ada');
+  await start(page);
+  const seen = await page.evaluate(() => {
+    const there: unknown[] = [];
+    document.addEventListener('input', () => there.push([document.querySelector('.a2ui-text')!.textContent, document.querySelector('output')?.title]));
+    rig.runs.clear();
+    globalThis.taken = rig.take();
+    return { there, adopting: rig.runs.get('input while adopting'), served: taken.served, errors: [...rig.errors], value: document.querySelector('input')!.value };
+  });
+  expect(seen).toEqual({ there: [['7.00', 'made by the page']], adopting: 0, served: [{ surfaceId: 's' }], errors: [], value: 'Ada' });
 });
 
 test('an input method that is under way is cut when the page takes over: what it had composed stays as text, and the next key starts anew', async ({ page }) => {
@@ -560,6 +619,28 @@ test('a page under a policy that lets no element have a style attribute, with Tr
   expect(problems).toEqual([]);
 });
 
+test('names in the block that are no names, or name nothing, make no difference: the surface is taken over, and so is the one after it', async ({ page }) => {
+  const sum = { '@call': 'formatString', args: { value: 'Total ${/amount}' } };
+  const figures = (surfaceId: string): object => paint({ dataModel: { amount: 7, note: '' }, components: [
+    { id: 'root', component: 'Column', children: ['sum', 'note'] }, { id: 'sum', component: 'Text', text: sum }, { id: 'note', component: 'TextField', label: `Note ${surfaceId}`, value: at('/note') },
+  ] }, surfaceId);
+  const deep = `${'['.repeat(100_000)}${']'.repeat(100_000)}`;
+  const names = `[{"toString":1,"valueOf":1},${deep},null,7,["formatNumber"],"noSuchFunction","__proto__","formatString"]`;
+  const [first, second] = [await write(page, [[figures('s')]], { block: { computed: ['HERE'] } }), await write(page, [[figures('other')]])];
+  // The server worked the sentence out, so its name in the list has to be read among the rest.
+  const html = first.replace('["HERE"]', () => names).replace(/(data-a2ui-id="sum"[^>]*><!--f:t0-->)\u200b/, '$1Total 7');
+  expect(html).toContain('Total 7<!--');
+  await arrive(page, html + second, { script: false });
+  await page.getByLabel('Note s').fill('typed');
+  await start(page);
+  const over = await takeOver(page);
+  expect(over).toMatchObject({ first: { created: 0, removed: 0, texts: 0 }, served: [{ surfaceId: 's' }, { surfaceId: 'other' }], kept: over.nodes, errors: [] });
+  expect(await page.evaluate(() => [document.querySelector('input')!.value, taken.processor.surface('s')!.dataModel.get('/note')])).toEqual(['typed', 'typed']);
+  // One that is no list is as an empty one: the page works everything out itself.
+  await arrive(page, await write(page, [[figures('s')]], { block: { computed: { length: 1, 0: 'formatString' } } }));
+  expect(await takeOver(page)).toMatchObject({ first: dom({ texts: 1 }), served: [{ surfaceId: 's' }], errors: [] });
+});
+
 test('a component without a view is an empty box in the first HTML, and one element is put in its place when the page has taken over', async ({ page }) => {
   const report = paint({ components: [{ id: 'root', component: 'Card', child: 'trend' }, { id: 'trend', component: 'Trend', points: [1, 2, 3], tone: 'good' }] }, 's', REPORTS);
   const html = await write(page, [[report]]);
@@ -653,11 +734,13 @@ test('a dialog of a page that took over opens over the frame that the server wro
 });
 
 test('a full paint of a surface that was taken over stands where the frame stood, and the person is in the same field', async ({ page }) => {
-  await arrive(page, await write(page, [[ORDERS]]), { body: BETWEEN });
-  await takeOver(page);
+  await arrive(page, await write(page, [[ORDERS]]), { body: BETWEEN, script: false });
+  // Already there when the script arrives, and nothing that they do later says so again.
   await page.getByLabel('Note').click();
   await page.keyboard.type('bread');
   await page.keyboard.press('ArrowLeft');
+  await start(page);
+  await takeOver(page);
   const seen = await page.evaluate(paint => {
     const served = document.querySelector('section')!;
     // As the bridge paints what it does not keep: the surface is deleted and made again in one message.
@@ -679,6 +762,51 @@ test('a full paint of a surface that was taken over stands where the frame stood
   }, ORDERS);
   expect(again).toEqual({ none: 0, drawn: true, errors: [] });
   expect(await standing(page)).toEqual(['above', 'below', 's']);
+});
+
+test('where a person was before the scripts load is known afterwards: the field that they are in and how far each box is scrolled', async ({ page }) => {
+  const lines = Array.from({ length: 60 }, (_, index) => `line ${index}`).join('\n');
+  const rows = Array.from({ length: 60 }, (_, index) => ({ name: `Row ${index}` }));
+  const form = (dataModel: object): Record<string, unknown> => paint({ dataModel: { rows, ...dataModel }, components: [
+    { id: 'root', component: 'Column', children: ['list', 'story', 'other', 'calls'] }, { id: 'calls', component: 'Calls' }, { id: 'list', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'Text', text: at('name') },
+    { id: 'story', component: 'TextField', label: 'Story', variant: 'longText', value: at('/story') }, { id: 'other', component: 'TextField', label: 'Other', variant: 'longText', value: at('/other') },
+  ] }, 's', OWN);
+  await arrive(page, await write(page, [[form({ story: 'Once', other: lines })]]), { script: false });
+  const style = (): Promise<void> => page.evaluate(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('.a2ui-list, textarea { display: block; height: 100px; overflow: auto } .a2ui-text { display: block }');
+    document.adoptedStyleSheets = [sheet];
+  });
+  await style();
+  await page.getByLabel('Story').fill(lines);
+  await page.evaluate(async () => {
+    document.querySelector('textarea')!.setSelectionRange(3, 5);
+    for (const [index, box] of document.querySelectorAll('.a2ui-list, textarea').entries()) box.scrollTop = 150 + index;
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  await start(page);
+  // A component that the page makes may measure what is around it, while the field has the server's text.
+  await page.evaluate(() => { rig.hook.call = () => void document.querySelector('textarea')!.scrollTop; });
+  const over = await takeOver(page);
+  expect(over).toMatchObject({ served: [{ surfaceId: 's' }], errors: [] });
+  const where = (): Promise<unknown> => page.evaluate(async () => {
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const [story] = document.querySelectorAll('textarea');
+    return [document.activeElement === story, story!.selectionStart, story!.selectionEnd, ...[...document.querySelectorAll('.a2ui-list, textarea')].map(({ scrollTop }) => scrollTop)];
+  });
+  const there = [true, 3, 5, 150, 151, 152];
+  expect(await where()).toEqual(there);
+  await page.evaluate(paint => {
+    globalThis.served = document.querySelector('section')!;
+    taken.send(rig.messages.remove(), paint);
+  }, form({ story: lines, other: lines }));
+  expect(await where()).toEqual(there);
+  expect(await page.evaluate(() => served.isConnected)).toBe(false);
+  // The agent takes the field away, and brings it back a little later.
+  const children = (...children: string[]): Promise<void> => page.evaluate(children => taken.send(rig.messages.components([{ id: 'root', component: 'Column', children }])), children);
+  await children('list', 'other');
+  await children('list', 'story', 'other');
+  expect((await where() as unknown[]).slice(0, 3)).toEqual([true, 3, 5]);
 });
 
 test('a surface that asks for an approval is not answered by being taken over, and the question below it stays to be answered', async ({ page }) => {

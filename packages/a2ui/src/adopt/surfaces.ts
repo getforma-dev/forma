@@ -53,7 +53,11 @@ type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
  */
 function takeOut(content: Element): () => void {
   const edits: { readonly field: Field; back(): void; again?(): void }[] = [];
-  for (const field of content.querySelectorAll<Field>('input, textarea, select')) {
+  const fields = content.querySelectorAll<Field>('input, textarea, select');
+  /** The radio button of each group that a browser checks: the last one that the server did. One without a name is a group of its own. */
+  const last = new Map<unknown, Field>();
+  for (const field of fields) if (field.type === 'radio' && (field as HTMLInputElement).defaultChecked) last.set(field.name || field, field);
+  for (const field of fields) {
     if (field instanceof HTMLSelectElement) {
       const options = [...field.options];
       const chosen = options.map(({ selected }) => selected);
@@ -63,29 +67,47 @@ function takeOut(content: Element): () => void {
       if (chosen.some((selected, index) => selected !== written[index])) edits.push({ field, back: choose(written), again: choose(chosen) });
     } else if (field.type === 'checkbox' || field.type === 'radio') {
       const { checked, defaultChecked } = field as HTMLInputElement;
+      const written = defaultChecked && (field.type === 'checkbox' || last.get(field.name || field) === field);
       const check = (to: boolean) => (): void => { (field as HTMLInputElement).checked = to; };
       // Of a group of radio buttons only the chosen one is chosen again.
-      if (checked !== defaultChecked) edits.push({ field, back: check(defaultChecked), ...((checked || field.type === 'checkbox') && { again: check(checked) }) });
-    } else if (field.type !== 'file' && field.value !== field.defaultValue) {
-      const { value, selectionStart, selectionEnd, selectionDirection } = field;
-      edits.push({
+      if (checked !== written) edits.push({ field, back: check(written), ...((checked || field.type === 'checkbox') && { again: check(checked) }) });
+    } else if (field.type !== 'file') {
+      const { value, selectionStart, selectionEnd, selectionDirection, scrollTop, scrollLeft } = field;
+      // What the browser makes of the server's value is nobody's edit: a slider always stands somewhere, and inside its range.
+      const written = field.cloneNode() as HTMLInputElement | HTMLTextAreaElement;
+      written.value = field.defaultValue;
+      if (value !== written.value) edits.push({
         field,
         back: () => { field.value = field.defaultValue; },
         again() {
           field.value = value;
           if (typeof selectionStart === 'number') field.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+          // The shorter text of the server has no place that far down.
+          if (scrollTop || scrollLeft) Object.assign(field, { scrollTop, scrollLeft });
         },
       });
     }
   }
   for (const { back } of edits) back();
   return () => {
+    // Where the server marked several of one group, the page has worked out by now which it is.
+    for (const field of fields) if (field.type === 'radio' && (field as HTMLInputElement).defaultChecked) (field as HTMLInputElement).checked = true;
     for (const { field, again } of edits) if (again) {
       again();
       // As a person's own entry is heard, so that the component writes the data.
       for (const type of ['input', 'change']) field.dispatchEvent(new Event(type, { bubbles: true }));
     }
   };
+}
+
+/**
+ * Tells `renderer/focus.ts` where the person is already. It goes by events, and those were before the page ran: without
+ * this, a full paint would take the field from a person who has typed in it all the time.
+ */
+function tellWhere(content: Element): void {
+  const { activeElement } = document;
+  if (content.contains(activeElement)) activeElement?.dispatchEvent(new Event('focusin', { bubbles: true }));
+  for (const each of content.querySelectorAll('*')) if (each.scrollTop || each.scrollLeft) each.dispatchEvent(new Event('scroll'));
 }
 
 /** 4.1: the block of a frame, or which refusal it is. With another `v` nothing else is read. */
@@ -193,7 +215,7 @@ export function hydrateSurfaces(
           take(kernel) {
             // 4.
             const enterAgain = takeOut(content);
-            kernel.computed = new Set(Array.isArray(computed) ? computed.map(each => `${BASIC} ${each}`) : []);
+            kernel.computed = new Set(Array.isArray(computed) ? computed.filter(each => typeof each === 'string').map(each => `${BASIC} ${each}`) : []);
             kernel.box = () => h('div', { hidden: true });
             /** What the tree holds. Its nodes are on the page already, so there is nothing to put there. */
             const drawn: { node: Node; instances: Position } = { node: new DocumentFragment(), instances: () => [] };
@@ -226,6 +248,8 @@ export function hydrateSurfaces(
             kernel.late = undefined;
             kernel.commit(() => { for (const look of late) look(); });
             enterAgain();
+            // Now that each field has its text again, and before a person or an agent can do anything.
+            tellWhere(content);
             return drawn;
           },
         });

@@ -3,6 +3,7 @@ import { createEffect, createList, createShow, createSignal, h } from '@getforma
 import type { Catalog } from '../../src/engine.js';
 import { basicCatalog } from '../../src/basic.js';
 import { componentParts as view, createCatalog, type ComponentImplementation, type ComponentParts, type ComponentPlace } from '../../src/index.js';
+import { contextOf } from '../../src/renderer/compiled.js';
 import { catalogFromDocument } from '../../src/testing.js';
 
 export const OWN_CATALOG_ID = 'https://example.com/catalogs/own/v1/catalog.json';
@@ -135,7 +136,8 @@ const placeOf = (name: string): number => components[name]!.table.at;
 const drawnBy: Record<string, ComponentParts<never> | ComponentPlace> = {
   ...Object.fromEntries(Object.entries(byHand).map(([name, impl]) => [name, { at: placeOf(name), impl }])),
   SummaryTable: view<SummaryTableProps>({ at: placeOf('SummaryTable'), draw: SummaryTable, keys: { rows: 'id' } }),
-  Field: view<FieldProps>({ at: placeOf('Field'), draw: Field }),
+  // It notes whether the page was still taking over when somebody typed.
+  Field: view<FieldProps>({ at: placeOf('Field'), draw: Field, on: { input({ props }: { props: object }) { runs.set('input while adopting', Number(contextOf(props).adopting())); } } as never }),
   Choice: view<ChoiceProps>({ at: placeOf('Choice'), draw: Choice, on: { change({ event, set }: { event: Event; set(name: string, value: string): void }) { set('value', (event.target as HTMLSelectElement).value); } } as never }),
   Flags: view<FlagsProps>({ at: placeOf('Flags'), draw: Flags }),
 };

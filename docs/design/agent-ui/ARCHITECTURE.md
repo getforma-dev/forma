@@ -1591,7 +1591,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 - A group takes from the reserve only with a note in the pull request that does it.
 - Gate G3 (FORMA-499) passed with this ceiling and left it as it is. A page with everything is less than a third of that of the official renderer for Lit, as the [benchmark](../../../bench/agent-ui/README.md) measures it. What comes next, such as reasoning and subagents, has 833 bytes and what it can take out.
 - `./approvals` may add 4,600 bytes gzip to the page that has everything else (`ADDED_ENTRIES` in `scripts/agent-ui-size.mjs`).
-- `./adopt` may add 2,000 bytes gzip to the page that has everything else, and adds 1,403 (`ADDED_ENTRIES`, [SSR.md](SSR.md) section 8). A page that does not import it pays 191 bytes gzip for what makes the takeover possible, from the reserve. Each part measured alone: the late functions in the engine and in a binding 71, the kernel's second look at what a server left out 68, the frame that `mount.ts` takes in place of making one 44, the bridge's `served` 18, and the mark of a component without a view 12.
+- `./adopt` may add 2,000 bytes gzip to the page that has everything else, and adds 1,572 (`ADDED_ENTRIES`, [SSR.md](SSR.md) section 8). A page that does not import it pays 191 bytes gzip for what makes the takeover possible, from the reserve. Each part measured alone: the late functions in the engine and in a binding 71, the kernel's second look at what a server left out 68, the frame that `mount.ts` takes in place of making one 44, the bridge's `served` 18, and the mark of a component without a view 12.
 
 ### 9.1 What the ceiling of 48,000 left
 
