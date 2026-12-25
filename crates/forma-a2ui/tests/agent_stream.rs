@@ -2,7 +2,7 @@
 #![allow(clippy::print_stdout)] // the counts are part of the report
 
 use std::collections::VecDeque;
-use std::future::{poll_fn, Future};
+use std::future::{pending, poll_fn, Future};
 use std::path::Path;
 use std::pin::pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -89,10 +89,18 @@ struct Model {
     /// What it gives again and again once the rest is read.
     for_ever: Option<Piece>,
     repairs: Recorded,
+    /// The kind of request it never answers.
+    silent: Option<Silent>,
     /// How many answers are open: asked for, and not dropped.
     open: Arc<AtomicUsize>,
     /// How many pieces were read.
     read: Arc<AtomicUsize>,
+}
+
+#[derive(PartialEq)]
+enum Silent {
+    Drawing,
+    Repair,
 }
 
 impl Model {
@@ -138,6 +146,9 @@ impl Provider for Model {
     type Error = Lost;
 
     async fn answer(&self, request: &ModelRequest<'_>) -> Result<Reply, Lost> {
+        if self.silent == Some(Silent::Repair) {
+            return pending().await;
+        }
         self.repairs.answer(request).await.map_err(|_| Lost)
     }
 }
@@ -146,6 +157,9 @@ impl StreamingProvider for Model {
     type Parts = Open;
 
     async fn stream(&self, _: &ModelRequest<'_>) -> Result<Open, Lost> {
+        if self.silent == Some(Silent::Drawing) {
+            return pending().await;
+        }
         self.open.fetch_add(1, Ordering::SeqCst);
         Ok(Open {
             arriving: Arc::clone(&self.arriving),
@@ -183,7 +197,7 @@ fn held(page: &Validator, id: &str) -> Value {
     let mut ids: Vec<&str> = surface.component_ids().collect();
     ids.sort_unstable();
     let components: Vec<_> = ids.iter().map(|id| surface.component(id)).collect();
-    json!({ "catalog": surface.catalog_id(), "components": components, "data": surface.data() })
+    json!({ "catalog": surface.catalog_id(), "returns": surface.sends_data_model(), "components": components, "data": surface.data() })
 }
 
 fn ids(page: &Validator, id: &str) -> Vec<String> {
@@ -831,6 +845,74 @@ fn a_wrong_message_at_any_place_ends_at_the_repaired_screen_or_where_the_page_wa
 }
 
 #[test]
+fn data_that_only_a_wrong_answer_wrote_is_taken_back() {
+    // Nothing but data was shown before the mistake, so the components are the same all the time.
+    let data = |name: &str, value: i32| {
+        format!(
+            r#"{{"version":"1.0","updateDataModel":{{"surfaceId":"main","path":"/{name}","value":{value}}}}}"#
+        )
+    };
+    let bogus = r#"{"version":"1.0","updateComponents":{"surfaceId":"main","components":[{"id":"title","component":"Bogus"}]}}"#;
+    let wrong = answer_of(&[data("half", 1), bogus.to_owned()]);
+    let right = answer_of(&[data("whole", 2)]);
+    let before = page_with_a_screen();
+    let cases = [
+        (
+            vec![whole(&wrong), whole(&wrong)],
+            json!({ "was": "there" }),
+        ),
+        (vec![whole(&right)], json!({ "was": "there", "whole": 2 })),
+    ];
+    for (repairs, expected) in cases {
+        let is_repaired = repairs.len() == 1;
+        let cut = after(&wrong, &["\"value\":1}}"]);
+        let model = Model::new(pieces(&wrong, &cut), repairs);
+        let streamed = stream_on(&before, &main_surface(), "main", &model);
+        assert_eq!(streamed.result.is_ok(), is_repaired);
+        assert_eq!(streamed.early, 1);
+        assert_eq!(streamed.steps[0]["data"]["half"], json!(1), "it was shown");
+        let mut wanted = held(&before, "main");
+        wanted["data"] = expected;
+        assert_eq!(held(&streamed.page, "main"), wanted);
+    }
+}
+
+#[test]
+fn a_surface_that_is_painted_anew_returns_its_data_if_it_did_before() {
+    // The application said so when it created the surface, and says nothing of it with this drawing.
+    let mut before = empty_page();
+    let old = json!({ "version": "1.0", "createSurface": { "surfaceId": "main", "catalogId": BASIC, "sendDataModel": true, "components": [
+        { "id": "root", "component": "Text", "text": "Before" }
+    ] } });
+    assert_eq!(before.check(&old), Ok(()));
+    let more = r#"{"messages":[{"version":"1.0","updateComponents":{"surfaceId":"main","components":[{"id":"root","component":"Column","children":["new"]},{"id":"new","component":"Text","text":"New"}"#;
+    let other = r#"{"messages":[{"version":"1.0","updateComponents":{"surfaceId":"main","components":[{"id":"root","component":"Text","text":"After"}]}}]}"#;
+
+    // The provider fails: the surface is as before, also in this.
+    let model = Model::default();
+    model.give(pieces(more, &[]).into_iter().take(2).map(Ok));
+    model.give([Err(Lost)]);
+    let failed = stream_on(&before, &main_surface(), "main", &model);
+    assert_eq!(failed.result, Err(DrawError::Provider(Lost)));
+    // The answer is cut off, and the repaired screen leaves out what was shown.
+    let model = Model::new(pieces(more, &[]), vec![whole(other)]);
+    let repaired = stream_on(&before, &main_surface(), "main", &model);
+    assert_eq!(repaired.result, Ok(()));
+
+    for (streamed, text) in [(failed, "Before"), (repaired, "After")] {
+        let last = streamed.sent.last().expect("the surface anew");
+        assert_eq!(
+            last[1]["createSurface"]["sendDataModel"],
+            json!(true),
+            "{text}: {last:?}"
+        );
+        let mut wanted = held(&before, "main");
+        wanted["components"][0]["text"] = json!(text);
+        assert_eq!(held(&streamed.page, "main"), wanted);
+    }
+}
+
+#[test]
 fn a_repair_that_leaves_out_what_is_shown_paints_the_surface_anew() {
     // The first answer shows `title` and then goes wrong. The repaired screen has no `title`.
     let wrong = wrong_at(1, false);
@@ -1112,6 +1194,80 @@ fn leaving_at_any_point_ends_the_request_and_leaves_what_was_sent() {
     }
     assert!(seen.windows(2).all(|pair| pair[0] <= pair[1]), "{seen:?}");
     assert_eq!((seen[0], seen[seen.len() - 1]), (0, 5));
+}
+
+/// One call of `next`, dropped if it has to wait. Gives the messages to a page.
+fn once(
+    stream: &mut Stream<'_, Model>,
+    page: &mut Validator,
+) -> Poll<Result<bool, DrawError<Lost>>> {
+    let next = pin!(stream.next()).poll(&mut Context::from_waker(Waker::noop()));
+    next.map_ok(|messages| {
+        for message in messages.iter().flatten() {
+            assert_eq!(page.check(message), Ok(()), "the page takes {message}");
+        }
+        messages.is_some()
+    })
+}
+
+#[test]
+fn a_next_that_was_dropped_while_it_waited_never_ends_as_a_whole_screen() {
+    let drawing = main_surface();
+    for on_a_screen in [false, true] {
+        let before = if on_a_screen {
+            page_with_a_screen()
+        } else {
+            empty_page()
+        };
+        let right = answer_of(&four_messages(on_a_screen));
+        let each: Vec<usize> = (1..right.len()).step_by(9).collect();
+        let all = pieces(&right, &each);
+        // It waits for the request to be taken, for each piece, and for a repair.
+        let mut models = vec![Model {
+            silent: Some(Silent::Drawing),
+            ..Model::default()
+        }];
+        models.extend((0..all.len()).map(|given| Model::new(all[..given].to_vec(), vec![])));
+        models.push(Model {
+            silent: Some(Silent::Repair),
+            ..Model::new(pieces(&wrong_at(3, on_a_screen), &each), vec![])
+        });
+        let mut halves = 0;
+        for (index, model) in models.iter().enumerate() {
+            let case = format!("model {index}, on a screen: {on_a_screen}");
+            let (mut record, mut page) = (before.clone(), before.clone());
+            let mut attempts = Vec::new();
+            let mut stream = kit().stream(model, &mut record, &drawing, &mut attempts);
+            while let Poll::Ready(next) = once(&mut stream, &mut page) {
+                assert_eq!(next, Ok(true), "{case}");
+            }
+            assert_eq!(model.open.load(Ordering::SeqCst), 0, "{case}: let go of");
+            let is_half = held(&page, "main") != held(&before, "main");
+            halves += usize::from(is_half);
+
+            // The rest is there now, and nobody reads it. The page is taken back, and then the error comes, once.
+            model.give(all.iter().cloned().map(Ok));
+            if is_half {
+                assert_eq!(
+                    once(&mut stream, &mut page),
+                    Poll::Ready(Ok(true)),
+                    "{case}"
+                );
+            }
+            let error = Err(DrawError::Unfinished);
+            assert_eq!(once(&mut stream, &mut page), Poll::Ready(error), "{case}");
+            assert_eq!(
+                once(&mut stream, &mut page),
+                Poll::Ready(Ok(false)),
+                "{case}"
+            );
+            drop(stream);
+            assert_eq!(held(&page, "main"), held(&before, "main"), "{case}");
+            assert_eq!(held(&record, "main"), held(&before, "main"), "{case}");
+            assert!(!outcomes(&attempts).contains(&Outcome::Valid), "{case}");
+        }
+        assert!(halves > 10, "{halves} times something was shown");
+    }
 }
 
 #[test]

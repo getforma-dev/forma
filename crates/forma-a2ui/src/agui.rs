@@ -292,9 +292,10 @@ pub struct PageSurfaces {
     /// The surfaces that are written message by message, and were not written to their end.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     writing: BTreeSet<String>,
-    /// Those of them that this run has sent something of, so that every client has what a change adds to.
+    /// Those of them that this run gave something of, each with whether every client has all of it. Only then
+    /// does a change have what it adds to.
     #[serde(skip)]
-    sent: BTreeSet<String>,
+    sent: BTreeMap<String, bool>,
     #[serde(skip)]
     page: Option<Validator>,
     /// What drew the surfaces on the page, until `page` is made of it.
@@ -416,7 +417,9 @@ impl PageSurfaces {
     ///
     /// # Errors
     ///
-    /// When the surface has to go out in full and does not fit into one event, as for [`show`](Self::show).
+    /// When the surface has to go out in full and does not fit into one event, as for [`show`](Self::show). The
+    /// page then lacks these messages, and the next call paints in full. Until one fits, the surface stays among
+    /// the [`unwritten`](Self::unwritten) and offers nothing, also after `written`.
     pub fn add(
         &mut self,
         request: &PageRequest,
@@ -424,13 +427,9 @@ impl PageSurfaces {
         surface_id: &str,
         messages: &[Value],
     ) -> Result<SurfaceUpdate, Vec<Problem>> {
-        let created = messages
+        let creates = messages
             .iter()
-            .rev()
-            .find_map(|message| message.get("createSurface"));
-        let returns = created.map(|body| body.get("sendDataModel") == Some(&json!(true)));
-        let returns = returns.or(self.issued.sends_data_model(surface_id));
-        let returns = returns.unwrap_or_default();
+            .any(|message| message.get("createSurface").is_some());
         if let Some(own) = &mut self.page {
             // What `page` took, this copy takes too.
             messages.iter().for_each(|message| drop(own.check(message)));
@@ -438,22 +437,27 @@ impl PageSurfaces {
         let Some(surface) = page.surface(surface_id) else {
             return Ok(self.remove(surface_id));
         };
-        self.issued.offer_nothing(surface_id, returns);
+        self.issued
+            .offer_nothing(surface_id, surface.sends_data_model());
         self.writing.insert(surface_id.to_owned());
-        let known = !self.sent.insert(surface_id.to_owned()) || request.shown(surface_id).is_some();
+        let has_all = self.sent.get(surface_id).copied();
+        let has_all = has_all.unwrap_or_else(|| request.shown(surface_id).is_some());
         let added = self.added.get(surface_id).copied().unwrap_or_default() + count(messages);
         let changes = self.changes.get(surface_id).copied().unwrap_or_default() + messages.len();
         let event = change(surface_id, messages);
         let has_room = changes <= MAX_CHANGES && added <= MAX_CHANGED_VALUES;
         // A surface that is created goes out in full: no change can create one that a page may still have (2.3).
-        if known && created.is_none() && has_room && event.as_ref().is_none_or(fits) {
+        if has_all && !creates && has_room && event.as_ref().is_none_or(fits) {
+            self.sent.insert(surface_id.to_owned(), true);
             self.added.insert(surface_id.to_owned(), added);
             self.changes.insert(surface_id.to_owned(), changes);
             return Ok(SurfaceUpdate(event));
         }
-        let creation = creation(surface_id, surface, returns);
+        let creation = creation(surface_id, surface);
         let whole = paint(surface_id, vec![creation.clone()]);
-        if !fits(&whole) {
+        let is_sent = fits(&whole);
+        self.sent.insert(surface_id.to_owned(), is_sent);
+        if !is_sent {
             return Err(vec![too_large(surface_id)]);
         }
         self.added
@@ -465,9 +469,12 @@ impl PageSurfaces {
     /// A surface that went out through [`add`](Self::add) is written to its end: the drawing is over, with its
     /// screen or with an error that took the page back. Records what the surface offers now.
     pub fn written(&mut self, page: &Validator, surface_id: &str) {
+        if self.sent.get(surface_id) == Some(&false) {
+            return; // The page has not all of it.
+        }
         self.writing.remove(surface_id);
-        let returns = self.issued.sends_data_model(surface_id).unwrap_or_default();
         if let Some(surface) = page.surface(surface_id) {
+            let returns = surface.sends_data_model();
             self.issued.issue_state(surface_id, surface, returns);
         }
     }

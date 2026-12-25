@@ -152,6 +152,24 @@ test('the first part of a screen is on the page while the model still writes, an
   await list.close();
 });
 
+test('a plan that is asked for again while it is there is written again', async () => {
+  const list = await open('asked-again');
+  await list.say('Rice');
+  for (const again of [false, true]) {
+    const runs = await list.runs();
+    await list.begin('plan the week');
+    server.step();
+    // One piece is no part of a screen yet, so what stood there is gone.
+    await list.shows('plan', []);
+    for (let pieces = 2; pieces <= PIECES; pieces++) server.step();
+    await list.page.waitForFunction(runs => Number(document.body.dataset.runs) > runs, runs);
+    assert.equal(await list.page.evaluate(() => document.body.dataset.ended), 'finished', `again: ${again}`);
+    await list.shows('plan', expected(PIECES, ['Rice']));
+  }
+  assert.deepEqual([list.problems, await list.reports()], [[], []]);
+  await list.close();
+});
+
 test('a run that is stopped in the middle leaves the part that was sent on the page and on the server, and the next run takes it away', async () => {
   const list = await open('stopped');
   await list.say('Jam');

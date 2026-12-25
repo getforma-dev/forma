@@ -251,9 +251,9 @@ pub(crate) fn message(kind: &str, body: Value) -> Value {
 }
 
 /// A surface that a `Validator` holds, as the one message that creates it: with its catalog, all of its
-/// components and data, and `sendDataModel` if it returns its data. A validator keeps no other setting.
+/// components and data, and `sendDataModel` if it was created with it. A validator keeps no other setting.
 #[cfg(any(feature = "agent", feature = "agui"))]
-pub(crate) fn creation(id: &str, surface: &SurfaceState, returns_data: bool) -> Value {
+pub(crate) fn creation(id: &str, surface: &SurfaceState) -> Value {
     let mut ids: Vec<&str> = surface.component_ids().collect();
     ids.sort_unstable();
     let components: Vec<&Value> = ids
@@ -268,7 +268,7 @@ pub(crate) fn creation(id: &str, surface: &SurfaceState, returns_data: bool) -> 
     if let Some(catalog) = surface.catalog_id() {
         body["catalogId"] = json!(catalog);
     }
-    if returns_data {
+    if surface.sends_data_model() {
         body["sendDataModel"] = json!(true);
     }
     message("createSurface", body)

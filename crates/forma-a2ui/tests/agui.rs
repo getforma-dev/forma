@@ -1565,7 +1565,7 @@ mod written {
         let mut ids: Vec<&str> = surface.component_ids().collect();
         ids.sort_unstable();
         let components: Vec<_> = ids.iter().map(|id| surface.component(id)).collect();
-        json!({ "components": components, "data": surface.data() })
+        json!({ "returns": surface.sends_data_model(), "components": components, "data": surface.data() })
     }
 
     /// A client that reads the events as the standard has them: a snapshot is all there is, a change adds to it.
@@ -1730,6 +1730,61 @@ mod written {
             surfaces.remove_again(&request),
             [PageSurfaces::default().remove("orders")]
         );
+    }
+
+    /// The page lacks what did not go out, so a change would have nothing to add to: also on a page that had the
+    /// surface before the run, and asked for its changes.
+    #[tokio::test]
+    async fn after_messages_that_did_not_fit_the_page_gets_the_surface_in_full() {
+        let text = |bytes: usize| json!("x".repeat(bytes));
+        let write = |name: &str, value: Value| {
+            let body = json!({ "surfaceId": "orders", "path": name, "value": value });
+            message("updateDataModel", body)
+        };
+        let press = &examples()[3];
+        for had_it in [false, true] {
+            let mut surfaces = painted();
+            let asks = if had_it {
+                press.clone()
+            } else {
+                asking(&json!({}))
+            };
+            let request = read(&asks, &surfaces).await;
+            assert_eq!(request.shown("orders").is_some(), had_it);
+            let mut page = surfaces.page(&request.catalogs);
+            let mut add = |surfaces: &mut PageSurfaces, messages: &[Value]| {
+                for message in messages {
+                    assert_eq!(page.check(message), Ok(()));
+                }
+                (
+                    surfaces.add(&request, &page, "orders", messages),
+                    page.clone(),
+                )
+            };
+
+            let large = [write("/a", text(700_000)), write("/b", text(700_000))];
+            let (refused, page) = add(&mut surfaces, &large);
+            assert!(refused.is_err());
+            // Nothing on it can be used, whatever the application says of it.
+            surfaces.written(&page, "orders");
+            assert_eq!(surfaces.unwritten(), ["orders"]);
+            assert!(matches!(
+                read(press, &surfaces).await.asks,
+                Asks::Refused(_)
+            ));
+
+            let mut client = Client::default();
+            let (update, page) = add(&mut surfaces, &[write("/a", text(7))]);
+            let kind = client.hear(&update.expect("it fits now"));
+            assert_eq!(kind, "ACTIVITY_SNAPSHOT", "had it: {had_it}");
+            assert_eq!(held(&client.page()), held(&page));
+            let (update, page) = add(&mut surfaces, &[write("/b", text(7))]);
+            assert_eq!(client.hear(&update.expect("it fits")), "ACTIVITY_DELTA");
+            assert_eq!(held(&client.page()), held(&page));
+            surfaces.written(&page, "orders");
+            assert_eq!(surfaces.unwritten(), Vec::<String>::new());
+            assert!(matches!(read(press, &surfaces).await.asks, Asks::Action(_)));
+        }
     }
 
     #[tokio::test]

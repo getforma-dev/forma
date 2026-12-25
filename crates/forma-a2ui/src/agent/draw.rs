@@ -193,7 +193,7 @@ pub struct Drawing {
     pub(super) surface_id: String,
     pub(super) conversation: Vec<Message>,
     data: Option<Value>,
-    pub(super) send_data_model: bool,
+    send_data_model: bool,
 }
 
 impl fmt::Debug for Drawing {
@@ -518,6 +518,9 @@ pub enum DrawError<E> {
     /// No answer was valid, repairs included. What was wrong with the last one. Empty when it could not
     /// be read.
     Refused(Vec<Problem>),
+    /// A call of [`Stream::next`](super::Stream::next) was dropped while it waited, which ended the request to
+    /// the model. Only [`ModelKit::stream`] gives this.
+    Unfinished,
 }
 
 impl<E> fmt::Debug for DrawError<E> {
@@ -526,6 +529,7 @@ impl<E> fmt::Debug for DrawError<E> {
             Self::Application(problems) => ("Application", problems),
             Self::Provider(_) => return formatter.write_str("Provider(..)"),
             Self::Refused(problems) => ("Refused", problems),
+            Self::Unfinished => return formatter.write_str("Unfinished"),
         };
         let codes: Vec<&ErrorCode> = problems.iter().map(|problem| &problem.code).collect();
         formatter.debug_tuple(name).field(&codes).finish()
@@ -538,6 +542,7 @@ impl<E> fmt::Display for DrawError<E> {
             Self::Application(_) => "the application's part of the screen is not valid",
             Self::Provider(_) => "the model did not answer",
             Self::Refused(_) => "the model gave no valid screen",
+            Self::Unfinished => "the drawing was dropped before the model was done",
         })
     }
 }

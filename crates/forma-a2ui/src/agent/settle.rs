@@ -15,7 +15,8 @@ use crate::{Problem, Validator};
 ///
 /// What the page shows is kept when the other surface has every component of it: then only the components
 /// that differ are sent, and the data if it differs. Else the surface is deleted and created again, as the
-/// bridge does with a full paint, because no message can take a component away. What a person typed into the
+/// bridge does with a full paint, because no message can take a component away. It returns its data then if
+/// `to` does. What a person typed into the
 /// surface is lost with the data either way.
 ///
 /// # Errors
@@ -26,7 +27,6 @@ pub(super) fn settle(
     page: &mut Validator,
     id: &str,
     to: Option<&SurfaceState>,
-    returns_data: bool,
 ) -> (Vec<Value>, Result<(), Vec<Problem>>) {
     if same(page.surface(id), to) {
         return (Vec::new(), Ok(()));
@@ -46,7 +46,7 @@ pub(super) fn settle(
         }
     }
     let mut anew: Vec<Value> = page.surface(id).map(|_| deletion).into_iter().collect();
-    anew.push(creation(id, to, returns_data));
+    anew.push(creation(id, to));
     send(page, anew)
 }
 

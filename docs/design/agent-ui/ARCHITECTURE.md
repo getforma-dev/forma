@@ -1309,7 +1309,7 @@ impl Validator {
     pub fn check(&mut self, message: &Value) -> Result<(), Vec<Problem>>;
     /// The end of a run: everything referenced must have arrived.
     pub fn complete(&mut self, surface_id: &str) -> Result<(), Vec<Problem>>;
-    pub fn surface(&self, id: &str) -> Option<&SurfaceState>;                 // catalog_id, component, component_ids, data
+    pub fn surface(&self, id: &str) -> Option<&SurfaceState>;                 // catalog_id, sends_data_model, component, component_ids, data
     pub fn surface_ids(&self) -> impl Iterator<Item = &str>;
 }
 pub struct Problem { pub code: ErrorCode, pub surface_id: String, pub component_id: Option<String>, pub path: String, pub message: String }
@@ -1430,7 +1430,7 @@ impl Drawing {
     pub fn with_send_data_model(self) -> Self;
 }
 pub struct Attempt { pub usage: Usage, pub outcome: Outcome }               // Valid, Unreadable, Refused(codes), NoAnswer, Unfinished
-pub enum DrawError<E> { Application(Vec<Problem>), Provider(E), Refused(Vec<Problem>) }   // Debug: the kind and the codes
+pub enum DrawError<E> { Application(Vec<Problem>), Provider(E), Refused(Vec<Problem>), Unfinished }   // Debug: the kind and the codes
 pub const MAX_REPAIRS: usize = 2;
 
 pub trait StreamingProvider: Provider {                                     // the application's, for a model that streams (D47)
@@ -1465,9 +1465,10 @@ impl Recorded { pub fn in_pieces_of(self, bytes: usize) -> Self; }          // a
 | Refused, and a repair is valid | It keeps what it shows while the model writes again. Then the difference to the repaired screen | To take the part away and bring most of it back a few seconds later would move everything twice. A repair is not sent in parts: it is judged as a whole (D26), and a second half screen over the first helps nobody |
 | Refused, repairs included, or the provider failed | The messages that take it back to where it was. A new surface is deleted. Then the error | A person must not be left with half a screen that looks finished. And the next drawing starts from a screen that was judged, not from a part |
 | The drawing was dropped: the person left, or the run was stopped | Nothing: nothing can be sent | The request to the model ends at once. The `Validator` holds exactly what was given, and `attempts` has the open call as `Unfinished`. The next request paints in full, as after every run that did not finish ([BRIDGE.md](BRIDGE.md) 2.7) |
+| Only a call of `next` was dropped, as a race against a timer does | At the next call the messages that take it back to where it was. Then the error `Unfinished` | `None` means that the screen is whole, so it must never follow a wait that was dropped. The kit does not go on with the answer: a provider may have lost a piece in the dropped call, and a repair would be asked and paid for again each time |
 
-- **The difference keeps the surface when it can.** It sends the components that differ, and the data whole if it differs, applies that to a copy of the page, and uses it only when the copy then holds the judged surface. So it keeps the surface exactly when the judged screen has every component that is shown. Else it deletes the surface and creates it again in one go, as the bridge does with a full paint that leaves a component out ([BRIDGE.md](BRIDGE.md) 2.3): no message can take a component away, and one that was left behind with a child that never came would be reported at the end of every later run.
-- **Nothing on a surface can be used while it is drawn, nor after a drawing that was dropped.** The label of a button may be the new one while its action is still the old one. `PageSurfaces::add` takes back what the surface offered, `written` records it again, and a thread keeps which surfaces never got there (`unwritten`).
+- **The difference keeps the surface when it can.** It sends the components that differ, and the data whole if it differs, applies that to a copy of the page, and uses it only when the copy then holds the judged surface. So it keeps the surface exactly when the judged screen has every component that is shown. Else it deletes the surface and creates it again in one go, with `sendDataModel` if the judged surface, or the one before the drawing, was created with it (the `Validator` keeps that), as the bridge does with a full paint that leaves a component out ([BRIDGE.md](BRIDGE.md) 2.3): no message can take a component away, and one that was left behind with a child that never came would be reported at the end of every later run.
+- **Nothing on a surface can be used while it is drawn, nor after a drawing that was dropped.** The label of a button may be the new one while its action is still the old one. `PageSurfaces::add` takes back what the surface offered, `written` records it again, and a thread keeps which surfaces never got there (`unwritten`). A surface that did not fit into one event does not get there either, and the next `add` paints it in full.
 - **What is read has the bound of a whole answer**: 1,048,576 bytes, counted while it arrives, and the request is let go of there. A piece that brings nothing counts as one byte, so an answer of such pieces has an end too. Depth below the five levels is a number. Measured in a debug build on an Apple M-series: an answer without an end is let go of after 0.03 s when it is text, and after 1.5 s when it is 23,000 components, of which the 10,000 that a page takes went out one by one.
 - **Held by**: every byte of four answers as a cut, 4,702 in all, and random pieces of each of the 144 recorded answers, right and wrong, give the page what `draw` gives it; one byte at a time too.
 

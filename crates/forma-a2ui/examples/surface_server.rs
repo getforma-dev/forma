@@ -253,6 +253,13 @@ async fn plan(
     surfaces: &mut PageSurfaces,
     run: &mut Run<ThreadSink>,
 ) -> Result<(), Failed> {
+    // The recorded answer creates the plan, so one that is there goes first. A real model is told what is on the
+    // surface, and changes it.
+    if surfaces.page(&page.catalogs).surface("plan").is_some() {
+        let gone = surfaces.remove("plan");
+        surfaces.keep(run);
+        gone.send(run).await?;
+    }
     // What the page was shown, as far as this server knows. The model draws on it.
     let mut shown = surfaces.page(&page.catalogs);
     let asked = vec![agent::Message::User(PLAN.to_owned())];

@@ -84,6 +84,7 @@ impl ValidationConfig {
 #[derive(Debug, Clone)]
 pub struct SurfaceState {
     catalog_id: Option<String>,
+    sends_data_model: bool,
     tree: Tree,
     data: Data,
 }
@@ -93,6 +94,12 @@ impl SurfaceState {
     #[must_use]
     pub fn catalog_id(&self) -> Option<&str> {
         self.catalog_id.as_deref()
+    }
+
+    /// Whether it was created with `sendDataModel`, so that a page returns its data.
+    #[must_use]
+    pub fn sends_data_model(&self) -> bool {
+        self.sends_data_model
     }
 
     /// A component as it was sent last.
@@ -243,6 +250,7 @@ impl Validator {
                 let catalog_id = body.get("catalogId").and_then(Value::as_str);
                 let mut surface = SurfaceState {
                     catalog_id: catalog_id.map(str::to_owned),
+                    sends_data_model: body.get("sendDataModel") == Some(&Value::Bool(true)),
                     tree: Tree::new(data),
                     data: Data::new(data),
                 };

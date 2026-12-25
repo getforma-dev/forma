@@ -315,8 +315,8 @@ with a whole example. A model that has only whole answers needs none of this, an
 | A person leaves, or stops the run | Drop the drawing. The request to the model ends with it, `page` holds exactly what was given, and `attempts` has the open call as `unfinished` with what was known of its cost |
 | What is read | 1,048,576 bytes of an answer, as for a whole one. A longer one is let go of there, also when it never ends. Each byte is looked at once, so an answer that comes one byte at a time costs no more |
 | A button on the screen | May not be used while the screen is drawn, nor after a drawing that was dropped: its label may be the new one while its action is still the old one. With the feature `agui` the lines below see to that |
-| `with_send_data_model` | Say it with every drawing of a surface that has it. A surface that is painted anew is created as this drawing says |
-| `next` that is dropped while it waits | Ends the drawing. Run it in one task to its end, and do not race it against a timer |
+| `with_send_data_model` | Counts when the drawing creates the surface. One that is there keeps what it was created with, also when it is painted anew |
+| `next` that is dropped while it waits | Ends the request to the model, and the drawing. The call after it takes the page back to where it was, and the one after that returns `DrawError::Unfinished`, so a half screen never passes for a whole one. Do not race `next` against a timer: to do something else meanwhile, pin the future of one call and go on with the same one |
 
 #### In a run of forma-ag-ui
 
@@ -352,7 +352,7 @@ let halves = surfaces.unwritten().into_iter();
 
 | | |
 |---|---|
-| `add` | Takes back what the surface offered, so a press on it is `Asks::Refused` until `written`. It sends a full paint in place of a change when the messages create the surface or the page has no room for a change, and a removal when the messages deleted the surface |
+| `add` | Takes back what the surface offered, so a press on it is `Asks::Refused` until `written`. It sends a full paint in place of a change when the messages create the surface or the page has no room for a change, and a removal when the messages deleted the surface. When the surface does not fit into one event it is an error, the surface stays among the `unwritten`, and the next `add` paints in full |
 | `unwritten` | The surfaces of a thread whose drawing was dropped. A page may show half a screen of each. The example removes them at the start of the next run; to write them again is as good |
 | The record | The thread keeps what was sent, as for every surface. A page that was loaded again gets the part that was sent, and no more |
 | A test without a model | `Recorded::new(replies).in_pieces_of(7)` gives each recorded reply seven bytes at a time |

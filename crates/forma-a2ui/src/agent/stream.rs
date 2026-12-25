@@ -191,8 +191,7 @@ impl ModelKit {
     /// | Is refused, repairs included, or the provider fails | Is taken back to where it was before the drawing, and then the error is returned. A new surface is deleted |
     ///
     /// The difference keeps the surface when the judged screen has every component that is shown. Else the
-    /// surface is deleted and created again in one go, with [`Drawing::with_send_data_model`] if this
-    /// drawing has it. So say it with every drawing of such a surface.
+    /// surface is deleted and created again in one go. It returns its data then if it did before.
     ///
     /// **`page` is what the page was sent.** Every message is recorded there before it is given out. So when
     /// the drawing is dropped at any point, because the person left or the run was stopped, `page` holds no
@@ -247,7 +246,7 @@ pub struct Stream<'a, P: StreamingProvider> {
     before: Validator,
     drawing: &'a Drawing,
     attempts: &'a mut Vec<Attempt>,
-    /// `None` when the application's part was refused.
+    /// `None` when the application's part was refused, and after a call of `next` that was dropped.
     start: Option<Start<'a>>,
     /// The application's data for a surface that is there, until it has gone out.
     first: Option<Value>,
@@ -266,6 +265,8 @@ enum State<P: StreamingProvider> {
         reply: Reply,
         repairs: usize,
     },
+    /// A call of `next` waits for the model. It is still there at the next call only if that one was dropped.
+    Waiting,
     /// What the next call returns: an error once, and then nothing.
     Over(Option<DrawError<P::Error>>),
 }
@@ -299,8 +300,10 @@ impl<P: StreamingProvider> Stream<'_, P> {
     /// The next messages to send, in order, when there are some. `None` when the drawing is over: the page
     /// then shows a whole screen that was judged as one.
     ///
-    /// It waits for the model. To drop it there is safe, and ends the request to the model. Do not call it
-    /// again after that.
+    /// It waits for the model. To drop it there is safe, and ends the request to the model, and the drawing with
+    /// it: a call after that takes the page back to where it was, and then gives [`DrawError::Unfinished`]. So
+    /// do not race it against a timer. To do something else while the model writes, pin the future of one call
+    /// and go on with the same one.
     ///
     /// # Errors
     ///
@@ -308,10 +311,9 @@ impl<P: StreamingProvider> Stream<'_, P> {
     /// drawing. It is returned once.
     pub async fn next(&mut self) -> Result<Option<Vec<Value>>, DrawError<P::Error>> {
         let Some(start) = self.start.take() else {
-            let over = std::mem::replace(&mut self.state, State::Over(None));
-            return match over {
-                State::Over(Some(error)) => Err(error),
-                _ => Ok(None),
+            return match std::mem::replace(&mut self.state, State::Over(None)) {
+                State::Over(error) => error.map_or(Ok(None), Err),
+                _ => self.fail(DrawError::Unfinished),
             };
         };
         let next = self.step(&start).await;
@@ -322,10 +324,13 @@ impl<P: StreamingProvider> Stream<'_, P> {
     async fn step(&mut self, start: &Start<'_>) -> Result<Option<Vec<Value>>, DrawError<P::Error>> {
         let kit = self.kit;
         loop {
-            // If this is dropped while it waits, nothing is left to do.
-            let state = std::mem::replace(&mut self.state, State::Over(None));
-            match state {
-                State::Over(error) => return error.map_or(Ok(None), Err),
+            match std::mem::replace(&mut self.state, State::Waiting) {
+                State::Over(error) => {
+                    self.state = State::Over(None);
+                    return error.map_or(Ok(None), Err);
+                }
+                // `next` answers for a call that was dropped, and comes here with none.
+                State::Waiting => return self.fail(DrawError::Unfinished),
                 State::New => {
                     let request = ModelRequest {
                         system: &kit.system,
@@ -338,7 +343,7 @@ impl<P: StreamingProvider> Stream<'_, P> {
                         Ok(parts) => parts,
                         Err(error) => {
                             self.became(Outcome::NoAnswer);
-                            return Err(DrawError::Provider(error));
+                            return self.fail(DrawError::Provider(error));
                         }
                     };
                     self.state = State::Arriving(Box::new(Arriving {
@@ -522,18 +527,14 @@ impl<P: StreamingProvider> Stream<'_, P> {
         let id = drawing.surface_id.as_str();
         let mut sent = Vec::new();
         self.send_first(&mut sent);
-        let returns_data = drawing.send_data_model;
-        let (more, settled) = settle(self.page, id, after.surface(id), returns_data);
+        let (more, settled) = settle(self.page, id, after.surface(id));
         sent.extend(more);
-        match settled {
+        let error = settled.err().map(DrawError::Refused);
+        if error.is_none() {
             // It holds the same, and is the validator that `draw` leaves.
-            Ok(()) => *self.page = after,
-            Err(problems) => self.state = State::Over(Some(DrawError::Refused(problems))),
+            *self.page = after;
         }
-        match (sent.is_empty(), &mut self.state) {
-            (true, State::Over(error)) => error.take().map_or(Ok(None), Err),
-            _ => Ok(Some(sent)),
-        }
+        self.end(sent, error)
     }
 
     /// Takes the page back to where it was, and then gives the error.
@@ -544,15 +545,26 @@ impl<P: StreamingProvider> Stream<'_, P> {
         let drawing = self.drawing;
         let id = drawing.surface_id.as_str();
         let before = self.before.surface(id);
-        let (sent, _) = settle(self.page, id, before, drawing.send_data_model);
+        let (sent, _) = settle(self.page, id, before);
         if same(self.page.surface(id), before) {
             *self.page = self.before.clone();
         }
-        if sent.is_empty() {
-            return Err(error);
-        }
-        self.state = State::Over(Some(error));
-        Ok(Some(sent))
+        self.end(sent, Some(error))
+    }
+
+    /// Gives the last messages, if there are any, and then the error, if there is one.
+    fn end(
+        &mut self,
+        sent: Vec<Value>,
+        error: Option<DrawError<P::Error>>,
+    ) -> Result<Option<Vec<Value>>, DrawError<P::Error>> {
+        let (now, later) = if sent.is_empty() {
+            (error.map_or(Ok(None), Err), None)
+        } else {
+            (Ok(Some(sent)), error)
+        };
+        self.state = State::Over(later);
+        now
     }
 }
 
