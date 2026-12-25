@@ -1,6 +1,7 @@
 //! What a view is given on the server is what the page gives it: `spec/agent-ui/corpus/expressions/views.json`.
 
-use forma_a2ui::eval::{derive, fit, Budget, Field, Kind, Resolved};
+use forma_a2ui::eval::{derive, fit, resolve_dynamic, Budget, Evaluation, Field, Kind, Resolved};
+use forma_a2ui::Scope;
 use serde_json::{json, Map, Value};
 
 use crate::{json_of, json_text};
@@ -60,14 +61,29 @@ fn values_and_rules_give_a_view_what_the_page_gives_it() {
                 seen[kind] = json!(seen[kind].as_u64().expect("a known rule") + 1);
             }
         }
-        let budget = Budget::new();
+        let (resolving, budget) = (Budget::new(), Budget::new());
+        let evaluation = Evaluation {
+            data: &case["values"],
+            catalogs: Scope::new(&[], None),
+            path: "/",
+            index: None,
+            budget: &resolving,
+        };
         let mut props = Map::new();
         for setting in &settings {
-            let value = case["values"].get(&setting.name);
-            let value = value.map_or(Resolved::Nothing, Resolved::Json);
-            if let Some(value) = fit(&value, setting, &budget) {
+            let bound = json!({ "@path": format!("/{}", setting.name) });
+            let value = case["written"].get(&setting.name).unwrap_or(&bound);
+            if let Some(value) = fit(&resolve_dynamic(value, &evaluation), setting, &budget) {
                 props.insert(setting.name.clone(), value);
             }
+        }
+        let ((_, values), (characters, rows)) = (budget.used(), budget.handed());
+        let cost = json!([characters, values as u64, rows]);
+        if cost != case["cost"] {
+            wrong.push(format!(
+                "case {index}: a cost of {cost}, and {} in the page",
+                case["cost"]
+            ));
         }
         let notes =
             json!({ "keys": corpus["keys"], "state": corpus["state"], "derive": case["derive"] });
@@ -110,6 +126,18 @@ fn a_text_that_has_to_pass_is_absent_when_it_does_not() {
     assert_eq!(fitted(&good, &field(None)), Some(good.clone()));
     assert_eq!(fitted(&bad, &field(None)), None);
     assert_eq!(fitted(&bad, &field(Some(good.clone()))), Some(good));
+}
+
+/// JavaScript has one kind of number.
+#[test]
+fn a_choice_of_a_number_takes_it_however_it_is_written() {
+    let field = Field {
+        name: "columns".to_owned(),
+        kind: Kind::Choice(vec![json!(1), json!(2)]),
+        default: None,
+    };
+    assert_eq!(fitted(&json!(2.0), &field), Some(json!(2)));
+    assert_eq!(fitted(&json!(3.0), &field), None);
 }
 
 #[test]

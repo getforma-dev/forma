@@ -133,7 +133,9 @@ fn convert(value: View<'_>, kind: &Kind, budget: &Budget) -> Outcome<Option<Valu
             let mut items = Vec::new();
             for index in 0..entries(value, budget)? {
                 let entry = value.entry(index);
-                if !entry.is_absent() {
+                // A boolean that is bound to a place where nothing is counts as false, as a setting would. A null does not.
+                let is_false = matches!((entry, &**item), (View::Nothing, Kind::Boolean));
+                if is_false || !entry.is_absent() {
                     items.extend(convert(entry, item, budget)?);
                 }
             }

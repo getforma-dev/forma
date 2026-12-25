@@ -245,7 +245,9 @@ use forma_a2ui::eval::{resolve_dynamic, Budget, Evaluation};
 
 let budget = Budget::new();       // one for each drawing
 let evaluation = Evaluation { data: &data, catalogs, path: "/", index: None, budget: &budget };
-let title = resolve_dynamic(&json!({ "@call": "formatString", "args": { "value": "Hello, ${/user/name}!" } }), &evaluation);
+let greeting = json!({ "@call": "formatString", "args": { "value": "Hello, ${/user/name}!" } });
+let title = resolve_dynamic(&greeting, &evaluation);   // it borrows from the greeting and from the data
+assert_eq!(title.to_text(), "Hello, Ada!");
 ```
 
 | | |

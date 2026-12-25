@@ -23,7 +23,18 @@ Every case has the same `data`, the language `locale` and the time zone `timeZon
 | `catalog` | Another default of the surface. `null` is none |
 | `expect` | What it stands for. For rules, those that did not pass; `failed` is the code of one that could not be worked out |
 | `code` | The standard's code for its failure |
+| `values` | For rules, how many values both sides look at |
 | `late` | `true` when it reaches a function that a server leaves to the page. The page has to give `expect` or `code`, and a server has to say that it is late |
+
+## `views.json`
+
+| Key of a case | Meaning |
+|---|---|
+| `values` | The data. Each setting is bound to the place with its name |
+| `written` | Settings that the component holds as they stand. Entries of these lists are bound, some to a place where nothing is |
+| `derive` | The rules |
+| `props` | What the page gives the view |
+| `cost` | What bringing the settings to their types counted: characters, values, rows |
 
 ## The random ones
 

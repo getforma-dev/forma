@@ -5,9 +5,13 @@ import { resolve } from 'node:path';
 import { h } from '@getforma/core';
 import { expect, it } from 'vitest';
 import { keyIn, when, inPage, type Rule } from '../../src/define.js';
+import { toText } from '../../src/engine/coerce.js';
+import { resolveDynamic } from '../../src/engine.js';
+import { kindsOf } from '../../src/renderer/values.js';
+import { evaluationOf } from '../functions/corpus.js';
 import { evaluate, ruleData, type Given, type RowsOf, type Source } from '../../src/build/derive.js';
 import { A2UI_SCHEMA, DATA_BINDING } from '../../src/generated/schema.js';
-import { createCatalog, MessageProcessor, mountSurface, type ComponentImplementation, type Parts } from '../../src/index.js';
+import { createCatalog, MessageProcessor, mountSurface, type ComponentImplementation, type Parts, type RenderContext } from '../../src/index.js';
 import type { SchemaNode } from '../../../shared/check.js';
 import { optionsFor } from './options.js';
 
@@ -28,6 +32,8 @@ const SETTINGS: Field[] = [
     { name: 'steps', type: { key: null, rows: [{ name: 'text', type: 'text' }, { name: 'done', type: 'boolean' }] } },
   ] } },
   { name: 'tabs', type: { key: null, rows: [{ name: 'title', type: 'text' }, { name: 'tone', type: tone }] } },
+  // Written in the component and not bound as a whole, so that an entry may be bound to a place where nothing is.
+  { name: 'marks', type: { list: 'boolean' } }, { name: 'words', type: { list: 'text' } },
 ];
 const STATE = { current: 'a', chosen: '0', wide: false };
 
@@ -38,12 +44,13 @@ const pick = <T>(list: readonly T[]): T => list[random(list.length)] as T;
 /** The rows of the page's table, and the notes beside them. */
 const schema: SchemaNode[] = [...A2UI_SCHEMA];
 const add = (node: SchemaNode): number => schema.push(node) - 1;
+const binding = add({ t: 'object', m: { '@path': DATA_BINDING } });
 const keys: Record<string, string> = {};
 const defaults: Record<string, Value> = {};
 function place(type: Declared, path: string): number {
   if (typeof type === 'string') return add({ t: type === 'text' ? 'string' : type });
   if ('choice' in type) return add({ t: 'string', v: type.choice });
-  if ('list' in type) return add({ t: 'array', i: place(type.list, path) });
+  if ('list' in type) return add({ t: 'array', i: add({ u: [place(type.list, path), binding], r: 'value' }) });
   if ('object' in type) return add({ t: 'object', p: members(type.object, path) });
   keys[path] = type.key ?? '@index';
   return add({ t: 'array', i: add({ t: 'object', p: members(type.rows, path) }) });
@@ -54,7 +61,6 @@ function members(fields: readonly Field[], path: string): Record<string, number>
     return [name, place(type, `${path}.${name}`)];
   }));
 }
-const binding = add({ t: 'object', m: { '@path': DATA_BINDING } });
 const settings = Object.fromEntries(SETTINGS.map(({ name, type, default: fallback }) => {
   if (fallback !== undefined) defaults[name] = fallback;
   return [name, add({ u: [place(type, name), binding], r: 'value' })];
@@ -119,6 +125,14 @@ const VALUES: Record<string, () => unknown> = {
   tabs: () => list(() => object({ title: scalar, tone: shade })),
 };
 
+const bound = (paths: readonly string[]) => (): unknown => ({ '@path': pick(paths) });
+const written = (...entry: (() => unknown)[]): unknown[] => Array.from({ length: random(5) }, () => pick(entry)());
+const PLACES = ['/text', '/named', '/on', '/number', '/gone', '/gone/further'];
+const WRITTEN: Record<string, () => unknown> = {
+  marks: () => written(() => random(2) === 0, bound(PLACES)),
+  words: () => written(() => pick(WORDS), bound(PLACES)),
+};
+
 /** What a view reads, as JSON. */
 function read(view: Record<string, unknown>, fields: readonly Field[], path: string, rules: readonly string[]): Record<string, unknown> {
   const names = rules.filter(target => target.slice(0, Math.max(0, target.lastIndexOf('.'))) === path).map(target => target.slice(target.lastIndexOf('.') + 1));
@@ -134,6 +148,8 @@ function read(view: Record<string, unknown>, fields: readonly Field[], path: str
 // Written anew by `npx vitest run tests/renderer/view-corpus.test.ts -u` in packages/a2ui.
 it('the recorded values and rules are those that a view is given', async () => {
   const made = Array.from({ length: 250 }, () => ({ ...rulesOf(), values: Object.fromEntries(Object.entries(VALUES).flatMap(([name, make]) => (random(8) === 0 ? [] : [[name, make()]]))) }));
+  // After the others, so that these stay as they were.
+  const literals = made.map(() => Object.fromEntries(Object.entries(WRITTEN).map(([name, make]) => [name, make()])));
   // The expressions as the page has them: in a module, and never evaluated as text.
   const source = `export default [${made.map(({ expressions }) => `{${Object.entries(expressions).map(([target, expression]) => `${JSON.stringify(target)}: (props, row, has) => ${expression}`).join()}}`).join()}];`;
   const { default: derived } = await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(source)}`) as { default: Record<string, (props: never, row: never, has: never) => Value>[] };
@@ -147,12 +163,17 @@ it('the recorded values and rules are those that a view is given', async () => {
     };
     const catalog = createCatalog({ id: 'https://example.com/catalogs/any/v1/catalog.json', schema, components: { Any: parts }, document: async () => ({}) });
     const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog], ...optionsFor('permissive') });
-    const bound = Object.fromEntries(SETTINGS.map(({ name }) => [name, { '@path': `/${name}` }]));
-    processor.processMessages({ version: '1.0', createSurface: { surfaceId: 's', catalogId: catalog.id, dataModel: values, components: [{ id: 'root', component: 'Any', ...bound }] } });
-    const view = mountSurface(processor.surface('s')!, document.body);
+    const settingsOf = { ...Object.fromEntries(SETTINGS.map(({ name }) => [name, { '@path': `/${name}` }])), ...literals[index] };
+    processor.processMessages({ version: '1.0', createSurface: { surfaceId: 's', catalogId: catalog.id, dataModel: values, components: [{ id: 'root', component: 'Any', ...settingsOf }] } });
+    const surface = processor.surface('s')!;
+    const view = mountSurface(surface, document.body);
     const seen = { ...read(props, SETTINGS, '', Object.keys(derive)), ...Object.fromEntries(Object.keys(STATE).map(name => [name, props[name]])) };
     view.dispose();
-    return { derive: Object.fromEntries(Object.entries(derive).map(([target, rule]) => [target, ruleData(rule)])), values, props: seen };
+    // What bringing them to their types counted: characters, values and rows.
+    const cost = [0, 0, 0] as [number, number, number];
+    const reading = { context: { report: () => {}, text: toText } as unknown as RenderContext, count: (...more: number[]) => { more.forEach((amount, which) => { cost[which]! += amount; }); } };
+    for (const [name, value] of Object.entries(settingsOf)) kindsOf(schema, parts, [])(settings[name]!, name).fit(resolveDynamic(value, evaluationOf(surface, {})), reading);
+    return { derive: Object.fromEntries(Object.entries(derive).map(([target, rule]) => [target, ruleData(rule)])), values, written: literals[index], props: seen, cost };
   });
   const lines = cases.map(each => `  ${JSON.stringify(each)}`).join(',\n');
   const head = { about: 'What a view is given for random values and rules, recorded from the page by packages/a2ui/tests/renderer/view-corpus.test.ts. README.md beside it has the rest.', settings: SETTINGS, keys, state: STATE };

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { evaluateChecks, resolveDynamic, type A2uiError } from '../../src/engine.js';
+import { evaluateChecks, newBudget, resolveDynamic, type A2uiError } from '../../src/engine.js';
 import { answers, corpus, evaluationOf, expressions, FOLDER, matches, surfaceOf } from './corpus.js';
 
 /** The JSON of what a value stands for, or the code of the failure. */
@@ -34,16 +34,18 @@ it('every expression of the shared corpus gives the expected value', () => {
   expect(seen).toBeGreaterThan(200);
 });
 
-it.each(corpus.checks)('check rules: $name', ({ rules, expect: expected, ...place }) => {
+it.each(corpus.checks)('check rules: $name', ({ rules, expect: expected, values, ...place }) => {
   const failures: string[] = [];
+  const budget = newBudget();
   const failed = (error: unknown): void => { failures.push((error as A2uiError).code); };
-  const { validationResults, isValid } = evaluateChecks(rules, evaluationOf(surfaceOf(), place, { failed }));
+  const { validationResults, isValid } = evaluateChecks(rules, evaluationOf(surfaceOf(), place, { failed, budget }));
   // The words for a rule that failed without its own are the renderer's: see `RenderContext.checks`.
   const said = validationResults.map(({ message, severity }) => ({ ...(message !== undefined && { message }), severity }));
   const wanted = expected.map(({ failed: code, ...result }, index) => (code !== undefined && result.message === 'This could not be checked.' ? said[index] : result));
   expect(said).toEqual(wanted);
   expect(failures).toEqual(expected.flatMap(({ failed: code }) => code ?? []));
   expect(isValid).toBe(!expected.some(({ severity }) => severity === 'error'));
+  if (values !== undefined) expect(newBudget().values - budget.values).toBe(values);
 });
 
 // Written anew by `npx vitest run tests/functions/corpus.test.ts -u` in packages/a2ui.

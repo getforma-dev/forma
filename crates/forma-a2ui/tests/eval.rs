@@ -210,5 +210,77 @@ fn the_check_rules_of_the_shared_corpus_say_what_is_expected() {
         let expected = case["expect"].as_array().expect("a list");
         let failed = expected.iter().any(|result| result["severity"] == "error");
         assert_eq!(results.is_valid, !failed, "{}", case["name"]);
+        if let Some(values) = case["values"].as_u64() {
+            assert_eq!(budget.used().1, values as f64, "{}", case["name"]);
+        }
+    }
+}
+
+/// A person may have typed it, and a failure goes into logs.
+#[test]
+fn a_failure_never_holds_a_value_from_the_data() {
+    let data = json!({ "typed": "${secret_of_ada(value: 1)}" });
+    let catalogs = [basic()];
+    let budget = Budget::new();
+    let evaluation = Evaluation {
+        data: &data,
+        catalogs: Scope::new(&catalogs, Some(BASIC)),
+        path: "/",
+        index: None,
+        budget: &budget,
+    };
+    let message = |template: Value| {
+        let call = json!({ "@call": "formatString", "args": { "value": template } });
+        match try_resolve_dynamic(&call, &evaluation) {
+            Err(Unresolved::Failed(failure)) => {
+                assert_eq!(json!(failure.code), "EXPRESSION_ERROR");
+                failure.message
+            }
+            other => panic!("{other:?}"),
+        }
+    };
+    let copied = json!({ "@call": "formatString", "args": { "value": "${/typed}" } });
+    for taken in [json!({ "@path": "/typed" }), copied] {
+        assert_eq!(message(taken), "A part of a template failed.");
+    }
+    // What the agent wrote itself is named, or nobody could mend it.
+    assert!(message(data["typed"].clone()).contains("secret_of_ada"));
+}
+
+/// Each line of the README stands in this test, so it compiles and does what it says.
+#[test]
+fn the_example_of_the_readme_runs() {
+    let data = json!({ "user": { "name": "Ada" } });
+    let known = [basic()];
+    let catalogs = Scope::new(&known, Some(BASIC));
+
+    let budget = Budget::new();
+    #[rustfmt::skip]
+    let evaluation = Evaluation { data: &data, catalogs, path: "/", index: None, budget: &budget };
+    #[rustfmt::skip]
+    let greeting = json!({ "@call": "formatString", "args": { "value": "Hello, ${/user/name}!" } });
+    let title = resolve_dynamic(&greeting, &evaluation);
+    assert_eq!(title.to_text(), "Hello, Ada!");
+
+    let readme = read("crates/forma-a2ui/README.md");
+    let (_, section) = readme
+        .split_once("## Work out what a page would show")
+        .expect("the section");
+    let (_, code) = section.split_once("```rust\n").expect("its example");
+    let (code, _) = code.split_once("```").expect("its end");
+    let here = include_str!("eval.rs");
+    let lines = code.lines().map(|line| match line.split_once(" // ") {
+        Some((line, _)) => line.trim(),
+        None => line.trim(),
+    });
+    let lines: Vec<&str> = lines
+        .filter(|line| !line.is_empty() && !line.starts_with("use "))
+        .collect();
+    assert_eq!(lines.len(), 5);
+    for line in lines {
+        assert!(
+            here.lines().any(|known| known.trim() == line),
+            "not in this test: {line}"
+        );
     }
 }

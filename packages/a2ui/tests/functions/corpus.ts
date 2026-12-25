@@ -14,7 +14,7 @@ const read = <T>(path: string): T => JSON.parse(readFileSync(resolve(ROOT, path)
 
 interface Place { readonly name: string; readonly path?: string; readonly index?: number }
 export interface ExpressionCase extends Place { readonly value: unknown; readonly expect?: unknown; readonly code?: string; readonly late?: true; readonly catalog?: string | null }
-export interface CheckCase extends Place { readonly rules: unknown[]; readonly expect: { message?: string; severity: string; failed?: string }[] }
+export interface CheckCase extends Place { readonly rules: unknown[]; readonly expect: { message?: string; severity: string; failed?: string }[]; readonly values?: number }
 export const corpus = read<{ locale: string; timeZone: string; basic: string; own: object; data: Record<string, unknown>; cases: (ExpressionCase | { group: string })[]; checks: CheckCase[] }>('spec/agent-ui/corpus/expressions/cases.json');
 const grammar = read<{ seed: number; count: number; levels: number; start: string; scopes: [string, number | null][]; rules: Record<string, string[]> }>('spec/agent-ui/corpus/expressions/grammar.json');
 
