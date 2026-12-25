@@ -11,7 +11,7 @@ import path from 'node:path';
 import { CARGO_LOCK_CAP, crateFolders, readToml, type TomlTable, type TomlValue } from './cargo.js';
 import { CliRefusal, isPermissionError } from './codes.js';
 import { parseJson } from './json.js';
-import { lockIncomplete } from './npm-lock.js';
+import { lacksMember, lockIncomplete } from './npm-lock.js';
 import { isInsideRel, projectText, quoteArg } from './render.js';
 import { isYarn1, lockAccepts, packageManager, plugAndPlayStep } from './versions.js';
 
@@ -113,7 +113,7 @@ function lockDisagrees(npmDir: string): boolean {
     const peers = Object.entries(pkg.peerDependencies ?? {}).filter(([name, range]) => pkg.peerDependenciesMeta?.[name]?.optional !== true && settled[name] !== range);
     // npm takes the last of these that names a package.
     const declared = { ...Object.fromEntries(peers), ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.devDependencies };
-    return Object.entries(declared).some(([name, range]) => !lockAccepts(lock, name, String(range))) || lockIncomplete(lock.packages, Object.keys({ ...pkg.peerDependencies, ...declared }), pkg.overrides, manifest);
+    return Object.entries(declared).some(([name, range]) => !lockAccepts(lock, name, String(range))) || lockIncomplete(lock.packages, Object.keys({ ...pkg.peerDependencies, ...declared }), pkg.overrides, manifest) || lacksMember(lock.packages, npmDir, pkg.workspaces);
   } catch {
     // package.json is not JSON, or not of npm's shape: npm's own words on it are what helps.
     return false;

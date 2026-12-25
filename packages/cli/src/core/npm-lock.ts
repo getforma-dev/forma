@@ -8,6 +8,8 @@
 // what package.json leads to, and of a package linked from a folder of the app
 // (a workspace's member too) only at what that package asks for itself.
 
+import { readdirSync, realpathSync, statSync } from 'node:fs';
+import path from 'node:path';
 import { npmAdmits } from './semver-range.js';
 
 type Fields = Record<string, unknown>;
@@ -123,4 +125,36 @@ export function lockIncomplete(packages: Fields, declared: readonly string[], ov
     if (lacks(key, pkg, needs, visit, wrapped)) return true;
   }
   return false;
+}
+
+/** The folders in the app's npm folder that one pattern of `workspaces` names, for a plain name and for `dir/*`; none for any other pattern. */
+function memberFolders(npmDir: string, pattern: string): string[] {
+  const names = pattern.replace(/^(?:\.\/+)+/, '').replace(/\/+$/, '').split('/');
+  const all = names.at(-1) === '*';
+  if (all) names.pop();
+  if (names.some((name) => name === '' || name === '.' || name === '..' || name === 'node_modules' || /[*?{}()[\]!\\]/.test(name))) return [];
+  const folder = names.join('/');
+  try {
+    // A link on the way, or a name that the disk writes in another way, is not known to be what npm finds.
+    if (realpathSync.native(path.join(npmDir, folder)) !== path.join(realpathSync.native(npmDir), folder)) return [];
+    const found = all
+      ? readdirSync(path.join(npmDir, folder), { withFileTypes: true }).flatMap((entry) =>
+          entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules' ? [folder === '' ? entry.name : `${folder}/${entry.name}`] : [])
+      : [folder];
+    return found.filter((member) => statSync(path.join(npmDir, member, 'package.json'), { throwIfNoEntry: false })?.isFile() === true);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Whether the lockfile has no entry for a folder that package.json's
+ * `workspaces` makes a member of the workspace (BB-286). A pattern that takes
+ * folders away leaves all of it unknown.
+ */
+export function lacksMember(packages: Fields, npmDir: string, workspaces: unknown): boolean {
+  const patterns: unknown = Array.isArray(workspaces) ? workspaces : record(workspaces).packages;
+  if (!Array.isArray(patterns) || !patterns.every((pattern) => typeof pattern === 'string' && !pattern.startsWith('!'))) return false;
+  const locked = new Set(Object.keys(packages).map((key) => key.normalize()));
+  return patterns.some((pattern) => memberFolders(npmDir, pattern).some((folder) => !locked.has(folder.normalize())));
 }

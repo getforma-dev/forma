@@ -39,9 +39,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   heading of `CLI-012` names both as well; it said "router layouts" only.
 - The CLI suggests `npm ci` only beside a lockfile that npm accepts, and
   `npm install` elsewhere: where `package-lock.json` is not JSON, for example
-  with merge markers left in it, and where it lags an override, a package linked
-  from a folder of the app, or a package further down. npm refused the `npm ci`
-  that it suggested there, and the same refusal came back.
+  with merge markers left in it, and where it lags an override, a folder of the
+  workspace, what a package linked from a folder of the app asks for, or a
+  package further down. npm refused the `npm ci` that it suggested there, and
+  the same refusal came back.
 - Where esbuild or the compiler is installed and does not load, or the install
   is older than its lockfile, the suggested install command works in the folder
   where you ran the CLI: `cd admin && npm ci` at the app root. It was a bare
@@ -50,6 +51,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - In an app that pnpm or yarn installed, the commands that install its packages
   or pin the CLI are those of pnpm or yarn. They were npm's, which fail over
   pnpm's `node_modules`, or leave a second lockfile beside yarn's.
+- For an app that yarn installed with Plug'n'Play, `CLI-003` says that the CLI
+  reads `node_modules` only and how to switch yarn to it. It called Forma not
+  installed, and the `yarn install` that it suggested changed nothing.
 - Where `package-lock.json` was made on another platform, as npm 10 writes one,
   and has no program of esbuild for this machine, `forma check` and
   `forma verify` say so and give `npx -y npm@11 install`, which completes it.
