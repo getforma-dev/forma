@@ -12,7 +12,9 @@ use forma_ag_ui::sse::frame;
 use forma_ag_ui::types::{
     ActivityDeltaEvent, ActivitySnapshotEvent, AddOperation, Event, JsonPatchOperation,
 };
-use forma_ag_ui::{count_values, DefaultTrustPolicy, Rejection, Run, RunError, Sink, TrustedInput};
+use forma_ag_ui::{
+    count_values, DefaultTrustPolicy, PersonAction, Rejection, Run, RunError, Sink, TrustedInput,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -179,6 +181,20 @@ impl PageRequest {
             None if paint.is_some() || input.question().is_none() => Asks::Paint,
             None => Asks::Question,
         };
+        // For the audit log of the endpoint, if it has one.
+        match &asks {
+            Asks::Action(action) => input.record_action(PersonAction::Taken {
+                name: &action.name,
+                surface_id: &action.surface_id,
+                component_id: &action.component_id,
+                timestamp: &action.timestamp,
+                context: &action.context,
+            }),
+            Asks::Refused(error) => {
+                input.record_action(PersonAction::Refused { code: error.code() });
+            }
+            Asks::Question | Asks::Paint => {}
+        }
         let shows = shows.and_then(|shows| {
             let state = shows.get("shows").unwrap_or(input.state());
             let id = shows.get("surfaceId").and_then(Value::as_str);

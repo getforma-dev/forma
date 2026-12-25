@@ -11,14 +11,15 @@ use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
+use crate::audit::{AuditEvent, RunAudit};
 use crate::channel::{ChannelError, ChannelSink};
 use crate::input::MAX_ID;
 use crate::limits::Lease;
-use crate::run::Sink;
-use crate::store::{Entry, Origin, StoreError, Thread, ThreadStore};
+use crate::run::{abandoned, Sink};
+use crate::store::{unanswered, Entry, Origin, StoreError, Thread, ThreadStore};
 use crate::types::{
     AssistantMessage, DeveloperMessage, Event, FunctionCall, Interrupt, Message, RunErrorEvent,
-    RunFinishedEvent, RunFinishedOutcome, SystemMessage, TextMessageRole, ToolCall,
+    RunFinishedEvent, RunFinishedOutcome, SystemMessage, TextMessageRole, TokenUsage, ToolCall,
     ToolCallResultEventContent, ToolMessage, ToolMessageContent, UserMessage, UserMessageContent,
 };
 
@@ -58,7 +59,7 @@ pub struct ThreadSink {
     open: Option<Open>,
     /// The save of the end, once it has begun. It has a task of its own, so that
     /// a write that is dropped does not leave open whether the store has it.
-    saving: Option<Saving>,
+    saving: Option<(Saving, Vec<AuditEvent>)>,
     not_saved: bool,
     /// While the page is given what the thread has, there is nothing to write down.
     pub(crate) is_restating: bool,
@@ -122,6 +123,31 @@ pub(crate) struct Open {
     pub(crate) place: Place,
     /// Dropped when the thread is saved.
     pub(crate) lease: Lease,
+    /// `None` without an audit log, and for a run that only asks again.
+    pub(crate) audit: Option<RunAudit>,
+}
+
+impl Open {
+    /// Takes an event that the page has, or will have with the end.
+    fn take(&mut self, event: &Event) {
+        self.record.take(event);
+        if let (Some(audit), Event::ToolCallResult(result)) = (&self.audit, event) {
+            audit.answered(&self.record.thread, &result.tool_call_id, &result.content);
+        }
+    }
+
+    /// What to put on record once the thread is saved with this end.
+    fn ending(&self, end: &Event, page: &ChannelSink) -> Vec<AuditEvent> {
+        self.audit.as_ref().map_or_else(Vec::new, |audit| {
+            audit.ending(end, page.stopped_by(), self.record.open_calls())
+        })
+    }
+}
+
+fn write(audit: Option<&RunAudit>, events: Vec<AuditEvent>) {
+    if let Some(audit) = audit {
+        events.into_iter().for_each(|event| audit.write(event));
+    }
 }
 
 /// Where the thread is saved.
@@ -184,22 +210,25 @@ impl Sink for ThreadSink {
     type Error = ThreadSinkError;
 
     async fn send(&mut self, event: &Event) -> Result<(), ThreadSinkError> {
-        if let Some(open) = &self.open {
+        if let (Some(open), Some(page)) = (&self.open, &self.page) {
             if let Some(error) = open.record.refuses(event) {
                 return Err(error);
             }
             if ends(event) {
                 // This may be dropped while it waits. `end` then waits in its place.
-                let saving = self.saving.get_or_insert_with(|| {
+                let (saving, _) = self.saving.get_or_insert_with(|| {
                     let thread = open.record.finished(event);
-                    open.place.save(thread, &Handle::current())
+                    let saving = open.place.save(thread, &Handle::current());
+                    (saving, open.ending(event, page))
                 });
                 let result = saved(saving).await;
-                self.saving = None;
+                let ending = self.saving.take().map(|(_, ending)| ending);
                 if let Err(error) = result {
                     self.not_saved = true;
                     return Err(ThreadSinkError::NotSaved(error));
                 }
+                // Before the lease goes: the next run of the thread begins after this.
+                write(open.audit.as_ref(), ending.unwrap_or_default());
                 self.open = None;
             }
         } else if !ends(event) {
@@ -208,7 +237,7 @@ impl Sink for ThreadSink {
         let page = self.page.as_mut().ok_or(ThreadSinkError::Over)?;
         page.send(event).await.map_err(ThreadSinkError::Page)?;
         if let Some(open) = self.open.as_mut().filter(|_| !self.is_restating) {
-            open.record.take(event);
+            open.take(event);
         }
         Ok(())
     }
@@ -223,49 +252,62 @@ impl Sink for ThreadSink {
         let Some(mut page) = self.page.take() else {
             return;
         };
-        let Some(Open {
-            mut record,
-            place,
-            lease,
-        }) = self.open.take()
-        else {
+        let Some(mut open) = self.open.take() else {
             // The end of the run that is saved, if the page does not have it.
             last.retain(ends);
             last.truncate(1);
             return page.end(last);
         };
-        if self.not_saved {
-            drop(lease);
-            return page.end(not_saved(last));
-        }
-        let (mut saving, runtime) = match (self.saving.take(), Handle::try_current()) {
-            (_, Err(_)) => return page.end(not_saved(last)), // nothing can wait for it
-            (Some(saving), Ok(runtime)) => {
+        let usage = usage_of(&last);
+        let runtime = Handle::try_current();
+        let (false, Ok(runtime)) = (self.not_saved, runtime) else {
+            // Refused by the store, or nothing can wait for it.
+            write(
+                open.audit.as_ref(),
+                open.ending(&not_saved(usage.clone()), &page),
+            );
+            drop(open);
+            return page.end(replace_end(last, not_saved(usage)));
+        };
+        let (mut saving, ending) = match self.saving.take() {
+            Some(begun) => {
                 last.retain(ends);
                 last.truncate(1);
-                (saving, runtime)
+                begun
             }
-            (None, Ok(runtime)) => {
-                if last.iter().any(|event| record.refuses(event).is_some()) {
+            None => {
+                let mut on_record = None;
+                if last
+                    .iter()
+                    .any(|event| open.record.refuses(event).is_some())
+                {
                     // The refused event, and what would have closed it.
-                    last = vec![crate::run::abandoned(None)];
+                    last = vec![abandoned(None)];
+                    // The page is not told what it cost.
+                    on_record = Some(abandoned(usage.clone()));
                 }
                 for event in &last {
-                    record.take(event);
+                    open.take(event);
                 }
                 let Some(end) = last.last() else {
                     return;
                 };
-                (place.save(record.finished(end), &runtime), runtime)
+                let ending = open.ending(on_record.as_ref().unwrap_or(end), &page);
+                (open.place.save(open.record.finished(end), &runtime), ending)
             }
         };
+        let failed = open.ending(&not_saved(usage), &page);
+        let Open { lease, audit, .. } = open;
         // A drop cannot wait, so a task does. The page hears of the end after it.
         runtime.spawn(async move {
             let result = timeout(SAVE_TIME, saved(&mut saving)).await;
             saving.abort();
+            let is_saved = matches!(result, Ok(Ok(())));
+            write(audit.as_ref(), if is_saved { ending } else { failed });
             drop(lease);
-            if !matches!(result, Ok(Ok(()))) {
-                last = not_saved(last);
+            if !is_saved {
+                let usage = usage_of(&last);
+                last = replace_end(last, not_saved(usage));
             }
             page.end(last);
         });
@@ -291,19 +333,27 @@ fn asks(event: &Event) -> Option<&[Interrupt]> {
     }
 }
 
-/// The last events of a run whose thread is not saved. The end keeps its usage.
-fn not_saved(mut last: Vec<Event>) -> Vec<Event> {
-    let usage = match last.pop() {
-        Some(Event::RunFinished(end)) => end.usage,
-        Some(Event::RunError(end)) => end.usage,
-        _ => None,
-    };
-    last.push(Event::RunError(RunErrorEvent {
+/// The end of a run whose thread is not saved. It keeps the usage.
+fn not_saved(usage: Option<Vec<TokenUsage>>) -> Event {
+    Event::RunError(RunErrorEvent {
         message: "The conversation could not be saved.".to_owned(),
         code: Some("THREAD_NOT_SAVED".to_owned()),
         usage,
         ..Default::default()
-    }));
+    })
+}
+
+fn usage_of(last: &[Event]) -> Option<Vec<TokenUsage>> {
+    match last.last()? {
+        Event::RunFinished(end) => end.usage.clone(),
+        Event::RunError(end) => end.usage.clone(),
+        _ => None,
+    }
+}
+
+fn replace_end(mut last: Vec<Event>, end: Event) -> Vec<Event> {
+    last.pop();
+    last.push(end);
     last
 }
 
@@ -378,6 +428,17 @@ impl Record {
         };
         let id = id.filter(|id| self.before.contains(*id)).cloned()?;
         Some(ThreadSinkError::IdUsed { id })
+    }
+
+    /// The calls of this run that have no result: each one's id, its tool, and whether
+    /// the page runs it.
+    fn open_calls(&self) -> impl Iterator<Item = (&str, &str, bool)> {
+        let calls = unanswered(self.thread.entries());
+        let new = calls.filter(|call| !self.before.contains(&call.id));
+        new.map(|call| {
+            let name = call.function.name.as_str();
+            (call.id.as_str(), name, self.page_tools.contains(name))
+        })
     }
 
     fn take(&mut self, event: &Event) {

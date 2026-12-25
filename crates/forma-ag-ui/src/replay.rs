@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::sse::write_json;
 use crate::store::{id_of, Count, Entry, Thread};
@@ -19,27 +19,43 @@ use crate::types::{
 /// the value has room beside it.
 pub(crate) const ROOM: usize = 1_048_576 - 1_024;
 
-/// The member of `forwardedProps` with Forma's additions, and the one that asks for this.
+/// The member of `forwardedProps` with Forma's additions, and two of them.
 const FORMA: &str = "forma";
 const REPLAY: &str = "replay";
+const CONSENT: &str = "consent";
 const VERSION: u64 = 1;
 
 /// Whether the request asks for the thread as it is, and for no run of the agent:
 /// `forwardedProps.forma.replay` with the version 1. Takes the member out, because
 /// it is for this crate and not for the application.
 pub(crate) fn is_asked(input: &mut RunAgentInput) -> bool {
-    let props = input
-        .forwarded_props
+    take_addition(input, REPLAY).is_some()
+}
+
+/// What the page says of the consent to its tools, by the id of the call:
+/// `forwardedProps.forma.consent`. It is for the audit log alone. Taken out also
+/// without one, or each result would be followed by a word on what was dropped.
+pub(crate) fn consents(input: &mut RunAgentInput) -> Map<String, Value> {
+    match take_addition(input, CONSENT)
         .as_mut()
-        .and_then(Value::as_object_mut);
-    let Some(props) = props else { return false };
-    let forma = props.get_mut(FORMA).and_then(Value::as_object_mut);
-    let Some(forma) = forma else { return false };
-    let asked = forma.remove(REPLAY);
-    if asked.is_some() && forma.is_empty() {
+        .map(|it| it["calls"].take())
+    {
+        Some(Value::Object(calls)) => calls,
+        _ => Map::new(),
+    }
+}
+
+/// Takes one of Forma's additions out of a request, and gives it if it has the version
+/// that this crate reads.
+fn take_addition(input: &mut RunAgentInput, name: &str) -> Option<Value> {
+    let props = input.forwarded_props.as_mut()?.as_object_mut()?;
+    let forma = props.get_mut(FORMA)?.as_object_mut()?;
+    let taken = forma.remove(name)?;
+    if forma.is_empty() {
         props.remove(FORMA);
     }
-    asked.is_some_and(|asked| asked["version"] == json!(VERSION))
+    let is_ours = taken.is_object() && taken["version"] == json!(VERSION);
+    is_ours.then_some(taken)
 }
 
 /// What the page wrote and the thread does not hold: words it will send again, and

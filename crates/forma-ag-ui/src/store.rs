@@ -744,7 +744,7 @@ impl Thread {
     }
 
     /// Whether the thread has raised an interrupt with this id.
-    fn has_asked(&self, interrupt_id: &str) -> bool {
+    pub(crate) fn has_asked(&self, interrupt_id: &str) -> bool {
         self.interrupt_ids.iter().any(|id| id == interrupt_id)
     }
 
@@ -835,7 +835,7 @@ pub(crate) fn calls_of(message: &Message) -> impl Iterator<Item = &ToolCall> {
 }
 
 /// How long `value` is as JSON.
-fn json_size(value: &impl Serialize) -> usize {
+pub(crate) fn json_size(value: &impl Serialize) -> usize {
     let mut count = Count(0);
     // It fails for no message. If one did, it would take all the room.
     serde_json::to_writer(&mut count, value).map_or(usize::MAX, |()| count.0)

@@ -17,8 +17,9 @@ use forma_a2ui::{
 use forma_ag_ui::sse::frame;
 use forma_ag_ui::types::Event;
 use forma_ag_ui::{
-    count_values, DefaultTrustPolicy, Limits, MemoryThreadStore, Owner, Rejection, Run,
-    RunEndpoint, RunError, RunIds, RunRequest, RunStream, SequenceError, TrustedInput,
+    count_values, Audit, AuditRecord, AuditSink, DefaultTrustPolicy, Limits, MemoryThreadStore,
+    Owner, Rejection, Run, RunEndpoint, RunError, RunIds, RunRequest, RunStream, SequenceError,
+    TrustedInput,
 };
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -96,11 +97,24 @@ async fn sent(
     surfaces: &PageSurfaces,
     served: ServedCatalogs,
 ) -> Result<PageRequest, (u16, Value)> {
+    sent_to(
+        RunEndpoint::new(MemoryThreadStore::new()),
+        request,
+        surfaces,
+        served,
+    )
+    .await
+}
+
+async fn sent_to(
+    endpoint: RunEndpoint,
+    request: &Value,
+    surfaces: &PageSurfaces,
+    served: ServedCatalogs,
+) -> Result<PageRequest, (u16, Value)> {
     let policy = allow_surfaces(DefaultTrustPolicy::new().allow_state(|_| true));
     let app = App {
-        endpoint: RunEndpoint::new(MemoryThreadStore::new())
-            .policy(policy)
-            .allow_requests_without_origin(),
+        endpoint: endpoint.policy(policy).allow_requests_without_origin(),
         served: Arc::new(served),
         surfaces: surfaces.clone(),
         read: Arc::default(),
@@ -513,6 +527,62 @@ async fn a_removal_is_sent_again_until_a_page_says_that_it_has_all_of_its_last_r
         .map(|index| PageSurfaces::default().remove(&format!("s{index}")))
         .collect();
     assert_eq!(again, expected);
+}
+
+/// What an audit log is given.
+struct Records(Arc<Mutex<Vec<Value>>>);
+
+impl AuditSink for Records {
+    fn record(&mut self, record: &AuditRecord) -> std::io::Result<()> {
+        let mut records = self.0.lock().expect("the lock");
+        records.push(serde_json::to_value(record)?);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_press_is_on_record_as_taken_or_refused_without_what_the_page_wrote() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let audit = Audit::new(Records(Arc::clone(&records))).names(&["send_order"]);
+    let mut pressed = Vec::new();
+    let mut press = examples()[3].clone();
+    let context = json!({ "note": "Leave at the desk" });
+    for name in ["send_order", "Ada Lovelace"] {
+        press["forwardedProps"]["a2uiAction"]["userAction"]["name"] = json!(name);
+        let endpoint = RunEndpoint::new(MemoryThreadStore::new()).audit(audit.clone());
+        let page = sent_to(endpoint, &press, &painted(), served()).await;
+        page.expect("it is read");
+        assert!(audit.flush(std::time::Duration::from_secs(20)));
+        let all = std::mem::take(&mut *records.lock().expect("the lock"));
+        assert!(!json!(all).to_string().contains("Lovelace"));
+        assert!(!json!(all).to_string().contains("desk"));
+        let events: Vec<_> = all.iter().map(|it| it["event"].clone()).collect();
+        // Read before the run began, and on record after it did.
+        assert_eq!((&events[0], events.len()), (&json!("run.began"), 3));
+        pressed.push(all[1].clone());
+    }
+    let [taken, refused] = &pressed[..] else {
+        panic!("two presses")
+    };
+    assert_eq!(
+        [
+            &taken["event"],
+            &taken["name"],
+            &taken["surface"],
+            &taken["component"],
+            &taken["owner"]
+        ],
+        ["action.taken", "send_order", "orders", "send", "ada"]
+    );
+    assert_eq!(
+        taken["context"],
+        json!({ "bytes": context.to_string().len() })
+    );
+    assert_eq!(taken["pressed"], "2026-12-23T10:00:00Z");
+    assert_eq!(
+        [&refused["event"], &refused["code"]],
+        ["action.refused", "ACTION_NOT_ISSUED"]
+    );
 }
 
 #[tokio::test]

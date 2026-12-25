@@ -637,3 +637,45 @@ describe('the record', () => {
     expect(selectToolRecords(store)).toMatchObject([{ callId: 'b', answer: 'refused' }]);
   });
 });
+
+describe('what the server hears', () => {
+  const consentIn = (request: unknown) => (request as { forwardedProps?: { forma?: { consent?: unknown } } } | undefined)?.forwardedProps?.forma?.consent;
+
+  it('of each result that goes out, why its tool ran or did not', async () => {
+    const { registry, question } = setUp({ askTogether: true });
+    registry.register({ name: 'look', description: '' }, () => undefined, 'read-only');
+    registry.register({ name: 'agreed', description: '' }, () => undefined, 'side-effects');
+    registry.grant('agreed', 'until Ada Lovelace leaves');
+    const calls = [...remove('yes'), ...remove('no'), ...remove('broken'), ...remove('waits'), ...call('look', 'look'), ...call('agreed', 'agreed'), ...call('bad', 'delete_project', '{}')];
+    const { run, answerAll, requests } = page(registry, [STARTED, ...calls, FINISHED], [STARTED, FINISHED], [STARTED, FINISHED]);
+    vi.stubGlobal('reportError', () => undefined);
+    await run();
+    expect(consentIn(requests[0])).toBeUndefined();
+    void answerAll();
+    await settle();
+    question(0).say(true);
+    question(1).say(false);
+    question(2).fail(new Error('x'));
+    await settle();
+    await run({ forwardedProps: { theme: 'dark', forma: { paint: { version: 1 } } } });
+    expect((requests[1] as { forwardedProps: unknown }).forwardedProps).toEqual({
+      theme: 'dark',
+      forma: {
+        paint: { version: 1 },
+        consent: { version: 1, calls: { yes: 'allowed', no: 'refused', broken: 'failed', waits: 'unanswered', look: 'readOnly', agreed: 'scope', bad: 'notRun' } },
+      },
+    });
+    // It goes with the results, and those have arrived.
+    await run();
+    expect(consentIn(requests[2])).toBeUndefined();
+  });
+
+  it.each([['text', 'x'], ['a list', ['x']], ['a member of another kind', { forma: 'x' }]])('and leaves alone what the application set, when that is %s', async (_name, forwardedProps) => {
+    const { registry } = setUp({ consent: () => true });
+    const { run, answerAll, requests } = page(registry, [STARTED, ...remove('c'), FINISHED], [STARTED, FINISHED]);
+    await run();
+    await answerAll();
+    await run({ forwardedProps });
+    expect((requests[1] as { forwardedProps: unknown }).forwardedProps).toEqual(forwardedProps);
+  });
+});

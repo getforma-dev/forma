@@ -170,7 +170,13 @@ export const tools = (registry?: ToolRegistry): EventFamily<ToolsState> => (!reg
     const results = registry.results();
     // The standard lets no thread go on with an unanswered call. One of a tool that is not the page's is not the page's to answer.
     const left = unanswered(state).filter(({ id, name }) => definitions.some(tool => tool.name === name) && !results.some(result => result.toolCallId === id));
-    return { tools: definitions, messages: [...results, ...left.map(({ id }) => failedResult(id, 'the page had not finished this call when the conversation went on'))] };
+    // Why each tool ran, for the record of the server. It is the page's word, and lets nothing run there.
+    const calls = Object.fromEntries(results.flatMap(({ toolCallId }) => {
+      const record = registry.records().find(({ callId }) => callId === toolCallId);
+      return record ? [[toolCallId, record.answer ?? (record.scope !== undefined ? 'scope' : record.ran ? 'readOnly' : 'notRun')]] : [];
+    }));
+    const said = Object.keys(calls).length > 0 && { forwardedProps: { forma: { consent: { version: 1, calls } } } };
+    return { ...said, tools: definitions, messages: [...results, ...left.map(({ id }) => failedResult(id, 'the page had not finished this call when the conversation went on'))] };
   },
 });
 

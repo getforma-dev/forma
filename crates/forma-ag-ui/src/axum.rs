@@ -14,9 +14,10 @@ use axum::http::uri::Authority;
 use axum::http::{header, HeaderMap, HeaderName, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use futures_core::Stream;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use tokio::time::timeout;
 
+use crate::audit::{Audit, RunAudit, Whose};
 use crate::channel::{ChannelError, ChannelSink, RunStream};
 use crate::input::parse_input;
 use crate::limits::{Gate, Lease, Limits, RunBudget, Slot};
@@ -113,6 +114,7 @@ pub struct RunEndpoint {
     store: Arc<dyn ThreadStore>,
     policy: Arc<dyn TrustPolicy>,
     budget: Option<Arc<dyn RunBudget>>,
+    audit: Option<Audit>,
     limits: Limits,
     gate: Arc<Gate>,
     origins: Vec<WebOrigin>,
@@ -136,6 +138,7 @@ impl RunEndpoint {
             store: Arc::new(store),
             policy: Arc::new(DefaultTrustPolicy::new()),
             budget: None,
+            audit: None,
             limits: Limits::default(),
             gate: Arc::default(),
             origins: Vec::new(),
@@ -154,6 +157,14 @@ impl RunEndpoint {
     #[must_use]
     pub fn budget(mut self, budget: impl RunBudget + 'static) -> Self {
         self.budget = Some(Arc::new(budget));
+        self
+    }
+
+    /// Puts on record who approved what, which tools ran, and what each run cost. Without
+    /// this nothing is. No run waits for the log, and none fails with it.
+    #[must_use]
+    pub fn audit(mut self, audit: Audit) -> Self {
+        self.audit = Some(audit);
         self
     }
 
@@ -384,6 +395,10 @@ pub struct RunRequest<O> {
     head: Vec<Event>,
     thread: Thread,
     revision: Option<u64>,
+    /// Answers to questions that are not open. They are for the audit log.
+    ignored: Vec<String>,
+    /// What the page says of the consent to its tools. For the audit log too.
+    consents: Map<String, Value>,
     store: Arc<dyn ThreadStore>,
     /// `None` for a page that asks for the thread alone: no run is open, and nothing is saved.
     lease: Option<Lease>,
@@ -457,6 +472,12 @@ impl<O: Owner> RunRequest<O> {
         };
         let resume = request.resume.take().unwrap_or_default();
         let is_replay = replay::is_asked(&mut request);
+        let consents = replay::consents(&mut request);
+        let whose = || Whose {
+            owner: key.clone(),
+            thread_id: ids.thread_id.clone(),
+            run_id: ids.run_id.clone(),
+        };
         let has_tools = request
             .tools
             .as_ref()
@@ -508,6 +529,7 @@ impl<O: Owner> RunRequest<O> {
             kept: thread.all_kept().clone(),
             last_state,
             page_is_current,
+            audit: None,
         };
         if is_replay {
             return Ok(Self {
@@ -518,13 +540,21 @@ impl<O: Owner> RunRequest<O> {
                 head: replay::snapshots(&thread, own, &[], &named),
                 thread,
                 revision,
+                ignored: Vec::new(),
+                consents,
                 store: endpoint.store,
                 lease: None,
                 slot: Some(lease.slot()),
                 key,
             });
         }
-        let taken = thread.answer(&resume, SystemTime::now())?;
+        let taken = thread
+            .answer(&resume, SystemTime::now())
+            .inspect_err(|error| {
+                if let Some(audit) = &endpoint.audit {
+                    audit.refused_answer(&whose(), error, &thread, resume.len());
+                }
+            })?;
         let ignored = taken.ignored.iter();
         admitted
             .dropped
@@ -564,6 +594,7 @@ impl<O: Owner> RunRequest<O> {
                 results,
                 answers: taken.answers,
                 repeated_answers: taken.repeated,
+                audit: endpoint.audit.map(|audit| RunAudit::new(audit, whose())),
                 ..input(&thread, admitted)
             },
             ids,
@@ -571,6 +602,8 @@ impl<O: Owner> RunRequest<O> {
             head,
             thread,
             revision,
+            ignored: taken.ignored,
+            consents,
             store: endpoint.store,
             slot: asks_again.then(|| lease.slot()),
             lease: Some(lease),
@@ -604,12 +637,14 @@ impl<O> RunRequest<O> {
         F: std::future::Future<Output = ()> + Send + 'static,
     {
         let Self {
-            input,
+            mut input,
             ids,
             dropped,
             head,
             mut thread,
             revision,
+            ignored,
+            consents,
             store,
             lease,
             slot,
@@ -632,6 +667,14 @@ impl<O> RunRequest<O> {
             .await
             .map_err(refusal)?;
         thread.set_cut(was_cut);
+        if let Some(audit) = &input.audit {
+            audit.ignored_answers(&ignored, |id| thread.has_asked(id));
+        }
+        // To ask again is no run of the agent's, and nothing new was asked.
+        input.audit = input.audit.filter(|_| asks_again.is_empty());
+        if let Some(audit) = &input.audit {
+            audit.began(&input, ids.parent_run_id.as_deref(), &thread, &consents);
+        }
         if asks_again.is_empty() {
             thread.set_state(input.state.clone());
         }
@@ -649,6 +692,7 @@ impl<O> RunRequest<O> {
                 revision,
             },
             lease,
+            audit: input.audit.clone(),
         };
         Ok(RunStream::spawn(move |page| async move {
             let sink = ThreadSink::new(page, open);
