@@ -362,8 +362,15 @@ function everInstalled(npmDir: string): boolean {
   return false;
 }
 
-/** Whether yarn 1 wrote the app's yarn.lock: its commands take flags that later ones refuse. */
+/**
+ * Whether yarn 1 is the yarn that runs in the app: its commands take flags that
+ * later ones refuse. Its lockfile alone does not say so (BB-281): an app keeps
+ * it until the first install of a later yarn, and npm writes that form too.
+ */
 export function isYarn1(npmDir: string): boolean {
+  const pinned = readJson(path.join(npmDir, 'package.json'))?.packageManager;
+  if (typeof pinned === 'string' && /^yarn@(?![01]\.)/.test(pinned)) return false;
+  if (['.yarnrc.yml', 'node_modules/.yarn-state.yml'].some((name) => existsSync(path.join(npmDir, name)))) return false;
   const lock = readContained(npmDir, path.join(npmDir, 'yarn.lock'), CARGO_LOCK_CAP);
   return lock.ok && lock.text.includes('# yarn lockfile v1');
 }
