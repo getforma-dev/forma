@@ -3,7 +3,7 @@
 //!
 //! Each one reads its input, gives whether the crate took it, and panics when a property does not hold.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use axum::body::to_bytes;
@@ -11,12 +11,12 @@ use axum::http::StatusCode;
 use forma_ag_ui::types::{Event, Interrupt, Message, Tool};
 use forma_ag_ui::{
     count_values, parse_input, DefaultTrustPolicy, Limits, MemoryThreadStore, Run, RunEndpoint,
-    Sequencer, Stored, Thread, ThreadSink, ThreadStore,
+    Sequencer, Stored, Thread, ThreadSink, ThreadStore, TrustedInput,
 };
 use serde_json::{json, Value};
 
 use crate::support::http::{replay, request, Server};
-use crate::support::reader::{patched, Reader};
+use crate::support::reader::{patched, texts_of, Reader};
 
 /// `docs/design/agent-ui/SECURITY.md`, section 6.
 const MAX_DEPTH: usize = 64;
@@ -132,7 +132,11 @@ pub(crate) fn exercise_patch(input: &[u8]) -> bool {
 }
 
 /// What the agent does in the run that is open.
-async fn work(script: Value, mut run: Run<ThreadSink>) {
+async fn work(script: Value, input: TrustedInput, mut run: Run<ThreadSink>) {
+    // The page of this target has had every response, so it has what the thread has.
+    for activity in input.activities() {
+        run.continue_activity(&activity.id, activity.content.clone());
+    }
     for event in script["events"].as_array().into_iter().flatten() {
         // What the guard refuses is not sent, and the agent goes on.
         if let Ok(event) = serde_json::from_value::<Event>(event.clone()) {
@@ -200,20 +204,55 @@ fn is_as_shown(thread: &Thread, page: &Reader) {
             );
         }
     }
-    for entry in thread.entries() {
-        let message = serde_json::to_value(&entry.message).expect("a message is JSON");
-        let mut texts = vec![(
-            format!("text/{}", text(&message["id"])),
-            &message["content"],
-        )];
-        for call in message["toolCalls"].as_array().into_iter().flatten() {
-            let arguments = &call["function"]["arguments"];
-            texts.push((format!("call/{}", text(&call["id"])), arguments));
+    let messages = thread.entries().iter();
+    let texts: BTreeMap<String, String> = messages
+        .flat_map(|entry| texts_of(&json!(entry.message)))
+        .collect();
+    for (key, kept) in &texts {
+        if let Some(shown) = page.shown(key) {
+            assert_eq!(kept, shown, "another text of {key} than the page has");
         }
-        for (key, kept) in texts {
-            if let Some(shown) = page.shown(&key) {
-                assert_eq!(text(kept), shown, "another text of {key} than the page has");
-            }
+    }
+    let record = json!(thread);
+    if record["leftOut"] == 0 {
+        for (key, shown) in page.texts() {
+            // A message that says nothing goes. So does a call that a run was cut in, and one that no
+            // message can hold, because its id is that of another one.
+            let may_go = match key.strip_prefix("call/") {
+                None => shown.is_empty(),
+                Some(id) => {
+                    let is_half = serde_json::from_str::<Value>(shown).is_err();
+                    record["cut"] == true && is_half || texts.contains_key(&format!("text/{id}"))
+                }
+            };
+            assert!(
+                may_go || texts.contains_key(key),
+                "{key} is lost, and the page has {shown:?}"
+            );
+        }
+    }
+
+    let shown = page.activities();
+    let kept: BTreeMap<&str, Value> = thread
+        .activities()
+        .map(|activity| (activity.id.as_str(), json!(activity.content)))
+        .collect();
+    for (id, content) in &kept {
+        let shown = shown.get(id).copied();
+        assert_eq!(
+            Some(content),
+            shown,
+            "another activity {id:?} than the page has"
+        );
+    }
+    let size: usize = shown.values().map(|it| it.to_string().len()).sum();
+    if shown.len() <= KEPT_ACTIVITIES && size < 1_000_000 {
+        for (id, content) in shown {
+            // One that no single event brings is not kept.
+            assert!(
+                kept.contains_key(id) || depth(content) + 1 > MAX_DEPTH,
+                "the activity {id:?} is lost, and the page has {content}"
+            );
         }
     }
 }
@@ -257,8 +296,8 @@ async fn conversation(turns: &[Value]) -> bool {
     // What the agent does next.
     let script = Arc::new(Mutex::new(Value::Null));
     let shared = Arc::clone(&script);
-    let server = Server::new(endpoint, move |_, run| {
-        work(shared.lock().unwrap().clone(), run)
+    let server = Server::new(endpoint, move |input, run| {
+        work(shared.lock().unwrap().clone(), input, run)
     });
 
     let load = |thread_id: String| {
@@ -306,22 +345,23 @@ async fn conversation(turns: &[Value]) -> bool {
             continue;
         }
         let is_run = server.runs() > runs;
-        let page_tools = if is_run {
-            server
-                .last_input()
-                .page_tools()
-                .iter()
-                .map(|tool| tool.name.clone())
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let state = if is_run {
-            server.last_input().state().clone()
-        } else {
-            turn["input"]["state"].clone()
-        };
-        let page = reads(&body, &page_tools, state);
+        let mut page = Reader::new(&[], turn["input"]["state"].clone());
+        if is_run {
+            let given = server.last_input();
+            let tools = given.page_tools().iter();
+            let tools: Vec<&str> = tools.map(|tool| tool.name.as_str()).collect();
+            page = Reader::new(&tools, given.state().clone());
+            // What the thread had, and what this request brought.
+            let had = before.as_ref().map(|stored| &stored.thread);
+            let entries = had.map(Thread::entries).unwrap_or_default().iter();
+            for entry in entries.chain(given.history()) {
+                page.has(&json!(entry.message));
+            }
+            for activity in had.into_iter().flat_map(Thread::activities) {
+                page.has(&json!(Message::Activity(activity.clone())));
+            }
+        }
+        let page = reads(&body, page);
         if let Some(stored) = &after {
             is_kept_right(&stored.thread);
             // Without a run of the agent the thread has its own state still, and the page what it sent.
@@ -337,7 +377,7 @@ async fn conversation(turns: &[Value]) -> bool {
             let body = to_bytes(response.into_body(), usize::MAX)
                 .await
                 .expect("a body");
-            let page = reads(&body, &[], json!({}));
+            let page = reads(&body, Reader::new(&[], json!({})));
             if let Some(Stored { thread, .. }) = &after {
                 if thread.state().is_some() {
                     is_as_shown(thread, &page);
@@ -374,9 +414,7 @@ fn is_same(one: Option<&Stored>, other: Option<&Stored>) -> Result<(), String> {
 }
 
 /// Reads a response as the standard asks a page to, and gives the page as it is then.
-fn reads(body: &[u8], page_tools: &[String], state: Value) -> Reader {
-    let names: Vec<&str> = page_tools.iter().map(String::as_str).collect();
-    let mut page = Reader::new(&names, state);
+fn reads(body: &[u8], mut page: Reader) -> Reader {
     let text = std::str::from_utf8(body).expect("a stream is UTF-8");
     let mut events = 0;
     for block in text.split_terminator("\n\n") {

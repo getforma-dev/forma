@@ -425,6 +425,53 @@ pub fn threads() -> Seeds {
         found
             .push(json!([{ "input": ask("r-1", json!({})), "events": events, "end": "complete" }]));
     }
+    // Activities that change, in the run that sent them and in the next one.
+    let paint = |id: &str, rows: Value| json!({ "type": "ACTIVITY_SNAPSHOT", "messageId": id, "activityType": "x", "content": { "rows": rows }, "replace": false });
+    let change = json!({ "type": "ACTIVITY_DELTA", "messageId": "s", "activityType": "x", "patch": [
+        { "op": "add", "path": "/rows/-", "value": 3 },
+        { "op": "remove", "path": "/rows/0" },
+    ] });
+    found.push(json!([
+        { "input": ask("r-1", json!({})), "events": [paint("s", json!([1, 2])), change], "end": "complete" },
+        { "input": ask("r-2", json!({})), "events": [change, paint("s", json!([])), paint("s-2", json!([]))], "end": "complete" },
+    ]));
+    // Ids that are there twice, and a result and a call that no message can hold.
+    let said = |id: &str, role: &str, more: Value| {
+        let mut message = json!({ "id": id, "role": role, "content": "x" });
+        for (name, value) in more.as_object().into_iter().flatten() {
+            message[name] = value.clone();
+        }
+        message
+    };
+    let calls = json!({ "toolCalls": [{ "id": "c", "type": "function", "function": { "name": "look", "arguments": "{}" } }] });
+    let messages = json!([
+        said("a", "assistant", calls),
+        said(
+            "s",
+            "activity",
+            json!({ "activityType": "x", "content": {} })
+        ),
+        said("a", "assistant", json!({})),
+        said("s", "user", json!({})),
+        said("r", "tool", json!({ "toolCallId": "nobody's" })),
+        said("s-2", "assistant", json!({})),
+        said(
+            "s-2",
+            "activity",
+            json!({ "activityType": "x", "content": {} })
+        ),
+    ]);
+    let in_its_place =
+        json!({ "type": "MESSAGES_SNAPSHOT", "messages": [said("p", "assistant", json!({}))] });
+    let events = json!([
+        paint("s", json!([])),
+        { "type": "MESSAGES_SNAPSHOT", "messages": messages },
+        { "type": "TOOL_CALL_CHUNK", "toolCallId": "s", "toolCallName": "look", "delta": "{}" },
+    ]);
+    found.push(json!([
+        { "input": ask("r-1", json!({})), "events": events, "end": "complete" },
+        { "input": ask("r-2", json!({})), "events": [paint("p", json!([])), in_its_place], "end": "complete" },
+    ]));
     let tools =
         json!([{ "name": "confirm", "description": "Asks.", "parameters": { "type": "object" } }]);
     let call = json!([

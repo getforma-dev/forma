@@ -69,6 +69,31 @@ impl Reader {
         self.texts.get(key).map(String::as_str)
     }
 
+    /// Every text that [`Reader::shown`] gives, by its key.
+    #[allow(dead_code)]
+    pub(crate) fn texts(&self) -> &BTreeMap<String, String> {
+        &self.texts
+    }
+
+    /// The content of each activity the page has now, by its id.
+    #[allow(dead_code)]
+    pub(crate) fn activities(&self) -> BTreeMap<&str, &Value> {
+        let activities = self.activities.iter();
+        activities
+            .map(|(id, (_, content))| (id.as_str(), content))
+            .collect()
+    }
+
+    /// The page has this message or activity from before the stream.
+    #[allow(dead_code)]
+    pub(crate) fn has(&mut self, message: &Value) {
+        if text(message, "role") == "activity" {
+            self.place(message);
+        } else {
+            self.write_down(message);
+        }
+    }
+
     /// Reads one event off the wire. After an `Err` the stream is broken.
     pub(crate) fn read(&mut self, event: &Value) -> Result<(), String> {
         let issues = check(SCHEMA, EVENT, event);
@@ -326,7 +351,9 @@ impl Reader {
                 return Err(format!("{key} reopened as something else"));
             }
         }
-        self.texts.entry(key.clone()).or_default();
+        if !key.starts_with("step/") {
+            self.texts.entry(key.clone()).or_default();
+        }
         self.open.insert(key.clone(), event.clone());
         self.seen.insert(key, event.clone());
         Ok(())
@@ -337,8 +364,9 @@ impl Reader {
         if !event["subagentRunId"].is_null() && event["subagentRunId"] != start["subagentRunId"] {
             return Err(format!("{key} has another owner"));
         }
-        let shown = self.texts.entry(key.to_owned()).or_default();
-        shown.push_str(text(event, "delta"));
+        if let Some(shown) = self.texts.get_mut(key) {
+            shown.push_str(text(event, "delta"));
+        }
         Ok(())
     }
 
@@ -353,18 +381,27 @@ impl Reader {
             self.activities.clear();
         }
         self.texts.clear();
+        // Of two with one id a page keeps the last, in the place of the first.
+        let mut once: Vec<&Value> = Vec::new();
+        for message in messages {
+            match once.iter_mut().find(|known| known["id"] == message["id"]) {
+                Some(known) => *known = message,
+                None => once.push(message),
+            }
+        }
+        for message in once {
+            if message["role"] != "activity" {
+                self.write_down(message);
+            }
+        }
         for message in messages {
             let id = text(message, "id").to_owned();
             let role = text(message, "role");
             if role == "activity" {
-                let owner = message["subagentRunId"].clone();
-                self.activities
-                    .insert(id, (owner, message["content"].clone()));
+                self.place(message);
                 continue;
             }
             self.activities.remove(&id);
-            self.texts
-                .insert(format!("text/{id}"), text(message, "content").to_owned());
             let call = text(message, "toolCallId").to_owned();
             if role == "tool" && self.calls.contains(&call) && self.is_page_call(&call) {
                 return Err("a made-up answer to a page tool".into());
@@ -379,9 +416,6 @@ impl Reader {
                     "parentMessageId": id,
                     "subagentRunId": message["subagentRunId"],
                 });
-                let arguments = text(&call["function"], "arguments").to_owned();
-                self.texts
-                    .insert(format!("call/{}", text(call, "id")), arguments);
                 self.seen
                     .entry(format!("call/{}", text(call, "id")))
                     .or_insert(start);
@@ -389,6 +423,33 @@ impl Reader {
         }
         Ok(())
     }
+
+    fn place(&mut self, activity: &Value) {
+        let owner = activity["subagentRunId"].clone();
+        let content = activity["content"].clone();
+        let id = text(activity, "id").to_owned();
+        self.activities.insert(id, (owner, content));
+    }
+
+    /// No conversation keeps a result without a call before it.
+    fn write_down(&mut self, message: &Value) {
+        let call = format!("call/{}", text(message, "toolCallId"));
+        if message["role"] == "tool" && !self.texts.contains_key(&call) {
+            return;
+        }
+        self.texts.extend(texts_of(message));
+    }
+}
+
+/// The texts of a message, by the keys of [`Reader::shown`].
+pub(crate) fn texts_of(message: &Value) -> Vec<(String, String)> {
+    let own = format!("text/{}", text(message, "id"));
+    let mut texts = vec![(own, text(message, "content").to_owned())];
+    for call in message["toolCalls"].as_array().into_iter().flatten() {
+        let arguments = text(&call["function"], "arguments").to_owned();
+        texts.push((format!("call/{}", text(call, "id")), arguments));
+    }
+    texts
 }
 
 /// What RFC 6902 makes of a document, written from its text: the plainest way, on a copy. No path may go
