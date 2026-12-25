@@ -25,6 +25,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `npx @getforma/cli agents` in an app that pins another CLI version, and has
   none installed, gives the line that installs the version its rules are for. It
   gave `npm ci`, which installed the pinned one, and the rules did not fit it.
+- `forma agents --client claude` accepts its own `forma-stack` entry with
+  `--docs-only` after `mcp`, leaves it as it is and refreshes the rules. It
+  refused with `CLI-009`, and its next line took the flag away.
 
 ## [3.2.5]
 

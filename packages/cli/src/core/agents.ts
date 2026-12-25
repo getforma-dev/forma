@@ -322,9 +322,10 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 }
 
 /**
- * Whether an existing forma-stack entry is ours: the same command and args;
- * other keys only `type: "stdio"` or an empty `env` (what `claude mcp add`
- * writes for the same launch).
+ * Whether an existing forma-stack entry is ours: the same command and args,
+ * with or without the README's --docs-only after them (BB-270); other keys
+ * only `type: "stdio"` or an empty `env` (what `claude mcp add` writes for the
+ * same launch).
  */
 function sameEntry(existing: unknown, ours: McpEntry): existing is Record<string, unknown> {
   if (!isPlainObject(existing)) return false;
@@ -338,8 +339,8 @@ function sameEntry(existing: unknown, ours: McpEntry): existing is Record<string
   return (
     existing.command === ours.command &&
     Array.isArray(args) &&
-    args.length === ours.args.length &&
-    args.every((a, i) => a === ours.args[i])
+    (args.length === ours.args.length || (args.length === ours.args.length + 1 && args.at(-1) === '--docs-only')) &&
+    ours.args.every((a, i) => a === args[i])
   );
 }
 
