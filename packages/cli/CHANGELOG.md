@@ -75,6 +75,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   an accented file name in another Unicode form than the disk. The two look the
   same and macOS opens both, but the build cannot resolve it. The answer was
   "no findings".
+- On a release candidate of `@getforma/compiler` 3.2.0, `forma check` and
+  `forma verify` name the Babel version that it does not work with, as on 3.2.0
+  itself. They reported a false `BUILD-611` on pages that are right.
 
 ## [3.2.5]
 
