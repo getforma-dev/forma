@@ -30,6 +30,9 @@ pub struct Budget {
     /// A step of work on a pattern may be a fraction. All of them are exact in a double.
     values: Cell<f64>,
     rows: Cell<usize>,
+    /// The places in the data that were read, as a page counts those that it listens to. It has no cap here: whoever
+    /// draws for a page holds it to the page's.
+    listened: Cell<usize>,
     spent: Cell<bool>,
     /// The patterns that were read, as the page keeps them with the surface.
     patterns: RefCell<HashMap<String, Rc<Part>>>,
@@ -50,6 +53,7 @@ impl Budget {
             text: Cell::new(MAX_CHARACTERS),
             values: Cell::new(MAX_VALUES),
             rows: Cell::new(MAX_ROWS),
+            listened: Cell::new(0),
             spent: Cell::new(false),
             patterns: RefCell::default(),
         }
@@ -123,8 +127,35 @@ impl Budget {
         self.take(&self.text, characters)
     }
 
+    /// A text that is handed to a view by something else than a setting, or `None` when the drawing is over.
+    #[cfg(feature = "ssr")]
+    pub(crate) fn hand_over(&self, text: &str) -> Option<()> {
+        self.hand_on(super::value::units(text)).ok()
+    }
+
+    /// So many values are looked at by something else than a binding, or `None` when the drawing is over.
+    #[cfg(feature = "ssr")]
+    pub(crate) fn look_over(&self, values: usize) -> Option<()> {
+        self.look_at(values).ok()
+    }
+
     pub(super) fn add_rows(&self, rows: usize) -> Outcome<()> {
         self.take(&self.rows, rows)
+    }
+
+    /// A place in the data is read, by a path of so many parts and so many units. A page listens there, and counts a
+    /// path of up to four parts as one place, each two parts more as one more, and so each 128 units
+    /// (`renderer/tracked.ts`). It counts a place once for a setting. Here each read counts.
+    pub(crate) fn listen(&self, parts: usize, units: usize) {
+        let places = (parts.saturating_sub(1) >> 1).max(1) + (units >> 7);
+        self.listened
+            .set(self.listened.get().saturating_add(places));
+    }
+
+    /// How many places in the data were read, by a page's count.
+    #[cfg(feature = "ssr")]
+    pub(crate) fn listened(&self) -> usize {
+        self.listened.get()
     }
 
     /// The pattern of that text, read once.

@@ -16,6 +16,8 @@
     {"name": "All of them on a box", "tag": "div", "role": null, "alt": null, "settings": {"label": "A", "description": "B", "live": "assertive", "hidden": true}, "control": {"aria-label": "A", "aria-labelledby": null, "aria-hidden": null, "aria-description": "B", "aria-describedby": null, "role": "group"}, "element": {"aria-live": "assertive", "aria-hidden": "true", "inert": ""}},
     {"name": "Nothing", "tag": "div", "role": null, "alt": null, "settings": {}, "control": {}, "element": {}}
   ],
+  "aboutNameless": "Every element that has no role, or one that takes no name. With a label or a description it becomes a group, like the box and the text above.",
+  "nameless": ["b", "code", "del", "div", "em", "i", "ins", "mark", "p", "pre", "s", "small", "span", "strong", "sub", "sup", "time", "u"],
   "aboutSent": "What an agent may send, before the table: `sent` is the value of @accessibility, and `frame` is what the application calls the frame. A text is trimmed, and an empty one is none. A number is its text. A label that says the same as the frame, whatever its case, its width and its signs, is none. A `live` that the standard does not have is none.",
   "sent": [
     {"name": "The name of the frame", "frame": "Assistant", "sent": {"label": "Assistant"}, "tag": "div", "role": null, "alt": null, "control": {}, "element": {}},

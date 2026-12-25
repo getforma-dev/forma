@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- FORMA-510: `elements` reads every element of a module's own markup before the
+  server listens (`MarkupElement`): its name, the attributes that it writes as
+  they stand, and those that it binds, each with its slot. A caller of
+  `walk_children` that adds attributes to a component's root, or to the element
+  with a mark, learns there what that element is and what the module says on
+  it already. Added: nothing that was there changes.
 - FORMA-509: components that a caller arranges for a request. `walk_children`
   walks compiled components into one output under one budget
   (`ArrangementLimits`: bytes, nodes, child positions, rows; depth as a page).

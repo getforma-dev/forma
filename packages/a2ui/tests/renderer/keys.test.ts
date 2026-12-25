@@ -156,6 +156,11 @@ describe('the hint', () => {
     expect(moves({})).toBe(false);
   });
 
+  it('may have a path of 1,024 characters, and says nothing with one more', () => {
+    // Empty parts are dropped, so both lead to the id. A server reads the same hint, and must name the rows alike.
+    expect([1_022, 1_023].map(more => moves(hint({ version: 1, path: `id${'/'.repeat(more)}` })))).toEqual([true, false]);
+  });
+
   it('counts a key that is too long, or holds half a character, as none', () => {
     for (const [id, expected] of [['x'.repeat(200), true], ['x'.repeat(201), false], ['\ud83d', false], ['\ud83d\ude00', true]] as const) {
       const first = { ...rows[0]!, id };

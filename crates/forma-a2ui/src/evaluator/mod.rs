@@ -11,7 +11,7 @@ mod pattern;
 
 #[cfg(feature = "build")]
 pub(crate) use compile::ANNOTATIONS;
-#[cfg(any(feature = "agent", feature = "build"))]
+#[cfg(any(feature = "agent", feature = "build", feature = "ssr"))]
 pub(crate) use compile::COMMON_TYPES;
 #[cfg(feature = "agent")]
 pub(crate) use compile::REFERENCES;
@@ -26,7 +26,12 @@ use crate::generated::check::{self as table, JsonType, Kind};
 use crate::generated::schema::{ACTION, CHILD, CHILD_LIST, SCHEMA};
 use crate::pointer;
 pub(crate) use format::is_date_time;
+#[cfg(feature = "ssr")]
+pub(crate) use format::is_uri;
 use format::Format;
+#[cfg(feature = "ssr")]
+pub(crate) use pattern::Pattern;
+#[cfg(not(feature = "ssr"))]
 use pattern::Pattern;
 
 /// How many problems one check collects. More would not help the reader of a report, and a hostile

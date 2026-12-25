@@ -27,6 +27,8 @@ regex-lite = "0.1.9"
 ryu-js = { version = "=1.0.3", optional = true }
 # Only behind the `agui` feature.
 forma-ag-ui = { version = "=0.1.0", path = "../forma-ag-ui", optional = true }
+# Only behind the `ssr` feature: the walker that writes a page writes a surface. Without its defaults, so no logging crate.
+forma-ir = { version = "=3.2.0", path = "../forma-ir", optional = true, default-features = false }
 
 [features]
 default = []
@@ -38,8 +40,12 @@ agent = []
 build = []
 # Works out bindings, functions and check rules, with the values that a page gives them.
 eval = ["dep:ryu-js"]
+# Writes a checked surface as HTML, with the message that paints it beside it.
+ssr = ["eval", "dep:forma-ir"]
 
 [dev-dependencies]
+# The fixture encoders, for views that no compiler would let through.
+forma-ir = { version = "=3.2.0", path = "../forma-ir", features = ["test-helpers"] }
 # Reads upstream's suites as YAML 1.2: `on` and `yes` are strings. Pure Rust, builds on 1.85, and is maintained.
 yaml-rust2 = { version = "0.13.2", default-features = false }
 # The endpoint that the bridge's tests and its example server run in.
@@ -68,6 +74,18 @@ required-features = ["build"]
 [[test]]
 name = "eval"
 required-features = ["eval"]
+
+[[test]]
+name = "ssr"
+required-features = ["ssr", "agui"]
+
+[[example]]
+name = "served_surface"
+required-features = ["ssr"]
+
+[[example]]
+name = "served_cost"
+required-features = ["ssr"]
 
 [[test]]
 name = "agent_kit"

@@ -9,7 +9,7 @@ import { optionsFor } from './options.js';
 type Body = Record<string, unknown>;
 interface Row { name: string; tag: string; role: string | null; alt: string | null; settings: Settings; control: Attributes; element: Attributes }
 interface Sent extends Omit<Row, 'settings'> { frame: string; sent: Body }
-const { rows, sent } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../fixtures/accessibility.json'), 'utf8')) as { rows: Row[]; sent: Sent[] };
+const { rows, nameless, sent } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../fixtures/accessibility.json'), 'utf8')) as { rows: Row[]; nameless: string[]; sent: Sent[] };
 
 function draw(components: Body[], dataModel: Body = {}, label?: string) {
   const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [basicCatalog], ...optionsFor('permissive') });
@@ -39,6 +39,12 @@ describe('the one table', () => {
   it('has a row for each setting, and gives what the fixture says that a server reads too', () => {
     expect(new Set(rows.flatMap(({ settings }) => Object.keys(settings)))).toEqual(new Set(['label', 'description', 'live', 'hidden']));
     for (const { name, tag, role, alt, settings, control, element } of rows) expect(attributesOf(settings, tag, role, alt), name).toEqual({ control, element });
+  });
+
+  it('makes a group of each element that takes no name, and of no other', () => {
+    const roleOf = (tag: string): unknown => attributesOf({ label: 'A' }, tag, null, null).control['role'];
+    expect(nameless.filter(tag => roleOf(tag) !== 'group')).toEqual([]);
+    expect(['a', 'article', 'button', 'figure', 'h1', 'input', 'label', 'li', 'section', 'ul', 'video'].filter(tag => roleOf(tag) !== undefined)).toEqual([]);
   });
 
   it('takes what an agent may send as the fixture says, on the page too', () => {

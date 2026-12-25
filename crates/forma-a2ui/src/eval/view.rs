@@ -79,10 +79,58 @@ pub struct Field {
 /// everything is absent, and the drawing must not be used.
 #[must_use]
 pub fn fit(value: &Resolved<'_>, field: &Field, budget: &Budget) -> Option<Value> {
-    read(value.view(), field, budget).ok().flatten()
+    read(value.view(), field, budget, &mut Places::default())
+        .ok()
+        .flatten()
 }
 
-fn read(value: View<'_>, field: &Field, budget: &Budget) -> Outcome<Option<Value>> {
+/// As [`fit`], and it also tells what names the components of each child position inside the value: the way there
+/// from the setting, such as `tabs/0/child`, and what the component holds at that place. The value has the way there
+/// too, where [`fit`] has nothing.
+#[cfg(feature = "ssr")]
+pub(crate) fn fit_with_children(
+    value: &Resolved<'_>,
+    field: &Field,
+    budget: &Budget,
+) -> (Option<Value>, Vec<(String, Value)>) {
+    let mut places = Places {
+        way: field.name.clone(),
+        found: Some(Vec::new()),
+    };
+    let fitted = read(value.view(), field, budget, &mut places)
+        .ok()
+        .flatten();
+    (fitted, places.found.unwrap_or_default())
+}
+
+/// Where in a setting a value is read, for whoever asked about its child positions.
+#[derive(Default)]
+struct Places {
+    way: String,
+    found: Option<Vec<(String, Value)>>,
+}
+
+impl Places {
+    /// Runs `read` one step further in: a row by its key, or a field by its name.
+    fn inside<T>(&mut self, step: &str, read: impl FnOnce(&mut Self) -> T) -> T {
+        if self.found.is_none() {
+            return read(self);
+        }
+        let length = self.way.len();
+        self.way.push('/');
+        self.way.push_str(step);
+        let result = read(self);
+        self.way.truncate(length);
+        result
+    }
+}
+
+fn read(
+    value: View<'_>,
+    field: &Field,
+    budget: &Budget,
+    places: &mut Places,
+) -> Outcome<Option<Value>> {
     let fallback = || {
         let is_boolean = matches!(field.kind, Kind::Boolean);
         field
@@ -98,10 +146,15 @@ fn read(value: View<'_>, field: &Field, budget: &Budget) -> Outcome<Option<Value
     if value.is_absent() && !is_whole {
         return Ok(fallback());
     }
-    Ok(convert(value, &field.kind, budget)?.or_else(fallback))
+    Ok(convert(value, &field.kind, budget, places)?.or_else(fallback))
 }
 
-fn convert(value: View<'_>, kind: &Kind, budget: &Budget) -> Outcome<Option<Value>> {
+fn convert(
+    value: View<'_>,
+    kind: &Kind,
+    budget: &Budget,
+    places: &mut Places,
+) -> Outcome<Option<Value>> {
     Ok(match kind {
         Kind::Text | Kind::TextThat(_) => {
             budget.hand_on(0)?;
@@ -136,18 +189,22 @@ fn convert(value: View<'_>, kind: &Kind, budget: &Budget) -> Outcome<Option<Valu
                 // A boolean that is bound to a place where nothing is counts as false, as a setting would. A null does not.
                 let is_false = matches!((entry, &**item), (View::Nothing, Kind::Boolean));
                 if is_false || !entry.is_absent() {
-                    items.extend(convert(entry, item, budget)?);
+                    items.extend(convert(entry, item, budget, places)?);
                 }
             }
             Some(Value::from(items))
         }
-        Kind::Rows { key, fields } => Some(rows(value, key.as_deref(), fields, budget)?),
+        Kind::Rows { key, fields } => Some(rows(value, key.as_deref(), fields, budget, places)?),
         Kind::Object(fields) => {
             let mut object = Map::new();
-            members(value, fields, None, budget, &mut object)?;
+            members(value, fields, None, budget, places, &mut object)?;
             Some(Value::Object(object))
         }
-        Kind::Child => None,
+        // Whoever asked about the child positions gets the way there in the place of a value, to find it by.
+        Kind::Child => places.found.as_mut().map(|found| {
+            found.push((places.way.clone(), value.to_json()));
+            Value::from(places.way.as_str())
+        }),
     })
 }
 
@@ -160,7 +217,13 @@ fn entries(value: View<'_>, budget: &Budget) -> Outcome<usize> {
     Ok(length)
 }
 
-fn rows(value: View<'_>, key: Option<&str>, fields: &[Field], budget: &Budget) -> Outcome<Value> {
+fn rows(
+    value: View<'_>,
+    key: Option<&str>,
+    fields: &[Field],
+    budget: &Budget,
+    places: &mut Places,
+) -> Outcome<Value> {
     let length = entries(value, budget)?;
     budget.add_rows(length)?;
     let named = fields.iter().find(|field| Some(field.name.as_str()) == key);
@@ -173,15 +236,20 @@ fn rows(value: View<'_>, key: Option<&str>, fields: &[Field], budget: &Budget) -
         }
         let id = match (key, named) {
             (None, _) => Some(Value::from(index.to_string())),
-            (Some(name), Some(field)) => read(entry.member(name), field, budget)?,
+            (Some(name), Some(field)) => {
+                read(entry.member(name), field, budget, &mut Places::default())?
+            }
             (Some(_), None) => None,
         };
-        let Some(id) = id.filter(|id| known.insert(View::Json(id).text().into_owned())) else {
+        let name = id.as_ref().map(|id| View::Json(id).text().into_owned());
+        let Some((id, name)) = id.zip(name).filter(|(_, name)| known.insert(name.clone())) else {
             continue;
         };
         let mut row = Map::new();
         row.insert(key.unwrap_or("key").to_owned(), id);
-        members(entry, fields, key, budget, &mut row)?;
+        places.inside(&name, |places| {
+            members(entry, fields, key, budget, places, &mut row)
+        })?;
         rows.push(Value::Object(row));
     }
     Ok(Value::from(rows))
@@ -193,6 +261,7 @@ fn members(
     fields: &[Field],
     key: Option<&str>,
     budget: &Budget,
+    places: &mut Places,
     into: &mut Map<String, Value>,
 ) -> Outcome<()> {
     let fields = || {
@@ -203,7 +272,10 @@ fn members(
     // Each is brought to its type, whether the entry has it or not.
     budget.look_at(fields().count())?;
     for field in fields() {
-        if let Some(member) = read(value.member(&field.name), field, budget)? {
+        let member = places.inside(&field.name, |places| {
+            read(value.member(&field.name), field, budget, places)
+        })?;
+        if let Some(member) = member {
             into.insert(field.name.clone(), member);
         }
     }

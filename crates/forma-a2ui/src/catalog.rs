@@ -107,6 +107,9 @@ pub struct Catalog {
     components: BTreeMap<String, ComponentEntry>,
     functions: BTreeMap<String, FunctionEntry>,
     pub(crate) schemas: Schemas,
+    /// The document, for whoever reads the types of the settings from it.
+    #[cfg(feature = "ssr")]
+    pub(crate) document: std::sync::Arc<Value>,
 }
 
 impl Catalog {
@@ -164,6 +167,8 @@ impl Catalog {
             components,
             functions,
             schemas: compiler.finish()?,
+            #[cfg(feature = "ssr")]
+            document: std::sync::Arc::new(document.clone()),
         })
     }
 
