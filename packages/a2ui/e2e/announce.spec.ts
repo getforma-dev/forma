@@ -14,7 +14,9 @@ const live = (how: string): Body => ({ '@accessibility': { live: how } });
 
 /** Draws every surface of a processor, with the clock in the hand of the test. `heard` gets each text that comes into a region that is live at that moment. */
 async function draw(page: Page, components: Body[], dataModel: Body = {}, { catalog = 'basicCatalog', messages }: { catalog?: 'basicCatalog' | 'replaced'; messages?: Record<string, string> } = {}): Promise<void> {
-  await page.clock.install();
+  // It stands still but for what a test lets pass. Without the second line it also goes on with the time of the machine.
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1_000);
   await page.evaluate(({ catalog, messages, ...body }) => {
     globalThis.set = rig.stage();
     globalThis.heard = [];

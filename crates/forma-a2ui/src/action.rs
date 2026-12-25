@@ -113,6 +113,16 @@ impl IssuedActions {
         self.surfaces.insert(surface_id.to_owned(), issued);
     }
 
+    /// Records a surface that is on the page and offers nothing now, such as one that is still being written.
+    #[cfg(feature = "agui")]
+    pub(crate) fn offer_nothing(&mut self, surface_id: &str, send_data_model: bool) {
+        let issued = IssuedSurface {
+            send_data_model,
+            actions: Vec::new(),
+        };
+        self.surfaces.insert(surface_id.to_owned(), issued);
+    }
+
     /// Forgets a surface that was deleted: nothing on it can be used any more.
     pub fn withdraw(&mut self, surface_id: &str) {
         self.surfaces.remove(surface_id);

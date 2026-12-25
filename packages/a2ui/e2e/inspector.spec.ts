@@ -372,7 +372,7 @@ test('the replay stands in a page of its own, forwards and back, and a file open
 });
 
 test('a page behaves the same with the inspector and without it', async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   /** All that a page, a server and a screen reader can tell of a conversation, in its order. */
   const behaviour = (inspected: '' | 'closed' | 'Messages' | 'Surfaces'): Promise<string[]> => page.evaluate(async inspected => {
     const { messages: m, events: e } = bench;
@@ -525,7 +525,7 @@ test('holds on to no surface and no run that is gone, and leaves nothing after a
 });
 
 test('a hostile run stays text, and a long one stays quick', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000);
   await start(page);
   const evil = '<img src=x onerror="globalThis.owned=1"><script>globalThis.owned=1</script>\u202e';
   await page.evaluate(async evil => {

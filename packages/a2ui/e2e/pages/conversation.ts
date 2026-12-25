@@ -6,7 +6,7 @@ import { createSurfaceBridge } from '../../src/ag-ui.js';
 import { basicCatalog } from '../../src/basic.js';
 import { MessageProcessor, renderStatuses, renderSurfaces, type ComponentImplementation, type MountOptions } from '../../src/index.js';
 
-/** What a person saw, from one frame to the next that differs. */
+/** What stood on the page, from one look to the next that differs: in each frame, and before each next piece of a response. */
 export interface Seen {
   status: string;
   /** Boxes that keep room: for a whole surface, and in one. */
@@ -47,6 +47,8 @@ function start(options: MountOptions = {}) {
     return new Response(new ReadableStream({
       async pull(controller) {
         await new Promise(resolve => setTimeout(resolve, pause));
+        // A busy machine may draw no frame between two pieces.
+        look();
         if (at >= body.length) return controller.close();
         controller.enqueue(body.slice(at, at += bytes));
       },

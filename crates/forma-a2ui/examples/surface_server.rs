@@ -1,7 +1,7 @@
 //! A shopping list that the server draws in the page: a list, a field and a button.
 //!
 //! ```sh
-//! cargo run -p forma-a2ui --features agui --example surface_server
+//! cargo run -p forma-a2ui --features agui,agent --example surface_server
 //! ```
 //!
 //! It prints the address it listens on, and `PORT` picks the port. `POST /agent` takes an AG-UI `RunAgentInput`.
@@ -11,18 +11,26 @@
 //! |---|---|
 //! | `clear the list` | Stops to ask for approval, and clears it in the run that brings a yes |
 //! | `where can I buy this?` | Has the page say where it is, with its tool `locate` |
+//! | `plan the week` | Has a model draw a second surface, which is on the page while the model still writes it |
 //! | anything else | Puts it on the list |
+//!
+//! The model is a recorded answer that comes a few bytes at a time, so the example needs no key. With `STEP=1` it
+//! writes the next piece for each line on its standard input, and you can watch a screen arrive at your own pace.
 //!
 //! `DELETE /threads/{id}` deletes a conversation of the visitor's, and all that was kept with it.
 
 use std::io;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use axum::extract::{FromRef, FromRequestParts, Path, State};
 use axum::http::{header::COOKIE, request::Parts, StatusCode};
 use axum::routing::{delete, post};
 use axum::Router;
+use forma_a2ui::agent::{
+    self, Attempt, DrawError, Drawing, ModelKit, ModelRequest, Piece, Provider, Reply, ReplyParts,
+    StreamingProvider, ToolCall, Usage,
+};
 use forma_a2ui::agui::{allow_surfaces, Asks, PageRequest, PageSurfaces};
 use forma_a2ui::typed::{path, Event};
 use forma_a2ui::{Catalog, Problem, ServedCatalogs, Surface};
@@ -37,11 +45,24 @@ use forma_ag_ui::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 
 const CATALOG: &str =
     include_str!("../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json");
 
+/// Written by the generator with the catalog. Yours is `generated/instructions.md` of your own catalog.
+const INSTRUCTIONS: &str =
+    include_str!("../../../packages/a2ui/src/generated/basic-instructions.md");
+
 const CLEAR: &str = "clear the list";
+const PLAN: &str = "plan the week";
+
+/// What a model answered when it was asked for the plan, recorded once. It binds to the list under `/app`, which
+/// the application places, and wrote one sentence of its own.
+const PLANNED: &str = r#"{"messages":[{"version":"1.0","createSurface":{"surfaceId":"plan","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json","dataModel":{"advice":"Shop on Saturday morning, before the market closes."},"components":[{"id":"root","component":"Card","child":"page"},{"id":"page","component":"Column","children":["title","things","advice","done"]},{"id":"title","component":"Text","text":"This week"},{"id":"things","component":"List","children":{"componentId":"thing","path":"/app/items"}},{"id":"thing","component":"Text","text":{"@path":"name"}},{"id":"advice","component":"Text","text":{"@path":"/advice"},"variant":"caption"},{"id":"done","component":"Button","child":"done_label","action":{"event":{"name":"plan_done"}}},{"id":"done_label","component":"Text","text":"Done"}]}}]}"#;
+
+/// How many bytes the recorded model writes at a time. A piece ends where it ends: inside a name, a text or a number.
+const PIECE: usize = 48;
 
 /// The state of a run. The page keeps it and sends it with each request, at first as `{}`. A real list is in your
 /// database.
@@ -97,7 +118,7 @@ async fn agent(
     let page = PageRequest::read(request.input(), &app.served, &surfaces, SystemTime::now())?;
     request
         .respond(move |input, run| async move {
-            if let Err(error) = reply(&input, &page, run, surfaces).await {
+            if let Err(error) = reply(&app, &input, &page, run, surfaces).await {
                 #[allow(clippy::print_stderr)] // the page has its RUN_ERROR, this is the log
                 {
                     eprintln!("agent: {error}");
@@ -120,6 +141,7 @@ async fn forget(
 }
 
 async fn reply(
+    app: &App,
     input: &TrustedInput,
     page: &PageRequest,
     mut run: Run<ThreadSink>,
@@ -137,6 +159,12 @@ async fn reply(
     // What was taken away in a run that the page lost. This server takes nothing away, and yours may.
     for gone in surfaces.remove_again(page) {
         gone.send(&mut run).await?;
+    }
+    // A plan that was never written to its end, because its run was stopped. Nothing on it can be used.
+    let is_done = matches!(&page.asks, Asks::Action(action) if action.name == "plan_done");
+    let halves = surfaces.unwritten().into_iter();
+    for gone in halves.chain(is_done.then(|| "plan".to_owned())) {
+        surfaces.remove(&gone).send(&mut run).await?;
     }
 
     let mut shopping = read(input.state()).unwrap_or_default();
@@ -178,8 +206,10 @@ async fn reply(
         said.push("I never heard where you are.".to_owned());
     }
     let mut asks = None;
+    let mut plans = false;
     match bought {
         Some(CLEAR) => asks = Some("Clear the list?"),
+        Some(PLAN) => plans = true,
         Some("where can I buy this?") if !input.page_tools().is_empty() => {
             run.tool_call_start(format!("{}/locate", input.run_id()), "locate")
                 .await?;
@@ -205,11 +235,143 @@ async fn reply(
     let update = surfaces.show(old.as_ref(), &new).map_err(Failed::Surface)?;
     surfaces.keep(&mut run); // before the page can press anything on it
     update.send(&mut run).await?;
+    if plans {
+        plan(app, page, &shopping, &mut surfaces, &mut run).await?;
+    }
     match asks {
         Some(question) => drop(run.interrupt(vec![approval(input, question)]).await?),
         None => drop(run.complete().await?),
     }
     Ok(())
+}
+
+/// Has the model draw the plan, and sends each part of it as soon as the model has written it.
+async fn plan(
+    app: &App,
+    page: &PageRequest,
+    shopping: &Shopping,
+    surfaces: &mut PageSurfaces,
+    run: &mut Run<ThreadSink>,
+) -> Result<(), Failed> {
+    // The recorded answer creates the plan, so one that is there goes first. A real model is told what is on the
+    // surface, and changes it.
+    if surfaces.page(&page.catalogs).surface("plan").is_some() {
+        let gone = surfaces.remove("plan");
+        surfaces.keep(run);
+        gone.send(run).await?;
+    }
+    // What the page was shown, as far as this server knows. The model draws on it.
+    let mut shown = surfaces.page(&page.catalogs);
+    let asked = vec![agent::Message::User(PLAN.to_owned())];
+    let items: Vec<Value> = shopping
+        .items
+        .iter()
+        .map(|name| json!({ "name": name }))
+        .collect();
+    let drawing = Drawing::new("plan", asked).with_data(json!({ "items": items }));
+    let mut cost = Cost(Vec::new());
+    let (kit, model) = (&app.kit, &*app.model);
+    let mut parts = kit.stream(model, &mut shown, &drawing, &mut cost.0);
+    let drawn = loop {
+        match parts.next().await {
+            Ok(Some(messages)) => {
+                let update = surfaces.add(page, parts.page(), "plan", &messages);
+                let update = update.map_err(Failed::Surface)?;
+                surfaces.keep(run); // nothing on the plan can be pressed while it is written
+                update.send(run).await?;
+            }
+            Ok(None) => break Ok(()),
+            Err(error) => break Err(error),
+        }
+    };
+    // It is whole: the screen, or what was there before it. A run that is dropped above never gets here, and the
+    // next one finds the plan in `unwritten`.
+    surfaces.written(&shown, "plan");
+    surfaces.keep(run);
+    drawn.map_err(Failed::Model)
+}
+
+/// What the calls of one drawing cost. It goes to the log when the drawing is over, and also when its run is
+/// dropped in the middle: the call that was open then is there as `unfinished`.
+struct Cost(Vec<Attempt>);
+
+impl Drop for Cost {
+    fn drop(&mut self) {
+        #[allow(clippy::print_stderr)] // the log of the example
+        for attempt in &self.0 {
+            eprintln!("model: {attempt}");
+        }
+    }
+}
+
+/// Stands in for a model: the recorded answer, a piece at each tick of its clock. Yours calls your provider.
+struct Slowly(Arc<Clock>);
+
+enum Clock {
+    Every(Duration),
+    /// One tick for each line on the standard input.
+    Lines(tokio::sync::Mutex<UnboundedReceiver<()>>),
+}
+
+impl Provider for Slowly {
+    type Error = io::Error;
+
+    /// The whole answer, which the kit asks for when it has a model repair one.
+    async fn answer(&self, _: &ModelRequest<'_>) -> io::Result<Reply> {
+        let call = ToolCall {
+            name: "draw_surface".to_owned(),
+            arguments: PLANNED.to_owned(),
+        };
+        Ok(Reply {
+            calls: vec![call],
+            ..Reply::default()
+        })
+    }
+}
+
+impl StreamingProvider for Slowly {
+    type Parts = Writing;
+
+    async fn stream(&self, _: &ModelRequest<'_>) -> io::Result<Writing> {
+        Ok(Writing {
+            clock: Arc::clone(&self.0),
+            written: None,
+        })
+    }
+}
+
+/// An answer that is being written. A real one holds the response of the provider, and to drop it ends the request.
+struct Writing {
+    clock: Arc<Clock>,
+    /// How many bytes. `None` before the call is named.
+    written: Option<usize>,
+}
+
+impl ReplyParts for Writing {
+    type Error = io::Error;
+
+    async fn next(&mut self) -> io::Result<Piece> {
+        let text = PLANNED.as_bytes();
+        let Some(from) = self.written else {
+            self.written = Some(0);
+            let name = "draw_surface".to_owned();
+            return Ok(Piece::Call { name });
+        };
+        if from == text.len() {
+            let (cut_off, usage) = (false, Usage::default());
+            return Ok(Piece::End { cut_off, usage });
+        }
+        match &*self.clock {
+            Clock::Every(pause) => tokio::time::sleep(*pause).await,
+            Clock::Lines(lines) => {
+                let line = lines.lock().await.recv().await;
+                line.ok_or(io::ErrorKind::UnexpectedEof)?;
+            }
+        }
+        let to = text.len().min(from + PIECE);
+        self.written = Some(to);
+        Ok(Piece::Arguments(text[from..to].to_vec()))
+    }
 }
 
 fn approval(input: &TrustedInput, question: &str) -> Interrupt {
@@ -259,6 +421,7 @@ fn words(question: &forma_ag_ui::types::UserMessage) -> Option<&str> {
 enum Failed {
     Surface(Vec<Problem>),
     Run(RunError<ThreadSinkError>),
+    Model(DrawError<io::Error>),
 }
 
 impl From<RunError<ThreadSinkError>> for Failed {
@@ -272,6 +435,8 @@ impl std::fmt::Display for Failed {
         match self {
             Self::Surface(problems) => write!(f, "the surface cannot be painted: {problems:?}"),
             Self::Run(error) => error.fmt(f),
+            // Its text says no more than the kind: a provider's error may hold a key.
+            Self::Model(error) => error.fmt(f),
         }
     }
 }
@@ -281,6 +446,8 @@ struct App {
     agent: RunEndpoint,
     served: Arc<ServedCatalogs>,
     threads: Arc<MemoryThreadStore>,
+    kit: Arc<ModelKit>,
+    model: Arc<Slowly>,
 }
 
 impl FromRef<App> for RunEndpoint {
@@ -315,7 +482,22 @@ impl Owner for Visitor {
 #[tokio::main]
 async fn main() -> io::Result<()> {
     let document = serde_json::from_str(CATALOG)?;
-    let catalog = Catalog::from_json(&document).map_err(io::Error::other)?;
+    // A kit whose drawings arrive in parts tells its model the order that shows something early.
+    let kit = ModelKit::new(&document, INSTRUCTIONS).map_err(io::Error::other)?;
+    let kit = kit.streaming();
+    let catalog = Arc::clone(kit.catalog());
+    let clock = if std::env::var_os("STEP").is_some() {
+        let (ticks, lines) = unbounded_channel();
+        // The thread ends with the process, or when nothing reads its ticks any more.
+        std::thread::spawn(move || {
+            io::stdin()
+                .lines()
+                .all(|line| line.is_ok() && ticks.send(()).is_ok())
+        });
+        Clock::Lines(tokio::sync::Mutex::new(lines))
+    } else {
+        Clock::Every(Duration::from_millis(60))
+    };
     let policy = allow_surfaces(DefaultTrustPolicy::new().allow_state(reads_as::<Shopping>));
     let locate = Tool {
         name: "locate".to_owned(),
@@ -327,8 +509,10 @@ async fn main() -> io::Result<()> {
     let threads = Arc::new(MemoryThreadStore::new());
     let app = App {
         agent: RunEndpoint::new(Arc::clone(&threads)).policy(policy),
-        served: Arc::new(ServedCatalogs::new(vec![Arc::new(catalog)])),
+        served: Arc::new(ServedCatalogs::new(vec![catalog])),
         threads,
+        kit: Arc::new(kit),
+        model: Arc::new(Slowly(Arc::new(clock))),
     };
     let app = Router::new()
         .route("/agent", post(agent))
