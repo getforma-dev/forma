@@ -71,8 +71,8 @@ export interface Instance {
 
 /** The kernel's own record of an instance. Only this file writes it. */
 export interface Held extends Instance {
-  /** Which run of its position made it. A list knows its rows by key, so one that comes later never gets the row of an earlier one. */
-  readonly round: number;
+  /** Which run of its position made it. A list knows its rows by key, so one that comes later never gets the row of an earlier one. Empty for the box that a server left in its place. */
+  readonly round: number | '';
   readonly catalog: Catalog<ComponentImplementation> | undefined;
   readonly suffix: string;
   readonly parent: Held | undefined;
@@ -289,7 +289,7 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
   let placed = instances();
   // A server draws nothing for what is not there, and an empty box for a component that it has no view of. The page makes
   // both anew when it has taken over (docs/design/agent-ui/SSR.md 4.2).
-  if (placed.some(({ mended, key }) => mended || key[0] === '~')) (view.late ??= []).push(retry);
+  if (placed.some(({ mended }) => mended)) (view.late ??= []).push(retry);
   /** What it showed before and has yet to let go of. */
   let gone: Held[] = [];
   const endGone = (): void => {
@@ -411,13 +411,10 @@ const isStale = ({ surface }: View, { mended, type, componentId, state }: Held):
   mended || (type === undefined && surface.isUnresolved(componentId)) !== (state === 'unresolved-reference');
 
 /** What says which component a reference draws now: its type, where that is from, its id, and in a template its row. */
-function keyOf({ surface, adopting }: View, { id, suffix }: Reference): string {
+function keyOf({ surface }: View, { id, suffix }: Reference): string {
   const model = surface.component(id);
   const catalog = model.catalog();
-  const type = model.type();
-  // The empty box that a server leaves for a component without a view has a key of its own, so the component is another row.
-  const box = untrack(adopting) && implementationOf(catalog, type)?.browserOnly ? '~' : '';
-  return `${box}${type ?? ''}${catalog === undefined || catalog.id === surface.catalogId ? '' : `@${catalog.id}`}:${id}${suffix}`;
+  return `${model.type() ?? ''}${catalog === undefined || catalog.id === surface.catalogId ? '' : `@${catalog.id}`}:${id}${suffix}`;
 }
 
 /** A new instance in its place, which counts as one node of the surface from here on. */
@@ -433,10 +430,12 @@ function instanceOf({ surface, bounds, adopting }: View, parent: Held | undefine
     : implementationOf(catalog, type) === undefined ? 'unknown-type'
     : depth > MAX_NESTING ? 'too-deep'
     : 'resolved';
+  // While the page takes over what a server drew: the server drew nothing for it, or an empty box, because the component
+  // has no view. Its row is then of no run, which makes the key `~Type:id`, and it is made anew when the page has taken over.
+  const waits = untrack(adopting) && (state !== 'resolved' || !!implementationOf(catalog, type)?.browserOnly);
   return {
-    key, round, componentId: id, type, catalog, scope, suffix, parent, property, depth, state,
-    // A server drew nothing for it, and neither does the page yet: what stands in for it is asked for when the page has taken over.
-    mended: state !== 'resolved' && untrack(adopting), released: false, holds, positions: new Map(), releases: new Set(),
+    key, round: waits ? '' : round, componentId: id, type, catalog, scope, suffix, parent, property, depth, state,
+    mended: waits, released: false, holds, positions: new Map(), releases: new Set(),
   };
 }
 

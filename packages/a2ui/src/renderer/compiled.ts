@@ -15,11 +15,9 @@ import { formsOf, kindsOf, type Get, type Kind, type Rule } from './values.js';
 export function createCatalog({ id, schema, components, functions = {}, document, root }: CatalogParts): Catalog<ComponentImplementation> {
   const drawnBy = (parts: CatalogParts['components'][string]): ComponentImplementation | undefined => {
     const impl = 'impl' in parts ? parts.impl : 'draw' in parts ? compiled(schema, parts) : undefined;
-    // A component that draws itself has no view for a server, which leaves this box in its place (docs/design/agent-ui/SSR.md section 2).
+    // A component that draws itself has no view for a server, which leaves an empty box in its place (docs/design/agent-ui/SSR.md section 2).
     const browserOnly = !('draw' in parts);
-    return impl && (root || browserOnly)
-      ? { browserOnly, render: context => (browserOnly && context.adopting() ? h('div', { hidden: true }) : dress(impl.render(context), {}, element => root?.(element, context))) }
-      : impl;
+    return impl && { browserOnly, render: context => (browserOnly && context.adopting() ? h('div', { hidden: true }) : dress(impl.render(context), {}, element => root?.(element, context))) };
   };
   return {
     id, protocolVersion: '1.0', functions, document,

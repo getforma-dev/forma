@@ -62,8 +62,9 @@ export function served(catalogs: readonly Catalog<ComponentImplementation>[], se
         // No mark stands in a text area: there it would be text.
         if (node instanceof Text) return node.parentElement?.localName === 'textarea' ? [node.cloneNode()] : [document.createComment('f:t0'), document.createTextNode(node.data || '\u200b'), document.createComment('/f:t0')];
         const element = node.cloneNode() as Element;
-        const key = view.owners.get(node as Element)?.key;
-        if (key !== undefined) element.setAttribute('data-forma-key', key);
+        const held = view.owners.get(node as Element);
+        // The key of its row in the kernel's list. The box of a component without a view is a row of no run.
+        if (held !== undefined) element.setAttribute('data-forma-key', held.round === '' ? `~${held.key}` : held.key);
         element.append(...[...node.childNodes].flatMap(copy));
         return [element];
       };
