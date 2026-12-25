@@ -190,9 +190,10 @@ impl Reader {
                     let list = byte == b'[';
                     if self.opens(list, found) {
                         self.inside.push(Level { list, name: None });
-                        self.expects = match list {
-                            true => Expects::FirstValue,
-                            false => Expects::FirstName,
+                        self.expects = if list {
+                            Expects::FirstValue
+                        } else {
+                            Expects::FirstName
                         };
                     } else {
                         self.value = begins(Shape::Nested);
@@ -231,9 +232,10 @@ impl Reader {
     }
 
     fn after_value(&self) -> Expects {
-        match self.inside.is_empty() {
-            true => Expects::Nothing,
-            false => Expects::More,
+        if self.inside.is_empty() {
+            Expects::Nothing
+        } else {
+            Expects::More
         }
     }
 

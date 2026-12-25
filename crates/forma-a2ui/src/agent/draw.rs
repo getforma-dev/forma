@@ -350,9 +350,12 @@ impl<'a> Start<'a> {
         message: &mut Value,
     ) -> Result<(), Vec<Problem>> {
         let id = self.drawing.surface_id.as_str();
-        let found = |problems: Vec<Problem>| match problems.is_empty() {
-            true => Ok(()),
-            false => Err(problems),
+        let found = |problems: Vec<Problem>| {
+            if problems.is_empty() {
+                Ok(())
+            } else {
+                Err(problems)
+            }
         };
         found(not_a_models(message, id, self.app.as_ref()))?;
         if let Some(create) = message.get_mut("createSurface") {
