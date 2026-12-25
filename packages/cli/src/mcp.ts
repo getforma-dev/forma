@@ -42,7 +42,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolRequest, ty
 import { z } from 'zod';
 import { CliRefusal, CODES, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
-import { declaresPackage, findProject, installLines, leaveLaunchFolder, readJsonFile, restoreCommand, type Project } from './core/project.js';
+import { declaresPackage, findProject, installLines, leaveLaunchFolder, linkNote, ownInstall, readJsonFile, restoreCommand, type Project } from './core/project.js';
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { quietWhenReaderGoes, readerGone } from './core/reader-gone.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
@@ -386,10 +386,10 @@ export function assertOwnInstall(root: string, cliVersion: string): void {
   const valid = typeof installed === 'string' && STRICT_SEMVER.test(installed) ? installed : null;
   const shown = valid ?? (typeof installed === 'string' ? 'not a valid version' : 'unreadable');
   const npmDir = path.join(root, 'admin');
-  const next = valid !== null ? [addCli(npmDir, valid)] : nextLinesFor(majorMinor(cliVersion), npmDir);
+  const next = valid !== null ? [ownInstall(npmDir, addCli(npmDir, valid))] : nextLinesFor(majorMinor(cliVersion), npmDir);
   throw new CliRefusal(
     'CLI-001',
-    `this forma mcp is ${cliVersion} but admin/node_modules/@getforma/cli is ${shown}; forma mcp never runs another CLI, so reinstall it with the next line in admin/`,
+    `this forma mcp is ${cliVersion} but admin/node_modules/@getforma/cli is ${shown}; forma mcp never runs another CLI; ${linkNote(npmDir, '', '; ')}reinstall it with the next line in admin/`,
     next,
     { versions: { cli: cliVersion, installed: shown } },
   );

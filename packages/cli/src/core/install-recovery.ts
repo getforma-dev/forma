@@ -136,6 +136,11 @@ function recoveryIn(target: string, folder: string, other: 'pnpm' | 'yarn' | nul
   const npm = `npm --prefix ${prefix}`;
   const next = [];
   if (!portable) next.push(`Open the ${other === null ? 'npm ' : ''}project that owns this install in your terminal`);
+  // Through a linked node_modules the lines below would write into another folder (BB-289, as ownInstall in project.ts).
+  const modules = path.join(target, 'node_modules');
+  if (lstatSync(modules, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    next.push(`node -e "fs.unlinkSync(process.argv[1])" ${prefix === '.' ? '"node_modules"' : `"${folder}/node_modules"`}`);
+  }
   if (other !== null) {
     // Without these pnpm and yarn 1 do not look for a file that is missing in a package.
     const flags = other === 'pnpm' ? ' --force --prod=false' : isYarn1(target) ? ' --check-files --production=false' : '';

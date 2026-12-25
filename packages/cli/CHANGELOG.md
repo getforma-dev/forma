@@ -54,6 +54,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - For an app that yarn installed with Plug'n'Play, `CLI-003` says that the CLI
   reads `node_modules` only and how to switch yarn to it. It called Forma not
   installed, and the `yarn install` that it suggested changed nothing.
+- Where the app's `node_modules` is a link to another folder, as in a git
+  worktree that shares another checkout's packages, each suggested install
+  command first removes the link, and the message says so. The `npm ci` that it
+  suggested emptied the other checkout's `node_modules`.
 - Where `package-lock.json` was made on another platform, as npm 10 writes one,
   and has no program of esbuild for this machine, `forma check` and
   `forma verify` say so and give `npx -y npm@11 install`, which completes it.
