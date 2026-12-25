@@ -1,4 +1,5 @@
-// The kernel's tree can take over what a server drew. FORMA-511 makes an entry of this; here it guards the tree itself.
+// The kernel's tree can take over what a server drew. The first three tests guard the tree itself, with core's
+// `hydrateIsland` on a copy of what was mounted. The others are about the entry, `hydrateSurfaces` (FORMA-511).
 import type { Page } from '@playwright/test';
 import type { Counts, Rig } from './pages/rig.js';
 import { CDN, HERE, POLICY, expect, test } from './support/page.js';
