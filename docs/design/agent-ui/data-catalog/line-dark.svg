@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 268" width="560" height="268" role="img" aria-label="Drawing of the proposed LineChart: parcels delivered per week, with a gap where a week has no figure" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="13">
+  <title>Drawing of the proposed LineChart: parcels delivered per week, with a gap where a week has no figure</title>
+  <rect width="560" height="268" fill="#131316"/>
+  <text x="20" y="30" fill="#e6e6ea" font-size="15" font-weight="600">Parcels delivered per week</text>
+  <text x="20" y="50" fill="#a9a9b4" font-size="12">12 weeks from 21 Sep to 7 Dec 2026. Lowest 38,120 (5 Oct), highest 48,210 (7 Dec).</text>
+  <text x="20" y="66" fill="#a9a9b4" font-size="12">1 week has no figure.</text>
+  <line x1="64" x2="470" y1="208" y2="208" stroke="#2e2e36"/>
+  <text x="56" y="212" fill="#a9a9b4" font-size="12" text-anchor="end">35,000</text>
+  <line x1="64" x2="470" y1="164.66666666666666" y2="164.66666666666666" stroke="#2e2e36"/>
+  <text x="56" y="168.66666666666666" fill="#a9a9b4" font-size="12" text-anchor="end">40,000</text>
+  <line x1="64" x2="470" y1="121.33333333333333" y2="121.33333333333333" stroke="#2e2e36"/>
+  <text x="56" y="125.33333333333333" fill="#a9a9b4" font-size="12" text-anchor="end">45,000</text>
+  <line x1="64" x2="470" y1="78" y2="78" stroke="#2e2e36"/>
+  <text x="56" y="82" fill="#a9a9b4" font-size="12" text-anchor="end">50,000</text>
+  <text x="64" y="226" fill="#a9a9b4" font-size="12" text-anchor="start">21 Sep</text>
+  <text x="285.4545454545455" y="226" fill="#a9a9b4" font-size="12" text-anchor="middle">2 Nov</text>
+  <text x="470" y="226" fill="#a9a9b4" font-size="12" text-anchor="end">7 Dec</text>
+  <path d="M 64.0 154.3 L 100.9 165.8 L 137.8 181.0 L 174.7 160.7 L 211.6 144.7 M 285.5 130.4 L 322.4 129.1 L 359.3 138.5 L 396.2 113.7 L 433.1 118.6 L 470.0 93.5" fill="none" stroke="#a9bcff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="137.8" cy="181.0" r="4" fill="#131316" stroke="#a9bcff" stroke-width="2.5"/>
+  <circle cx="470.0" cy="93.5" r="4" fill="#131316" stroke="#a9bcff" stroke-width="2.5"/>
+  <text x="137.8" y="201.0" fill="#e6e6ea" font-size="12" text-anchor="middle">38,120</text>
+  <text x="480" y="97.5" fill="#e6e6ea" font-size="12" font-weight="600">48,210</text>
+  <path d="M 22 240 l 7 4.5 l -7 4.5 z" fill="#e6e6ea"/>
+  <text x="36" y="249" fill="#e6e6ea" >Data table, 12 rows</text>
+  <text x="540" y="249" fill="#a9a9b4" font-size="12" text-anchor="end">As of 14 Dec 2026</text>
+</svg>
