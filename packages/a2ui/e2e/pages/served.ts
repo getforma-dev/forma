@@ -1,9 +1,13 @@
 // What a server sends for a surface, and the page's part of taking it over. Until `forma-a2ui` writes the first
-// (FORMA-510), it is made here: the tree that the kernel itself draws while a page takes over, in the frame and with
-// the block of docs/design/agent-ui/SSR.md sections 2 and 4.1, in the marks of docs/parity-rules.md.
-import { createRoot, h } from '@getforma/core';
+// (FORMA-510), it is made here from what the kernel's tree describes while core takes nodes over for it: the elements,
+// the marks of docs/parity-rules.md and the keys, in the frame and with the block of docs/design/agent-ui/SSR.md sections
+// 2 and 4.1. So it holds nothing that only a page writes: no handler, and nothing that a `ref` or an effect does.
+// What an agent says with `@accessibility` is not in it either: a server writes that, and here the page does when it
+// has taken over.
+import { createRoot, h, hydrateIsland } from '@getforma/core';
 import { hydrateSurfaces } from '../../src/adopt.js';
 import { MessageProcessor, type A2uiReport, type Catalog, type MountOptions, type ProcessorOptions, type UserAction } from '../../src/index.js';
+import { isObject } from '../../src/engine/json.js';
 import { createView, drawRoot } from '../../src/renderer/kernel.js';
 import type { ComponentImplementation } from '../../src/renderer/types.js';
 
@@ -24,11 +28,72 @@ export interface Drawing {
   readonly block?: Body;
 }
 
-/** Core's mark on an element that has a child which is worked out: a text, where the element is empty. */
-const DYNAMIC = Symbol.for('forma-dynamic-child');
+/** What a mark is called that a server writes around a part of a tree. Its number is 0 everywhere: core goes by kind and place. */
+const [LIST, SHOW, TEXT] = ['f:l0', 'f:s0', 'f:t0'];
+const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+/** The attributes that are there or not (`BOOLEAN_ATTRS` of core). */
+const BOOLEAN = new Set(['disabled', 'checked', 'readonly', 'required', 'autofocus', 'autoplay', 'controls', 'default', 'defer', 'formnovalidate', 'hidden', 'ismap', 'loop', 'multiple', 'muted', 'nomodule', 'novalidate', 'open', 'playsinline', 'reversed', 'selected', 'async']);
+const NAMES: Record<string, string> = { className: 'class', htmlFor: 'for', tabIndex: 'tabindex' };
 
-/** What core writes around a part of a mounted tree, and what a server writes there. Any other comment ends a list. */
-const MARKS: Record<string, string> = { 'forma-list-start': 'f:l0', 'forma-show': 'f:s0', '/forma-show': '/f:s0' };
+const mark = (name: string): string => `<!--${name}-->`;
+/** Rule 1 of docs/parity-rules.md, and what HTML needs in a text. */
+const clean = (value: unknown): string => String(value).replace(/\r\n?/g, '\n').replaceAll('\0', '\ufffd').replaceAll('&', '&amp;');
+const asText = (value: unknown): string => clean(value).replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+const asAttribute = (value: unknown): string => clean(value).replaceAll('"', '&quot;');
+const read = (value: unknown): unknown => (typeof value === 'function' ? (value as () => unknown)() : value);
+const isNothing = (value: unknown): boolean => value == null || typeof value === 'boolean';
+
+type Described = { type?: string } & Record<string, unknown>;
+
+/**
+ * The HTML of what a tree describes while core takes nodes over for it: what `h`, `createList` and `createShow` give at
+ * that time, written as a server writes it. Call it while core describes, because a row of a list is described then.
+ * `added` gives the attributes that only a server knows of the item in a row, and `row` is what the root of a row gets.
+ */
+function htmlOf(value: unknown, added: (item: unknown) => string, row = ''): string {
+  if (isNothing(value)) return '';
+  if (typeof value === 'string' || typeof value === 'number') return asText(value);
+  // A child that is worked out: a part that comes and goes, or a text, which has its place also when it is empty.
+  if (typeof value === 'function') {
+    const now = (value as () => unknown)();
+    return now !== null && typeof now === 'object' ? htmlOf(now, added) : mark(TEXT) + (isNothing(now) || now === '' ? '\u200b' : asText(now)) + mark(`/${TEXT}`);
+  }
+  if (Array.isArray(value)) return value.map(each => htmlOf(each, added)).join('');
+  const described = value as Described;
+  if (described.type === 'fragment') return htmlOf(described.children, added);
+  if (described.type === 'component') return htmlOf(Reflect.apply(described.component as () => unknown, described.receiver, described.args as unknown[]), added, row);
+  if (described.type === 'show') {
+    const { condition, whenTrue, whenFalse } = described as unknown as { condition(): unknown; whenTrue(): unknown; whenFalse?(): unknown };
+    return mark(SHOW) + htmlOf(condition() ? whenTrue() : whenFalse?.(), added) + mark(`/${SHOW}`);
+  }
+  if (described.type === 'list') {
+    const { items, keyFn, renderFn } = described as unknown as { items(): unknown[]; keyFn(item: unknown): string | number; renderFn(item: unknown, index: () => number): unknown };
+    // Each row is one element, with its key.
+    return mark(LIST) + items().map((item, index) => htmlOf(renderFn(item, () => index), added, ` data-forma-key="${asAttribute(keyFn(item))}"${added(item)}`)).join('') + mark(`/${LIST}`);
+  }
+  if (described.type !== 'element') throw new Error(`A server cannot draw this: ${String(value)}`);
+  const { tag, props, children } = described as unknown as { tag: string; props: Record<string, unknown> | null; children: unknown[] };
+  const written: string[] = [];
+  let content: string | undefined;
+  for (const [key, given] of Object.entries(props ?? {})) {
+    // What the page adds when it runs: handlers and what a `ref` does.
+    if (key === 'children' || key === 'ref' || /^on./i.test(key)) continue;
+    const now = read(given);
+    const name = NAMES[key] ?? key;
+    if (key === 'value' && tag === 'textarea') content = isNothing(now) ? '' : asText(now);
+    // By the name as it is written: `playsInline` is none of them for core, and says "true".
+    else if (BOOLEAN.has(name)) written.push(now ? ` ${name}=""` : '');
+    else if (now != null && now !== false) written.push(` ${name}="${asAttribute(now)}"`);
+  }
+  const open = `<${tag}${written.join('')}${row}>`;
+  if (VOID.has(tag)) return open;
+  // No mark stands in a text area: there it would be text.
+  content ??= tag === 'textarea' ? children.map(child => (isNothing(read(child)) ? '' : asText(read(child)))).join('') : htmlOf(children, added);
+  return `${open}${content}</${tag}>`;
+}
+
+/** Thrown to end a description: nothing is to be taken over for it. */
+const DONE = new Error('described');
 
 /** What the DOM was asked to do: `Counts` of the rig. */
 type Counter<C> = (host: Node) => () => C;
@@ -49,46 +114,37 @@ export function served<C>(catalogs: readonly Catalog<ComponentImplementation>[],
     const surface = processor.surfaceIds().map(id => processor.surface(id))[0];
     if (surface === undefined) throw new Error(`These messages make no surface: ${JSON.stringify(reports)}`);
     const all = { v: 1, messages, computed: COMPUTED, locale, ...(timeZone !== undefined && { timeZone }), mediaOrigins, ...block };
-    return createRoot(dispose => {
-      const view = createView(surface, `a2ui-${surface.id}`, { mediaOrigins, label }, () => true);
-      view.box = () => h('div', { hidden: true });
-      view.computed = new Set(Array.isArray(all.computed) ? (all.computed as string[]).map(name => `${BASIC} ${name}`) : []);
-      const frame = document.createElement('section');
-      frame.className = 'a2ui-surface';
-      frame.setAttribute('data-a2ui-surface', surface.id);
-      frame.setAttribute('aria-label', label);
-      const name = document.createElement('p');
-      name.className = 'a2ui-surface-label';
-      name.textContent = label;
-      const content = document.createElement('div');
-      content.className = 'a2ui-surface-content';
-      const drawn = document.createElement('div');
-      // On the page for a moment: a component may ask where it stands.
-      document.body.append(drawn);
-      drawn.append(drawRoot(view).node);
-      const copy = (node: Node): Node[] => {
-        if (node instanceof Comment) return [document.createComment(MARKS[node.data] ?? '/f:l0')];
-        // No mark stands in a text area: there it would be text.
-        if (node instanceof Text) return node.parentElement?.localName === 'textarea' ? [node.cloneNode()] : [document.createComment('f:t0'), document.createTextNode(node.data || '\u200b'), document.createComment('/f:t0')];
-        const element = node.cloneNode() as Element;
-        const held = view.owners.get(node as Element);
-        // The key of its row in the kernel's list. The box of a component without a view is a row of no run.
-        if (held !== undefined) element.setAttribute('data-forma-key', held.round === '' ? `~${held.key}` : held.key);
-        element.append(...[...node.childNodes].flatMap(copy));
-        // A text that is nothing yet has no node on a page that mounts. A server writes its place all the same.
-        if (node.childNodes.length === 0 && (node as { [DYNAMIC]?: boolean })[DYNAMIC]) element.append(...copy(new Text('')));
-        return [element];
-      };
-      content.append(...[...drawn.childNodes].flatMap(copy));
-      drawn.remove();
-      dispose();
-      frame.append(name, content);
-      // Both written as text: the policy of this page lets no code write a style attribute, or what a script element holds.
-      const json = JSON.stringify(all).replaceAll('<', '\\u003c');
-      return frame.outerHTML
-        .replace('<div class="a2ui-surface-content">', '<div class="a2ui-surface-content" style="contain: layout; overflow: clip; overflow-clip-margin: 4px;">')
-        .replace(/<\/section>$/, () => `<script type="application/json">${json}</script></section>`);
-    });
+    const view = createView(surface, `a2ui-${surface.id}`, { mediaOrigins, label }, () => true);
+    view.box = () => h('div', { hidden: true });
+    view.computed = new Set(Array.isArray(all.computed) ? (all.computed as string[]).map(name => `${BASIC} ${name}`) : []);
+    /** What a server adds to the element of a component: its weight, if that is a number it can write (SSR.md section 2). */
+    const added = (item: unknown): string => {
+      const weight = isObject(item) && typeof item.componentId === 'string' ? surface.component(item.componentId).property('weight') : undefined;
+      return typeof weight === 'number' && /^\d+(\.\d{1,6})?$/.test(String(weight)) ? ` style="flex-grow: ${weight};"` : '';
+    };
+    let content = '';
+    const place = document.createElement('div');
+    document.body.append(place);
+    try {
+      // Core describes the tree as it does to take nodes over, and this ends it before it looks for any.
+      createRoot(dispose => {
+        try {
+          hydrateIsland(() => {
+            content = htmlOf(drawRoot(view).node, added);
+            throw DONE;
+          }, place);
+        } finally {
+          dispose();
+        }
+      });
+    } catch (error) {
+      if (error !== DONE) throw error;
+    } finally {
+      place.remove();
+    }
+    const json = JSON.stringify(all).replaceAll('<', '\\u003c');
+    return `<section class="a2ui-surface" data-a2ui-surface="${asAttribute(surface.id)}" aria-label="${asAttribute(label)}"><p class="a2ui-surface-label">${asText(label)}</p>`
+      + `<div class="a2ui-surface-content" style="contain: layout; overflow: clip; overflow-clip-margin: 4px;">${content}</div><script type="application/json">${json}</script></section>`;
   }
 
   /**
