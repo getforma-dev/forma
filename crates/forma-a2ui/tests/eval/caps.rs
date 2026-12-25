@@ -1,6 +1,8 @@
 //! What one binding and one drawing may ask for (docs/design/agent-ui/SSR.md, section 3). Each number is tried at it
 //! and one past it.
 
+use std::time::{Duration, Instant};
+
 use forma_a2ui::eval::{
     evaluate_checks, fit, resolve_dynamic, try_resolve_dynamic, Budget, Evaluation, Field, Kind,
     Unresolved,
@@ -273,6 +275,13 @@ fn what_a_call_is_checked_by_counts_also_when_it_is_late_or_fails() {
     let fails = drawing.costs(&then(json!(true)));
     assert_eq!(drawing.costs(&then(join(1_280))) - fails, 140.0);
     assert_eq!(drawing.costs(&index(join(1_280))) - fails, 140.0);
+    // An offset is a name of 6 bytes and 8 more, and one that is an `@index` again counts for another 56. With the 43
+    // of the call around them, 20 in the offset of one are 1,457 bytes.
+    let deep = (0..20).fold(
+        json!(1),
+        |offset, _| json!({ "@call": "@index", "args": { "offset": offset } }),
+    );
+    assert_eq!(drawing.costs(&index(deep)) - fails, 11.0);
     let mut many = vec![format("${")];
     many.resize(1_281, json!(true));
     // The list has 1,279 more entries to resolve too.
@@ -288,6 +297,31 @@ fn what_a_call_is_checked_by_counts_also_when_it_is_late_or_fails() {
         });
         assert!(drawn.count() < 200);
     }
+}
+
+/// The arguments of a call in a template are checked as a message would have them. To write them so must not copy, at
+/// each level, all that is in it.
+#[test]
+fn a_deep_offset_in_a_template_is_checked_in_the_time_it_takes_to_read_it() {
+    let calls = format!(
+        "${{not(value:{}1{})}}",
+        "@index(offset:".repeat(60),
+        ")".repeat(60)
+    );
+    let (whole, unread) = (format(&calls), format(&format!("{calls}${{")));
+    let drawing = Drawing::new(json!({}));
+    let fastest = |value: &Value| -> Duration {
+        let runs = (0..20).map(|_| {
+            let start = Instant::now();
+            assert_eq!(drawing.draw(value), Value::Null);
+            start.elapsed()
+        });
+        runs.min().expect("twenty runs")
+    };
+    // The one is read and checked, the other fails while it is read.
+    let (checked, read) = (fastest(&whole), fastest(&unread));
+    assert!(!drawing.budget.is_spent());
+    assert!(checked < read * 5, "{checked:?} and {read:?}");
 }
 
 /// A page counts the moves alone. On a server each goes over all of a long value.

@@ -104,6 +104,9 @@ fn shapes() -> Vec<Shape> {
     let arguments: serde_json::Map<_, _> = (0..94_000)
         .map(|index| (format!("a{index}"), json!(1)))
         .collect();
+    let deep = (0..21).fold(json!(1), |offset, _| {
+        call("@index", json!({ "offset": offset }))
+    });
     let many = json!({ "@call": "join", "catalogId": OPEN, "args": arguments });
     vec![
         Shape {
@@ -222,6 +225,27 @@ fn shapes() -> Vec<Shape> {
             "a call that fails before one with 94,000 arguments",
             json!({}),
             call("and", json!({ "values": [format("${"), many] })),
+        ),
+        text(
+            "a call that fails before 1,155 @index, each 21 deep",
+            json!({}),
+            call("and", {
+                let mut values = vec![deep; 1_156];
+                values[0] = format("${");
+                json!({ "values": values })
+            }),
+        ),
+        text(
+            "a template of 31 @index, each 20 deep",
+            json!({}),
+            format(
+                &format!(
+                    "${{not(value:{}1{})}}",
+                    "@index(offset:".repeat(20),
+                    ")".repeat(20)
+                )
+                .repeat(31),
+            ),
         ),
         text(
             "a thousand calls in one and, then a list of 180,000 booleans",

@@ -44,6 +44,9 @@ const LONG_VALUE: usize = 1_024;
 /// Bytes of what a call is checked by for one value. To take up a name or an entry is as much work as to read a few.
 const LONG_NAMES: usize = 128;
 const AN_ENTRY: usize = 8;
+/// An `@index` in the offset of another passes several nodes of the table, and in a call that fails nothing else counts
+/// it. As much as leaves the cost of a short expression what it is in the page.
+const AN_OFFSET: usize = 56;
 
 /// What `email` says of a text that is no address. The page's own words, which an application may replace there.
 const NO_ADDRESS: &str = "Please enter a valid email address (e.g. user@example.com).";
@@ -172,7 +175,11 @@ fn as_written(part: &Part) -> Value {
         Part::Call(name, arguments) => {
             let arguments = arguments.iter().filter(|_| name == "@index");
             let arguments = arguments.map(|(name, value)| (name.clone(), as_written(value)));
-            json!({ "@call": name, "args": Value::Object(arguments.collect()) })
+            // `json!` would copy the arguments, and so each level all that is in it once more.
+            let mut call = Map::new();
+            call.insert("@call".to_owned(), Value::from(name.as_str()));
+            call.insert("args".to_owned(), Value::Object(arguments.collect()));
+            Value::Object(call)
         }
     }
 }
@@ -195,8 +202,13 @@ fn names(call: &Value) -> usize {
     let Some(args) = call.get("args").and_then(Value::as_object) else {
         return 0;
     };
-    let offset = args.get("offset").filter(|_| call["@call"] == "@index");
-    args.keys().map(|name| AN_ENTRY + name.len()).sum::<usize>() + offset.map_or(0, names)
+    let is_index = |call: &Value| call.get("@call").is_some_and(|name| name == "@index");
+    let own = args.keys().map(|name| AN_ENTRY + name.len()).sum::<usize>();
+    match args.get("offset").filter(|_| is_index(call)) {
+        Some(offset) if is_index(offset) => own + AN_OFFSET + names(offset),
+        Some(offset) => own + names(offset),
+        None => own,
+    }
 }
 
 fn failure(says: String) -> Unresolved {

@@ -124,7 +124,7 @@ Four things take a server time and count for nothing, or for less, in the page. 
 |---|---|
 | A path | 1 for each 128 bytes |
 | What a template writes | 1 for each 1,000 characters |
-| What is read before it is known whether a call may be made: the names of its arguments, the entries of a list among them, and the names in the calls that stand there. A late call and one that fails cost nothing else | 1 for each 128 bytes of names, where each name, argument and entry is 8 more |
+| What is read before it is known whether a call may be made: the names of its arguments, the entries of a list among them, and the names in the calls that stand there. A late call and one that fails cost nothing else | 1 for each 128 bytes of names, where each name, argument and entry is 8 more, and an `@index` in the offset of another 56 more: each one is read through several rows of the schema table |
 | Work on a pattern | A quarter of it for each 1,024 characters of the value: a move goes over all of it |
 
 - **Why the surface and not the binding.** The page gives `null` to whatever comes after its shared cap is spent. Which binding that is depends on the order of drawing, and two sides cannot be held to one order. A refused surface is not served. Its place stays empty, and the page starts like one that draws in the browser only: with a request of its own.
@@ -134,13 +134,15 @@ Four things take a server time and count for nothing, or for less, in the page. 
 - The two caps on characters let through a template of 9,000 rows with a thousand check rules in each, or with a list of a thousand numbers in each: nothing in them is text. That is what the last cap is for. The page holds the same number, and leaves out what comes after it where the server refuses the surface. The number is chosen: a surface of 10,000 components with ten settings each takes a tenth of it. The dearest drawings that we found to pass are in the table below. None takes a second, so the number stays.
 - The cap on the HTML does not replace these. Work that ends in `true`, or in a text that no view writes, adds nothing to it.
 
-**The dearest drawings.** A template repeats one component up to 9,999 times. Measured on 2026-12-24 in a release build on an Apple M-series that other work kept busy, the fastest of five: `cargo run --release -p forma-a2ui --features eval --example dearest_drawing`.
+**The dearest drawings.** A template repeats one component up to 9,999 times. Measured on 2026-12-24 in a release build on an Apple M-series that other work kept busy, the fastest of five: `cargo run --release -p forma-a2ui --features eval --example dearest_drawing`. The two rows with `@index` are the time of the thread alone, because the machine was busier then. The first pattern took 600 to 626 ms by that count.
 
 | Each row has | Rows that pass | ms |
 |---|---|---|
 | Ten bindings of a short text, for comparison | 9,999, all | 12 |
+| A call that fails before 1,155 `@index`, each 21 deep | 71 | 608 |
 | The pattern `^.{0,1000}` on 1,000 characters | 9,718 | 591 |
 | The pattern `^.{0,4094}` on 4,096 characters | 1,241 | 408 |
+| A template of 31 `@index`, each 20 deep | 1,024 | 366 |
 | The pattern `a{65536}` on 4,096 characters | 1,241 | 364 |
 | The pattern `(?:a{1}\|b){4096}` on 4,096 characters | 346 | 304 |
 | A hundred settings, each by a path of 1,000 characters | 1,250 | 294 |
