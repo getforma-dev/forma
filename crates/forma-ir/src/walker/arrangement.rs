@@ -106,6 +106,12 @@ pub struct Component<'a> {
     /// name, which may be its root. They are written as `attributes` are, and
     /// after them. A component that has no such element gets none of them.
     pub marked: Option<(&'a str, &'a [(&'a str, &'a str)])>,
+    /// Whether an empty text has U+200B in its place, as on a page. `true`
+    /// unless set. Adoption needs a text node there, but the character makes
+    /// a line of its own, and CSS no longer finds the element `:empty`.
+    /// Without it nothing stands between the two markers, and the script that
+    /// hands the tree to adoption puts a text node there first.
+    pub holds_empty_texts: bool,
 }
 
 impl<'a> Component<'a> {
@@ -118,6 +124,7 @@ impl<'a> Component<'a> {
             attributes: &[],
             child_slots: &[],
             marked: None,
+            holds_empty_texts: true,
         }
     }
 }
@@ -141,6 +148,7 @@ struct Placed<'a> {
     attributes: &'a [(&'a str, &'a str)],
     /// Taken when the marked element has been written.
     marked: Option<(&'a str, &'a [(&'a str, &'a str)])>,
+    holds_empty_texts: bool,
     fill: &'a mut dyn FnMut(ChildPosition<'_>, &mut Children<'_>) -> Result<(), IrError>,
 }
 
@@ -159,6 +167,10 @@ impl Seat for Placed<'_> {
 
     fn is_child_position(&self, slot_id: u16) -> bool {
         self.child_slots.contains(&slot_id)
+    }
+
+    fn holds_empty_texts(&self) -> bool {
+        self.holds_empty_texts
     }
 
     /// The walk has reached a slot that the component named as a child
@@ -317,6 +329,7 @@ impl<'w> Children<'w> {
             attributes,
             child_slots,
             marked,
+            holds_empty_texts,
         } = component;
         let state = &mut *self.state;
         let limit = state.max_output_bytes;
@@ -381,6 +394,7 @@ impl<'w> Children<'w> {
             child_slots,
             attributes,
             marked,
+            holds_empty_texts,
             fill,
         };
         let ops = &module.opcodes;

@@ -382,6 +382,9 @@ trait Seat {
     /// Whether the slot is a child position, which writes no text.
     fn is_child_position(&self, slot_id: u16) -> bool;
 
+    /// Whether U+200B stands in the place of an empty text.
+    fn holds_empty_texts(&self) -> bool;
+
     /// Open the child position at this slot and let the caller fill it.
     fn fill_position(
         &mut self,
@@ -420,6 +423,11 @@ impl Seat for Page {
     #[inline(always)]
     fn is_child_position(&self, _: u16) -> bool {
         false
+    }
+
+    #[inline(always)]
+    fn holds_empty_texts(&self) -> bool {
+        true
     }
 
     #[inline(always)]
@@ -1085,8 +1093,9 @@ fn walk_range_impl<S: Seat>(
                     // creates a Text node between the markers. Without this,
                     // <!--f:t0--><!--/f:t0--> produces no Text node in the DOM
                     // and the hydration walker has nothing to bind the
-                    // reactive effect to.
-                    let written = if value.is_empty() {
+                    // reactive effect to. A caller of an arrangement may do
+                    // without it, and then its page makes the node.
+                    let written = if value.is_empty() && seat.holds_empty_texts() {
                         "\u{200B}"
                     } else {
                         value.as_ref()

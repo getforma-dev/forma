@@ -100,11 +100,8 @@ pub(super) fn settings_of(value: &Resolved<'_>, frame: &str, budget: &Budget) ->
         _ => None,
     };
     Some(Settings {
-        label: if may_be_alike(&label, frame) {
-            None
-        } else {
-            trimmed(&label)
-        },
+        // Trimmed first: what is around a label is often the only thing in it that is not ASCII.
+        label: trimmed(&label).filter(|label| !may_be_alike(label, frame)),
         description: trimmed(&description),
         live,
         hidden: value.member("hidden").to_boolean(),

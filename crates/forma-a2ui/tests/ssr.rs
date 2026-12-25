@@ -480,7 +480,7 @@ fn a_late_function_leaves_its_binding_empty() {
     );
     let tree = tree_of(&html);
     // Each late binding stands for nothing: an empty text with its place, which the page fills when it has taken over.
-    let empty = "<!--f:t0-->\u{200b}<!--/f:t0-->";
+    let empty = "<!--f:t0--><!--/f:t0-->";
     for id in ["number", "date", "plural", "inside"] {
         let at = tree
             .find(&format!(r#"data-a2ui-id="{id}""#))

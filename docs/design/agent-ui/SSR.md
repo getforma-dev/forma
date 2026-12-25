@@ -19,7 +19,7 @@ Numbers have two sources. *Spike*: the scratch code of FORMA-463, one surface of
 
 1. The server writes the surface as HTML, and beside it the one message that paints it. The page applies the message, takes the nodes over, and goes on as after any full paint in a run that finished ([BRIDGE.md](BRIDGE.md) 2.3 and 2.7).
 2. **The first HTML is the page's own tree at one moment**: the served state, drawn while `RenderContext.adopting()` is true. Whatever the page cannot know or compute at that moment is left out on both sides, and comes when the page has taken over. (F)
-3. **The page's tree is the judge.** Core adopts a tree whole and without one write, or refuses it (C). On any refusal the page mounts its own drawing in place of the server's. So a person never keeps a screen that the page would not have drawn itself.
+3. **The page's tree is the judge.** Core adopts a tree whole and without one write, or refuses it (C). It does not judge three things: an attribute that the page does not describe, rows of a list that stand in another order than the page's, and rows that all lack their keys. The gate of FORMA-513 holds those. On any refusal the page mounts its own drawing in place of the server's. So a person never keeps a screen that the page would not have drawn itself.
 4. Server rendering is chosen page by page. A page that does not import `@getforma/a2ui/adopt` pays nothing for it.
 
 **Cost if wrong.** All of it sits behind one entry of the package and the Cargo features `ssr` and `server`. Without them a page draws from the stream, as before.
@@ -38,6 +38,7 @@ Numbers have two sources. *Spike*: the scratch code of FORMA-463, one surface of
 |---|---|---|---|
 | The frame and its label | The three elements that `renderer/mount.ts` makes, written by `ssr.rs`. The label is the server's setting. A page with another `label` writes its own: one text and one attribute | F, AS-12 | Another label for a moment |
 | A component that is drawn | Its one element, from its compiled view, written by the walker under the seven value rules. On it: `data-forma-key` with the kernel's key (D14), and `data-a2ui-id` | C for the HTML, F for the key | A refusal: the page mounts |
+| An empty text | Nothing, between the two markers of its place. Where the walker writes a page it puts U+200B there. That would take the room of a line, and the stylesheet hides an error or a hint that is `:empty`. The page puts a text node there before core looks (D50 in [ARCHITECTURE.md](ARCHITECTURE.md)) | F | A surface that looks otherwise than the page draws it, or a refusal |
 | A child position | A keyed list: `<!--f:l0-->`, the rows, `<!--/f:l0-->`. Adoption matches a marker by kind and place, never by number (C, spike), so `0` is right everywhere | C | |
 | A template | One row for each item the list holds when the page is written. Its key ends in `:<path>/<index>`, or in the value of the key hint | F | |
 | Pending, unknown type, cyclic, too deep | Cannot occur. The server draws only what `Surface::paint` takes: every strict rule, and whole (AS-3). A surface that is still being written is not served, and the page gets it by the stream. Neither is one of more than 12 levels of components, where the page draws 51: each level takes stack of the thread that answers (D46) | F | A page that waits for what could have been drawn |
@@ -76,7 +77,7 @@ A `button` or a `span` moves nothing by itself: HTML's rules for authors allow n
 | The language | The page's `locale` option, else the document's `lang`. The server draws with one language and writes it in the block. FORMA-512 writes the same in `<html lang>`, which `forma-server` fixes to `en` today | F |
 | The time zone | The page's `timeZone` option. Without one, a date is shown as it is written (S). The server draws with the same choice and writes it in the block | S, F |
 | The clock | Nothing that is drawn reads it. Only the `timestamp` of an action does | F |
-| Where media may come from | `mediaOrigins`. A browser loads an image while it reads the HTML, before any code of the page runs. So the server's list is the only check at that time, and it has no default (AS-11). The page's list starts as its own origin, so a server whose page sets none names the application's public origin. A complete address is written only in a form that every browser reads as it stands: printable ASCII, a host of letters, digits, hyphens and dots that is no number, a path without `.` and `..` parts. A relative address continues the address of the page, which the application gives as `Page::address`. Without it a relative address is left out. What the server leaves out and the page allows costs the takeover of that surface, and loads nothing that the page would not load | F |
+| Where media may come from | `mediaOrigins`. A browser loads an image while it reads the HTML, before any code of the page runs. So the server's list is the only check at that time, and it has no default (AS-11). The page's list starts as its own origin, so a server whose page sets none names the application's public origin. A complete address is written only in a form that every browser reads as it stands: printable ASCII, a host of letters, digits, hyphens and dots that is no number, a path without `.` and `..` parts. A relative address continues the address of the page, which the application gives as `Page::address`. Without it a relative address is left out. What the server leaves out for the form of the address, such as `/shop/../a.png`, the page leaves out too while it takes over. If its own list allows the address, it writes it afterwards (D50 in [ARCHITECTURE.md](ARCHITECTURE.md)) | F |
 | The browser's own language data | Cannot be known. Section 3 | F |
 | The size of the window | Nothing in the tree reads it. Layout is CSS | F |
 
@@ -207,7 +208,7 @@ An application calls it once for a processor, in place of `renderSurfaces`. For 
 1. An earlier frame of this call has the same surface id, whatever became of it: `repeated`. Else read the block. It cannot be read, or `v` is not 1: `block` or `version`.
 2. Give `messages` to the processor in one call. It reports an error, as it does for a surface it already has (S): `messages`.
 3. Compare the three settings with the surface's `environment` and the options: `settings`.
-4. Take out what a person typed (4.4). Hand the kernel's tree to core's `hydrateIsland`, in a root of its own, with `adopting()` true. Core refuses: `html`.
+4. Take out what a person typed (4.4). Put a text node into the place of each empty text (section 2). Hand the kernel's tree to core's `hydrateIsland`, in a root of its own, with `adopting()` true. Core refuses: `html`.
 5. Set `adopting()` false. Now late bindings are computed, and `inPage` values, components without a view, replaced `impl`s and fallbacks are drawn. Then the edits are typed again, and `renderer/focus.ts` is told where the person is: it goes by events, and those were before the page ran.
 6. From here on it is `renderSurfaces`: a later surface is mounted, and a full paint puts a surface back where it stood.
 
@@ -335,13 +336,14 @@ Measured on one surface: a Card, a Column, a List from a template (each row a Ro
 
 - **Measured again with the entry as built** (FORMA-511, in the page of its tests, not slowed, medians of five loads in two passes): the script's own work for adopted, mounted over and browser only is 4.0, 3.7 and 2.6 ms at 36 components, 14.1, 10.2 and 8.1 ms at 306, and 103, 83 and 50 ms at 3,006. So adoption takes 1.5 to 2.1 times the work of mounting, as the prototype did. A refusal costs more than it did there: the tree is described and compared up to the difference, and then mounted.
 - **On the slow profile a served page paints five times sooner, and is ready for a press a little later.** Adoption checks every node, and takes 1.6 to 2 times the work of mounting. Server rendering buys the first paint, the kept nodes, focus and typing. It does not buy an earlier press.
+- **Nodes made** does not count the text node that the page puts into the place of each empty text since FORMA-513: it is empty, and nobody sees it. A button has two such places, and a field up to three.
 - The rows are alike, so gzip is kind to them. Unpacked, the HTML is three to nine times the block.
 - On the server (spike): 36 µs for 14 components, 1.42 ms with 200 rows. No module is loaded for a request.
 - On the server as built (FORMA-510), in a release build on an Apple M-series, the fastest of 200 drawings of the surface above, on a machine that other work kept busy: 147 µs for 36 components, 0.70 ms for 306 and 6.7 ms for 3,006, with 5,812, 42,058 and 407,224 bytes of HTML and 1,280, 4,226 and 35,492 bytes of the block (`cargo run --release -p forma-a2ui --features ssr --example served_cost`). That is `render` whole: the strict check of the paint, the block, every value and the walk. `Views::new` checks the 18 views of the Basic Catalog once, in 1.7 ms.
 
 | Script | gzip, the prototype | gzip, as built (FORMA-511) | Allowance |
 |---|---|---|---|
-| `@getforma/a2ui/adopt`, with 4.4 in it | 1,116 | 1,572, added to a page that has everything else | **2,000**, with a ratchet of its own. Not in the 68,500 |
+| `@getforma/a2ui/adopt`, with 4.4 in it | 1,116 | 1,572, added to a page that has everything else. 1,927 since FORMA-513, with the form of an address and the places of empty texts (D50) | **2,000**, with a ratchet of its own. Not in the 68,500 |
 | Core's strict adoption, on a page that has no island | 14,198 | 14,444 | Core is not counted. A page with an island has it already |
 | `Evaluation.computed`, in `engine/` | under 100 | 52 in the entry `./engine` | In the engine's line |
 | The rest of what a page pays that does not import `./adopt` | not counted | 139 more on the page of the gate, which grows by 191 in all: the frame that `mount.ts` takes in place of making one, the kernel's second look at what a server left out, the mark of a component without a view, a late binding that computes again, and `SurfaceBridge.served` | From the reserve of the 68,500 |
@@ -400,7 +402,7 @@ FORMA-511 adopt ────┴────────────────�
 // crates/forma-ir/src/walker/arrangement.rs (FORMA-509, D41 in ARCHITECTURE.md): added to the crate, and nothing of a page changes
 pub fn walk_children(limits: ArrangementLimits, fill: impl FnOnce(&mut Children<'_>) -> Result<(), IrError>) -> Result<WalkOutput, WalkFailure>;   // one child position: `<!--f:l0-->`, a row for each component, `<!--/f:l0-->`
 #[non_exhaustive] pub struct ArrangementLimits { pub max_output_bytes: usize, pub max_nodes: usize, pub max_child_positions: usize, pub max_list_iterations: usize }   // each for the whole arrangement. `Default`: 8 MiB, 100,000, 50,000, 50,000. Depth is a page's: 64 levels
-#[non_exhaustive] pub struct Component<'a> { pub module: &'a IrModule, pub slots: SlotData, pub key: &'a str, pub attributes: &'a [(&'a str, &'a str)], pub child_slots: &'a [u16], pub marked: Option<(&'a str, &'a [(&'a str, &'a str)])> }
+#[non_exhaustive] pub struct Component<'a> { pub module: &'a IrModule, pub slots: SlotData, pub key: &'a str, pub attributes: &'a [(&'a str, &'a str)], pub child_slots: &'a [u16], pub marked: Option<(&'a str, &'a [(&'a str, &'a str)])>, pub holds_empty_texts: bool }
 impl<'a> Component<'a> { pub fn new(module: &'a IrModule, slots: SlotData, key: &'a str) -> Self; }   // then set what differs
 pub struct Children<'w> { /* private: an open child position */ }
 impl Children<'_> { pub fn component(&mut self, component: Component<'_>, fill: &mut dyn FnMut(ChildPosition<'_>, &mut Children<'_>) -> Result<(), IrError>) -> Result<(), IrError>; }
@@ -460,7 +462,7 @@ pub fn with_surface(ctx: RenderCtx, place: &str, html: SurfaceHtml) -> Result<Re
 
 **Published code that P5 changes**, all of it added and none of it changed: `forma-ir` (FORMA-509), `forma-server` (the place and `lang`), `@getforma/build` (the modules of the views). Existing pages keep every byte. `@getforma/core` does not change.
 
-**For G5.** The gate is zero differences in the three comparisons of FORMA-513. Beside it, whoever decides reads three numbers from the example of FORMA-512: how many loads were refused, the times of section 8, and how much of the gallery was late.
+**For G5.** The gate is zero differences in the three comparisons of FORMA-513. It passed: [CONFORMANCE.md](CONFORMANCE.md#gate-g5) has the counts and what came late. Beside it, whoever decides reads three numbers from the example of FORMA-512: how many loads were refused, the times of section 8, and how much of the gallery was late.
 
 ### What the spike left open
 

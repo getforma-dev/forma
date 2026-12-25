@@ -7,7 +7,7 @@ import { createEffect, createSignal, h, hydrateIsland } from '@getforma/core';
 import { isObject, own } from '../engine/json.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import { CONTENT } from '../renderer/dialog.js';
-import { drawRoot, type Position } from '../renderer/kernel.js';
+import { drawRoot, type Position, type View } from '../renderer/kernel.js';
 import { drawSurfaces, type Mounted, type Place, type SurfaceView } from '../renderer/mount.js';
 import type { ComponentImplementation, MountOptions } from '../renderer/types.js';
 
@@ -43,6 +43,49 @@ const MAX_BLOCK = 1_048_576;
 const FRAME = 'section[data-a2ui-surface]';
 /** The standard's Basic Catalog. A server works out some of its functions, and of no other. */
 const BASIC = 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
+
+/** An address of media as a server reads one: the host, where it has one, and the path. What stands there is what every browser reads there. */
+const PLAIN = /^(?:https?:\/\/([a-z\d.-]+)(?::\d{0,5})?(?![^/?#])|(?!\/\/|[^/?#]*:))([\w\-./~!$&'()*+,;=:@%]*)(?:[?#][!-[\]-~]*)?$/i;
+
+/**
+ * Whether a server writes an address that the page allows: `read` and `continued` of `crates/forma-a2ui/src/ssr/address.rs`.
+ * A server has no browser to ask where `/shop/../a.png` leads, so it leaves such an address out.
+ */
+function isPlain(address: string): boolean {
+  const [found, host, path = ''] = PLAIN.exec(address) ?? [];
+  return found !== undefined && !/(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(path) && (host === undefined || new URL(address).hostname === host.toLowerCase());
+}
+
+/** Section 3: until the page has taken over, it leaves out what the server could not know or did not work out. `computed` is that member of the block. */
+export function leaveOut(kernel: View, computed: unknown): void {
+  const { media } = kernel;
+  kernel.computed = new Set(Array.isArray(computed) ? computed.filter(each => typeof each === 'string').map(each => `${BASIC} ${each}`) : []);
+  kernel.box = () => h('div', { hidden: true });
+  kernel.media = address => {
+    const allowed = media(address);
+    // Whoever reads such an address looks again when the page has taken over.
+    return allowed !== undefined && !isPlain(allowed) && kernel.adopting() ? undefined : allowed;
+  };
+}
+
+/**
+ * A server leaves the place of an empty text empty, so that it takes no room and a stylesheet finds the element
+ * `:empty` (D50). Core takes over a text node alone, and knows an empty one by a space of no width. So each such place
+ * gets an empty text, which says that to core until core writes to it (FORMA-571).
+ */
+function holdEmpty(content: Element): void {
+  const marks = document.createTreeWalker(content, NodeFilter.SHOW_COMMENT);
+  while (marks.nextNode()) {
+    const start = marks.currentNode as Comment;
+    if (!start.data.startsWith('f:t') || !(start.nextSibling instanceof Comment)) continue;
+    const text = new Text();
+    Object.defineProperty(text, 'data', {
+      configurable: true, get: () => '\u200b',
+      set(data: string) { delete (text as Partial<Text>).data; text.data = data; },
+    });
+    start.after(text);
+  }
+}
 
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
@@ -215,8 +258,8 @@ export function hydrateSurfaces(
           take(kernel) {
             // 4.
             const enterAgain = takeOut(content);
-            kernel.computed = new Set(Array.isArray(computed) ? computed.filter(each => typeof each === 'string').map(each => `${BASIC} ${each}`) : []);
-            kernel.box = () => h('div', { hidden: true });
+            leaveOut(kernel, computed);
+            holdEmpty(content);
             /** What the tree holds. Its nodes are on the page already, so there is nothing to put there. */
             const drawn: { node: Node; instances: Position } = { node: new DocumentFragment(), instances: () => [] };
             try {
