@@ -71,10 +71,10 @@ describe('A. the errno of a service failure (BB-069)', () => {
   });
 
   for (const errno of ['ENOENT', 'EPIPE']) {
-    it(`control, the built bin: a service that cannot be spawned for ${errno} keeps CLI-003 with npm ci, exit 3`, () => {
+    it(`control, the built bin: a service that cannot be spawned for ${errno} keeps CLI-003 with npm install, exit 3`, () => {
       const r = checkBin(app(unspawnableEsbuild(errno)));
-      expect(r.body).toMatchObject({ ok: false, code: 'CLI-003', next: ['npm ci'] });
-      expect(r.body!.message).toBe(`esbuild's build service did not run (${errno}), so no page was checked; run npm ci, then forma check again`);
+      expect(r.body).toMatchObject({ ok: false, code: 'CLI-003', next: ['cd admin && npm install'] });
+      expect(r.body!.message).toBe(`esbuild's build service did not run (${errno}), so no page was checked; run npm install in admin/, then forma check again`);
       expect(r.exit).toBe(3);
       expect(r.stderr).toBe('');
     });
@@ -84,7 +84,7 @@ describe('A. the errno of a service failure (BB-069)', () => {
     const esbuild: LoadedEsbuild = { version: '0', file: '', build: () => Promise.reject(new Error('The service is no longer running: write EPIPE')) };
     const err = await checkEntry(COMPILER, esbuild, ENTRY, '/app/admin').catch((e: unknown) => e);
     expect(err).toBeInstanceOf(CliRefusal);
-    expect((err as CliRefusal).message).toBe("esbuild's build service did not run (EPIPE), so no page was checked; run npm ci, then forma check again");
+    expect((err as CliRefusal).message).toBe("esbuild's build service did not run (EPIPE), so no page was checked; run npm install, then forma check again");
   });
 });
 

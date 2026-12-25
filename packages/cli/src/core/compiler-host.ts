@@ -35,6 +35,7 @@ import { Worker } from 'node:worker_threads';
 import { brokenInstall, CliRefusal, type CliCode } from './codes.js';
 import { catalogueOf, ENTRY_DEADLINE_MS, errnoOf, noHandleLeft, serviceRefusal, type CompilerFacts, type EntryBounds, type OnUnread, type TransformVerdict } from './compiler.js';
 import type { SsrEntry } from './entries.js';
+import type { RunsIn } from './project.js';
 import type { CatalogueEntry, RawDiagnostic } from './render.js';
 import type { OddWhy } from './source-guard.js';
 
@@ -44,8 +45,8 @@ export const WORKER_GRACE_MS = 1_000;
 const CLOSE_MS = 2_000;
 
 export type WorkerRequest =
-  | { id: number; kind: 'compiler'; npmDir: string }
-  | { id: number; kind: 'entry'; npmDir: string; entry: SsrEntry; deadlineMs: number }
+  | { id: number; kind: 'compiler'; npmDir: string; at?: RunsIn }
+  | { id: number; kind: 'entry'; npmDir: string; entry: SsrEntry; deadlineMs: number; at?: RunsIn }
   | { id: number; kind: 'transform'; npmDir: string; file: string; deadlineMs: number }
   | { id: number; kind: 'close' };
 
@@ -83,7 +84,7 @@ export interface CompilerWorker {
 /** A worker that also says what it loaded: the session's (toolchain.ts). */
 export interface LoadingWorker extends CompilerWorker {
   /** The app's compiler as loadCompiler gives it, loaded by the worker. `lost`: the worker did not say, and what an entry is told next says why. */
-  compiler(npmDir: string): Promise<{ compiler: CompilerFacts | null; reason?: string; lost?: true }>;
+  compiler(npmDir: string, at?: RunsIn): Promise<{ compiler: CompilerFacts | null; reason?: string; lost?: true }>;
   /** Lets go of the worker, and what it loaded: the next call starts another. */
   drop(): void;
 }
@@ -225,7 +226,7 @@ export function compilerWorker(options: CompilerWorkerOptions = {}): LoadingWork
   }
 
   return {
-    async compiler(npmDir) {
+    async compiler(npmDir, at) {
       const lost = { compiler: { version: '', file: '', catalogue: catalogueOf(new Map()), reportsReactiveReads: false }, lost: true as const };
       let live: Live;
       try {
@@ -235,7 +236,7 @@ export function compilerWorker(options: CompilerWorkerOptions = {}): LoadingWork
       }
       live.held++;
       try {
-        const answer = await request(live, { id: nextId++, kind: 'compiler', npmDir }, ENTRY_DEADLINE_MS + WORKER_GRACE_MS);
+        const answer = await request(live, { id: nextId++, kind: 'compiler', npmDir, at }, ENTRY_DEADLINE_MS + WORKER_GRACE_MS);
         switch (answer.kind) {
           case 'compiler': {
             if (answer.compiler === null) {
@@ -266,7 +267,7 @@ export function compilerWorker(options: CompilerWorkerOptions = {}): LoadingWork
       /** A worker that could not start, or died: the machine's state by its errno, else the environment's refusal. */
       const lost = (error: unknown): RawDiagnostic[] => {
         const errno = errnoOf(error);
-        if (!noHandleLeft(errno)) throw serviceRefusal(errno, npmDir);
+        if (!noHandleLeft(errno)) throw serviceRefusal(errno, npmDir, bounds.at);
         bounds.onMachine?.(entry.page, errno);
         return [];
       };
@@ -278,7 +279,7 @@ export function compilerWorker(options: CompilerWorkerOptions = {}): LoadingWork
       }
       live.held++;
       try {
-        const answer = await request(live, { id: nextId++, kind: 'entry', npmDir, entry, deadlineMs }, deadlineMs + WORKER_GRACE_MS);
+        const answer = await request(live, { id: nextId++, kind: 'entry', npmDir, entry, deadlineMs, at: bounds.at }, deadlineMs + WORKER_GRACE_MS);
         switch (answer.kind) {
           case 'entry':
             for (const odd of answer.unread) onUnread?.(entry.page, odd.file, odd.why);

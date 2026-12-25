@@ -11,8 +11,9 @@ import path from 'node:path';
 import { CARGO_LOCK_CAP, crateFolders, readToml, type TomlTable, type TomlValue } from './cargo.js';
 import { CliRefusal, isPermissionError } from './codes.js';
 import { parseJson } from './json.js';
+import { lockIncomplete } from './npm-lock.js';
 import { isInsideRel, projectText, quoteArg } from './render.js';
-import { lockAccepts } from './versions.js';
+import { isYarn1, lockAccepts, packageManager } from './versions.js';
 
 export type ProjectMode = 'stack' | 'ts-only';
 
@@ -44,14 +45,13 @@ function isFile(p: string): boolean {
   }
 }
 
-/** npm ci needs a lockfile in the folder where npm installs (BB-207), and one that agrees with package.json (BB-251). */
+/**
+ * The verb of every npm install line for the app: npm ci needs a lockfile in
+ * the folder where npm installs (BB-207, BB-273), and one that agrees with
+ * package.json (BB-251).
+ */
 export function npmInstallVerb(npmDir: string): 'ci' | 'install' {
-  return ['package-lock.json', 'npm-shrinkwrap.json'].some((name) => isFile(path.join(npmDir, name))) ? repairVerb(npmDir) : 'install';
-}
-
-/** The verb for an install that is there and broken: npm ci, or npm install where the lockfile disagrees. */
-export function repairVerb(npmDir: string): 'ci' | 'install' {
-  return lockDisagrees(npmDir) ? 'install' : 'ci';
+  return ['package-lock.json', 'npm-shrinkwrap.json'].some((name) => isFile(path.join(npmDir, name))) && !lockDisagrees(npmDir) ? 'ci' : 'install';
 }
 
 /** The lines of an .npmrc that leave a kind of dependency out. npm takes a key without a value as true, and what follows a `;` or `#` as a comment. */
@@ -82,22 +82,38 @@ export function npmLock(npmDir: string): unknown {
   }
 }
 
+/** Whether the lockfile that npm reads was read, and is no JSON object: merge markers, an empty file, one cut short (BB-262). */
+function lockIsNotJson(npmDir: string): boolean {
+  const name = ['npm-shrinkwrap.json', 'package-lock.json'].find((file) => isFile(path.join(npmDir, file)));
+  const text = name === undefined ? null : npmFile(npmDir, name, CARGO_LOCK_CAP);
+  if (text === null) return false;
+  try {
+    const lock: unknown = parseJson(text);
+    return lock === null || typeof lock !== 'object' || Array.isArray(lock);
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Whether npm refuses npm ci in the app's npm folder (BB-251): its lockfile
- * does not hold a package that package.json declares, at a version in its
- * range. One that npmLock does not give is not known to.
+ * is no JSON object, or does not hold a package that package.json declares, at
+ * a version in its range, or is not complete below those (BB-263). One that
+ * npmLock does not give else is not known to.
  */
 function lockDisagrees(npmDir: string): boolean {
+  if (lockIsNotJson(npmDir)) return true;
   const lock = npmLock(npmDir) as { packages: Record<string, { peerDependencies?: Record<string, unknown> }> } | null;
   if (lock === null) return false;
+  const manifest = (folder: string) => parseJson(npmFile(npmDir, path.join(folder, 'package.json'), CONFIG_FILE_CAP) ?? 'null');
   try {
-    const pkg = parseJson(npmFile(npmDir, 'package.json', CONFIG_FILE_CAP) ?? 'null');
+    const pkg = manifest('');
     // npm installs an app's own peers too, unless it was told not to (legacy-peer-deps): then the lockfile declares them alone.
     const settled = lock.packages[''].peerDependencies ?? {};
     const peers = Object.entries(pkg.peerDependencies ?? {}).filter(([name, range]) => pkg.peerDependenciesMeta?.[name]?.optional !== true && settled[name] !== range);
     // npm takes the last of these that names a package.
     const declared = { ...Object.fromEntries(peers), ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.devDependencies };
-    return Object.entries(declared).some(([name, range]) => !lockAccepts(lock, name, String(range)));
+    return Object.entries(declared).some(([name, range]) => !lockAccepts(lock, name, String(range))) || lockIncomplete(lock.packages, Object.keys({ ...pkg.peerDependencies, ...declared }), pkg.overrides, manifest);
   } catch {
     // package.json is not JSON, or not of npm's shape: npm's own words on it are what helps.
     return false;
@@ -430,6 +446,79 @@ export function npmLine(project: Project, cwd: string, args: string): string {
 export function fromNpmDir(project: Project, cwd: string, command: string): string {
   const folder = npmFolderFrom(project, cwd);
   return folder === null ? command : `cd ${folder} && ${command}`;
+}
+
+/** Where forma runs, for the lines it prints: the app, and the folder the command ran in (forma mcp: the app root). */
+export interface RunsIn {
+  project: Project;
+  cwd: string;
+}
+
+/**
+ * The lockfile that npm reads, where it was made on another platform (BB-271):
+ * esbuild's entry lists the package with its program for this machine, the
+ * lockfile holds no such package, and it is not installed. npm 10 writes such
+ * a file, and neither its npm ci nor its npm install adds the package.
+ */
+function foreignLock(npmDir: string): string | null {
+  const program = `node_modules/@esbuild/${process.platform}-${process.arch}`;
+  const { packages } = (npmLock(npmDir) ?? { packages: {} }) as { packages: Record<string, { optionalDependencies?: Record<string, unknown> } | null> };
+  if (packages['node_modules/esbuild']?.optionalDependencies?.[program.slice('node_modules/'.length)] === undefined) return null;
+  if (Object.keys(packages).some((key) => key.endsWith(program))) return null;
+  if (['', 'node_modules/esbuild'].some((folder) => existsSync(path.join(npmDir, folder, program)))) return null;
+  return isFile(path.join(npmDir, 'npm-shrinkwrap.json')) ? 'npm-shrinkwrap.json' : 'package-lock.json';
+}
+
+/**
+ * The command that installs the app's packages again, for its npm folder, by
+ * whoever installed them (BB-276), with the flag for dev dependencies where
+ * they are left out, and `why` for a message's end. yarn 1 believes its record
+ * of the last install unless it is told to look at the files.
+ */
+export function restoreCommand(npmDir: string, env: NodeJS.ProcessEnv = process.env): { line: string; why: string } {
+  const by = packageManager(npmDir);
+  const flags = includeDev(npmDir, env);
+  if (by === 'npm') return { line: `npm ${npmInstallVerb(npmDir)}${flags}`, why: leftOut(flags) };
+  const yarn1 = by === 'yarn' && isYarn1(npmDir);
+  const dev = !flags.includes('=dev') ? '' : by === 'pnpm' ? ' --prod=false' : yarn1 ? ' --production=false' : '';
+  return { line: `${by} install${yarn1 ? ' --check-files' : ''}${dev}`, why: dev === '' ? '' : ` (${by} can leave out dev dependencies)` };
+}
+
+/** A command for the app's npm folder, for the folder the command ran in: npm finds the other by a flag, pnpm and yarn from inside it. */
+export function installerLine(project: Project, cwd: string, command: string): string {
+  return command.startsWith('npm ') ? npmLine(project, cwd, command.slice('npm '.length)) : fromNpmDir(project, cwd, command);
+}
+
+/**
+ * The line that installs the app's packages again, as package.json and the
+ * lockfile give them (BB-272): `line` for the npm folder itself, `next` as it
+ * runs where forma runs, `run` as a message says it, with the folder where
+ * `next` changes to it, and `why` for the message's end. Without `at` forma
+ * runs in the npm folder. `cause` is what the message says before the line: an
+ * npm lockfile of another platform, which npm 11 completes with its versions
+ * kept.
+ */
+export function reinstallLine(
+  npmDir: string,
+  at?: RunsIn,
+  env: NodeJS.ProcessEnv = process.env,
+): { line: string; next: string; run: string; why: string; cause: string } {
+  const restore = restoreCommand(npmDir, env);
+  const foreign = packageManager(npmDir) === 'npm' ? foreignLock(npmDir) : null;
+  const line = foreign === null ? restore.line : `npx -y npm@11 install${includeDev(npmDir, env)}`;
+  const next = at === undefined ? line : fromNpmDir(at.project, at.cwd, line);
+  return {
+    line,
+    next,
+    run: next === line ? line : `${line} in ${npmFolderName(at!.project)}`,
+    why: restore.why,
+    cause: foreign === null ? '' : `${foreign} was made on another platform and has no @esbuild package for this machine; `,
+  };
+}
+
+/** The app's npm folder as a message names it. */
+export function npmFolderName(project: Project): string {
+  return project.mode === 'stack' ? 'admin/' : 'the app root';
 }
 
 /** The app's own CLI as a command line for the folder the command ran in (BB-171). */

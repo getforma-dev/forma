@@ -7,7 +7,7 @@ import path2 from "node:path";
 import { fileURLToPath as fileURLToPath2, pathToFileURL } from "node:url";
 
 // src/core/install-recovery.ts
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 function fileExists(file) {
@@ -57,6 +57,13 @@ function npmInstallOwner(target) {
   }
   return owner ?? (recorded ? null : target);
 }
+function otherInstaller(dir) {
+  const has = (...names) => names.some((name) => fileExists(path.join(dir, name)));
+  const npm = has("package-lock.json", "npm-shrinkwrap.json");
+  if (npm && has("node_modules/.package-lock.json")) return null;
+  if (has("pnpm-lock.yaml") && (!npm || has("node_modules/.modules.yaml"))) return "pnpm";
+  return has("yarn.lock") && (!npm || has("node_modules/.yarn-integrity", "node_modules/.yarn-state.yml")) ? "yarn" : null;
+}
 var launchDirectory;
 try {
   launchDirectory = process.cwd();
@@ -69,9 +76,11 @@ function installRecovery(moduleURL) {
   };
   try {
     const modules = path.resolve(path.dirname(fileURLToPath(moduleURL)), "../../..");
-    const local = path.dirname(modules);
+    const store = modules.indexOf(path.join(path.sep, "node_modules", ".pnpm") + path.sep);
+    const local = store < 0 ? path.dirname(modules) : modules.slice(0, store);
     if (path.basename(modules) !== "node_modules" || !fileExists(path.join(local, "package.json"))) return fallback;
-    const target = npmInstallOwner(local);
+    const other = store >= 0 ? "pnpm" : otherInstaller(local);
+    const target = other === null ? npmInstallOwner(local) : local;
     if (!target) return {
       message: "npm's installation records disagree about which project should restore this copy of @getforma/cli",
       next: ["Check which npm project should own this CLI and use its intended lockfile to restore the dependencies"]
@@ -80,12 +89,12 @@ function installRecovery(moduleURL) {
     const cwd = realpathSync.native(launchDirectory);
     let folder = path.relative(cwd, target).split(path.sep).join("/") || ".";
     if (folder.startsWith("-")) folder = "./" + folder;
-    return recoveryIn(target, folder);
+    return recoveryIn(target, folder, other);
   } catch {
     return fallback;
   }
 }
-function recoveryIn(target, folder) {
+function recoveryIn(target, folder, other) {
   const locked = ["package-lock.json", "npm-shrinkwrap.json"].some((name) => fileExists(path.join(target, name)));
   const message = "part of @getforma/cli's install is missing or broken; reinstall the dependencies of the npm project that owns it";
   const portable = !path.isAbsolute(folder) && /^[\p{L}\p{M}\p{N} ._/'(),+-]+$/u.test(folder);
@@ -93,6 +102,11 @@ function recoveryIn(target, folder) {
   const npm = `npm --prefix ${prefix}`;
   const next = [];
   if (!portable) next.push("Open the npm project that owns this install in your terminal");
+  if (other !== null) {
+    const flags = other === "pnpm" ? " --force --prod=false" : readFileSync(path.join(target, "yarn.lock"), "utf8").includes("# yarn lockfile v1") ? " --check-files --production=false" : "";
+    next.push(`${other} ${other === "pnpm" ? "--dir" : "--cwd"} ${prefix} install${flags}`);
+    return { message: message.replace("npm project", "project"), next };
+  }
   if (!locked) next.push(`${npm} install --package-lock-only --package-lock=true --include=dev`);
   next.push(`${npm} ci --include=dev`);
   return { message, next };

@@ -461,6 +461,19 @@ export function showInvisible(text: string): string {
 }
 
 /**
+ * A JSON or TOML text that is printed to be copied, with each character that
+ * showInvisible would name written as the format's own escape: a reader of the
+ * format gets the true value, and nothing invisible is printed (BB-274). TOML
+ * takes no surrogate pair, so a character past U+FFFF is `\UXXXXXXXX` there.
+ */
+export function escapeInvisible(text: string, format: 'json' | 'toml'): string {
+  const hex = (n: number, width: number) => n.toString(16).toUpperCase().padStart(width, '0');
+  return text.replace(NOT_PLAIN, (ch) =>
+    format === 'toml' && ch.length > 1 ? `\\U${hex(ch.codePointAt(0) ?? 0, 8)}` : ch.split('').map((unit) => `\\u${hex(unit.charCodeAt(0), 4)}`).join(''),
+  );
+}
+
+/**
  * showInvisible for a text read from the project that a sentence holds on one
  * line (an installed version): a tab or line break is a space, as the doors'
  * strip makes it, and everything else is named as showInvisible names it.

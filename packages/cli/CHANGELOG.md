@@ -19,6 +19,61 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   names its own source, so check passes on a clean clone with no build. On an
   owner of a navigation group it is `BUILD-827`, as the build refuses it.
 
+## [3.2.6]
+
+[Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.6) ·
+[Source](https://github.com/getforma-dev/forma/tree/cli-v3.2.6/packages/cli)
+
+- `forma check` finds JSON that the build of a browser page refuses. An imported
+  `.json` file with a trailing comma, with a comment or with nothing in it is
+  `CHECK-001` at that file. Before, the answer was "no findings".
+- A `package.json` inside the app that holds a comment or a trailing comma is
+  `CHECK-001` where the build reads it: in a linked package that a page imports,
+  or in a folder above a page's files. `forma check` accepted both, as in
+  `tsconfig.json`, but npm and the build do not.
+- JSX or TypeScript syntax in a `.js`, `.mjs` or `.cjs` file that a browser page
+  imports is `CHECK-001` at that file, and so are types in a `.jsx` file: the
+  build takes neither there. With `allowJs` in `tsconfig.json` the answer was
+  "no findings".
+- `forma mcp` starts in an app whose `admin/` was installed by pnpm, or by npm
+  with `install-strategy=linked`. It refused with `CLI-015`, although the CLI
+  was inside the app's own `admin/node_modules`.
+- `forma add` takes a source file that starts with a UTF-8 byte order mark, and
+  keeps the mark. For such a `src/main.rs` it said that imports were missing
+  which were there.
+- `VERIFY-001` gives the error of a build script that threw. Where the source
+  line that Node.js prints above it held `Error:`, it gave that line.
+- The entry that `forma agents --client codex` and `--client claude-desktop`
+  print has the app's true path when it holds invisible characters, such as
+  those in some emoji, or two spaces in a row. It named a folder that was not
+  there.
+- `forma explain CLI-012` names both next lines that the refusal can print, each
+  with its case: a page that the browser renders, and a router layout. The
+  heading of `CLI-012` names both as well; it said "router layouts" only.
+- The CLI suggests `npm ci` only beside a lockfile that npm accepts, and
+  `npm install` elsewhere: where `package-lock.json` is not JSON, for example
+  with merge markers left in it, and where it lags an override, a package linked
+  from a folder of the app, or a package further down. npm refused the `npm ci`
+  that it suggested there, and the same refusal came back.
+- Where esbuild or the compiler is installed and does not load, or the install
+  is older than its lockfile, the suggested install command works in the folder
+  where you ran the CLI: `cd admin && npm ci` at the app root. It was a bare
+  `npm ci`, which fails there, or installs another project. In an app without a
+  lockfile the command is `npm install`, from `forma verify` too.
+- In an app that pnpm or yarn installed, the commands that install its packages
+  or pin the CLI are those of pnpm or yarn. They were npm's, which fail over
+  pnpm's `node_modules`, or leave a second lockfile beside yarn's.
+- Where `package-lock.json` was made on another platform, as npm 10 writes one,
+  and has no program of esbuild for this machine, `forma check` and
+  `forma verify` say so and give `npx -y npm@11 install`, which completes it.
+  They suggested `npm ci`, which changed nothing.
+- `npx @getforma/cli agents` in an app that pins another CLI version, and has
+  none installed, gives the line that installs the version its rules are for. It
+  gave `npm ci`, which installed the pinned one, and the rules did not fit it.
+- `forma agents --client claude` accepts its own `forma-stack` entry with
+  `--docs-only` after `mcp`, leaves it as it is and refreshes the rules. It
+  refused with `CLI-009`, and its next line took the flag away.
+
 ## [3.2.5]
 
 [Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.5) ·

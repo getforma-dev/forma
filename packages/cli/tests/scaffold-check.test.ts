@@ -64,8 +64,8 @@ describe('forma add --write: the fast check is in the answer', () => {
     rmSync(path.join(root, 'admin/node_modules/esbuild'), { recursive: true });
     const { exit, data } = await addPage(root);
     expect(exit).toBe(3);
-    expect(data).toMatchObject({ ok: false, written: true, check: { schema: 'forma-refusal/1', code: 'CLI-003' }, next: ['npm ci'] });
-    expect(addText(data)).toMatch(/\ncheck: CLI-003 No app, or no install: [^\n]+\nnext: npm ci$/);
+    expect(data).toMatchObject({ ok: false, written: true, check: { schema: 'forma-refusal/1', code: 'CLI-003' }, next: ['cd admin && npm ci'] });
+    expect(addText(data)).toMatch(/\ncheck: CLI-003 No app, or no install: [^\n]+\nnext: cd admin && npm ci$/);
     expect(read(root, 'src/main.rs')).toContain('async fn settings(');
   });
 

@@ -232,7 +232,7 @@ describe('BB-240: each npm install line that forma prints for such an app', () =
 
   it.each(TOOLS)('check, %s: with the reason', async (_name, refuse) => {
     vi.stubEnv('NODE_ENV', 'production');
-    expect(await refuse()).toMatchObject({ code: 'CLI-003', next: ['npm ci --include=dev'], message: expect.stringMatching(new RegExp(`npm ci --include=dev.*${WHY}`)) });
+    expect(await refuse()).toMatchObject({ code: 'CLI-003', next: ['npm install --include=dev'], message: expect.stringMatching(new RegExp(`npm install --include=dev.*${WHY}`)) });
   });
 
   it('a linked admin/node_modules that forma mcp does not serve', async () => {
@@ -247,7 +247,7 @@ describe('BB-240: each npm install line that forma prints for such an app', () =
   it('verify, esbuild that cannot run', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     const root = stackApp("console.error('Error: The package \"@esbuild/linux-x64\" could not be found, and is needed by esbuild.'); process.exitCode = 1;");
-    expect((await verify(root, 'build')).data.next).toEqual([expect.stringMatching(/^npm ci --include=dev in admin\//)]);
+    expect((await verify(root, 'build')).data.next).toEqual([expect.stringMatching(/^npm install --include=dev in admin\//)]);
   }, 60_000);
 
   it('forma new, whose closing lines go by the environment alone', async () => {
