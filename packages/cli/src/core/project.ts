@@ -45,14 +45,13 @@ function isFile(p: string): boolean {
   }
 }
 
-/** npm ci needs a lockfile in the folder where npm installs (BB-207), and one that agrees with package.json (BB-251). */
+/**
+ * The verb of every npm install line for the app: npm ci needs a lockfile in
+ * the folder where npm installs (BB-207, BB-273), and one that agrees with
+ * package.json (BB-251).
+ */
 export function npmInstallVerb(npmDir: string): 'ci' | 'install' {
-  return ['package-lock.json', 'npm-shrinkwrap.json'].some((name) => isFile(path.join(npmDir, name))) ? repairVerb(npmDir) : 'install';
-}
-
-/** The verb for an install that is there and broken: npm ci, or npm install where the lockfile disagrees. */
-export function repairVerb(npmDir: string): 'ci' | 'install' {
-  return lockDisagrees(npmDir) ? 'install' : 'ci';
+  return ['package-lock.json', 'npm-shrinkwrap.json'].some((name) => isFile(path.join(npmDir, name))) && !lockDisagrees(npmDir) ? 'ci' : 'install';
 }
 
 /** The lines of an .npmrc that leave a kind of dependency out. npm takes a key without a value as true, and what follows a `;` or `#` as a comment. */
@@ -481,12 +480,11 @@ function foreignLock(npmDir: string): string | null {
 export function reinstallLine(
   npmDir: string,
   at?: RunsIn,
-  verb = npmInstallVerb(npmDir),
   env: NodeJS.ProcessEnv = process.env,
 ): { line: string; next: string; run: string; why: string; cause: string } {
   const flags = includeDev(npmDir, env);
   const foreign = foreignLock(npmDir);
-  const line = foreign === null ? `npm ${verb}${flags}` : `npx -y npm@11 install${flags}`;
+  const line = foreign === null ? `npm ${npmInstallVerb(npmDir)}${flags}` : `npx -y npm@11 install${flags}`;
   const next = at === undefined ? line : fromNpmDir(at.project, at.cwd, line);
   return {
     line,

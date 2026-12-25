@@ -30,7 +30,7 @@ import { CliRefusal } from './codes.js';
 import type { CatalogueEntry, CatalogueLookup, RawDiagnostic } from './render.js';
 import type { SsrEntry } from './entries.js';
 import { LOAD_GUARD, loadGuardPlugin, SOURCE_FILE_CAP, type OddFile, type OddWhy } from './source-guard.js';
-import { outsideModulesRefusal, readJsonFile, readRegular, reinstallLine, repairVerb, type RunsIn } from './project.js';
+import { outsideModulesRefusal, readJsonFile, readRegular, reinstallLine, type RunsIn } from './project.js';
 import { projectText } from './render.js';
 import { shownVersion, versionInText } from './versions.js';
 
@@ -137,7 +137,7 @@ export function importTarget(pkg: Record<string, unknown>, allowMain: boolean): 
 
 /** CLI-003 for a package that cannot be used as it is installed: `what`, the install that restores it, then `after` in the message. */
 function reinstall(npmDir: string, at: RunsIn | undefined, what: string, detail?: Record<string, unknown>, after = ''): CliRefusal {
-  const { cause, run, next, why } = reinstallLine(npmDir, at, repairVerb(npmDir));
+  const { cause, run, next, why } = reinstallLine(npmDir, at);
   return new CliRefusal('CLI-003', `${what}; ${cause}run ${run}${after}${why}`, [next], detail);
 }
 

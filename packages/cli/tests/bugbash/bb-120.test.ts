@@ -191,7 +191,7 @@ describe('BB-120: check', () => {
       return '';
     };
     expect(quoted([message(NAME)])).toEqual([expect.stringMatching(/^@getforma\/compiler's entry "\.\/a/)]);
-    expect(message('my dist/a.js')).toBe("@getforma/compiler's entry ./my dist/a.js is missing from node_modules; run npm ci");
+    expect(message('my dist/a.js')).toBe("@getforma/compiler's entry ./my dist/a.js is missing from node_modules; run npm install");
   });
 
   it("the entry that typescript's package.json names", async () => {

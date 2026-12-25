@@ -61,8 +61,8 @@ describe('BB-072: an installed compiler or esbuild that fails to load is CLI-003
       c.damage(root);
       const r = check(root, true);
       const body = JSON.parse(r.stdout) as Refusal;
-      expect(body).toMatchObject({ ok: false, code: 'CLI-003', next: ['cd admin && npm ci'] });
-      expect(body.message).toBe(`the installed ${c.pkg} failed to load (${c.errorClass}); run npm ci in admin/`);
+      expect(body).toMatchObject({ ok: false, code: 'CLI-003', next: ['cd admin && npm install'] });
+      expect(body.message).toBe(`the installed ${c.pkg} failed to load (${c.errorClass}); run npm install in admin/`);
       expect(r.exit).toBe(3);
       expect(r.stdout + r.stderr).not.toContain('internal error');
       expect(r.stdout + r.stderr).not.toContain(root);
@@ -72,8 +72,8 @@ describe('BB-072: an installed compiler or esbuild that fails to load is CLI-003
       const root = makeCheckApp(tempDir());
       c.damage(root);
       const r = check(root, false);
-      expect(r.stderr).toContain(`CLI-003 No app, or no install: the installed ${c.pkg} failed to load (${c.errorClass}); run npm ci in admin/`);
-      expect(r.stderr).toContain('next: cd admin && npm ci');
+      expect(r.stderr).toContain(`CLI-003 No app, or no install: the installed ${c.pkg} failed to load (${c.errorClass}); run npm install in admin/`);
+      expect(r.stderr).toContain('next: cd admin && npm install');
       expect(r.exit).toBe(3);
       expect(r.stdout + r.stderr).not.toContain('internal error');
       expect(r.stdout + r.stderr).not.toContain(root);
@@ -86,8 +86,8 @@ describe('BB-072: an installed compiler or esbuild that fails to load is CLI-003
     const client = await connect(root);
     const first = await call(client, 'check', { noTypes: true });
     expect(first.isError).toBe(true);
-    expect(first.structuredContent).toMatchObject({ code: 'CLI-003', next: ['cd admin && npm ci'] });
-    expect(textOf(first)).toContain('the installed @getforma/compiler failed to load (SyntaxError); run npm ci in admin/');
+    expect(first.structuredContent).toMatchObject({ code: 'CLI-003', next: ['cd admin && npm install'] });
+    expect(textOf(first)).toContain('the installed @getforma/compiler failed to load (SyntaxError); run npm install in admin/');
     expect(textOf(first)).not.toContain(root);
   });
 });
