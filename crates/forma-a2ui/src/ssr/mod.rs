@@ -66,16 +66,19 @@ mod settings;
 mod views;
 
 use std::fmt;
+use std::io;
 use std::sync::Arc;
 
 use forma_ir::{escape_attribute, escape_text, walk_children, ArrangementLimits, IrError};
-use serde_json::{json, Value};
+use serde::Serialize;
+use serde_json::Value;
 
 pub use views::{ViewError, Views};
 
 use crate::check::{Problem, Scope};
 use crate::eval::{Budget, COMPUTED};
 use crate::surface::Surface;
+use crate::types::AgentToRendererMessage;
 use address::Media;
 use draw::Drawing;
 
@@ -217,7 +220,9 @@ pub(crate) fn written(
     let state = surface
         .state()
         .ok_or_else(|| RenderError::Surface(Vec::new()))?;
-    let block = block(&json!(message), page, message_id, shows)?;
+    let block = block(&message, page, message_id, shows)?;
+    // It holds the whole surface once more, and the walk needs the memory.
+    drop(message);
 
     let data = state.data();
     let budget = Budget::new();
@@ -273,35 +278,64 @@ pub(crate) fn written(
     })
 }
 
-/// The block: what draws the surface in a fresh renderer, and what the server drew with. Every `<` is written as
-/// `\u003c`, so that it can hold no `</script`, no `<!--` and no `<script`.
+/// What draws the surface in a fresh renderer, and what the server drew with.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Block<'a> {
+    computed: &'a [&'a str],
+    locale: &'a str,
+    media_origins: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message_id: Option<&'a str>,
+    messages: [&'a AgentToRendererMessage; 1],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shows: Option<&'a Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time_zone: Option<&'a str>,
+    v: u8,
+}
+
+/// The text of the block while it is written. Every `<` becomes `\u003c`, so that it can hold no `</script`, no `<!--`
+/// and no `<script`: in JSON a `<` stands nowhere but in a text. It ends at the cap, so one that is too large is
+/// never whole in memory.
+struct BlockText(Vec<u8>);
+
+impl io::Write for BlockText {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        for (index, part) in bytes.split(|byte| *byte == b'<').enumerate() {
+            if index > 0 {
+                self.0.extend_from_slice(br"\u003c");
+            }
+            self.0.extend_from_slice(part);
+        }
+        if self.0.len() > MAX_BLOCK {
+            return Err(io::Error::other("the block is too large"));
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 fn block(
-    message: &Value,
+    message: &AgentToRendererMessage,
     page: &Page,
     message_id: Option<&str>,
     shows: Option<&Value>,
 ) -> Result<String, RenderError> {
-    let mut block = json!({
-        "v": 1,
-        "messages": [message],
-        "computed": COMPUTED,
-        "locale": page.locale,
-        "mediaOrigins": page.media_origins,
-    });
-    let optional = [
-        ("timeZone", page.time_zone.as_deref().map(Value::from)),
-        ("messageId", message_id.map(Value::from)),
-        ("shows", shows.cloned()),
-    ];
-    for (name, value) in optional {
-        if let Some(value) = value {
-            block[name] = value;
-        }
-    }
-    let text = serde_json::to_string(&block).map_err(|_| RenderError::TooLarge)?;
-    let text = text.replace('<', "\\u003c");
-    if text.len() > MAX_BLOCK {
-        return Err(RenderError::TooLarge);
-    }
-    Ok(text)
+    let block = Block {
+        computed: COMPUTED,
+        locale: &page.locale,
+        media_origins: &page.media_origins,
+        message_id,
+        messages: [message],
+        shows,
+        time_zone: page.time_zone.as_deref(),
+        v: 1,
+    };
+    let mut text = BlockText(Vec::new());
+    serde_json::to_writer(&mut text, &block).map_err(|_| RenderError::TooLarge)?;
+    String::from_utf8(text.0).map_err(|_| RenderError::TooLarge)
 }

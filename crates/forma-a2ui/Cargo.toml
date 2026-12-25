@@ -96,6 +96,10 @@ name = "ssr"
 required-features = ["ssr", "agui"]
 
 [[test]]
+name = "ssr_memory"
+required-features = ["ssr", "agui"]
+
+[[test]]
 name = "server"
 required-features = ["server", "agui"]
 
