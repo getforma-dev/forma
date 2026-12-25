@@ -130,8 +130,9 @@ function deniedEntry(page: string, file: string): RawDiagnostic {
   return { layer: 'compiler', code: BUNDLE_FAILURE, strict: true, page, file, line: 0, column: 0, message: PATH_DENIED_REASON };
 }
 
-/** Runs the compiler layer, or says in one info line why it is n/a (D15: never suggests installing). */
-export async function compilerLayer(project: Project, ctx: PathContext, toolchain: Toolchain = freshToolchain): Promise<CompilerLayer> {
+/** Runs the compiler layer, or says in one info line why it is n/a (D15: never suggests installing). `cwd` is where forma runs, for the line of a refusal. */
+export async function compilerLayer(project: Project, ctx: PathContext, toolchain: Toolchain = freshToolchain, cwd: string = project.npmDir): Promise<CompilerLayer> {
+  const at = { project, cwd };
   const layer: CompilerLayer = { state: 'n/a', info: [], diagnostics: [], catalogue: (c) => CLI_CATALOGUE[c] ?? null };
   const config = readBuildConfig(project);
   if (!config) {
@@ -225,7 +226,7 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     return layer;
   }
   // Imported only now that there is a page to check.
-  const { compiler, reason } = await toolchain.compiler(project.npmDir);
+  const { compiler, reason } = await toolchain.compiler(project.npmDir, at);
   if (!compiler) {
     layer.info.push(`compiler layer n/a: ${reason}`);
     // What was found without it stands (BB-126).
@@ -238,6 +239,7 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   if (entries.length > 0) {
     const onUnread: OnUnread = (page, file, why) => layer.info.push(unreadFileInfo(page, file, ODD_REASON[why], ctx));
     const bounds: RunBounds = {
+      at,
       onStalled: (page, ms, errno) => {
         stalled++;
         // A stall with the process out of file handles is the machine's state (D66f), in BB-031's line.
@@ -254,7 +256,7 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
       // itself and runs the same engine; its deadline is held here.
       checked = await checkEntriesWith((entry, entryBounds) => worker.entry(project.npmDir, entry, onUnread, entryBounds), entries, bounds);
     } else {
-      const esbuild = await toolchain.esbuild(project.npmDir);
+      const esbuild = await toolchain.esbuild(project.npmDir, at);
       try {
         // With no worker, the toolchain loaded the compiler itself.
         checked = await checkEntries(compiler as LoadedCompiler, esbuild, entries, project.npmDir, onUnread, bounds);
@@ -426,7 +428,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       // Asked before the compiler layer, so that the two run side by side (BB-153); a refusal is thrown where it is awaited.
       const typesAsked = args.noTypes ? undefined : toolchain.types?.layer(project);
       typesAsked?.catch(() => {});
-      const compiler = await compilerLayer(project, pathCtx, toolchain);
+      const compiler = await compilerLayer(project, pathCtx, toolchain, ctx.cwd);
       // BB-121: a Babel the compiler misreads makes its refusals false, so one refusal of ours stands in their place.
       const misread = compiler.diagnostics.some((d) => d.strict && d.code.startsWith('BUILD-')) ? babelMisread(project, 'forma check') : null;
       if (misread !== null) {

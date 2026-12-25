@@ -14,6 +14,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - The same where the lockfile lags something other than the packages that
   `package.json` names itself: an override, a package linked from a folder of
   the app, or a package further down, such as one that was lost in a merge.
+- Where esbuild or the compiler is installed and does not load, or the install
+  is older than its lockfile, the suggested install command works in the folder
+  where you ran the CLI: `cd admin && npm ci` at the app root. It was a bare
+  `npm ci`, which fails there, or installs another project.
 
 ## [3.2.5]
 

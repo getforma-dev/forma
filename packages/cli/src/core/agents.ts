@@ -34,7 +34,7 @@ import { projectText, quoteArg, stripUnsafe } from './render.js';
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
 import { assertVersionsMatch, hoistedNext, installedAbove, lockedVersions, majorMinor, nextLinesFor, olderVersion, ownPackageDir, projectMinor, readVersions, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
-import { declaresPackage, includeDev, leftOut, notReadInfo, npmInstallVerb, npmLine, npxLine, readContained, readJsonFile } from './project.js';
+import { declaresPackage, includeDev, notReadInfo, npmInstallVerb, npmLine, npxLine, readContained, readJsonFile, reinstallLine, type Project } from './project.js';
 import { rangeAdmitsMinor } from './semver-range.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop', 'cursor', 'vscode'] as const;
@@ -627,13 +627,12 @@ function blockCli(root: string): string | null {
  * npm ci would bring this CLI back, so the block is judged as before, and the
  * caller gives newerStampInfo's line.
  */
-function refuseOlderCli(root: string, cliVersion: string): void {
-  const npmDir = path.join(root, 'admin');
-  const locked = lockedVersions({ root, mode: 'stack', npmDir })?.('@getforma/cli') ?? null;
+function refuseOlderCli(project: Project, cliVersion: string, cwd: string = project.npmDir): void {
+  const locked = lockedVersions(project)?.('@getforma/cli') ?? null;
   if (locked === null || !olderVersion(cliVersion, locked)) return;
-  const dev = includeDev(npmDir);
+  const { line, next, why } = reinstallLine(project.npmDir, { project, cwd });
   // The lock's version is read from the project, so the message is marked as CLI-001's is.
-  throw new CliRefusal('CLI-003', `This CLI is @getforma/cli ${cliVersion}, older than the ${locked} that admin/package-lock.json gives: the install is stale; run the next line in admin/${leftOut(dev)}`, [`npm ci${dev}`], {
+  throw new CliRefusal('CLI-003', `This CLI is @getforma/cli ${cliVersion}, older than the ${locked} that admin/package-lock.json gives: the install is stale; run ${line} in admin/${why}`, [next], {
     untrusted_fields: ['message'],
   });
 }
@@ -683,7 +682,7 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
     assertVersionsMatch(report);
   }
   // On purpose after the core gates: an installed core of another minor is CLI-001 even when this CLI is also older than the lock.
-  refuseOlderCli(root, opts.cliVersion);
+  refuseOlderCli(project, opts.cliVersion, opts.cwd);
   const info = newerStampInfo(root, opts.cliVersion);
   const block = renderBlock(opts.cliVersion);
   // A file over the read cap is never read (BB-032), and nothing can be

@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { CARGO_LOCK_CAP, readToml, type TomlValue } from './cargo.js';
 import { parseJson } from './json.js';
 import { CliRefusal } from './codes.js';
-import { appPackageInfo, CONFIG_FILE_CAP, containedPath, declaresPackage, fromNpmDir, includeDev, INSIDE_STACK_INFO, leftOut, notReadInfo, npmInstallVerb, npmLock, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
+import { appPackageInfo, CONFIG_FILE_CAP, containedPath, declaresPackage, fromNpmDir, includeDev, INSIDE_STACK_INFO, leftOut, notReadInfo, npmFolderName, npmLock, readContained, readJsonFile, reinstallLine, serverNear, stackAround, type Project } from './project.js';
 import { cap, isInsideRel, projectText, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
 import { cargoRangeAdmitsVersion, npmAdmits, rangeAdmitsMinor, STRICT_SEMVER } from './semver-range.js';
 export { olderVersion, STRICT_SEMVER } from './semver-range.js';
@@ -406,10 +406,10 @@ export function lockAccepts(doc: unknown, name: string, requested: string): bool
   return requested === saved && entry !== undefined;
 }
 
-/** The install that repairs every mismatched npm dependency without changing
+/** The file whose install repairs every mismatched npm dependency without changing
  * the declarations. A lock is authoritative. Without one, the declared range
  * must allow the requested minor and exclude the installed one. */
-export function staleInstall(project: Project, mismatched: readonly Mismatch[], cliMinor: string): { source: NpmLock | 'package.json'; next: string } | null {
+export function staleInstall(project: Project, mismatched: readonly Mismatch[], cliMinor: string): NpmLock | 'package.json' | null {
   if (!mismatched.length || !mismatched.every(({ name, version }) => {
     const installed = projectMinor(version);
     return name.startsWith('@getforma/') && installed !== null && compareMinor(installed, cliMinor) < 0;
@@ -441,7 +441,7 @@ export function staleInstall(project: Project, mismatched: readonly Mismatch[], 
     try { doc = parseJson(lock.text); } catch { return null; }
     if (!mismatched.every(({ name }) => projectMinor(lockedVersion(doc, name) ?? '') === cliMinor)) return null;
     for (const [name, requested] of declared) if (!lockAccepts(doc, name, requested)) return null;
-    return { source, next: `npm ci${includeDev(project.npmDir)}` };
+    return source;
   }
 
   const stale = mismatched.every(({ name, version }) => {
@@ -450,7 +450,7 @@ export function staleInstall(project: Project, mismatched: readonly Mismatch[], 
     const spec = dependencyRange(name, requested);
     return rangeAdmitsMinor(spec, cliMinor)?.admits === true && rangeAdmitsMinor(spec, projectMinor(version)!)?.admits === false;
   });
-  return stale ? { source: 'package.json', next: `npm install${includeDev(project.npmDir)}` } : null;
+  return stale ? 'package.json' : null;
 }
 
 /**
@@ -532,7 +532,7 @@ const LOCK_NOT_COMPARED = "Cargo.lock's crate versions were not compared: with a
  * compared, and @getforma/core is (forma agents, BB-246).
  */
 export function readVersions(project: Project, cliVersion: string = ownVersion(), cwd: string = project.npmDir, partial = false): VersionReport {
-  const where = project.mode === 'stack' ? 'admin/' : 'the app root';
+  const where = npmFolderName(project);
   const versions: Partial<Versions> = { cli: cliVersion };
   // What each version said, for the match; `versions` holds them as shown.
   const raw: Partial<Record<keyof Versions, string>> = {};
@@ -608,20 +608,19 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     const what = missing.some((n) => notRead.has(n))
       ? missing.map((n) => notRead.get(n) ?? `missing @getforma/${n}`).join('; ')
       : `missing ${missing.map((n) => `@getforma/${n}`).join(', ')}`;
-    const install = `npm ${npmInstallVerb(project.npmDir)}${dev}`;
-    throw new CliRefusal('CLI-003', `Forma is not installed in ${where}: ${what}; run ${install} in ${where}${why}`, [fromNpmDir(project, cwd, install)], {
+    const install = reinstallLine(project.npmDir, { project, cwd });
+    throw new CliRefusal('CLI-003', `Forma is not installed in ${where}: ${what}; run ${install.line} in ${where}${why}`, [install.next], {
       dir: project.npmDir,
       untrusted_fields: ['dir'],
     });
   }
   const unfinished = partial ? null : unfinishedInstall(project.npmDir);
   if (unfinished !== null) {
-    const dev = includeDev(project.npmDir);
-    const install = `npm ${npmInstallVerb(project.npmDir)}${dev}`;
+    const install = reinstallLine(project.npmDir, { project, cwd });
     throw new CliRefusal(
       'CLI-003',
-      `${unfinished[0]} has no ${projectText(unfinished[1], 120)}, a file its package.json names: the install was not finished; run ${install} in ${where}${leftOut(dev)}`,
-      [fromNpmDir(project, cwd, install)],
+      `${unfinished[0]} has no ${projectText(unfinished[1], 120)}, a file its package.json names: the install was not finished; run ${install.line} in ${where}${install.why}`,
+      [install.next],
       { dir: project.npmDir, untrusted_fields: ['dir'] },
     );
   }
@@ -685,8 +684,9 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   const list = named.join(', ');
   const stale = cliMinor !== null ? staleInstall(project, mismatched, cliMinor) : null;
   if (stale) {
-    const message = `Installed ${list} ${named.length > 1 ? 'are' : 'is'} older than what ${stale.source} in ${where} gives (Forma ${cliMinor}.x): the install is stale; run the next line in ${where}`;
-    return { versions: full, match: false, mismatched, next: [stale.next], message, ...extra };
+    const install = reinstallLine(project.npmDir, { project, cwd });
+    const message = `Installed ${list} ${named.length > 1 ? 'are' : 'is'} older than what ${stale} in ${where} gives (Forma ${cliMinor}.x): the install is stale; run ${install.line} in ${where}`;
+    return { versions: full, match: false, mismatched, next: [install.next], message, ...extra };
   }
   const apart = disagreement(project, npm, locked, cliVersion);
   if (apart) return { versions: full, match: false, mismatched, next: apart.next, message: `${apart.message}; run the next lines in ${where}`, ...extra };
@@ -762,7 +762,7 @@ export function babelMisread(project: Project, again?: string): { message: strin
     return deps !== null && typeof deps === 'object' && Object.hasOwn(deps, '@babel/traverse');
   });
   const next = pnpm ? BABEL_NEXT_PNPM : isFile(path.join(project.npmDir, 'yarn.lock')) ? BABEL_NEXT_YARN : `${declared ? BABEL_NEXT_SCOPED : BABEL_NEXT}${includeDev(project.npmDir)}`;
-  const where = project.mode === 'stack' ? 'admin/' : 'the app root';
+  const where = npmFolderName(project);
   return {
     message: `@babel/traverse ${babel.version} does not work with @getforma/compiler 3.2.0: it refuses pages that are right (BUILD-611); ${pnpm ? 'follow' : 'run'} the next line in ${where}${again === undefined ? '' : `, then ${again} again`}`,
     next,

@@ -449,6 +449,31 @@ export function fromNpmDir(project: Project, cwd: string, command: string): stri
   return folder === null ? command : `cd ${folder} && ${command}`;
 }
 
+/** Where forma runs, for the lines it prints: the app, and the folder the command ran in (forma mcp: the app root). */
+export interface RunsIn {
+  project: Project;
+  cwd: string;
+}
+
+/**
+ * The npm line that installs the app's packages again, as package.json and the
+ * lockfile give them (BB-272): `line` for the npm folder itself, `next` as it
+ * runs where forma runs, `run` as a message says it, with the folder where
+ * `next` changes to it, and `why` for the message's end. Without `at` forma
+ * runs in the npm folder.
+ */
+export function reinstallLine(npmDir: string, at?: RunsIn, verb = npmInstallVerb(npmDir)): { line: string; next: string; run: string; why: string } {
+  const flags = includeDev(npmDir);
+  const line = `npm ${verb}${flags}`;
+  const next = at === undefined ? line : fromNpmDir(at.project, at.cwd, line);
+  return { line, next, run: next === line ? line : `${line} in ${npmFolderName(at!.project)}`, why: leftOut(flags) };
+}
+
+/** The app's npm folder as a message names it. */
+export function npmFolderName(project: Project): string {
+  return project.mode === 'stack' ? 'admin/' : 'the app root';
+}
+
 /** The app's own CLI as a command line for the folder the command ran in (BB-171). */
 export function npxLine(project: Project, cwd: string, args: string): string {
   return fromNpmDir(project, cwd, `npx --offline --no-install @getforma/cli ${args}`);
