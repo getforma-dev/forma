@@ -18,6 +18,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   is older than its lockfile, the suggested install command works in the folder
   where you ran the CLI: `cd admin && npm ci` at the app root. It was a bare
   `npm ci`, which fails there, or installs another project.
+- Where `package-lock.json` was made on another platform, as npm 10 writes one,
+  and has no program of esbuild for this machine, `forma check` and
+  `forma verify` say so and give `npx -y npm@11 install`, which completes it.
+  They suggested `npm ci`, which changed nothing.
 
 ## [3.2.5]
 

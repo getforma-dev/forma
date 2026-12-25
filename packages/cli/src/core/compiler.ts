@@ -137,8 +137,8 @@ export function importTarget(pkg: Record<string, unknown>, allowMain: boolean): 
 
 /** CLI-003 for a package that cannot be used as it is installed: `what`, the install that restores it, then `after` in the message. */
 function reinstall(npmDir: string, at: RunsIn | undefined, what: string, detail?: Record<string, unknown>, after = ''): CliRefusal {
-  const { run, next, why } = reinstallLine(npmDir, at, repairVerb(npmDir));
-  return new CliRefusal('CLI-003', `${what}; run ${run}${after}${why}`, [next], detail);
+  const { cause, run, next, why } = reinstallLine(npmDir, at, repairVerb(npmDir));
+  return new CliRefusal('CLI-003', `${what}; ${cause}run ${run}${after}${why}`, [next], detail);
 }
 
 /**

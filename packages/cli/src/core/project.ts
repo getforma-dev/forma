@@ -456,17 +456,45 @@ export interface RunsIn {
 }
 
 /**
+ * The lockfile that npm reads, where it was made on another platform (BB-271):
+ * esbuild's entry lists the package with its program for this machine, the
+ * lockfile holds no such package, and it is not installed. npm 10 writes such
+ * a file, and neither its npm ci nor its npm install adds the package.
+ */
+function foreignLock(npmDir: string): string | null {
+  const program = `node_modules/@esbuild/${process.platform}-${process.arch}`;
+  const { packages } = (npmLock(npmDir) ?? { packages: {} }) as { packages: Record<string, { optionalDependencies?: Record<string, unknown> } | null> };
+  if (packages['node_modules/esbuild']?.optionalDependencies?.[program.slice('node_modules/'.length)] === undefined) return null;
+  if (Object.keys(packages).some((key) => key.endsWith(program))) return null;
+  if (['', 'node_modules/esbuild'].some((folder) => existsSync(path.join(npmDir, folder, program)))) return null;
+  return isFile(path.join(npmDir, 'npm-shrinkwrap.json')) ? 'npm-shrinkwrap.json' : 'package-lock.json';
+}
+
+/**
  * The npm line that installs the app's packages again, as package.json and the
  * lockfile give them (BB-272): `line` for the npm folder itself, `next` as it
  * runs where forma runs, `run` as a message says it, with the folder where
  * `next` changes to it, and `why` for the message's end. Without `at` forma
- * runs in the npm folder.
+ * runs in the npm folder. `cause` is what the message says before the line: a
+ * lockfile of another platform, which npm 11 completes with its versions kept.
  */
-export function reinstallLine(npmDir: string, at?: RunsIn, verb = npmInstallVerb(npmDir)): { line: string; next: string; run: string; why: string } {
-  const flags = includeDev(npmDir);
-  const line = `npm ${verb}${flags}`;
+export function reinstallLine(
+  npmDir: string,
+  at?: RunsIn,
+  verb = npmInstallVerb(npmDir),
+  env: NodeJS.ProcessEnv = process.env,
+): { line: string; next: string; run: string; why: string; cause: string } {
+  const flags = includeDev(npmDir, env);
+  const foreign = foreignLock(npmDir);
+  const line = foreign === null ? `npm ${verb}${flags}` : `npx -y npm@11 install${flags}`;
   const next = at === undefined ? line : fromNpmDir(at.project, at.cwd, line);
-  return { line, next, run: next === line ? line : `${line} in ${npmFolderName(at!.project)}`, why: leftOut(flags) };
+  return {
+    line,
+    next,
+    run: next === line ? line : `${line} in ${npmFolderName(at!.project)}`,
+    why: leftOut(flags),
+    cause: foreign === null ? '' : `${foreign} was made on another platform and has no @esbuild package for this machine; `,
+  };
 }
 
 /** The app's npm folder as a message names it. */

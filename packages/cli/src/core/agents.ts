@@ -630,9 +630,9 @@ function blockCli(root: string): string | null {
 function refuseOlderCli(project: Project, cliVersion: string, cwd: string = project.npmDir): void {
   const locked = lockedVersions(project)?.('@getforma/cli') ?? null;
   if (locked === null || !olderVersion(cliVersion, locked)) return;
-  const { line, next, why } = reinstallLine(project.npmDir, { project, cwd });
+  const { cause, line, next, why } = reinstallLine(project.npmDir, { project, cwd });
   // The lock's version is read from the project, so the message is marked as CLI-001's is.
-  throw new CliRefusal('CLI-003', `This CLI is @getforma/cli ${cliVersion}, older than the ${locked} that admin/package-lock.json gives: the install is stale; run ${line} in admin/${why}`, [next], {
+  throw new CliRefusal('CLI-003', `This CLI is @getforma/cli ${cliVersion}, older than the ${locked} that admin/package-lock.json gives: the install is stale; ${cause}run ${line} in admin/${why}`, [next], {
     untrusted_fields: ['message'],
   });
 }

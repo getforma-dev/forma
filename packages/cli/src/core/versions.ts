@@ -609,7 +609,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
       ? missing.map((n) => notRead.get(n) ?? `missing @getforma/${n}`).join('; ')
       : `missing ${missing.map((n) => `@getforma/${n}`).join(', ')}`;
     const install = reinstallLine(project.npmDir, { project, cwd });
-    throw new CliRefusal('CLI-003', `Forma is not installed in ${where}: ${what}; run ${install.line} in ${where}${why}`, [install.next], {
+    throw new CliRefusal('CLI-003', `Forma is not installed in ${where}: ${what}; ${install.cause}run ${install.line} in ${where}${why}`, [install.next], {
       dir: project.npmDir,
       untrusted_fields: ['dir'],
     });
@@ -619,7 +619,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     const install = reinstallLine(project.npmDir, { project, cwd });
     throw new CliRefusal(
       'CLI-003',
-      `${unfinished[0]} has no ${projectText(unfinished[1], 120)}, a file its package.json names: the install was not finished; run ${install.line} in ${where}${install.why}`,
+      `${unfinished[0]} has no ${projectText(unfinished[1], 120)}, a file its package.json names: the install was not finished; ${install.cause}run ${install.line} in ${where}${install.why}`,
       [install.next],
       { dir: project.npmDir, untrusted_fields: ['dir'] },
     );
@@ -685,7 +685,7 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   const stale = cliMinor !== null ? staleInstall(project, mismatched, cliMinor) : null;
   if (stale) {
     const install = reinstallLine(project.npmDir, { project, cwd });
-    const message = `Installed ${list} ${named.length > 1 ? 'are' : 'is'} older than what ${stale} in ${where} gives (Forma ${cliMinor}.x): the install is stale; run ${install.line} in ${where}`;
+    const message = `Installed ${list} ${named.length > 1 ? 'are' : 'is'} older than what ${stale} in ${where} gives (Forma ${cliMinor}.x): the install is stale; ${install.cause}run ${install.line} in ${where}`;
     return { versions: full, match: false, mismatched, next: [install.next], message, ...extra };
   }
   const apart = disagreement(project, npm, locked, cliVersion);
