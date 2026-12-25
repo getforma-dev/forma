@@ -11,6 +11,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - Where `package-lock.json` is not JSON, for example with merge markers left in
   it, the CLI suggests `npm install`, which settles it. It suggested `npm ci`,
   which npm refuses there.
+- The same where the lockfile lags something other than the packages that
+  `package.json` names itself: an override, a package linked from a folder of
+  the app, or a package further down, such as one that was lost in a merge.
 
 ## [3.2.5]
 

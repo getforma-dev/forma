@@ -11,6 +11,7 @@ import path from 'node:path';
 import { CARGO_LOCK_CAP, crateFolders, readToml, type TomlTable, type TomlValue } from './cargo.js';
 import { CliRefusal, isPermissionError } from './codes.js';
 import { parseJson } from './json.js';
+import { lockIncomplete } from './npm-lock.js';
 import { isInsideRel, projectText, quoteArg } from './render.js';
 import { lockAccepts } from './versions.js';
 
@@ -98,20 +99,22 @@ function lockIsNotJson(npmDir: string): boolean {
 /**
  * Whether npm refuses npm ci in the app's npm folder (BB-251): its lockfile
  * is no JSON object, or does not hold a package that package.json declares, at
- * a version in its range. One that npmLock does not give else is not known to.
+ * a version in its range, or is not complete below those (BB-263). One that
+ * npmLock does not give else is not known to.
  */
 function lockDisagrees(npmDir: string): boolean {
   if (lockIsNotJson(npmDir)) return true;
   const lock = npmLock(npmDir) as { packages: Record<string, { peerDependencies?: Record<string, unknown> }> } | null;
   if (lock === null) return false;
+  const manifest = (folder: string) => parseJson(npmFile(npmDir, path.join(folder, 'package.json'), CONFIG_FILE_CAP) ?? 'null');
   try {
-    const pkg = parseJson(npmFile(npmDir, 'package.json', CONFIG_FILE_CAP) ?? 'null');
+    const pkg = manifest('');
     // npm installs an app's own peers too, unless it was told not to (legacy-peer-deps): then the lockfile declares them alone.
     const settled = lock.packages[''].peerDependencies ?? {};
     const peers = Object.entries(pkg.peerDependencies ?? {}).filter(([name, range]) => pkg.peerDependenciesMeta?.[name]?.optional !== true && settled[name] !== range);
     // npm takes the last of these that names a package.
     const declared = { ...Object.fromEntries(peers), ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.devDependencies };
-    return Object.entries(declared).some(([name, range]) => !lockAccepts(lock, name, String(range)));
+    return Object.entries(declared).some(([name, range]) => !lockAccepts(lock, name, String(range))) || lockIncomplete(lock.packages, Object.keys({ ...pkg.peerDependencies, ...declared }), pkg.overrides, manifest);
   } catch {
     // package.json is not JSON, or not of npm's shape: npm's own words on it are what helps.
     return false;

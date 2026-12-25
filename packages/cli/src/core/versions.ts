@@ -17,7 +17,7 @@ import { parseJson } from './json.js';
 import { CliRefusal } from './codes.js';
 import { appPackageInfo, CONFIG_FILE_CAP, containedPath, declaresPackage, fromNpmDir, includeDev, INSIDE_STACK_INFO, leftOut, notReadInfo, npmInstallVerb, npmLock, readContained, readJsonFile, serverNear, stackAround, type Project } from './project.js';
 import { cap, isInsideRel, projectText, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
-import { cargoRangeAdmitsVersion, rangeAdmitsMinor, rangeAdmitsVersion, STRICT_SEMVER } from './semver-range.js';
+import { cargoRangeAdmitsVersion, npmAdmits, rangeAdmitsMinor, STRICT_SEMVER } from './semver-range.js';
 export { olderVersion, STRICT_SEMVER } from './semver-range.js';
 
 /** Forma minor → the exact @getforma/cli release that serves it. */
@@ -394,7 +394,7 @@ export function lockAccepts(doc: unknown, name: string, requested: string): bool
     const version = lockedVersion(doc, name);
     const spec = dependencyRange(name, requested);
     if (version !== null) {
-      const fits = rangeAdmitsVersion(spec, version);
+      const fits = npmAdmits(spec, version);
       if (fits !== null) return fits;
     }
     // A registry range still needs a real version to compare.
