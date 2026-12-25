@@ -86,6 +86,8 @@ type Step = Result<Piece, Lost>;
 #[derive(Default)]
 struct Model {
     arriving: Arc<Mutex<VecDeque<Step>>>,
+    /// What it gives again and again once the rest is read.
+    for_ever: Option<Piece>,
     repairs: Recorded,
     /// How many answers are open: asked for, and not dropped.
     open: Arc<AtomicUsize>,
@@ -121,6 +123,7 @@ impl Model {
 
 struct Open {
     arriving: Arc<Mutex<VecDeque<Step>>>,
+    for_ever: Option<Piece>,
     open: Arc<AtomicUsize>,
     read: Arc<AtomicUsize>,
 }
@@ -146,6 +149,7 @@ impl StreamingProvider for Model {
         self.open.fetch_add(1, Ordering::SeqCst);
         Ok(Open {
             arriving: Arc::clone(&self.arriving),
+            for_ever: self.for_ever.clone(),
             open: Arc::clone(&self.open),
             read: Arc::clone(&self.read),
         })
@@ -163,6 +167,7 @@ impl ReplyParts for Open {
                 .lock()
                 .expect("no test panics with it")
                 .pop_front();
+            let next = next.or_else(|| self.for_ever.clone().map(Ok));
             self.read
                 .fetch_add(usize::from(next.is_some()), Ordering::SeqCst);
             next.map_or(Poll::Pending, Poll::Ready)
@@ -1110,6 +1115,61 @@ fn leaving_at_any_point_ends_the_request_and_leaves_what_was_sent() {
 }
 
 #[test]
+fn what_a_model_may_not_send_is_in_no_record_also_when_a_validator_would_take_it() {
+    // A binding to data that the application does not have, and a pattern that a page refuses to match. A
+    // validator takes both, so only the kit keeps them from a page.
+    let title = r#"{"id":"title","component":"Text","text":"Orders"}"#;
+    let made_up = r#"{"id":"title","component":"Text","text":{"@path":"/app/nothing"}}"#;
+    let pattern = r#"{"id":"title","component":"TextField","label":"Code","value":{"@path":"/note"},"@checks":[{"condition":{"@call":"not","args":{"value":{"@call":"regex","args":{"value":{"@path":"/note"},"pattern":"(\\d+)+$"}}}},"message":"No codes here."}]}"#;
+    let drawing = orders();
+    for wrong in [made_up, pattern] {
+        let answer = ORDERS.replace(title, wrong);
+        assert_ne!(answer, ORDERS);
+        let each: Vec<usize> = (1..answer.len()).step_by(9).collect();
+        let all = pieces(&answer, &each);
+        // Wherever the run is dropped, the record holds what the page was sent, and neither holds the component.
+        for leave_after in 0..all.len() {
+            let model = Model::default();
+            model.give(all.iter().take(leave_after).cloned().map(Ok));
+            let (mut record, page) = (empty_page(), Page::new());
+            let mut attempts = Vec::new();
+            {
+                let stream = kit().stream(&model, &mut record, &drawing, &mut attempts);
+                let mut run = pin!(send_all(stream, &page));
+                assert!(run
+                    .as_mut()
+                    .poll(&mut Context::from_waker(Waker::noop()))
+                    .is_pending());
+            }
+            let page = page.holds.into_inner().expect("no test panics with it");
+            assert_eq!(
+                held(&record, "main"),
+                held(&page, "main"),
+                "after {leave_after} pieces"
+            );
+            assert!(
+                !ids(&record, "main").contains(&"title".to_owned()),
+                "after {leave_after} pieces"
+            );
+        }
+        // To its end, the model is told why, and the page gets the screen of the repair.
+        let streamed = stream_on(
+            &empty_page(),
+            &drawing,
+            "main",
+            &Model::new(all, vec![whole(ORDERS)]),
+        );
+        assert_eq!(streamed.result, Ok(()));
+        assert_eq!(streamed.attempts.len(), 2);
+        assert!(
+            !json!(streamed.sent).to_string().contains(&wrong[20..60]),
+            "it was never sent"
+        );
+        assert!(streamed.early > 0, "what stands before it was");
+    }
+}
+
+#[test]
 fn a_provider_that_fails_in_the_middle_takes_back_what_was_shown() {
     let half = pieces(ORDERS, &[400]);
     let model = Model::default();
@@ -1184,6 +1244,21 @@ fn an_answer_that_never_ends_or_nests_without_end_is_read_to_its_cap_and_no_furt
     let large = units.map(|unit| endless(unit, 65_536));
     let small = units.map(|unit| endless(unit, 16));
     println!("to the cap, messages and time: {large:?} in large pieces, {small:?} in small ones");
+    // Pieces that bring nothing, calls without an end, and a cost that is said again and again: each has an end too.
+    let name = || "draw_surface".to_owned();
+    let hollow = [
+        Piece::Arguments(Vec::new()),
+        Piece::Call { name: name() },
+        Piece::Usage(usage()),
+    ];
+    for piece in hollow {
+        let mut model = Model::new(vec![Piece::Call { name: name() }], vec![whole(ORDERS)]);
+        model.for_ever = Some(piece);
+        let streamed = stream_on(&empty_page(), &orders(), "main", &model);
+        let attempts = outcomes(&streamed.attempts);
+        assert_eq!(attempts, [Outcome::Unreadable, Outcome::Valid]);
+        assert!(model.read.load(Ordering::SeqCst) <= CAP + 2);
+    }
     // A page holds 10,000 components, so that many go out one by one and none after them. Then the repaired screen.
     assert_eq!(
         small[2].0,

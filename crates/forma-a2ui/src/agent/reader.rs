@@ -139,7 +139,7 @@ impl Arriving {
         match byte {
             b'"' => self.in_text = true,
             b'{' | b'[' => self.open += 1,
-            b'}' | b']' => self.open -= 1,
+            b'}' | b']' => self.open = self.open.saturating_sub(1),
             _ => {}
         }
         (self.open == 0).then_some(at + 1)
@@ -302,7 +302,7 @@ impl Reader {
                 body.begun.push(part);
                 if !body.given && body.kind == "createSurface" {
                     let settings = Found::Surface(body.settings.clone());
-                    found.push((self.messages - 1, settings));
+                    found.push((self.messages.saturating_sub(1), settings));
                 }
                 body.given = true;
                 true
@@ -316,11 +316,11 @@ impl Reader {
         let depth = self.inside.len();
         let name = self.name();
         let in_list = self.inside.last().is_some_and(|level| level.list);
-        let at = self.messages.wrapping_sub(1);
+        let at = self.messages.saturating_sub(1);
         match (depth, &mut self.message) {
             (2, _) => {
                 self.messages += 1;
-                found.push((self.messages - 1, Found::Message(value)));
+                found.push((self.messages.saturating_sub(1), Found::Message(value)));
             }
             (3, Some(message)) if message.body.is_none() => {
                 message.members.insert(name, value);
@@ -392,7 +392,7 @@ impl Reader {
             (3, message) => {
                 let message = message.take().filter(|message| message.body.is_none());
                 let whole = message.map(|message| Found::Message(message.members.into()));
-                found.extend(whole.map(|whole| (self.messages - 1, whole)));
+                found.extend(whole.map(|whole| (self.messages.saturating_sub(1), whole)));
             }
             _ => {}
         }
@@ -503,6 +503,24 @@ mod tests {
         ] {
             for size in 1..=text.len() {
                 let _ = read(text, size);
+            }
+        }
+        // The screen with a byte changed or left out, at four thousand places chosen by a fixed rule.
+        let mut state = 0x516_u64;
+        for _ in 0..4_000 {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let (at, with) = ((state >> 33) as usize % SCREEN.len(), (state >> 20) as u8);
+            let mut text = SCREEN.as_bytes().to_vec();
+            if with % 3 == 0 {
+                text.remove(at);
+            } else {
+                text[at] = b"{}[]\",:\\ 0x"[usize::from(with) % 11];
+            }
+            let (mut reader, mut found) = (Reader::default(), Vec::new());
+            for end in (0..=text.len()).step_by(1 + at % 7) {
+                reader.read(&text[..end], &mut found);
             }
         }
         // As deep as the bytes allow: the depth below a value is a number, and the parser refuses it.

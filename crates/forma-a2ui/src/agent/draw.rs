@@ -342,6 +342,8 @@ impl<'a> Start<'a> {
 
     /// Holds one message to what a model may send, and then `page` to it. What the application adds to a
     /// `createSurface` is in the message afterwards.
+    ///
+    /// `page` has taken the message only when this is `Ok`: a page cannot give back what it took.
     pub(super) fn take(
         &self,
         page: &mut Validator,
@@ -358,10 +360,15 @@ impl<'a> Start<'a> {
         }
         let says = ". What the application adds to it counts. Send less in it, and the rest in a message after it.";
         found(too_large(message, id, says))?;
-        page.check(message)?;
-        let mut problems = made_up_bindings(message, id, self.app.as_ref());
-        problems.extend(refused_patterns(message, id));
-        found(problems)
+        // What a validator takes and a model still may not send.
+        let mut unseen = made_up_bindings(message, id, self.app.as_ref());
+        unseen.extend(refused_patterns(message, id));
+        if unseen.is_empty() {
+            return page.check(message);
+        }
+        // What is wrong with the message itself is said first, as before.
+        page.clone().check(message)?;
+        Err(unseen)
     }
 
     /// The messages to send and the page after them, or why the answer is refused.

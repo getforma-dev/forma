@@ -275,6 +275,7 @@ struct Arriving<S> {
     parts: S,
     /// The calls so far, each with its name and the text of its arguments.
     calls: Vec<(String, Vec<u8>)>,
+    /// How much has arrived, in bytes.
     size: usize,
     reader: Reader,
     /// Nothing more of this answer goes out before it is judged.
@@ -348,92 +349,103 @@ impl<P: StreamingProvider> Stream<'_, P> {
                         quiet: false,
                     }));
                 }
-                State::Arriving(mut arriving) => match arriving.parts.next().await {
-                    Err(error) => {
-                        drop(arriving);
-                        self.became(Outcome::NoAnswer);
-                        return self.fail(DrawError::Provider(error));
-                    }
-                    Ok(Piece::Usage(usage)) => {
-                        self.cost(usage);
-                        self.state = State::Arriving(arriving);
-                    }
-                    Ok(Piece::Call { name }) => {
-                        arriving.quiet |= name != TOOL;
-                        arriving.calls.push((name, Vec::new()));
-                        arriving.reader.next_call();
-                        self.state = State::Arriving(arriving);
-                    }
-                    Ok(Piece::Arguments(bytes)) => {
-                        arriving.size += bytes.len();
-                        if arriving.size > MAX_ANSWER {
-                            // It is not read to its end: a model that never stops would never be judged.
+                State::Arriving(mut arriving) => {
+                    let piece = match arriving.parts.next().await {
+                        Ok(piece) => piece,
+                        Err(error) => {
                             drop(arriving);
-                            let refusal = Refusal::Unreadable(too_long());
-                            self.became(Outcome::of(&refusal));
-                            self.state = State::Refused {
-                                refusal,
-                                reply: Reply::default(),
-                                repairs: 0,
-                            };
-                            continue;
+                            self.became(Outcome::NoAnswer);
+                            return self.fail(DrawError::Provider(error));
                         }
-                        if arriving.calls.is_empty() {
-                            // Arguments of no call. The judge says what an answer is.
-                            arriving.calls.push((String::new(), Vec::new()));
-                            arriving.quiet = true;
-                        }
-                        let text = arriving.calls.last_mut().map(|(_, text)| text);
-                        let text = text.map(|text| {
-                            text.extend_from_slice(&bytes);
-                            text.as_slice()
-                        });
-                        let mut found = Vec::new();
-                        if !arriving.quiet {
-                            let reader = &mut arriving.reader;
-                            reader.read(text.unwrap_or_default(), &mut found);
-                        }
-                        let mut sent = Vec::new();
-                        for mut message in messages_of(found) {
-                            self.send_first(&mut sent);
-                            if start.take(self.page, &mut message).is_err() {
-                                arriving.quiet = true;
-                                break;
-                            }
-                            sent.push(message);
-                        }
-                        arriving.quiet |= arriving.reader.is_unsure();
-                        self.state = State::Arriving(arriving);
-                        if !sent.is_empty() {
-                            return Ok(Some(sent));
-                        }
-                    }
-                    Ok(Piece::End { cut_off, usage }) => {
-                        self.cost(usage);
-                        let Arriving { calls, .. } = *arriving;
-                        let (reply, judged) = match reply_of(calls, cut_off, usage) {
-                            Ok(reply) => {
-                                let judged = start.judge(&reply);
-                                (reply, judged.map(|(_, after)| after))
-                            }
-                            Err(says) => (Reply::default(), Err(Refusal::Unreadable(says))),
+                    };
+                    // A piece that brings nothing counts as one byte, so an answer of such pieces has an end too.
+                    arriving.size += match &piece {
+                        Piece::Arguments(bytes) => bytes.len().max(1),
+                        Piece::Call { name } => name.len().max(1),
+                        Piece::Usage(_) => 1,
+                        Piece::End { .. } => 0,
+                    };
+                    if arriving.size > MAX_ANSWER {
+                        // It is not read to its end: a model that never stops would never be judged.
+                        drop(arriving);
+                        let refusal = Refusal::Unreadable(too_long());
+                        self.became(Outcome::of(&refusal));
+                        self.state = State::Refused {
+                            refusal,
+                            reply: Reply::default(),
+                            repairs: 0,
                         };
-                        match judged {
-                            Ok(after) => {
-                                self.became(Outcome::Valid);
-                                return self.finish(after);
+                        continue;
+                    }
+                    match piece {
+                        Piece::Usage(usage) => {
+                            self.cost(usage);
+                            self.state = State::Arriving(arriving);
+                        }
+                        Piece::Call { name } => {
+                            arriving.quiet |= name != TOOL;
+                            arriving.calls.push((name, Vec::new()));
+                            arriving.reader.next_call();
+                            self.state = State::Arriving(arriving);
+                        }
+                        Piece::Arguments(bytes) => {
+                            if arriving.calls.is_empty() {
+                                // Arguments of no call. The judge says what an answer is.
+                                arriving.calls.push((String::new(), Vec::new()));
+                                arriving.quiet = true;
                             }
-                            Err(refusal) => {
-                                self.became(Outcome::of(&refusal));
-                                self.state = State::Refused {
-                                    refusal,
-                                    reply,
-                                    repairs: 0,
-                                };
+                            let text = arriving.calls.last_mut().map(|(_, text)| text);
+                            let text = text.map(|text| {
+                                text.extend_from_slice(&bytes);
+                                text.as_slice()
+                            });
+                            let mut found = Vec::new();
+                            if !arriving.quiet {
+                                let reader = &mut arriving.reader;
+                                reader.read(text.unwrap_or_default(), &mut found);
+                            }
+                            let mut sent = Vec::new();
+                            for mut message in messages_of(found) {
+                                self.send_first(&mut sent);
+                                if start.take(self.page, &mut message).is_err() {
+                                    arriving.quiet = true;
+                                    break;
+                                }
+                                sent.push(message);
+                            }
+                            arriving.quiet |= arriving.reader.is_unsure();
+                            self.state = State::Arriving(arriving);
+                            if !sent.is_empty() {
+                                return Ok(Some(sent));
+                            }
+                        }
+                        Piece::End { cut_off, usage } => {
+                            self.cost(usage);
+                            let Arriving { calls, .. } = *arriving;
+                            let (reply, judged) = match reply_of(calls, cut_off, usage) {
+                                Ok(reply) => {
+                                    let judged = start.judge(&reply);
+                                    (reply, judged.map(|(_, after)| after))
+                                }
+                                Err(says) => (Reply::default(), Err(Refusal::Unreadable(says))),
+                            };
+                            match judged {
+                                Ok(after) => {
+                                    self.became(Outcome::Valid);
+                                    return self.finish(after);
+                                }
+                                Err(refusal) => {
+                                    self.became(Outcome::of(&refusal));
+                                    self.state = State::Refused {
+                                        refusal,
+                                        reply,
+                                        repairs: 0,
+                                    };
+                                }
                             }
                         }
                     }
-                },
+                }
                 State::Refused {
                     refusal,
                     reply,
