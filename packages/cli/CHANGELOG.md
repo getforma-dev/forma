@@ -8,6 +8,17 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 
 ## [3.2.6]
 
+- `forma check` finds JSON that the build of a browser page refuses. An imported
+  `.json` file with a trailing comma, with a comment or with nothing in it is
+  `CHECK-001` at that file. Before, the answer was "no findings".
+- A `package.json` inside the app that holds a comment or a trailing comma is
+  `CHECK-001` where the build reads it: in a linked package that a page imports,
+  or in a folder above a page's files. `forma check` accepted both, as in
+  `tsconfig.json`, but npm and the build do not.
+- JSX or TypeScript syntax in a `.js`, `.mjs` or `.cjs` file that a browser page
+  imports is `CHECK-001` at that file, and so are types in a `.jsx` file: the
+  build takes neither there. With `allowJs` in `tsconfig.json` the answer was
+  "no findings".
 - `forma mcp` starts in an app whose `admin/` was installed by pnpm, or by npm
   with `install-strategy=linked`. It refused with `CLI-015`, although the CLI
   was inside the app's own `admin/node_modules`.

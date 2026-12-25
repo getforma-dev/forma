@@ -579,7 +579,11 @@ snippet, except in the shell's text form, which prints all of it.
   page's entry, a relative import in its modules, or (a note) a navigation
   group's client; and an import that the build keeps of a file that esbuild has no
   loader for (`.svg`), wherever the file is and however the import is written, in
-  esbuild's words;
+  esbuild's words; and a file of the app that a browser page's build loads and
+  that the installed esbuild refuses by the loader of its extension: a syntax
+  error, JSX or types in a `.js` file, or JSON with a comment or a trailing
+  comma, which a `package.json` that the build of any page reads may not hold
+  either;
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
   `tsconfig.json` with `noEmit`, each error as `TS<number>` at file:line:col,
   warm on a second call in the same process; `--no-types` skips it. It uses

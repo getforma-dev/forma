@@ -820,13 +820,16 @@ export type TransformVerdict = { verdict: 'rejected'; line: number; column: numb
 /** The most of one source file esbuild's transform is given: the lint pass's own cap. */
 const TRANSFORM_FILE_CAP = 4 * 1024 * 1024;
 
-/** esbuild's loader for a source file: the widest one its extension allows, so only a real syntax error is rejected. */
+/** The loader that the app's build gives a file by its extension, as esbuild does: only .jsx and .tsx hold JSX, and JSON is strict. */
+const TRANSFORM_LOADERS: Readonly<Record<string, string>> = { '.js': 'js', '.mjs': 'js', '.cjs': 'js', '.jsx': 'jsx', '.ts': 'ts', '.mts': 'ts', '.cts': 'ts', '.tsx': 'tsx', '.json': 'json' };
+
 function transformLoader(file: string): string | null {
-  const ext = path.extname(file).toLowerCase();
-  if (ext === '.ts' || ext === '.mts' || ext === '.cts') return 'ts';
-  if (ext === '.tsx') return 'tsx';
-  if (ext === '.js' || ext === '.mjs' || ext === '.cjs' || ext === '.jsx') return 'jsx';
-  return null;
+  let real = file;
+  try {
+    // The build loads a link as the file that it leads to.
+    real = realpathSync.native(file);
+  } catch { /* It is not there: the read says so. */ }
+  return TRANSFORM_LOADERS[path.extname(real).toLowerCase()] ?? null;
 }
 
 /**
