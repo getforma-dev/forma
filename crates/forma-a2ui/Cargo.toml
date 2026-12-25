@@ -38,6 +38,8 @@ agent = []
 build = []
 # Works out bindings, functions and check rules, with the values that a page gives them.
 eval = ["dep:ryu-js"]
+# A page with surfaces for the tests of a handler. Not for a release build.
+testing = ["agui", "eval", "forma-ag-ui/testing"]
 
 [dev-dependencies]
 # Reads upstream's suites as YAML 1.2: `on` and `yes` are strings. Pure Rust, builds on 1.85, and is maintained.
@@ -52,6 +54,10 @@ tower = { version = "0.5", features = ["util"] }
 [[test]]
 name = "agui"
 required-features = ["agui"]
+
+[[test]]
+name = "testing"
+required-features = ["testing", "agent"]
 
 [[example]]
 name = "surface_server"

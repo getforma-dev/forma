@@ -190,6 +190,34 @@ update.send(&mut run).await?;
 | `page.errors`, `page.ignored` | For your log: what the page could not draw, and what of the request was not taken. Neither fails the run |
 | Every other client | Gets full paints that are right on their own. Nothing is said only in Forma's additions |
 
+## Test a handler that draws
+
+With the feature `testing`, `SurfacePage` puts surfaces on the [`TestPage`](../forma-ag-ui/README.md#test-your-handler) of
+`forma-ag-ui`. It draws nothing and needs no browser. It holds what a page would show, and says with each request what the bridge
+of `@getforma/a2ui` says.
+
+```rust
+#[tokio::test]
+async fn what_a_person_types_and_presses_is_on_the_list() {
+    let page = TestPage::new(app(), "/agent").header("cookie", "visitor=ada").with_state(json!({}));
+    let mut page = SurfacePage::new(page, vec![basic()]);
+
+    page.run(page.saying("milk")).await.unwrap();
+    page.write("shopping", "/draft", "bread");
+    page.run(page.pressing("shopping", "add")).await.unwrap();
+    assert_eq!(page.surface("shopping").data()["items"], json!([{"name": "milk"}, {"name": "bread"}]));
+    assert_eq!(page.last_words(), "bread is on the list.");
+}
+```
+
+| | |
+|---|---|
+| `page.write(surface, path, value)` | The person types or chooses. The server hears of it with an action, and with each request if the surface sends its data |
+| `page.pressing(surface, component)` | The request of a press, with the context worked out from the data. `raising(surface, component, setting, row)` is for a component with several actions, and for one in a list, whose row is a path such as `/items/0` |
+| `page.surface(id)` | The components and the data, for your assertions |
+| A message that a page would refuse | Fails the test with the component, the place and the reason. So does a surface that is not whole when its run has finished, and a press that no person could make, because a check rule stands against it |
+| What is not there | The functions that only a browser computes, such as `formatDate`. A press whose context needs one fails and says so. How a component looks is tested in the page: [`@getforma/a2ui/testing`](../../packages/a2ui/README.md#test-your-components) |
+
 ## Agree on a catalog with a page
 
 ```rust

@@ -6,6 +6,7 @@
 //! [`ServedCatalogs::agree`] chooses the catalogs from what a page says it can draw.
 //! With the `agent` feature, the `agent` module has a model draw, and checks what it wrote.
 //! With the `eval` feature, the `eval` module works out what a binding stands for, as a page does.
+//! With the `testing` feature, `testing::SurfacePage` holds the surfaces of a handler in a test, and presses what is on them.
 //!
 //! A [`Surface`] is built from components and data and becomes a message. [`diff`] says what to send when it
 //! changes, and [`decode_action`] reads what a person did on it.
@@ -64,6 +65,8 @@ pub mod pointer;
 mod regex;
 mod returned_data;
 mod surface;
+#[cfg(feature = "testing")]
+pub mod testing;
 mod topology;
 pub mod typed;
 mod validate;

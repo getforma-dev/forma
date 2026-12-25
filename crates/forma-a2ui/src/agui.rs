@@ -28,14 +28,14 @@ use crate::validate::{ValidationConfig, Validator, MAX_SURFACES};
 use crate::PROTOCOL_VERSION;
 
 /// The type of an activity that carries a surface, and how its message id begins (2.1, 2.5).
-const ACTIVITY: &str = "a2ui-surface";
+pub(crate) const ACTIVITY: &str = "a2ui-surface";
 /// The key of the messages in its content (2.1).
-const OPERATIONS: &str = "a2ui_operations";
+pub(crate) const OPERATIONS: &str = "a2ui_operations";
 /// Forma's additions in `forwardedProps` (4), each with a version of its own.
-const FORMA: &str = "forma";
-const VERSION: u64 = 1;
+pub(crate) const FORMA: &str = "forma";
+pub(crate) const VERSION: u64 = 1;
 /// What a person did, as upstream's middleware reads it (3.2).
-const ACTION: &str = "a2uiAction";
+pub(crate) const ACTION: &str = "a2uiAction";
 /// The page's catalog, as upstream's middleware reads it (3.3).
 const CATALOG_CONTEXT: &str = "A2UI Component Schema — available components for generating UI surfaces. Use these component names and properties when creating A2UI operations.";
 /// A page keeps no more error reports than this for a request (3.1).

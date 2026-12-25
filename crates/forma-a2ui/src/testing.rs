@@ -1,0 +1,374 @@
+//! A page with surfaces for the tests of a handler, without a browser or a model.
+//!
+//! [`SurfacePage`] is the [`TestPage`] of `forma-ag-ui` with the page's half of the bridge: it draws nothing, but it
+//! holds the surfaces that arrive, types into them, presses what is on them, and says with each request what a page
+//! says. A message that a page would refuse fails the test and names the problem.
+
+use std::collections::BTreeMap;
+use std::ops::Deref;
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use forma_ag_ui::testing::{Refused, TestPage};
+use forma_ag_ui::types::{ActivityMessage, Event, JsonPatchOperation, Message, RunAgentInput};
+use forma_ag_ui::{rfc3339, types::RunFinishedOutcome};
+use serde_json::{json, Map, Value};
+
+use crate::agui::{ACTION, ACTIVITY, FORMA, OPERATIONS, VERSION};
+use crate::capabilities::RENDERER_CAPABILITIES;
+use crate::eval::{evaluate_checks, try_resolve_dynamic, Budget, Evaluation};
+use crate::{Catalog, Problem, Scope, SurfaceState, ValidationConfig, Validator};
+
+/// A page that shows the surfaces of an agent, with these catalogs.
+///
+/// Everything of a [`TestPage`] is there too: what the person said, the questions, the state.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use forma_a2ui::{testing::SurfacePage, Catalog};
+/// # use forma_ag_ui::testing::TestPage;
+/// # async fn test(router: axum::Router, catalog: Arc<Catalog>) {
+/// let page = TestPage::new(router, "/agent").header("cookie", "visitor=ada");
+/// let mut page = SurfacePage::new(page, vec![catalog]);
+/// page.run(page.saying("milk")).await.unwrap();
+/// page.write("shopping", "/draft", "bread");
+/// page.run(page.pressing("shopping", "add")).await.unwrap();
+/// assert_eq!(page.surface("shopping").data()["items"][1]["name"], "bread");
+/// # }
+/// ```
+#[derive(Debug)]
+pub struct SurfacePage {
+    page: TestPage,
+    catalogs: Vec<Arc<Catalog>>,
+    shown: Validator,
+    /// The surfaces of each activity.
+    owned: BTreeMap<String, Vec<String>>,
+    /// The surface that was painted or used last, while the page knows that it is what the server has.
+    sure: Option<String>,
+}
+
+impl Deref for SurfacePage {
+    type Target = TestPage;
+
+    fn deref(&self) -> &TestPage {
+        &self.page
+    }
+}
+
+impl SurfacePage {
+    /// A page that can draw these catalogs, the preferred one first.
+    #[must_use]
+    pub fn new(page: TestPage, catalogs: Vec<Arc<Catalog>>) -> Self {
+        Self {
+            page,
+            shown: empty(&catalogs),
+            catalogs,
+            owned: BTreeMap::new(),
+            sure: None,
+        }
+    }
+
+    /// Sends a request with what the page says about its surfaces, and shows what comes back.
+    ///
+    /// # Errors
+    ///
+    /// As [`TestPage::run`].
+    ///
+    /// # Panics
+    ///
+    /// As [`TestPage::run`]. Also when a page would refuse a message, and when a surface is not whole after a run that
+    /// finished.
+    pub async fn run(&mut self, mut input: RunAgentInput) -> Result<Vec<Event>, Refused> {
+        self.speak(&mut input);
+        self.sure = None;
+        let events = self.page.run(input).await?;
+        self.show(&events);
+        Ok(events)
+    }
+
+    /// Loads the page again, as [`TestPage::reload`] does: the surfaces come back from the thread.
+    ///
+    /// # Errors
+    ///
+    /// As [`run`](Self::run).
+    ///
+    /// # Panics
+    ///
+    /// As [`run`](Self::run).
+    pub async fn reload(&mut self) -> Result<Vec<Event>, Refused> {
+        self.shown = empty(&self.catalogs);
+        self.owned.clear();
+        self.sure = None;
+        let events = self.page.reload().await?;
+        self.show(&events);
+        Ok(events)
+    }
+
+    /// A surface on the page: its components, and its data with what the person typed.
+    ///
+    /// # Panics
+    ///
+    /// When there is no such surface. The message names those that are there.
+    #[must_use]
+    pub fn surface(&self, id: &str) -> &SurfaceState {
+        let shown = || self.surface_ids().collect::<Vec<_>>();
+        let surface = self.shown.surface(id);
+        surface.unwrap_or_else(|| panic!("there is no surface {id:?}. The page has {:?}", shown()))
+    }
+
+    /// The surfaces on the page.
+    pub fn surface_ids(&self) -> impl Iterator<Item = &str> {
+        self.shown.surface_ids()
+    }
+
+    /// The person types or chooses: the data at `path` is this now. It goes to the server with an action, and with
+    /// each request if the surface was made to send its data.
+    ///
+    /// # Panics
+    ///
+    /// When there is no such surface, or the data has no such place.
+    pub fn write(&mut self, surface_id: &str, path: &str, value: impl Into<Value>) {
+        let _is_there = self.surface(surface_id);
+        let message = message(
+            "updateDataModel",
+            &json!({"surfaceId": surface_id, "path": path, "value": value.into()}),
+        );
+        if let Err(problems) = self.shown.check(&message) {
+            panic!("the person cannot write to {path:?}{}", list(&problems));
+        }
+    }
+
+    /// The request of a press on a component that has one action, such as a Button.
+    ///
+    /// # Panics
+    ///
+    /// As [`raising`](Self::raising), and when the component has no action or more than one.
+    #[must_use]
+    pub fn pressing(&self, surface_id: &str, component_id: &str) -> RunAgentInput {
+        let component = self.component(surface_id, component_id);
+        let members = component.as_object().into_iter().flatten();
+        let actions = members.filter(|(_, value)| value.get("event").is_some());
+        let actions: Vec<_> = actions.map(|(name, _)| name.as_str()).collect();
+        let [action] = actions[..] else {
+            panic!("{component_id:?} has the actions {actions:?}. Raise one with `raising`");
+        };
+        self.raising(surface_id, component_id, action, "/")
+    }
+
+    /// The request of one action of a component, by the name of its setting. `row` is where the component stands in the
+    /// data: `/`, or in a template the path of the row, such as `/items/0`.
+    ///
+    /// # Panics
+    ///
+    /// When a person could not raise it: there is no such component or action, a check rule stands against it, or a
+    /// part of its context cannot be worked out here because only the page has the function.
+    #[must_use]
+    pub fn raising(
+        &self,
+        surface_id: &str,
+        component_id: &str,
+        action: &str,
+        row: &str,
+    ) -> RunAgentInput {
+        let surface = self.surface(surface_id);
+        let component = self.component(surface_id, component_id);
+        let data = surface.data();
+        assert!(
+            row == "/" || data.pointer(row).is_some(),
+            "there is no row at {row:?} in the data of {surface_id:?}"
+        );
+        let budget = Budget::new();
+        let evaluation = Evaluation {
+            data: &data,
+            catalogs: Scope::new(&self.catalogs, surface.catalog_id()),
+            path: row,
+            index: row.rsplit('/').next().and_then(|index| index.parse().ok()),
+            budget: &budget,
+        };
+        let checks = evaluate_checks(&component["@checks"], &evaluation);
+        assert!(
+            checks.is_valid,
+            "a person cannot use {component_id:?}: {:?}",
+            checks.validation_results
+        );
+        let event = component[action]["event"].as_object();
+        let event = event.unwrap_or_else(|| panic!("{component_id:?} has no event in {action:?}"));
+        let resolve = |name: &str, value| match try_resolve_dynamic(value, &evaluation) {
+            Ok(value) => value.to_json(),
+            Err(why) => panic!("{name:?} of the action of {component_id:?} is not known: {why}"),
+        };
+        let context = event.get("context").and_then(Value::as_object);
+        let context = context.into_iter().flatten();
+        let context: Map<String, Value> = context
+            .map(|(name, value)| (name.clone(), resolve(name, value)))
+            .collect();
+        let mut action = json!({
+            "name": event["name"], "surfaceId": surface_id, "sourceComponentId": component_id,
+            "timestamp": rfc3339(SystemTime::now()), "context": context,
+        });
+        if let Some(words) = event.get("userMessage") {
+            action["userMessage"] = resolve("userMessage", words);
+        }
+        let mut input = self.page.request();
+        input.forwarded_props = Some(json!({ACTION: {"userAction": action}}));
+        input
+    }
+
+    fn component(&self, surface_id: &str, id: &str) -> &Value {
+        let surface = self.surface(surface_id);
+        surface.component(id).unwrap_or_else(|| {
+            let ids: Vec<_> = surface.component_ids().collect();
+            panic!("there is no component {id:?} on {surface_id:?}. It has {ids:?}")
+        })
+    }
+
+    /// What a page adds to a request: `docs/design/agent-ui/BRIDGE.md`, 3.3 and 4.
+    fn speak(&self, input: &mut RunAgentInput) {
+        let ids: Vec<_> = self.catalogs.iter().map(|catalog| catalog.id()).collect();
+        let mut a2ui = json!({
+            "version": VERSION,
+            RENDERER_CAPABILITIES: {"1.0": {"supportedCatalogIds": ids}},
+        });
+        let sent = self.surface_ids().filter_map(|id| {
+            let surface = self.shown.surface(id)?;
+            let data = surface.sends_data_model().then(|| surface.data())?;
+            Some((id.to_owned(), data))
+        });
+        let sent: Map<String, Value> = sent.collect();
+        if !sent.is_empty() {
+            a2ui["a2uiRendererDataModel"] = json!({"version": "1.0", "surfaces": sent});
+        }
+        let mut forma = Map::from_iter([("a2ui".to_owned(), a2ui)]);
+        let mut props = input.forwarded_props.take().unwrap_or_else(|| json!({}));
+        let used = props.pointer("/a2uiAction/userAction/surfaceId");
+        let used = used.and_then(Value::as_str).map(str::to_owned);
+        if let Some(sure) = &self.sure {
+            let id = used.unwrap_or_else(|| sure.clone());
+            let surface = json!({"version": VERSION, "surfaceId": id});
+            forma.insert("surface".to_owned(), surface);
+        }
+        // What the test says itself counts.
+        if let Some(given) = props.get(FORMA).and_then(Value::as_object) {
+            forma.extend(given.clone());
+        }
+        props[FORMA] = Value::Object(forma);
+        input.forwarded_props = Some(props);
+    }
+
+    fn show(&mut self, events: &[Event]) {
+        let mut painted = None;
+        for event in events {
+            match event {
+                Event::ActivitySnapshot(event) if event.activity_type == ACTIVITY => {
+                    let messages = event.content.get(OPERATIONS).and_then(Value::as_array);
+                    if let Some(messages) = messages {
+                        self.paint(&event.message_id, messages);
+                        painted = Some(event.message_id.clone());
+                    }
+                }
+                Event::ActivityDelta(event) if event.activity_type == ACTIVITY => {
+                    for operation in &event.patch {
+                        let JsonPatchOperation::Add(add) = operation else {
+                            panic!("a page reads only messages that are added: {operation:?}");
+                        };
+                        self.apply(&event.message_id, &add.value);
+                    }
+                    painted = Some(event.message_id.clone());
+                }
+                Event::MessagesSnapshot(event) => {
+                    let surfaces: Vec<&ActivityMessage> = event
+                        .messages
+                        .iter()
+                        .filter_map(|message| match message {
+                            Message::Activity(it) if it.activity_type == ACTIVITY => Some(it),
+                            _ => None,
+                        })
+                        .collect();
+                    // One that carries an activity names them all.
+                    if surfaces.is_empty() {
+                        continue;
+                    }
+                    self.shown = empty(&self.catalogs);
+                    self.owned.clear();
+                    for activity in surfaces {
+                        let messages = activity.content.get(OPERATIONS).and_then(Value::as_array);
+                        self.paint(&activity.id, messages.map_or(&[][..], Vec::as_slice));
+                        painted = Some(activity.id.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+        let is_finished = matches!(events.last(), Some(Event::RunFinished(end))
+            if !matches!(end.outcome, Some(RunFinishedOutcome::Cancelled(_))));
+        if !is_finished {
+            return;
+        }
+        let ids: Vec<String> = self.surface_ids().map(str::to_owned).collect();
+        for id in &ids {
+            if let Err(problems) = self.shown.complete(id) {
+                panic!("the surface {id:?} is not whole{}", list(&problems));
+            }
+        }
+        let last = painted.and_then(|activity| self.owned.get(&activity)?.last().cloned());
+        self.sure = last.or_else(|| ids.last().cloned());
+    }
+
+    /// A full paint takes the place of what the activity had.
+    fn paint(&mut self, activity: &str, messages: &[Value]) {
+        let mut old = self.owned.remove(activity).unwrap_or_default();
+        let created = messages
+            .iter()
+            .filter_map(|message| surface_of(message, "createSurface"));
+        old.extend(created);
+        for id in old {
+            if self.shown.surface(&id).is_some() {
+                let gone = message("deleteSurface", &json!({"surfaceId": id}));
+                self.shown
+                    .check(&gone)
+                    .expect("a surface that is there can go");
+            }
+        }
+        for message in messages {
+            self.apply(activity, message);
+        }
+    }
+
+    fn apply(&mut self, activity: &str, message: &Value) {
+        if let Err(problems) = self.shown.check(message) {
+            panic!(
+                "a page refuses a message of {activity:?}{}\n{message}",
+                list(&problems)
+            );
+        }
+        let owned = self.owned.entry(activity.to_owned()).or_default();
+        owned.extend(surface_of(message, "createSurface"));
+        if let Some(gone) = surface_of(message, "deleteSurface") {
+            owned.retain(|id| *id != gone);
+        }
+    }
+}
+
+fn empty(catalogs: &[Arc<Catalog>]) -> Validator {
+    Validator::new(catalogs.to_vec(), ValidationConfig::forma())
+}
+
+fn message(kind: &str, body: &Value) -> Value {
+    json!({"version": "1.0", kind: body})
+}
+
+fn surface_of(message: &Value, kind: &str) -> Option<String> {
+    message
+        .get(kind)?
+        .get("surfaceId")?
+        .as_str()
+        .map(str::to_owned)
+}
+
+fn list(problems: &[Problem]) -> String {
+    let line = |problem: &Problem| {
+        let component = problem.component_id.as_deref().unwrap_or("none");
+        format!("\n  {problem} At {:?}, component {component}", problem.path)
+    };
+    problems.iter().map(line).collect()
+}
