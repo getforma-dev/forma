@@ -352,7 +352,7 @@ let halves = surfaces.unwritten().into_iter();
 
 | | |
 |---|---|
-| `add` | Takes back what the surface offered, so a press on it is `Asks::Refused` until `written`. It sends a full paint in place of a change when the page has no room for one, and a removal when the messages deleted the surface |
+| `add` | Takes back what the surface offered, so a press on it is `Asks::Refused` until `written`. It sends a full paint in place of a change when the messages create the surface or the page has no room for a change, and a removal when the messages deleted the surface |
 | `unwritten` | The surfaces of a thread whose drawing was dropped. A page may show half a screen of each. The example removes them at the start of the next run; to write them again is as good |
 | The record | The thread keeps what was sent, as for every surface. A page that was loaded again gets the part that was sent, and no more |
 | A test without a model | `Recorded::new(replies).in_pieces_of(7)` gives each recorded reply seven bytes at a time |

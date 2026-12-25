@@ -404,8 +404,8 @@ impl PageSurfaces {
     ///
     /// The first time in a run the page gets the surface in full, as `page` holds it, unless it asked for the
     /// changes of this surface. After that it gets the messages as a change. In place of a change it gets the
-    /// surface in full once more when it has no room for one (2.4), and a removal when the messages deleted the
-    /// surface.
+    /// surface in full once more when the messages create it or the page has no room for a change (2.4), and a
+    /// removal when the messages deleted the surface.
     ///
     /// **Nothing on the surface can be used until [`written`](Self::written).** This takes back what it offered,
     /// because the label of a button may be the new one while its action is still the old one. A run that is
@@ -445,7 +445,8 @@ impl PageSurfaces {
         let changes = self.changes.get(surface_id).copied().unwrap_or_default() + messages.len();
         let event = change(surface_id, messages);
         let has_room = changes <= MAX_CHANGES && added <= MAX_CHANGED_VALUES;
-        if known && has_room && event.as_ref().is_none_or(fits) {
+        // A surface that is created goes out in full: no change can create one that a page may still have (2.3).
+        if known && created.is_none() && has_room && event.as_ref().is_none_or(fits) {
             self.added.insert(surface_id.to_owned(), added);
             self.changes.insert(surface_id.to_owned(), changes);
             return Ok(SurfaceUpdate(event));

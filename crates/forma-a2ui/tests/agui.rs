@@ -1649,6 +1649,22 @@ mod written {
             assert_eq!(client.hear(&update.expect("it fits")), kind);
             assert_eq!(held(&client.page()), held(&page));
         }
+        // A server that was started again knows nothing of the page, and its writer creates the surface. The page
+        // may still have one, so it gets a full paint, which takes the place of whatever it has.
+        let mut forgot = PageSurfaces::default();
+        let mut empty = forgot.page(&wants_changes.catalogs);
+        let create = &orders_in_parts()[0];
+        assert_eq!(empty.check(create), Ok(()));
+        let update = forgot.add(
+            &wants_changes,
+            &empty,
+            "orders",
+            std::slice::from_ref(create),
+        );
+        assert_eq!(
+            event(&update.expect("it fits"))["type"],
+            "ACTIVITY_SNAPSHOT"
+        );
         let all = json!(client.0);
         assert_eq!(
             all[0]["createSurface"]["sendDataModel"],
