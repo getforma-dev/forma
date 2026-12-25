@@ -556,6 +556,29 @@ async fn a_message_that_fits_no_event_is_left_out_and_never_taken_from_the_page_
     );
 }
 
+/// Found by the fuzz target `thread`. No message came back then, and nothing said so.
+#[tokio::test]
+async fn a_result_too_deep_for_a_snapshot_does_not_take_the_other_messages_with_it() {
+    let store = Arc::new(MemoryThreadStore::new());
+    let (server, tell) = scripted(endpoint(&store));
+    // In its event this is as deep as a page reads.
+    let deep = (0..60).fold(json!(1), |inner, _| json!([inner]));
+    let part = json!({"type": "document", "source": {"type": "file", "value": "f"}, "metadata": {"n": deep}});
+    tell(json!([
+        {"type": "TOOL_CALL_CHUNK", "toolCallId": "c", "toolCallName": "look", "delta": "{}"},
+        {"type": "TOOL_CALL_RESULT", "messageId": "r", "toolCallId": "c", "content": [part]},
+    ]));
+    server.run("ada", &sends(json!([user("q1", "one")]))).await;
+    let events = server.run("ada", &replay("t")).await;
+    assert_eq!(restated(&events), [""; 0]);
+    assert_eq!(events[2]["metadata"]["forma"]["leftOut"], 3);
+    tell(list(text("a2", "Two.")));
+    server.run("ada", &sends(json!([user("q2", "two")]))).await;
+    let events = server.run("ada", &replay("t")).await;
+    assert_eq!(restated(&events), ["q2", "a2"]);
+    assert_eq!(events[2]["metadata"]["forma"]["leftOut"], 3);
+}
+
 #[tokio::test]
 async fn what_no_page_can_read_is_not_kept_and_the_page_is_not_told_that_it_has_all() {
     let store = Arc::new(MemoryThreadStore::new());

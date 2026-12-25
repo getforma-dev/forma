@@ -71,7 +71,7 @@ pub struct ThreadSink {
 pub enum ThreadSinkError {
     /// The page cannot be reached.
     Page(ChannelError),
-    /// The thread already holds a message or a call with this id, or has raised an
+    /// The thread already holds a message, an activity or a call with this id, or has raised an
     /// interrupt with it. An id is never used twice on a thread. End the run.
     IdUsed {
         /// The id.
@@ -281,6 +281,14 @@ fn ends(event: &Event) -> bool {
     matches!(event, Event::RunFinished(_) | Event::RunError(_))
 }
 
+fn takes_text(message: &Message) -> bool {
+    match message {
+        Message::Developer(_) | Message::System(_) | Message::Assistant(_) => true,
+        Message::User(message) => matches!(message.content, UserMessageContent::String(_)),
+        _ => false,
+    }
+}
+
 /// What the run stops to ask, if this is an end that asks.
 fn asks(event: &Event) -> Option<&[Interrupt]> {
     match event {
@@ -369,15 +377,36 @@ impl Record {
             let id = known.id.clone();
             return Some(ThreadSinkError::IdUsed { id });
         }
+        let text = match event {
+            Event::TextMessageStart(event) => Some(&event.message_id),
+            Event::TextMessageContent(event) => Some(&event.message_id),
+            Event::TextMessageChunk(event) => event.message_id.as_ref(),
+            _ => None,
+        };
+        // A page adds text to a message that has some, and to no other one.
+        let has_no_text = |id: &&String| {
+            let known = self.thread.message(id);
+            known.is_some_and(|message| !takes_text(message))
+        };
+        if let Some(id) = text.filter(has_no_text) {
+            return Some(ThreadSinkError::IdUsed { id: id.clone() });
+        }
         let id = match event {
             Event::TextMessageStart(event) => Some(&event.message_id),
             Event::TextMessageChunk(event) => event.message_id.as_ref(),
             Event::ToolCallStart(event) => Some(&event.tool_call_id),
             Event::ToolCallChunk(event) => event.tool_call_id.as_ref(),
             Event::ToolCallResult(event) => Some(&event.message_id),
+            // An activity may be sent again, but not in the place of another message.
+            Event::ActivitySnapshot(event) => {
+                let id = &event.message_id;
+                let is_said = self.thread.message(id).is_some();
+                return is_said.then(|| ThreadSinkError::IdUsed { id: id.clone() });
+            }
             _ => None,
         };
-        let id = id.filter(|id| self.before.contains(*id)).cloned()?;
+        let is_used = |id: &&String| self.before.contains(*id) || self.thread.has_activity(id);
+        let id = id.filter(is_used).cloned()?;
         Some(ThreadSinkError::IdUsed { id })
     }
 
@@ -530,7 +559,8 @@ impl Record {
             return; // opened again: its arguments go on
         }
         let mut holder = parent.map_or(id, String::as_str);
-        if matches!(self.thread.message(holder), Some(message) if !matches!(message, Message::Assistant(_)))
+        if self.thread.has_activity(holder)
+            || matches!(self.thread.message(holder), Some(message) if !matches!(message, Message::Assistant(_)))
         {
             holder = id;
         }

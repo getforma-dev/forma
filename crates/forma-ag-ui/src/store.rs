@@ -24,6 +24,7 @@ use crate::input::MAX_ID;
 use crate::interrupt::ResumeError;
 use crate::interrupt::{Answer, PendingInterrupts};
 use crate::limits::BoxFuture;
+use crate::sse::write_json;
 #[cfg(feature = "axum")]
 use crate::types::{
     ActivityDeltaEvent, ActivitySnapshotEvent, ContentPart, Event, JsonPatch, ResumeEntry,
@@ -248,7 +249,7 @@ impl Thread {
             if id.len() > MAX_ID {
                 return Err(Rejection::TooComplex);
             }
-            if self.message(id).is_some() {
+            if self.message(id).is_some() || self.has_activity(id) {
                 return Err(Rejection::MessageIdUsed);
             }
             if let Message::Tool(result) = &message {
@@ -264,6 +265,11 @@ impl Thread {
         self.run_ids.push_back(run_id.to_owned());
         self.trim(&answered, false);
         Ok(())
+    }
+
+    /// An activity is a message on the page, so it shares no id with another one.
+    pub(crate) fn has_activity(&self, id: &str) -> bool {
+        self.activities.iter().any(|it| it.message.id == id)
     }
 
     fn put(&mut self, message: Message, origin: Origin) {
@@ -322,7 +328,8 @@ impl Thread {
 
     /// The last messages that `room` bytes of JSON hold, 200 at most. No result loses
     /// its call, and with `whole_turns` no answer its question. With `newest`, the
-    /// last one is in it whatever its size.
+    /// last one is in it whatever its size. Without it they are for a snapshot, so
+    /// they also end at one that is nested too deep for that.
     pub(crate) fn tail(&self, room: usize, newest: bool, whole_turns: bool) -> Tail {
         let all = self.entries.len();
         let mut left = room;
@@ -330,6 +337,11 @@ impl Thread {
         for entry in self.entries.iter().rev().take(KEPT_MESSAGES) {
             let size = json_size(entry);
             if size > left && !(newest && first == all) {
+                break;
+            }
+            // A result stands two levels deeper in a snapshot than in its event. One that is too deep
+            // there would take the whole snapshot with it.
+            if !newest && write_json(&[[&entry.message]], Count(0)).is_err() {
                 break;
             }
             left = left.saturating_sub(size);
@@ -597,6 +609,12 @@ impl Thread {
                 }
             }
         }
+        // A message takes the place of an activity with its id.
+        let is_said = |id: &str| {
+            let mut same = once.iter().filter(|message| id_of(message) == Some(id));
+            same.any(|message| !matches!(message, Message::Activity(_)))
+        };
+        self.activities.retain(|it| !is_said(&it.message.id));
         let old = std::mem::take(&mut self.entries);
         let origins: HashMap<&str, Origin> = old
             .iter()

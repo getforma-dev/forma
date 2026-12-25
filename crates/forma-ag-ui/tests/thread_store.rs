@@ -1114,3 +1114,100 @@ async fn a_call_is_answered_once_and_no_result_takes_the_place_of_another_messag
         ]
     );
 }
+
+/// Found by the fuzz target `thread`. On a page an activity is a message, so of two with one id a reload
+/// would show one.
+#[tokio::test]
+async fn a_message_and_an_activity_never_have_the_same_id() {
+    let store = Arc::new(MemoryThreadStore::new());
+    let script = Arc::new(Mutex::new(Vec::new()));
+    let next = Arc::clone(&script);
+    let server = Server::new(RunEndpoint::new(Arc::clone(&store)), move |_, mut run| {
+        let events: Vec<Value> = std::mem::take(&mut *next.lock().unwrap());
+        async move {
+            for value in events {
+                let is_refused = value["refused"] == true;
+                match run.emit(event(value["event"].clone())).await {
+                    Ok(()) => assert!(!is_refused, "{value}"),
+                    Err(RunError::Sink(ThreadSinkError::IdUsed { id })) => {
+                        assert!(is_refused, "{value}");
+                        assert_eq!(id, value["event"]["messageId"].as_str().unwrap());
+                        return;
+                    }
+                    Err(error) => panic!("{value}: {error}"),
+                }
+            }
+            run.complete().await.unwrap();
+        }
+    });
+    let sends = |event: Value| json!({"event": event});
+    let refuses = |event: Value| json!({"event": event, "refused": true});
+    let paint = |id: &str| json!({"type": "ACTIVITY_SNAPSHOT", "messageId": id, "activityType": "x", "content": {}});
+    let say = |id: &str| json!({"type": "TEXT_MESSAGE_CHUNK", "messageId": id, "delta": "Hello."});
+    let call = json!({"type": "TOOL_CALL_CHUNK", "toolCallId": "c", "toolCallName": "look", "parentMessageId": "s", "delta": "{}"});
+    let runs = [
+        // Sent again it is the same activity. A call that names it as its message gets one of its own.
+        vec![sends(paint("s")), sends(paint("s")), sends(call)],
+        vec![refuses(say("s"))],
+        vec![sends(paint("s-2")), refuses(say("s-2"))],
+        vec![sends(say("a")), refuses(paint("a"))],
+        vec![refuses(paint("a"))],
+    ];
+    for events in runs {
+        *script.lock().unwrap() = events;
+        server.run("ada", &ask("t", "Go on.")).await;
+    }
+    let mut taken = ask("t", "Mine.");
+    taken["messages"][0]["id"] = json!("s");
+    refused(server.post("ada", &taken).await, 409, "MESSAGE_ID_USED").await;
+
+    let activities = || async {
+        let thread = store.load("ada", "t").await.unwrap().unwrap().thread;
+        let ids = thread.activities().map(|it| it.id.clone());
+        ids.collect::<Vec<_>>()
+    };
+    assert_eq!(activities().await, ["s", "s-2"]);
+    let said = kept(&store, "ada", "t").await;
+    let said: Vec<_> = said.iter().filter(|it| *it != "user:Go on.").collect();
+    assert_eq!(said, ["assistant:", "assistant:Hello."]);
+
+    // A snapshot of the messages may put a message there, and then the activity is gone.
+    let messages = json!([{"id": "s", "role": "assistant", "content": "In its place."}]);
+    let snapshot = json!({"type": "MESSAGES_SNAPSHOT", "messages": messages});
+    *script.lock().unwrap() = vec![sends(snapshot)];
+    server.run("ada", &ask("t", "Go on.")).await;
+    assert_eq!(kept(&store, "ada", "t").await, ["assistant:In its place."]);
+    assert_eq!(activities().await, ["s-2"]);
+}
+
+/// Found by the fuzz target `thread`. A page does not add text to such a message, so the words were lost.
+#[tokio::test]
+async fn no_text_is_written_into_a_message_that_has_none() {
+    let start = json!({"type": "TEXT_MESSAGE_START", "messageId": "r"});
+    let chunk = json!({"type": "TEXT_MESSAGE_CHUNK", "messageId": "r", "delta": "Hello."});
+    let result =
+        json!({"type": "TOOL_CALL_RESULT", "messageId": "r", "toolCallId": "c", "content": "7"});
+    let parts =
+        json!([{"id": "r", "role": "user", "content": [{"type": "text", "text": "Look."}]}]);
+    let parts = json!({"type": "MESSAGES_SNAPSHOT", "messages": parts});
+    for before in [result, parts] {
+        for again in [&start, &chunk] {
+            let events = [event(before.clone()), event(again.clone())];
+            let store = MemoryThreadStore::new();
+            let server = Server::new(RunEndpoint::new(store), move |_, mut run| {
+                let [before, again] = events.clone();
+                async move {
+                    run.emit(before).await.unwrap();
+                    let refused = run.emit(again).await;
+                    assert!(
+                        matches!(&refused, Err(RunError::Sink(ThreadSinkError::IdUsed { id })) if id == "r"),
+                        "{refused:?}"
+                    );
+                }
+            });
+            let events = server.run("ada", &ask("t", "Go on.")).await;
+            assert_eq!(events.last().unwrap()["type"], "RUN_ERROR", "{before}");
+            assert_eq!(events.len(), 3, "{before} and {again}");
+        }
+    }
+}
