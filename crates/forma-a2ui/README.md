@@ -123,7 +123,8 @@ person may do it is for the application to decide. `read_data_model` reads the d
 
 The feature `agui` carries surfaces in the runs of [`forma-ag-ui`](../forma-ag-ui/README.md). The page's half is
 `@getforma/a2ui/ag-ui`. [`examples/surface_server.rs`](examples/surface_server.rs) is a whole server: a shopping list with
-a field and a button, which these lines are from.
+a field and a button, which these lines are from. It needs the feature `agent` too, for the plan that its recorded model
+draws.
 
 ```rust
 let policy = allow_surfaces(DefaultTrustPolicy::new().allow_state(reads_as::<Shopping>));
@@ -306,6 +307,78 @@ for message in drawn? { /* send it */ }
 | The record | `Attempt`: tokens counted as AG-UI counts them, and codes. No `Debug` or `Display` of the kit shows what was said: `DrawError` prints its kind and the codes. The sentences and the provider's error are in the variant |
 
 **What it does not see.** A valid screen can mislead: a wrong word, a figure the model wrote itself, or a button that says "Cancel" and raises `delete_all`. An event may have any name. So decide on the name and the context of an action when it arrives, never on what the button said, and place the figures yourself.
+
+### While the model writes
+
+A model takes seconds to write a screen. `stream` gives the messages for the page while the answer still arrives, so
+the first component is there long before the last.
+
+```rust
+// Once. A kit whose drawings arrive in parts tells its model the order that shows something early.
+let kit = ModelKit::new(&document, include_str!("../catalogs/reports/generated/instructions.md"))?.streaming();
+
+// For each request.
+let mut parts = kit.stream(&my_model, &mut page, &drawing, &mut attempts);
+while let Some(messages) = parts.next().await? {
+    // send them: the page shows them at once
+}
+```
+
+`my_model` implements `StreamingProvider` beside `Provider`: it says which tool is called, gives the next bytes of its
+arguments, and at the end the tokens. The documentation of the trait says how Anthropic's and OpenAI's streams fit,
+with a whole example. A model that has only whole answers needs none of this, and `draw` is as it was.
+
+| | |
+|---|---|
+| What goes out early | A model writes a screen as one long `createSurface`. The standard gives the same surface to one that is followed by `updateComponents` and `updateDataModel`, so that is what the page gets: the surface when its own settings are written, then each component, then each member of its data. What became complete in one piece of the answer is one message |
+| Half a message | Never goes out, wherever a piece ends: inside a character, an escape, a number or a name. Each message has passed the checks of `draw` on `page` before it is given |
+| The whole answer | Is judged when it is over, by the code of `draw`. The page has it already. If the parts did not add up to it, as for an answer that is written in an unusual order, the page gets the difference |
+| A wrong answer | What the page shows stays while the model writes again. A repair is drawn whole, and the page gets the difference to it: the components that changed, or the surface anew when the repaired screen leaves out a component that is shown |
+| No valid answer, or the provider fails | The page is taken back to where it was before the drawing, a new surface is deleted, and then the error is returned. So nobody is left with half a screen that looks finished |
+| A person leaves, or stops the run | Drop the drawing. The request to the model ends with it, `page` holds exactly what was given, and `attempts` has the open call as `unfinished` with what was known of its cost |
+| What is read | 1,048,576 bytes of an answer, as for a whole one. A longer one is let go of there, also when it never ends. Each byte is looked at once, so an answer that comes one byte at a time costs no more |
+| A button on the screen | May not be used while the screen is drawn, nor after a drawing that was dropped: its label may be the new one while its action is still the old one. With the feature `agui` the lines below see to that |
+| `with_send_data_model` | Counts when the drawing creates the surface. One that is there keeps what it was created with, also when it is painted anew |
+| `next` that is dropped while it waits | Ends the request to the model, and the drawing. The call after it takes the page back to where it was, and the one after that returns `DrawError::Unfinished`, so a half screen never passes for a whole one. Do not race `next` against a timer: to do something else meanwhile, pin the future of one call and go on with the same one |
+
+#### In a run of forma-ag-ui
+
+[`examples/surface_server.rs`](examples/surface_server.rs) has a recorded model draw a plan beside the shopping list
+when a person says `plan the week`. The model draws on the page as the thread was shown it:
+
+```rust
+// What the page was shown, as far as this server knows. The model draws on it.
+let mut shown = surfaces.page(&page.catalogs);
+```
+
+Each time the model has written something, it goes out: the surface in full the first time, then only what is new.
+
+```rust
+let update = surfaces.add(page, parts.page(), "plan", &messages);
+let update = update.map_err(Failed::Surface)?;
+surfaces.keep(run); // nothing on the plan can be pressed while it is written
+update.send(run).await?;
+```
+
+When the drawing is over, with its screen or with an error that took the page back, the surface offers something again:
+
+```rust
+surfaces.written(&shown, "plan");
+surfaces.keep(run);
+```
+
+A run that was stopped in the middle never gets there. The next one finds what it left:
+
+```rust
+let halves = surfaces.unwritten().into_iter();
+```
+
+| | |
+|---|---|
+| `add` | Takes back what the surface offered, so a press on it is `Asks::Refused` until `written`. It sends a full paint in place of a change when the messages create the surface or the page has no room for a change, and a removal when the messages deleted the surface. When the surface does not fit into one event it is an error, the surface stays among the `unwritten`, and the next `add` paints in full |
+| `unwritten` | The surfaces of a thread whose drawing was dropped. A page may show half a screen of each. The example removes them at the start of the next run; to write them again is as good |
+| The record | The thread keeps what was sent, as for every surface. A page that was loaded again gets the part that was sent, and no more |
+| A test without a model | `Recorded::new(replies).in_pieces_of(7)` gives each recorded reply seven bytes at a time |
 
 ### The tool's schema, and strict modes
 

@@ -81,6 +81,7 @@ Both paths must end in the state a fresh renderer would reach. So the bridge fir
   - The changes would hold more than 50,000 values. A page refuses a delta after which the content holds more than 100,000, and the run ends there. It asks for changes with at most 50,000, so the other 50,000 are for the changes of one run. Of a paint, what is over 50,000 counts too, because the page may get changes after it in the same run. A surface with more values than that is therefore painted in full in each run.
 - **Both sides count alike** (F): each object, list, text, number, yes or no and `null` is one value, and a text is one more for every 16 characters (UTF-16 code units). A server that finds the activity in its thread at the start of a run counts from what is there.
 - The messages of one event are applied in order, and no state between two of them is ever drawn (F). If one is refused, the others stand and the surface is in doubt (2.7).
+- **A surface that is written while its run is open** (F), such as one that a model draws ([ARCHITECTURE.md](ARCHITECTURE.md) D47), travels by these same rules. Its first event in a run is a full paint of what there is of it, unless the page asked for the changes of that surface. Each time more of it is written, the new messages follow as one change. Messages that create the surface go out as a full paint, because a change cannot create a surface that a page may still have (2.3). A surface that the writer takes back is removed as every surface is (section 5).
 
 ### 2.5 Message ids and surfaces
 
@@ -189,6 +190,7 @@ Errors never start a run (F). If they did, an agent that repeats its mistake wou
 - Required by A2UI: `name`, `surfaceId`, `sourceComponentId`, `timestamp`, `context` (S, `a2ui/json/renderer_to_agent.json:58`). Upstream's type marks all of them optional (`mw/src/types.ts:128-143`). We always send all five.
 - A2UI 1.0 also has `userMessage`, `catalogId` and `metadata`. Upstream's type does not list them, but the middleware passes on the whole object (`mw/src/index.ts:480`). We send them when present.
 - Our server wraps the value as `{"version": "1.0", "action": <userAction>}` and validates it against `renderer_to_agent.json`. It then accepts only an action it issued for that surface (`decode_action`, FORMA-483; [ARCHITECTURE.md](ARCHITECTURE.md) section 8).
+- A surface that is still being written offers nothing, and neither does one whose run was dropped before it was written to its end (F): the label of a button may be the new one while its action is still the old one. A press on it is refused like any that was not issued.
 - Upstream turns the action into a user message for the model and hides that message from the page (`mw/src/index.ts:472-483`). Its id comes from `runId`, so a retry must reuse the `runId` and a new press must not (`mw/src/index.ts:455-456`).
 
 ### 3.3 Everything else

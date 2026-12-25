@@ -8,8 +8,8 @@ const START_LIMIT_MS = 10_000;
 
 /** Every way a run can go, and a guarded conversation. */
 const RUNS = { crate: 'forma-ag-ui', features: 'axum', example: 'run_server' };
-/** A shopping list that the server draws in the page. */
-export const SURFACES = { crate: 'forma-a2ui', features: 'agui', example: 'surface_server' };
+/** A shopping list that the server draws in the page, and a plan that its recorded model draws. */
+export const SURFACES = { crate: 'forma-a2ui', features: 'agui,agent', example: 'surface_server' };
 
 /** The path of the built example, which Cargo names itself: the target folder may be anywhere. */
 function build({ crate, features, example }) {
@@ -21,14 +21,19 @@ function build({ crate, features, example }) {
   return built.executable;
 }
 
-/** @returns {Promise<{ origin: string, stop(): Promise<void> }>} */
-export async function startServer(which = RUNS) {
-  const child = spawn(build(which), { env: { ...process.env, PORT: '0' }, stdio: ['ignore', 'pipe', 'inherit'] });
+/**
+ * `stepped`: the recorded model of the example writes its next piece when `step()` is called, so a test is its clock.
+ * @returns {Promise<{ origin: string, stop(): Promise<void>, step(): void }>}
+ */
+export async function startServer(which = RUNS, { stepped = false } = {}) {
+  const env = { ...process.env, PORT: '0', ...(stepped ? { STEP: '1' } : {}) };
+  const child = spawn(build(which), { env, stdio: [stepped ? 'pipe' : 'ignore', 'pipe', 'inherit'] });
   const exited = once(child, 'exit').catch(() => undefined);
   const stop = async () => {
     child.kill();
     await exited;
   };
+  const step = () => { child.stdin.write('\n'); };
   const listening = (async () => {
     let output = '';
     for await (const text of child.stdout.setEncoding('utf8')) {
@@ -41,7 +46,7 @@ export async function startServer(which = RUNS) {
   let timer;
   const late = new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error('the server did not listen in time')), START_LIMIT_MS); });
   try {
-    return { origin: await Promise.race([listening, late]), stop };
+    return { origin: await Promise.race([listening, late]), stop, step };
   } catch (error) {
     await stop();
     throw error;

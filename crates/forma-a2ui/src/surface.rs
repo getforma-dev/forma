@@ -250,6 +250,30 @@ pub(crate) fn message(kind: &str, body: Value) -> Value {
     json!({ "version": PROTOCOL_VERSION, kind: body })
 }
 
+/// A surface that a `Validator` holds, as the one message that creates it: with its catalog, all of its
+/// components and data, and `sendDataModel` if it was created with it. A validator keeps no other setting.
+#[cfg(any(feature = "agent", feature = "agui"))]
+pub(crate) fn creation(id: &str, surface: &SurfaceState) -> Value {
+    let mut ids: Vec<&str> = surface.component_ids().collect();
+    ids.sort_unstable();
+    let components: Vec<&Value> = ids
+        .into_iter()
+        .filter_map(|id| surface.component(id))
+        .collect();
+    let mut body = json!({ "surfaceId": id, "dataModel": surface.data() });
+    if !components.is_empty() {
+        // The list of a message has one component at least.
+        body["components"] = json!(components);
+    }
+    if let Some(catalog) = surface.catalog_id() {
+        body["catalogId"] = json!(catalog);
+    }
+    if surface.sends_data_model() {
+        body["sendDataModel"] = json!(true);
+    }
+    message("createSurface", body)
+}
+
 /// A message that passed its check, as its type.
 pub(crate) fn typed<T: for<'de> Deserialize<'de>>(message: Value) -> Result<T, Vec<Problem>> {
     T::deserialize(message).map_err(|error| {

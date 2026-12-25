@@ -47,7 +47,7 @@ pub(super) fn messages(reply: &Reply) -> Result<Vec<Value>, String> {
         ));
     }
     if size(reply) > MAX_ANSWER {
-        return Err(format!("It is larger than {MAX_ANSWER} bytes.\n"));
+        return Err(too_long());
     }
     let mut messages = Vec::new();
     for call in &reply.calls {
@@ -67,6 +67,11 @@ pub(super) fn messages(reply: &Reply) -> Result<Vec<Value>, String> {
         return Err("It holds no message.\n".to_owned());
     }
     Ok(messages)
+}
+
+/// What a model is told of an answer that is larger than one may be.
+pub(super) fn too_long() -> String {
+    format!("It is larger than {MAX_ANSWER} bytes.\n")
 }
 
 pub(super) fn size(reply: &Reply) -> usize {

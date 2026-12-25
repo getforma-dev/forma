@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D45, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D47, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -1312,9 +1312,9 @@ The crate is not a second engine. It checks and builds what our own server sends
 | `src/topology.rs`, `src/data.rs` | The tree and the data of one surface, with the verdicts of `engine/topology.ts` and `engine/data-model.ts`. Private to the crate | FORMA-555 |
 | `src/surface.rs`, `src/diff.rs` | `Surface`: components with their actions, and data; `diff`, `Difference` (D21) | FORMA-483 |
 | `src/action.rs`, `src/returned_data.rs` | `read_message`; `IssuedActions`, `decode_action`, `DecodedAction`, `ActionError` (AS-10); `read_data_model` (AS-15) | FORMA-483 |
-| `src/agui.rs` | The carriage of [BRIDGE.md](BRIDGE.md): `PageRequest`, what a request says about the page's surfaces; `PageSurfaces` and `SurfaceUpdate`, what takes the page to the next one | FORMA-484 |
+| `src/agui.rs` | The carriage of [BRIDGE.md](BRIDGE.md): `PageRequest`, what a request says about the page's surfaces; `PageSurfaces` and `SurfaceUpdate`, what takes the page to the next one | FORMA-484; FORMA-516 adds `page`, `add`, `written` and `unwritten`, for a surface that is written while its run is open |
 | `src/eval/`, `src/ssr.rs`, `src/server.rs` | Bindings and the functions that need no language data, with the browser's answers; a checked surface as HTML, with the paint beside it; the helper for a `forma-server` page. Their exports are in [SSR.md](SSR.md) section 10 | FORMA-508; FORMA-510; FORMA-512 |
-| `src/agent/` | The model kit. `rules.md` is the text that holds for every catalog; `tool.rs` the tool's schema; `model.rs` `Provider` and the messages; `draw.rs` `ModelKit`, `Drawing` and the loop; `answer.rs` what a model may send; `repair.rs` the report to it; `shape.rs` data without its values; `usage.rs` tokens; `recorded.rs` a provider for tests | FORMA-514; FORMA-516 adds `agent/stream.rs` |
+| `src/agent/` | The model kit. `rules.md` is the text that holds for every catalog; `tool.rs` the tool's schema; `model.rs` `Provider` and the messages; `draw.rs` `ModelKit`, `Drawing` and the loop; `answer.rs` what a model may send; `repair.rs` the report to it; `shape.rs` data without its values; `usage.rs` tokens; `recorded.rs` a provider for tests. For a screen that arrives while the model writes (D47): `stream.rs` `StreamingProvider`, `Piece` and the loop of `ModelKit::stream`; `reader.rs` what is complete in a text that is still arriving; `settle.rs` what takes a page from the surface it shows to another one; `rules-streaming.md` the two sentences that only a streaming kit adds | FORMA-514; FORMA-516 adds the four of D47 |
 | `src/build.rs`, `src/build/` | A catalog document to Rust builders: `shape.rs` reads the schemas, `names.rs` makes the names and comments, `build.rs` writes the file | FORMA-502 |
 | `src/typed.rs` | What generated builders are made of, and what a caller hands to them: `path`, `Event`, `Check`, `Accessibility` | FORMA-502 |
 
@@ -1361,7 +1361,7 @@ impl Validator {
     pub fn check(&mut self, message: &Value) -> Result<(), Vec<Problem>>;
     /// The end of a run: everything referenced must have arrived.
     pub fn complete(&mut self, surface_id: &str) -> Result<(), Vec<Problem>>;
-    pub fn surface(&self, id: &str) -> Option<&SurfaceState>;                 // catalog_id, component, component_ids, data
+    pub fn surface(&self, id: &str) -> Option<&SurfaceState>;                 // catalog_id, sends_data_model, component, component_ids, data
     pub fn surface_ids(&self) -> impl Iterator<Item = &str>;
 }
 pub struct Problem { pub code: ErrorCode, pub surface_id: String, pub component_id: Option<String>, pub path: String, pub message: String }
@@ -1437,6 +1437,12 @@ impl PageSurfaces {
     pub fn remove(&mut self, surface_id: &str) -> SurfaceUpdate;
     pub fn issued(&mut self) -> &mut IssuedActions;
 }
+impl PageSurfaces {                                                                         // a surface that is written while its run is open (D47)
+    pub fn page(&mut self, catalogs: &[Arc<Catalog>]) -> Validator;                         // a copy of the page as the thread was shown it, to draw on
+    pub fn add(&mut self, request: &PageRequest, page: &Validator, surface_id: &str, messages: &[Value]) -> Result<SurfaceUpdate, Vec<Problem>>;
+    pub fn written(&mut self, page: &Validator, surface_id: &str);                          // the drawing is over: the surface offers something again
+    pub fn unwritten(&self) -> Vec<String>;                                                 // the surfaces whose drawing was dropped
+}
 impl SurfaceUpdate {
     pub fn event(&self) -> Option<&Event>;                                                  // `None`: the page shows it already
     pub async fn send<S: Sink>(self, run: &mut Run<S>) -> Result<(), RunError<S::Error>>;
@@ -1475,12 +1481,48 @@ impl Drawing {
     pub fn with_data(self, data: Value) -> Self;                            // under /app, sent with each drawing; the model gets its shape
     pub fn with_send_data_model(self) -> Self;
 }
-pub struct Attempt { pub usage: Usage, pub outcome: Outcome }               // Valid, Unreadable, Refused(codes), NoAnswer
-pub enum DrawError<E> { Application(Vec<Problem>), Provider(E), Refused(Vec<Problem>) }   // Debug: the kind and the codes
+pub struct Attempt { pub usage: Usage, pub outcome: Outcome }               // Valid, Unreadable, Refused(codes), NoAnswer, Unfinished
+pub enum DrawError<E> { Application(Vec<Problem>), Provider(E), Refused(Vec<Problem>), Unfinished }   // Debug: the kind and the codes
 pub const MAX_REPAIRS: usize = 2;
+
+pub trait StreamingProvider: Provider {                                     // the application's, for a model that streams (D47)
+    type Parts: ReplyParts<Error = Self::Error> + Send;                     // to drop it ends the request
+    fn stream(&self, request: &ModelRequest<'_>) -> impl Future<Output = Result<Self::Parts, Self::Error>> + Send;
+}
+pub trait ReplyParts { type Error; fn next(&mut self) -> impl Future<Output = Result<Piece, Self::Error>> + Send; }
+pub enum Piece { Call { name: String }, Arguments(Vec<u8>), Usage(Usage), End { cut_off: bool, usage: Usage } }
+impl ModelKit {
+    pub fn streaming(self) -> Self;                                         // the model is told the order that shows something early
+    pub fn stream<'a, P: StreamingProvider>(&'a self, provider: &'a P, page: &'a mut Validator, drawing: &'a Drawing, attempts: &'a mut Vec<Attempt>) -> Stream<'a, P>;
+}
+impl<P: StreamingProvider> Stream<'_, P> {
+    pub async fn next(&mut self) -> Result<Option<Vec<Value>>, DrawError<P::Error>>;   // the next messages; `None` when the screen is whole
+    pub fn page(&self) -> &Validator;                                       // what the page was sent so far
+}
+impl Recorded { pub fn in_pieces_of(self, bytes: usize) -> Self; }          // also a `StreamingProvider`, whose parts are `RecordedParts`
 ```
 
-**D26. A model's answer stands or falls as a whole.** The kit checks every message of an answer on a copy of the page's `Validator` and then closes the run. One wrong message undoes those before it, and the model writes the whole answer again. The other rule, to keep the good ones, would show a person half a screen for the time of a call, and the model would have to know what was kept. It costs the output tokens of the good messages once more. FORMA-516 sends messages while the answer still arrives, so it cannot undo them this way: after a failure it has to end the run and paint anew.
+**D26. A model's answer stands or falls as a whole.** The kit checks every message of an answer on a copy of the page's `Validator` and then closes the run. One wrong message undoes those before it, and the model writes the whole answer again. The other rule, to keep the good ones, would show a person half a screen for the time of a call, and the model would have to know what was kept. It costs the output tokens of the good messages once more. An answer that is sent while it arrives cannot be undone this way: D47 says what happens then.
+
+**D47. A screen that arrives in parts is a preview, and the whole answer stays the judge (FORMA-516).** A model takes seconds, and writes a screen as one long `createSurface`. `ModelKit::stream` puts the first component on the page long before the last is written.
+
+- **What the standard allows.** The components and the data of a `createSurface` are optional, `updateComponents` adds to a surface that is there, and a page draws from the root on while the rest arrives (`a2ui_protocol.md`, "`createSurface`", "`updateComponents`" and the adjacency list model). So one `createSurface` with everything inside, and one without that is followed by `updateComponents` and `updateDataModel`, give the same surface. The kit sends the second form: the surface when its own settings are written, then each component, then each member of its data. They differ in one point. A whole `createSurface` applies its data before its components, and parts come in the order the model writes. So a streaming kit tells its model to write the data first, in two sentences that no other kit has (`rules-streaming.md`).
+- **Upstream's SDK goes less far.** It holds a `createSurface` back until its object closes, and gives out each later message as it closes (`conformance/agent/direct_json/response_streaming.yaml`, `test_stream_create_surface_inline_components_in_small_chunks_v10`). With that rule a screen that is one message shows nothing until its end.
+- **Nothing half goes out.** `reader.rs` looks at each byte once, follows five levels, and gives out a value only when its last byte is there, wherever a piece ends. What became complete in one piece of the answer is one message, and each message passes the checks of `draw` on the page's `Validator` before it is given. That `Validator` takes a message only when all of those checks pass, also the two that it does not make itself: a binding to data that the application does not have, and a pattern that a page refuses. So it never holds what was not sent. The reader judges nothing, and gives up on anything unusual: a setting after the components, an id twice, a member without a name. Then the rest of the answer waits for its end.
+- **The whole answer is judged when it is over, by the code of D26.** So a verdict never depends on how the answer was cut, and the reader has no need to be right about text that is wrong. The page is then taken to the judged screen, if it does not show it already. It costs one more reading and one more check of each answer, both linear in its length.
+
+| The whole answer | What the page gets | Why |
+|---|---|---|
+| Valid | Nothing more, or the difference if the parts did not add up to it | The parts were the screen |
+| Refused, and a repair is valid | It keeps what it shows while the model writes again. Then the difference to the repaired screen | To take the part away and bring most of it back a few seconds later would move everything twice. A repair is not sent in parts: it is judged as a whole (D26), and a second half screen over the first helps nobody |
+| Refused, repairs included, or the provider failed | The messages that take it back to where it was. A new surface is deleted. Then the error | A person must not be left with half a screen that looks finished. And the next drawing starts from a screen that was judged, not from a part |
+| The drawing was dropped: the person left, or the run was stopped | Nothing: nothing can be sent | The request to the model ends at once. The `Validator` holds exactly what was given, and `attempts` has the open call as `Unfinished`. The next request paints in full, as after every run that did not finish ([BRIDGE.md](BRIDGE.md) 2.7) |
+| Only a call of `next` was dropped, as a race against a timer does | At the next call the messages that take it back to where it was. Then the error `Unfinished` | `None` means that the screen is whole, so it must never follow a wait that was dropped. The kit does not go on with the answer: a provider may have lost a piece in the dropped call, and a repair would be asked and paid for again each time |
+
+- **The difference keeps the surface when it can.** It sends the components that differ, and the data whole if it differs, applies that to a copy of the page, and uses it only when the copy then holds the judged surface. So it keeps the surface exactly when the judged screen has every component that is shown. Else it deletes the surface and creates it again in one go, with `sendDataModel` if the judged surface, or the one before the drawing, was created with it (the `Validator` keeps that), as the bridge does with a full paint that leaves a component out ([BRIDGE.md](BRIDGE.md) 2.3): no message can take a component away, and one that was left behind with a child that never came would be reported at the end of every later run.
+- **Nothing on a surface can be used while it is drawn, nor after a drawing that was dropped.** The label of a button may be the new one while its action is still the old one. `PageSurfaces::add` takes back what the surface offered, `written` records it again, and a thread keeps which surfaces never got there (`unwritten`). A surface that did not fit into one event does not get there either, and the next `add` paints it in full.
+- **What is read has the bound of a whole answer**: 1,048,576 bytes, counted while it arrives, and the request is let go of there. A piece that brings nothing counts as one byte, so an answer of such pieces has an end too. Depth below the five levels is a number. Measured in a debug build on an Apple M-series: an answer without an end is let go of after 0.03 s when it is text, and after 1.5 s when it is 23,000 components, of which the 10,000 that a page takes went out one by one.
+- **Held by**: every byte of four answers as a cut, 4,702 in all, and random pieces of each of the 144 recorded answers, right and wrong, give the page what `draw` gives it; one byte at a time too.
 
 **D27. The application's data has one place, `/app`, and the model gets its shape.** In the study of FORMA-464, retyped data made most of the answers that were no JSON, and answers that only bound to it were all valid and 37% shorter. There the model also read the values. Here it does not. One fixed name needs no record of who wrote what, also when a surface is changed later.
 
@@ -1740,7 +1782,7 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-513 | Compares the page of `src/ssr.rs` with the browser's tree while it takes over, and the page after that with one that only mounted, node by node, over the gallery's corpus. Reads the renderer through `describeView` | Hand-written package sources |
 | FORMA-508 to FORMA-510 | `src/eval/` and `src/ssr.rs`, with the key and mark of section 5. `ssr.rs` reads keys, state and the two rules of `server.json`, and draws `inPage` values as their first value and a late function as nothing ([SSR.md](SSR.md) sections 2 and 3). It makes one `Budget` for each drawing, which every evaluation shares, and refuses a surface that spends it. `PageSurfaces` gains `serve`. FORMA-509 is in `forma-ir` | `validate.rs` |
 | FORMA-511 | `adopt/surfaces.ts`, the entry `./adopt`, which hands the tree of `drawRoot` to core's strict adoption. Core adopts a tree whole or not at all: on a mismatch the surface is mounted over the server's HTML. It adds `SurfaceBridge.served` (D45), and `Evaluation.computed` for the functions that wait until the page has taken over ([SSR.md](SSR.md) section 4). `mount.ts` takes a frame in place of making one, and the kernel makes anew, when the page has taken over, what a server left out or drew as an empty box | The lists of `kernel.ts` |
-| FORMA-514, FORMA-516 | `src/agent/`, which takes a catalog's `instructions.md` as built-in text and adds the rules every catalog shares. It calls `Validator::check` for each message and `complete` at the end | `validate.rs` |
+| FORMA-514, FORMA-516 | `src/agent/`, which takes a catalog's `instructions.md` as built-in text and adds the rules every catalog shares. It calls `Validator::check` for each message and `complete` at the end. FORMA-516 also adds four methods to `PageSurfaces` in `agui.rs`, and one private helper each to `surface.rs` and `action.rs` | `validate.rs` |
 | FORMA-517 | `approvals/forms.ts`, over a getter of `PendingInterrupt` and a catalog that the application gives (D38). The approval state stays in `src/interrupt.rs`. Only `TrustedInput::answers()` approves, and each entry in it once | What `interrupts()` lets out |
 | FORMA-518 | Consent in `tools.ts`: each tool declares its effect, and one with side effects asks before it runs (AS-7) | How `families/tools.ts` reduces an event. It only closes the open questions when a request is built or a run starts, and shows the records |
 | FORMA-519 | `src/audit.rs`, called from `run.rs` and `trust.rs` at named points, with no message text in the default record | Event contents, the reader |
