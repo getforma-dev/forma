@@ -396,10 +396,12 @@ export function builtElsewhere(debugDir: string, artifacts: readonly string[]): 
   return null;
 }
 
-/** What tells the units of a package in a target folder: its name, and the names of its library and its bins. */
+/** What tells the units of a package in a target folder: its name, its folder, and the names of its library and its bins. */
 export interface PackageUnits {
   name: string;
-  targets: readonly string[];
+  dir: string;
+  lib: string | null;
+  bins: readonly string[];
 }
 
 /**
@@ -448,8 +450,8 @@ export function depsBuiltElsewhere(debugDir: string): (pkg: PackageUnits) => str
       return dir;
     }
   };
-  return ({ name, targets }) => {
-    for (const target of new Set(targets.map((t) => t.replace(/-/g, '_')))) {
+  return ({ name, lib, bins }) => {
+    for (const target of new Set([...(lib === null ? [] : [lib]), ...bins].map((t) => t.replace(/-/g, '_')))) {
       for (const file of deps.get(target) ?? []) {
         const dir = other(file);
         if (dir !== null) return path.dirname(dir);
@@ -814,8 +816,8 @@ export function packageUnits(dir: string, cargoToml: string): PackageUnits | nul
   const name = doc && packageName(doc);
   if (!doc || !name) return null;
   const bins = artifactsOf(dir, { ...doc, lib: null, package: { ...tableOf(doc.package), autolib: false } });
-  const lib = artifactsOf(dir, doc).filter((artifact) => !bins.includes(artifact));
-  return { name, targets: [...bins, ...lib.map((artifact) => artifact.slice('lib'.length))] };
+  const lib = artifactsOf(dir, doc).find((artifact) => !bins.includes(artifact));
+  return { name, dir, lib: lib?.slice('lib'.length) ?? null, bins };
 }
 
 /**

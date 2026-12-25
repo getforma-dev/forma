@@ -68,8 +68,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   this one's, when `target/` was copied from there. Before the build it cleans
   every crate of the workspace and of the app that was built in another folder,
   also when the app itself was built here since the copy, and names the first
-  eight. It said done of crates that do not compile here. This does not cover a
-  `CARGO_TARGET_DIR` that several checkouts share.
+  eight. It said done of crates that do not compile here. The same holds for a
+  `CARGO_TARGET_DIR` that several checkouts share. There, a crate that does not
+  say where it was built, such as one with a build script, is built again in
+  each run.
 - `VERIFY-001` gives what a build script threw, whatever it threw: a string, an
   object, or an error with a name of its own. The message was
   "Node.js v24.22.0".

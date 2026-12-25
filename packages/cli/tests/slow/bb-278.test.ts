@@ -15,8 +15,8 @@ const BROKEN = 'pub fn n() -> u32 { "x" }\n';
 const env: NodeJS.ProcessEnv = { ...process.env, CARGO_NET_OFFLINE: 'true' };
 for (const key of ['FORMA_CLI_NO_EXEC', 'CARGO_TARGET_DIR', 'CARGO_BUILD_TARGET_DIR', 'CARGO_BUILD_TARGET']) delete env[key];
 
-function cargo(cwd: string, ...args: string[]): string {
-  const r = spawnSync('cargo', args, { cwd, env, encoding: 'utf8' });
+function cargo(cwd: string, args: string[], runEnv = env): string {
+  const r = spawnSync('cargo', args, { cwd, env: runEnv, encoding: 'utf8' });
   expect(r.status, r.stderr).toBe(0);
   return r.stderr;
 }
@@ -40,7 +40,7 @@ function built(): string {
   write(path.join(admin, 'build.cjs'), `const fs = require('fs'); fs.mkdirSync('dist', { recursive: true }); fs.writeFileSync('dist/manifest.json', ${JSON.stringify(JSON.stringify({ routes: { '/': { mode: 'ssr' } }, aliases: {} }))});`);
   write(path.join(admin, 'build.ts'), "import { build } from '@getforma/build';\nawait build({ app: 'app', ssr: true, entryPoints: [{ entry: 'src/home/app.tsx', outfile: 'home.js' }], routes: { '/': { js: ['home'], css: [] } } });\n");
   write(path.join(admin, 'src/home/app.tsx'), "import { mount } from '@getforma/core';\n");
-  cargo(at, 'build');
+  cargo(at, ['build']);
   return at;
 }
 
@@ -58,8 +58,8 @@ function feature(main: string, rel: string | null): string {
   return at;
 }
 
-async function verify(at: string) {
-  const { data } = await verifyCommand.run({ level: 'full' }, { cwd: path.join(at, 'apps', 'bakery'), cliVersion: ownVersion(), env });
+async function verify(at: string, runEnv = env) {
+  const { data } = await verifyCommand.run({ level: 'full' }, { cwd: path.join(at, 'apps', 'bakery'), cliVersion: ownVersion(), env: runEnv });
   const { info, diagnostics } = data as { info: string[]; diagnostics: Array<{ code: string; message: string }> };
   return { clean: info.filter((l) => l.includes('cargo clean')), rust: diagnostics.filter((d) => d.code === 'VERIFY-002').map((d) => d.message) };
 }
@@ -79,7 +79,7 @@ describe.skipIf(process.platform === 'win32')('BB-278: no stale crate of another
         const now = new Date();
         utimesSync(path.join(at, 'apps/bakery/src/main.rs'), now, now);
         // cargo is content: the state is one that it does not see.
-        cargo(at, 'build', '--locked');
+        cargo(at, ['build', '--locked']);
       }
       const r = await verify(at);
       expect(r.clean).toEqual([expect.stringContaining(`-p ${name}`)]);
@@ -94,4 +94,27 @@ describe.skipIf(process.platform === 'win32')('BB-278: no stale crate of another
     expect(await verify(at)).toEqual({ clean: [expect.stringContaining('-p shop')], rust: [] });
     expect(await verify(at)).toEqual({ clean: [], rust: [] });
   }, 240_000);
+
+  it('two worktrees that build in turns into one CARGO_TARGET_DIR', async () => {
+    const main = built();
+    const at = feature(main, 'crates/shop/src/lib.rs');
+    const shared = { ...env, CARGO_TARGET_DIR: path.join(realpathSync.native(tempDir()), 'shared') };
+    cargo(main, ['build'], shared);
+    // Here cargo builds the app and takes main's shop, which this worktree's does not compile to.
+    const now = new Date();
+    utimesSync(path.join(at, 'apps/bakery/src/main.rs'), now, now);
+    cargo(at, ['build', '--locked'], shared);
+    const broken = await verify(at, shared);
+    expect(broken.clean).toEqual([expect.stringContaining('-p shop')]);
+    expect(broken.rust.join('\n')).toContain('E0308');
+    // Mended: done here, then in main, each with its own crates; a second run in turn does not clean shop again.
+    write(path.join(at, 'crates/shop/src/lib.rs'), 'pub fn n() -> u32 { 2 }\n');
+    for (const checkout of [at, main, at]) {
+      expect((await verify(checkout, shared)).rust).toEqual([]);
+      const run = spawnSync(path.join(shared.CARGO_TARGET_DIR, 'debug', 'bakery'), { encoding: 'utf8' });
+      expect(run.stdout).toBe(checkout === at ? '4\n' : '3\n');
+      const again = await verify(checkout, shared);
+      expect(again.clean.join('\n')).not.toContain('shop');
+    }
+  }, 300_000);
 });

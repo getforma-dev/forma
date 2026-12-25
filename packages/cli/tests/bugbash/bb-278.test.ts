@@ -15,7 +15,7 @@ import { makeStack, tempDir, write } from '../fixtures.js';
 const MANIFEST = JSON.stringify({ routes: { '/': { mode: 'ssr' } }, aliases: {} });
 
 /** The clean commands and the info of verify full in <workspace>/apps/bakery; each unit is said to be built in this folder or in another checkout. */
-async function run(units: Record<string, 'here' | 'elsewhere'>, more: string[] = [], stop = false) {
+async function run(units: Record<string, 'here' | 'elsewhere'>, more: string[] = [], stop = false, artifacts?: { shared: boolean; files: Record<string, string> }) {
   const workspace = realpathSync.native(tempDir());
   const root = makeStack(path.join(workspace, 'apps', 'bakery'));
   write(path.join(workspace, 'Cargo.toml'), '[workspace]\nmembers = ["apps/*", "crates/*"]\nexclude = ["apart"]\nresolver = "2"\n');
@@ -32,7 +32,8 @@ async function run(units: Record<string, 'here' | 'elsewhere'>, more: string[] =
   write(path.join(workspace, 'apart', 'Cargo.toml'), '[package]\nname = "apart"\nversion = "0.1.0"\n');
   write(path.join(workspace, 'apart', 'src', 'lib.rs'), 'pub fn apart() {}\n');
 
-  const debug = path.join(workspace, 'target', 'debug');
+  const target = artifacts?.shared ? path.join(realpathSync.native(tempDir()), 'shared') : path.join(workspace, 'target');
+  const debug = path.join(target, 'debug');
   const other = path.join(realpathSync.native(tempDir()), 'main', 'target', 'debug');
   const at = (where: 'here' | 'elsewhere') => (where === 'here' ? debug : other).replaceAll(' ', '\\ ');
   for (const [name, where] of Object.entries(units)) {
@@ -62,6 +63,11 @@ async function run(units: Record<string, 'here' | 'elsewhere'>, more: string[] =
   chmodSync(path.join(bin, 'cargo'), 0o755);
   const env: NodeJS.ProcessEnv = { ...process.env, PATH: [bin, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter), CARGO_HOME: bin };
   for (const key of ['FORMA_CLI_NO_EXEC', 'Path', 'CARGO_TARGET_DIR', 'CARGO_BUILD_TARGET_DIR', 'CARGO_BUILD_TARGET']) delete env[key];
+  // What the compiler wrote: `<here>` is this workspace, `<main>` another checkout of it that is there.
+  const main = path.join(realpathSync.native(tempDir()), 'main');
+  write(path.join(main, 'crates', 'shop', 'Cargo.toml'), '[package]\nname = "shop"\n');
+  for (const [file, text] of Object.entries(artifacts?.files ?? {})) write(path.join(debug, file), `\0rust\0H${text.replaceAll('<here>', workspace).replaceAll('<main>', main)}\0`);
+  if (artifacts?.shared) env.CARGO_TARGET_DIR = target;
   if (stop) env.CLEAN_EXIT = '1';
   const { data } = await verifyCommand.run({ level: 'full' }, { cwd: root, cliVersion: ownVersion(), env });
   const calls = readFileSync(path.join(bin, 'trace'), 'utf8').split('\n');
@@ -94,8 +100,7 @@ describe.skipIf(process.platform === 'win32')('BB-278: the clean before the buil
 
   // Every state of a target/ whose dep-info can say where a unit was built, and what verify cleans in it. `lib:`, `build:`
   // and a plain name are the app's own library, a build script and a crate. With real cargo: tests/slow/bb-278.test.ts.
-  // Two states leave no such trace. Copied with the times it had: cargo itself rebuilds what a later checkout wrote.
-  // A CARGO_TARGET_DIR that two checkouts share: each unit names the shared folder, whichever checkout it is of.
+  // Copied with the times it had leaves no such trace: cargo itself rebuilds what a later checkout wrote.
   it.each<[string, Parameters<typeof run>[0], string[]]>([
     ['fresh: nothing is built', {}, []],
     ['built where it stands', { app: 'here', shop: 'here', prices: 'here' }, []],
@@ -107,11 +112,32 @@ describe.skipIf(process.platform === 'win32')('BB-278: the clean before the buil
     ["a member's build script is left", { app: 'here', shop: 'here', 'build:shop': 'elsewhere' }, ['shop']],
     ['a path crate that the workspace excludes', { app: 'here', apart: 'elsewhere' }, ['apart']],
     ["a crate of the registry under another folder's name is cargo's own to judge", { app: 'here', serde: 'elsewhere', price_list: 'elsewhere' }, []],
-    ['a shared target folder', { app: 'here', shop: 'here', prices: 'here', 'build:shop': 'here' }, []],
+    ['a build script and the crates built here', { app: 'here', shop: 'here', prices: 'here', 'build:shop': 'here' }, []],
   ])('%s', async (_what, units, cleaned) => {
     const { cleans, info } = await run(units);
     expect(cleans).toEqual(cleaned.length ? [`clean --locked ${cleaned.map((name) => `-p ${name}`).join(' ')}`] : []);
     if (cleaned.length) expect(info).toContain('built in another folder (main)');
     else expect(info).not.toContain('built in another folder');
+  }, 60_000);
+
+  // Where checkouts share a CARGO_TARGET_DIR every dep-info names the shared folder: the unit itself says whose it is.
+  const H = '0123456789abcdef';
+  const SHOP = `deps/libshop-${H}.rmeta`;
+  const ALL_HERE = { app: 'here', shop: 'here' } as const;
+  it.each<[string, boolean, Record<string, string>, string[], string?]>([
+    ['shared, each unit from here', true, { [SHOP]: '<here>/crates/shop/src/lib.rs', [`deps/app-${H}`]: '<here>/apps/bakery/admin/dist/' }, []],
+    ['shared, a member that the other checkout built', true, { [SHOP]: '<main>/crates/shop/src/lib.rs' }, ['shop'], 'built in another folder (main)'],
+    ['shared, by a checkout that is gone', true, { [SHOP]: '/gone/crates/shop/src/lib.rs' }, ['shop'], 'do not say which checkout'],
+    ['shared, paths remapped', true, { [SHOP]: '/b/shop/src/lib.rs' }, ['shop'], 'do not say which checkout'],
+    ['shared, a proc macro of the other checkout', true, { [`deps/libshop-${H}.dylib`]: '<main>/crates/shop/src/lib.rs' }, ['shop'], '(main)'],
+    ['shared, an app binary that holds only the path of a crate it links', true, { [`deps/app-${H}`]: '<here>/crates/shop/src/lib.rs' }, ['app'], 'do not say which checkout'],
+    ['shared, a build script, which holds no path', true, { [SHOP]: '<here>/crates/shop/src/lib.rs', [`build/shop-${H}/build_script_build-${H}`]: 'main' }, ['shop'], 'do not say which checkout'],
+    ["shared, a crate of the registry", true, { [`deps/libserde-${H}.rmeta`]: '/registry/serde/src/lib.rs' }, []],
+    ['its own folder, which another checkout built into', false, { [SHOP]: '<main>/crates/shop/src/lib.rs' }, ['shop'], '(main)'],
+    ['its own folder, paths remapped, a build script', false, { [SHOP]: '/b/shop/src/lib.rs', [`build/shop-${H}/build_script_build-${H}`]: 'main', [`deps/app-${H}`]: 'main' }, []],
+  ])('%s', async (_what, shared, files, cleaned, says) => {
+    const { cleans, info } = await run({ ...ALL_HERE }, [], false, { shared, files });
+    expect(cleans).toEqual(cleaned.length ? [`clean --locked ${cleaned.map((name) => `-p ${name}`).join(' ')}`] : []);
+    if (says) expect(info).toContain(says);
   }, 60_000);
 });
