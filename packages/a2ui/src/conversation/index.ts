@@ -13,7 +13,7 @@ import { createSurfaceBridge, type BridgeRequest, type SurfaceBridge } from '../
 import type { Catalog } from '../engine/catalog.js';
 import { MessageProcessor } from '../engine/processor.js';
 import { renderSurfaces, type SurfaceView } from '../renderer/mount.js';
-import type { ComponentImplementation, SurfacesOptions } from '../renderer/types.js';
+import type { ComponentImplementation } from '../renderer/types.js';
 import type { PageTools } from './tools.js';
 
 /**
@@ -36,7 +36,7 @@ export interface Outcome {
 }
 
 /** What draws the surfaces: `renderSurfaces`, or `hydrateSurfaces` of `@getforma/a2ui/adopt`. */
-type Draw = (processor: MessageProcessor<ComponentImplementation>, host: (surfaceId: string) => Element | undefined, options?: SurfacesOptions) =>
+type Draw = (processor: MessageProcessor<ComponentImplementation>, host: (surfaceId: string) => Element | undefined, options?: { label?: string }) =>
   { view(surfaceId: string): SurfaceView | undefined; dispose(): void; readonly served?: readonly Served[] };
 
 export interface ConversationOptions {
@@ -104,16 +104,14 @@ const MAX_ROUNDS = 8;
  */
 export function conversation(options: ConversationOptions): Conversation {
   const { place, tell, tools } = options;
-  const report = (message: string): void => globalThis.reportError?.(new Error(`conversation: ${message}`));
   const mark = [...place?.children ?? []].find(child => child.matches(MARK));
   const threadId = mark?.getAttribute('data-forma-thread') ?? options.threadId ?? '';
-  /** Why the page cannot hold a conversation at all. */
-  let dead = '';
-  if (!place) dead = '`place` is no element. The page needs the element that its server filled: <div data-forma-place="NAME"></div>.';
-  else if (threadId === '') dead = 'the place names no thread. Have the server write it (`Conversations::serve` of forma-a2ui), or pass `threadId`.';
-  else if (mark && options.threadId !== undefined && options.threadId !== threadId) dead = '`threadId` is another thread than the one that the server wrote into the place. Leave it out.';
-  else if (!options.hydrate && place.querySelector(FRAME)) dead = 'the place arrives drawn. Pass `hydrate: hydrateSurfaces`, from @getforma/a2ui/adopt.';
-  if (dead) report(dead);
+  /** Why the page cannot hold a conversation at all, for the developer. The README says more about each. */
+  const dead = !place ? '`place` is no element'
+    : threadId === '' ? 'the place names no thread: Conversations::serve writes it, or pass `threadId`'
+      : mark && options.threadId !== undefined && options.threadId !== threadId ? '`threadId` is not the thread of the place'
+        : !options.hydrate && place.querySelector(FRAME) ? 'the place arrives drawn: pass `hydrate: hydrateSurfaces`' : '';
+  if (dead) globalThis.reportError?.(new Error(`conversation: ${dead}`));
 
   const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [...options.catalogs] });
   const client = createAgUiClient({ url: options.url, families: [text(), activities(), snapshots(), interrupts(), ...(tools ? [tools.family] : [])], ...(options.fetch && { fetch: options.fetch }) });

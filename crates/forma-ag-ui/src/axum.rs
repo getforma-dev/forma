@@ -466,7 +466,11 @@ impl<O: Owner + Send> RunRequest<O> {
     /// # Errors
     ///
     /// A [`Rejection`], or the one of the owner's extractor, as a response.
-    pub async fn read<S>(endpoint: RunEndpoint, request: Request, state: &S) -> Result<Self, Response>
+    pub async fn read<S>(
+        endpoint: RunEndpoint,
+        request: Request,
+        state: &S,
+    ) -> Result<Self, Response>
     where
         S: Send + Sync,
         O: FromRequestParts<S>,
@@ -702,7 +706,10 @@ impl<O> RunRequest<O> {
     ///
     /// [`Rejection::ThreadNotYours`], an HTTP 403 with the code `THREAD_NOT_YOURS`.
     /// Nothing has been kept by then.
-    pub fn owning(self, owns: impl FnOnce(&O, &str) -> bool) -> Result<ThreadRequest<O>, Rejection> {
+    pub fn owning(
+        self,
+        owns: impl FnOnce(&O, &str) -> bool,
+    ) -> Result<ThreadRequest<O>, Rejection> {
         if owns(&self.owner, self.input.thread_id()) {
             Ok(ThreadRequest(self))
         } else {

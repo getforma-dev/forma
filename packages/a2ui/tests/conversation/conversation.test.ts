@@ -214,10 +214,10 @@ describe('what must not happen to a person', () => {
     vi.stubGlobal('reportError', (error: unknown) => errors.push(String(error)));
     const drawn = '<main><div data-forma-place="list"><section data-a2ui-surface="shopping"><p>Milk</p></section><template data-forma-thread="shopping.1f"></template></div><p id="notice" role="status"></p></main>';
     for (const [markup, more, says] of [
-      ['<main><p id="notice" role="status"></p></main>', {}, '<div data-forma-place="NAME"></div>'],
-      ['<main><div data-forma-place="list"></div><p id="notice" role="status"></p></main>', {}, 'Conversations::serve'],
-      [marked(), { threadId: 'orders.2a' }, 'another thread'],
-      [drawn, {}, 'hydrate: hydrateSurfaces'],
+      ['<main><p id="notice" role="status"></p></main>', {}, '`place` is no element'],
+      ['<main><div data-forma-place="list"></div><p id="notice" role="status"></p></main>', {}, 'Conversations::serve writes it, or pass `threadId`'],
+      [marked(), { threadId: 'orders.2a' }, 'not the thread of the place'],
+      [drawn, {}, 'pass `hydrate: hydrateSurfaces`'],
     ] as const) {
       const { agent, place, notice } = page(markup);
       const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, ...more, tell: tellPerson(notice, { reload: 'Reload' }) });

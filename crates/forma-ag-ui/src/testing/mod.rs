@@ -304,7 +304,10 @@ impl TestPage {
         let events = self.send(&input).await?;
         // To ask for the thread is no run of it, so the page still has the run that it had.
         let props = input.forwarded_props.as_ref();
-        if props.and_then(|props| props.pointer("/forma/replay")).is_none() {
+        if props
+            .and_then(|props| props.pointer("/forma/replay"))
+            .is_none()
+        {
             let is_over = matches!(events.last(), Some(Event::RunFinished(_)));
             self.last_run = is_over.then(|| input.run_id.clone());
         }

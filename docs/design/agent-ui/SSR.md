@@ -275,6 +275,23 @@ await client.run({ ...(held === undefined && { state: drawnFrom }), ...request, 
 
 A page without the mark makes no request.
 
+**Where the state is the server's, the document carries none, and the place carries the thread.** (F) `Conversations::serve` of `forma-a2ui` ([ARCHITECTURE.md](ARCHITECTURE.md) D55) writes the surfaces without `shows`, and after them one inert element into the conversation's own place:
+
+```html
+<template data-forma-thread="shopping.c1e2d79d7014b3baea2585a47034f633" data-label="Assistant" data-more></template>
+```
+
+| | |
+|---|---|
+| `data-forma-thread` | The id of the thread: the name that the page's handler gave it, and a digest over the owner and that name. The page sends it with each request, and the agent's route works the digest out again |
+| `data-label` | The label that the server drew the frames with, so the page cannot have another |
+| `data-more` | The thread has more than the document shows: a run is open or was cut, a question waits, words were said, a surface is on it that the screen does not make, such as one that a model wrote, or a surface of the screen could not be put into the document. Absent otherwise |
+| The page, `conversation` of `@getforma/a2ui/conversation` | Takes the frames over (with `hydrate: hydrateSurfaces`), and on `data-more` asks for the thread, waits while a run is open, and then asks for the screen as it is: what the thread has of a surface is its last run's, and the data of the application may have moved on. While a question is open it asks for no screen. Meanwhile a press or a sentence is not sent, and the person is told |
+| Without an answer | The page says that it may not show everything. It is not shut: the state is the server's, so its next press acts on the thread as it is, and the page is then sent all of it |
+| The first request | Carries no state and names no run, so it is painted in full, and the bridge keeps the nodes |
+
+A template element is inert: a browser parses what is in it and shows none of it. Both values are escaped as the walker escapes an attribute.
+
 ## 5. What it shares with every server-drawn page
 
 | Concern | The one owner | How a surface uses it |

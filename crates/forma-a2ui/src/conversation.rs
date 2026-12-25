@@ -131,8 +131,7 @@ pub trait Conversation: Send + Sync + Sized + 'static {
     ///
     /// A request that asks for the screen alone, as a page that was just opened does, is answered with
     /// [`screen`](Self::screen), and this is not called.
-    fn reply(&self, turn: &mut Turn<'_, Self>)
-        -> impl Future<Output = Result<(), Failed>> + Send;
+    fn reply(&self, turn: &mut Turn<'_, Self>) -> impl Future<Output = Result<(), Failed>> + Send;
 
     /// Your log. Whatever a conversation cannot do, or refuses, it says here, once: a store that fails, a state of
     /// another release, a screen that cannot be made or drawn, a state or a surface that is too large, a press that
@@ -377,7 +376,10 @@ impl<C: Conversation> Turn<'_, C> {
     #[must_use]
     pub fn said(&self) -> Option<&str> {
         let question = self.input.question();
-        match &question.filter(|_| self.page.asks == Asks::Question)?.content {
+        match &question
+            .filter(|_| self.page.asks == Asks::Question)?
+            .content
+        {
             UserMessageContent::String(text) => Some(text),
             UserMessageContent::Array(_) => None,
         }
@@ -418,7 +420,9 @@ impl<C: Conversation> Turn<'_, C> {
     pub async fn show(&mut self) -> Result<(), Failed> {
         let state = serde_json::to_value(&self.state).map_err(Failed::other)?;
         let catalogs = &self.page.catalogs;
-        let screen = self.app.screen(self.owner, &self.state, &self.entered, catalogs);
+        let screen = self
+            .app
+            .screen(self.owner, &self.state, &self.entered, catalogs);
         let screen = screen.await?;
         // All of it is made before any of it is sent: what does not fit leaves the thread and the page as they were.
         let before = self.surfaces.clone();
@@ -485,7 +489,8 @@ impl<C: Conversation> Turn<'_, C> {
             Value::Object(none) if none.is_empty() => C::State::default(),
             saved => C::State::deserialize(saved).unwrap_or_default(),
         };
-        let detail = format!("{what} is larger than a page reads, so it was not saved and not sent");
+        let detail =
+            format!("{what} is larger than a page reads, so it was not saved and not sent");
         self.app.failed(&Failure {
             code: "TOO_LARGE",
             thread_id: self.input.thread_id(),
@@ -969,9 +974,8 @@ impl<C: Conversation> Conversations<C> {
                 None => (Thread::default(), None),
             };
             let mut surfaces = PageSurfaces::of_thread(&thread);
-            drawn.has_more = thread.is_cut()
-                || !thread.interrupts().is_empty()
-                || !thread.entries().is_empty();
+            drawn.has_more =
+                thread.is_cut() || !thread.interrupts().is_empty() || !thread.entries().is_empty();
             let state: C::State = match thread.state_as() {
                 Ok(state) => state,
                 Err(unreadable) => {
@@ -1104,7 +1108,15 @@ mod tests {
     #[test]
     fn a_name_that_an_id_cannot_carry_is_carried_as_a_digest() {
         let long = "x".repeat(10_000);
-        for name in ["", "a.b", "list 42", "\u{0}", "\"><script>", "Größe", long.as_str()] {
+        for name in [
+            "",
+            "a.b",
+            "list 42",
+            "\u{0}",
+            "\"><script>",
+            "Größe",
+            long.as_str(),
+        ] {
             let id = ThreadId::of(&Session("ann"), name);
             let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || b"-_~.".contains(&byte);
             assert!(id.as_str().bytes().all(is_plain), "{id}");

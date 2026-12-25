@@ -354,7 +354,10 @@ impl<C: Conversation<Owner = Visitor>> Server<C> {
         let router = Router::new().route("/agent", self.talk.agent());
         let id = ThreadId::of(&visitor(who), name);
         let page = TestPage::new(router, "/agent").header("x-visitor", who);
-        SurfacePage::new(page.on_thread(id.as_str()).naming_runs(), vec![Arc::clone(&self.catalog)])
+        SurfacePage::new(
+            page.on_thread(id.as_str()).naming_runs(),
+            vec![Arc::clone(&self.catalog)],
+        )
     }
 
     async fn stored(&self, who: &str, name: &str) -> Option<Thread> {
@@ -409,7 +412,9 @@ fn run_error(events: &[Event]) -> Option<String> {
 
 async fn add(page: &mut SurfacePage, name: &str) -> Vec<Event> {
     page.write("orders", "/draft", name);
-    page.run(page.pressing("orders", "add")).await.expect("a run")
+    page.run(page.pressing("orders", "add"))
+        .await
+        .expect("a run")
 }
 
 /// Asks for the screen and nothing else, as a page does that was just opened.
@@ -438,18 +443,31 @@ async fn the_state_is_the_servers_so_a_press_in_an_older_tab_acts_on_the_list_as
     // of the thread, and the tab is sent all of it, because it does not name the thread's last run.
     assert_eq!(rows(&first), ["Milk"]);
     let events = add(&mut first, "Bread").await;
-    assert!(kinds(&events).contains(&"ACTIVITY_SNAPSHOT".to_owned()), "{:?}", kinds(&events));
+    assert!(
+        kinds(&events).contains(&"ACTIVITY_SNAPSHOT".to_owned()),
+        "{:?}",
+        kinds(&events)
+    );
     assert_eq!(rows(&first), ["Milk", "Eggs", "Bread"]);
     let all = json!({ "items": ["Milk", "Eggs", "Bread"] });
     assert_eq!(server.state("ann", "shopping").await, all);
     // A page that has the last run gets what changed, and no more.
     let events = add(&mut first, "Tea").await;
     let kinds = kinds(&events);
-    assert!(kinds.contains(&"ACTIVITY_DELTA".to_owned()) && !kinds.contains(&"ACTIVITY_SNAPSHOT".to_owned()), "{kinds:?}");
+    assert!(
+        kinds.contains(&"ACTIVITY_DELTA".to_owned())
+            && !kinds.contains(&"ACTIVITY_SNAPSHOT".to_owned()),
+        "{kinds:?}"
+    );
     assert_eq!(rows(&first), ["Milk", "Eggs", "Bread", "Tea"]);
 
     // Twenty times, each tab one press, with nothing awaited in between: nothing is lost, and nothing is done twice.
-    let mut expected = vec!["Milk".to_owned(), "Eggs".into(), "Bread".into(), "Tea".into()];
+    let mut expected = vec![
+        "Milk".to_owned(),
+        "Eggs".into(),
+        "Bread".into(),
+        "Tea".into(),
+    ];
     for round in 0..20 {
         for (tab, page) in [&mut first, &mut second].into_iter().enumerate() {
             let name = format!("{round}-{tab}");
@@ -457,7 +475,10 @@ async fn the_state_is_the_servers_so_a_press_in_an_older_tab_acts_on_the_list_as
             expected.push(name);
         }
     }
-    assert_eq!(server.state("ann", "shopping").await, json!({ "items": expected }));
+    assert_eq!(
+        server.state("ann", "shopping").await,
+        json!({ "items": expected })
+    );
     assert_eq!(rows(&second), expected);
     assert!(server.talk.app().log().is_empty());
 }
@@ -467,11 +488,20 @@ async fn a_state_that_a_request_carries_is_not_what_the_run_starts_from_and_is_n
     let server = shop();
     let mut tab = server.tab("ann", "shopping");
     say(&mut tab, "Milk").await;
-    for state in [json!({ "items": ["A secret"] }), json!({ "items": [] }), json!(7)] {
+    for state in [
+        json!({ "items": ["A secret"] }),
+        json!({ "items": [] }),
+        json!(7),
+    ] {
         let mut request = tab.saying("nothing");
         request.state = Some(state);
-        tab.run(request).await.expect("a state is not refused: it is not read");
-        assert_eq!(server.state("ann", "shopping").await, json!({ "items": ["Milk"] }));
+        tab.run(request)
+            .await
+            .expect("a state is not refused: it is not read");
+        assert_eq!(
+            server.state("ann", "shopping").await,
+            json!({ "items": ["Milk"] })
+        );
         assert_eq!(rows(&tab), ["Milk"]);
     }
 }
@@ -485,10 +515,16 @@ async fn a_thread_is_the_one_of_who_asks_and_a_person_has_as_many_as_the_applica
     let router = Router::new().route("/agent", server.talk.agent());
     let id = ThreadId::of(&visitor("ann"), "shopping");
     let left = TestPage::new(router.clone(), "/agent").header("x-visitor", "bob");
-    let mut left = SurfacePage::new(left.on_thread(id.as_str()), vec![Arc::clone(&server.catalog)]);
+    let mut left = SurfacePage::new(
+        left.on_thread(id.as_str()),
+        vec![Arc::clone(&server.catalog)],
+    );
     for request in [left.saying("Milk"), left.request()] {
         let refused = left.run(request).await.unwrap_err();
-        assert_eq!((refused.status, refused.code.as_str()), (403, "THREAD_NOT_YOURS"));
+        assert_eq!(
+            (refused.status, refused.code.as_str()),
+            (403, "THREAD_NOT_YOURS")
+        );
     }
     // A constant, and a name without its digest, are nobody's.
     for other in ["shopping", "thread-1", "shopping."] {
@@ -498,7 +534,11 @@ async fn a_thread_is_the_one_of_who_asks_and_a_person_has_as_many_as_the_applica
         assert_eq!(refused.code, "THREAD_NOT_YOURS", "{other}");
     }
     assert!(server.stored("bob", "shopping").await.is_none());
-    assert_eq!(server.talk.app().seen.lock().unwrap().len(), 1, "nothing of bob's ran");
+    assert_eq!(
+        server.talk.app().seen.lock().unwrap().len(),
+        1,
+        "nothing of bob's ran"
+    );
 
     // Bob has his own, and each name is a thread of its own, with odd names too.
     let mut bobs = server.tab("bob", "shopping");
@@ -509,12 +549,20 @@ async fn a_thread_is_the_one_of_who_asks_and_a_person_has_as_many_as_the_applica
         say(&mut other, name).await;
         assert_eq!(server.state("ann", name).await, json!({ "items": [name] }));
     }
-    assert_eq!(server.state("ann", "shopping").await, json!({ "items": ["A secret"] }));
+    assert_eq!(
+        server.state("ann", "shopping").await,
+        json!({ "items": ["A secret"] })
+    );
     // The same after a restart: nothing was kept for the ids.
     let again = ThreadId::of(&visitor("ann"), "shopping");
     assert_eq!(again, id);
     let html = server.document("ann", "shopping").await;
-    assert!(html.contains(&format!(r#"<template data-forma-thread="{id}" data-label="Assistant""#)), "{html}");
+    assert!(
+        html.contains(&format!(
+            r#"<template data-forma-thread="{id}" data-label="Assistant""#
+        )),
+        "{html}"
+    );
 }
 
 #[tokio::test]
@@ -524,7 +572,10 @@ async fn the_document_shows_the_thread_and_says_when_the_thread_has_more_than_it
     // A new visitor: the surface, the thread, and nothing more to ask for.
     let html = server.document("ann", "shopping").await;
     assert!(html.contains(r#"<div data-forma-place="orders"><section class="a2ui-surface" data-a2ui-surface="orders""#), "{html}");
-    assert!(html.contains("<template data-forma-thread=") && !html.contains(MORE), "{html}");
+    assert!(
+        html.contains("<template data-forma-thread=") && !html.contains(MORE),
+        "{html}"
+    );
     // No state travels in the document: the page sends none back.
     assert!(!html.contains(r#""shows""#), "{html}");
     assert_eq!(html.matches("<template data-forma-thread").count(), 1);
@@ -552,7 +603,9 @@ async fn the_document_shows_the_thread_and_says_when_the_thread_has_more_than_it
     assert_eq!(asks.questions().len(), 1);
     let asked = server.document("ann", "asks").await;
     assert!(html.contains(MORE) && asked.contains(MORE) && asked.contains("Milk"));
-    asks.run(asks.answering(&ResumeEntryStatus::Resolved, None)).await.unwrap();
+    asks.run(asks.answering(&ResumeEntryStatus::Resolved, None))
+        .await
+        .unwrap();
     assert_eq!(server.state("ann", "asks").await, json!({ "items": [] }));
     assert!(server.talk.app().log().is_empty());
 }
@@ -570,17 +623,34 @@ async fn a_surface_that_a_model_wrote_comes_back_with_the_thread() {
 
     let events = say(&mut tab, "plan").await;
     assert_eq!(kinds(&events).last().unwrap(), "RUN_FINISHED");
-    assert_eq!(tab.surface("plan").component("title").unwrap()["text"], "Monday: soup");
+    assert_eq!(
+        tab.surface("plan").component("title").unwrap()["text"],
+        "Monday: soup"
+    );
     // The document draws the screen, and says that the thread has more: the page then asks, and has the plan.
     let html = server.document("ann", "week").await;
-    assert!(html.contains("data-more") && html.contains("Milk") && !html.contains("Monday: soup"), "{html}");
+    assert!(
+        html.contains("data-more") && html.contains("Milk") && !html.contains("Monday: soup"),
+        "{html}"
+    );
     let mut loaded = server.tab("ann", "week");
     loaded.reload().await.unwrap();
-    assert_eq!(loaded.surface("plan").component("title").unwrap()["text"], "Monday: soup");
+    assert_eq!(
+        loaded.surface("plan").component("title").unwrap()["text"],
+        "Monday: soup"
+    );
     // A press on the plan is taken, also after the reload.
     let events = loaded.run(loaded.pressing("plan", "done")).await.unwrap();
     assert!(refused(&events).is_empty());
-    let seen = server.talk.app().seen.lock().unwrap().last().cloned().unwrap();
+    let seen = server
+        .talk
+        .app()
+        .seen
+        .lock()
+        .unwrap()
+        .last()
+        .cloned()
+        .unwrap();
     assert!(seen.contains("refused None"), "{seen}");
     assert!(server.talk.app().log().is_empty());
 }
@@ -600,7 +670,11 @@ async fn the_conversation_ends_the_run_and_nothing_that_was_changed_is_left_unsa
     // A state that was changed and not shown is not saved, and that is an error for the person and in the log.
     for words in ["forget to show", "change after show"] {
         let events = say(&mut tab, words).await;
-        assert_eq!(run_error(&events).as_deref(), Some("STATE_NOT_SHOWN"), "{words}");
+        assert_eq!(
+            run_error(&events).as_deref(),
+            Some("STATE_NOT_SHOWN"),
+            "{words}"
+        );
         assert_eq!(server.talk.app().codes(), ["STATE_NOT_SHOWN"], "{words}");
         assert_eq!(server.state("ann", "shopping").await, kept, "{words}");
     }
@@ -611,11 +685,18 @@ async fn the_conversation_ends_the_run_and_nothing_that_was_changed_is_left_unsa
     assert!(!format!("{events:?}").contains("the model is down"));
     let log = server.talk.app().log();
     assert_eq!(log.len(), 1);
-    assert!(log[0].starts_with("REPLY_FAILED in the thread shopping.") && log[0].ends_with("the model is down"), "{log:?}");
+    assert!(
+        log[0].starts_with("REPLY_FAILED in the thread shopping.")
+            && log[0].ends_with("the model is down"),
+        "{log:?}"
+    );
 
     // What the agent refuses for a reason of its own, in a run that ends in order.
     let events = say(&mut tab, "full").await;
-    assert_eq!((refused(&events), kinds(&events).last().unwrap().as_str()), (vec!["LIST_FULL".to_owned()], "RUN_FINISHED"));
+    assert_eq!(
+        (refused(&events), kinds(&events).last().unwrap().as_str()),
+        (vec!["LIST_FULL".to_owned()], "RUN_FINISHED")
+    );
     // The thread is whole after all of it.
     say(&mut tab, "Eggs").await;
     assert_eq!(rows(&tab), ["Milk", "Eggs"]);
@@ -628,14 +709,23 @@ async fn a_state_or_a_surface_that_is_too_large_is_refused_and_the_thread_goes_o
     let mut tab = server.tab("ann", "shopping");
     say(&mut tab, "Milk").await;
     let kept = json!({ "items": ["Milk"] });
-    for (words, ends) in [("huge", "RUN_ERROR"), ("wide", "RUN_ERROR"), ("huge, quietly", "RUN_FINISHED")] {
+    for (words, ends) in [
+        ("huge", "RUN_ERROR"),
+        ("wide", "RUN_ERROR"),
+        ("huge, quietly", "RUN_FINISHED"),
+    ] {
         let events = say(&mut tab, words).await;
         assert_eq!(kinds(&events).last().unwrap(), ends, "{words}");
         // The person is told, whichever way the agent took.
         let told = run_error(&events).into_iter().chain(refused(&events));
         assert_eq!(told.collect::<Vec<_>>(), ["TOO_LARGE"], "{words}");
         // Nothing of it was sent or saved, and the log heard of it once.
-        assert!(!kinds(&events).iter().any(|kind| kind.starts_with("STATE") || kind.starts_with("ACTIVITY")), "{words}");
+        assert!(
+            !kinds(&events)
+                .iter()
+                .any(|kind| kind.starts_with("STATE") || kind.starts_with("ACTIVITY")),
+            "{words}"
+        );
         assert_eq!(server.state("ann", "shopping").await, kept, "{words}");
         assert_eq!(server.talk.app().codes(), ["TOO_LARGE"], "{words}");
     }
@@ -662,9 +752,23 @@ async fn a_press_that_the_server_does_not_offer_is_seen_told_and_logged_and_what
     tab.write("orders", "/draft", "Eggs");
     let events = tab.run(tab.pressing("orders", "add")).await.unwrap();
     // The agent sees it, and does nothing of it.
-    let seen = server.talk.app().seen.lock().unwrap().last().cloned().unwrap();
-    assert!(seen.contains("pressed None refused Some(\"ACTION_NOT_ISSUED\")"), "{seen}");
-    assert_eq!(server.state("ann", "shopping").await, json!({ "items": [] }));
+    let seen = server
+        .talk
+        .app()
+        .seen
+        .lock()
+        .unwrap()
+        .last()
+        .cloned()
+        .unwrap();
+    assert!(
+        seen.contains("pressed None refused Some(\"ACTION_NOT_ISSUED\")"),
+        "{seen}"
+    );
+    assert_eq!(
+        server.state("ann", "shopping").await,
+        json!({ "items": [] })
+    );
     // The person is told, the log has it once, and the page has the screen as it is. This thread does not know the
     // surface of the page, so it takes none of its data: the page enters the word again, which its own test holds.
     assert_eq!(refused(&events), ["PRESS_REFUSED"]);
@@ -690,7 +794,8 @@ async fn a_press_that_the_server_does_not_offer_is_seen_told_and_logged_and_what
 }
 
 #[tokio::test]
-async fn whatever_fails_when_a_page_is_loaded_is_said_in_the_log_and_the_page_asks_for_what_it_lacks() {
+async fn whatever_fails_when_a_page_is_loaded_is_said_in_the_log_and_the_page_asks_for_what_it_lacks(
+) {
     const NO_SURFACE: &str = r#"<div data-forma-place="orders"><template data-forma-thread="#;
     const MORE: &str = " data-more></template>";
     let store = Arc::new(Faulty::default());
@@ -706,7 +811,10 @@ async fn whatever_fails_when_a_page_is_loaded_is_said_in_the_log_and_the_page_as
     store.no_save.store(true, Ordering::Relaxed);
     assert!(lacks(&server.document("ann", "shopping").await));
     let log = app.log();
-    assert!(log.len() == 1 && log[0].starts_with("STORE_FAILED") && log[0].contains("the disk is full"), "{log:?}");
+    assert!(
+        log.len() == 1 && log[0].starts_with("STORE_FAILED") && log[0].contains("the disk is full"),
+        "{log:?}"
+    );
     store.no_save.store(false, Ordering::Relaxed);
     assert!(!lacks(&server.document("ann", "shopping").await));
     assert!(app.log().is_empty());
@@ -715,7 +823,12 @@ async fn whatever_fails_when_a_page_is_loaded_is_said_in_the_log_and_the_page_as
     app.no_screen.store(true, Ordering::Relaxed);
     assert!(lacks(&server.document("ann", "shopping").await));
     let log = app.log();
-    assert!(log.len() == 1 && log[0].starts_with("SCREEN_FAILED") && log[0].ends_with("the database is down"), "{log:?}");
+    assert!(
+        log.len() == 1
+            && log[0].starts_with("SCREEN_FAILED")
+            && log[0].ends_with("the database is down"),
+        "{log:?}"
+    );
     // The page asks for it, and is told that it did not come. The log has that too.
     let mut tab = server.tab("ann", "shopping");
     let events = paint(&mut tab).await;
@@ -732,12 +845,17 @@ async fn whatever_fails_when_a_page_is_loaded_is_said_in_the_log_and_the_page_as
     assert_eq!(app.codes(), ["STATE_UNREADABLE"]);
     let mut tab = server.tab("ann", "later");
     let refused = tab.run(tab.saying("Milk")).await.unwrap_err();
-    assert_eq!((refused.status, refused.code.as_str()), (500, "STATE_UNREADABLE"));
+    assert_eq!(
+        (refused.status, refused.code.as_str()),
+        (500, "STATE_UNREADABLE")
+    );
     assert_eq!(app.codes(), ["STATE_UNREADABLE"]);
     assert_eq!(server.state("ann", "later").await, later);
 
     // A list that is larger than a document holds: the thread has it from before the cap, or from another route.
-    let large: Vec<String> = (0..9).map(|n| format!("{n}{}", "z".repeat(60_000))).collect();
+    let large: Vec<String> = (0..9)
+        .map(|n| format!("{n}{}", "z".repeat(60_000)))
+        .collect();
     let thread: Thread = serde_json::from_value(json!({ "state": { "items": large } })).unwrap();
     let id = ThreadId::of(&visitor("ann"), "large");
     store.save("ann", id.as_str(), None, &thread).await.unwrap();
@@ -752,17 +870,30 @@ async fn a_place_that_the_page_does_not_have_stops_the_server_before_it_listens(
     let store = || Arc::new(MemoryThreadStore::new()) as Arc<dyn ThreadStore>;
     let wrong = Server::start_at(Shop::default(), store(), &["order"]).err();
     let Some(StartError::Page(error)) = wrong else {
-        panic!("a place that the markup does not have was let through: {:?}", wrong.map(|error| error.to_string()));
+        panic!(
+            "a place that the markup does not have was let through: {:?}",
+            wrong.map(|error| error.to_string())
+        );
     };
     let says = error.to_string();
-    assert!(says.contains("RENDER-106") && says.contains("\"order\""), "{says}");
-    assert!(matches!(Server::start_at(Shop::default(), store(), &["orders", "side"]).err(), Some(StartError::Page(_))));
-    assert!(matches!(Server::start_at(Shop::default(), store(), &[]).err(), Some(StartError::NoPlace)));
+    assert!(
+        says.contains("RENDER-106") && says.contains("\"order\""),
+        "{says}"
+    );
+    assert!(matches!(
+        Server::start_at(Shop::default(), store(), &["orders", "side"]).err(),
+        Some(StartError::Page(_))
+    ));
+    assert!(matches!(
+        Server::start_at(Shop::default(), store(), &[]).err(),
+        Some(StartError::NoPlace)
+    ));
     assert!(Server::start_at(Shop::default(), store(), &["orders"]).is_ok());
 }
 
 #[tokio::test]
-async fn a_screen_that_waits_does_not_hold_up_another_page_and_a_drawing_runs_beside_the_requests() {
+async fn a_screen_that_waits_does_not_hold_up_another_page_and_a_drawing_runs_beside_the_requests()
+{
     let server = Arc::new(shop());
     let mut tab = server.tab("ann", "shopping");
     for n in 0..40 {
@@ -808,7 +939,10 @@ impl Conversation for Notes {
     async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
         if let Some(add) = turn.pressed("add") {
             let note = add.context["name"].as_str().unwrap_or_default();
-            self.table.lock().unwrap().push(format!("{}: {note}", turn.owner.0));
+            self.table
+                .lock()
+                .unwrap()
+                .push(format!("{}: {note}", turn.owner.0));
             turn.entered.set("orders", "draft", json!(""));
         }
         turn.show().await
@@ -820,9 +954,14 @@ impl Conversation for Notes {
 }
 
 #[tokio::test]
-async fn an_application_whose_data_is_elsewhere_has_no_state_and_each_page_is_brought_to_the_data_as_it_is() {
+async fn an_application_whose_data_is_elsewhere_has_no_state_and_each_page_is_brought_to_the_data_as_it_is(
+) {
     let server = Server::start(Notes::default(), Arc::new(MemoryThreadStore::new()));
-    let (mut ann, mut bob, mut cho) = (server.tab("ann", "notes"), server.tab("bob", "notes"), server.tab("cho", "notes"));
+    let (mut ann, mut bob, mut cho) = (
+        server.tab("ann", "notes"),
+        server.tab("bob", "notes"),
+        server.tab("cho", "notes"),
+    );
     for page in [&mut ann, &mut bob, &mut cho] {
         paint(page).await;
     }
@@ -830,10 +969,22 @@ async fn an_application_whose_data_is_elsewhere_has_no_state_and_each_page_is_br
     add(&mut bob, "Call the plumber").await;
     // Ann's page has her last run, so it gets changes: from what it shows to the table as it is, with bob's note.
     let events = add(&mut ann, "Water the plants").await;
-    let all = ["ann: Order tea", "bob: Call the plumber", "ann: Water the plants"];
+    let all = [
+        "ann: Order tea",
+        "bob: Call the plumber",
+        "ann: Water the plants",
+    ];
     assert_eq!(rows(&ann), all);
-    assert!(!kinds(&events).iter().any(|kind| kind.starts_with("STATE")), "{:?}", kinds(&events));
-    assert!(kinds(&events).contains(&"ACTIVITY_DELTA".to_owned()), "{:?}", kinds(&events));
+    assert!(
+        !kinds(&events).iter().any(|kind| kind.starts_with("STATE")),
+        "{:?}",
+        kinds(&events)
+    );
+    assert!(
+        kinds(&events).contains(&"ACTIVITY_DELTA".to_owned()),
+        "{:?}",
+        kinds(&events)
+    );
     // Cho has pressed nothing since the page came, and asks for the screen.
     paint(&mut cho).await;
     assert_eq!(rows(&cho), all);
@@ -866,7 +1017,10 @@ impl FromRef<App> for RunEndpoint {
 }
 
 /// A handler of the application's own, which refuses a visitor before any run and leaves the rest to the conversation.
-async fn own_agent(State(app): State<App>, request: RunRequest<Visitor>) -> Result<RunStream, Rejection> {
+async fn own_agent(
+    State(app): State<App>,
+    request: RunRequest<Visitor>,
+) -> Result<RunStream, Rejection> {
     const CLOSED: Rejection = Rejection::ByApplication {
         status: 403,
         code: "SHOP_CLOSED",
@@ -879,22 +1033,96 @@ async fn own_agent(State(app): State<App>, request: RunRequest<Visitor>) -> Resu
 }
 
 #[tokio::test]
-async fn an_application_that_has_outgrown_the_route_writes_its_own_handler_and_keeps_the_conversation() {
+async fn an_application_that_has_outgrown_the_route_writes_its_own_handler_and_keeps_the_conversation(
+) {
     let server = shop();
-    let router = Router::new().route("/agent", post(own_agent)).with_state(App { talk: server.talk.clone() });
+    let router = Router::new()
+        .route("/agent", post(own_agent))
+        .with_state(App {
+            talk: server.talk.clone(),
+        });
     let tab = |who: &str| {
         let id = ThreadId::of(&visitor(who), "shopping");
         let page = TestPage::new(router.clone(), "/agent").header("x-visitor", who);
-        SurfacePage::new(page.on_thread(id.as_str()).naming_runs(), vec![Arc::clone(&server.catalog)])
+        SurfacePage::new(
+            page.on_thread(id.as_str()).naming_runs(),
+            vec![Arc::clone(&server.catalog)],
+        )
     };
     let mut ann = tab("ann");
     say(&mut ann, "Milk").await;
     assert_eq!(rows(&ann), ["Milk"]);
     let mut mallory = tab("mallory");
     let refused = mallory.run(mallory.saying("Milk")).await.unwrap_err();
-    assert_eq!((refused.status, refused.code.as_str()), (403, "SHOP_CLOSED"));
+    assert_eq!(
+        (refused.status, refused.code.as_str()),
+        (403, "SHOP_CLOSED")
+    );
     // The store is the endpoint's: a route that deletes a conversation needs nothing else.
     let id = ThreadId::of(&visitor("ann"), "shopping");
-    server.talk.endpoint().store().delete("ann", id.as_str()).await.unwrap();
+    server
+        .talk
+        .endpoint()
+        .store()
+        .delete("ann", id.as_str())
+        .await
+        .unwrap();
     assert!(server.stored("ann", "shopping").await.is_none());
+}
+
+/// The lines of the README are from the example, which `e2e/agent-ui/served.test.mjs` runs in a browser.
+#[test]
+fn the_readme_shows_the_application_of_the_example() {
+    let read = |name: &str| {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
+        std::fs::read_to_string(path).expect("the file is there")
+    };
+    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let example = "../../e2e/agent-ui/served-page/server/src";
+    let example = [
+        read(&format!("{example}/main.rs")),
+        read(&format!("{example}/agent.rs")),
+    ];
+    let example = words(&example.join("\n"));
+    let readme = read("README.md");
+    let section = readme.split("## A conversation, in one trait").nth(1);
+    let section = section
+        .and_then(|it| it.split("\n## ").next())
+        .expect("a section");
+    let blocks: Vec<&str> = section
+        .split("```rust\n")
+        .skip(1)
+        .filter_map(|part| part.split("```").next())
+        .collect();
+    assert_eq!(blocks.len(), 5);
+    for block in blocks {
+        assert!(
+            example.contains(&words(block)),
+            "not in the example:\n{block}"
+        );
+    }
+    // The first screen of the README has the names that a reader needs to write both halves.
+    let first = readme
+        .split("## Build a surface")
+        .next()
+        .expect("the beginning");
+    for name in [
+        "type Owner",
+        "type State",
+        "screen",
+        "reply",
+        "failed",
+        "turn.show()",
+        "turn.said()",
+        "turn.pressed(",
+        "turn.refused()",
+        "turn.ask(",
+        "serve(&visitor",
+        "Setup {",
+        "talk.agent()",
+        "THREAD_NOT_YOURS",
+        "`()`",
+    ] {
+        assert!(first.contains(name), "{name}");
+    }
 }

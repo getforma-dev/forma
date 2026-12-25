@@ -9,6 +9,12 @@ cannot go out of order.
 pages are one application: a chat whose agent can book seats with a tool that the
 page runs, and deletes a report only after the person approved it.
 
+**Start with a conversation, if your agent draws into a page.** One trait holds it:
+[`Conversation` of `forma-a2ui`](../forma-a2ui/README.md#a-conversation-in-one-trait), with the state of a thread kept by
+the server, and the page's half in one call. This crate is what it stands on: the endpoint, the run, the thread store.
+Use it by itself for an agent that answers in words, for [the layer below a conversation](#the-layer-below-a-conversation),
+and for [a job with one run and no thread](#a-job-with-one-run-and-no-thread).
+
 ## The endpoint
 
 `RunRequest` is an Axum extractor that checks a request before anything runs.
@@ -410,6 +416,87 @@ when its thread is deleted ends with `THREAD_NOT_SAVED`, and does not bring it b
 **A page that still shows the conversation can bring a part of it back.** It sends its state with its next request, and that
 makes a new thread with the same id. So after a deletion close or reload the pages that have the thread open, or give the person
 a new thread id.
+
+## The layer below a conversation
+
+`forma_a2ui::conversation` is made of three things here, and a handler of your own can use each.
+
+**The state is the server's.** With `state_from_thread`, each run starts from the state that the thread has, and only a
+run changes it. What a request carries as `state` is not read: not checked, not compared, not kept. So the two warnings
+above about an older state do not apply: a tab that is older than its thread cannot save over it, and there is no bound
+to set for what a page may send.
+
+```rust
+    let endpoint = RunEndpoint::new(MemoryThreadStore::new()).state_from_thread();
+```
+
+Such a page says in another way that it has what the thread's last run left: it names that run as the `parentRunId` of
+its request. `input.page_shows(..)` is true only then, so a page that names an older run, or none, is sent everything
+again. `conversation` of `@getforma/a2ui/conversation` names it, and so does `TestPage::naming_runs` in a test.
+
+**Whose thread it is.** A thread id is the page's word. The store keeps threads by owner, so nobody reads the thread of
+another. But a page stays open when somebody else signs in on the same browser, and what is pressed there would be done to
+the thread of the new person. `owning` asks your code, and what reads the thread as your own data is only on what it
+gives:
+
+```rust
+async fn notes(request: RunRequest<Session>) -> Result<RunStream, Rejection> {
+    // An HTTP 403 `THREAD_NOT_YOURS` for a thread that is not theirs. Nothing was kept.
+    let request = request.owning(|session, thread_id| thread_id.starts_with(&session.user_id))?;
+    // The state of the thread as your type, and its default before the first run. A state of another release
+    // is an HTTP 500 `STATE_UNREADABLE`, and never an empty one that a run would save over the real one.
+    let notes: Notes = request.state()?;
+    request
+        .respond_as(move |session, _input, mut run| async move {
+            let words = format!("{} has {} notes.", session.user_id, notes.lines.len());
+            if run.text(new_id(), words).await.is_ok() {
+                let _ = run.complete().await;
+            }
+        })
+        .await
+}
+```
+
+`respond_as` is `respond` for work that needs to know who asked. `Thread::state_as` reads the same typed state in a
+handler that has the thread and no run, such as one that draws a page.
+
+## A job with one run and no thread
+
+A build or an import is one run. It wants what every request gets (the site it came from, the owner, the limits, one
+run at a time, the same refusals) and nothing of a thread. `NoThreadStore` keeps nothing: every thread is a new one, and
+no run leaves anything behind.
+
+```rust
+const NO_FILE: Rejection = Rejection::ByApplication {
+    status: 422,
+    code: "NO_FILE",
+    message: "There is no such file to import.",
+};
+
+async fn import(request: RunRequest<Session>) -> Result<RunStream, Rejection> {
+    // What can fail before the first event is done before `respond`. It is then an HTTP error, and no stream
+    // that starts and fails.
+    let file = uploaded(request.input()).ok_or(NO_FILE)?;
+    request
+        .respond(move |_, mut run| async move {
+            let done = format!("Imported {file}.");
+            if run.text(new_id(), done).await.is_ok() {
+                let _ = run.complete().await;
+            }
+        })
+        .await
+}
+
+fn jobs() -> Router {
+    let endpoint = RunEndpoint::new(NoThreadStore);
+    Router::new()
+        .route("/import", post(import))
+        .with_state(endpoint)
+}
+```
+
+Once `respond` is called the run has started, and what fails then ends it with `run.fail(..)`: a `RUN_ERROR` in the
+stream. So decide before it what can be decided before it.
 
 ## What counts of a request
 

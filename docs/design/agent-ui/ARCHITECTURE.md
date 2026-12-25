@@ -25,6 +25,8 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
   @getforma/a2ui:   generated ◀── engine ◀── renderer ◀── basic
                                     ▲            ▲
                                   bridge      adopt, inspector, testing, approvals
+                                    ▲            ▲
+                                    └ conversation ┘ ──▶ @getforma/ag-ui, at run time: the one entry that loads it (D55)
 
   define ◀── build        in Node only: they write files that a page then imports
 ```
@@ -32,7 +34,7 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
 | Rule | Held by |
 |---|---|
 | `@getforma/ag-ui` never imports `@getforma/a2ui`. Its base entry imports nothing. Only `@getforma/ag-ui/forma` imports `@getforma/core` | An import-graph test (FORMA-459; FORMA-473 extends it to `./forma`) |
-| `@getforma/a2ui/ag-ui` and `./approvals` import **types** from `@getforma/ag-ui` and nothing else. No other entry of `@getforma/a2ui` names `@getforma/ag-ui` | The same test, on the built files (FORMA-484) |
+| `@getforma/a2ui/ag-ui` and `./approvals` import **types** from `@getforma/ag-ui` and nothing else. `./conversation` is the one entry that imports `@getforma/ag-ui` at run time, in the three files of `conversation/` alone. No other entry names `@getforma/ag-ui`, and nothing in the package imports `./conversation` or a file of `conversation/` (D55) | The same test, on the source and on the built files (FORMA-484, FORMA-600) |
 | In `@getforma/a2ui` an arrow in the diagram is the only allowed import direction. `engine/` never touches the DOM. `renderer/` never imports `basic/` | A test per folder: `packages/a2ui/tests/engine/boundaries.test.ts` (FORMA-476), which also compiles `engine/` without the DOM's types; `packages/a2ui/tests/renderer/boundaries.test.ts` (FORMA-486) |
 | `inspector/` imports `engine/`, `renderer/`, and of `@getforma/core` only `untrack`. No other folder imports it | `packages/a2ui/tests/inspector/production.test.ts` (FORMA-525) |
 | `engine/` imports only signals and their owners from `@getforma/core`, and `renderer/` also `createList`. Only `basic/` imports what makes an element (`h`, compiled output) | The same tests |
@@ -44,7 +46,7 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
 
 **D1. The bridge imports types only.** A page that reads AG-UI without A2UI, or draws A2UI from another transport, loads one package. The bridge takes the client's store and events as arguments, so nothing but their types crosses.
 
-Entries. `@getforma/ag-ui`: `.` (the reader, the store and every event family, as named exports), `./forma` (the store as signals), `./testing`. `@getforma/a2ui`: `./engine` (`engine/` only, no DOM), `.` (`engine/`, `renderer/`), `./basic` (18 components and 14 functions), `./basic.css` (their stylesheet, which a page links and no script imports), `./views.json` (their compiled views, which a build copies for a server and no page loads, D42), `./ag-ui` (the bridge), `./approvals` (the forms for what an agent asks, for a page that has such an agent), `./adopt` (`hydrateSurfaces`, for a page that arrives drawn: [SSR.md](SSR.md)), and four that are never in a production page: `./define` (the vocabulary a catalog is declared in), `./build` (the generator, for Node), `./inspector` (the panel, D43) and `./testing`.
+Entries. `@getforma/ag-ui`: `.` (the reader, the store and every event family, as named exports), `./forma` (the store as signals), `./testing`. `@getforma/a2ui`: `./engine` (`engine/` only, no DOM), `.` (`engine/`, `renderer/`), `./basic` (18 components and 14 functions), `./basic.css` (their stylesheet, which a page links and no script imports), `./views.json` (their compiled views, which a build copies for a server and no page loads, D42), `./ag-ui` (the bridge), `./approvals` (the forms for what an agent asks, for a page that has such an agent), `./adopt` (`hydrateSurfaces`, for a page that arrives drawn: [SSR.md](SSR.md)), `./conversation` (`conversation`, which holds a page's conversation with an agent, with `tellPerson`, `askYesOrNo` and `pageTools`: D55), and four that are never in a production page: `./define` (the vocabulary a catalog is declared in), `./build` (the generator, for Node), `./inspector` (the panel, D43) and `./testing`.
 
 ## 3. `@getforma/ag-ui`
 
@@ -971,6 +973,8 @@ All paths are under `packages/a2ui/src/`.
 | `bridge/index.ts` | `createSurfaceBridge`: follows the store, knows whose a surface is and whether it can be trusted, and keeps what waits for the next request | FORMA-484 |
 | `bridge/repaint.ts`, `bridge/carriage.ts` | What takes a live surface to the state of a new full paint; the field names of [BRIDGE.md](BRIDGE.md), read and written in one place | FORMA-484 |
 | `approvals/forms.ts` | What the last run asked, as forms, and the answers on their way to the client: `renderInterrupts` | FORMA-517 |
+| `conversation/index.ts` | `conversation`, the entry `./conversation` (D55): the engine, the client and the bridge of one page, what a server drew, and the one door that every request goes through. `Outcome`. It sends no state, and names the last run that it has | FORMA-600 |
+| `conversation/person.ts`, `conversation/tools.ts` | `tellPerson` and `askYesOrNo`: a sentence for each outcome and each code of the two crates, and a question with two buttons; `pageTools`, a tool registry as a conversation takes it. Each is paid by a page that names it | FORMA-600 |
 | `approvals/response-schema.ts` | Which response schemas become a form, its fields, and whether an entry fits | FORMA-517 |
 | `inspector/inspect.ts`, `inspector/watch.ts` | `inspect`, which joins the parts; what listens to the client, the engine and the data of each surface, and lets everything through as it came | FORMA-525 |
 | `inspector/log.ts`, `inspector/meter.ts` | What is kept, as text and under caps; what a call built anew, changed in place and left alone, from the DOM alone | FORMA-525 |
@@ -1156,13 +1160,13 @@ Cost if wrong: `Sequencer` also guards `Run`, so a mistake in it would let both 
 | `src/patch.rs` | JSON Patch over the state and the activities the guard tracks, private. `count_values`: how many JSON values a page counts in one, as `countValues` in `packages/shared/json.ts` does | FORMA-466 |
 | `src/sse.rs`, `src/channel.rs` | `frame`, `KEEP_ALIVE`, `RESPONSE_HEADERS` (AS-23); `RunStream`, the SSE response of a run; `ChannelSink`, a bounded channel that is a `Sink`; `Canceller`; `ChannelError`. The channel is behind the `axum` feature | FORMA-466 |
 | `src/input.rs`, `src/limits.rs` | `parse_input`, `Rejection`; `Limits`: body size and time, messages read, rate, open runs; `RunBudget`, asked before a run starts (AS-14) | FORMA-467 |
-| `src/trust.rs`, `src/store.rs` | `TrustPolicy`, `DefaultTrustPolicy`, `Admitted`, `TrustedInput`, `Dropped`, `reads_as`, `result_reads_as`; `Thread`, `Entry`, `Origin`, `ThreadStore`, `Stored`, `StoreError`, `MemoryThreadStore` | FORMA-467; FORMA-520 adds the state, the activities and what a run keeps to `Thread` |
+| `src/trust.rs`, `src/store.rs` | `TrustPolicy`, `DefaultTrustPolicy`, `Admitted`, `TrustedInput`, `Dropped`, `reads_as`, `result_reads_as`; `Thread`, `Entry`, `Origin`, `ThreadStore`, `Stored`, `StoreError`, `MemoryThreadStore` | FORMA-467; FORMA-520 adds the state, the activities and what a run keeps to `Thread`. FORMA-600 adds the typed state (`state_as`, `Unreadable`), `Thread::last_run`, and `NoThreadStore`, which keeps nothing (D55) |
 | `src/replay.rs` | A thread as snapshots, and the request that asks for them. Private, behind the `axum` feature | FORMA-520 |
 | `src/record.rs` | `ThreadSink`, the sink of a run on a stored thread: what goes to the page also goes into the thread. Behind the `axum` feature | FORMA-467 |
-| `src/testing/` | `TestPage`, `Refused`: a page for the tests of a handler, and a recorded run sent again (D48). Behind the `testing` feature, which turns on `axum` | FORMA-526 |
+| `src/testing/` | `TestPage`, `Refused`: a page for the tests of a handler, and a recorded run sent again (D48). Behind the `testing` feature, which turns on `axum` | FORMA-526. FORMA-600 adds `naming_runs`, for a page that names the last run it has |
 | `src/interrupt.rs` | The interrupt outcome and the check of a resuming request, which a `Thread` keeps and asks | FORMA-472, and FORMA-474 joins it to the thread, FORMA-517 adds the approval state |
 | `src/audit.rs` | What is on record afterwards (D52): `Audit`, `AuditSink`, `JsonLines`, `AuditRecord` with its `AuditEvent`, `recorded_id`; `ToolUse`, which `TrustedInput::tool` gives; `PersonAction` | FORMA-519 |
-| `src/axum.rs` | `RunRequest`, the extractor; `RunEndpoint`, what a route needs; `Owner`; the refusal of cross-site requests | FORMA-467 |
+| `src/axum.rs` | `RunRequest`, the extractor; `RunEndpoint`, what a route needs; `Owner`; the refusal of cross-site requests | FORMA-467. FORMA-600 adds `RunEndpoint::state_from_thread` and `store`, `RunRequest::read` and `owning`, and `ThreadRequest` (D55) |
 | `examples/run_server.rs`, `examples/run_server/agent.rs` | The server the verification lane starts, with one route for each way a run can go; the guarded `POST /agent`, with two page tools and an approval | FORMA-466. FORMA-468 adds the scenarios it needs; FORMA-467 and FORMA-474 |
 
 ```rust
@@ -1383,6 +1387,7 @@ The crate is not a second engine. It checks and builds what our own server sends
 | `src/surface.rs`, `src/diff.rs` | `Surface`: components with their actions, and data; `diff`, `Difference` (D21) | FORMA-483 |
 | `src/action.rs`, `src/returned_data.rs` | `read_message`; `IssuedActions`, `decode_action`, `DecodedAction`, `ActionError` (AS-10); `read_data_model` (AS-15) | FORMA-483 |
 | `src/agui.rs` | The carriage of [BRIDGE.md](BRIDGE.md): `PageRequest`, what a request says about the page's surfaces; `PageSurfaces` and `SurfaceUpdate`, what takes the page to the next one | FORMA-484; FORMA-516 adds `page`, `add`, `written` and `unwritten`, for a surface that is written while its run is open |
+| `src/conversation.rs` | A conversation that the server holds (D55): the trait `Conversation`, `Conversations` with `serve`, `agent` and `run`, `Turn`, `Setup`, `ThreadId`, `Entered`, `Screen`, `Failed`, `Failure`. Behind the feature `conversation`, which turns on `server` and `agui` | FORMA-600. It adds `PageSurfaces::shown` to `src/agui.rs` |
 | `src/testing.rs` | `SurfacePage`: a `TestPage` that holds surfaces, types and presses (D48) | FORMA-526 |
 | `src/eval/`, `src/ssr/`, `src/server.rs` | Bindings and the functions that need no language data, with the browser's answers; a checked surface as HTML, with the paint beside it; the helper for a `forma-server` page. Their exports are in [SSR.md](SSR.md) section 10 | FORMA-508; FORMA-510; FORMA-512 |
 | `src/agent/` | The model kit. `rules.md` is the text that holds for every catalog; `tool.rs` the tool's schema; `model.rs` `Provider` and the messages; `draw.rs` `ModelKit`, `Drawing` and the loop; `answer.rs` what a model may send; `repair.rs` the report to it; `shape.rs` data without its values; `usage.rs` tokens; `recorded.rs` a provider for tests. For a screen that arrives while the model writes (D47): `stream.rs` `StreamingProvider`, `Piece` and the loop of `ModelKit::stream`; `reader.rs` what is complete in a text that is still arriving; `settle.rs` what takes a page from the surface it shows to another one; `rules-streaming.md` the two sentences that only a streaming kit adds | FORMA-514; FORMA-516 adds the four of D47 |
@@ -1794,6 +1799,92 @@ What `Validator` gives for a refused message:
 - A pattern is read as `RegExp` reads it with the `u` flag. The engine's own syntax, such as `(?i)`, `\A` or `[[:alpha:]]`, does not load, because a page could not run it. Look-around, a back-reference, `\p{...}`, `\0` and `\cA` do not load either, because the engine lacks them. What loads means the same as in ECMA-262, except that `\s` and `\S` know only ASCII whitespace.
 - The Basic Catalog compiles to 228 schemas in 0.4 ms. A small message is checked in 12 µs, and 1.6 MB of components in 48 ms (release build, Apple M-series).
 
+### 8.1 A conversation: one trait on the server, one call on the page
+
+**D55. A conversation is one trait on the server and one function on the page, and the state of a thread is the server's (FORMA-600).** The one complete application, the page that arrives drawn, had 178 lines of page script and 621 of server, and a table of twenty things to know before one copied it. Hardly any of it was about its list. Four reviews found faults in exactly that code.
+
+Two sketches were built on the same application and judged by two readers each: one who built a second application with each, and one who tried to break them. "One thing" owned the conversation on both sides. "Small parts" gave five parts that fit. Both judges ranked them alike: one owner on the server, because every step that could be left out there was a compile error or seen at the next press, and the smaller parts on the page, because each refusal was a value. Neither could be merged: in both an older tab saved its list over a newer one, a page left open saved one person's list for the next, and a list that the agent stored past its own bound was dead for good. All three had one cause, which neither sketch touched.
+
+| Decided | Why | Weighed and not taken |
+|---|---|---|
+| **The state is the server's.** It is loaded from the thread, `reply` changes it, and `Turn::show` saves it. `RunEndpoint::state_from_thread` drops the `state` of a request before any policy sees it | In both sketches the page held the state and sent it with each press. From that came the older tab, the next person, the bound for what a page may send, the state in the document, and the dead list. Now a press in an older tab acts on the list as it is, and there is no bound to forget | A bound and a version for the page's state. That mends each fault and keeps the cause |
+| **A page says with `parentRunId` that it has the thread's last run.** `TrustedInput::page_shows` is true only then | Without the state, something else has to say whether a change can be sent or all of it has to be. The standard has the member for the run that a request follows. It holds for an application without a state too. A client that names none is sent everything | To compare the state that the page holds, as before: it is the page's word again, and an application with `()` has none. A counter in the document: one more thing that a page has to carry |
+| **A change is made from the thread's own record**, with the data that the page returned in place of what was sent: `PageSurfaces::shown` | Both sketches drew the old screen again from a state. For an application whose rows are in a database that is the new screen, so no change went out. The record is what was sent, wherever the data is | To paint in full for an application without a state: right, and it sends every row at every press |
+| **On the server one trait, `Conversation`, with five members and no default**: `Owner`, `State`, `screen`, `reply`, `failed` | What only the application knows. Leaving one out does not compile. The policy, the order of state, keep and send, and the end of the run are not the application's to write, so they cannot be forgotten in silence | Parts that return what the next one takes (the other sketch): two omissions of one line each compiled and failed without a word |
+| **`Turn::show` is the one way from the state to the page**: it makes every update, then sends the state, keeps, and sends. What is too large is refused there, with the thread and the page as they were and `turn.state` put back | A thread never holds what cannot be shown, so a conversation is never dead. The log hears it once and the person is told | A bound that the application writes (`allows`): both judges stored a state past it, in both sketches |
+| **The library ends the run when `reply` returns**, with the questions of `turn.ask` or as a success. A state that was changed and not shown ends it with `STATE_NOT_SHOWN`. A request for the screen alone is answered with `screen`, and `reply` is not called | Nobody can forget to end a run, and a model is not asked what it thinks of a page load | `turn.complete()` (the first sketch): leaving it out compiled, and the person read "try again" after an answer that had worked |
+| **What was not done in a run that ended in order is one custom event**, `forma.conversation.refused` with a code: a press that the thread does not offer, what is too large, and `turn.refuse` of the application | `RUN_ERROR` says that the run failed, and marks the thread as cut. The page keeps what the person typed for each of them | An HTTP error before the run (`refuse` of the first sketch): one more member, and no way for an agent that decides late |
+| **Whose thread is not asked of the application.** The page's handler names a thread, the id is that name and a digest over owner and name, and the agent's route works the digest out again: `THREAD_NOT_YOURS` | A person may have many threads, the ids are the same after a restart, and nothing is kept for them. `ThreadId::kept("constant")` of the first sketch compiled, and saved one person's list for another | A map of ids that the application keeps: twelve lines that both judges copied, lost at a restart |
+| **The page's handler stays the application's**, with one call, `Conversations::serve`. The page is rendered once before the server listens, with every place filled | Its props come from its own database and its own sign-in. A wrong name of a place was a 500 at each load in both sketches | `type Page` and a synchronous `page()` in the trait (the first sketch) |
+| **The place says when the thread has more than the document**: a run that is open or was cut, a question, words, a surface that the screen does not make, or one that could not be put into the document. The page then asks, and after the thread for the screen as it is | A surface that a model wrote and the words were gone after a reload in both sketches. What the thread has of a surface is its last run's, and a database may have moved on | To serve every surface of the thread: a model's surface has no state to draw it from |
+| **On the page one function, `conversation(options)`**, an entry of its own. `url`, `catalogs`, `place` and `tell` are required. `say`, `send` and `answer` give an `Outcome` with a `kind`, and `tell` gets each | One door, with busy and asked checked in it, and no way round it but the client itself. A page cannot leave out where the person is told. `kind` and not `became`: the word a reader guesses | `true` or `false` and sentences as the interface (the first sketch) |
+| **`tellPerson`, `askYesOrNo` and `pageTools` are functions of their own, and the takeover is an option that the page names** (`hydrate: hydrateSurfaces`) | A page that says everything itself, has no tools, or is not drawn by a server does not carry them. A drawn place without the option is told to the person and reported to the developer | One size (the first sketch): 4,169 bytes for a page without server drawing |
+| **Nothing throws while the page's script loads, and what a person typed is never lost** | A page without its place or its thread tells the person and reports to the developer, and its islands start. A field keeps its words through a refused press, a failed request and an answer that emptied it meanwhile | To throw, with words that say what to write: the islands of the page did not start |
+| **`./conversation` imports `@getforma/ag-ui` at run time, and nothing else in the package may.** Nothing imports the entry | One owner on the page needs the client. D1 holds for every other entry, so a page that draws A2UI from another transport still loads one package | A third package for it |
+| **The parts stay public as they are**, and the layer between is in `forma-ag-ui`: `RunRequest::owning`, `ThreadRequest` with the typed state, `NoThreadStore` | An application that outgrows the trait keeps the compile errors. A job with one run and no thread, such as an import, has the checks of a request and the same refusals, and fails before its first event with an HTTP error | To hide the store and the bridge behind the trait |
+
+```ts
+// @getforma/a2ui/conversation
+function conversation(options: ConversationOptions): Conversation;
+interface ConversationOptions {
+  url: string; catalogs: readonly Catalog[]; place: Element | null; tell(outcome: Outcome): void;   // required
+  hydrate?: typeof hydrateSurfaces; placeOf?(surfaceId: string): Element | undefined;
+  threadId?: string; label?: string; tools?: PageTools; fetch?: typeof fetch;
+}
+interface Conversation {
+  readonly threadId: string;
+  say(words: string): Promise<Outcome>;
+  send(asks?: BridgeRequest, more?: Partial<RunRequest>): Promise<Outcome>;
+  answer(entries: readonly ResumeEntry[]): Promise<Outcome>;
+  readonly opened: Promise<Outcome>;
+  readonly client: AgUiClient; readonly processor: MessageProcessor; readonly bridge: SurfaceBridge; readonly surfaces;
+  dispose(): void;
+}
+interface Outcome { kind: 'done' | 'busy' | 'asked' | 'refused' | 'cut' | 'failed' | 'waiting' | 'behind' | 'missing'; code?: string; status?: number; result?: RunResult }
+function tellPerson(element: Element, words?: Partial<PersonWords>): (outcome: Outcome) => void;
+function askYesOrNo(talk: Pick<Conversation, 'client' | 'answer'>, element: Element, words?: Partial<YesOrNoWords>): () => void;
+function pageTools(registry: ToolRegistry): PageTools;
+```
+
+```rust
+// forma_a2ui::conversation, feature `conversation`
+pub trait Conversation: Send + Sync + Sized + 'static {
+    type Owner: Owner + Send + Sync + 'static;
+    type State: Serialize + DeserializeOwned + Default + Send + Sync + 'static;
+    fn screen(&self, owner: &Self::Owner, state: &Self::State, entered: &Entered, catalogs: &[Arc<Catalog>]) -> impl Future<Output = Result<Screen, Failed>> + Send;
+    fn reply(&self, turn: &mut Turn<'_, Self>) -> impl Future<Output = Result<(), Failed>> + Send;
+    fn failed(&self, failure: &Failure<'_>);
+}
+impl<C: Conversation> Conversations<C> {
+    pub fn new(app: C, setup: Setup<'_>) -> Result<Self, StartError>;          // before the server listens
+    pub async fn serve(&self, owner: &C::Owner, thread: &str, ctx: RenderCtx) -> RenderCtx;   // in the page's handler
+    pub fn agent<S>(&self) -> MethodRouter<S>;                                  // the agent's route
+    pub async fn run(&self, request: RunRequest<C::Owner>) -> Result<RunStream, Rejection>;
+    pub fn endpoint(&self) -> &RunEndpoint;   pub fn app(&self) -> &C;   pub fn catalogs(&self) -> &[Arc<Catalog>];
+}
+pub struct Setup<'a> { pub catalogs, pub manifest, pub file, pub page, pub places, pub origin, pub path, pub label, pub locale, pub endpoint, pub policy }
+impl<C: Conversation> Turn<'_, C> {   // pub: owner, state, entered, input, page, run, surfaces
+    pub fn said(&self) -> Option<&str>;   pub fn pressed(&self, name: &str) -> Option<&DecodedAction>;   pub fn refused(&self) -> Option<&ActionError>;
+    pub async fn show(&mut self) -> Result<(), Failed>;   pub async fn say(&mut self, words: impl Into<String>) -> Result<(), Failed>;
+    pub fn ask(&mut self, questions: impl IntoIterator<Item = Interrupt>);   pub fn refuse(&mut self, code: &'static str);
+    pub async fn remove(&mut self, surface_id: &str) -> Result<(), Failed>;
+    pub fn shown(&mut self) -> Validator;   pub async fn write(..) -> Result<(), Failed>;   pub async fn written(..) -> Result<(), Failed>;
+}
+impl ThreadId { pub fn of(owner: &impl Owner, name: &str) -> Self;   pub fn is_of(owner: &impl Owner, id: &str) -> bool;   pub fn as_str(&self) -> &str }
+pub const REFUSED: &str = "forma.conversation.refused";
+
+// forma-ag-ui
+impl RunEndpoint { pub fn state_from_thread(self) -> Self;   pub fn store(&self) -> Arc<dyn ThreadStore> }
+impl<O> RunRequest<O> { pub async fn read<S>(endpoint: RunEndpoint, request: Request, state: &S) -> Result<Self, Response>;   pub fn owning(self, owns: impl FnOnce(&O, &str) -> bool) -> Result<ThreadRequest<O>, Rejection> }
+impl<O> ThreadRequest<O> { pub fn owner(&self) -> &O;   pub fn input(&self) -> &TrustedInput;   pub fn state<S>(&self) -> Result<S, Rejection>;   pub async fn respond(..);   pub async fn respond_as(..) }
+impl Thread { pub fn state_as<S>(&self) -> Result<S, Unreadable>;   pub fn last_run(&self) -> Option<&str> }
+pub struct NoThreadStore;   pub struct Unreadable;   // Rejection::ThreadNotYours (403), Rejection::StateUnreadable (500)
+```
+
+The example, measured as the sketches were: the page script went from 136 lines of code to 22, of which 5 are marks for tests, and what the server writes beside the surface, the agent and the start of a `forma-server` application from about 280 to 60. Its table of things to know went from twenty rows to seven.
+
+What is left open. A route that bundles `./conversation` has about 70,300 bytes of agent UI code where a page may have 68,500, because what was the application's own script is now the package's, so the example allows it in its build, as it allows the bytes of core. A build that gave a route the allowance of each entry of `ADDED_ENTRIES` that it bundles would end both. A surface that leaves the screen is not removed by `show`: the agent calls `turn.remove`. And a thread is made by the first load of a page, so a person can make as many as there are names: the store's own bounds hold them, as before.
+
 ## 9. Byte plan
 
 The ceiling is 68,500 bytes of JavaScript, gzip, for a page that loads both packages with all 18 components: every event family, `@getforma/ag-ui/forma`, `@getforma/a2ui`, `./basic` and `./ag-ui`. `@getforma/core` is not counted. The inspector, the testing entries, the stylesheet, `./approvals` and `./adopt` are not in that page. The stylesheet has a ratchet of its own in `scripts/agent-ui-size.json`, measured as the file a page links: 22,898 bytes, 4,866 gzip.
@@ -1841,6 +1932,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 - A group takes from the reserve only with a note in the pull request that does it.
 - Gate G3 (FORMA-499) passed with this ceiling and left it as it is. A page with everything is less than a third of that of the official renderer for Lit, as the [benchmark](../../../bench/agent-ui/README.md) measures it. What comes next, such as reasoning and subagents, has 318 bytes and what it can take out.
 - `./approvals` may add 4,700 bytes gzip to the page that has everything else (its measure moves by about 30 with changes elsewhere, because the two share chunks) (`ADDED_ENTRIES` in `scripts/agent-ui-size.mjs`).
+- `./conversation` may add 2,800 bytes gzip to the page that has everything else, and adds 2,645 (`ADDED_ENTRIES`, D55). On a page that has the same parts by hand `conversation` alone is 1,575, `tellPerson` 866, `askYesOrNo` 202, and `pageTools` 1,532 on a page that calls it. A page that does not import the entry pays nothing: the page of the gate is byte for byte what it was.
 - `./adopt` may add 2,000 bytes gzip to the page that has everything else, and adds 1,957 (`ADDED_ENTRIES`, [SSR.md](SSR.md) section 8): 1,572 as FORMA-511 built it, and the two things of D50. A page that does not import it pays 191 bytes gzip for what makes the takeover possible, from the reserve. Each part measured alone: the late functions in the engine and in a binding 71, the kernel's second look at what a server left out 68, the frame that `mount.ts` takes in place of making one 44, the bridge's `served` 18, and the mark of a component without a view 12.
 
 ### 9.1 What the ceiling of 48,000 left
@@ -1950,4 +2042,5 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-522 | New files `families/reasoning.ts` and `families/subagents.ts`, and reasoning chunks in `chunks.ts` | The other families, `sequence.ts` |
 | FORMA-523 | `callFunction` when `execute` is absent | The engine |
 | FORMA-525 | `src/inspector/` (D43). It reads `onReport`, `SurfaceView.instances`, `ComponentModel.definition` and the data, and puts a function before `run`, `processMessages`, `complete`, `settle` and `DataModel.set` | The engine, the renderer, the client |
+| FORMA-600 | `conversation/` in `@getforma/a2ui` and `src/conversation.rs` in `forma-a2ui`, over the parts as they are (D55). It adds a mode to `RunEndpoint`, a step between `RunRequest` and `respond`, a store, and one method to `PageSurfaces` | The bridge, the families, the client, `run.rs`, the model kit |
 | FORMA-532 | Fuzz targets and property tests over the parsers, in `fuzz/agent-ui/`, `crates/*/tests/support/fuzz.rs` and `packages/*/tests/fuzz/` (D44) | Hand-written package sources, apart from the fix of what is found |

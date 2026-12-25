@@ -18,3 +18,4 @@
 - `limits.maxPatchedValues` holds for the snapshot of a state too, and a text counts one more for every 16 characters (FORMA-520). A state goes back with every request, so a page does not take one that no server would.
 - `@getforma/ag-ui/testing` (FORMA-526): `scriptAgent` is an agent that a test writes down, with silences under the clock of the test, cuts, refusals and answers that never end. `recordedAnswers` plays a run that the inspector recorded. It takes the place of `replayFetch`.
 - With the results of its tools a page says why each one ran: `forwardedProps.forma.consent`, from the records of the registry (FORMA-519). A server may put it on record. What the application sets under `forwardedProps` stays, and `forma` holds both.
+- A page that an agent draws into holds its conversation with `conversation` of `@getforma/a2ui/conversation`, which is made of this package: the README says where each begins.

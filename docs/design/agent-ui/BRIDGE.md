@@ -276,6 +276,7 @@ Undo is done on the page: it sends the earlier state as `state`, the current one
 
 - A `CUSTOM` event named `forma.a2ui`, with the value `{"version": 1, "messages": [...]}`, is reserved for `callRendererFunction` and `agentFunctionResponse` (section 5). A client that does not know the name ignores the event (S, `agui/docs/spec/1.0/events/passthrough.mdx:54-57`).
 - Step details use `metadata.forma`, and input the server dropped is named in a `CUSTOM` event `forma.input.dropped`. Neither carries A2UI.
+- A `CUSTOM` event named `forma.conversation.refused`, with the value `{"version": 1, "code": "..."}`, says that something was not done in a run that came to its end all the same ([ARCHITECTURE.md](ARCHITECTURE.md) D55): `PRESS_REFUSED` for a press that the thread does not offer (3.2), `TOO_LARGE` for a state or a surface that is larger than a page reads, or a code of the application's own agent. The page tells the person, and keeps what they typed. A client that does not know the name sees a run that finished.
 
 ### 4.5 `replay`
 
@@ -288,6 +289,21 @@ A page that was just opened knows its thread's id and nothing else. It asks for 
 While another run is open the answer is `THREAD_BUSY`. The page asks again and waits longer each time, up to 5 seconds, because each request counts against the limit of its owner ([SECURITY.md](SECURITY.md) section 6).
 
 **Back and Forward in the browser are two halves.** The page's own: one history entry for each state it showed, with `history.pushState(state, '')`, and what to do on `popstate`. Ours: `paint` with the state of the entry, and `shows` with the present one. The answer is the difference. The thread then has the surface that the person went back to, so a reload shows it too. The conversation does not go back: what was said was said.
+
+### 4.6 A thread whose state is the server's
+
+A server may keep the state of a thread to itself (`RunEndpoint::state_from_thread`, and every `Conversation` of `forma-a2ui`: [ARCHITECTURE.md](ARCHITECTURE.md) D55). Then:
+
+| | |
+|---|---|
+| `state` in a request | Not read: not checked, not compared, not kept. The run starts from the state of the thread. A page of `conversation` sends none |
+| Whether the page has what the thread sent last | It says so with the standard's `parentRunId`: the id of the last run of this thread that it has all of. The claim of 4.1 holds when that is the thread's last run, and the page has all that was said. A page that names an older run, or none, is painted in full. A replay is no run of the thread, so a page still names the run that it had before one |
+| `forma.surface.shows` | Not needed, and not read against a state of the page |
+| The old surface, for the difference | Not built from a state: it is what the runs of the thread sent of it, with the data that the page returned in place of what was sent (`PageSurfaces::shown`). So what a person typed since is in it, and the difference is right where the screen shows data that the thread does not hold |
+| `STATE_SNAPSHOT` | Sent when the state changed, and to a page that does not have the thread's last run. An application without a state sends none |
+| `forma.paint` | The screen of the state that the thread has. Undo is the application's own action, on its own data |
+
+A standard client reads all of it: it sends its state, which is not read, names no run, and is painted in full each time.
 
 ## 5. Every A2UI message and its carriage
 

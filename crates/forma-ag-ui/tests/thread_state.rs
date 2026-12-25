@@ -105,7 +105,10 @@ async fn a_page_has_what_the_thread_sent_last_only_when_it_names_the_last_run() 
     let of_another_thread = server.last_input().run_id().to_owned();
     for parent in ["no-such-run", "", of_another_thread.as_str()] {
         server
-            .run("ada", &with(ask("t", "x"), json!({ "parentRunId": parent })))
+            .run(
+                "ada",
+                &with(ask("t", "x"), json!({ "parentRunId": parent })),
+            )
             .await;
         assert!(!shows(&server), "{parent}");
     }
@@ -161,11 +164,21 @@ async fn a_thread_of_somebody_else_is_refused_and_a_state_that_does_not_read_is_
         .with_state(Shared(endpoint, Arc::clone(&seen)));
     let post = |user: &'static str, input: Value| {
         let router = router.clone();
-        async move { router.oneshot(request(user, input.to_string())).await.unwrap() }
+        async move {
+            router
+                .oneshot(request(user, input.to_string()))
+                .await
+                .unwrap()
+        }
     };
 
     // The thread of another person: nothing ran, and nothing was kept under either name.
-    refused(post("bob", ask("ada-list", "Milk")).await, 403, "THREAD_NOT_YOURS").await;
+    refused(
+        post("bob", ask("ada-list", "Milk")).await,
+        403,
+        "THREAD_NOT_YOURS",
+    )
+    .await;
     assert!(seen.lock().unwrap().is_empty());
     assert!(store.load("bob", "ada-list").await.unwrap().is_none());
 
@@ -177,7 +190,12 @@ async fn a_thread_of_somebody_else_is_refused_and_a_state_that_does_not_read_is_
     let later = json!({ "lists": [{ "name": "Party" }] });
     let thread: Thread = serde_json::from_value(json!({ "state": later })).unwrap();
     store.save("ada", "ada-party", None, &thread).await.unwrap();
-    refused(post("ada", ask("ada-party", "Milk")).await, 500, "STATE_UNREADABLE").await;
+    refused(
+        post("ada", ask("ada-party", "Milk")).await,
+        500,
+        "STATE_UNREADABLE",
+    )
+    .await;
     assert_eq!(seen.lock().unwrap().len(), 1);
     let stored = store.load("ada", "ada-party").await.unwrap().unwrap();
     assert_eq!(stored.thread.state(), Some(&later));
@@ -187,13 +205,16 @@ async fn a_thread_of_somebody_else_is_refused_and_a_state_that_does_not_read_is_
 
 #[tokio::test]
 async fn a_job_without_a_thread_has_the_checks_of_a_request_and_keeps_nothing() {
-    let jobs = Server::new(RunEndpoint::new(NoThreadStore), |input, mut run| async move {
-        // Nothing of an earlier job is here.
-        assert!(input.history().len() <= 1, "{:?}", input.history());
-        let id = format!("done-{}", input.run_id());
-        run.text(id, "Imported 3 rows.").await.unwrap();
-        run.complete().await.unwrap();
-    });
+    let jobs = Server::new(
+        RunEndpoint::new(NoThreadStore),
+        |input, mut run| async move {
+            // Nothing of an earlier job is here.
+            assert!(input.history().len() <= 1, "{:?}", input.history());
+            let id = format!("done-{}", input.run_id());
+            run.text(id, "Imported 3 rows.").await.unwrap();
+            run.complete().await.unwrap();
+        },
+    );
     // The same thread id twice, and the same run id twice: each is a job of its own.
     let job = ask("import", "start");
     for _ in 0..2 {
@@ -204,12 +225,19 @@ async fn a_job_without_a_thread_has_the_checks_of_a_request_and_keeps_nothing() 
     assert_eq!(jobs.runs(), 2);
     // A page that asks for the thread gets an empty one.
     let events = events(jobs.post("ada", &replay("import")).await).await;
-    assert!(events.iter().all(|event| event["type"] != "TEXT_MESSAGE_CONTENT"), "{events:?}");
+    assert!(
+        events
+            .iter()
+            .all(|event| event["type"] != "TEXT_MESSAGE_CONTENT"),
+        "{events:?}"
+    );
 
     // The refusals are the ones of every endpoint.
     let cross = request("ada", job.to_string());
     let (mut parts, body) = cross.into_parts();
-    parts.headers.insert("sec-fetch-site", "cross-site".parse().unwrap());
+    parts
+        .headers
+        .insert("sec-fetch-site", "cross-site".parse().unwrap());
     let cross = axum::http::Request::from_parts(parts, body);
     refused(jobs.send(cross).await, 403, "CROSS_SITE").await;
     let no_owner = axum::http::Request::post("/agent")
@@ -220,7 +248,12 @@ async fn a_job_without_a_thread_has_the_checks_of_a_request_and_keeps_nothing() 
         .body(axum::body::Body::from(job.to_string()))
         .unwrap();
     assert_eq!(jobs.send(no_owner).await.status(), 401);
-    refused(jobs.post("ada", &json!({ "threadId": 7 })).await, 422, "INVALID_INPUT").await;
+    refused(
+        jobs.post("ada", &json!({ "threadId": 7 })).await,
+        422,
+        "INVALID_INPUT",
+    )
+    .await;
     let with_state = with(ask("import", "start"), json!({ "state": { "rows": 3 } }));
     refused(jobs.post("ada", &with_state).await, 422, "STATE_REFUSED").await;
 }
