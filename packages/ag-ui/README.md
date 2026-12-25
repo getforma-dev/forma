@@ -83,6 +83,7 @@ This is the whole of it. The agent can book seats with a tool that the page runs
 `askThePerson` and `decide` are your own dialogs, described below.
 
 ```ts
+// chat.ts
 import {
   createAgUiClient, createToolRegistry, interrupts, resume, selectInterrupts, selectPendingToolCalls, snapshots, text, tools,
   type RunRequest, type RunResult,
@@ -284,6 +285,96 @@ The server decides what a payload means. Here `approved: true` says yes, and `ca
 - Without `interrupts()` the client does not hold the next request back, and the server asks again each time.
 
 These hold for a server with `forma-ag-ui`. Another one may not know an answer that comes again.
+
+## Test your page without an agent
+
+`scriptAgent` is an agent that a test writes down: one answer for each request, over the real stream. This tests the chat
+above, with its own client, and needs no model, no server and no browser:
+
+```ts
+// chat.test.ts
+import { afterEach, expect, it, vi } from 'vitest';
+import { cut, hang, message, pause, scriptAgent } from '@getforma/ag-ui/testing';
+import { say, tryAgain } from './chat.js';
+
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+it('sends the question again after the connection was lost', async () => {
+  const agent = scriptAgent([...message('m1', 'There a'), cut], message('m2', 'There are two seats.'));
+  vi.stubGlobal('fetch', agent.fetch);
+
+  expect((await say('Are there seats?')).status).toBe('truncated');
+  expect((await tryAgain()).status).toBe('finished');
+  const [first, second] = agent.requests;
+  expect(second?.messages).toEqual(first?.messages);
+});
+
+it('waits for an agent that thinks, and not for one that is gone', async () => {
+  vi.useFakeTimers();
+  const agent = scriptAgent([pause(20_000), ...message('m3', 'Two are left.')], [hang]);
+  vi.stubGlobal('fetch', agent.fetch);
+
+  const thought = say('And now?');
+  await vi.advanceTimersByTimeAsync(20_100);
+  expect((await thought).status).toBe('finished');
+
+  const silence = say('Hello?');
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect((await silence).failure?.kind).toBe('timeout');
+  expect(agent.open).toBe(0);
+});
+```
+
+An answer is a list of steps, a `Response`, or a function that makes one of the two of the request:
+
+| In a list | What the page gets |
+|---|---|
+| An event | That event. Your editor knows the types |
+| `...message(id, 'Two ', 'seats')` | A whole message, in two pieces |
+| `pause(500)` | Nothing for half a second. It waits with `setTimeout`, so the clock of your test runner moves it. Move it a little further than the pause: the reader lets the page have a turn after it |
+| `cut` | The end of the connection, in the middle of the run |
+| `hang` | Nothing any more, and a connection that stays open. `agent.open` says how many the page still reads, which is 0 after its Stop button |
+
+The start and the end of the run are added, with the ids of the request. End the list with a `RUN_FINISHED` of your own for a
+question, or with a `RUN_ERROR`. A list that begins with `RUN_STARTED` goes out as it stands, so you can leave the end out.
+
+| In place of a list | What the page gets |
+|---|---|
+| `refuse(409, 'THREAD_BUSY')` | A refusal, as `forma-ag-ui` writes it |
+| `request => message('m', request.runId)` | An answer to what it sent. `async function* (request) { … }` sends each step when it is ready |
+| `() => { throw new TypeError('offline'); }` | No connection |
+
+`agent.requests` has each request as the page sent it, and `agent.answer(…)` adds answers later. A request that has no answer
+fails and names itself.
+
+**A run that happened becomes a test.** Export it with the [inspector](../a2ui/README.md#see-what-the-agent-sent) of
+`@getforma/a2ui`, with its stand-ins for what was said, and give the file to the agent:
+
+```ts
+import { readFileSync } from 'node:fs';
+import { recordedAnswers, scriptAgent } from '@getforma/ag-ui/testing';
+
+const agent = scriptAgent(...recordedAnswers(readFileSync('tests/lost-order.json', 'utf8')));
+```
+
+The page gets the same events in the same order, without the time between them, and each run ends as it did: also one that was
+cut, refused or stopped. An event that broke the standard is not in the file, so such a run ends with a cut.
+
+**In a browser test** the same agent answers for Playwright. `route.fulfill` takes a whole answer and no stream, so the
+page gets it at once. Keep `pause`, `cut` and `hang` for tests like the one above:
+
+```ts
+// answer-with.ts
+import type { Page } from '@playwright/test';
+import type { ScriptedAgent } from '@getforma/ag-ui/testing';
+
+export const answerWith = (page: Page, agent: ScriptedAgent) => page.route('**/agent', async route => {
+  const answer = await agent.fetch('/agent', { body: route.request().postData() });
+  await route.fulfill({ status: answer.status, headers: Object.fromEntries(answer.headers), body: await answer.text() });
+});
+```
+
+The entry has nothing for a page, and a production build of a page that names it says so.
 
 ## Use it before the first release
 

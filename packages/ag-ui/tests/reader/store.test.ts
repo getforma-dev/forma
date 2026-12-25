@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createAgUiClient, createRunStore, selectMessages, state, steps, text, type EventFamily, type RunStore } from '../../src/index.js';
-import { replayFetch } from '../../src/testing.js';
+import { scriptAgent } from '../../src/testing.js';
 import { FINISHED, REQUEST, STARTED, frame, message, respond } from '../support.js';
 
 const counter = (name = 'counter'): EventFamily<number> => ({ name, types: ['CUSTOM'], init: () => 0, reduce: (_event, draft) => { draft.state++; } });
@@ -16,7 +16,7 @@ describe('the run store', () => {
     const store = createRunStore();
     const heard: string[] = [];
     store.subscribe(() => heard.push(`${store.status()} ${selectMessages(store).map(({ content, open }) => `${String(content)}${open ? '…' : '.'}`).join()}`));
-    const client = createAgUiClient({ url: '/run', families: [text()], store, fetch: replayFetch([STARTED, ...message('m', 'a', 'b'), { type: 'FUTURE', x: 1 }, FINISHED]).fetch });
+    const client = createAgUiClient({ url: '/run', families: [text()], store, fetch: scriptAgent([STARTED, ...message('m', 'a', 'b'), { type: 'FUTURE', x: 1 }, FINISHED]).fetch });
     expect(client.store).toBe(store);
     await client.run(REQUEST, { onEvent: event => heard.push(event.type) });
     expect(heard).toEqual([
@@ -35,7 +35,7 @@ describe('the run store', () => {
       store.subscribe(() => { throw new Error('subscriber'); });
       store.subscribe(() => { heard++; });
       const fail = (name: string) => () => { throw new Error(name); };
-      const client = createAgUiClient({ url: '/run', families: [], store, fetch: replayFetch([STARTED, FINISHED]).fetch });
+      const client = createAgUiClient({ url: '/run', families: [], store, fetch: scriptAgent([STARTED, FINISHED]).fetch });
       expect(await client.run(REQUEST, { onRequest: fail('request'), onEvent: fail('event'), onBytes: fail('bytes') })).toEqual({ status: 'finished' });
       expect(heard).toBe(4);
       expect(new Set(reportError.mock.calls.map(([error]) => (error as Error).message))).toEqual(new Set(['subscriber', 'request', 'event', 'bytes']));
@@ -50,12 +50,12 @@ describe('the run store', () => {
     store.subscribe(listener);
     leave();
     leave();
-    await createAgUiClient({ url: '/run', families: [], store, fetch: replayFetch([STARTED, FINISHED]).fetch }).run(REQUEST);
+    await createAgUiClient({ url: '/run', families: [], store, fetch: scriptAgent([STARTED, FINISHED]).fetch }).run(REQUEST);
     expect(heard).toBe(4);
   });
 
   it('every subscriber hears how a run settled, also when one of them starts the next', async () => {
-    const client = createAgUiClient({ url: '/run', families: [], fetch: replayFetch([STARTED, FINISHED], [STARTED, { type: 'RUN_ERROR', message: 'no' }]).fetch });
+    const client = createAgUiClient({ url: '/run', families: [], fetch: scriptAgent([STARTED, FINISHED], [STARTED, { type: 'RUN_ERROR', message: 'no' }]).fetch });
     let next: Promise<unknown> | undefined;
     client.store.subscribe(() => { if (client.store.status() === 'finished') next ??= client.run({ ...REQUEST, runId: 'r2' }); });
     const heard: string[] = [];
@@ -66,7 +66,7 @@ describe('the run store', () => {
   });
 
   it('a listener that is dropped while the others are told is told no more', async () => {
-    const client = createAgUiClient({ url: '/run', families: [], fetch: replayFetch([STARTED, FINISHED]).fetch });
+    const client = createAgUiClient({ url: '/run', families: [], fetch: scriptAgent([STARTED, FINISHED]).fetch });
     const heard: string[] = [];
     client.store.subscribe(() => { heard.push('first'); client.dispose(); });
     client.store.subscribe(() => heard.push('second'));
@@ -105,7 +105,7 @@ describe('the run store', () => {
   it('a family is reset at the request and at each run, and one without a reset keeps its state', async () => {
     const at: string[] = [];
     const watching: EventFamily<number> = { ...counter('watching'), reset(draft, moment) { at.push(`${moment} ${draft.state}`); draft.state = 0; } };
-    const replay = replayFetch([STARTED, CUSTOM, CUSTOM, FINISHED, STARTED, CUSTOM, FINISHED], [STARTED, FINISHED]);
+    const replay = scriptAgent([STARTED, CUSTOM, CUSTOM, FINISHED, STARTED, CUSTOM, FINISHED], [STARTED, FINISHED]);
     const client = createAgUiClient({ url: '/run', families: [watching, counter()], fetch: replay.fetch });
     await client.run(REQUEST);
     await client.run({ ...REQUEST, runId: 'r2' });
@@ -139,7 +139,7 @@ describe('the run store', () => {
   });
 
   it('a new request clears the outcome, the failure and the warnings, and keeps the conversation', async () => {
-    const replay = replayFetch([STARTED, { type: 'FUTURE' }, ...message('m', 'a'), { type: 'RUN_ERROR', message: 'no' }], [STARTED, FINISHED]);
+    const replay = scriptAgent([STARTED, { type: 'FUTURE' }, ...message('m', 'a'), { type: 'RUN_ERROR', message: 'no' }], [STARTED, FINISHED]);
     const client = createAgUiClient({ url: '/run', families: [text(), steps()], fetch: replay.fetch });
     await client.run(REQUEST);
     expect([client.store.failure()?.message, client.store.warnings()]).toEqual(['no', ['dropped-event:FUTURE']]);

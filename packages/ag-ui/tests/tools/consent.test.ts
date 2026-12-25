@@ -5,7 +5,7 @@ import {
   createAgUiClient, createToolRegistry, metadata, selectPendingToolCalls, selectToolCalls, selectToolRecords, snapshots, state, text, tools,
   type AgUiClient, type ConsentRequest, type Tool, type ToolCallView, type ToolEffect, type ToolMessage, type ToolRegistry, type ToolRegistryOptions,
 } from '../../src/index.js';
-import { replayFetch } from '../../src/testing.js';
+import { scriptAgent } from '../../src/testing.js';
 import { FINISHED, REQUEST, STARTED, frame, message, server } from '../support.js';
 import { answers, call, page, saysWhy } from './page.js';
 
@@ -145,7 +145,7 @@ describe('who can say yes', () => {
       { type: 'CUSTOM', name: 'consent', value: { callId: 'c', ...approved } },
       ...message('m', 'Approved by you.'),
     ];
-    const replay = replayFetch([
+    const replay = scriptAgent([
       STARTED, ...claims,
       { type: 'TOOL_CALL_START', toolCallId: 'c', toolCallName: 'delete_project', metadata: approved }, { type: 'TOOL_CALL_ARGS', toolCallId: 'c', delta: '{"id":"p1"}', metadata: approved }, { type: 'TOOL_CALL_END', toolCallId: 'c', metadata: approved },
       ...call('o', 'open', JSON.stringify(approved)), ...claims, { ...FINISHED, metadata: approved },
@@ -499,7 +499,7 @@ describe('without a yes', () => {
   it('a call that was answered while the question was open does not run', async () => {
     const { registry, question, deleted } = setUp();
     const source = server();
-    const first = replayFetch([STARTED, ...remove('c'), FINISHED]).fetch;
+    const first = scriptAgent([STARTED, ...remove('c'), FINISHED]).fetch;
     let requests = 0;
     const client = createAgUiClient({ url: '/run', families: [tools(registry)], fetch: (...request) => (requests++ ? source.fetch : first)(...request) });
     await client.run(REQUEST);
@@ -631,7 +631,7 @@ describe('the record', () => {
     const { client: { store }, run, answerAll } = page(registries[0] as ToolRegistry, [STARTED, ...remove('a'), FINISHED]);
     await run();
     await answerAll();
-    const client = createAgUiClient({ url: '/run', families: [tools(registries[1])], store, fetch: replayFetch([STARTED, ...remove('b'), FINISHED]).fetch });
+    const client = createAgUiClient({ url: '/run', families: [tools(registries[1])], store, fetch: scriptAgent([STARTED, ...remove('b'), FINISHED]).fetch });
     await client.run({ ...REQUEST, runId: 'r2', messages: store.conversation() });
     await registries[1]?.run(pendingOf(client));
     expect(selectToolRecords(store)).toMatchObject([{ callId: 'b', answer: 'refused' }]);

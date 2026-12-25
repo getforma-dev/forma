@@ -1,12 +1,12 @@
 import { expect, it } from 'vitest';
 import { createAgUiClient, createToolRegistry, selectPendingToolCalls, text, tools, type Message } from '../../src/index.js';
-import { replayFetch } from '../../src/testing.js';
+import { scriptAgent } from '../../src/testing.js';
 import { FINISHED, STARTED, message } from '../support.js';
 
 it("the third request still carries the first user message and the page tool's result", async () => {
   const registry = createToolRegistry();
   registry.register({ name: 'where', description: 'Says where the person is.' }, () => 'Lima', 'read-only');
-  const replay = replayFetch(
+  const replay = scriptAgent(
     [STARTED, { type: 'TOOL_CALL_START', toolCallId: 'c', toolCallName: 'where', parentMessageId: 'a1' }, { type: 'TOOL_CALL_END', toolCallId: 'c' }, { ...FINISHED, outcome: { type: 'success', pendingToolCallIds: ['c'] } }],
     [STARTED, ...message('a2', 'It is 20 degrees.'), FINISHED],
     [STARTED, ...message('a3', 'Rain.'), FINISHED],

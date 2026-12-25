@@ -1,0 +1,131 @@
+// An agent that a test writes down: what it answers to each request of the page, and when.
+import type { Event as AgUiEvent, RunAgentInput, RunFinishedEvent, RunStartedEvent, TextMessageContentEvent, TextMessageEndEvent, TextMessageStartEvent } from '../generated/types.js';
+
+type WithoutIds<E extends { threadId: string; runId: string }> = Omit<E, 'threadId' | 'runId'> & Partial<Pick<E, 'threadId' | 'runId'>>;
+
+/** What an agent does next: it sends an event, or one of `pause`, `cut` and `hang`. The start and the end of a run get the ids of the request if they have none. */
+export type Step = Exclude<AgUiEvent, RunStartedEvent | RunFinishedEvent> | WithoutIds<RunStartedEvent> | WithoutIds<RunFinishedEvent> | Wire;
+type Wire = { readonly wire: 'pause'; readonly ms: number } | { readonly wire: 'cut' } | { readonly wire: 'hang' };
+
+/**
+ * The steps of one answer. They are what lies between the start and the end of a run, which are added. A list that
+ * begins with `RUN_STARTED` is the whole of it, and goes out as it stands.
+ */
+export type Script = Iterable<Step> | AsyncIterable<Step>;
+
+/** The answer to one request, or what makes it of the request. One that throws is a connection that was never made. */
+export type Answer = Script | Response | ((request: RunAgentInput) => Script | Response | Promise<Script | Response>);
+
+export interface ScriptedAgent {
+  /** Give this to `createAgUiClient` as `fetch`, or put it in place of the page's own. */
+  readonly fetch: typeof fetch;
+  /** Each request so far, as the page sent it. */
+  readonly requests: readonly RunAgentInput[];
+  /** How many answers the page is still reading. */
+  readonly open: number;
+  /** Adds answers for the requests that come next. */
+  answer(...more: Answer[]): void;
+}
+
+/** The agent says nothing for so long. It waits with `setTimeout`, so the clock of your test runner moves it: a little further than the pause, because the reader waits a turn after it. */
+export const pause = (ms: number): Step => ({ wire: 'pause', ms });
+/** The connection is lost here. */
+export const cut: Step = { wire: 'cut' };
+/** Nothing more comes, and the connection stays open until the page lets go of it. */
+export const hang: Step = { wire: 'hang' };
+
+/** A whole message of the agent, in as many pieces as there are texts. */
+export const message = (messageId: string, ...texts: string[]): [TextMessageStartEvent, ...TextMessageContentEvent[], TextMessageEndEvent] => [
+  { type: 'TEXT_MESSAGE_START', messageId },
+  ...texts.map((delta): TextMessageContentEvent => ({ type: 'TEXT_MESSAGE_CONTENT', messageId, delta })),
+  { type: 'TEXT_MESSAGE_END', messageId },
+];
+
+/** A server that starts no run, and says why as `forma-ag-ui` does. */
+export const refuse = (status: number, code: string, error = 'The request was refused.'): Response =>
+  new Response(JSON.stringify({ error, code }), { status, headers: { 'Content-Type': 'application/json' } });
+
+/** An agent that gives the first answer to the first request, the second to the second, and so on. */
+export function scriptAgent(...answers: Answer[]): ScriptedAgent {
+  const requests: RunAgentInput[] = [];
+  let open = 0;
+  return {
+    requests,
+    get open() { return open; },
+    answer(...more) { answers.push(...more); },
+    async fetch(_url, init) {
+      const request = JSON.parse(String(init?.body)) as RunAgentInput;
+      requests.push(request);
+      const next = answers.shift();
+      if (next === undefined) throw new Error(`the script has no answer to request ${requests.length} of the page (run "${request.runId}")`);
+      const answer = typeof next === 'function' ? await next(request) : next;
+      if (answer instanceof Response) return answer;
+      open += 1;
+      return new Response(play(whole(request, answer), init?.signal, () => { open -= 1; }), { headers: { 'Content-Type': 'text/event-stream' } });
+    },
+  };
+}
+
+/** The steps with the start and the end of the run, and with the ids of the request. */
+async function* whole({ threadId, runId }: RunAgentInput, script: Script): AsyncGenerator<Step> {
+  const start: Step = { type: 'RUN_STARTED', threadId, runId };
+  let isWhole: boolean | undefined;
+  let isOver = false;
+  for await (const step of script) {
+    const type = 'type' in step ? step.type : undefined;
+    if (isWhole === undefined) {
+      isWhole = type === 'RUN_STARTED';
+      if (!isWhole) yield start;
+    }
+    yield type === 'RUN_STARTED' || type === 'RUN_FINISHED' ? { threadId, runId, ...step } as Step : step;
+    isOver = type === 'RUN_FINISHED' || type === 'RUN_ERROR';
+  }
+  if (isWhole === undefined) yield start;
+  if (!isWhole && !isOver) yield { type: 'RUN_FINISHED', threadId, runId };
+}
+
+/** The bytes of the steps, as a server sends them. `left` is called once, when nobody reads or sends any more. */
+function play(steps: AsyncGenerator<Step>, signal: AbortSignal | null | undefined, left: () => void): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  let leave = (): void => undefined;
+  const gone = new Promise<void>(resolve => { leave = resolve; });
+  let isOver = false;
+  const over = (): void => {
+    if (isOver) return;
+    isOver = true;
+    left();
+    leave();
+  };
+  return new ReadableStream({
+    // As a browser does for a request that is given up.
+    start(out) {
+      const abort = (): void => { if (!isOver) { over(); out.error(signal?.reason); } };
+      if (signal?.aborted) abort();
+      signal?.addEventListener('abort', abort, { once: true });
+      void gone.then(() => signal?.removeEventListener('abort', abort));
+    },
+    async pull(out) {
+      try {
+        // Until there is something to read: a pull that gives nothing is not asked again.
+        for (;;) {
+          const { done, value } = await steps.next();
+          if (isOver) return;
+          if (done) {
+            over();
+            return out.close();
+          }
+          if (!('wire' in value)) return out.enqueue(encoder.encode(`data: ${JSON.stringify(value)}\n\n`));
+          if (value.wire === 'cut') throw new TypeError('the connection was lost');
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          await Promise.race([gone, new Promise<void>(resolve => { if (value.wire === 'pause') timer = setTimeout(resolve, value.ms); })]);
+          clearTimeout(timer);
+        }
+      } catch (error) {
+        if (isOver) return;
+        over();
+        out.error(error);
+      }
+    },
+    cancel: over,
+  });
+}
