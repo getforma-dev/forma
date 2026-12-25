@@ -439,7 +439,7 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-23 | FORMA-466 | `crates/forma-ag-ui/tests/response_headers.rs` > "a_run_response_is_an_event_stream_with_no_store_and_nosniff" |
 | AS-24 | FORMA-482 | `crates/forma-a2ui/tests/catalog.rs` > "a_broken_rule_is_refused_where_it_stands" (a `$ref` to another address is refused at load) |
 | AS-24 | FORMA-467 | `crates/forma-ag-ui/tests/no_fetch.rs` > "a_url_media_source_is_passed_on_unfetched"; "the_dependency_graph_holds_no_http_client" |
-| AS-25 | FORMA-521 | `crates/forma-ag-ui/tests/gateway.rs` > "a_request_cannot_name_a_remote_host"; "a_remote_payload_outside_the_host_catalog_is_refused" (written by the gateway's build ticket) |
+| AS-25 | FORMA-521 | `crates/forma-agent-gateway/tests/address.rs` > "a_request_cannot_name_a_remote_host"; `crates/forma-agent-gateway/tests/surfaces.rs` > "a_remote_payload_outside_the_host_catalog_is_refused" (written by the tickets G2 and G3 of [GATEWAY.md](GATEWAY.md), whose section 4.9 has the other cases of a remote agent) |
 | AS-26 | FORMA-454 | `scripts/agent-ui-vendor.test.mjs` > "one changed byte in a vendored file is reported"; "no package manifest is vendored, so nothing can be installed from the folder" |
 | AS-26 | FORMA-459 | `scripts/agent-ui-source-guard.test.mjs` > "@getforma/%s: no runtime dependency" |
 | AS-27 | FORMA-519 | `crates/forma-ag-ui/tests/audit.rs` > "an_approval_and_a_tool_call_each_leave_one_record_with_owner_time_and_name" |
