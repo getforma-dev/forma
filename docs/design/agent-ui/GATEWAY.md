@@ -350,7 +350,7 @@ An agent that was honest and is not any more gets nothing new, because it was ne
 | The request | How the gateway knows | Does the agent have to hear it? |
 |---|---|---|
 | Asks for the thread (`forma.replay`), or comes from a page that has to be asked the open questions again | `RunRequest::calls_work` is false (section 6). `forma.replay` itself is taken out before any application code sees the request | No |
-| Asks for a paint (`forma.paint`) | `PageRequest::asks` is `Asks::Paint`, `forma.paint` is in the forwarded props, and the request brings no answer and no result. `Asks::Paint` alone is not enough: every request without a question of the person reads so, also one with an answer or with the result of a page tool | No |
+| Asks for a paint (`forma.paint`) | `PageRequest::asks` is `Asks::Paint`, `forma.paint` is in the forwarded props, and the request brings no answer, also none given again, and no result. `Asks::Paint` alone is not enough: every request without a question of the person reads so, also one with an answer or with the result of a page tool | No |
 | Any other | | Yes |
 
 ### 4.9 Abuse cases
