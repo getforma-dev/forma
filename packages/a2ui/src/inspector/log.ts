@@ -12,6 +12,8 @@ export const MAX_STEPS = 10_000;
 export const MAX_CHARACTERS = 32_000_000;
 export const MAX_RUNS = 200;
 export const MAX_REPORTS = 1_000;
+/** Names that the page gave to surfaces. */
+const MAX_LABELS = 1_000;
 
 /** What everything that is kept has: a number that grows, and the milliseconds since the inspector was mounted. */
 interface Numbered { readonly seq: number; readonly at: number }
@@ -25,7 +27,7 @@ export interface LoggedRun extends Numbered {
   failure?: Readonly<Record<string, unknown>>;
   warnings: readonly string[];
   /** The request as it was sent. */
-  request?: string;
+  text?: string;
   bytes: number;
   /** Events that came, whether they are still kept or not. */
   events: number;
@@ -149,7 +151,7 @@ export class Log {
   readonly reports = new Kept<LoggedReport>(MAX_REPORTS);
   /** What brings an empty page to the state in which the first kept step found it. */
   before: readonly Action[] = [];
-  /** What each frame was called, by surface. */
+  /** What each frame was called, by surface, the latest at the end. */
   readonly labels = new Map<string, string>();
   /** Called after each change. */
   changed: () => void = () => {};
@@ -158,6 +160,13 @@ export class Log {
   /** `fold` gives what stands for `before` and the actions after it. */
   constructor(fold: (actions: readonly Action[]) => readonly Action[]) {
     this.steps = new Kept(MAX_STEPS, gone => { this.before = fold([...this.before, ...gone.map(actionOf)]); });
+  }
+
+  name(surfaceId: string, label: string): void {
+    this.labels.delete(surfaceId);
+    this.labels.set(surfaceId, label);
+    const [oldest] = this.labels.keys();
+    if (oldest !== undefined && this.labels.size > MAX_LABELS) this.labels.delete(oldest);
   }
 
   /**

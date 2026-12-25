@@ -3,12 +3,17 @@
 // from whoever goes there.
 import type { Catalog } from '../engine/catalog.js';
 import type { ComponentImplementation } from '../renderer/types.js';
-import { errorsIn, dataTab, eventsTab, messagesTab, problemsTab, runsTab, select, surfacesTab, type Desk, type Tab, type TabName } from './tabs.js';
+import { select, type Desk, type Tab, type TabName } from './desk.js';
+import { eventsTab } from './events-tab.js';
+import { messagesTab } from './messages-tab.js';
 import { button, cut, el } from './parts.js';
+import { errorsIn, problemsTab } from './problems-tab.js';
 import type { Recording } from './recording.js';
 import { replayTab } from './replay-tab.js';
 import type { ReplayOptions } from './replay.js';
+import { runsTab } from './runs-tab.js';
 import { STYLE } from './style.js';
+import { dataTab, surfacesTab } from './surfaces-tab.js';
 
 /** The least time between two looks at what has changed. */
 const PAUSE_MS = 200;

@@ -2,11 +2,11 @@
 import type { Catalog } from '../engine/catalog.js';
 import type { ComponentImplementation } from '../renderer/types.js';
 import { isObject } from '../engine/json.js';
+import { countsOf, type Tab } from './desk.js';
 import { pageOfItsOwn } from './frame.js';
 import { button, cut, el, List, preview } from './parts.js';
 import { readRecording, type RecordedStep, type Recording } from './recording.js';
 import { replay, type Replay, type ReplayOptions } from './replay.js';
-import { countsOf, type Tab } from './tabs.js';
 
 const WHOSE = { agent: 'the agent sent', person: 'a person changed', page: 'the page' };
 

@@ -125,6 +125,12 @@ describe('a recording', () => {
     set.processor.processMessages([create('s', { dataModel: { long: 'y'.repeat(MAX_CHARACTERS + 1) } })]);
     expect(set.log.steps.items).toHaveLength(1);
     expect(MAX_EVENTS).toBe(10_000);
+    // Nor does a report repeat all of an id that an agent made as long as a message, or a page the names of every surface it had.
+    set.processor.processMessages([components([{ id: 'i'.repeat(100_000), component: 'Text', text: 7 }])]);
+    expect(set.reports.at(-1)!.componentId).toHaveLength(100_000);
+    expect(set.log.reports.items.at(-1)!.componentId).toHaveLength(4_000);
+    for (let n = 0; n < 1_500; n += 1) set.log.name(`s${n}`, 'Assistant');
+    expect([set.log.labels.size, set.log.labels.has('s0'), set.log.labels.has('s1499')]).toEqual([1_000, false, true]);
   });
 
   it('goes on when a page takes the client away in the middle of a run', async () => {

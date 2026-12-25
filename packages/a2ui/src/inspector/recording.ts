@@ -68,7 +68,7 @@ export function recordingOf(log: Log, origin: Origin, fold: (actions: readonly A
     labels: [...log.labels].map(([surfaceId, label]) => ({ surfaceId, label })),
     before: earlier.length > 0 ? fold([...log.before, ...earlier.map(actionOf)]) : log.before,
     steps: steps.map(step => ({ at: since(step.at), call: step.call, by: step.by, ...actionOf(step), drawn: step.drawn })),
-    runs: log.runs.items.filter(isIn).map(({ seq, id, at, ended, status, failure, warnings, request, bytes, events: count }) => {
+    runs: log.runs.items.filter(isIn).map(({ seq, id, at, ended, status, failure, warnings, text: request, bytes, events: count }) => {
       const events = log.events.items.filter(({ run }) => run === seq);
       return {
         id, at: since(at), ended: ended === undefined ? undefined : since(ended), status, failure, warnings, request: request ? valueOf(request) : undefined, bytes,

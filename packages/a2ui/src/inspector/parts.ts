@@ -215,7 +215,6 @@ export class Tree {
   /** Which value it is: another one starts closed again. */
   #about: unknown;
   #open = new Set<string>(['']);
-  #branches: Branch[] = [];
 
   constructor(label: string, choose?: (path: string) => void) {
     this.list = new List({
@@ -236,7 +235,7 @@ export class Tree {
   }
 
   #show(): void {
-    const branches: Branch[] = this.#branches = [];
+    const branches: Branch[] = [];
     const add = (branch: Branch): void => {
       branches.push(branch);
       const { value, path, level, isPiece } = branch;

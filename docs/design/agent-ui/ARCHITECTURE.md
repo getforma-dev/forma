@@ -972,7 +972,7 @@ All paths are under `packages/a2ui/src/`.
 | `inspector/log.ts`, `inspector/meter.ts` | What is kept, as text and under caps; what a call built anew, changed in place and left alone, from the DOM alone | FORMA-525 |
 | `inspector/recording.ts`, `inspector/engine.ts`, `inspector/replay.ts` | A recording and how it is read back; what changes a surface as plain data, and an engine that does it again; `replay`, which draws it | FORMA-525 |
 | `inspector/scrub.ts`, `inspector/words.ts` | The stand-ins of an exported file; the words of the standards that stay in it | FORMA-525 |
-| `inspector/panel.ts`, `inspector/tabs.ts`, `inspector/replay-tab.ts`, `inspector/frame.ts` | The panel, its tabs, and the page of its own in which a replay stands | FORMA-525 |
+| `inspector/panel.ts`, `inspector/desk.ts`, `inspector/{runs,events,messages,surfaces,problems,replay}-tab.ts`, `inspector/frame.ts` | The panel, what its tabs share, each tab, and the page of its own in which a replay stands | FORMA-525 |
 | `inspector/parts.ts`, `inspector/style.ts`, `inspector/surfaces.ts`, `inspector/explain.ts` | The list that draws only the rows in sight, and a value as a tree; the look; what a surface shows and reads; what each code means | FORMA-525 |
 | `testing/` | The conformance helpers, `describeView` and the catalog loader from JSON Schema (`catalogFromDocument`) | FORMA-476 and FORMA-486 start it, FORMA-526 completes it |
 

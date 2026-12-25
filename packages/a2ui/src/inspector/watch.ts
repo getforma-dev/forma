@@ -19,8 +19,9 @@ export interface InspectedClient {
 
 interface Hooks { onRequest?(input: unknown): void; onEvent?(event: unknown): void; onBytes?(total: number): void }
 
-/** Characters of what was thrown. */
-const LONGEST_DETAIL = 2_000;
+/** Characters of a sentence, a path or an id in a report. An agent chooses what is in them, and a thousand reports are kept. */
+const LONGEST = 4_000;
+const short = (text: string): string => text.slice(0, LONGEST);
 
 /** What the inspector does for itself. If it fails, the page goes on. */
 function quietly(work: () => void): void {
@@ -51,7 +52,7 @@ function around<A extends unknown[], R>(target: object, name: string, ours: (ori
 
 const textOfDetail = (detail: unknown): string => {
   try {
-    return (detail instanceof Error ? `${detail.name}: ${detail.message}` : textOf(detail) ?? String(detail)).slice(0, LONGEST_DETAIL);
+    return (detail instanceof Error ? `${detail.name}: ${detail.message}` : textOf(detail) ?? String(detail));
   } catch {
     return 'What was thrown cannot be written as text.';
   }
@@ -82,6 +83,14 @@ export function watch(log: Log, { processor, client, frameOf }: Watched): () => 
     return added;
   };
 
+  /** Writes down what the page calls each surface that it shows. */
+  const name = (): void => {
+    for (const id of processor.surfaceIds()) {
+      const label = frameOf(id)?.getAttribute('aria-label');
+      if (label != null) log.name(id, label);
+    }
+  };
+
   /** Writes down what the last call did to the page. */
   const count = (): void => {
     clearTimeout(timer);
@@ -89,10 +98,7 @@ export function watch(log: Log, { processor, client, frameOf }: Watched): () => 
     isCounting = false;
     const drawn = meter.end();
     if (last) last.drawn = drawn;
-    for (const id of processor.surfaceIds()) {
-      const label = frameOf(id)?.getAttribute('aria-label');
-      if (label != null) log.labels.set(id, label);
-    }
+    name();
     log.changed();
   };
 
@@ -194,8 +200,8 @@ export function watch(log: Log, { processor, client, frameOf }: Watched): () => 
     if (current && isJudged && level === 'error' && origin !== 'host') current.refused = true;
     const about = current ?? log.steps.items.at(-1);
     log.reports.add({
-      ...log.stamp(), ...(about && { step: about.seq }), code, level, origin, message, surfaceId,
-      ...(path !== undefined && { path }), ...(componentId !== undefined && { componentId }), ...(detail !== undefined && { detail: textOfDetail(detail) }),
+      ...log.stamp(), ...(about && { step: about.seq }), code, level, origin, message: short(message), surfaceId: short(surfaceId),
+      ...(path !== undefined && { path: short(path) }), ...(componentId !== undefined && { componentId: short(componentId) }), ...(detail !== undefined && { detail: short(textOfDetail(detail)) }),
     });
     log.changed();
   })));
@@ -212,7 +218,7 @@ export function watch(log: Log, { processor, client, frameOf }: Watched): () => 
     const told: Hooks = {
       onRequest(input) {
         run = mine;
-        quietly(() => { mine.request = textOf(input) ?? ''; });
+        quietly(() => log.runs.rewrite(mine, textOf(input) ?? ''));
         hooks.onRequest?.(input);
       },
       onEvent(received) {
@@ -237,7 +243,7 @@ export function watch(log: Log, { processor, client, frameOf }: Watched): () => 
     const end = (status: string, failure?: unknown): void => quietly(() => {
       mine.status = status;
       mine.ended = log.stamp().at;
-      if (isObject(failure)) mine.failure = JSON.parse(JSON.stringify(failure)) as Record<string, unknown>;
+      if (isObject(failure)) mine.failure = Object.fromEntries(Object.entries(failure).map(([name, value]) => [name, typeof value === 'number' ? value : short(String(value))]));
       if (status !== 'refused') mine.warnings = client.store.warnings();
       if (run === mine) run = undefined;
       log.changed();
@@ -264,9 +270,8 @@ export function watch(log: Log, { processor, client, frameOf }: Watched): () => 
     for (const id of processor.surfaceIds()) {
       const surface = processor.surface(id);
       if (surface) follow(surface);
-      const label = frameOf(id)?.getAttribute('aria-label');
-      if (label != null) log.labels.set(id, label);
     }
+    name();
     log.before = stateOf(processor);
   });
 
