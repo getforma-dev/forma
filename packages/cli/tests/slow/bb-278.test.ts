@@ -5,6 +5,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { cpSync, realpathSync, utimesSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { verifyCommand } from '../../src/commands/verify.js';
@@ -22,14 +23,14 @@ function cargo(cwd: string, args: string[], runEnv = env): string {
 }
 
 /** A workspace that is built: the app (a library, a build script and a bin), a member, and a path crate that it excludes. */
-function built(): string {
+function built(profile = '', runEnv = env): string {
   const at = path.join(realpathSync.native(tempDir()), 'main');
   const root = makeStack(path.join(at, 'apps', 'bakery'), undefined, null);
   const crate = (dir: string, name: string, more = '') => {
     write(path.join(dir, 'Cargo.toml'), `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2021"\n${more}`);
     write(path.join(dir, 'src', 'lib.rs'), 'pub fn n() -> u32 { 1 }\n');
   };
-  write(path.join(at, 'Cargo.toml'), '[workspace]\nmembers = ["apps/*", "crates/*"]\nexclude = ["apart"]\nresolver = "2"\n\n[workspace.dependencies]\nshop = { path = "crates/shop" }\n');
+  write(path.join(at, 'Cargo.toml'), '[workspace]\nmembers = ["apps/*", "crates/*"]\nexclude = ["apart"]\nresolver = "2"\n\n[workspace.dependencies]\nshop = { path = "crates/shop" }\n' + profile);
   crate(root, 'bakery', '\n[dependencies]\nshop = { workspace = true }\napart = { path = "../../apart" }\n');
   crate(path.join(at, 'crates', 'shop'), 'shop');
   crate(path.join(at, 'apart'), 'apart');
@@ -40,7 +41,7 @@ function built(): string {
   write(path.join(admin, 'build.cjs'), `const fs = require('fs'); fs.mkdirSync('dist', { recursive: true }); fs.writeFileSync('dist/manifest.json', ${JSON.stringify(JSON.stringify({ routes: { '/': { mode: 'ssr' } }, aliases: {} }))});`);
   write(path.join(admin, 'build.ts'), "import { build } from '@getforma/build';\nawait build({ app: 'app', ssr: true, entryPoints: [{ entry: 'src/home/app.tsx', outfile: 'home.js' }], routes: { '/': { js: ['home'], css: [] } } });\n");
   write(path.join(admin, 'src/home/app.tsx'), "import { mount } from '@getforma/core';\n");
-  cargo(at, ['build']);
+  cargo(at, ['build'], runEnv);
   return at;
 }
 
@@ -116,5 +117,58 @@ describe.skipIf(process.platform === 'win32')('BB-278: no stale crate of another
       const again = await verify(checkout, shared);
       expect(again.clean.join('\n')).not.toContain('shop');
     }
+  }, 300_000);
+
+  // Each of these can take the path of the sources out of what cargo writes. RUSTUP_TOOLCHAIN runs all of this file with
+  // another cargo: since 1.98 or later it keeps its units in build/<package>/<hash>/out, not in deps/.
+  it.each<[string, string, NodeJS.ProcessEnv]>([
+    ['CARGO_INCREMENTAL=0', '', { CARGO_INCREMENTAL: '0', CARGO_TERM_COLOR: 'always' }],
+    ['incremental = false', '\n[profile.dev]\nincremental = false\n', {}],
+    ['debug = false', '\n[profile.dev]\ndebug = false\n', {}],
+    ['strip = true', '\n[profile.dev]\nstrip = true\n', {}],
+    ['debug = false, strip = true, no incremental', '\n[profile.dev]\ndebug = false\nstrip = true\nincremental = false\n', {}],
+    ['remapped paths', '', { RUSTFLAGS: '' }],
+  ])('%s: a stale member is found after a copy and in a shared target folder', async (what, profile, more) => {
+    if (what === 'remapped paths') more = { RUSTFLAGS: `--remap-path-prefix=${realpathSync.native(tmpdir())}=/x` };
+    const own = { ...env, ...more };
+    const main = built(profile, own);
+    const now = new Date();
+    const copy = feature(main, 'crates/shop/src/lib.rs');
+    utimesSync(path.join(copy, 'apps/bakery/src/main.rs'), now, now);
+    cargo(copy, ['build', '--locked'], own);
+    expect((await verify(copy, own)).rust.join('\n')).toContain('E0308');
+    // Built where it stands: nothing to clean.
+    expect(await verify(main, own)).toEqual({ clean: [], rust: [] });
+
+    const shared = { ...own, CARGO_TARGET_DIR: path.join(realpathSync.native(tempDir()), 'shared') };
+    cargo(main, ['build'], shared);
+    const at = feature(main, 'crates/shop/src/lib.rs');
+    utimesSync(path.join(at, 'apps/bakery/src/main.rs'), now, now);
+    cargo(at, ['build', '--locked'], shared);
+    expect((await verify(at, shared)).rust.join('\n')).toContain('E0308');
+  }, 300_000);
+
+  it('a build for a named target: its build script and its crates', async () => {
+    const triple = /host: (\S+)/.exec(spawnSync('rustc', ['-vV'], { env, encoding: 'utf8' }).stdout)![1];
+    const own = { ...env, CARGO_BUILD_TARGET: triple };
+    const main = built('', own);
+    for (const rel of ['crates/shop/src/lib.rs', 'apps/bakery/build.rs']) {
+      const at = feature(main, rel);
+      const now = new Date();
+      utimesSync(path.join(at, 'apps/bakery/src/main.rs'), now, now);
+      cargo(at, ['build', '--locked'], own);
+      expect((await verify(at, own)).rust.join('\n')).toContain('E0308');
+    }
+  }, 300_000);
+
+  it('a build folder of its own (build.build-dir), which verify does not look in: cargo names what it reuses', async () => {
+    const main = built();
+    const at = feature(main, 'crates/shop/src/lib.rs');
+    const own = { ...env, CARGO_BUILD_BUILD_DIR: path.join(realpathSync.native(tempDir()), 'units') };
+    cargo(main, ['build'], own);
+    const now = new Date();
+    utimesSync(path.join(at, 'apps/bakery/src/main.rs'), now, now);
+    cargo(at, ['build', '--locked'], own);
+    expect((await verify(at, own)).rust.join('\n')).toContain('E0308');
   }, 300_000);
 });
