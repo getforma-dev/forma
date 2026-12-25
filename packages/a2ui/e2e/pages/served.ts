@@ -24,10 +24,18 @@ export interface Drawing {
   readonly block?: Body;
 }
 
+/** Core's mark on an element that has a child which is worked out: a text, where the element is empty. */
+const DYNAMIC = Symbol.for('forma-dynamic-child');
+
 /** What core writes around a part of a mounted tree, and what a server writes there. Any other comment ends a list. */
 const MARKS: Record<string, string> = { 'forma-list-start': 'f:l0', 'forma-show': 'f:s0', '/forma-show': '/f:s0' };
 
-export function served(catalogs: readonly Catalog<ComponentImplementation>[], settings: Partial<ProcessorOptions<ComponentImplementation>>) {
+/** What the DOM was asked to do: `Counts` of the rig. */
+type Counter<C> = (host: Node) => () => C;
+
+const everyNode = (node: Node): Node[] => [node, ...[...node.childNodes].flatMap(everyNode)];
+
+export function served<C>(catalogs: readonly Catalog<ComponentImplementation>[], settings: Partial<ProcessorOptions<ComponentImplementation>>, counter: Counter<C>) {
   /**
    * The HTML of one surface as a server sends it: `messages` is its paint, which makes one surface. A component that
    * the page would not draw at this moment is not in it, a component without a view is an empty box, and a function
@@ -67,6 +75,8 @@ export function served(catalogs: readonly Catalog<ComponentImplementation>[], se
         // The key of its row in the kernel's list. The box of a component without a view is a row of no run.
         if (held !== undefined) element.setAttribute('data-forma-key', held.round === '' ? `~${held.key}` : held.key);
         element.append(...[...node.childNodes].flatMap(copy));
+        // A text that is nothing yet has no node on a page that mounts. A server writes its place all the same.
+        if (node.childNodes.length === 0 && (node as { [DYNAMIC]?: boolean })[DYNAMIC]) element.append(...copy(new Text('')));
         return [element];
       };
       content.append(...[...drawn.childNodes].flatMap(copy));
@@ -81,15 +91,30 @@ export function served(catalogs: readonly Catalog<ComponentImplementation>[], se
     });
   }
 
-  /** A page that arrived with surfaces: its processor, and what `hydrateSurfaces` made of them. */
-  function take(host: Element | ((surfaceId: string) => Element | undefined) = document.querySelector('main')!, options?: Omit<MountOptions, 'idPrefix'>, more: Partial<ProcessorOptions<ComponentImplementation>> = {}) {
+  /**
+   * A page that arrived with surfaces: its processor, and what `hydrateSurfaces` made of them. `first` is what the
+   * whole document was asked to do meanwhile, and `kept` says how many of the `nodes` that arrived are still on the page.
+   * `before` runs when the processor is there and nothing is taken over yet.
+   */
+  function take(host: Element | ((surfaceId: string) => Element | undefined) = document.querySelector('main')!, options?: Omit<MountOptions, 'idPrefix'>, more: Partial<ProcessorOptions<ComponentImplementation>> = {}, before?: (processor: MessageProcessor<ComponentImplementation>) => void) {
     const processor = new MessageProcessor<ComponentImplementation>({ catalogs, ...settings, ...more });
     const reports: A2uiReport[] = [];
     const actions: UserAction[] = [];
     processor.onReport(report => reports.push(report));
     processor.onAction(action => actions.push(action));
+    before?.(processor);
+    const arrived = everyNode(document.body);
+    const count = counter(document.body);
     const taken = hydrateSurfaces(processor, host, options);
-    return { processor, reports, actions, send: (...sent: Body[]): void => processor.processMessages(sent), ...taken, codes: () => reports.map(({ code, componentId }) => `${code} ${componentId ?? ''}`) };
+    const first = count();
+    return {
+      processor, reports, actions, first, count, nodes: arrived.length, ...taken,
+      kept: () => arrived.filter(node => node.isConnected).length,
+      /** The nodes that arrived and have left the page since, each as a few words. */
+      left: () => arrived.filter(node => !node.isConnected).map(node => (node instanceof Element ? `<${node.localName} ${[...node.attributes].map(({ name }) => name).join(' ')}>` : `${node.nodeName} ${node.nodeValue}`)),
+      send: (...sent: Body[]): void => processor.processMessages(sent),
+      codes: () => reports.map(({ code, componentId }) => `${code} ${componentId ?? ''}`),
+    };
   }
 
   return { write, take, COMPUTED };

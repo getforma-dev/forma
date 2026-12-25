@@ -21,18 +21,28 @@ export interface Arrival {
 export const write = (page: Page, paints: readonly (readonly object[])[], drawing: Parameters<Rig['write']>[1] = {}): Promise<string> =>
   page.evaluate(([paints, drawing]) => paints.map(messages => rig.write(messages as Record<string, unknown>[], drawing)).join(''), [paints, drawing] as const);
 
+/** For each page whose script is still on its way: what lets it arrive. */
+const held = new WeakMap<Page, () => void>();
+
 /** Goes to a document that holds `surfaces`, as a browser gets it from a server. */
 export async function arrive(page: Page, surfaces: string, { body = '<main>{surfaces}</main>', script = true, policy = SERVER_POLICY, lang = 'en' }: Arrival = {}): Promise<void> {
   await page.route(`${HERE}/served`, route => route.fulfill({
     contentType: 'text/html; charset=utf-8', headers: { 'content-security-policy': policy },
-    body: `<!doctype html><html lang="${lang}"><title>A2UI</title><body>${body.replace('{surfaces}', () => surfaces)}${script ? '<script type="module" src="/page.js"></script>' : ''}`,
+    body: `<!doctype html><html lang="${lang}"><title>A2UI</title><body>${body.replace('{surfaces}', () => surfaces)}<script type="module" src="/served.js"></script>`,
   }));
-  await page.goto(`${HERE}/served`);
+  // The script of the page that every test starts with, when the test lets it through.
+  await page.route(`${HERE}/served.js`, async route => {
+    if (!script) await new Promise<void>(release => { held.set(page, release); });
+    await route.fallback({ url: `${HERE}/page.js` });
+  });
+  // The document is there before its script is: a module does not hold the parser.
+  await page.goto(`${HERE}/served`, { waitUntil: 'commit' });
+  await page.waitForSelector('body > :last-child', { state: 'attached' });
   if (script) await page.waitForFunction(() => 'rig' in globalThis);
 }
 
-/** Brings the script of a document that arrived without it. */
+/** Lets the script of a document arrive that came without it. */
 export async function start(page: Page): Promise<void> {
-  await page.addScriptTag({ url: '/page.js', type: 'module' });
+  held.get(page)?.();
   await page.waitForFunction(() => 'rig' in globalThis);
 }

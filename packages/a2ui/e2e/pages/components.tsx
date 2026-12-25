@@ -28,6 +28,21 @@ function Field(props: FieldProps) {
   return <label class="field"><span>{() => props.label}</span><input type="text" value={() => props.value as string} /></label>;
 }
 
+interface ChoiceProps { label?: string; value?: string }
+/** A choice from a list that the browser draws itself. */
+function Choice(props: ChoiceProps) {
+  return (
+    <label class="choice">
+      <span>{() => props.label}</span>
+      <select>
+        <option value="tea" selected={() => props.value === 'tea'}>Tea</option>
+        <option value="milk" selected={() => props.value === 'milk'}>Milk</option>
+        <option value="cake" selected={() => props.value === 'cake'}>Cake</option>
+      </select>
+    </label>
+  );
+}
+
 interface FlagsProps { on: boolean; size?: 'small' | 'large'; count?: number; note?: string }
 function Flags(props: FlagsProps) {
   return <p class="flags" data-on={() => String(props.on)} data-size={() => props.size} data-count={() => props.count} data-note={() => props.note}></p>;
@@ -109,6 +124,7 @@ const document = {
   components: {
     SummaryTable: component('SummaryTable', { title: text, rows: bound({ type: 'array', items: { type: 'object', properties: cells, required: ['id', 'label', 'value', 'delta'] } }) }, ['title', 'rows']),
     Field: component('Field', { label: text, value: text }, ['label', 'value']),
+    Choice: component('Choice', { label: text, value: text }, ['label', 'value']),
     Flags: component('Flags', { on: { $ref: 'common_types.json#/$defs/DynamicBoolean' }, size: bound({ type: 'string', enum: ['small', 'large'] }), count: { $ref: 'common_types.json#/$defs/DynamicNumber' }, note: text }, ['on']),
     ...Object.fromEntries(Object.keys(byHand).map(name => [name, component(name, { text, press: { $ref: 'common_types.json#/$defs/Action' } })])),
   },
@@ -120,6 +136,7 @@ const drawnBy: Record<string, ComponentParts<never> | ComponentPlace> = {
   ...Object.fromEntries(Object.entries(byHand).map(([name, impl]) => [name, { at: placeOf(name), impl }])),
   SummaryTable: view<SummaryTableProps>({ at: placeOf('SummaryTable'), draw: SummaryTable, keys: { rows: 'id' } }),
   Field: view<FieldProps>({ at: placeOf('Field'), draw: Field }),
+  Choice: view<ChoiceProps>({ at: placeOf('Choice'), draw: Choice, on: { change({ event, set }: { event: Event; set(name: string, value: string): void }) { set('value', (event.target as HTMLSelectElement).value); } } as never }),
   Flags: view<FlagsProps>({ at: placeOf('Flags'), draw: Flags }),
 };
 const own = createCatalog({ id: OWN_CATALOG_ID, schema: components.Flags!.table.schema, components: drawnBy, document: async () => document });
