@@ -348,7 +348,6 @@
       > .a2ui-table-box { overflow: visible; background: none; }
       > .a2ui-table-more, thead th > button::before, thead th > button::after { display: none; }
       caption, tbody th, thead th:first-child { position: static; }
-      caption { inline-size: auto; }
       table { font-size: 0.8em; }
       :is(th, td), thead th > button { padding-inline: calc(var(--_data-m) * 0.75); }
       thead th { white-space: normal; }
