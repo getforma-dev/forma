@@ -43,7 +43,7 @@ Four rules hold the profile together.
 | The Basic Catalog, 18 components | **Adopt** | Approvals, a platform card; all 18 for the upstream listing |  | FORMA-489, FORMA-490, FORMA-491, FORMA-492 |
 | Accessibility settings | **Adopt** | Everything we draw | Target: WCAG 2.2 level AA | FORMA-495 |
 | Styling through `--a2ui-*` properties and the host classes | **Adapt** | Everything we draw | Defaults come from Forma's tokens. No theme is read from a message. | FORMA-496 |
-| Rich text in Text | **Adapt** | Everything we draw | Text nodes by default. An optional entry builds DOM nodes from a small subset. Never an HTML string. | FORMA-489 |
+| Rich text in Text | **Adapt** | Everything we draw | The small part of Markdown that a model writes in a Text is drawn, as DOM nodes and in the first HTML of a server. The Basic Catalog of 1.0 has no setting for a heading, and in the recordings of gate G6 the two larger models wrote such signs in 51 of 75 answers for it. A page that wants a text as it is written names `plainText`. Never an HTML string. | FORMA-489, FORMA-622 |
 | Media and image addresses | **Adapt** | Everything we draw | http, https, or a relative path on the same host, under the page's policy: see "Addresses" | FORMA-489 |
 | An update to a field the person is editing | **Adapt** | Approvals | Applied when they leave the field, unless they typed after their last action on the surface: then their words are written again. Typing is never overwritten | FORMA-492 |
 | Metadata and extensions | **Adopt** | Every Forma addition | Forma's keys start with `dev_getforma_`. Unknown keys are kept and ignored. | FORMA-480 |

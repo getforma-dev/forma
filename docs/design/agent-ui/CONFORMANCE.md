@@ -150,11 +150,13 @@ Each must find no difference:
 | Upstream's cases for a renderer, after each step | 37 | 24 | 24 | 24 | 24 |
 | The catalogs of an application | 16 | 16 | 16 | 16 | 16 |
 | The gallery of Forma Data | 27 | 27 | 27 | 27 | 27 |
+| Texts with Markdown, in a Column and in a Button | 183 | 183 | 183 | 183 | 183 |
 | What random surfaces found, made small | 15 | 15 | 15 | 15 | 15 |
 | Random surfaces | 240 | 240 | 240 | 240 | 240 |
-| All | 532 | 515 | 515 | 515 | 515 |
+| All | 715 | 698 | 698 | 698 | 698 |
 
 - The page of the gate starts with what reads a pattern loaded, as a page does that asks for it before it takes over ([SSR.md](SSR.md) section 4.2). The gate is about what the two sides draw, and `packages/a2ui/e2e/pattern-file.spec.ts` holds a page that waits for the file.
+- **Texts with Markdown** (FORMA-622) are the 183 texts of `spec/agent-ui/corpus/markdown/cases.json`, which hold the page's reader and the server's to one tree. Each stands on a surface three times: as it is sent, in a Button, where a block is its words, and as a value of the data. The server writes a heading as an `h2`, and the page takes each element and each text over and writes nothing: of the 549 Texts of this group none has a write.
 - The server writes only a surface that is whole. The others are surfaces that are still arriving, that hold components nobody refers to, or that need a catalog, a component or a function that is not there.
 - **Random surfaces** are made from the documents of three catalogs, with bindings, templates with and without keys, checks, calls in calls, states, choices, and texts in several scripts and with markup in them. The number of one is its seed. Each run takes the first 240. `FORMA_PARITY=1000` takes a thousand, or any other number. A surface with a difference is made as small as it goes before it is reported.
 - **The comparisons can fail.** A test puts faults into the HTML and into the page: an attribute more, less or other, a text, a marker, an order, a key, a node, or what stands in a field. The first comparison finds 710, the second 762 and the third 222, and none is missed. Each judges as it does for the gate. Core keeps three kinds by its contract, so the second cannot find them: an attribute that the page does not describe and rows in another order are found by the third, and rows without a key by the first.
@@ -184,11 +186,11 @@ Each must find no difference:
 |---|---|---|---|
 | Amount | 2 | 1 | an element |
 | AudioPlayer | 12 | 0 | `aria-labelledby`, `data-state`, `hidden`, `lang`, `src`, a text |
-| Button | 97 | 90 | `aria-describedby`, `aria-description`, a text |
+| Button | 280 | 273 | `aria-describedby`, `aria-description`, a text |
 | Card | 117 | 117 | Nothing |
 | CheckBox | 17 | 16 | `aria-describedby`, `aria-description` |
 | ChoicePicker | 27 | 0 | `aria-describedby`, `aria-description`, `aria-label`, `aria-labelledby`, `checked`, `id` |
-| Column | 171 | 171 | Nothing |
+| Column | 354 | 354 | Nothing |
 | DateTimeInput | 16 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `max`, `min`, `value`, a text |
 | Divider | 26 | 26 | Nothing |
 | Entry | 2 | 1 | a text |
@@ -211,7 +213,7 @@ Each must find no difference:
 | SummaryTable | 1 | 1 | Nothing |
 | Table | 13 | 0 | `hidden`, `lang`, a text |
 | Tabs | 10 | 0 | `aria-controls`, `aria-labelledby`, `id` |
-| Text | 579 | 543 | a text |
+| Text | 1128 | 1092 | a text |
 | TextField | 35 | 24 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
 | Trend | 1 | 0 | an element |
 | Video | 11 | 1 | `data-state`, `hidden`, `lang`, `poster`, `src`, a text |
@@ -288,6 +290,7 @@ The column follows upstream's harness guide: an unmarked `validate` case is stri
 - Compare the error category, and the code, path and surface id where the case gives them. A `message` is upstream's wording: match it only where the case has no code or path that pins the cause.
 - Many cases name a catalog by a placeholder id (`basic`, `test-catalog-v10`, or the older address of the Basic Catalog). Unless the case expects a `CatalogError`, register the Basic Catalog under that id.
 - The renderer suites run in Chromium. FORMA-534 repeats them in three browsers.
+- The renderer harness reads the `text` of a Text in an `expectViewTree` as Markdown, because the page draws it (FORMA-622). A case names the text as it was sent, `### Sign in to your account`, and the page shows a heading that says "Sign in to your account". So the words of what the reader makes of the expected text are held against the words on the page, and a page that showed the signs would fail. No case of upstream asks for a `p` around words alone.
 - The renderer harness sets `mediaOrigins` to the origins the case uses. The default is the page's own origin, which would leave the addresses of `media_components_bind_url_and_name` off the elements.
 - In an AG-UI stream, skip `expectOverrides`: it describes another client. `errorContains` and `warnings` hold the reference client's wording, so tie each to the rule it stands for and check the rule.
 - Print apart the passes that would hold for almost any implementation.
