@@ -1,0 +1,28 @@
+[package]
+name = "{{PROJECT_NAME}}"
+version = "0.1.0"
+edition = "2021"
+# Preserve the consumer floor. Resolver 3 is cargo's MSRV-aware resolver (Cargo
+# 1.84+): Cargo.lock and every later `cargo update` pick crate versions that
+# still build on this Rust.
+rust-version = "1.85"
+resolver = "3"
+
+[features]
+# A model in place of the rules: `ANTHROPIC_API_KEY=... cargo run --features model`.
+# Off by default, so that nobody builds an HTTPS client for nothing.
+model = ["dep:reqwest", "forma-a2ui/agent"]
+
+[dependencies]
+forma-a2ui = { version = "=0.1.0", features = ["basic", "conversation"] }
+forma-ag-ui = { version = "=0.1.0", features = ["axum"] }
+forma-ir = "=3.2.0"
+forma-server = "=3.2.0"
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+rust-embed = "8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"], optional = true }

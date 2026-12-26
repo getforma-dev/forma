@@ -116,8 +116,8 @@ release manifests or Git history. See [documentation placement](docs/REPOSITORY-
 
 ## Workspaces and lockfiles
 
-- `Cargo.lock` is committed, for the root workspace and for the e2e lanes'
-  (`e2e/Cargo.lock`). The root lock is made with Cargo's MSRV-aware resolver
+- `Cargo.lock` is committed, for the root workspace, for the e2e lanes'
+  (`e2e/Cargo.lock`) and for the agent UI examples' (`examples/agent-ui/Cargo.lock`). The root lock is made with Cargo's MSRV-aware resolver
   (`CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo generate-lockfile`),
   which honours the lowest `rust-version` among the members (forma-ir's 1.71)
   for the whole graph, so each crate builds its declared Rust with `--locked`

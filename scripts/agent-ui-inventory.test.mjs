@@ -64,6 +64,8 @@ test('the coordinated release packs its eight packages and leaves the experiment
       const block = text => text.split('[[package]]').find(each => each.includes(`name = "${name}"\n`));
       assert.equal(block(files.get('Cargo.lock')), block(readFileSync(resolve(ROOT, 'Cargo.lock'), 'utf8')));
     }
+    // The examples' own lock, or `cargo run --locked` of one would stop at the next release.
+    assert(files.get('examples/agent-ui/Cargo.lock').includes(`name = "forma-server"\nversion = "${version}"`));
     assert.match(files.get('crates/forma-a2ui/Cargo.toml'), new RegExp(`^forma-server = .*"=${version.replaceAll('.', '\\.')}"`, 'm'));
   }
 });

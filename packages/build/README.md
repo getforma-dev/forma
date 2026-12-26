@@ -451,7 +451,9 @@ The default early warning is 90% of the class error ceiling. This is a headroom
 signal, not an experimentally derived responsiveness threshold: the retained
 composition spike at 27,674 B already used 97.4% of today's 28,420 B allowance,
 and would warn before the failure boundary. It does not change existing build
-failures or promise a particular runtime performance.
+failures or promise a particular runtime performance. Forma's code on a route with an
+agent UI package has no early warning: its 31,000 B are what an island and the renderer
+need together, so every such route is near them from the start.
 
 `FORMA_SIZE_POLICY=framework` explicitly selects unchanged framework ceilings
 regardless of application overrides. The integrated check, CI, engine and packed

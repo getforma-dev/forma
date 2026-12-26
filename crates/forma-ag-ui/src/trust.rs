@@ -617,8 +617,8 @@ pub struct TrustedInput {
     pub(crate) history: Vec<Entry>,
     /// The id of the person's message this request ends with.
     pub(crate) asked: Option<String>,
-    /// The message ids of the results this request brought.
-    pub(crate) results: Vec<String>,
+    /// The ids of the messages this request brought: words of the person, and results.
+    pub(crate) brought: Vec<String>,
     pub(crate) page_tools: Vec<Tool>,
     pub(crate) state: Value,
     pub(crate) context: Vec<Context>,
@@ -677,6 +677,15 @@ impl TrustedInput {
         }
     }
 
+    /// Whether this request brought the [`question`](Self::question). If not, the
+    /// thread had it already: the person asks it again, or it is the message that
+    /// led to an interrupt, and the request brings only the answer.
+    #[must_use]
+    pub fn is_question_new(&self) -> bool {
+        self.question()
+            .is_some_and(|question| self.brought.contains(&question.id))
+    }
+
     /// The results of page tools that this request brought. In the history each
     /// one is behind its call, which is not always the end.
     ///
@@ -689,7 +698,7 @@ impl TrustedInput {
         let messages = self.history.iter().map(|entry| &entry.message);
         messages
             .filter_map(|message| match message {
-                Message::Tool(result) if self.results.contains(&result.id) => Some(result),
+                Message::Tool(result) if self.brought.contains(&result.id) => Some(result),
                 _ => None,
             })
             .collect()
@@ -818,7 +827,8 @@ impl TrustedInput {
     /// the order they were raised, or none. Look here before
     /// [`question`](Self::question), and there too: a message that waited behind
     /// the interrupts comes with the answers, and no later request asks it again.
-    /// It can also still be the message that led to the interrupts.
+    /// It can also still be the message that led to the interrupts:
+    /// [`is_question_new`](Self::is_question_new) tells the two apart.
     ///
     /// Each comes with the interrupt as this server kept it. Take what to do from
     /// there, and only the decision from the entry. An answer is listed once. The

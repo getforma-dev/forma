@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D59, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D61, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -1441,6 +1441,7 @@ The crate is not a second engine. It checks and builds what our own server sends
 | `src/agent/` | The model kit. `rules.md` is the text that holds for every catalog; `tool.rs` the flat tool in its two forms, and their schema; `model.rs` `Provider` and the messages; `draw.rs` `ModelKit`, `Drawing` and the loop; `answer.rs` reads the arguments of a call and writes the messages of the standard from them (D58); `repair.rs` the report to the model; `shape.rs` data without its values; `catalogs.rs` several catalogs in one kit, with `rules-catalogs.md`, the sentences that only such a kit adds; `placed.rs` the line about a table and a figure that the application placed (D59); `usage.rs` tokens; `recorded.rs` a provider for tests. For a screen that arrives while the model writes (D47): `stream.rs` `StreamingProvider`, `Piece` and the loop of `ModelKit::stream`; `reader.rs` what is complete in a text that is still arriving; `settle.rs` what takes a page from the surface it shows to another one; `rules-streaming.md` the two sentences that only a streaming kit adds | FORMA-514; FORMA-516 adds the four of D47; FORMA-602 makes the tool flat (D58); FORMA-605 adds `catalogs.rs` and `placed.rs` (D59) |
 | `src/build.rs`, `src/build/` | A catalog document to Rust builders: `shape.rs` reads the schemas, `names.rs` makes the names and comments, `build.rs` writes the file | FORMA-502 |
 | `src/typed.rs` | What generated builders are made of, and what a caller hands to them: `path`, `Event`, `Check`, `Accessibility` | FORMA-502 |
+| `src/basic.rs`, `src/basic/` | Behind the feature `basic` (D61): the standard's Basic Catalog for a server that draws with it. `CATALOG`, its document as JSON; `INSTRUCTIONS`, what a model is told of it; and a builder for each of its 18 components and 14 functions, with `CATALOG_ID`. `src/basic/catalog.json` and `instructions.md` are copies, because a published crate cannot reach outside its folder, and `tests/basic.rs` holds them to the vendored document and the generated text | FORMA-527 |
 
 ```rust
 impl Catalog {
@@ -2229,6 +2230,16 @@ The cost if it is wrong is a fifth name in the inventories. A feature of `forma-
 
 **Cost if wrong:** a form whose button is held back for the time of one request on its first load, and a second request on pages with a pattern. Taking it back is one import in `basic/functions.ts`.
 
+### 9.4 The Basic Catalog on the server (FORMA-527)
+
+**D61. The Basic Catalog comes with the server's crate (FORMA-527).** The page has it as `@getforma/a2ui/basic`. The server needs three things of the same catalog: its document, for `Catalog::from_json` and `Setup::catalogs`; a builder for each component, so that a misspelled setting does not compile; and the text that a model is told. All three were in this repository alone: the document under `spec/vendor/`, which ships in nothing, the builders as a file of the crate's examples, and the text in the source of `@getforma/a2ui`. The examples reached them by paths into the repository, and the first application outside of it, the starter of FORMA-527, could not be written. The build already said that "the standard's document comes with the server's crate" (`packages/build/src/catalogs.ts`), and the crate did not have it.
+
+- **The feature `basic`, off by default**, has the module `basic`: `CATALOG`, `INSTRUCTIONS`, and the builders that `forma_a2ui::build` writes from that document, which the module includes as an application includes its own. No dependency, and no code beside the builders.
+- **The crate has copies of the document and of the text**, because a published crate cannot reach outside its folder. `tests/basic.rs` fails when either differs from the vendored document or from what the generator wrote, and says which file to copy.
+- **The document is upstream's own text.** Rule 6 of [`spec/vendor/README.md`](../../../spec/vendor/README.md) holds for it as for the generated code: the crate ships the license and the notices with its first release (FORMA-537).
+- An application with a catalog of its own is as before: its document is its own file, and its build script writes its builders.
+- Cost if wrong: 63 KB of text in the crate's archive that an application with its own catalog never compiles, and one more file to copy when the pin of the standard moves.
+
 ## 10. Seams for tickets that own no module above
 
 A ticket named as owner, or after "adds", in a module table plugs in there. The rest plug in here.
@@ -2257,5 +2268,6 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 | FORMA-522 | New files `families/reasoning.ts` and `families/subagents.ts`, and reasoning chunks in `chunks.ts` | The other families, `sequence.ts` |
 | FORMA-523 | `callFunction` when `execute` is absent | The engine |
 | FORMA-525 | `src/inspector/` (D43). It reads `onReport`, `SurfaceView.instances`, `ComponentModel.definition` and the data, and puts a function before `run`, `processMessages`, `complete`, `settle` and `DataModel.set` | The engine, the renderer, the client |
+| FORMA-527, FORMA-597 | The starter `packages/create-app/unreleased/agent-surface/` and the two applications of `examples/agent-ui/`, each over `Conversation` and `conversation` as they are. `src/basic.rs` of `forma-a2ui` is the one thing that they added (D61). `e2e/agent-ui/starter.test.mjs` takes the starter out of the repository from packed archives, and `examples.test.mjs` holds both examples and the moments of [SSR.md](SSR.md) 4.4. `e2e/agent-ui/model-server.mjs` stands in for a model's API | Every package and crate, apart from that module |
 | FORMA-600 | `conversation/` in `@getforma/a2ui` and `src/conversation.rs` in `forma-a2ui`, over the parts as they are (D55). It adds a mode to `RunEndpoint`, a step between `RunRequest` and `respond`, a store, and one method to `PageSurfaces` | The bridge, the families, the client, `run.rs`, the model kit |
 | FORMA-532 | Fuzz targets and property tests over the parsers, in `fuzz/agent-ui/`, `crates/*/tests/support/fuzz.rs` and `packages/*/tests/fuzz/` (D44) | Hand-written package sources, apart from the fix of what is found |

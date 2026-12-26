@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- FORMA-527: a route with agent UI code has no early warning for Forma's own code. Its 31,000 B are what an island and the renderer need together, so the line stood in the output of every such build and named nothing to change. The error above 31,000 B stays, and so does every other warning.
 - FORMA-604: `catalogs` takes the name of a package that brings an A2UI catalog (experimental), with its scope, as in `catalogs: ['@getforma/a2ui-data']`. The package has `./views.json`, which names the catalog's id, its notes for a server, its compiled views and its document. The document goes into the output at the path of its id, and with `ssr` the manifest lists the views after the application's own. Two catalogs of other ids whose documents would have one path fail the build, as two of the application's own do. `BUILD-809` when the package is not installed or has no `./views.json`.
 - FORMA-617: a server-rendered page without an island can have scripts of its own: entries with `ssr: false`, named after the page's entry in `routes[route].js`. `BUILD-611` refused them. The page's own entry still has no browser output, and a page that names no script ships none and is written as before. Such a route has the new class `page-script`, with the ceilings of `islands`. With `catalogs` (experimental), the build warns when a page has a place for a surface and no script.
 - FORMA-526: a production build says when a page has `@getforma/a2ui/testing` or `@getforma/ag-ui/testing` in it (experimental).

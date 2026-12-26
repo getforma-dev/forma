@@ -311,6 +311,20 @@ A page without the mark makes no request.
 
 A template element is inert: a browser parses what is in it and shows none of it. Both values are escaped as the walker escapes an attribute.
 
+**What a person sees in each moment of a conversation, when the page is loaded again (FORMA-597).** (F) A reload, Back and a second tab of the same person are the same thing to the server: a document for the thread as it is. Back is no return to the old page, because the response is `no-store` and a browser keeps no copy of it. The assistant of [`examples/agent-ui/assistant`](../../../examples/agent-ui/assistant/README.md) asks before it acts, writes a second surface with `Turn::write`, and takes long, and each cell below is held in Chromium by `e2e/agent-ui/examples.test.mjs`.
+
+| The moment | After a reload or Back in the tab that asked | In a second tab |
+|---|---|---|
+| A question is open | The document has the screen as the thread has it, and nothing is done yet. The page asks for the thread, and the question is there again with its buttons | The same. The answer of one tab is the answer. The other tab still shows the question, because no page is told of another. The same answer from it is taken and does nothing a second time: the agent gets it as a repeated answer, and the tab is shown the screen as it is. Another answer is refused (`INTERRUPT_ANSWERED`), and the person is told that the question is not open any more |
+| A second surface is being written | **The run ends with the page that asked**: the connection of its request is the run. What was written of the surface is the thread's, and nothing on it can be used. The page asks for the thread and then for the screen, and that request takes the half away. The person sees the first screen and their sentence, and asks again | Its document has the first screen. The run of the other tab is open, so the page waits and says so, and sends nothing that is typed meanwhile. When the run has ended it has all of the second surface |
+| The second surface is written | **It is not in the document.** It is the thread's and not the screen's: the screen is what the application makes of its state, and this is what an agent wrote once. The page asks for the thread, because the document says that the thread has more than it shows, and the surface comes back whole, after the first one. With scripts off it is not there | The same |
+| The agent is silent for long | The run ends with the page that asked, as above. The sentence stands without an answer | It waits and says so, for as long as the run is open, and then has what the agent said |
+
+- **A second surface that must be in the first response is part of the screen.** `Conversation::screen` gives two surfaces, from the state, and both are drawn into the document and saved with each `show`. A surface that a model writes once is not that: to draw it again from nothing, the server would have to ask the model again or keep the answer as its state.
+- **Half a surface is never shown as a whole one.** A page that is loaded after a run was cut gets the half with the thread and loses it with its next request, before a person can press anything on it. Until `Turn::written` nothing on such a surface can be pressed either.
+- **Nothing tells the person that an answer broke off with their reload.** Their sentence is there and no answer follows. The tab that waits is told, and the tab whose request was cut while it stayed open is told (`cut`). A page that was loaded after its own run ended has no outcome for it. A sentence for that is a change to `conversation`, and is not decided here.
+- **While an agent is silent, the page that asked knows only that its request is open.** The example says "The assistant is working on it." for as long as a run of its own is open, which it reads from the client's store: after a sentence and after a press, and also when a second sentence was not sent meanwhile. `tellPerson` has no sentence for that time, because it hears of a request when it has ended.
+
 ## 5. What it shares with every server-drawn page
 
 | Concern | The one owner | How a surface uses it |

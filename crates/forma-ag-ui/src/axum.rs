@@ -591,7 +591,7 @@ impl<O: Owner> RunRequest<O> {
             run_id: ids.run_id.clone(),
             history: thread.entries().to_vec(),
             asked: None,
-            results: Vec::new(),
+            brought: Vec::new(),
             page_tools: admitted.page_tools,
             state: admitted.state,
             context: admitted.context,
@@ -638,14 +638,8 @@ impl<O: Owner> RunRequest<O> {
             asked = None;
             admitted.messages.clear();
         }
-        let mut brought = Vec::new();
-        let mut results = Vec::new();
-        for message in &admitted.messages {
-            brought.extend(id_of(message).map(str::to_owned));
-            if let Message::Tool(result) = message {
-                results.push(result.id.clone());
-            }
-        }
+        let ids_of = admitted.messages.iter().filter_map(id_of);
+        let brought: Vec<String> = ids_of.map(str::to_owned).collect();
         let messages = std::mem::take(&mut admitted.messages);
         thread.begin(&ids.run_id, messages)?;
         let own = if asks_again { own } else { Vec::new() };
@@ -665,7 +659,7 @@ impl<O: Owner> RunRequest<O> {
             owner,
             input: TrustedInput {
                 asked,
-                results,
+                brought,
                 answers: taken.answers,
                 repeated_answers: taken.repeated,
                 audit: endpoint

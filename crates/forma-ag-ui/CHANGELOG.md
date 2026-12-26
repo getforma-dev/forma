@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `TrustedInput::is_question_new`: whether this request brought the question, or the thread had it already, as when a request brings only the answer to an interrupt (FORMA-527).
 - `Thread::keep` is public: a handler that has the thread and no run, such as the one that writes a page, keeps something with it as `Run::keep` does in a run (FORMA-512).
 - `Thread::is_cut` is public: such a handler can tell the page that a run is open or was cut, so that the page asks for the rest (FORMA-512).
 - Start the crate, on the experimental 0.x line.

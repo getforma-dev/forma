@@ -376,6 +376,11 @@ trait Seat {
     /// arrangement number their islands each for itself.
     const NAMES_ISLANDS: bool;
 
+    /// Whether a server slot without a value may be a mistake of the handler. The
+    /// caller of an arrangement gives a component what it has: a setting that
+    /// nobody sent is an ordinary absence.
+    const EXPECTS_VALUES: bool;
+
     /// Count one element or text node.
     fn count_node(state: &mut WalkState) -> Result<(), IrError>;
 
@@ -413,6 +418,7 @@ struct Page;
 
 impl Seat for Page {
     const NAMES_ISLANDS: bool = false;
+    const EXPECTS_VALUES: bool = true;
 
     #[inline(always)]
     fn count_node(state: &mut WalkState) -> Result<(), IrError> {
@@ -466,12 +472,12 @@ impl Seat for Page {
 /// handler likely has a bug. The warning is informational and does not affect
 /// output.
 #[cfg_attr(not(feature = "tracing"), allow(unused_variables))]
-fn check_slot_source(module: &IrModule, slot_id: u16, value: &SlotValue) {
+fn check_slot_source<S: Seat>(module: &IrModule, slot_id: u16, value: &SlotValue) {
     // Gated as a whole: with `tracing` off there is nothing to report, so the
     // lookup should not run at all. (It is an O(1) index lookup now either
     // way, but the source should say what it means.)
     #[cfg(feature = "tracing")]
-    if let Some(entry) = module.slot_entry(slot_id) {
+    if let Some(entry) = module.slot_entry(slot_id).filter(|_| S::EXPECTS_VALUES) {
         if entry.source == SlotSource::Server && matches!(value, SlotValue::Null) {
             tracing::warn!(
                 slot_id = slot_id,
@@ -1053,7 +1059,7 @@ fn walk_range_impl<S: Seat>(
                     continue;
                 }
 
-                check_slot_source(module, slot_id, slots.get(slot_id));
+                check_slot_source::<S>(module, slot_id, slots.get(slot_id));
                 state.note_row_level_content();
                 let mut number = ryu_js::Buffer::new();
                 let value = slots.get(slot_id).text_ref(&mut number);
@@ -1116,7 +1122,7 @@ fn walk_range_impl<S: Seat>(
                 let attr_str_idx = read_u32(ops, pos)?;
                 let slot_id = read_u16(ops, pos + 4)?;
                 pos += 6;
-                check_slot_source(module, slot_id, slots.get(slot_id));
+                check_slot_source::<S>(module, slot_id, slots.get(slot_id));
 
                 if state.pending_tag_close {
                     let attr_name = strings.get(attr_str_idx)?;
@@ -1298,7 +1304,7 @@ fn walk_range_impl<S: Seat>(
                 // the one stable root the key needs (BUILD-613 from source).
                 state.note_row_level_content();
 
-                check_slot_source(module, slot_id, slots.get(slot_id));
+                check_slot_source::<S>(module, slot_id, slots.get(slot_id));
                 let condition = slots.get(slot_id).as_bool();
                 let then_start = pos;
                 // Checked, and bounded by the enclosing region: a corrupt
@@ -1388,7 +1394,7 @@ fn walk_range_impl<S: Seat>(
                 let body_len = read_u32(ops, pos + 4)? as usize;
                 pos += 8;
 
-                check_slot_source(module, slot_id, slots.get(slot_id));
+                check_slot_source::<S>(module, slot_id, slots.get(slot_id));
                 // A list at a keyed row's own level is a range beside the
                 // row's root, not the root (BUILD-613 from source).
                 state.note_row_level_content();

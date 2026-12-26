@@ -737,6 +737,38 @@ async fn the_document_shows_the_thread_and_says_when_the_thread_has_more_than_it
 }
 
 #[tokio::test]
+async fn a_sentence_from_before_a_question_is_not_said_again_with_the_answer_and_a_new_one_is() {
+    let server = shop();
+    let mut page = server.tab("ann", "asks").await;
+    say(&mut page, "clear the list").await;
+    let mut yes = page.answering(&ResumeEntryStatus::Resolved, None);
+    page.run(yes.clone()).await.unwrap();
+    // The same answer again, as from a page that did not hear of its run.
+    yes.run_id = "again".to_owned();
+    page.run(yes).await.unwrap();
+    // Words that waited behind the question come with its answer.
+    say(&mut page, "clear the list").await;
+    let mut both = page.saying("Milk");
+    both.resume = page.answering(&ResumeEntryStatus::Cancelled, None).resume;
+    page.run(both).await.unwrap();
+    // Asked again with no answer in it, as after a run that failed: said again.
+    let mut fail = page.saying("fail");
+    page.run(fail.clone()).await.unwrap();
+    fail.run_id = "once more".to_owned();
+    page.run(fail).await.unwrap();
+    let seen = server.talk.app().seen.lock().unwrap().clone();
+    let said: Vec<&str> = seen
+        .iter()
+        .filter_map(|line| line.split_once("said ")?.1.split(" pressed").next())
+        .collect();
+    let (clear, fail) = (r#"Some("clear the list")"#, r#"Some("fail")"#);
+    assert_eq!(
+        said,
+        [clear, "None", "None", clear, r#"Some("Milk")"#, fail, fail]
+    );
+}
+
+#[tokio::test]
 async fn a_surface_that_a_model_wrote_comes_back_with_the_thread() {
     let server = shop();
     // A thread on which only buttons were pressed has nothing but its screen.

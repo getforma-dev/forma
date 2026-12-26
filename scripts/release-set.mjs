@@ -178,10 +178,11 @@ export function versionFiles(root, version, { legacyInventory = false } = {}) {
   }
   files.set('package-lock.json', JSON.stringify(lock, null, 2) + '\n');
   // Active nested-workspace consumers must follow the coordinated set too.
-  // Historical source donors predate the native router fixture; do not invent it.
+  // Historical source donors predate the last two of them; do not invent one.
   const cargoLocks = ['Cargo.lock', 'e2e/Cargo.lock', 'fuzz/Cargo.lock'];
-  const nativeProofLock = 'experiments/forma-router-native/server/Cargo.lock';
-  if (existsSync(join(root, nativeProofLock))) cargoLocks.push(nativeProofLock);
+  for (const path of ['experiments/forma-router-native/server/Cargo.lock', 'examples/agent-ui/Cargo.lock']) {
+    if (existsSync(join(root, path))) cargoLocks.push(path);
+  }
   for (const path of cargoLocks) {
     let text = read(path);
     text = text.replace(/(\[\[package\]\]\nname = "forma-(?:ir|ir-derive|server)"\nversion = ")[^"]+"/g, `$1${version}"`);

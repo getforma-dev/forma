@@ -96,13 +96,12 @@ pub(crate) async fn reply(
     turn: &mut Turn<'_, Shop>,
     steps: Option<&Arc<Semaphore>>,
 ) -> Result<(), Failed> {
+    // An answer that comes again, as from an older tab, has been acted on or was lost with its run. The state is
+    // the server's, so nothing is done for it twice: the page is shown the list, and the person asks again.
     let mut answers = turn.input.answers().iter();
     if answers.any(|answer| answer.entry.status == ResumeEntryStatus::Resolved) {
         turn.state.items.clear();
     }
-    // An answer that comes again, as from an older tab, has been acted on or was lost with its run. The state is
-    // the server's, so nothing is done for it twice: the page is shown the list, and the person asks again.
-    let is_answer = !(turn.input.answers().is_empty() && turn.input.repeated_answers().is_empty());
     // What a person adds with the button, or says in words.
     let pressed = turn.pressed("add");
     let is_press = pressed.is_some();
@@ -113,8 +112,7 @@ pub(crate) async fn reply(
         .map(str::trim)
         .filter(|name| !name.is_empty());
     let name: Option<String> = name.map(|name| name.chars().take(MAX_NAME).collect());
-    // The question can still be the one that led to the answer.
-    let asks = !is_answer && turn.said() == Some(CLEAR);
+    let asks = turn.said() == Some(CLEAR);
     if name.is_some() && turn.state.items.len() >= MAX_ITEMS {
         // The page has words for this code, and keeps what the person typed.
         turn.refuse("LIST_FULL");

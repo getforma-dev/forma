@@ -310,6 +310,51 @@ fn a_caller_whose_page_makes_the_text_nodes_gets_nothing_in_the_place_of_an_empt
     assert_eq!(html(false, "Milk"), html(true, "Milk"));
 }
 
+/// Counts the warnings of the thread that it is set for.
+#[cfg(feature = "tracing")]
+#[derive(Default)]
+struct Warnings(std::sync::atomic::AtomicUsize);
+
+#[cfg(feature = "tracing")]
+impl tracing::Subscriber for Warnings {
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        *metadata.level() == tracing::Level::WARN
+    }
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+    fn event(&self, _: &tracing::Event<'_>) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    fn enter(&self, _: &tracing::span::Id) {}
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+#[cfg(feature = "tracing")]
+#[test]
+fn a_setting_that_nobody_sent_is_no_bug_of_a_handler_and_a_slot_that_a_page_lacks_may_be_one() {
+    let view = view("label");
+    let empty = || SlotData::new_from_defaults(&view.slots);
+    let warnings = |walk: &dyn Fn()| {
+        let seen = Arc::new(Warnings::default());
+        tracing::subscriber::with_default(Arc::clone(&seen), walk);
+        seen.0.load(std::sync::atomic::Ordering::Relaxed)
+    };
+    let page = warnings(&|| {
+        walk_to_html(&view, &empty()).expect("it renders");
+    });
+    assert!(page > 0, "a page says that its slot has no value");
+    let arranged = warnings(&|| {
+        let walked = walk_children(ArrangementLimits::default(), |children| {
+            children.component(Component::new(&view, empty(), "a"), &mut nothing)
+        });
+        walked.expect("it renders");
+    });
+    assert_eq!(arranged, 0);
+}
+
 #[test]
 fn a_nested_surface_with_a_list_renders_with_adoption_markers() {
     let output = surface(ArrangementLimits::default()).expect("the surface renders");

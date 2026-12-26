@@ -48,6 +48,8 @@ agui = ["dep:forma-ag-ui"]
 agent = []
 # Writes Rust builders from a catalog, for a build script.
 build = []
+# The standard's Basic Catalog: its document, a builder for each of its components and functions, and the text for a model.
+basic = []
 # Works out bindings, functions and check rules, with the values that a page gives them.
 eval = ["dep:ryu-js"]
 # Writes a checked surface as HTML, with the message that paints it beside it.
@@ -76,6 +78,10 @@ rust-embed = "8"
 [[test]]
 name = "agui"
 required-features = ["agui"]
+
+[[test]]
+name = "basic"
+required-features = ["basic"]
 
 [[test]]
 name = "testing"

@@ -411,9 +411,16 @@ pub struct Turn<'a, C: Conversation> {
 }
 
 impl<C: Conversation> Turn<'_, C> {
-    /// What the person said in words, if the request is for that.
+    /// What the person said in words, if the request is for that. A request that brings the answer to a question
+    /// says nothing by itself: the sentence from before the question was heard then, and is not said again. Words
+    /// that come with an answer for the first time are said.
     #[must_use]
     pub fn said(&self) -> Option<&str> {
+        let is_answer =
+            !(self.input.answers().is_empty() && self.input.repeated_answers().is_empty());
+        if is_answer && !self.input.is_question_new() {
+            return None;
+        }
         let question = self.input.question();
         match &question
             .filter(|_| self.page.asks == Asks::Question)?

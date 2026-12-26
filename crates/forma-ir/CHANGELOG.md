@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- FORMA-527: a component that a caller arranges with `walk_children` prints no
+  warning for a server slot without a value. There it is a setting that nobody
+  sent. A page warns as before, because there its handler may have a bug.
 - FORMA-513: `Component::holds_empty_texts`, `true` unless set. Without it
   nothing stands in the place of an empty text of a component that a caller
   arranges, so the page's script puts the text node there before adoption. A

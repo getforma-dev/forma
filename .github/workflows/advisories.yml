@@ -21,3 +21,4 @@ jobs:
       - run: cargo install cargo-deny --version 0.20.2 --locked
       - run: bash scripts/check-advisories.sh
       - run: bash scripts/check-advisories.sh e2e/Cargo.toml
+      - run: bash scripts/check-advisories.sh examples/agent-ui/Cargo.toml

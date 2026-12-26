@@ -19,7 +19,8 @@ Start here. An agent that draws into a page has to hold more than a surface: a s
 answer, a question that waits, a person who signs in on a browser where somebody else left a page open. With the feature
 `conversation` the crate holds all of that, and an application writes one trait with what only it knows. The page's
 half is one call, [`conversation` of `@getforma/a2ui/conversation`](../../packages/a2ui/README.md#a-conversation-in-one-call).
-The whole application that these lines are from is [`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page).
+The whole application that these lines are from is [`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page). Two larger ones, an assistant that asks
+before it acts and a board with tables and figures, are in [`examples/agent-ui`](../../examples/README.md).
 
 ```toml
 forma-a2ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>", features = ["conversation"] }
@@ -111,13 +112,12 @@ None of the five has a default: an implementation without one does not compile.
 What the agent does, with the `Turn`:
 
 ```rust
+    // An answer that comes again, as from an older tab, has been acted on or was lost with its run. The state is
+    // the server's, so nothing is done for it twice: the page is shown the list, and the person asks again.
     let mut answers = turn.input.answers().iter();
     if answers.any(|answer| answer.entry.status == ResumeEntryStatus::Resolved) {
         turn.state.items.clear();
     }
-    // An answer that comes again, as from an older tab, has been acted on or was lost with its run. The state is
-    // the server's, so nothing is done for it twice: the page is shown the list, and the person asks again.
-    let is_answer = !(turn.input.answers().is_empty() && turn.input.repeated_answers().is_empty());
     // What a person adds with the button, or says in words.
     let pressed = turn.pressed("add");
     let is_press = pressed.is_some();
@@ -128,8 +128,7 @@ What the agent does, with the `Turn`:
         .map(str::trim)
         .filter(|name| !name.is_empty());
     let name: Option<String> = name.map(|name| name.chars().take(MAX_NAME).collect());
-    // The question can still be the one that led to the answer.
-    let asks = !is_answer && turn.said() == Some(CLEAR);
+    let asks = turn.said() == Some(CLEAR);
     if name.is_some() && turn.state.items.len() >= MAX_ITEMS {
         // The page has words for this code, and keeps what the person typed.
         turn.refuse("LIST_FULL");
@@ -157,7 +156,7 @@ What the agent does, with the `Turn`:
 |---|---|
 | `turn.state` | The state of the thread. Change it, and show it. No page gets it |
 | `turn.show().await?` | **The one way from the state to the page**: it saves the state with the thread, as a write to your store in the middle of the run, and then sends its screen. So a person never sees what is not kept, also when the process ends while your model still works. If the store fails, nothing is sent and the run ends with `THREAD_NOT_SAVED`. A page that has what the thread sent last gets what changed, and any other page gets all of it. A surface that the screen does not make any more leaves the page. A state or a surface that is larger than one event of 1 MiB is refused (`TOO_LARGE`), and so is a state that does not read back (`STATE_NOT_KEPT`): a number that is not finite, or a field with `skip_serializing_if` and no `default`. Then nothing is saved, nothing is sent, `turn.state` is again what the thread has, the log hears it and the person is told. So a thread never holds what cannot be shown or read |
-| `turn.said()` | What the person said in words, if the request is for that |
+| `turn.said()` | What the person said in words, if the request is for that. The sentence from before a question is not said again when the answer comes |
 | `turn.pressed("add")` | The press on a surface, if it is of this name, with its `context`. What the context holds from a field is what the page sent |
 | `turn.refused()` | A press that was not taken: on something that this thread does not offer now, as from a page that was open while the server started again. Do nothing of it. The conversation sends the screen as it is, tells the person and says it in the log |
 | `turn.entered` | What the person typed into the surfaces, each by its own id: `entered.text("shopping", "draft")`. Only for a surface that is built with `.send_data_model()`: of any other there is nothing. `set` changes what stands in a field with the next `show`, as to empty one. The log hears `NOT_ENTERED` when it names a surface that the screen does not make, or one that does not return its data |
@@ -290,6 +289,17 @@ surface.component("orders", "List", json!({
 ```
 
 ### With builders from the catalog
+
+**The standard's Basic Catalog needs no build script.** With the feature `basic` the crate brings it: `forma_a2ui::basic::CATALOG` is its document as JSON, `basic::INSTRUCTIONS` what a model is told of it, and beside them is a builder for each of its components and functions.
+
+```rust
+use forma_a2ui::basic::{Button, Column, Text, CATALOG};
+
+let document = serde_json::from_str(CATALOG).expect("the document is JSON");
+let catalogs = [Arc::new(Catalog::from_json(&document)?)];
+```
+
+A catalog of your own has builders that your build script writes:
 
 The feature `build` writes a builder for each component and function of a catalog. A misspelled component, setting, choice
 or declared event does not compile then, and neither does a required setting that was forgotten.
@@ -694,7 +704,7 @@ The model writes the screen and nothing around it. For a surface that is not the
 | Size | Each message fits into one event, with the application's data in it. Data that does not fit alone is a `DrawError::Application`, before any call |
 | Refused from a model | Every member beside the components and the data: `sendDataModel`, `metadata`, a `surfaceId`, a `catalogId`, `deleteSurface`. Beside a component: `@metadata` and `@catalogId`. The application asks for `sendDataModel` itself, with `with_send_data_model` |
 | An answer with `messages` | Refused, with what to write. The kit took `{"messages": [...]}` before, and a catalog's own examples may show whole messages. A recorded reply of that form in a test of yours fails with `DrawError::Refused`, and its first problem says: send only the components and the data |
-| The record | `Attempt`: tokens counted as AG-UI counts them, and codes. No `Debug` or `Display` of the kit shows what was said: `DrawError` prints its kind and the codes. The sentences and the provider's error are in the variant |
+| The record | `Attempt`: tokens counted as AG-UI counts them, and codes. No `Debug` or `Display` of the kit shows what was said: `DrawError` prints its kind and the codes. The sentences and the provider's error are in the variant. So a log line of the error itself says only "the model did not answer". For the reason, write your provider's error so that it holds no key, and log that one: `if let Err(DrawError::Provider(why)) = &drawn { tracing::warn!("{why}"); }` |
 
 **What it does not see.** A valid screen can mislead: a wrong word, a figure the model wrote itself, or a button that says "Cancel" and raises `delete_all`. An event may have any name. So decide on the name and the context of an action when it arrives, never on what the button said, and place the figures yourself.
 
