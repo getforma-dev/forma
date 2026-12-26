@@ -363,7 +363,7 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-3 | FORMA-554 | `packages/a2ui/tests/validation/atomic.test.ts` > "a message with one invalid component leaves the surface exactly as it was" |
 | AS-3 | FORMA-554 | `packages/a2ui/tests/validation/differential.test.ts` > "every message upstream's permissive validator refuses, ours refuses" |
 | AS-3 | FORMA-483 | `crates/forma-a2ui/tests/builder.rs` > "every_surface_the_builder_writes_passes_strict_validation" |
-| AS-3 | FORMA-516 | `crates/forma-a2ui/tests/agent_stream.rs` > "every_cut_gives_the_whole_answer_and_never_half_a_message"; "a_wrong_message_at_any_place_ends_at_the_repaired_screen_or_where_the_page_was"; `crates/forma-a2ui/tests/agui.rs` > "nothing_on_a_surface_can_be_used_while_it_is_written_or_after_its_run_was_dropped" |
+| AS-3 | FORMA-516 | `crates/forma-a2ui/tests/agent_stream.rs` > "every_cut_gives_the_whole_answer_and_never_half_a_message"; "a_wrong_part_at_any_place_ends_at_the_repaired_screen_or_where_the_page_was"; `crates/forma-a2ui/tests/agui.rs` > "nothing_on_a_surface_can_be_used_while_it_is_written_or_after_its_run_was_dropped" |
 | AS-4 | FORMA-467 | `crates/forma-ag-ui/tests/trust_policy.rs` > "client_system_and_assistant_messages_never_reach_the_history"; "client_tools_outside_the_allow_list_are_dropped_and_named"; "client_state_that_fails_its_schema_is_refused"; "undeclared_context_and_forwarded_props_are_dropped" |
 | AS-4 | FORMA-467 | `crates/forma-ag-ui/tests/thread_store.rs` > "a_thread_id_from_another_owner_reads_no_history" |
 | AS-5 | FORMA-611 | `packages/ag-ui/tests/reader/stop.test.ts` > "the head of a response counts as heard, and a server that sends a head and then nothing is silent"; "waits for no timer, which a browser may hold back for a second"; "the events of one chunk are read without a microtask between them, until a turn is due"; `packages/a2ui/e2e/hidden-tab.spec.ts` > "in a hidden tab the end of an answer is read within a second, also when the page has more to do than it can" |
@@ -423,6 +423,7 @@ This is the "Verified by" contract of [docs/TESTING.md](../../TESTING.md) applie
 | AS-15 | FORMA-479 | `packages/a2ui/tests/engine/send-data-model.test.ts` > "a request carries a data model only for a surface created with sendDataModel, and only that surface's" |
 | AS-15 | FORMA-514 | `crates/forma-a2ui/tests/agent_kit.rs` > "model_output_cannot_turn_on_send_data_model" |
 | AS-15 | FORMA-516 | `crates/forma-a2ui/tests/agent_stream.rs` > "model_output_cannot_turn_on_send_data_model_while_it_arrives" |
+| AS-15 | FORMA-602 | `crates/forma-a2ui/tests/agent_kit.rs` > "a_model_sends_only_what_is_a_models_to_send"; "a_model_reaches_no_surface_but_the_one_it_was_asked_to_draw" |
 | AS-15 | FORMA-510 | `crates/forma-a2ui/tests/ssr.rs` > "messages_cannot_turn_on_send_data_model_and_the_application_can" |
 | AS-15 | FORMA-483 | `crates/forma-a2ui/tests/returned_data_model.rs` > "a_returned_data_model_over_the_cap_or_for_an_unknown_surface_is_refused" |
 | AS-16 | FORMA-526 | `scripts/agent-ui-fixtures.test.mjs` > "every committed recording passes the synthetic-data check" |

@@ -35,7 +35,9 @@ use serde_json::{json, Value};
 
 use corpus::{json_of, read, Corpus};
 use owed::{holds, plain, stands_in};
-use replay::{asked, now, repairs_in_all, replay, replies, runs_of, told_in_all, word, Ran};
+use replay::{
+    asked, now, repairs_in_all, replay, replies, runs_of, told_in_all, waited, word, Ran,
+};
 use screen::{Screen, Stage};
 
 /// The final round: the requests that were open while the instructions were worked on, and the ones held back.
@@ -44,11 +46,20 @@ const RECORDINGS: [&str; 2] = [
     "evals/agent-ui/recording/held.jsonl",
 ];
 
+/// Runs of the kit as it was before the tool was flat, made on the day of the final round, with the seconds and
+/// the verdict of each call. Their answers are of a kit that is gone, so only their time is read.
+const BEFORE: &str = "evals/agent-ui/recording/before.jsonl";
+
+/// The open requests once more, with every setting of every component in the schema of the tool.
+const WHOLE_SCHEMA: &str = "evals/agent-ui/recording/whole-schema.jsonl";
+
 /// The bar of gate G6, in percent of the runs. `evals/agent-ui/README.md` has the reasons.
 const VALID_AT_ONCE: f64 = 95.0;
 const VALID_AFTER_REPAIRS: f64 = 98.0;
 const EVERYTHING_OWED: f64 = 90.0;
 const RUNS: usize = 200;
+/// How much longer than before the mean time until a valid screen may be, for each model by itself.
+const SLOWER: f64 = 1.1;
 
 fn corpus() -> &'static (Corpus, Stage) {
     static CORPUS: OnceLock<(Corpus, Stage)> = OnceLock::new();
@@ -843,7 +854,123 @@ fn the_recorded_answers_meet_the_bar() {
     assert!(never.is_empty(), "no run serves {never:?}");
 
     // The README has these numbers. When one moves and the bar still holds, change it here and there.
-    assert_eq!((runs, at_once, valid, served), (210, 205, 210, 210));
+    assert_eq!((runs, at_once, valid, served), (200, 197, 200, 199));
+}
+
+/// Rule 6. The same requests, each for the same model and asked the same way, by the kit as it was before the tool
+/// was flat and by the kit of today. Nobody waits longer for a valid screen than before, by more than a tenth,
+/// whichever model draws.
+///
+/// Both kits recorded the requests that were held back side by side. Of the open ones most were recorded by the new
+/// kit when the old one was done, so the held-back ones are held to the bar by themselves too.
+#[test]
+fn nobody_waits_longer_for_a_valid_screen_than_before_the_tool_was_flat() {
+    let all = runs_of(&read(BEFORE));
+    let side_by_side = all.iter().filter(|run| {
+        let request = run["request"].as_str().expect("a request");
+        corpus().0.request(request).held
+    });
+    let side_by_side: Vec<Value> = side_by_side.cloned().collect();
+    // The README has these numbers: each model, its runs, its seconds before, and now.
+    assert_eq!(
+        waits_before_and_now(&all),
+        [
+            "claude-haiku-5-5 30 8.1 7.6",
+            "claude-opus-5-6 30 9.9 7.4",
+            "claude-sonnet-5-6 30 6.9 5.6"
+        ]
+    );
+    assert_eq!(
+        waits_before_and_now(&side_by_side),
+        [
+            "claude-haiku-5-5 10 7.1 6.9",
+            "claude-opus-5-6 10 8.6 6.8",
+            "claude-sonnet-5-6 10 5.6 4.8"
+        ]
+    );
+}
+
+/// The mean seconds until a valid screen of each model, in these runs of before and in their runs of the final
+/// round. Fails when a model takes longer than the bar allows.
+fn waits_before_and_now(before: &[Value]) -> Vec<String> {
+    let name = |run: &Value| run["run"].as_str().expect("a name").to_owned();
+    let names: Vec<String> = before.iter().map(name).collect();
+    let today = ran().iter().filter(|ran| names.contains(&ran.name));
+    let today: Vec<(String, Option<f64>)> = today
+        .map(|ran| (ran.model.clone(), ran.seconds_to_a_screen()))
+        .collect();
+    assert_eq!(
+        today.len(),
+        names.len(),
+        "each run of before has its run of today"
+    );
+    let before: Vec<(String, Option<f64>)> = before.iter().map(waited).collect();
+    println!(
+        "Seconds until a valid screen, before:\n\n{}\nAnd now, for the same requests:\n\n{}",
+        report::waits(&before),
+        report::waits(&today)
+    );
+    let mean = |runs: &[(String, Option<f64>)], model: &str| {
+        let of_model = runs.iter().filter(|(of, _)| of == model);
+        let waits: Vec<f64> = of_model.filter_map(|(_, seconds)| *seconds).collect();
+        (waits.len(), report::spread(waits).0)
+    };
+    let mut models: Vec<&str> = before.iter().map(|(model, _)| model.as_str()).collect();
+    models.sort_unstable();
+    models.dedup();
+    assert_eq!(models.len(), 3);
+    let mut means = Vec::new();
+    for model in models {
+        let ((runs, was), (_, is)) = (mean(&before, model), mean(&today, model));
+        assert!(
+            is <= SLOWER * was,
+            "{model}: {is:.1} seconds until a valid screen, and {was:.1} before"
+        );
+        means.push(format!("{model} {runs} {was:.1} {is:.1}"));
+    }
+    means
+}
+
+/// With every setting of every component written into the schema of the tool, the same requests were answered no
+/// better. So a kit offers the schema that names the components, and the whole one is one call away.
+#[test]
+fn the_schema_that_names_the_components_is_as_valid_as_the_whole_one() {
+    let whole_corpus = Corpus::load().whole_schema();
+    let whole_stage = Stage::new(&whole_corpus);
+    let recorded = runs_of(&read(WHOLE_SCHEMA));
+    let told = told_in_all(&whole_corpus);
+    let whole: Vec<Ran<'_>> = recorded
+        .iter()
+        .map(|run| {
+            assert_eq!(
+                run["told"],
+                told.as_str(),
+                "{}: the whole schema of today",
+                run["run"]
+            );
+            replay(&whole_corpus, &whole_stage, run)
+        })
+        .collect();
+    // The runs of the final round for the same requests, models and ways to ask.
+    let short: Vec<&Ran<'_>> = ran()
+        .iter()
+        .filter(|ran| whole.iter().any(|other| other.name == ran.name))
+        .collect();
+    let counts = |runs: &[&Ran<'_>]| {
+        let count = |holds: &dyn Fn(&Ran<'_>) -> bool| runs.iter().filter(|ran| holds(ran)).count();
+        (
+            runs.len(),
+            count(&|ran| ran.valid_at_once()),
+            count(&|ran| ran.valid()),
+            count(&|ran| ran.serves()),
+        )
+    };
+    let whole: Vec<&Ran<'_>> = whole.iter().collect();
+    println!("whole {:?}, short {:?}", counts(&whole), counts(&short));
+    assert!(whole.len() >= 100);
+    // The README has these numbers: runs, first answers valid, valid after the repairs, everything owed.
+    assert_eq!(counts(&whole), (105, 103, 105, 103));
+    assert_eq!(counts(&short), (105, 103, 105, 104));
 }
 
 /// What a surface holds, to compare two of them.
@@ -863,8 +990,8 @@ fn held(page: &Validator, id: &str) -> Value {
 fn nothing_that_was_refused_reaches_a_page() {
     let (corpus, stage) = corpus();
     // The recording may hold no such run, so one is made here: three answers, each with a child that is not there.
-    let wrong = json!({ "messages": [{ "version": "1.0", "createSurface": { "surfaceId": "main", "catalogId": corpus.kit_named("basic").catalog().id(),
-        "components": [{ "id": "root", "component": "Card", "child": "nobody" }] } }] }).to_string();
+    let wrong = json!({ "components": [{ "id": "root", "component": "Card", "child": "nobody" }] })
+        .to_string();
     let call = json!({ "tool": [["draw_surface", wrong]], "cutOff": false, "tokensIn": 1, "tokensOut": 1, "seconds": 0 });
     let hopeless = json!({ "run": "hopeless", "request": "b01", "model": "none", "how": "draw", "told": "", "outcomes": [], "calls": [call, call, call] });
     let hopeless = replay(corpus, stage, &hopeless);
@@ -927,7 +1054,7 @@ fn the_models_were_told_what_they_are_told_now() {
         );
     }
     let repaired = recorded().iter().map(|run| asked(corpus, run).1.len() - 1);
-    assert_eq!(repaired.sum::<usize>(), 6, "the README names these repairs");
+    assert_eq!(repaired.sum::<usize>(), 3, "the README names these repairs");
     let names = |record: &Value| [record["told"].clone(), record["repairs"].clone()];
     let now = [
         json!(told_in_all(corpus)),

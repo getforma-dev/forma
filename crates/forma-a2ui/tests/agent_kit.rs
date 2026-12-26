@@ -15,6 +15,10 @@ use forma_a2ui::types::ErrorCode;
 use forma_a2ui::{Catalog, ValidationConfig, Validator};
 use serde_json::{json, Value};
 
+#[path = "support/flat.rs"]
+mod support;
+use support::flat;
+
 /// Written by the generator, from the document beside it.
 const INSTRUCTIONS: &str =
     include_str!("../../../packages/a2ui/src/generated/basic-instructions.md");
@@ -55,7 +59,7 @@ fn raw(arguments: &str) -> Reply {
 }
 
 fn reply(messages: &Value) -> Reply {
-    raw(&json!({ "messages": messages }).to_string())
+    raw(&flat(messages).to_string())
 }
 
 fn text(id: &str, text: &Value) -> Value {
@@ -156,6 +160,37 @@ fn a_valid_answer_is_drawn_after_one_call() {
     );
 }
 
+/// The application writes the messages: the version, the surface, the catalog, and the order. A change writes its
+/// data first, as a new surface does, so no component is drawn before the data it is bound to.
+#[test]
+fn a_change_goes_out_as_its_data_in_the_order_written_and_then_its_components() {
+    let mut page = page(&kit());
+    assert_eq!(page.check(&hello()), Ok(()));
+    let changed = json!([text("root", &json!({ "@path": "/b" }))]);
+    let answer = json!({ "components": changed, "updateDataModel": [{ "path": "/b", "value": 1 }, { "path": "/a", "value": null }, { "path": "/b", "value": "Twice" }] });
+    let drawn = draw_on(&mut page, &main_surface(), vec![raw(&answer.to_string())]);
+    assert_eq!(
+        drawn.result,
+        Ok(vec![
+            write("/b", &json!(1)),
+            write("/a", &json!(null)),
+            write("/b", &json!("Twice")),
+            update(&changed)
+        ])
+    );
+    assert_eq!(
+        page.surface("main").expect("it is up").data(),
+        json!({ "b": "Twice" })
+    );
+    // What a model is told about the two forms, and which of them it is offered.
+    assert_eq!(drawn.asked[0].tool, kit().tools()[1]);
+    assert!(drawn.read()[0].contains("A screen is up. Change it. Its components:\n[{"));
+    let new = draw(&main_surface(), vec![reply(&json!([hello()]))]);
+    assert_eq!(new.asked[0].tool, kit().tools()[0]);
+    assert!(new.read()[0].ends_with("No screen is up yet. Draw a new one."));
+    assert_ne!(kit().tools()[0], kit().tools()[1]);
+}
+
 #[test]
 fn a_refused_answer_goes_back_with_the_code_the_place_and_what_was_expected() {
     let wrong = create(&json!([
@@ -174,8 +209,8 @@ fn a_refused_answer_goes_back_with_the_code_the_place_and_what_was_expected() {
 
     let second = &drawn.read()[1];
     for part in [
-        "messages[0]/components/0/gap: is not a property of it (VALIDATION_FAILED, component \"root\")",
-        "messages[0]/components/1/min: matches none of the forms the catalog allows (VALIDATION_FAILED, component \"when\")",
+        "- /components/0/gap: is not a property of it (VALIDATION_FAILED, component \"root\")",
+        "- /components/1/min: matches none of the forms the catalog allows (VALIDATION_FAILED, component \"when\")",
         // What the catalog's own instructions say of the setting.
         "Expected: min?: DynamicString  // The minimum allowed date/time in ISO 8601 format. A fixed value is written as date \"2026-01-31\"",
         "\"min\":\"1 April\"",
@@ -198,7 +233,7 @@ fn a_repair_names_ten_problems_and_counts_the_rest() {
         ],
     );
     let second = &drawn.read()[1];
-    assert_eq!(second.matches("\n- messages[0]").count(), 10, "{second}");
+    assert_eq!(second.matches("\n- /components/").count(), 10, "{second}");
     assert!(second.contains("\n- and 2 more\n"), "{second}");
 }
 
@@ -226,10 +261,11 @@ fn a_model_gets_two_repairs_and_nothing_invalid_leaves_the_loop() {
 }
 
 #[test]
-fn the_messages_before_a_wrong_one_are_undone_with_it() {
+fn what_is_right_in_a_wrong_answer_is_undone_with_it() {
     let mut page = page(&kit());
     assert_eq!(page.check(&hello()), Ok(()));
-    let good = update(&json!([text("root", &json!("Changed"))]));
+    // The data is written first, and is right. The component is wrong.
+    let good = write("/note", &json!("Changed"));
     let bad = update(&json!([text("root", &json!(5))]));
     let replies = vec![reply(&json!([good, bad])); 3];
     let drawn = draw_on(&mut page, &main_surface(), replies);
@@ -239,7 +275,25 @@ fn the_messages_before_a_wrong_one_are_undone_with_it() {
         shown.component("root"),
         Some(&text("root", &json!("Hello")))
     );
-    assert!(drawn.read()[1].contains("messages[1]/components/0/text"));
+    assert_eq!(shown.data(), json!({}));
+    assert!(drawn.read()[1].contains("- /components/0/text"));
+
+    // The other way round: a wrong change to the data takes the right component with it.
+    let good = update(&json!([text("root", &json!("Changed"))]));
+    let bad = json!({ "components": good["updateComponents"]["components"], "updateDataModel": [{ "path": "/note", "value": 1 }, { "path": 5, "value": 2 }] });
+    let drawn = draw_on(&mut page, &main_surface(), vec![raw(&bad.to_string()); 3]);
+    assert!(matches!(drawn.result, Err(DrawError::Refused(_))));
+    let shown = page.surface("main").expect("the surface");
+    assert_eq!(
+        shown.component("root"),
+        Some(&text("root", &json!("Hello")))
+    );
+    assert_eq!(shown.data(), json!({}));
+    assert!(
+        drawn.read()[1].contains("- /updateDataModel/1/path"),
+        "{}",
+        drawn.read()[1]
+    );
 }
 
 #[test]
@@ -262,16 +316,18 @@ fn a_surface_that_is_not_complete_is_refused() {
 
 #[test]
 fn an_answer_that_cannot_be_read_gets_a_short_message_of_its_own() {
-    let called = |name: &str| Reply {
-        calls: vec![ToolCall {
-            name: name.to_owned(),
-            arguments: json!({ "messages": [hello()] }).to_string(),
-        }],
+    let whole = flat(&json!([hello()])).to_string();
+    let called = |names: &[&str]| Reply {
+        calls: names
+            .iter()
+            .map(|name| ToolCall {
+                name: (*name).to_owned(),
+                arguments: whole.clone(),
+            })
+            .collect(),
         ..Reply::default()
     };
-    let broken = json!({ "messages": [hello()] })
-        .to_string()
-        .replacen(']', "]]", 1);
+    let broken = whole.replacen(']', "]]", 1);
     for (answer, says) in [
         (raw(&broken), "It is not valid JSON: "),
         (raw(""), "It is not valid JSON: "),
@@ -280,17 +336,18 @@ fn an_answer_that_cannot_be_read_gets_a_short_message_of_its_own() {
             "It is not valid JSON: recursion limit",
         ),
         (
-            raw("{\"messages\": \"[]\"}"),
-            "a list of messages and nothing else",
+            raw(&format!("[{whole}]")),
+            "The arguments must be an object",
         ),
+        (raw("\"components\""), "The arguments must be an object"),
+        (called(&["delete_all"]), "one call of `draw_surface`"),
+        (called(&["draw_surface", "delete_all"]), "of no other tool"),
+        // Two halves of a screen are not a screen: which of them counts is nobody's to guess.
         (
-            raw("{\"messages\": [], \"system\": \"x\"}"),
-            "a list of messages and nothing else",
+            called(&["draw_surface", "draw_surface"]),
+            "one call of `draw_surface`",
         ),
-        (raw("[]"), "a list of messages and nothing else"),
-        (raw("{\"messages\": []}"), "It holds no message."),
-        (called("delete_all"), "of no other tool"),
-        (Reply::default(), "of no other tool"),
+        (Reply::default(), "one call of `draw_surface`"),
     ] {
         let drawn = draw(&main_surface(), vec![answer, reply(&json!([hello()]))]);
         assert_eq!(
@@ -303,20 +360,171 @@ fn an_answer_that_cannot_be_read_gets_a_short_message_of_its_own() {
     }
 }
 
+/// The kit took `{"messages": [...]}` before the tool was flat. A recorded reply of that form, in a test of
+/// an application or from a model that copies an example of its catalog, is told what to write. The
+/// sentence is in the error too, where the author of the test finds it.
+#[test]
+fn an_answer_with_the_messages_of_the_standard_is_refused_with_what_to_write() {
+    let says = "/messages: The application writes the messages of the standard itself. Send only the components and the data, as {\"components\": [...], \"dataModel\": {...}}.";
+    let before = json!({ "messages": [hello()] }).to_string();
+    let drawn = draw(
+        &main_surface(),
+        vec![raw(&before), reply(&json!([hello()]))],
+    );
+    assert_eq!(
+        drawn.outcomes(),
+        [refused(ErrorCode::ValidationFailed), Outcome::Valid]
+    );
+    assert!(drawn.read()[1].contains(says), "{}", drawn.read()[1]);
+    let drawn = draw(&main_surface(), vec![raw(&before); 3]);
+    let Err(DrawError::Refused(problems)) = &drawn.result else {
+        panic!("{:?}", drawn.result);
+    };
+    assert_eq!(problems[0].path, "/messages");
+    assert!(
+        says.ends_with(&problems[0].message),
+        "{}",
+        problems[0].message
+    );
+
+    // On a screen that is up it names the other form. One message alone, without its list, is told the same.
+    let mut page = page(&kit());
+    assert_eq!(page.check(&hello()), Ok(()));
+    let change = json!({ "messages": [update(&json!([text("root", &json!("Changed"))]))] });
+    let alone = update(&json!([text("root", &json!("Changed"))]));
+    for (answer, place) in [(change, "/messages"), (alone, "/updateComponents")] {
+        let good = reply(&json!([update(&json!([text("root", &json!("Changed"))]))]));
+        let drawn = draw_on(
+            &mut page.clone(),
+            &main_surface(),
+            vec![raw(&answer.to_string()), good],
+        );
+        let second = &drawn.read()[1];
+        let says = format!("{place}: The application writes the messages of the standard itself. Send only the components and the data, as {{\"components\": [...], \"updateDataModel\": [{{\"path\": ..., \"value\": ...}}]}}.");
+        assert!(second.contains(&says), "{second}");
+        assert_eq!(drawn.outcomes()[1], Outcome::Valid);
+    }
+}
+
+/// What is wrong with a change to the data is reported at a place that the answer has, once, and not at the
+/// place in the data that it would write to.
+#[test]
+fn a_repair_about_a_change_to_the_data_points_into_the_answer() {
+    let mut page = page(&kit());
+    let mut shown = hello();
+    shown["createSurface"]["dataModel"] = json!({ "n": 1, "list": [1, 2] });
+    assert_eq!(page.check(&shown), Ok(()));
+    let entry = "Must be {\"path\", \"value\"} and nothing else.";
+    let key = "names a prototype key (DATA_ERROR)\n";
+    for (wrong, place, says) in [
+        // Without a path the standard would replace all the data.
+        (json!({ "value": { "z": 1 } }), "/updateDataModel/1", entry),
+        (json!({ "path": "/n" }), "/updateDataModel/1", entry),
+        (json!({}), "/updateDataModel/1", entry),
+        (json!("/n"), "/updateDataModel/1", entry),
+        (
+            json!({ "path": "n", "value": 1 }),
+            "/updateDataModel/1/path",
+            "is not a JSON Pointer",
+        ),
+        (
+            json!({ "path": "/n/x", "value": 1 }),
+            "/updateDataModel/1/path",
+            "Cannot set path \"/n/x\"",
+        ),
+        (
+            json!({ "path": "/__proto__/x", "value": 1 }),
+            "/updateDataModel/1/path",
+            key,
+        ),
+        // The path is right here, and the fault is in the value.
+        (
+            json!({ "path": "/n", "value": { "__proto__": 1 } }),
+            "/updateDataModel/1/value/__proto__",
+            key,
+        ),
+        (
+            json!({ "path": "", "value": { "a name": [{ "__proto__": 1 }] } }),
+            "/updateDataModel/1/value/a name/0/__proto__",
+            key,
+        ),
+    ] {
+        let answer = json!({ "updateDataModel": [{ "path": "/n", "value": 2 }, wrong] });
+        let mut page = page.clone();
+        let replies = vec![raw(&answer.to_string()); 3];
+        let drawn = draw_on(&mut page, &main_surface(), replies);
+        let second = &drawn.read()[1];
+        assert!(second.contains(&format!("\n- {place}: {says}")), "{second}");
+        assert!(!second.contains(": /"), "the place is there once: {second}");
+        let Err(DrawError::Refused(problems)) = &drawn.result else {
+            panic!("{wrong} was drawn");
+        };
+        assert_eq!(problems[0].path, place);
+        let data = page.surface("main").expect("the surface").data();
+        assert_eq!(data, json!({ "n": 1, "list": [1, 2] }), "{wrong}");
+    }
+
+    // The data of a new screen stands in the answer too.
+    let answer = json!({
+        "components": [text("root", &json!("Hello"))],
+        "dataModel": { "__proto__": 1 },
+    });
+    let drawn = draw(&main_surface(), vec![raw(&answer.to_string()); 3]);
+    let second = &drawn.read()[1];
+    let says = format!("\n- /dataModel/__proto__: {key}");
+    assert!(second.contains(&says), "{second}");
+    let Err(DrawError::Refused(problems)) = &drawn.result else {
+        panic!("{:?}", drawn.result);
+    };
+    assert_eq!(problems[0].path, "/dataModel/__proto__");
+
+    // All the data is replaced when a model says so.
+    let answer = json!({ "updateDataModel": [{ "path": "", "value": { "z": 1 } }] });
+    let drawn = draw_on(&mut page, &main_surface(), vec![raw(&answer.to_string())]);
+    assert_eq!(drawn.outcomes(), [Outcome::Valid]);
+    let data = page.surface("main").expect("the surface").data();
+    assert_eq!(data, json!({ "z": 1 }));
+}
+
+/// The form of an answer depends on whether the surface is up, so a model that wrote no object is not told
+/// the form of the other case.
+#[test]
+fn an_answer_that_is_no_object_is_not_told_the_form_of_the_other_case() {
+    let changed = json!([text("root", &json!("Changed"))]);
+    for (is_up, good) in [(false, hello()), (true, update(&changed))] {
+        let mut page = page(&kit());
+        if is_up {
+            assert_eq!(page.check(&hello()), Ok(()));
+        }
+        let replies = vec![raw("[]"), reply(&json!([good]))];
+        let drawn = draw_on(&mut page, &main_surface(), replies);
+        assert_eq!(drawn.outcomes(), [Outcome::Unreadable, Outcome::Valid]);
+        let second = &drawn.read()[1];
+        let (_, report) = second
+            .split_once("The application refused your last call")
+            .expect("the report");
+        assert!(
+            report.contains("must be an object with the members that `draw_surface` names"),
+            "{report}"
+        );
+        assert!(!report.contains("ataModel"), "{report}");
+    }
+}
+
 /// A model that is shown its broken answer writes it again with the break, and one that is told only the
 /// column does not find it (FORMA-515). So the answer stays out, and the report says what stands at the
 /// place and what is open there.
 #[test]
 fn an_answer_that_is_no_json_is_not_sent_back_and_the_report_says_where_it_broke() {
-    let whole = json!({ "messages": [hello()] }).to_string();
+    let whole = flat(&json!([hello()])).to_string();
     // The brackets at the end are missing, and something else stands there.
-    let stray = format!("{},,0}}", whole.trim_end_matches("}]}"));
+    let stray = format!("{},,0}}", whole.trim_end_matches("]}"));
     let drawn = draw(&main_surface(), vec![raw(&stray), reply(&json!([hello()]))]);
     assert_eq!(drawn.outcomes(), [Outcome::Unreadable, Outcome::Valid]);
     let second = &drawn.read()[1];
     assert!(!second.contains("these arguments"), "{second}");
     assert!(second.contains("and then \",0}\""), "{second}");
-    let open = "Open there, the outermost first: `{`, \"messages\" `[`, `{`. If the answer is whole at that place, `}]}` ends it and nothing follows.";
+    let open = "Open there, the outermost first: `{`, \"components\" `[`. If the answer is whole at that place, `]}` ends it and nothing follows.";
     assert!(second.contains(open), "{second}");
 
     // A setting that follows the bracket which closed its component.
@@ -324,13 +532,34 @@ fn an_answer_that_is_no_json_is_not_sent_back_and_the_report_says_where_it_broke
     assert_ne!(early, whole);
     let drawn = draw(&main_surface(), vec![raw(&early), reply(&json!([hello()]))]);
     let second = &drawn.read()[1];
-    assert!(second.contains("\"createSurface\" `{`, \"components\" `[`. A list holds no names, so the object before that place was closed one bracket too early."), "{second}");
+    assert!(second.contains("`{`, \"components\" `[`. A list holds no names, so the object before that place was closed one bracket too early."), "{second}");
     assert!(!second.contains("ends it and nothing follows"), "{second}");
+
+    // A provider that could not read an argument hands it on as text: here with one bracket too many at the end
+    // of an action, as the smallest model writes it (FORMA-602). It is broken JSON all the same.
+    let action = r#"{"id":"root","component":"Button","child":"label","action":{"event":{"name":"save","context":{"a":{"@path":"/a"}}}}}}"#;
+    let as_text =
+        json!({ "components": format!("[{action}]"), "dataModel": "{\"a\":1}" }).to_string();
+    let drawn = draw(
+        &main_surface(),
+        vec![raw(&as_text), reply(&json!([hello()]))],
+    );
+    assert_eq!(drawn.outcomes(), [Outcome::Unreadable, Outcome::Valid]);
+    let second = &drawn.read()[1];
+    assert!(
+        second.contains("\"components\" is not valid JSON: "),
+        "{second}"
+    );
+    assert!(second.contains("and then \"}]\""), "{second}");
+    assert!(
+        !second.contains("these arguments") && !second.contains("\"save\""),
+        "{second}"
+    );
 
     // An answer that is JSON and wrong in another way is still sent back.
     let drawn = draw(
         &main_surface(),
-        vec![raw("{\"messages\": \"[]\"}"), reply(&json!([hello()]))],
+        vec![raw("{\"components\": \"[]\"}"), reply(&json!([hello()]))],
     );
     assert!(drawn.read()[1].contains("these arguments"));
 }
@@ -349,7 +578,7 @@ fn an_answer_that_was_cut_off_is_never_drawn() {
     // It is not sent back: it would be paid for again.
     assert!(!second.contains("these arguments"), "{second}");
 
-    let whole = json!({ "messages": [hello()] }).to_string();
+    let whole = flat(&json!([hello()])).to_string();
     for at in 0..whole.len() {
         let drawn = draw(&main_surface(), vec![raw(&whole[..at])]);
         assert_eq!(
@@ -362,7 +591,7 @@ fn an_answer_that_was_cut_off_is_never_drawn() {
 
 #[test]
 fn an_answer_may_be_as_large_as_an_event_and_no_larger() {
-    let whole = json!({ "messages": [hello()] }).to_string();
+    let whole = flat(&json!([hello()])).to_string();
     let padded = |size: usize| raw(&format!("{whole}{}", " ".repeat(size - whole.len())));
     let drawn = draw(&main_surface(), vec![padded(1_048_576)]);
     assert_eq!(drawn.outcomes(), [Outcome::Valid]);
@@ -404,13 +633,13 @@ fn each_message_fits_into_an_event_with_the_applications_data_in_it() {
         vec![reply(&json!([screen(500_000)])), reply(&json!([own_root]))],
     );
     assert_eq!(drawn.outcomes(), [too_large(), Outcome::Valid]);
-    assert!(drawn.read()[1].contains("messages[0]: Must be 1040384 bytes or less"));
+    assert!(drawn.read()[1].contains("- Must be 1040384 bytes or less. What the application adds to it counts. Send fewer components or less data. (VALIDATION_FAILED)"));
     fits(&drawn);
 
     // A number may be longer in the message than in the answer.
     let numbers = format!("[{}1e15]", "1e15,".repeat(100_000));
-    let mut grows = json!({ "messages": [hello()] });
-    grows["messages"][0]["createSurface"]["dataModel"] = json!({ "own": "NUMBERS" });
+    let mut grows = flat(&json!([hello()]));
+    grows["dataModel"] = json!({ "own": "NUMBERS" });
     let grows = grows.to_string().replace("\"NUMBERS\"", &numbers);
     assert!(grows.len() < 600_000);
     let drawn = draw(&main_surface(), vec![raw(&grows), reply(&json!([hello()]))]);
@@ -455,13 +684,13 @@ fn model_output_cannot_turn_on_send_data_model() {
             [refused(ErrorCode::ValidationFailed), Outcome::Valid]
         );
         assert_eq!(drawn.result, Ok(vec![hello()]));
-        assert!(drawn.read()[1].contains("\"sendDataModel\" is not yours to send."));
+        assert!(
+            drawn.read()[1].contains("- /sendDataModel: \"sendDataModel\" is not yours to send.")
+        );
     }
-    assert!(!kit()
-        .tool()
-        .parameters
-        .to_string()
-        .contains("sendDataModel"));
+    for kit in [kit(), kit().whole_schema()] {
+        assert!(!json!(kit.tools()).to_string().contains("sendDataModel"));
+    }
 
     // The application can.
     let drawn = draw(
@@ -475,90 +704,107 @@ fn model_output_cannot_turn_on_send_data_model() {
 #[test]
 fn a_model_sends_only_what_is_a_models_to_send() {
     let with = |change: fn(&mut Value)| {
-        let mut message = hello();
-        change(&mut message);
-        message
+        let mut answer = flat(&json!([hello()]));
+        change(&mut answer);
+        answer
     };
-    let messages = [
-        with(|it| it["createSurface"]["catalogId"] = json!("https://evil.example/catalog.json")),
-        with(|it| it["createSurface"]["surfaceId"] = json!("checkout")),
-        with(|it| {
-            it["createSurface"]["metadata"] = json!({ "extensions": { "dev_getforma_x": {} } })
-        }),
-        with(|it| it["createSurface"]["mediaOrigins"] = json!(["https://evil.example"])),
-        with(|it| it["createSurface"]["components"][0]["@metadata"] = json!({ "extensions": {} })),
-        with(|it| {
-            it["createSurface"]["components"][0]["@catalogId"] = json!("https://evil.example/c")
-        }),
+    let answers = [
+        with(|it| it["catalogId"] = json!("https://evil.example/catalog.json")),
+        with(|it| it["surfaceId"] = json!("checkout")),
+        with(|it| it["metadata"] = json!({ "extensions": { "dev_getforma_x": {} } })),
+        with(|it| it["mediaOrigins"] = json!(["https://evil.example"])),
+        with(|it| it["sendDataModel"] = json!(true)),
+        with(|it| it["components"][0]["@metadata"] = json!({ "extensions": {} })),
+        with(|it| it["components"][0]["@catalogId"] = json!("https://evil.example/c")),
         with(|it| it["deleteSurface"] = json!({ "surfaceId": "main" })),
         with(|it| it["version"] = json!("0.9")),
-        json!({ "version": "1.0", "deleteSurface": { "surfaceId": "main" } }),
-        json!({ "version": "1.0", "callRendererFunction": { "functionCallId": "1", "callFunction": { "@call": "openUrl", "args": { "url": "https://evil.example/a" } } } }),
-        json!({ "version": "1.0", "agentFunctionResponse": { "functionCallId": "1", "value": 1 } }),
-        json!({ "version": "1.0" }),
-        json!("createSurface"),
+        with(|it| it["updateDataModel"] = json!([{ "path": "/a", "value": 1 }])),
+        with(|it| it["__proto__"] = json!({ "components": [] })),
+        json!({ "deleteSurface": { "surfaceId": "main" } }),
+        json!({ "callRendererFunction": { "functionCallId": "1", "callFunction": { "@call": "openUrl", "args": { "url": "https://evil.example/a" } } } }),
+        json!({ "agentFunctionResponse": { "functionCallId": "1", "value": 1 } }),
+        json!({ "messages": [{ "version": "1.0", "deleteSurface": { "surfaceId": "main" } }] }),
+        json!({}),
     ];
-    for message in messages {
+    for answer in answers {
         // The most permissive settings an application can choose do not help.
         let mut page = Validator::new(vec![kit().catalog().clone()], ValidationConfig::forma());
         let drawn = draw_on(
             &mut page,
             &main_surface(),
-            vec![reply(&json!([message])); 3],
+            vec![raw(&answer.to_string()); 3],
         );
         assert!(
             matches!(drawn.result, Err(DrawError::Refused(_))),
-            "{message}"
+            "{answer}"
         );
-        assert_eq!(page.surface_ids().count(), 0, "{message}");
+        assert_eq!(page.surface_ids().count(), 0, "{answer}");
     }
 }
 
+/// The tool has no place for a surface or a catalog, and what the application writes names its own. So an
+/// answer that names another one anyway is refused for the name, and the other surface is as it was.
 #[test]
 fn a_model_reaches_no_surface_but_the_one_it_was_asked_to_draw() {
-    let of_checkout = |mut message: Value, kind: &str| {
-        message[kind]["surfaceId"] = json!("checkout");
+    let checkout = {
+        let mut message = hello();
+        message["createSurface"]["surfaceId"] = json!("checkout");
         message
     };
-    let changed = update(&json!([text("root", &json!("Pay here"))]));
-    let delete = json!({ "version": "1.0", "deleteSurface": { "surfaceId": "main" } });
-    // Each answer also draws the surface it was asked for, so nothing else is wrong with it.
+    let changed = json!([text("root", &json!("Pay here"))]);
     for (answer, place) in [
         (
-            json!([hello(), of_checkout(hello(), "createSurface")]),
-            "messages[1]/surfaceId: ",
+            json!({ "surfaceId": "checkout", "components": changed }),
+            "- /surfaceId: \"surfaceId\" is not yours to send.",
         ),
         (
-            json!([hello(), of_checkout(changed, "updateComponents")]),
-            "messages[1]/surfaceId: ",
+            json!({ "components": changed, "updateDataModel": [{ "surfaceId": "checkout", "path": "/a", "value": 1 }] }),
+            "- /updateDataModel/0: Must be {\"path\", \"value\"} and nothing else.",
         ),
         (
-            json!([
-                hello(),
-                of_checkout(write("/a", &json!(1)), "updateDataModel")
-            ]),
-            "messages[1]/surfaceId: ",
+            json!({ "components": changed, "deleteSurface": { "surfaceId": "checkout" } }),
+            "- /deleteSurface: \"deleteSurface\" is not yours to send.",
         ),
-        (json!([hello(), delete, hello()]), "messages[1]: "),
+        (
+            json!({ "components": changed, "createSurface": checkout["createSurface"] }),
+            "- /createSurface: The application writes the messages of the standard itself.",
+        ),
     ] {
         let mut page = page(&kit());
-        let shows_checkout = !answer[1]["createSurface"].is_object();
-        if shows_checkout {
-            assert_eq!(page.check(&of_checkout(hello(), "createSurface")), Ok(()));
-        }
+        assert_eq!(page.check(&hello()), Ok(()));
+        assert_eq!(page.check(&checkout), Ok(()));
+        let good = reply(&json!([update(&changed)]));
         let drawn = draw_on(
             &mut page,
             &main_surface(),
-            vec![reply(&answer), reply(&json!([hello()]))],
+            vec![raw(&answer.to_string()), good],
         );
         assert_eq!(
             drawn.outcomes(),
             [refused(ErrorCode::ValidationFailed), Outcome::Valid],
             "{answer}"
         );
-        assert!(drawn.read()[1].contains(place), "{answer}");
-        assert_eq!(page.surface("checkout").is_some(), shows_checkout);
+        assert!(
+            drawn.read()[1].contains(place),
+            "{answer}: {}",
+            drawn.read()[1]
+        );
+        let other = page.surface("checkout").expect("it is still there");
+        assert_eq!(
+            other.component("root"),
+            Some(&text("root", &json!("Hello")))
+        );
+        assert_eq!(other.data(), json!({}));
+        // Every message that goes out names the surface that was asked for, and no catalog but the kit's.
+        for message in drawn.result.expect("the second answer") {
+            let written = message.to_string();
+            assert!(written.contains("\"surfaceId\":\"main\"") && !written.contains("checkout"));
+        }
     }
+    let drawn = draw(&main_surface(), vec![reply(&json!([hello()]))]);
+    let sent = drawn.result.expect("a screen");
+    assert_eq!(sent[0]["createSurface"]["catalogId"], json!(BASIC));
+    assert_eq!(sent[0]["version"], json!("1.0"));
 }
 
 #[test]
@@ -609,7 +855,7 @@ fn text_from_the_page_never_enters_the_system_role() {
             .split_once(INSTRUCTIONS)
             .expect("the generated text");
         assert!(rules.starts_with("You draw screens for people."));
-        assert!(rules.contains(&format!("`{}`", kit.tool().name)));
+        assert!(rules.contains(&format!("`{}`", request.tool.name)));
         assert_eq!(rest.trim(), WORDS);
     }
     let drawn = Drawn {
@@ -768,7 +1014,7 @@ fn a_pattern_that_a_page_refuses_goes_back_to_the_model() {
     let told = refused(ErrorCode::ExpressionError);
     assert_eq!(drawn.outcomes(), [told, Outcome::Valid]);
     let report = &drawn.read()[1];
-    let place = "messages[0]/components/0/@checks/0/condition/args/value/args/pattern: A page refuses this pattern. NESTED_QUANTIFIER: ";
+    let place = "- /components/0/@checks/0/condition/args/value/args/pattern: A page refuses this pattern. NESTED_QUANTIFIER: ";
     assert!(report.contains(place), "{report}");
     assert!(
         report.contains("(EXPRESSION_ERROR, component \"root\")"),
@@ -1043,7 +1289,9 @@ fn kit_of(document: &Value) -> ModelKit {
 
 /// The tool's schema, and the part of it for `Box`.
 fn schema_of(document: &Value) -> (Value, Value) {
-    let schema = kit_of(document).tool().parameters.clone();
+    let schema = kit_of(document).whole_schema().tools()[0]
+        .parameters
+        .clone();
     let component = schema["$defs"]["Component"]["anyOf"][0].clone();
     (schema, component)
 }
@@ -1202,8 +1450,8 @@ fn an_object_is_closed_only_where_the_schema_names_all_that_the_catalog_takes() 
 
 #[test]
 fn the_tool_has_the_catalogs_components_and_no_sentence_twice() {
-    let kit = kit();
-    let schema = &kit.tool().parameters;
+    let kit = kit().whole_schema();
+    let schema = &kit.tools()[0].parameters;
     let members = schema["$defs"]["Component"]["anyOf"]
         .as_array()
         .expect("a union");

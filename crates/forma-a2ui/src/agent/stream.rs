@@ -8,10 +8,10 @@ use std::future::Future;
 
 use serde_json::{json, Map, Value};
 
-use super::answer::{too_long, MAX_ANSWER};
+use super::answer::{too_long, update_of, COMPONENTS, DATA_MODEL, MAX_ANSWER};
 use super::draw::{quote, Attempt, DrawError, Drawing, ModelKit, Outcome, Start, MAX_REPAIRS};
 use super::model::{Message, ModelRequest, Provider, Reply, ToolCall};
-use super::reader::{Found, Part, Reader};
+use super::reader::{Found, Reader};
 use super::repair::{report, Refusal};
 use super::settle::{same, settle};
 use super::tool::TOOL;
@@ -32,7 +32,7 @@ use crate::Validator;
 /// | OpenAI Chat Completions | The first chunk of `delta.tool_calls[i]`, which has `function.name` | `function.arguments` of each chunk with the same `index` | The chunk with a `finish_reason`: `length` is cut off. The usage comes in a chunk of its own when the request asks for it |
 ///
 /// - **Ask for the arguments as they are written.** Some providers hold a parameter back until it is whole
-///   unless the tool says otherwise, and this tool has one parameter. With Anthropic, set
+///   unless the tool says otherwise, and this tool has two parameters. With Anthropic, set
 ///   `eager_input_streaming` on the tool. What then arrives is not checked by the provider. Here it does not
 ///   have to be.
 /// - A provider that gives a call whole, with its arguments as one value, is one [`Piece::Call`] and one
@@ -175,12 +175,13 @@ impl ModelKit {
     /// }
     /// ```
     ///
-    /// **What goes out early.** A model writes a screen as one long `createSurface`. The standard gives the
-    /// same surface to a `createSurface` with its components and data inside and to one without them that
-    /// `updateComponents` and `updateDataModel` follow, so the kit sends the second form: the surface when its
-    /// own settings are written, then each component, then each member of its data. What became complete in
-    /// one piece of the answer is one message. Nothing that is half written goes out, wherever a piece ends,
-    /// and each message has passed the checks of [`draw`](Self::draw) on `page` before it is given.
+    /// **What goes out early.** A model writes all the components of a screen in one call. The standard gives
+    /// the same surface to a `createSurface` with its components and data inside and to one without them that
+    /// `updateComponents` and `updateDataModel` follow, so the kit sends the second form: the surface with the
+    /// first part that is complete, then each component and each member of its data. On a surface that is up
+    /// it is each component and each change to the data. What became complete in one piece of the answer is
+    /// one message. Nothing that is half written goes out, wherever a piece ends, and each message has passed
+    /// the checks of [`draw`](Self::draw) on `page` before it is given.
     ///
     /// **The answer is still judged as a whole**, when it is over, by the same code as in `draw`. Then:
     ///
@@ -279,6 +280,8 @@ struct Arriving<S> {
     /// How much has arrived, in bytes.
     size: usize,
     reader: Reader,
+    /// Whether the surface is on the page: it was there before, or a part of this answer created it.
+    created: bool,
     /// Nothing more of this answer goes out before it is judged.
     quiet: bool,
 }
@@ -334,7 +337,7 @@ impl<P: StreamingProvider> Stream<'_, P> {
                 State::New => {
                     let request = ModelRequest {
                         system: &kit.system,
-                        tool: &kit.tool,
+                        tool: kit.tool_for(start),
                         messages: &self.conversation,
                     };
                     self.attempts
@@ -350,7 +353,8 @@ impl<P: StreamingProvider> Stream<'_, P> {
                         parts,
                         calls: Vec::new(),
                         size: 0,
-                        reader: Reader::default(),
+                        reader: Reader::new(start.is_new()),
+                        created: !start.is_new(),
                         quiet: false,
                     }));
                 }
@@ -388,9 +392,9 @@ impl<P: StreamingProvider> Stream<'_, P> {
                             self.state = State::Arriving(arriving);
                         }
                         Piece::Call { name } => {
-                            arriving.quiet |= name != TOOL;
+                            // An answer is one call. The judge says so of any other.
+                            arriving.quiet |= name != TOOL || !arriving.calls.is_empty();
                             arriving.calls.push((name, Vec::new()));
-                            arriving.reader.next_call();
                             self.state = State::Arriving(arriving);
                         }
                         Piece::Arguments(bytes) => {
@@ -410,7 +414,12 @@ impl<P: StreamingProvider> Stream<'_, P> {
                                 reader.read(text.unwrap_or_default(), &mut found);
                             }
                             let mut sent = Vec::new();
-                            for mut message in messages_of(found) {
+                            let id = self.drawing.surface_id.as_str();
+                            let catalog = kit.catalog().id();
+                            let created = &mut arriving.created;
+                            let (messages, all) = messages_of(found, id, catalog, created);
+                            arriving.quiet |= !all;
+                            for mut message in messages {
                                 self.send_first(&mut sent);
                                 if start.take(self.page, &mut message).is_err() {
                                     arriving.quiet = true;
@@ -469,7 +478,7 @@ impl<P: StreamingProvider> Stream<'_, P> {
                     self.conversation.push(Message::User(says));
                     let request = ModelRequest {
                         system: &kit.system,
-                        tool: &kit.tool,
+                        tool: kit.tool_for(start),
                         messages: &self.conversation,
                     };
                     self.attempts
@@ -583,57 +592,52 @@ fn reply_of(calls: Vec<(String, Vec<u8>)>, cut_off: bool, usage: Usage) -> Resul
     })
 }
 
-/// The messages for what became complete in one piece: all of one message of the model together, as far as
-/// one message can say it.
-fn messages_of(found: Vec<Part>) -> Vec<Value> {
+/// The messages for what became complete in one piece, as far as one message can say it, and whether that is
+/// all of it. The first part of a surface that is not there yet creates it.
+fn messages_of(
+    found: Vec<Found>,
+    id: &str,
+    catalog: &str,
+    created: &mut bool,
+) -> (Vec<Value>, bool) {
     let mut messages: Vec<Value> = Vec::new();
-    // The message of the model that the last one here is a part of, while more of it may be added.
-    let mut open = None;
-    for (from, part) in found {
-        let last = messages.last_mut().filter(|_| open == Some(from));
+    for part in found {
+        if !*created {
+            let body = json!({ "surfaceId": id, "catalogId": catalog });
+            messages.push(message("createSurface", body));
+            *created = true;
+        }
+        let last = messages.last_mut();
         match part {
-            Found::Surface(settings) => {
-                messages.push(message("createSurface", settings.into()));
-                open = Some(from);
-            }
-            Found::Component {
-                surface_id,
-                component,
-            } => {
+            Found::Component(component) => {
                 let body =
                     last.and_then(|last| body_of(last, &["createSurface", "updateComponents"]));
-                let list = body.map(|body| body.entry("components").or_insert_with(|| json!([])));
+                let list = body.map(|body| body.entry(COMPONENTS).or_insert_with(|| json!([])));
                 if let Some(Value::Array(list)) = list {
                     list.push(component);
                 } else {
-                    let body = json!({ "surfaceId": surface_id, "components": [component] });
+                    let body = json!({ "surfaceId": id, COMPONENTS: [component] });
                     messages.push(message("updateComponents", body));
-                    open = Some(from);
                 }
             }
-            Found::Member {
-                surface_id,
-                name,
-                value,
-            } => {
+            Found::Member { name, value } => {
                 let body = last.and_then(|last| body_of(last, &["createSurface"]));
-                let data = body.map(|body| body.entry("dataModel").or_insert_with(|| json!({})));
+                let data = body.map(|body| body.entry(DATA_MODEL).or_insert_with(|| json!({})));
                 if let Some(Value::Object(data)) = data {
                     data.insert(name, value);
                 } else {
                     let path = join("", &name);
-                    let body = json!({ "surfaceId": surface_id, "path": path, "value": value });
+                    let body = json!({ "surfaceId": id, "path": path, "value": value });
                     messages.push(message("updateDataModel", body));
-                    open = None;
                 }
             }
-            Found::Message(whole) => {
-                messages.push(whole);
-                open = None;
-            }
+            Found::Update(update) => match update_of(id, &update) {
+                Ok(update) => messages.push(update),
+                Err(_) => return (messages, false),
+            },
         }
     }
-    messages
+    (messages, true)
 }
 
 fn body_of<'a>(message: &'a mut Value, kinds: &[&str]) -> Option<&'a mut Map<String, Value>> {

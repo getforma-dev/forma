@@ -6,14 +6,13 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use super::answer::{
-    made_up_bindings, messages, not_a_models, refused_patterns, size, too_large, APP, MAX_ANSWER,
+    arguments, in_answer, made_up_bindings, not_a_models, refused_patterns, too_large, written, APP,
 };
 use super::model::{Message, ModelRequest, Provider, Reply};
 use super::repair::{report, Refusal};
 use super::shape::shape;
-use super::tool::ToolDefinition;
+use super::tool::{tools, ToolDefinition};
 use super::usage::Usage;
-use crate::check::operation;
 use crate::types::ErrorCode;
 use crate::{Catalog, CatalogError, Problem, Validator, PROTOCOL_VERSION};
 
@@ -31,7 +30,10 @@ const ORDER: &str = include_str!("rules-streaming.md");
 #[derive(Clone)]
 pub struct ModelKit {
     catalog: Arc<Catalog>,
-    pub(super) tool: ToolDefinition,
+    /// The tool for a surface that is not there yet, and the one for a surface that is up.
+    tools: [ToolDefinition; 2],
+    /// The document, kept for a kit that asks for the whole schema later.
+    document: Arc<Value>,
     pub(super) system: String,
     /// Where the catalog's instructions stand in `system`.
     pub(super) instructions: &'static str,
@@ -71,7 +73,8 @@ impl ModelKit {
             return Err(CatalogError::new("/catalogId", says));
         }
         Ok(Self {
-            tool: ToolDefinition::new(document, &catalog),
+            tools: tools(document, &catalog, false),
+            document: Arc::new(document.clone()),
             catalog: Arc::new(catalog),
             system: format!("{RULES}\n{instructions}"),
             instructions,
@@ -105,17 +108,37 @@ impl ModelKit {
         &self.catalog
     }
 
-    /// The tool that every request offers.
+    /// Writes every setting of every component into the schema of the tool, for a provider that holds its
+    /// model to the schema while it writes. Without it the schema names the components, and their settings
+    /// stand only in the instructions: that is as valid, and a third shorter for the model to read.
     #[must_use]
-    pub fn tool(&self) -> &ToolDefinition {
-        &self.tool
+    pub fn whole_schema(mut self) -> Self {
+        self.tools = tools(&self.document, &self.catalog, true);
+        self
+    }
+
+    /// The two forms of the tool: for a surface that is not there yet, and for one that is up. A request
+    /// offers the one that applies, as [`ModelRequest::tool`].
+    #[must_use]
+    pub fn tools(&self) -> &[ToolDefinition; 2] {
+        &self.tools
+    }
+
+    /// The tool that a drawing on this start offers.
+    pub(super) fn tool_for(&self, start: &Start<'_>) -> &ToolDefinition {
+        &self.tools[usize::from(!start.is_new())]
     }
 
     /// Has the model draw one surface, and gives the messages to send to the page, in order.
     ///
-    /// An answer stands or falls as a whole. The messages before the first wrong one are undone with
-    /// it, `page` stays as it was, and the model writes all of them again. So nothing that is returned
-    /// was ever half of a screen, and nothing has to be taken back from a page.
+    /// The model writes the components and the data of the surface, and the kit writes the messages of the
+    /// standard from them: one `createSurface` for a surface that is not there yet, and for one that is up
+    /// what changes in its data and then its components. The version, the surface and the catalog are the
+    /// application's, so no answer names another one.
+    ///
+    /// An answer stands or falls as a whole. What was right in it is undone with what was wrong, `page`
+    /// stays as it was, and the model writes all of it again. So nothing that is returned was ever half of
+    /// a screen, and nothing has to be taken back from a page.
     ///
     /// `attempts` gets one entry for each call, as soon as it is answered. It is an argument and not a
     /// part of the result, so that a run that is dropped halfway still leaves what the calls before cost.
@@ -141,7 +164,7 @@ impl ModelKit {
         loop {
             let request = ModelRequest {
                 system: &self.system,
-                tool: &self.tool,
+                tool: self.tool_for(&start),
                 messages: &conversation,
             };
             let answer = provider.answer(&request).await;
@@ -180,19 +203,12 @@ impl ModelKit {
     }
 }
 
-/// The answer as the model wrote it. One that was cut off or is too large would only be paid for again. One
-/// that is no JSON is not sent back either: a model that has it in front of it writes it again with its
-/// mistake, and the report says where the text broke.
+/// The answer as the model wrote it, when it could be read. One that was cut off or is too large would only
+/// be paid for again. One that is no JSON is not sent back either: a model that has it in front of it writes
+/// it again with its mistake, and the report says where the text broke.
 pub(super) fn quote(reply: &Reply) -> Option<String> {
-    let is_json = |call: &super::model::ToolCall| {
-        serde_json::from_str::<serde::de::IgnoredAny>(&call.arguments).is_ok()
-    };
-    let worth_it = !reply.calls.is_empty()
-        && !reply.cut_off
-        && size(reply) <= MAX_ANSWER
-        && reply.calls.iter().all(is_json);
-    let calls = reply.calls.iter().map(|call| call.arguments.as_str());
-    worth_it.then(|| calls.collect::<Vec<_>>().join("\n"))
+    let call = arguments(reply).ok().and(reply.calls.first())?;
+    Some(call.arguments.clone())
 }
 
 /// One thing to draw: a new surface, or a change to one the page has.
@@ -259,6 +275,7 @@ impl Drawing {
 /// The page before the model draws.
 pub(super) struct Start<'a> {
     drawing: &'a Drawing,
+    catalog: &'a Catalog,
     /// The page's surfaces, with the application's data in the surface when that is there.
     page: Validator,
     /// The message that put it there.
@@ -271,7 +288,7 @@ impl<'a> Start<'a> {
     /// Sends what the application gave through the validator first. A mistake in it is not the model's,
     /// and no call is made.
     pub(super) fn new(
-        catalog: &Catalog,
+        catalog: &'a Catalog,
         page: &Validator,
         drawing: &'a Drawing,
     ) -> Result<Self, Vec<Problem>> {
@@ -286,6 +303,7 @@ impl<'a> Start<'a> {
             page.clone().check(&create)?;
             return Ok(Self {
                 drawing,
+                catalog,
                 page,
                 first: None,
                 app: drawing.data.clone(),
@@ -312,18 +330,24 @@ impl<'a> Start<'a> {
         }
         Ok(Self {
             drawing,
+            catalog,
             page,
             first,
             app: drawing.data.clone().or(before),
         })
     }
 
-    /// What the model is told about the surface. It comes from a page and from data, so it is a message
-    /// of the conversation.
+    /// Whether the surface is not there yet. Then the answer is a whole screen, and else a change.
+    pub(super) fn is_new(&self) -> bool {
+        self.page.surface(&self.drawing.surface_id).is_none()
+    }
+
+    /// What the model is told about the screen. It comes from a page and from data, so it is a message
+    /// of the conversation. The surface has no name in it: the application writes that itself.
     pub(super) fn describe(&self) -> String {
         let id = &self.drawing.surface_id;
         let mut text = match self.page.surface(id) {
-            None => format!("The surface {id:?} is not there yet. Create it with `createSurface`."),
+            None => "No screen is up yet. Draw a new one.".to_owned(),
             Some(surface) => {
                 let mut ids: Vec<&str> = surface.component_ids().collect();
                 ids.sort_unstable();
@@ -334,7 +358,7 @@ impl<'a> Start<'a> {
                     data.remove(APP);
                 }
                 format!(
-                    "The surface {id:?} is on the screen. Its components:\n{}\nYour data in it:\n{data}",
+                    "A screen is up. Change it. Its components:\n{}\nYour data in it:\n{data}",
                     json!(components)
                 )
             }
@@ -369,7 +393,7 @@ impl<'a> Start<'a> {
         if let Some(create) = message.get_mut("createSurface") {
             self.drawing.complete_create(create);
         }
-        let says = ". What the application adds to it counts. Send less in it, and the rest in a message after it.";
+        let says = ". What the application adds to it counts. Send fewer components or less data.";
         found(too_large(message, id, says))?;
         // What a validator takes and a model still may not send.
         let mut unseen = made_up_bindings(message, id, self.app.as_ref());
@@ -387,20 +411,22 @@ impl<'a> Start<'a> {
         let id = self.drawing.surface_id.as_str();
         let mut page = self.page.clone();
         let mut sent: Vec<Value> = self.first.iter().cloned().collect();
-        let messages = messages(reply).map_err(Refusal::Unreadable)?;
-        for (index, mut message) in messages.into_iter().enumerate() {
+        let arguments = arguments(reply).map_err(Refusal::Unreadable)?;
+        let refused = |problems| Refusal::Refused {
+            components: Some(arguments.get("components").cloned().unwrap_or_default()),
+            problems,
+        };
+        let catalog = self.is_new().then(|| self.catalog.id());
+        for (mut message, at) in written(&arguments, id, catalog).map_err(refused)? {
             let taken = self.take(&mut page, &mut message);
-            taken.map_err(|problems| Refusal::Refused {
-                message: Some((
-                    index,
-                    operation(&message).map_or(Value::Null, |(_, body)| body.clone()),
-                )),
-                problems,
+            taken.map_err(|problems| {
+                let problems = problems.into_iter();
+                refused(problems.map(|one| in_answer(one, &message, &at)).collect())
             })?;
             sent.push(message);
         }
         let whole = |problems| Refusal::Refused {
-            message: None,
+            components: None,
             problems,
         };
         page.complete(id).map_err(whole)?;
@@ -414,7 +440,7 @@ impl<'a> Start<'a> {
                 surface_id: id.to_owned(),
                 component_id: None,
                 path: String::new(),
-                message: "The surface has no component \"root\", so there is nothing to see."
+                message: "The screen has no component \"root\", so there is nothing to see."
                     .to_owned(),
             }]));
         }

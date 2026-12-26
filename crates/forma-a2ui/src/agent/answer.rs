@@ -1,14 +1,15 @@
 //! Reads a model's answer and holds it to what a model may send, before the validator sees it.
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use super::model::Reply;
 use super::tool::TOOL;
+use crate::check::operation;
 use crate::data::index;
 use crate::evaluator::MAX_PROBLEMS;
-use crate::pointer::{self, join};
+use crate::pointer::{self, join, PointerError};
 use crate::regex::refused_in;
-use crate::surface::MAX_EVENT;
+use crate::surface::{message, MAX_EVENT};
 use crate::types::ErrorCode;
 use crate::Problem;
 
@@ -25,49 +26,186 @@ pub(super) const APP: &str = "app";
 /// How much of a property's name a problem repeats, in characters.
 const MAX_NAME: usize = 40;
 
-/// The messages a model may send, and the properties it may write in each.
-const MESSAGES: [(&str, &[&str]); 3] = [
-    (
-        "createSurface",
-        &["surfaceId", "catalogId", "components", "dataModel"],
-    ),
-    ("updateComponents", &["surfaceId", "components"]),
-    ("updateDataModel", &["surfaceId", "path", "value"]),
-];
+/// The members of the tool's arguments, in the standard's own words: the components of a surface, the
+/// data of a new one, and what changes in the data of one that is up.
+pub(super) const COMPONENTS: &str = "components";
+pub(super) const DATA_MODEL: &str = "dataModel";
+pub(super) const UPDATES: &str = "updateDataModel";
 
-/// The messages in a reply, or why it cannot be read.
-pub(super) fn messages(reply: &Reply) -> Result<Vec<Value>, String> {
+/// The arguments of the one call in a reply, or why it cannot be read.
+pub(super) fn arguments(reply: &Reply) -> Result<Map<String, Value>, String> {
     if reply.cut_off {
         let says = "It was cut off at the length limit. Send less: fewer components, and bindings to the application's data in place of values.\n";
         return Err(says.to_owned());
     }
-    if reply.calls.is_empty() || reply.calls.iter().any(|call| call.name != TOOL) {
-        return Err(format!(
-            "An answer is a call of `{TOOL}` and of no other tool.\n"
-        ));
+    let [call] = reply.calls.as_slice() else {
+        return Err(one_call());
+    };
+    if call.name != TOOL {
+        return Err(one_call());
     }
     if size(reply) > MAX_ANSWER {
         return Err(too_long());
     }
-    let mut messages = Vec::new();
-    for call in &reply.calls {
-        // The error of the parser has a place and what it expected there, and no text of the answer.
-        let arguments: Value = serde_json::from_str(&call.arguments).map_err(|error| {
-            let place = place(&call.arguments, &error);
-            format!("It is not valid JSON: {error}. {place}Check that every bracket is closed once, in the right order.\n")
-        })?;
-        match arguments {
-            Value::Object(mut object) if object.len() == 1 => match object.remove("messages") {
-                Some(Value::Array(more)) => messages.extend(more),
-                _ => return Err(form()),
-            },
-            _ => return Err(form()),
+    // The error of the parser has a place and what it expected there, and no text of the answer.
+    let arguments: Value = serde_json::from_str(&call.arguments).map_err(|error| {
+        let place = place(&call.arguments, &error);
+        format!("It is not valid JSON: {error}. {place}Check that every bracket is closed once, in the right order.\n")
+    })?;
+    let Value::Object(arguments) = arguments else {
+        // Which members it has depends on whether the surface is up, and the tool that was offered says it.
+        return Err(format!(
+            "The arguments must be an object with the members that `{TOOL}` names.\n"
+        ));
+    };
+    // A provider that cannot read what the model wrote for an argument may hand it on as text. Then it is
+    // broken JSON like any other, and the model is told where.
+    for name in [COMPONENTS, DATA_MODEL, UPDATES] {
+        let text = arguments.get(name).and_then(Value::as_str);
+        let text = text.filter(|text| text.trim_start().starts_with(['[', '{']));
+        let broken = text.and_then(|text| Some((text, serde_json::from_str::<Value>(text).err()?)));
+        if let Some((text, error)) = broken {
+            let place = place(text, &error);
+            return Err(format!("{name:?} is not valid JSON: {error}. {place}Check that every bracket is closed once, in the right order.\n"));
         }
     }
-    if messages.is_empty() {
-        return Err("It holds no message.\n".to_owned());
+    Ok(arguments)
+}
+
+fn one_call() -> String {
+    format!("An answer is one call of `{TOOL}` and of no other tool.\n")
+}
+
+/// The arguments as a model is told them.
+fn form(new: bool) -> String {
+    if new {
+        format!("{{\"{COMPONENTS}\": [...], \"{DATA_MODEL}\": {{...}}}}")
+    } else {
+        format!("{{\"{COMPONENTS}\": [...], \"{UPDATES}\": [{{\"path\": ..., \"value\": ...}}]}}")
     }
-    Ok(messages)
+}
+
+/// A message of the standard that the application writes from an answer, and where in the answer its body
+/// stands: a problem of the message is reported at that place.
+pub(super) type Written = (Value, String);
+
+/// Writes the messages of the standard from the arguments of a call: one `createSurface` for a surface
+/// that is not there yet, and for one that is up what changes in its data and then its components.
+///
+/// The surface and the catalog are the application's, so no answer names another one. What the arguments
+/// hold beside the components and the data is refused, and so is the form of the other case.
+///
+/// `catalog_id` is the catalog of a surface that is not there yet, and `None` for a surface that is up.
+pub(super) fn written(
+    arguments: &Map<String, Value>,
+    surface_id: &str,
+    catalog_id: Option<&str>,
+) -> Result<Vec<Written>, Vec<Problem>> {
+    let mut found = Found::new(surface_id);
+    let new = catalog_id.is_some();
+    let (data, other) = if new {
+        (DATA_MODEL, UPDATES)
+    } else {
+        (UPDATES, DATA_MODEL)
+    };
+    for name in arguments.keys() {
+        let says = match name.as_str() {
+            name if name == COMPONENTS || name == data => continue,
+            // An answer as the kit took it before, or as an example of a catalog shows a message.
+            "messages" | "createSurface" | "updateComponents" | "version" => format!(
+                "The application writes the messages of the standard itself. Send only the components and the data, as {}.",
+                form(new)
+            ),
+            name if name == other && new => format!(
+                "No screen is up yet, so there is nothing to update. Send its data whole, as {DATA_MODEL:?}."
+            ),
+            name if name == other => format!(
+                "The screen is up. Send only what changes in its data, as {UPDATES:?}."
+            ),
+            // The name is the model's own text, so no more of it is repeated than it takes to find it.
+            name => format!(
+                "{:?} is not yours to send. Leave it out.",
+                name.chars().take(MAX_NAME).collect::<String>()
+            ),
+        };
+        let name: String = name.chars().take(MAX_NAME).collect();
+        found.add(join("", &name), None, says);
+    }
+    let mut messages = Vec::new();
+    if let Some(catalog_id) = catalog_id {
+        let mut body = json!({ "surfaceId": surface_id, "catalogId": catalog_id });
+        for name in [COMPONENTS, DATA_MODEL] {
+            if let Some(value) = arguments.get(name) {
+                body[name] = value.clone();
+            }
+        }
+        messages.push((message("createSurface", body), String::new()));
+    } else {
+        match arguments.get(UPDATES) {
+            Some(Value::Array(updates)) => {
+                for (index, update) in updates.iter().enumerate() {
+                    let at = format!("/{UPDATES}/{index}");
+                    match update_of(surface_id, update) {
+                        Ok(message) => messages.push((message, at)),
+                        Err(says) => found.add(at, None, says),
+                    }
+                }
+            }
+            Some(_) => {
+                let says = "Must be a list of {\"path\", \"value\"}.".to_owned();
+                found.add(format!("/{UPDATES}"), None, says);
+            }
+            None => {}
+        }
+        if let Some(components) = arguments.get(COMPONENTS) {
+            let body = json!({ "surfaceId": surface_id, COMPONENTS: components });
+            messages.push((message("updateComponents", body), String::new()));
+        }
+        if messages.is_empty() && found.problems.is_empty() {
+            let says = format!("It changes nothing. Send {COMPONENTS:?}, {UPDATES:?} or both.");
+            found.add(String::new(), None, says);
+        }
+    }
+    if found.problems.is_empty() {
+        Ok(messages)
+    } else {
+        Err(found.problems)
+    }
+}
+
+/// The `updateDataModel` of one entry of the list, or what is wrong with the entry.
+pub(super) fn update_of(surface_id: &str, update: &Value) -> Result<Value, String> {
+    // The standard reads a change without a path as one of all the data. A model that forgot the path did not
+    // ask for that, so it has to write the empty one.
+    let both = |members: &&Map<String, Value>| {
+        members.len() == 2 && members.contains_key("path") && members.contains_key("value")
+    };
+    let Some(members) = update.as_object().filter(both) else {
+        return Err("Must be {\"path\", \"value\"} and nothing else.".to_owned());
+    };
+    let mut body = members.clone();
+    body.insert("surfaceId".to_owned(), surface_id.into());
+    Ok(message("updateDataModel", body.into()))
+}
+
+/// A problem of a message at its place in the arguments, where the body of the message stands at `at`.
+pub(super) fn in_answer(mut problem: Problem, message: &Value, at: &str) -> Problem {
+    // A fault of the data has a path in the data, which is no place in the answer. The sentence about a
+    // prototype key begins with its place in the message. For any other fault it is the entry's own `path`.
+    let key = format!(" {}", PointerError::PrototypeKey);
+    let place = problem.message.strip_suffix(&key).map(str::to_owned);
+    let written = operation(message).and_then(|(_, body)| body.get("path")?.as_str());
+    if let Some(place) = place.filter(|_| problem.code == ErrorCode::DataError) {
+        problem.path = place;
+    } else if problem.code != ErrorCode::ValidationFailed && written == Some(&problem.path) {
+        problem.path = "/path".to_owned();
+    }
+    // Most sentences begin with the path, and go on doing so.
+    if !problem.path.is_empty() && problem.message.starts_with(&problem.path) {
+        problem.message.insert_str(0, at);
+    }
+    problem.path.insert_str(0, at);
+    problem
 }
 
 /// How much of the answer around the place of a mistake is repeated, in characters before and after it.
@@ -160,43 +298,15 @@ pub(super) fn size(reply: &Reply) -> usize {
     reply.calls.iter().map(|call| call.arguments.len()).sum()
 }
 
-fn form() -> String {
-    "The arguments must be {\"messages\": [...]}, a list of messages and nothing else.\n".to_owned()
-}
-
-/// What a message holds that is not a model's to send. The rest is the validator's to judge.
+/// What a message that was written from an answer holds that is not a model's to send. The rest is the
+/// validator's to judge.
 ///
 /// `app` is the application's data on this surface.
 pub(super) fn not_a_models(message: &Value, surface_id: &str, app: Option<&Value>) -> Vec<Problem> {
     let mut found = Found::new(surface_id);
-    let operations = message.as_object().into_iter().flatten();
-    let mut operations = operations.filter(|(key, _)| *key != "version");
-    let known = match (operations.next(), operations.next()) {
-        (Some((kind, body)), None) => {
-            let known = MESSAGES.iter().find(|(known, _)| known == kind);
-            known.map(|(kind, allowed)| (*kind, *allowed, body))
-        }
-        _ => None,
-    };
-    let Some((kind, allowed, body)) = known else {
-        let kinds = MESSAGES.map(|(kind, _)| kind).join(", ");
-        let says = format!("A message holds \"version\" and one of {kinds}.");
-        found.add(String::new(), None, says);
+    let Some((kind, body)) = operation(message) else {
         return found.problems;
     };
-    for name in body.as_object().into_iter().flat_map(Map::keys) {
-        if !allowed.contains(&name.as_str()) {
-            // The name is the model's own text, so no more of it is repeated than it takes to find it.
-            let name: String = name.chars().take(MAX_NAME).collect();
-            let says = format!("{name:?} is not yours to send. Leave it out.");
-            found.add(join("", &name), None, says);
-        }
-    }
-    if body.get("surfaceId").and_then(Value::as_str) != Some(surface_id) {
-        let says = format!("Must be {surface_id:?}, the surface you were asked to draw on.");
-        found.add("/surfaceId".to_owned(), None, says);
-    }
-
     let own =
         format!("What is under \"/{APP}\" is the application's. Bind to it, and do not send it.");
     let holds_app = |member: &str| body.get(member).and_then(|data| data.get(APP)).is_some();

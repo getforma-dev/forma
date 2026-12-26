@@ -11,7 +11,7 @@
 
 The files are under the [license of this repository](../../../../LICENSE).
 
-The models wrote text between tags. The kit asks for a tool call, so the test puts each text in as the call's `messages`.
+The models wrote the messages of the standard, as text between tags. The kit asks for a tool call with the components and the data of one surface, and writes the messages itself (FORMA-602). So the test gives it each answer without what stands around them: the list, the version, the kind of each message, the surface and the catalog. What else a model put into a message stays, and that is how the four answers with `sendDataModel` are still refused.
 
 ## The count
 

@@ -4,6 +4,7 @@
 //! ```text
 //! cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- record --out <file.jsonl> [--open | --held]
 //!     [--only b01,w03] [--plan claude-haiku-5-5:2+1,claude-sonnet-5-6:2+1,claude-opus-5-6:1+0] [--calls 300] [--ledger <file>]
+//!     [--at-once 2] [--whole-schema]
 //! cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- report <file.jsonl>... [--each]
 //! cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- told <file.jsonl>...
 //! ```
@@ -19,7 +20,12 @@
 //! what the command line would do about a wrong one is never waited for.
 //!
 //! `--plan` names each model with how many runs of a request go through `ModelKit::draw` and how many
-//! through `ModelKit::stream`. A run that is in the file already is not made again.
+//! through `ModelKit::stream`. A run that is in the file already is not made again. `--at-once` is how many
+//! calls run side by side, four at most and by default. Two recordings that are compared for their seconds run
+//! side by side, each with two and the same `--only` and `--plan`, so that a run and its counterpart meet the same
+//! minutes. `began` in each line, in seconds since 1970, shows whether they did.
+//! `--whole-schema` offers the tool with every setting of every component in its schema, as
+//! `ModelKit::whole_schema` does. `report`, `print`, `said` and `screen` take it too, for a recording that was made so.
 //!
 //! `record` and `report` take requests of your own with `--requests <file.json>`, and a catalog for them with
 //! `--catalog <name>=<catalog.json>,<instructions.md>`. Without compiled views of that catalog a report
@@ -51,7 +57,7 @@ use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use forma_a2ui::agent::{
     DrawError, Message, ModelRequest, Part, Piece, Provider, Reply, ReplyParts, StreamingProvider,
@@ -338,6 +344,8 @@ struct Run<'a> {
 fn make(corpus: &Corpus, desk: &Desk, told: &str, run: &Run<'_>) -> Result<Value, Lost> {
     let request = run.request;
     let kit = corpus.kit(request);
+    let began = SystemTime::now().duration_since(UNIX_EPOCH);
+    let began = began.unwrap_or_default().as_secs();
     let model = CommandLine {
         desk,
         model: run.model.clone(),
@@ -373,7 +381,7 @@ fn make(corpus: &Corpus, desk: &Desk, told: &str, run: &Run<'_>) -> Result<Value
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
     Ok(
-        json!({ "run": run.name, "request": request.id, "model": run.model, "how": run.how, "told": told, "outcomes": outcomes, "calls": answers }),
+        json!({ "run": run.name, "request": request.id, "model": run.model, "how": run.how, "began": began, "told": told, "outcomes": outcomes, "calls": answers }),
     )
 }
 
@@ -385,8 +393,18 @@ fn option(arguments: &[String], name: &str) -> Option<String> {
 /// The requests of this folder, or with `--requests <file.json>` others. `--catalog <name>=<catalog.json>,<instructions.md>`
 /// adds a catalog for them.
 fn corpus_of(arguments: &[String]) -> Result<Corpus, String> {
+    let whole = |corpus: Corpus| {
+        if arguments
+            .iter()
+            .any(|argument| argument == "--whole-schema")
+        {
+            corpus.whole_schema()
+        } else {
+            corpus
+        }
+    };
     let Some(requests) = option(arguments, "--requests") else {
-        return Ok(Corpus::load());
+        return Ok(whole(Corpus::load()));
     };
     let mut more = Vec::new();
     if let Some(catalog) = option(arguments, "--catalog") {
@@ -405,7 +423,7 @@ fn corpus_of(arguments: &[String]) -> Result<Corpus, String> {
             &*Box::leak(text(instructions)?.into_boxed_str()),
         ));
     }
-    Ok(Corpus::with(std::path::Path::new(&requests), more))
+    Ok(whole(Corpus::with(std::path::Path::new(&requests), more)))
 }
 
 fn record(arguments: &[String]) -> Result<(), String> {
@@ -416,6 +434,8 @@ fn record(arguments: &[String]) -> Result<(), String> {
     let has = |name: &str| arguments.iter().any(|argument| argument == name);
     let plan = option(arguments, "--plan").unwrap_or_else(|| PLAN.to_owned());
     let limit = option(arguments, "--calls").map_or(Ok(300), |calls| calls.parse::<usize>());
+    let at_once = option(arguments, "--at-once").map_or(Ok(4), |count| count.parse::<usize>());
+    let at_once = at_once.map_err(|error| error.to_string())?.clamp(1, 4);
     let recorded = std::fs::read_to_string(&out).unwrap_or_default();
     let done: HashSet<String> = runs_of(&recorded)
         .iter()
@@ -482,7 +502,7 @@ fn record(arguments: &[String]) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     let (queue, file) = (Mutex::new(queue), Mutex::new(file));
     std::thread::scope(|scope| {
-        for _ in 0..4 {
+        for _ in 0..at_once {
             scope.spawn(|| loop {
                 let next = queue
                     .lock()
@@ -547,14 +567,14 @@ fn main() -> Result<(), String> {
         }
         Some("print") => {
             // What a model is told for one request, without asking it.
-            let corpus = Corpus::load();
+            let corpus = corpus_of(&arguments)?;
             let request = corpus.request(arguments.get(1).ok_or("print needs the id of a request")?);
             let kit = &corpus.kit(request).whole;
             let model = forma_a2ui::agent::Recorded::new([]);
             let asked = now(kit.draw(&model, &mut corpus.page(request), &corpus.drawing(request), &mut Vec::new()));
             assert!(asked.is_err());
             let asked = &model.asked()[0];
-            println!("{}\n\n---- the tool\n{}\n\n---- the conversation", asked.system, json!(kit.tool()));
+            println!("{}\n\n---- the tool\n{}\n\n---- the conversation", asked.system, json!(asked.tool));
             for message in &asked.messages {
                 if let Message::User(text) = message {
                     println!("{text}\n");
