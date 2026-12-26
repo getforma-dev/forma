@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Each feature builds by itself: `agui` alone did not (FORMA-628).
 - A surface that was made of messages is painted and written as HTML also when an update left a component behind in it that nothing names any more. The HTML does not have it, and the paint beside it does, because a later update may name it again. In a surface that you build yourself it is refused, as before. A full paint of `PageSurfaces` that has such a component says so with `forma.leftBehind`, and the page does not report it as a mistake. What changes in such a surface goes out as a change again, and not as a full paint each time (FORMA-603).
 - A conversation whose run may send no more in the middle of a surface takes that surface back to what it was before, also when `reply` drops the error (FORMA-598).
 - The first HTML draws the Markdown of a Text, as the page does (FORMA-622): a heading that a model wrote as `## Orders` is an `h2`, and lists, emphasis and code are elements. A text that is one paragraph of words alone is written as before. In a Button a block is its words. `Views::plain("Text")` is for a page that shows a text as it is written, with `plainText` of `@getforma/a2ui/basic`. The notes of the Basic Catalog say that its Text is Markdown (`markdown`), a catalog says which of its components take no block (`phrasing`), and `Views::new` refuses a note that a server cannot keep. A text of more than 100,000 units is not read, and each element counts for 1,000 units of the text that one drawing may hand to its views.
