@@ -362,8 +362,13 @@
 
   :where(.a2ui-figure) {
     display: grid;
+    /* Beside one that is taller, because its name takes two lines, the number stays under its own name. */
+    align-content: start;
     gap: var(--_data-xs);
     justify-items: start;
+
+    /* Two sentences side by side are not read as one. */
+    &:not(:last-child) { padding-inline-end: var(--_data-m); }
 
     > p { margin: 0; overflow-wrap: anywhere; }
     > .a2ui-figure-label { color: var(--_data-muted); }
