@@ -442,6 +442,30 @@ test('a question that waits for an answer is there after a reload and in a secon
   await person.context.close();
 });
 
+test('an approval that comes a second time, from a tab that still shows the question, takes nothing of what was added since', async () => {
+  const person = await visitor();
+  const first = await person.open();
+  await first.add('Milk');
+  await first.say('clear the list');
+  const question = ({ page }) => page.getByRole('group', { name: 'The assistant asks' });
+  const approve = tab => tab.settled(() => question(tab).getByRole('button', { name: 'Approve' }).click());
+  const second = await person.open();
+  await approve(second);
+  assert.deepEqual(await second.rows(), []);
+  await second.add('Jam');
+  assert.deepEqual(await second.rows(), ['Jam']);
+  // The first tab has heard of none of it. The list is the server's, so its yes has been acted on already.
+  assert.match(await question(first).textContent(), /^Clear the list\?/);
+  await approve(first);
+  assert.deepEqual(await first.rows(), ['Jam']);
+  assert.equal(await question(first).count(), 0, 'and it is not asked again');
+  await second.page.reload();
+  await second.ready();
+  assert.deepEqual(await second.rows(), ['Jam']);
+  assert.deepEqual(person.problems, []);
+  await person.context.close();
+});
+
 test('a page that is loaded in the middle of a run waits for it, and nothing that the run did is lost', async () => {
   // Its agent waits for a step before it draws, and for another one before its run ends.
   const stepped = await startServer(SERVED, { stepped: true });
@@ -463,7 +487,7 @@ test('a page that is loaded in the middle of a run waits for it, and nothing tha
     await begin(first, 'Bread', ['Milk', 'Eggs', 'Bread']);
     const second = await person.open({ isWhole: false });
     await second.told('^The assistant is still working on the list\\.');
-    assert.deepEqual(await second.rows(), ['Milk', 'Eggs'], 'what the thread had before the run');
+    assert.deepEqual(await second.rows(), ['Milk', 'Eggs', 'Bread'], 'what the first tab shows was saved before it was sent');
     // It still waits for its thread, so a press is not sent.
     const asked = [];
     second.page.on('request', request => { if (request.url().endsWith('/agent')) asked.push(request.postDataJSON().forwardedProps); });

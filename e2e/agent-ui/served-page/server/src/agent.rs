@@ -91,18 +91,18 @@ async fn step(steps: Option<&Arc<Semaphore>>) {
     }
 }
 
-/// The script. An answer to what was asked before comes first. One that comes again is from a page that missed the
-/// run before.
+/// The script. An answer to what was asked before comes first.
 pub(crate) async fn reply(
     turn: &mut Turn<'_, Shop>,
     steps: Option<&Arc<Semaphore>>,
 ) -> Result<(), Failed> {
-    let answers = turn.input.answers().iter();
-    let mut answers = answers.chain(turn.input.repeated_answers());
-    let is_answer = answers.clone().next().is_some();
+    let mut answers = turn.input.answers().iter();
     if answers.any(|answer| answer.entry.status == ResumeEntryStatus::Resolved) {
         turn.state.items.clear();
     }
+    // An answer that comes again, as from an older tab, has been acted on or was lost with its run. The state is
+    // the server's, so nothing is done for it twice: the page is shown the list, and the person asks again.
+    let is_answer = !(turn.input.answers().is_empty() && turn.input.repeated_answers().is_empty());
     // What a person adds with the button, or says in words.
     let pressed = turn.pressed("add");
     let is_press = pressed.is_some();

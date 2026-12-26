@@ -202,7 +202,9 @@ async fn a_page_that_is_loaded_in_the_middle_of_a_run_costs_the_run_nothing() {
             let (status, html) = list(&app).await;
             assert_eq!(status, StatusCode::OK);
             assert!(html.contains(MORE), "{html}");
-            assert!(html.contains("Milk") && !html.contains(words), "{html}");
+            assert!(html.contains("Milk"), "{html}");
+            // The list was saved before the page of the run was sent it, so whatever one page shows, the other has.
+            assert_eq!(html.contains(words), !sent.is_empty(), "{html}");
         }
         steps.add_permits(1);
         run.until("RUN_FINISHED").await;

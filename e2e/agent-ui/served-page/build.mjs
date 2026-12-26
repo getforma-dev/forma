@@ -23,7 +23,8 @@ export const result = await build({
   // this route has about 30,400 B gzip of core, where a page may have 28,420 by default. The application allows it here.
   // `conversation` of @getforma/a2ui holds what the script of a page did itself, and the sentences for the person. So
   // the agent UI code of the route is about 70,300 B, where a page may have 68,500, and its own script about 450 B in
-  // place of 1,370. The whole script grew by some 1,100 B, to 102,600.
+  // place of 1,370. The whole script grew by some 1,100 B, to 102,600. The second line goes when FORMA-616 is in, which
+  // takes the matcher for patterns off every page that has none.
   sizeBudgets: { version: 1, routes: { '/list': { forma: { error: 31_000 }, agentUi: { error: 71_000 } } } },
   // This application draws with the Basic Catalog alone. Its name here brings the compiled views of that catalog
   // into the manifest, where the server finds them. An application with a catalog of its own names its catalog.ts.
