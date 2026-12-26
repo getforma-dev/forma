@@ -66,7 +66,11 @@ export interface Evaluation {
   readonly computed?: ReadonlySet<string> | undefined;
 }
 
-/** What a function that waits until the page has taken over hands to `Evaluation.failed`, or throws: see `Evaluation.computed`. */
+/**
+ * What a function that has no value yet hands to `Evaluation.failed`, or throws. Either it waits until the page has
+ * taken over (`Evaluation.computed`), or it waits for a file of its own (`FunctionEntry.load`) and throws this itself.
+ * It is no failure: the binding stands for null, and whoever asked asks again.
+ */
 export const LATE: unique symbol = Symbol();
 
 /** A full budget, or one for a part of an evaluation that shares its `input` and its `values` with the others. */

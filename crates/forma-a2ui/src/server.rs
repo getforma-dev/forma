@@ -189,7 +189,7 @@ impl std::error::Error for OtherLanguage {}
 
 /// Puts a surface into a place of the page: the element that the page's markup has as
 /// `<div data-forma-place="orders"></div>`, outside every island. A second surface for one place stands after the
-/// first. The page gives that element to `hydrateSurfaces` of `@getforma/a2ui/adopt` as the host.
+/// first. The page gives that element to `hydrateWhenReady` of `@getforma/a2ui/adopt` as the host.
 ///
 /// It also sets the language of the document to the one the surface was drawn with, because the page that takes
 /// the surface over compares the two. A page handler that sets the language itself calls

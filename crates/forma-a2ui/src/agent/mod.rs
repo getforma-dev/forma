@@ -1,8 +1,9 @@
 //! From a catalog to a model and back: what the model is told, and the loop that checks what it writes.
 //!
 //! A [`ModelKit`] holds what every request about one catalog has in common. [`ModelKit::draw`] asks
-//! the model, holds its answer to the page's [`Validator`](crate::Validator), and sends it back at most twice with what
-//! is wrong. No network call is made here: the application implements [`Provider`] for its model.
+//! the model for the components and the data of one surface, writes the messages of the standard from them,
+//! holds those to the page's [`Validator`](crate::Validator), and sends the answer back at most twice with
+//! what is wrong. No network call is made here: the application implements [`Provider`] for its model.
 //!
 //! ```
 //! use forma_a2ui::agent::{Drawing, Message, ModelKit, Recorded, Reply, ToolCall, Usage};
@@ -13,9 +14,8 @@
 //! #     "type": "object", "required": ["component", "text"],
 //! #     "properties": { "component": { "const": "Label" }, "text": { "$ref": "common_types.json#/$defs/DynamicString" } } } } });
 //! # const INSTRUCTIONS: &str = "Its \"catalogId\" is \"https://example.com/c\".";
-//! # let model = Recorded::new([Reply { calls: vec![ToolCall { name: "draw_surface".into(), arguments: json!({ "messages": [
-//! #     { "version": "1.0", "createSurface": { "surfaceId": "main", "catalogId": "https://example.com/c",
-//! #       "components": [{ "id": "root", "component": "Label", "text": { "@path": "/app/orders" } }] } }] }).to_string() }],
+//! # let model = Recorded::new([Reply { calls: vec![ToolCall { name: "draw_surface".into(), arguments: json!({
+//! #     "components": [{ "id": "root", "component": "Label", "text": { "@path": "/app/orders" } }] }).to_string() }],
 //! #     ..Reply::default() }]);
 //! # async fn draws(document: serde_json::Value, model: Recorded) -> Result<(), Box<dyn std::error::Error>> {
 //! // Once, when the server starts. INSTRUCTIONS is `include_str!(".../generated/instructions.md")`.

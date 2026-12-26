@@ -9,5 +9,5 @@ export default defineConfig({
     { find: '@getforma/a2ui', replacement: resolve(import.meta.dirname, 'src/index.ts') },
   ] },
   esbuild: { jsx: 'transform', jsxFactory: 'h', jsxFragment: 'Fragment' },
-  test: { environment: 'happy-dom', include: ['tests/**/*.test.{ts,tsx}'], setupFiles: ['tests/close-page.ts'], maxWorkers: 2, testTimeout: 120_000, hookTimeout: 120_000 },
+  test: { environment: 'happy-dom', include: ['tests/**/*.test.{ts,tsx}'], setupFiles: ['tests/close-page.ts', 'tests/matcher.ts'], maxWorkers: 2, testTimeout: 120_000, hookTimeout: 120_000 },
 });

@@ -112,11 +112,14 @@ export function callFunction(call: FunctionCall, evaluation: Evaluation): unknow
 
 /** What the `@checks` of a component say now. */
 export interface CheckResults {
-  /** False when a check failed as an error, which disables what depends on it. A warning and an information do not. */
+  /** False when a check failed as an error, or is not known yet, which disables what depends on it. A warning and an information do not. */
   readonly isValid: boolean;
   /** The sentence of each error, in the order of the rules. */
   readonly validationErrors: readonly string[];
-  /** Every rule that did not pass, in order, each with its `severity`. */
+  /**
+   * Every rule that did not pass, in order, each with its `severity`. One without a `severity` is not known yet: its
+   * function waits for a file of its own (`FunctionEntry.load`). It has failed nothing, so it has no sentence.
+   */
   readonly validationResults: readonly ValidationResult[];
 }
 
@@ -131,7 +134,8 @@ export function evaluateChecks(rules: unknown, evaluation: Evaluation): CheckRes
   // that has done all its work: it is not left out.
   if (all.length > 0) spend(evaluation.budget, 'values', all.length);
   const validationResults = all.flatMap(rule => failedCheck(isObject(rule) ? rule : {}, evaluation) ?? []);
-  const errors = validationResults.filter(({ severity }) => severity === 'error');
+  // One that is not known yet stops as an error does, and has no sentence.
+  const errors = validationResults.filter(({ severity }) => !severity || severity === 'error');
   return { isValid: errors.length === 0, validationErrors: errors.flatMap(({ message }) => message ?? []), validationResults };
 }
 
@@ -143,8 +147,10 @@ function failedCheck({ condition, message }: Record<string, unknown>, evaluation
     value = withOwnBudget(evaluation, part => resolveDynamic(condition, part));
   } catch (error) {
     evaluation.failed?.(error);
-    // Of a rule that waits for the page nobody knows yet whether it holds, so it says nothing.
-    return error === LATE ? undefined : { valid: false, message: said ?? reportOf(error).message, severity: 'error' };
+    // Of a rule that waits nobody knows yet whether it holds, so it says nothing. One that waits for the page to take
+    // over is passed over, as the server did. One that waits for a file is in the list, for what a person acts with.
+    if (error === LATE) return evaluation.computed ? undefined : { valid: false };
+    return { valid: false, message: said ?? reportOf(error).message, severity: 'error' };
   }
   if (toBoolean(value)) return undefined;
   // Only an object with a boolean `valid` is a check result.

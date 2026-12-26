@@ -22,7 +22,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const ROOT = resolve(import.meta.dirname, '..');
-const FOLDERS = /^(packages\/(ag-ui|a2ui|a2ui-data)|crates\/forma-(ag-ui|a2ui)|spec\/(agent-ui|derived)|(bench|e2e)\/agent-ui)\//;
+const FOLDERS = /^(packages\/(ag-ui|a2ui|a2ui-data)|crates\/forma-(ag-ui|a2ui)|spec\/(agent-ui|derived)|(bench|e2e|evals)\/agent-ui)\//;
 const DATA = /\.(json|jsonl|ndjson|sse|har|log|txt|csv|ya?ml)$/;
 /** What a package says of itself, its author too, and what it installs. */
 const MANIFEST = /(^|\/)(package|package-lock|tsconfig[\w.]*)\.json$/;
@@ -88,7 +88,7 @@ const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclud
 test('every committed recording passes the synthetic-data check', () => {
   const names = files.map(([file]) => file);
   // It reads the ones that are known to be there: a recording, a stream, a list of model answers, and messages.
-  for (const known of ['crates/forma-ag-ui/tests/fixtures/deleted-report.json', 'packages/a2ui/tests/fixtures/orders.json', 'packages/ag-ui/tests/fixtures/lost-answer.json', 'crates/forma-ag-ui/tests/fixtures/frames.sse', 'spec/agent-ui/corpus/model/replies.jsonl', 'packages/a2ui/gallery/gallery.json']) assert(names.includes(known), known);
+  for (const known of ['crates/forma-ag-ui/tests/fixtures/deleted-report.json', 'packages/a2ui/tests/fixtures/orders.json', 'packages/ag-ui/tests/fixtures/lost-answer.json', 'crates/forma-ag-ui/tests/fixtures/frames.sse', 'spec/agent-ui/corpus/model/replies.jsonl', 'evals/agent-ui/recording/open.jsonl', 'evals/agent-ui/recording/held.jsonl', 'packages/a2ui/gallery/gallery.json']) assert(names.includes(known), known);
   const wrong = files.flatMap(([file, text]) => findings(text).map(what => `${file}: ${what}`));
   assert.deepEqual(wrong, [], 'invent these, or export the recording again with its stand-ins');
 });

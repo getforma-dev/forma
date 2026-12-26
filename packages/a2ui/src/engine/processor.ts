@@ -3,7 +3,7 @@ import { batch, runWithOwner, untrack } from '@getforma/core';
 import type { AgentToRendererMessage, Component, CreateSurface, RendererCapabilities, RendererDataModel, UpdateComponents, UpdateDataModel, UserAction } from '../generated/types.js';
 import { rendererCapabilities, rendererDataModel } from './capabilities.js';
 import type { Catalog } from './catalog.js';
-import { checkMessage, refusalOf, type CheckScope } from './check.js';
+import { checkMessage, loadCalled, refusalOf, type CheckScope } from './check.js';
 import { DataModel } from './data-model.js';
 import { A2uiError, reportOf, type A2uiReport } from './errors.js';
 import { copyJson, isObject, nestsDeeper, type Json } from './json.js';
@@ -198,6 +198,9 @@ export class MessageProcessor<out I = unknown> {
       // For an unknown element the renderer draws a fallback, and reports that.
       if (rule !== 'allowUnknownElements') this.#report({ ...problem, level: 'warning', origin: 'message', surfaceId: surfaceIdOf(message) });
     }
+
+    // What a function loads later is asked for before anything is drawn, so that a press finds it there.
+    loadCalled(JSON.stringify(message), this.catalogs);
 
     const sent = message as AgentToRendererMessage;
     if ('createSurface' in sent) this.#createSurface(sent.createSurface, config);

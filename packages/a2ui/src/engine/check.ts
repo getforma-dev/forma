@@ -43,6 +43,16 @@ export const isBinding = (value: Readonly<Record<string, unknown>>): boolean => 
 /** Problems of one rule that are kept, and of one component that are looked for. One is enough to refuse a message. */
 const ENOUGH = 100;
 
+/**
+ * Asks for the file of each function of a page that is called in a text of `JSON.stringify`
+ * (`FunctionEntry.load`), and gives what to wait for. A call is an `@call`, or stands in a `${...}` template,
+ * which may be any text of a message, also one in the data. Nothing is parsed: what only looks like a call costs a
+ * request, and one that is missed is late.
+ */
+export const loadCalled = (json: string, catalogs: readonly Catalog[]): unknown[] => catalogs.flatMap(({ functions }) => Object.entries(functions)).map(([name, { load }]) =>
+  // In a template there may be space before the bracket, and JSON writes a line break as `\n`.
+  load && new RegExp(`@call":"${name}"${json.includes('${') ? `|${name}(\\s|\\\\.)*\\(` : ''}`).test(json) && load());
+
 const isName = (name: string): boolean => check(A2UI_SCHEMA, COMPONENT_ID, name).length === 0;
 /** An id for a sentence. What is no text was found by the table, and to make a text of it could throw. */
 const idOf = (value: unknown): string => (typeof value === 'string' ? value : '');

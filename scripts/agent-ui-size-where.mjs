@@ -34,7 +34,7 @@ export const ROWS = [
   ['a2ui renderer: compiled.ts, values.ts, gestures.ts with the editing rule, parts.ts', /^a2ui:src\/renderer\/(compiled|values|gestures|double-click|parts)\.ts$/],
   ['a2ui renderer: accessibility, focus, fallbacks, statuses, words', /^a2ui:src\/renderer\/(accessibility|announce|focus|fallbacks|messages|status)\.ts$/],
   ['a2ui basic: the tables and the catalog', /^a2ui:src\/(generated\/basic-|basic\/index\.ts$)/],
-  ['a2ui basic: the 14 functions', /^a2ui:src\/basic\/(functions|date|regex)\.ts$/],
+  ['a2ui basic: the 14 functions', /^a2ui:src\/basic\/(functions|date)\.ts$/],
   ['a2ui basic: display set', /^a2ui:src\/basic\/(simple\/)?(Text|Image|Icon|Divider|Video|AudioPlayer|icons|icon-values|media-values|markdown|rich-text|words)\./],
   ['a2ui basic: layout set', /^a2ui:src\/basic\/(simple\/)?(Row|Column|List|Card|Tabs|Modal)\./],
   ['a2ui basic: choice inputs', /^a2ui:src\/basic\/(simple\/)?(Button|CheckBox|ChoicePicker|Slider|choice-values|slider-values)\./],

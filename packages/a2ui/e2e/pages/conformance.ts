@@ -7,6 +7,10 @@ import type { Rules } from '../../../../scripts/agent-ui-profile.mjs';
 import { optionsFor } from '../../tests/renderer/options.js';
 import { converse, type Answered, type Conversation } from './agent.js';
 
+// A page loads what reads a pattern with its first pattern, and judges such a rule a moment after it has drawn. A case
+// is read right after each step, so this page starts with the file there: it is part of this one script.
+void basicCatalog.functions.regex?.load?.();
+
 export interface Setup {
   /** The ids under which the case uses the Basic Catalog. */
   basic: string[];

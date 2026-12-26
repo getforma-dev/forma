@@ -35,9 +35,14 @@ export interface Outcome {
   readonly result?: RunResult;
 }
 
-/** What draws the surfaces: `renderSurfaces`, or `hydrateSurfaces` of `@getforma/a2ui/adopt`. */
-type Draw = (processor: MessageProcessor<ComponentImplementation>, host: (surfaceId: string) => Element | undefined, options?: { label?: string }) =>
-  { view(surfaceId: string): SurfaceView | undefined; dispose(): void; readonly served?: readonly Served[] };
+/** The surfaces of the page. */
+interface Drawn {
+  view(surfaceId: string): SurfaceView | undefined;
+  readonly served?: readonly Served[];
+  dispose(): void;
+}
+/** What draws them: `renderSurfaces`, or `hydrateWhenReady` of `@getforma/a2ui/adopt`, which may have a file to wait for. */
+type Draw = (processor: MessageProcessor<ComponentImplementation>, host: (surfaceId: string) => Element | undefined, options?: { label?: string }) => Drawn | Promise<Drawn>;
 
 export interface ConversationOptions {
   /** The agent's route, on the page's own origin. */
@@ -52,7 +57,7 @@ export interface ConversationOptions {
   /** Hears what became of each thing, a request that was not sent included: `tellPerson(element)`, or your own. It is first called after `conversation` has returned. */
   tell(outcome: Outcome): void;
   /**
-   * For a page that arrives drawn: `hydrateSurfaces` of `@getforma/a2ui/adopt`, which takes over what the server drew.
+   * For a page that arrives drawn: `hydrateWhenReady` of `@getforma/a2ui/adopt`, which takes over what the server drew.
    * A page that leaves it out does not carry the takeover.
    */
   hydrate?: Draw;
@@ -83,7 +88,8 @@ export interface Conversation {
   readonly client: AgUiClient;
   readonly processor: MessageProcessor<ComponentImplementation>;
   readonly bridge: SurfaceBridge;
-  readonly surfaces: ReturnType<Draw>;
+  /** On a page that arrived drawn they are there when `opened` has settled. Before, there are none. */
+  readonly surfaces: Drawn;
   /** Lets go of everything: the run that is open, a wait, the surfaces, the listeners. Nothing is sent after it. */
   dispose(): void;
 }
@@ -115,7 +121,7 @@ export function conversation(options: ConversationOptions): Conversation {
   const dead = !place ? '`place` is no element'
     : threadId === '' ? 'the place names no thread: Conversations::serve writes it, or pass `threadId`'
       : mark && options.threadId !== undefined && options.threadId !== threadId ? '`threadId` is not the thread of the place'
-        : !options.hydrate && place.querySelector(FRAME) ? 'the place arrives drawn: pass `hydrate: hydrateSurfaces`' : '';
+        : !options.hydrate && place.querySelector(FRAME) ? 'the place arrives drawn: pass `hydrate: hydrateWhenReady`' : '';
   if (dead) report(dead);
 
   const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [...options.catalogs] });
@@ -124,12 +130,17 @@ export function conversation(options: ConversationOptions): Conversation {
   const bridge = createSurfaceBridge(processor);
   const label = options.label ?? mark?.getAttribute('data-label') ?? undefined;
   const host = (surfaceId: string): Element | undefined => options.placeOf?.(surfaceId) ?? place ?? undefined;
-  // A page that cannot hold a conversation draws nothing: what the server wrote stays to be read.
-  const surfaces: ReturnType<Draw> = dead ? { view: () => undefined, dispose() {} } : (options.hydrate ?? renderSurfaces)(processor, host, label === undefined ? {} : { label });
-  const served = surfaces.served ?? [];
+  let isDisposed = false;
+  let surfaces: Drawn = { view: () => undefined, dispose() {} };
+  let served: readonly Served[] = [];
   /** The bridge learns what the server painted, so that the first run keeps these nodes. */
   const tellBridge = (): void => { for (const { paint } of served) if (paint) bridge.served(paint); };
-  tellBridge();
+  const take = (drawn: Drawn): void => {
+    surfaces = drawn;
+    ({ served = [] } = drawn);
+    if (isDisposed) drawn.dispose();
+    else tellBridge();
+  };
 
   /**
    * What a person typed into a surface since the last request that could carry it. What was typed before this ran is
@@ -142,6 +153,11 @@ export function conversation(options: ConversationOptions): Conversation {
   };
   document.addEventListener('input', hear);
 
+  // A page that cannot hold a conversation draws nothing: what the server wrote stays to be read.
+  const drawn = dead ? surfaces : (options.hydrate ?? renderSurfaces)(processor, host, label === undefined ? {} : { label });
+  /** The takeover, while it waits for a file. Until it is done the page is the server's, and the door is shut. */
+  const taking = drawn instanceof Promise ? drawn.then(take) : take(drawn);
+
   /**
    * Whether the document did not bring all of it. The server says that the thread has more than the document shows: a
    * run that is open, a question, words, a surface that a model wrote, or a surface that it could not draw. A page
@@ -149,10 +165,9 @@ export function conversation(options: ConversationOptions): Conversation {
    * not draw it itself.
    */
   const isMissing = (): boolean => served.some(({ surfaceId }) => !surfaces.view(surfaceId));
-  const isBehind = !dead && ((mark ? mark.hasAttribute('data-more') : true) || isMissing());
+  const isBehind = (): boolean => !mark || mark.hasAttribute('data-more') || isMissing();
   /** The door is shut while a request is under way, and until the page has its thread. */
-  let isBusy = isBehind;
-  let isDisposed = false;
+  let isBusy = !!(dead || taking || isBehind());
   /** The last run of the thread that this page has all of. The server sends changes only to a page that names its last one. */
   let lastRun: string | undefined;
   let hasStarted = false;
@@ -235,8 +250,11 @@ export function conversation(options: ConversationOptions): Conversation {
   };
   const stopActions = processor.onAction(action => void send({ action }));
 
-  /** Brings what the document did not: the rest of the thread, or all of it. */
+  /** Waits for the takeover, and brings what the document did not: the rest of the thread, or all of it. */
   const open = async (): Promise<Outcome> => {
+    await taking;
+    if (dead || isDisposed) return told({ kind: 'missing' });
+    if (!isBehind()) return { kind: 'done' };
     let came = await once({ replay: true });
     for (let wait = 200; came.kind === 'busy' && !isDisposed; wait = Math.min(2 * wait, 5_000)) {
       told({ kind: 'waiting' });
@@ -260,8 +278,9 @@ export function conversation(options: ConversationOptions): Conversation {
     say: words => send({}, { messages: [...store.conversation(), { id: crypto.randomUUID(), role: 'user', content: words }] }),
     answer: entries => send({}, resume(store, [...entries])),
     // Nobody has to wait for it: an agent may take long, or never answer. `tell` may name what this returns, so it is not called before.
-    opened: dead ? Promise.resolve().then(() => told({ kind: 'missing' })) : isBehind ? open().catch(fails).finally(() => { isBusy = false; }) : Promise.resolve({ kind: 'done' }),
-    client, processor, bridge, surfaces,
+    opened: isBusy ? open().catch(fails).finally(() => { isBusy = false; }) : Promise.resolve({ kind: 'done' }),
+    client, processor, bridge,
+    get surfaces() { return surfaces; },
     dispose() {
       isDisposed = true;
       wake?.();

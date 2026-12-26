@@ -1,0 +1,60 @@
+{
+  "catalogs": {
+    "https://example.com/catalogs/workshop/v1/catalog.json": {
+      "views": {
+        "Page": "Page.ir",
+        "Group": "Group.ir",
+        "Note": "Note.ir",
+        "Fact": "Fact.ir",
+        "JobTable": "JobTable.ir",
+        "Field": "Field.ir",
+        "Choice": "Choice.ir",
+        "Switch": "Switch.ir",
+        "Command": "Command.ir"
+      },
+      "server": {
+        "JobTable": {
+          "keys": {
+            "jobs": "id"
+          },
+          "derive": {
+            "jobs.current": {
+              "keyIn": "selected"
+            },
+            "jobs.state": {
+              "when": "jobs.status",
+              "cases": {
+                "waiting": "Waiting",
+                "in_work": "In work",
+                "ready": "Ready",
+                "collected": "Collected"
+              }
+            }
+          }
+        },
+        "Field": {
+          "derive": {
+            "type": {
+              "when": "kind",
+              "cases": {
+                "line": "text",
+                "phone": "tel",
+                "email": "email"
+              }
+            }
+          }
+        },
+        "Choice": {
+          "keys": {
+            "options": "value"
+          },
+          "derive": {
+            "options.picked": {
+              "keyIn": "chosen"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -132,6 +132,8 @@ test('the page and the server give one answer to a pattern', { timeout: Infinity
   const processor = new MessageProcessor({ catalogs: [basicCatalog] });
   processor.processMessages({ version: '1.0', createSurface: { surfaceId: 's', catalogId: basicCatalog.id } });
   const surface = processor.surface('s');
+  // What reads a pattern is a file that a page loads with its first pattern. This asks what it answers, so it is here first.
+  await basicCatalog.functions.regex.load();
   await campaign(patterns, async input => {
     if (typeof input !== 'string') return false;
     const pattern = wire(input);

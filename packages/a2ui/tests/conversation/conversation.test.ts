@@ -220,7 +220,7 @@ describe('what must not happen to a person', () => {
       ['<main><p id="notice" role="status"></p></main>', {}, '`place` is no element'],
       ['<main><div data-forma-place="list"></div><p id="notice" role="status"></p></main>', {}, 'Conversations::serve writes it, or pass `threadId`'],
       [marked(), { threadId: 'orders.2a' }, 'not the thread of the place'],
-      [drawn, {}, 'pass `hydrate: hydrateSurfaces`'],
+      [drawn, {}, 'pass `hydrate: hydrateWhenReady`'],
     ] as const) {
       const { agent, place, notice } = page(markup);
       const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, ...more, tell: tellPerson(notice, { reload: 'Reload' }) });
@@ -265,6 +265,56 @@ describe('what must not happen to a person', () => {
     expect((await mute.say('Eggs')).kind).toBe('done');
     expect(errors).toEqual(['Error: conversation: `tell` is no function']);
     mute.dispose();
+  });
+
+  it('a takeover that waits for a file shuts the door until it is done, and then the page goes on from what the server drew', async () => {
+    const FIELD = create('order', { components: [{ id: 'root', component: 'TextField', label: 'Note', value: { '@path': '/note' } }], dataModel: { note: '' }, sendDataModel: true });
+    const block = JSON.stringify({ v: 1, messageId: 'a2ui-surface-order', messages: [FIELD], locale: 'en-US', mediaOrigins: [location.origin] });
+    const drawn = (more = '') => `<main><div data-forma-place="list"><section class="a2ui-surface" data-a2ui-surface="order" aria-label="Assistant"><p class="a2ui-surface-label">Assistant</p><div class="a2ui-surface-content"></div><script type="application/json">${block}</script></section><template data-forma-thread="shopping.1f"${more}></template></div></main>`;
+    document.documentElement.lang = 'en-US';
+    /** A takeover whose file comes when the test says so. */
+    const waits = () => {
+      let comes: () => void = () => undefined;
+      const file = new Promise<void>(resolve => { comes = resolve; });
+      const hydrate = async (...of: Parameters<typeof hydrateSurfaces>) => { await file; return hydrateSurfaces(...of); };
+      return { hydrate, comes };
+    };
+    for (const [more, before] of [['', []], [MORE, ['replay', 'paint']]] as const) {
+      const { agent, asked, kinds, told, place } = page(drawn(more), ...before.map(() => EMPTY), steps(snapshot([FIELD], 'a2ui-surface-order')));
+      const { hydrate, comes } = waits();
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, hydrate, tell: outcome => told.push(outcome) });
+      expect([talk.surfaces.view('order'), talk.surfaces.served]).toEqual([undefined, undefined]);
+      expect((await talk.say('Eggs')).kind).toBe('busy');
+      expect(agent.requests).toEqual([]);
+      comes();
+      expect((await talk.opened).kind).toBe('done');
+      expect(talk.surfaces.view('order')?.element.isConnected).toBe(true);
+      expect(talk.surfaces.served).toHaveLength(1);
+      expect(asked()).toEqual(before);
+      const input = place!.querySelector('input');
+      expect((await talk.say('Eggs')).kind).toBe('done');
+      // The bridge knows what the server painted, so the same screen from the first run leaves the nodes.
+      expect(place!.querySelector('input')).toBe(input);
+      expect(kinds()).toEqual(['busy', ...(more && ['done']), 'done']);
+      talk.dispose();
+    }
+    // The page went away meanwhile: nothing is sent, and what is drawn after all goes too.
+    const gone = page(drawn(MORE), EMPTY, EMPTY);
+    const late = waits();
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place: gone.place, hydrate: late.hydrate, tell: outcome => gone.told.push(outcome) });
+    talk.dispose();
+    late.comes();
+    expect((await talk.opened).kind).toBe('missing');
+    expect([gone.agent.requests, gone.told, document.querySelector('[data-a2ui-surface]')]).toEqual([[], [], null]);
+    // One that fails is told and reported, and does not leave the door shut for good.
+    const errors: string[] = [];
+    vi.stubGlobal('reportError', (error: unknown) => errors.push(String(error)));
+    const fails = page(drawn(), EMPTY);
+    const broken = conversation({ url: '/agent', catalogs: [basicCatalog], place: fails.place, hydrate: () => Promise.reject(new Error('no takeover')), tell: outcome => fails.told.push(outcome) });
+    expect((await broken.opened).kind).toBe('missing');
+    expect([fails.kinds(), errors]).toEqual([['missing'], ['Error: no takeover']]);
+    expect((await broken.say('Eggs')).kind).toBe('done');
+    broken.dispose();
   });
 
   it('a surface that the server drew and that the next screen does not make leaves the page', async () => {

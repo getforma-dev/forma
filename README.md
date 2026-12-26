@@ -86,10 +86,10 @@ counter, with line breaks added and four `data-forma-*` attributes left out:
 You need Node.js 22+ and Rust 1.85+.
 
 ```sh
-npx -y @getforma/cli@3.2.5 new my-app --template minimal
+npx -y @getforma/cli@3.2.6 new my-app --template minimal
 cd my-app/admin
 npm ci
-npm i -D -E @getforma/cli@3.2.5
+npm i -D -E @getforma/cli@3.2.6
 npx --offline --no-install @getforma/cli verify full
 ```
 
@@ -212,7 +212,7 @@ set stays compatible. The full index is in the [documentation](docs/README.md).
 
 ## Work with a coding agent
 
-[`@getforma/cli` 3.2.5](https://www.npmjs.com/package/@getforma/cli/v/3.2.5)
+[`@getforma/cli` 3.2.6](https://www.npmjs.com/package/@getforma/cli/v/3.2.6)
 ships separately. It includes a local Model Context Protocol (MCP) server with
 five read-only tools, so an editor or agent can see the project before it
 changes anything: which routes exist, which Rust type feeds each page, what a

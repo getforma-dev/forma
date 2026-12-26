@@ -6,6 +6,7 @@ use std::sync::{Mutex, PoisonError};
 
 use super::model::{Message, ModelRequest, Provider, Reply};
 use super::stream::{Piece, ReplyParts, StreamingProvider};
+use super::tool::ToolDefinition;
 
 /// Gives its replies in order and keeps what it was asked.
 ///
@@ -13,7 +14,7 @@ use super::stream::{Piece, ReplyParts, StreamingProvider};
 /// use forma_a2ui::agent::{Recorded, Reply, ToolCall, Usage};
 ///
 /// let model = Recorded::new([Reply {
-///     calls: vec![ToolCall { name: "draw_surface".into(), arguments: r#"{"messages": []}"#.into() }],
+///     calls: vec![ToolCall { name: "draw_surface".into(), arguments: r#"{"components": [{"id": "root", "component": "Text", "text": "Hello"}]}"#.into() }],
 ///     cut_off: false,
 ///     usage: Usage::new(Some(1_200), Some(300)),
 /// }]);
@@ -35,6 +36,8 @@ struct State {
 pub struct Asked {
     /// The text in the system role.
     pub system: String,
+    /// The tool that was offered: the form for a new surface, or the one for a surface that is up.
+    pub tool: ToolDefinition,
     /// The conversation.
     pub messages: Vec<Message>,
 }
@@ -99,6 +102,7 @@ impl Recorded {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         state.asked.push(Asked {
             system: request.system.to_owned(),
+            tool: request.tool.clone(),
             messages: request.messages.to_vec(),
         });
         let reply = state.replies.pop_front().ok_or(NothingRecorded)?;

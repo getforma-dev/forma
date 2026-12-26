@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { patterns } from '../../../../scripts/a2ui-regex-patterns.mjs';
 import { functions } from '../../src/basic/functions.js';
-import { parsePattern } from '../../src/basic/regex.js';
 import { MessageProcessor, newBudget, resolveDynamic, type A2uiError, type Catalog, type Evaluation, type FunctionEntry, type Scope, type SurfaceModel } from '../../src/engine.js';
 import { readable } from '../../src/engine/pointer.js';
 import { catalogFromDocument } from '../../src/testing.js';
+import { parsePattern } from './support.js';
 
 const ROOT = resolve(import.meta.dirname, '../../../..');
 export const FOLDER = resolve(ROOT, 'spec/agent-ui/corpus/expressions');

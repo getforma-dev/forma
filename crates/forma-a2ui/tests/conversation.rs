@@ -48,7 +48,7 @@ const INSTRUCTIONS: &str =
     include_str!("../../../packages/a2ui/src/generated/basic-instructions.md");
 const ORIGIN: &str = "https://app.example";
 /// What a model answers when it is asked for a plan.
-const PLANNED: &str = r#"{"messages":[{"version":"1.0","createSurface":{"surfaceId":"plan","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json","components":[{"id":"root","component":"Column","children":["title","done"]},{"id":"title","component":"Text","text":"Monday: soup"},{"id":"done","component":"Button","child":"done_label","action":{"event":{"name":"plan_done"}}},{"id":"done_label","component":"Text","text":"Done"}]}}]}"#;
+const PLANNED: &str = r#"{"components":[{"id":"root","component":"Column","children":["title","done"]},{"id":"title","component":"Text","text":"Monday: soup"},{"id":"done","component":"Button","child":"done_label","action":{"event":{"name":"plan_done"}}},{"id":"done_label","component":"Text","text":"Done"}]}"#;
 
 #[derive(PageProps)]
 struct Orders {}

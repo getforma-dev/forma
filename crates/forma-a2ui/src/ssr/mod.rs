@@ -126,7 +126,7 @@ pub struct SurfaceHtml {
 }
 
 impl SurfaceHtml {
-    /// The HTML. Put it into the element that the page gives `hydrateSurfaces` as the host of this surface.
+    /// The HTML. Put it into the element that the page gives `hydrateWhenReady` as the host of this surface.
     ///
     /// It holds one person's data, in the markup and once more in the block. Whoever sends it without the helper for
     /// `forma-server` sends `Cache-Control: no-store` with it.
@@ -193,7 +193,7 @@ impl fmt::Display for RenderError {
 
 impl std::error::Error for RenderError {}
 
-/// Writes a surface as HTML, for a page that takes it over with `hydrateSurfaces` of `@getforma/a2ui/adopt`.
+/// Writes a surface as HTML, for a page that takes it over with `hydrateWhenReady` of `@getforma/a2ui/adopt`.
 ///
 /// `views` has the compiled views of each catalog that the surface draws with. The HTML holds what the page draws at
 /// the moment it takes over: every component with its values, a state at its first value, nothing for a function

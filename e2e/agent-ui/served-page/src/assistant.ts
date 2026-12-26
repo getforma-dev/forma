@@ -1,6 +1,6 @@
 // The script of the page. The server has drawn the surface into the first response, so a person sees it before this
 // runs. One call takes those nodes over, and from then on holds the conversation with the agent.
-import { hydrateSurfaces } from '@getforma/a2ui/adopt';
+import { hydrateWhenReady } from '@getforma/a2ui/adopt';
 import { basicCatalog } from '@getforma/a2ui/basic';
 import { askYesOrNo, conversation, tellPerson } from '@getforma/a2ui/conversation';
 
@@ -20,7 +20,7 @@ export const talk = conversation({
   // The place that the server filled. It names the thread, so the page does not.
   place: main.querySelector('[data-forma-place="list"]'),
   // This page arrives drawn.
-  hydrate: hydrateSurfaces,
+  hydrate: hydrateWhenReady,
   tell(outcome) {
     say(outcome);
     // For whoever looks at the page from outside, such as a test: how many requests have had their answer.

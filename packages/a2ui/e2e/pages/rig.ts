@@ -70,6 +70,11 @@ const replaced = {
   id: 'https://example.com/catalogs/replaced/v1/catalog.json',
 };
 
+// A page loads what reads a pattern with its first pattern. These tests ask what a component does, so the page
+// starts with it there: it is part of this one script, and arrives before the first test looks. A page that waits
+// for it has its own tests in e2e/pattern-file.spec.ts.
+void basicCatalog.functions.regex?.load?.();
+
 const catalogs = [ownCatalog, basicCatalog, replaced, controls, figures];
 /** A page that arrives with its surfaces drawn by a server: what the server sends, and what `hydrateSurfaces` makes of it. */
 const { write, take } = served(catalogs, optionsFor('permissive'), counter);
