@@ -37,8 +37,8 @@ test.describe('a conversation on a page that arrived drawn with a pattern', () =
   test.beforeAll(assertBuilt);
   test.describe.configure({ timeout: 60_000 });
 
-  for (const coming of [10, 3_000] as const) {
-    test(`keeps every node, the focus and what was typed meanwhile, and the first press carries it, when the file comes after ${coming} ms`, async ({ page }) => {
+  for (const coming of [10, 3_000, 'never'] as const) {
+    test(coming === 'never' ? 'tells the person when the file does not come, because a right value is marked as wrong then' : `keeps every node, the focus and what was typed meanwhile, and the first press carries it, when the file comes after ${coming} ms`, async ({ page, problems }) => {
       const html = await page.evaluate(messages => rig.write(messages), [FORM]);
       files ??= build({
         stdin: { contents: SCRIPT, resolveDir: resolve(import.meta.dirname, '..') }, bundle: true, splitting: true, write: false, outdir: '/app', entryNames: 'main', format: 'esm', target: 'es2022',
@@ -57,11 +57,25 @@ test.describe('a conversation on a page that arrived drawn with a pattern', () =
         const name = new URL(route.request().url()).pathname.replace('/app/', '');
         if (name === '') return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'content-security-policy': `${SERVER_POLICY}; connect-src 'self'` }, body: `<!doctype html><html lang="en"><title>A2UI</title><body><main><div data-forma-place="form"><template data-forma-thread="form.1f"></template>${html}</div></main><script type="module" src="/app/main.js"></script>` });
         if (name !== 'main.js') asked.push(name.split('-')[0]!);
-        if (name.startsWith('regex')) await new Promise(done => setTimeout(done, coming));
+        if (name.startsWith('regex')) {
+          if (coming === 'never') return route.fulfill({ status: 404, body: '' });
+          await new Promise(done => setTimeout(done, coming));
+        }
         return route.fulfill({ contentType: 'text/javascript', body: built.get(name) ?? '' }).catch(() => {});
       });
       await page.goto(`${HERE}/app/`);
       await page.waitForFunction(() => 'app' in globalThis);
+
+      if (coming === 'never') {
+        await page.getByLabel('ZIP').fill('12345');
+        await expect(page.getByRole('button', { name: 'Send' })).toHaveAttribute('aria-disabled', 'true');
+        await expect.poll(() => page.evaluate(() => [...new Set(app.told)])).toEqual(['missing']);
+        expect((await page.evaluate(() => app.errors))[0]).toBe('EXPRESSION_ERROR: Function "regex" could not be loaded.');
+        expect(requests).toEqual([]);
+        // The browser says of the file what it says of every file that is not there.
+        expect(problems.splice(0).filter(problem => !/404|Failed to load resource/.test(problem))).toEqual([]);
+        return;
+      }
 
       // The page is the server's until the file is there: it can be typed in.
       await page.getByLabel('ZIP').pressSequentially('1234');

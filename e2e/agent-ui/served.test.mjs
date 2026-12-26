@@ -455,12 +455,18 @@ test('what a person types while the agent answers is theirs, and the next press 
   await person.context.close();
 });
 
+const question = ({ page }) => page.getByRole('group', { name: 'The assistant asks' });
+/** As a person who has read the question: a press in the first half second after it came is taken for a double click. */
+const decide = async (tab, name) => {
+  await tab.page.waitForTimeout(600);
+  await tab.settled(() => question(tab).getByRole('button', { name }).click());
+};
+
 test('a question that waits for an answer is there after a reload and in a second tab, and nothing a person says is lost to it', async () => {
   const person = await visitor();
   const tab = await person.open();
   await tab.add('Milk');
   await tab.say('clear the list');
-  const question = ({ page }) => page.getByRole('group', { name: 'The assistant asks' });
   assert.match(await question(tab).textContent(), /^Clear the list\?/);
   assert.deepEqual(await tab.rows(), ['Milk']);
 
@@ -482,7 +488,7 @@ test('a question that waits for an answer is there after a reload and in a secon
   assert.equal(await tab.draft(), 'Tea');
   assert.deepEqual(await tab.rows(), ['Milk']);
 
-  await tab.settled(() => question(tab).getByRole('button', { name: 'Approve' }).click());
+  await decide(tab, 'Approve');
   assert.deepEqual(await tab.rows(), []);
   assert.equal(await question(tab).count(), 0);
   assert.equal(await tab.notice(), '');
@@ -493,7 +499,7 @@ test('a question that waits for an answer is there after a reload and in a secon
 
   // A no leaves the list as it is.
   await tab.say('clear the list');
-  await tab.settled(() => question(tab).getByRole('button', { name: 'Decline' }).click());
+  await decide(tab, 'Decline');
   assert.equal(await question(tab).count(), 0);
   assert.deepEqual(await tab.rows(), ['Eggs', 'Tea']);
   assert.deepEqual(person.problems, []);
@@ -505,8 +511,7 @@ test('an approval that comes a second time, from a tab that still shows the ques
   const first = await person.open();
   await first.add('Milk');
   await first.say('clear the list');
-  const question = ({ page }) => page.getByRole('group', { name: 'The assistant asks' });
-  const approve = tab => tab.settled(() => question(tab).getByRole('button', { name: 'Approve' }).click());
+  const approve = tab => decide(tab, 'Approve');
   const second = await person.open();
   await approve(second);
   assert.deepEqual(await second.rows(), []);

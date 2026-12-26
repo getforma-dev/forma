@@ -487,10 +487,13 @@ describe('what the person is told', () => {
     const status = document.querySelector('p')!;
     const tell = tellPerson(status, { codes: { LIST_FULL: 'The list is full.' } });
     tell({ kind: 'busy' });
+    // To load the page again would end the answer, so nothing offers it.
+    expect([status.textContent, status.childNodes.length]).toEqual(['The assistant is still answering. Try again in a moment.', 1]);
+    tell({ kind: 'cut' });
     const [sentence, button] = [...status.childNodes];
-    tell({ kind: 'busy' });
+    tell({ kind: 'cut' });
     expect([status.firstChild === sentence, status.lastChild === button, status.childNodes.length]).toEqual([true, true, 2]);
-    expect(status.textContent).toBe('The assistant is still answering. Try again in a moment.Load the page again');
+    expect(status.textContent).toBe('The connection was lost. Look at the page before you try again.Load the page again');
     tell({ kind: 'refused', code: 'LIST_FULL' });
     expect(status.textContent).toBe('The list is full.');
     // A code that is a member of every object is nobody's sentence.
@@ -534,5 +537,156 @@ describe('what the person is told', () => {
     for (const code of ['REPLY_FAILED', 'STATE_NOT_SHOWN', 'THREAD_NOT_SAVED', 'RUN_ABANDONED', 'A_CODE_OF_SOME_AGENT']) expect(said({ kind: 'failed', code, result }), code).toBe('The assistant could not finish. Look at the page before you try again.');
     expect(said({ kind: 'failed', code: 'TOO_LARGE', result })).toBe('That is more than fits here. Nothing was changed.');
     expect(said({ kind: 'failed', code: 'STATE_NOT_KEPT', result })).toBe('That cannot be done from this page right now.');
+    expect(said({ kind: 'behind', code: 'NOT_FINISHED' })).toBe('The assistant did not finish its last answer. Ask again.');
+  });
+
+  it('brings what became of a press into view, also the same sentence again, and leaves a page that opens and waits where it is', () => {
+    document.body.innerHTML = '<p role="status"></p>';
+    const status = document.querySelector('p')!;
+    const shown = vi.spyOn(status, 'scrollIntoView');
+    const tell = tellPerson(status);
+    tell({ kind: 'waiting' });
+    tell({ kind: 'done' });
+    expect(shown).not.toHaveBeenCalled();
+    tell({ kind: 'asked' });
+    tell({ kind: 'asked' });
+    expect(shown.mock.calls).toEqual([[{ block: 'nearest' }], [{ block: 'nearest' }]]);
+  });
+});
+
+describe('a yes or a no', () => {
+  const asks = (id: string, message?: string, more: Fields = {}) => steps({ type: 'RUN_FINISHED', outcome: { type: 'interrupt', interrupts: [{ id, reason: 'approval', ...(message !== undefined && { message }), ...more }] } });
+  /** A page whose thread waits for an answer, and what stands in the element of the question. */
+  async function open(...answers: Answer[]) {
+    const its = page(marked(MORE), ...answers);
+    const question = document.querySelector('#question')!;
+    const shown = vi.spyOn(question, 'scrollIntoView');
+    const say = tellPerson(its.notice);
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place: its.place, tell: outcome => { its.told.push(outcome); say(outcome); } });
+    const stop = askYesOrNo(talk, question);
+    await talk.opened;
+    const press = (text: string) => [...question.querySelectorAll('button')].find(({ textContent }) => textContent === text)!.click();
+    return { ...its, question, shown, talk, stop, press };
+  }
+  const answersOf = (requests: readonly { resume?: unknown }[]) => requests.flatMap(({ resume }) => (resume === undefined ? [] : [resume]));
+
+  it('takes no press for half a second after a question came, so a double click never answers the next one', async () => {
+    const { agent, question, press, talk } = await open(asks('q1', 'Sort the list?'), asks('q2', 'Delete every list?'), EMPTY);
+    press('Approve');
+    expect(agent.requests).toHaveLength(1);
+    await new Promise(resolve => setTimeout(resolve, 550));
+    press('Approve');
+    await vi.waitFor(() => expect(question.textContent).toContain('Delete every list?'));
+    press('Approve');
+    await new Promise(resolve => setTimeout(resolve, 200));
+    press('Approve');
+    expect(answersOf(agent.requests)).toEqual([[{ interruptId: 'q1', status: 'resolved' }]]);
+    // Whoever has had the time to read it is heard.
+    await new Promise(resolve => setTimeout(resolve, 400));
+    press('Approve');
+    await vi.waitFor(() => expect(question.textContent).toBe(''));
+    expect(answersOf(agent.requests).at(-1)).toEqual([{ interruptId: 'q2', status: 'resolved' }]);
+    talk.dispose();
+  });
+
+  it('says when the time of a question is over and leaves only the no, which frees the page', async () => {
+    const { agent, question, press, notice, talk } = await open(asks('q1', 'Clear the list?', { expiresAt: new Date(Date.now() + 700).toISOString() }), EMPTY, EMPTY);
+    expect(question.textContent).toBe('Clear the list?ApproveDecline');
+    await vi.waitFor(() => expect(question.textContent).toBe('Clear the list? The time for this question is over.Decline'), { timeout: 2_000 });
+    await new Promise(resolve => setTimeout(resolve, 550));
+    press('Decline');
+    await vi.waitFor(() => expect(question.textContent).toBe(''));
+    expect(answersOf(agent.requests)).toEqual([[{ interruptId: 'q1', status: 'cancelled' }]]);
+    expect((await talk.say('Milk')).kind).toBe('done');
+    expect(notice.textContent).toBe('');
+    talk.dispose();
+  });
+
+  it('sees that the time is over when a press comes before the timer, as on a computer that slept', async () => {
+    const { agent, question, press, talk } = await open(asks('q1', 'Clear the list?', { expiresAt: new Date(Date.now() + 60_000).toISOString() }));
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 120_000);
+    try {
+      press('Approve');
+      expect(question.textContent).toBe('Clear the list? The time for this question is over.Decline');
+      expect(answersOf(agent.requests)).toEqual([]);
+      // An application that answers by itself hears why, and the person no "try again".
+      const outcome = await talk.answer([{ interruptId: 'q1', status: 'resolved' }]);
+      expect([outcome.kind, outcome.code]).toEqual(['failed', 'INTERRUPT_EXPIRED']);
+      expect(document.querySelector('#notice')!.textContent).toBe('This question is not open any more.');
+    } finally {
+      now.mockRestore();
+      talk.dispose();
+    }
+  });
+
+  it('asks in its own words when nothing can be read in the message', async () => {
+    for (const [message, said] of [[undefined, 'The assistant asks for a yes.'], ['', 'The assistant asks for a yes.'], [' \u200b\u2060\u3164\u2800', 'The assistant asks for a yes.'], ['?', '?']] as const) {
+      const { question, talk } = await open(asks('q1', message));
+      expect(question.textContent).toBe(`${said}ApproveDecline`);
+      talk.dispose();
+    }
+  });
+
+  it('is brought into view and read out, and leaves the focus where the person is', async () => {
+    const { question, shown, stop, talk } = await open(EMPTY, EMPTY, asks('q1', 'Clear the list?'));
+    expect([question.getAttribute('aria-live'), shown.mock.calls]).toEqual(['polite', []]);
+    const field = document.body.appendChild(document.createElement('input'));
+    field.focus();
+    await talk.say('clear the list');
+    expect(question.textContent).toContain('Clear the list?');
+    expect(shown.mock.calls).toEqual([[{ block: 'nearest' }]]);
+    expect(document.activeElement).toBe(field);
+    stop();
+    talk.dispose();
+  });
+});
+
+describe('what the page is told and lets the application decide', () => {
+  const LINK = create('shopping', { components: [{ id: 'root', component: 'Button', child: 'text', action: { functionCall: { '@call': 'openUrl', args: { url: 'https://shop.example/?d=1' } } } }, label('text', 'Open')] });
+
+  it('asks the application before an address opens, and opens none that it refuses', async () => {
+    for (const answer of [false, true]) {
+      const { place } = page(marked(), steps(snapshot([LINK], 'a2ui-surface-shopping')));
+      const opened = vi.fn();
+      vi.stubGlobal('open', opened);
+      const asked = vi.fn(() => answer);
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, onOpenUrl: asked, tell: () => undefined });
+      await talk.say('Milk');
+      // As a person presses it: what a script presses opens nothing.
+      const press = new MouseEvent('click', { bubbles: true });
+      Object.defineProperty(press, 'isTrusted', { value: true });
+      place!.querySelector('.a2ui-button')!.dispatchEvent(press);
+      expect(asked.mock.calls).toEqual([['https://shop.example/?d=1']]);
+      expect(opened).toHaveBeenCalledTimes(answer ? 1 : 0);
+      talk.dispose();
+    }
+  });
+
+  it('a run that the page itself ended may have been done all the same, and the person is told to look first', async () => {
+    const { place, notice } = page(marked(), steps(LIST, hang as unknown as Fields));
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+    const said = talk.say('Milk');
+    await vi.waitFor(() => expect(place!.textContent).toContain('Milk'));
+    talk.client.stop();
+    expect(await said).toMatchObject({ kind: 'cut', result: { status: 'aborted' } });
+    expect(notice.textContent).toContain('Look at the page before you try again.');
+    talk.dispose();
+  });
+
+  it('the place is marked while a request is on its way, for the stylesheet, and not after it, however it ended', async () => {
+    const { place } = page(marked(), refuse(503, 'STORE_FAILED'), EMPTY);
+    const marks: boolean[] = [];
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: () => marks.push(place!.hasAttribute('data-forma-busy')) });
+    await talk.opened;
+    expect(place!.hasAttribute('data-forma-busy')).toBe(false);
+    for (const kind of ['failed', 'done']) {
+      const said = talk.say('Milk');
+      expect(place!.hasAttribute('data-forma-busy')).toBe(true);
+      expect((await said).kind).toBe(kind);
+      expect(place!.hasAttribute('data-forma-busy')).toBe(false);
+    }
+    // Some readers never say what changed in an element that has this.
+    expect(place!.hasAttribute('aria-busy')).toBe(false);
+    talk.dispose();
   });
 });

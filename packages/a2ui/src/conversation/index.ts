@@ -21,9 +21,10 @@ import type { PageTools } from './tools.js';
  * - `done`: the agent has it, and answered.
  * - `busy`, `asked`: nothing was sent. Another request is under way, or the server has one. The agent waits for an answer to its question.
  * - `refused`: the agent got it and did not do it. `code` says why: `PRESS_REFUSED` for a button that the page should not have shown any more, or a code of your own agent. `TOO_LARGE` comes as this or as `failed`, by what the agent made of it. Nothing was changed either way.
- * - `cut`: the answer broke off. The agent may have done it all the same.
+ * - `cut`: the answer broke off, or the page ended the run itself (`talk.client.stop()`). The agent may have done it all the same.
  * - `failed`: the agent did not get it, or stopped with an error: then `result.status` is `failed`, and it may have done a part. `code` and `status` say why, where the server did.
- * - `waiting`, `behind`, `missing`: only while the conversation opens. A run of another page is open, and this one asks again. The thread did not come, so the page may not show everything. A surface that the server drew is not live, or the page names no thread.
+ * - `waiting`, `behind`: only while the conversation opens. A run of another page is open, and this one asks again. The thread did not come, so the page may not show everything, or `code` is `NOT_FINISHED`: a surface that an earlier run began to write was taken away.
+ * - `missing`: something of the page is not there. A surface that the server drew is not live, the page names no thread, or, at any time, the file that reads the pattern of a rule did not come.
  */
 export interface Outcome {
   readonly kind: 'done' | 'busy' | 'asked' | 'refused' | 'cut' | 'failed' | 'waiting' | 'behind' | 'missing';
@@ -61,11 +62,13 @@ export interface ConversationOptions {
    * A page that leaves it out does not carry the takeover.
    */
   hydrate?: Draw;
+  /** Asked before a button of a surface opens an address, an e-mail or a call. Only `true` opens it. As for `MessageProcessor`. */
+  onOpenUrl?(url: string): boolean;
   /** For a surface that stands elsewhere than in `place`: its element. */
   placeOf?(surfaceId: string): Element | undefined;
   /** The thread, as the server made it (`ThreadId::of`). Only for a page into whose place no server wrote it. */
   threadId?: string;
-  /** What the application calls the frame around a surface. A served place brings the one that its server drew with. */
+  /** What the application calls the frame around each surface: one name for all. A served place brings the one that its server drew with. */
   label?: string;
   /** The tools that the page runs: `pageTools(registry)`. */
   tools?: PageTools;
@@ -124,7 +127,7 @@ export function conversation(options: ConversationOptions): Conversation {
         : !options.hydrate && place.querySelector(FRAME) ? 'the place arrives drawn: pass `hydrate: hydrateWhenReady`' : '';
   if (dead) report(dead);
 
-  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [...options.catalogs] });
+  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [...options.catalogs], ...(options.onOpenUrl && { onOpenUrl: options.onOpenUrl }) });
   const client = createAgUiClient({ url: options.url, families: [text(), activities(), snapshots(), interrupts(), ...(tools ? [tools.family] : [])], ...(options.fetch && { fetch: options.fetch }) });
   const { store } = client;
   const bridge = createSurfaceBridge(processor);
@@ -202,7 +205,7 @@ export function conversation(options: ConversationOptions): Conversation {
     if (result.status !== 'finished') lastRun = undefined;
     else if (!asks.replay) lastRun = runId;
     const { status, failure: { code, status: http } = {} } = result;
-    const kind = status === 'finished' ? (refused === undefined ? 'done' : 'refused') : status === 'truncated' ? 'cut' : LATER.includes(code ?? '') ? 'busy' : 'failed';
+    const kind = status === 'finished' ? (refused === undefined ? 'done' : 'refused') : status === 'truncated' || status === 'aborted' ? 'cut' : LATER.includes(code ?? '') ? 'busy' : 'failed';
     // What the agent did not take is still the person's, also when the server drew the screen again without it. Not
     // after an answer that broke off: the agent may have taken it.
     if (kind !== 'done' && kind !== 'cut') typed ??= carried;
@@ -242,13 +245,18 @@ export function conversation(options: ConversationOptions): Conversation {
     // Nothing else goes out before the answer: the agent would only ask once more.
     if (more?.resume === undefined && selectInterrupts(store).length > 0) return told({ kind: 'asked' });
     isBusy = true;
+    // For the page's stylesheet. Not `aria-busy`: some readers never say what changed while it was there.
+    place?.toggleAttribute('data-forma-busy', true);
     try {
       return told(await request(asks, more));
     } finally {
       isBusy = false;
+      place?.removeAttribute('data-forma-busy');
     }
   };
   const stopActions = processor.onAction(action => void send({ action }));
+  // Without what reads a pattern a right value is marked as wrong for good, and only a new page asks for the file again.
+  const stopReports = processor.onReport(({ message }) => { if (message.endsWith('could not be loaded.')) told({ kind: 'missing' }); });
 
   /** Waits for the takeover, and brings what the document did not: the rest of the thread, or all of it. */
   const open = async (): Promise<Outcome> => {
@@ -276,7 +284,11 @@ export function conversation(options: ConversationOptions): Conversation {
     threadId,
     send,
     say: words => send({}, { messages: [...store.conversation(), { id: crypto.randomUUID(), role: 'user', content: words }] }),
-    answer: entries => send({}, resume(store, [...entries])),
+    answer: async entries => {
+      // The client sends no yes to a question whose time is over. Said here, so that nobody is told to try again.
+      const isLate = selectInterrupts(store).some(({ id, expired }) => expired && entries.some(({ interruptId, status }) => interruptId === id && status === 'resolved'));
+      return isLate ? told({ kind: 'failed', code: 'INTERRUPT_EXPIRED' }) : send({}, resume(store, [...entries]));
+    },
     // Nobody has to wait for it: an agent may take long, or never answer. `tell` may name what this returns, so it is not called before.
     opened: isBusy ? open().catch(fails).finally(() => { isBusy = false; }) : Promise.resolve({ kind: 'done' }),
     client, processor, bridge,
@@ -286,6 +298,7 @@ export function conversation(options: ConversationOptions): Conversation {
       wake?.();
       document.removeEventListener('input', hear);
       stopActions();
+      stopReports();
       client.dispose();
       bridge.dispose();
       surfaces.dispose();
