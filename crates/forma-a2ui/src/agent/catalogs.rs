@@ -84,7 +84,7 @@ pub(super) fn told(sources: &[Source]) -> String {
     for source in more {
         text.push('\n');
         // A type that a catalog before it has in the same words is not written again: the standard's own types are
-        // a third of a small catalog's text.
+        // more than a quarter of a small catalog's text.
         let mut rest = source.instructions;
         for block in types(source.instructions) {
             let (before, after) = rest.split_once(block).unwrap_or((rest, ""));

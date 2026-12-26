@@ -309,6 +309,10 @@ impl Drawing {
     ///
     /// The data has to fit into one event, about a megabyte of JSON, and so does the data together with a
     /// `createSurface`.
+    ///
+    /// A kit that has the catalog "Forma Data" tells one member of it otherwise: a table or a figure in the form
+    /// that [`dataset`](crate::dataset) writes is told in one line, with its headings and no cell, as
+    /// [`with_dataset`](Self::with_dataset) tells one, without a sentence.
     #[must_use]
     pub fn with_data(mut self, data: Value) -> Self {
         self.data = Some(data);
