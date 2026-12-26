@@ -1690,6 +1690,19 @@ Measured in [`evals/agent-ui`](../../../evals/agent-ui/README.md), on the six re
 
 The cost if it is wrong: an application that held a model's answer as messages, in a test or in a log, has to write it anew, and `ModelKit::tool` is `tools`. A model that copies a whole message from an example of its catalog pays one repair.
 
+**D59. Every browser test runs in three engines, and a package never asks which browser it is in (FORMA-534, FORMA-618).** Everything had run in Chromium only. The first run in Firefox and WebKit found seven faults that a person had, and none of them in the takeover that FORMA-618 was filed for: that one was a document of a test without its charset.
+
+| Question | Decision |
+|---|---|
+| What runs where | All of it in all three with one command, `npm run test:engines`. A pull request runs all in Chromium, and in Firefox and WebKit the files of what can differ between engines, the tests of `@getforma/a2ui-data` and the served example behind `forma-server`: the job `agent-ui-engines`. [CONFORMANCE.md](CONFORMANCE.md), "Three engines", has the table, and `scripts/agent-ui-engines.test.mjs` holds it to the job |
+| On which system | macOS. WebKit there is the engine of Safari, and its Linux build is another port, with other fields, keys and players. The tests were written and measured on macOS |
+| A repair | By what the standards say or by what all three do, and never by the name of a browser: a field has the focus when the focus is within it, the page hears of a focus on its way down, a sentence runs the way of its language, an arrow key moves a slider without steps by a hundredth |
+| What a browser does by itself | Is written down as a difference and is not worked around: how a date is typed, which control a press gives the focus, where a text area stands when its selection is set again, how a broken picture is drawn |
+| A test that needs Chrome's own protocol | Ends where it asks, in the other two, and counts as skipped: what a screen reader is told, an input method, a forced collection, a slower processor. The comparison of server and browser goes on without the reader's part |
+
+- **Not taken.** A copy of each test for each engine: the same test is the claim, and where a browser has its own way the test says so in the line that differs. Linux for the two engines, which is cheaper: nobody has a Safari there. The comparison of server and browser on every pull request in the two engines: it takes as long as all the rest, and its Chromium run and the takeover's tests hold what a change can break.
+- **Cost if wrong.** A fault that only the Linux builds have is found by nobody. A file that is not in the list of the job can break in Firefox or WebKit unseen until somebody runs all of it: the list is in one place, and a wrong guess there costs one line.
+
 **D27. The application's data has one place, `/app`, and the model gets its shape.** In the study of FORMA-464, retyped data made most of the answers that were no JSON, and answers that only bound to it were all valid and 37% shorter. There the model also read the values. Here it does not. One fixed name needs no record of who wrote what, also when a surface is changed later.
 
 **D53. What a model draws is measured on recorded answers, against what each request is owed (FORMA-515, gate G6).** A replay of recorded answers shows a change in our checks. It does not show whether a screen is what was asked for, nor what a change of the instructions does. [`evals/agent-ui`](../../../evals/agent-ui/README.md) has forty requests, the answers of three models, and the bar.

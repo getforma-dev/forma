@@ -131,7 +131,7 @@ G5 (FORMA-513) is no suite of upstream. It asks whether a surface is the same fr
 (cd packages/a2ui && npx playwright test server-parity.spec.ts)
 ```
 
-`forma-a2ui` writes the HTML, with views that are compiled as a build compiles them, and Chromium reads it. `npm run check` runs it in the job `check` of CI, which has Rust and a browser, with the other browser tests of the package. It takes a little over a minute on an Apple M-series, and less than one more to build the example of the crate first.
+`forma-a2ui` writes the HTML, with views that are compiled as a build compiles them, and a browser reads it: Chromium on every pull request, and Firefox and WebKit by `npm run test:engines` ("Three engines" below says what is compared in which). `npm run check` runs it in the job `check` of CI, which has Rust and a browser, with the other browser tests of the package. It takes a little over a minute on an Apple M-series, and less than one more to build the example of the crate first.
 
 | Comparison | What is held against what |
 |---|---|
@@ -238,6 +238,123 @@ Each must find no difference:
 | `booking-open` | under 0.0001 | a value that only the page works out; what only a page knows, and the words of the package |
 | `image-failed` | under 0.0001 | what only a page knows, and the words of the package; a value that only the page works out |
 
+## Three engines
+
+Every browser test of the agent UI runs in Chromium, Firefox and WebKit (FORMA-534, FORMA-618). Before, all of them ran in Chromium only.
+
+| Command | Runs |
+|---|---|
+| `npm run test:engines -w packages/a2ui -w packages/a2ui-data` | Every browser test of the two packages, in the three engines |
+| `FORMA_BROWSER=webkit node --test e2e/agent-ui/served.test.mjs` | The served example behind `forma-server`, with its policy and Trusted Types. `chromium` is the default, `firefox` the third |
+| `npm run test:browser -w packages/a2ui -w packages/a2ui-data` | Chromium alone. `npm run check` runs it, in the job `check-agent-ui` of CI |
+| `npm run test:engines:differ -w packages/a2ui` | In Firefox and WebKit, the files that say "yes" below |
+
+A pull request runs everything in Chromium. Beside that the job `agent-ui-engines` runs, in Firefox and in WebKit, what can differ between engines: the files that say "yes", which are the takeover, the focus and the keyboard, dialogs, dates and numbers, text in fields, media, streams, the policy and the look from right to left. It runs on macOS, where WebKit is the engine of Safari. `scripts/agent-ui-engines.test.mjs` holds this table to the files that are there and to the job.
+
+| File | Every pull request, in Firefox and WebKit | About | Tests that end at Chrome's protocol |
+|---|---|---|---|
+| `packages/a2ui/e2e/accessibility.spec.ts` | no | What a person hears and reaches with a keyboard | 13 |
+| `packages/a2ui/e2e/actions.spec.ts` | no | An action and the gesture that it came from |  |
+| `packages/a2ui/e2e/adoption.spec.ts` | yes | The takeover of what a server drew, and what a person did before it | 1 |
+| `packages/a2ui/e2e/adoption-gallery.spec.ts` | yes | Every surface of the gallery is taken over |  |
+| `packages/a2ui/e2e/announce.spec.ts` | no | What a person hears of an agent that goes on working | 5 |
+| `packages/a2ui/e2e/approval.spec.ts` | yes | The form for a question of the agent | 1 |
+| `packages/a2ui/e2e/bounds.spec.ts` | no | What a row of a template multiplies | 1 |
+| `packages/a2ui/e2e/button.spec.ts` | yes | Button | 1 |
+| `packages/a2ui/e2e/check-box.spec.ts` | yes | CheckBox | 1 |
+| `packages/a2ui/e2e/choice-picker.spec.ts` | yes | ChoicePicker | 1 |
+| `packages/a2ui/e2e/conformance.spec.ts` | no | Upstream's cases for a renderer (gate G3) | 16 |
+| `packages/a2ui/e2e/controls.spec.ts` | yes | Controls of an own catalog, and an agent that sends meanwhile | 5 |
+| `packages/a2ui/e2e/conversation-pattern.spec.ts` | yes | A page that arrives drawn and holds its conversation with one call |  |
+| `packages/a2ui/e2e/date-time-input.spec.ts` | yes | DateTimeInput, in the browser's own control |  |
+| `packages/a2ui/e2e/fallbacks.spec.ts` | no | What stands in for a component, and the words of the package |  |
+| `packages/a2ui/e2e/first-paint.spec.ts` | no | The first paint |  |
+| `packages/a2ui/e2e/focus.spec.ts` | yes | What a person was doing when something else changes |  |
+| `packages/a2ui/e2e/gallery.spec.ts` | no | Every component in each state, with the stylesheet |  |
+| `packages/a2ui/e2e/hidden-tab.spec.ts` | no | The reader in a tab that nobody sees | 1 |
+| `packages/a2ui/e2e/icon.spec.ts` | no | Icon | 12 |
+| `packages/a2ui/e2e/inspector.spec.ts` | no | The inspector | 3 |
+| `packages/a2ui/e2e/inspector-drawn.spec.ts` | no | The inspector beside a page that a server drew |  |
+| `packages/a2ui/e2e/kernel.spec.ts` | no | The renderer's core, by what the DOM was asked to do |  |
+| `packages/a2ui/e2e/layout.spec.ts` | yes | Row, Column, List and Card around what a person is doing |  |
+| `packages/a2ui/e2e/list-action.spec.ts` | no | A press in a row of a list |  |
+| `packages/a2ui/e2e/list-keys.spec.ts` | yes | A reorder, and a person in a row that moves | 1 |
+| `packages/a2ui/e2e/listen.spec.ts` | no | The page of [A11Y-CHECK.md](A11Y-CHECK.md) | 1 |
+| `packages/a2ui/e2e/media.spec.ts` | yes | Image, Video and AudioPlayer: what is asked for, seen and heard | 3 |
+| `packages/a2ui/e2e/modal.spec.ts` | yes | The dialog of a surface | 4 |
+| `packages/a2ui/e2e/pattern-file.spec.ts` | yes | What reads a pattern, a file that comes fast, slow and not at all |  |
+| `packages/a2ui/e2e/policy.spec.ts` | yes | AS-9: nothing that the policy of forma-server refuses |  |
+| `packages/a2ui/e2e/repaint-focus.spec.ts` | yes | Where a person is after the agent painted the surface again |  |
+| `packages/a2ui/e2e/rich-text.spec.ts` | no | Text with its Markdown drawn |  |
+| `packages/a2ui/e2e/rules.spec.ts` | no | What an agent may send at any moment |  |
+| `packages/a2ui/e2e/server-parity.spec.ts` | no | Gate G5: the same surface from the server and from the browser | 2 |
+| `packages/a2ui/e2e/slider.spec.ts` | yes | Slider | 1 |
+| `packages/a2ui/e2e/streaming.spec.ts` | yes | What a person sees while a surface arrives |  |
+| `packages/a2ui/e2e/style.spec.ts` | yes | The stylesheet: what it promises a page, also from right to left |  |
+| `packages/a2ui/e2e/surfaces.spec.ts` | no | More than one surface on a page |  |
+| `packages/a2ui/e2e/tabs.spec.ts` | yes | Tabs |  |
+| `packages/a2ui/e2e/teardown.spec.ts` | no | A surface that goes takes everything with it | 7 |
+| `packages/a2ui/e2e/testing.spec.ts` | no | The testing kits as the READMEs show them |  |
+| `packages/a2ui/e2e/text-field.spec.ts` | yes | TextField, and an agent that sends meanwhile | 3 |
+| `packages/a2ui/e2e/walker.spec.ts` | no | What the walker draws for a server's components |  |
+| `packages/a2ui-data/e2e/table.spec.ts` | yes | Table and Figure of Forma Data | |
+| `e2e/agent-ui/served.test.mjs` | yes | The application that `forma-server` answers, under its policy | |
+
+**ENGINES-TIMES**
+
+### A test that does not run to its end
+
+A test ends early in Firefox and WebKit, and counts as skipped, where it needs something that only Chromium gives a test. The last column above counts them: ENGINES-ENDS of ENGINES-ALL in each of the two.
+
+| Why | Where | In |
+|---|---|---|
+| It asks Chrome's own protocol: what a screen reader is told, an input method in the middle of a word, a collection of memory now, a slower processor. `chromeSession` in `e2e/support/engine.ts` is the one place | Every file with a number above, but for the next three rows | Firefox, WebKit |
+| It starts a Chrome of its own, because only Chrome's protocol opens a tab behind another one | `hidden-tab.spec.ts` | Firefox, WebKit |
+| It holds Chrome to its own way with a picture without an address, and it reads the count of what moves on a page, which only Chromium keeps | `server-parity.spec.ts`, two tests | Firefox, WebKit |
+| WebKit has no forced palette: a test can say that the person has one, and nothing is painted with it | `style.spec.ts` > "in a forced palette the new parts keep their edges and their words, and lose only the drawn sign" | WebKit |
+| The keys of a player are the browser's own: in WebKit Space on the player does nothing | `media.spec.ts` > "is played and stopped from the keyboard", for Video and AudioPlayer | WebKit |
+
+### What is compared where
+
+| Claim | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| G5, the same HTML, and taken over with no node gone and each write explained | All 515 surfaces | All 515 | ENGINES-G5-WEBKIT |
+| G5, the same afterwards: every element with its attributes, its texts, the state of a field, its place and its size | All 515 | All 515 | ENGINES-G5-WEBKIT-AFTER |
+| G5, the same afterwards: what a screen reader is told | Yes | No: only Chrome says it to a test | No |
+| G5, what moves when the page takes over | Yes | No: only Chromium keeps that count | No |
+| G5, the faults that are put in and found | 710, 762 and 222 | The same numbers, without another name for a reader | ENGINES-G5-FAULTS |
+| The policy of `forma-server`: nothing refused, and no Trusted Types policy made by the packages | Yes | Yes | Yes |
+| Upstream's cases for a renderer (G3) | All | All but the 8 that ask what a screen reader is told, and their 8 counterparts | The same |
+
+- A picture without an address gets one size on both sides of the third comparison in every engine (above). In Firefox and WebKit a picture whose address failed gets it too: where its place is as wide as what is in it, it is as wide as its description was at that moment, and the server's document has none yet. In Chromium those are compared as they are.
+- WebKit has no `overflow-clip-margin`. It keeps the word in the text of the style attribute that a server wrote, and leaves it out of what a page sets: the same box, written in two ways, and no difference for the third comparison.
+- All three engines enforce Trusted Types and tell a page of each refusal. The collector of `policy.spec.ts` and of `served.test.mjs` is the browser's own event, and each has a test that makes it speak.
+
+### What differs between the engines
+
+Each of these is what a browser does by itself. None is worked around, and each is in a test, in the line that says so.
+
+| In | What a person has | Why |
+|---|---|---|
+| WebKit on macOS | A button, a box, a radio button or a slider that is pressed with the mouse has no focus, and the Tab key goes to fields only. With "Press Tab to highlight each item" it goes to every control, and so does Option with Tab, which is what the tests press | A setting of the system |
+| WebKit | Where two buttons open one dialog and it was opened with the mouse, the person is at the first of them when it closes | The same: nothing says which was pressed |
+| WebKit | From the last radio button of a group the arrow key does not go on to the first | Its own way with a group |
+| WebKit | After two digits a date stays in its part: the right arrow goes on. An empty date shows today's date in grey. The sentence about a limit names the day as the attribute has it: "Value must be less than or equal to 2025-12-31" | Its own control and its own sentences |
+| WebKit | What a component draws outside the box of its surface, such as the ring of the focus, is cut at the edge of the box. With `basic.css` the box has 16 pixels of room, and nothing is cut | No `overflow-clip-margin` |
+| WebKit | A picture that did not load has the browser's own mark in its middle, over the circle of the stylesheet, and its box is eight pixels off three to two | Its own drawing of a broken picture, and its count of the room around the words |
+| WebKit | One step of undo takes back what was pasted and what was taken out after it | Its own steps |
+| WebKit | A player without a sound is no stop for the Tab key | Its own player |
+| WebKit | Under a policy that lets no element have a style attribute, the console says that a part of its own `<select>` was refused. The inspector has one. A page of `forma-server` allows such attributes | It holds its own control to the page's policy |
+| Firefox | A year says nothing before its fourth digit: until then the date is the one before | Its own control |
+| Firefox | A text area that was scrolled away from its caret stands at the caret again after the page took over or the agent painted the surface again. Putting it back would need a second write a frame later, which `./adopt` has no room for | It brings a selection into view when a page sets it |
+| Firefox | Before the page has taken over, an arrow key moves a served slider without steps by a whole number. Afterwards by a hundredth of its range, as in the others | Its own step for such a slider |
+| Firefox | In a forced palette a colour that is mixed from the palette's text and page stays the mix. Chromium paints the text colour | Its own rule for system colours |
+| Firefox | From the last field of a page the Tab key leaves the page. The field is not left by that, so what is wrong with it is not said at that moment | Where its Tab key goes |
+| Firefox, WebKit | A page is not told that a field with the focus was taken off it, so a page that moves the focus when it hears of the loss moves nothing. The person is in the field that came again | Only Chromium sends that event |
+| All | A dark page has the browser's own colours where the stylesheet names none: `#121212`, `#1c1b22` and `#1e1e1e` | System colours |
+
+What was a fault of ours, and is repaired with FORMA-534, is in the CHANGELOG of `@getforma/a2ui`: four in Firefox and four in WebKit.
+
 ## The answer for a case
 
 A harness asks one question: what should happen with this case on this side?
@@ -285,7 +402,7 @@ The column follows upstream's harness guide: an unmarked `validate` case is stri
 - Fail when a suite file yields no cases.
 - Compare the error category, and the code, path and surface id where the case gives them. A `message` is upstream's wording: match it only where the case has no code or path that pins the cause.
 - Many cases name a catalog by a placeholder id (`basic`, `test-catalog-v10`, or the older address of the Basic Catalog). Unless the case expects a `CatalogError`, register the Basic Catalog under that id.
-- The renderer suites run in Chromium. FORMA-534 repeats them in three browsers.
+- The renderer suites run in Chromium, Firefox and WebKit: "Three engines" above says which case ends early in the other two.
 - The renderer harness sets `mediaOrigins` to the origins the case uses. The default is the page's own origin, which would leave the addresses of `media_components_bind_url_and_name` off the elements.
 - In an AG-UI stream, skip `expectOverrides`: it describes another client. `errorContains` and `warnings` hold the reference client's wording, so tie each to the rule it stands for and check the rule.
 - Print apart the passes that would hold for almost any implementation.

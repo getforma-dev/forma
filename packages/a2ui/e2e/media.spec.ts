@@ -75,7 +75,8 @@ for (const component of ['Video', 'AudioPlayer']) test.describe(component, () =>
     }
   });
 
-  test('is played and stopped from the keyboard', async ({ page }) => {
+  test('is played and stopped from the keyboard', async ({ page, browserName }) => {
+    test.skip(browserName === 'webkit', "the keys of a player are the browser's own: in WebKit Space on the player does nothing, and its parts are reached with a reader's keys");
     await serve(page);
     await draw(page, column({ id: 'p', component, url: 'a.wav' }));
     await expect.poll(() => state(page, 'p')).toBe('ready');

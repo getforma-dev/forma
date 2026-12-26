@@ -1,6 +1,6 @@
 // The form for a question of the agent, as a person uses it: with a keyboard, with a screen reader and on a small screen.
 import type { Page } from '@playwright/test';
-import { expect, test as plain } from './support/engine.js';
+import { expect, test as plain, typeParts } from './support/engine.js';
 import type { Approval } from './pages/approval.js';
 import { audit, reading, toldOf } from './support/accessibility.js';
 import { open } from './support/page.js';
@@ -60,7 +60,7 @@ test('a screen reader is told who asks, what is asked, and what is wrong', async
   expect(passes.length).toBeGreaterThan(5);
 });
 
-test('a person with only a keyboard answers, hears that it was sent, and is where the form stood', async ({ page }) => {
+test('a person with only a keyboard answers, hears that it was sent, and is where the form stood', async ({ page, browserName }) => {
   await page.getByRole('button', { name: 'Before' }).focus();
   await asks(page, BOOKING);
   // A question does not take the focus by itself.
@@ -73,7 +73,7 @@ test('a person with only a keyboard answers, hears that it was sent, and is wher
   await page.keyboard.press('Space');
   expect(await page.getByLabel('Yes').isChecked()).toBe(true);
   await page.keyboard.press('Tab');
-  await page.keyboard.type('06122027');
+  await typeParts(page, browserName, '06', '12', '2027');
   const send = page.getByRole('button', { name: 'Send' });
   for (let step = 0; step < 6 && !(await send.evaluate(button => button === document.activeElement)); step += 1) await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');

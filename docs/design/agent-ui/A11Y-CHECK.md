@@ -55,6 +55,20 @@ The words that VoiceOver adds differ from version to version: "edit text" or "te
 | 6.7 | Open the same address with `?page=Figure`. Read the first surface | "Parcels delivered", "48,210", "up 6.4% from week 49 (45,310)", then when it was read. No arrow is read out |
 | 6.8 | Read the ninth, "Nothing at its path yet" | "Parcels delivered", "no value" |
 
+## What the tests answer now, and what they do not
+
+Since FORMA-534 the browser tests run in WebKit and Firefox too. They read no screen reader in those two: what is heard there is still for this check. What the page does at these steps is held in WebKit by a test, with Option and Tab for the Tab key of step 2:
+
+| # | What a test holds in WebKit | Test |
+|---|---|---|
+| 2.5 | A person who went to the day with the Tab key is in it after the agent painted the surface again. Before, the page did not know that they were there | `packages/a2ui/e2e/repaint-focus.spec.ts` > "a full paint that brings the same component again leaves a person in it, whatever kind of control it is" |
+| 2.7 | The Tab key finds the options that the filter leaves, also when it hides the chosen one. Before, it went past all of them | `packages/a2ui/e2e/choice-picker.spec.ts` > "the filter shows what holds the typed text in any case, and changes nothing that is chosen" |
+| 2.9 | The arrow keys move a slider, also one without steps | `packages/a2ui/e2e/slider.spec.ts` > "without steps an arrow key moves it by a hundredth of the range, however short that is, and from right to left the other way" |
+| 4.2, 4.4 | Tab goes round in the dialog, and Escape goes back to what opened it | `packages/a2ui/e2e/modal.spec.ts` > "a person with only a keyboard opens it, goes round in it, closes it, and is where they were" |
+
+- At 2.5 Safari takes the digits of a date in its own way: after two digits it stays in the part, and the right arrow goes on to the next.
+- At 4.4 a dialog that was opened with the mouse goes back to its button too. Safari gives a button that is pressed no focus, so where two buttons open one dialog the person is at the first of them.
+
 ## What to write down
 
 The date, the versions of macOS and the browser, and for each number "right", "wrong" with what you heard, or "not sure". A wrong one is a ticket. If 5.1, 5.2 or 5.6 is wrong in one browser and right in the other, say so: these rest on what the reader does and not on what the page says.

@@ -134,7 +134,8 @@ test('the first comparison finds each attribute that is wrong, also one that the
   expect(count).toBeGreaterThan(10_000);
 });
 
-test('a picture without an address is as large as Chrome makes it, which hangs on how it came to be', async ({ page }) => {
+test('a picture without an address is as large as Chrome makes it, which hangs on how it came to be', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'holds Chrome to its own way with such a picture: Firefox and WebKit draw it the same however it came to be');
   // The comparisons give such a picture a size. If this fails, they need not any more.
   const some = found().filter(({ id }) => ['found-picture-of-words', 'found-picture-that-opens', 'found-photo-of-late-words', 'found-picture-in-a-row'].includes(id));
   expect(some).toHaveLength(4);

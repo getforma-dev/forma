@@ -97,5 +97,6 @@ function whenLeft(field: Element, then: () => void): void {
     over.abort();
     then();
   });
-  for (const type of ['focusout', 'focusin']) root.addEventListener(type, look, { signal: over.signal });
+  // On their way down: WebKit sends no `focusin` for a date or a time that the Tab key goes to, and it does send `focus`.
+  for (const type of ['focusout', 'focus']) root.addEventListener(type, look, { signal: over.signal, capture: true });
 }

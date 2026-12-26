@@ -108,7 +108,7 @@ for (const variant of ['shortText', 'longText', 'number', 'obscured']) test.desc
     expect([await sent(page), await model(page)]).toEqual([['12', '34', '56'], { one: '90', two: '' }]);
   });
 
-  test('after a paste and an undo too, and the undo still knows the way back', async ({ page }) => {
+  test('after a paste and an undo too, and the undo still knows the way back', async ({ page, browserName }) => {
     await start(page);
     await page.keyboard.insertText('999');
     await data(page, '/one', '77');
@@ -119,9 +119,11 @@ for (const variant of ['shortText', 'longText', 'number', 'obscured']) test.desc
     expect([await focused(page), await model(page)]).toEqual([['1934', 1, 1], { one: '78', two: '' }]);
     await page.keyboard.press('ControlOrMeta+z');
     await data(page, '/one', '79');
-    expect((await focused(page) as unknown[])[0]).toBe('1299934');
+    // One step back in Chromium and Firefox. WebKit takes what was pasted and what was taken out for one step, in any field.
+    expect((await focused(page) as unknown[])[0]).toBe(browserName === 'webkit' ? '1234' : '1299934');
     await page.keyboard.press('ControlOrMeta+z');
-    expect([(await focused(page) as unknown[])[0], await model(page)]).toEqual(['1234', { one: '1234', two: '' }]);
+    // WebKit has nothing more to take back, so nothing was typed since the agent's last value, and that is in the data.
+    expect([(await focused(page) as unknown[])[0], await model(page)]).toEqual(['1234', { one: browserName === 'webkit' ? '79' : '1234', two: '' }]);
   });
 
   // An input method does not compose in a password.

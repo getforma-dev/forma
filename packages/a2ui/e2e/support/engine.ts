@@ -19,10 +19,10 @@ export const test = base.extend({
 export { expect } from '@playwright/test';
 
 /**
- * What WebKit and Firefox write to the console by themselves when a film or a sound is not there. Chromium writes
- * nothing for one, so a test that leaves media out on purpose must not count these lines as a problem of the page.
+ * What WebKit and Firefox write to the console by themselves when a film or a sound is not there, or is none. Chromium
+ * writes nothing for one, so a test that leaves media out on purpose must not count these lines as a problem of the page.
  */
-export const isOwnWordForMissingMedia = (text: string): boolean => /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$|HTTP load failed with status 404\. Load of media resource/.test(text);
+export const isOwnWordForMissingMedia = (text: string): boolean => /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$|Load of media resource \S+ failed\.|Cannot play media\. No decoders for requested formats/.test(text);
 
 /**
  * The keys that put the caret at the start and at the end of a line in a field. On macOS the Home and End keys move no
@@ -38,6 +38,17 @@ export const boxStyle = (page: Page): Promise<string> => page.evaluate(() => `co
 
 /** What a browser paints a dark page with by itself: the system's `Canvas` and `CanvasText` there, which each has its own. */
 export const DARK_PAGE: Record<string, readonly [back: string, text: string]> = { chromium: ['#121212', '#fff'], firefox: ['#1c1b22', '#fbfbfe'], webkit: ['#1e1e1e', '#fff'] };
+
+/**
+ * Types the parts of a date into the browser's own control, which has the focus. After the digits of a part Chromium
+ * and Firefox are in the next one. In WebKit a person goes there with an arrow key.
+ */
+export async function typeParts(page: Page, browserName: string, ...parts: string[]): Promise<void> {
+  for (const [at, part] of parts.entries()) {
+    if (at > 0 && browserName === 'webkit') await page.keyboard.press('ArrowRight');
+    await page.keyboard.type(part);
+  }
+}
 
 /** Whether this is the engine whose own protocol a test can speak: see `chromeSession`. */
 export const isChromium = (page: Page): boolean => page.context().browser()?.browserType().name() === 'chromium';

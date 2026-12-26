@@ -431,6 +431,8 @@
        * in percent: that is nothing when a box asks how narrow it can be.
        */
       :is(.a2ui-text-field, .a2ui-video, .a2ui-audio-player, .a2ui-slider) { min-inline-size: 8rem; }
+      /* The control of a date is as wide as its parts at the least in Chromium and Firefox. In WebKit it would be nothing. */
+      .a2ui-date-time-input input { min-inline-size: 8rem; }
       .a2ui-image:not([data-variant="icon"], [data-variant="avatar"], [data-variant="smallFeature"]) { min-inline-size: 8rem; }
       .a2ui-tabs-list { contain-intrinsic-inline-size: 8rem; }
     }

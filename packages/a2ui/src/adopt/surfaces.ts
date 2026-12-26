@@ -151,7 +151,7 @@ function takeOut(content: Element): () => void {
  */
 function tellWhere(content: Element): void {
   const { activeElement } = document;
-  if (content.contains(activeElement)) activeElement?.dispatchEvent(new Event('focusin', { bubbles: true }));
+  if (content.contains(activeElement)) activeElement?.dispatchEvent(new Event('focus'));
   for (const each of content.querySelectorAll('*')) if (each.scrollTop || each.scrollLeft) each.dispatchEvent(new Event('scroll'));
 }
 

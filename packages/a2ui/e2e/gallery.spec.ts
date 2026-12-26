@@ -85,7 +85,8 @@ async function missing(page: Page, id: string, state: string): Promise<void> {
   await expect(picture).toHaveAttribute('data-state', state);
   const { width, height } = (await picture.boundingBox())!;
   expect(height).toBeGreaterThan(150);
-  expect(Math.abs(width - 1.5 * height)).toBeLessThan(1);
+  // Three to two, with the room around the words in it. WebKit counts that room on top: eight points on each side.
+  expect(Math.abs(width - 1.5 * height)).toBeLessThan(page.context().browser()?.browserType().name() === 'webkit' ? 8.5 : 1);
   expect(await picture.evaluate(image => { const { outlineStyle, backgroundImage } = getComputedStyle(image); return [outlineStyle, backgroundImage.includes('gradient')]; })).toEqual(['dashed', true]);
   // The description, which a browser writes in the corner, stands clear of the edge.
   expect(await picture.evaluate(image => parseFloat(getComputedStyle(image).paddingLeft))).toBeGreaterThanOrEqual(8);
@@ -264,7 +265,7 @@ test('Row and Column place their children along their axis', async ({ page }) =>
   const edge = async (align: string): Promise<{ gap: number; fills: boolean }> => page.locator(`#column-align .a2ui-column[data-align=${align}]`).evaluate(box => {
     // The child after the caption: one short word in a card.
     const all = box.getBoundingClientRect(), child = box.children[1]!.getBoundingClientRect();
-    return { gap: Math.round(all.right - child.right), fills: Math.round(child.width) === Math.round(all.width) };
+    return { gap: Math.round(all.right - child.right) + 0, fills: Math.round(child.width) === Math.round(all.width) };
   });
   expect((await edge('end')).gap).toBe(0);
   expect((await edge('start')).gap).toBeGreaterThan(0);

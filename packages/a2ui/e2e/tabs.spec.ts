@@ -35,7 +35,8 @@ test('the arrows, Home and End open a tab and go to it, and Tab goes past the ot
   expect(await go('ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowLeft', 'Home', 'End', 'Home')).toEqual(['b', 'c', 'a', 'c', 'b', 'a', 'c', 'a']);
   // Other keys, and those of the browser, are not the tabs'.
   expect(await go('ArrowDown', 'ArrowUp', 'Shift+ArrowRight', 'Control+ArrowRight', 'x')).toEqual(['a', 'a', 'a', 'a', 'a']);
-  await page.evaluate(() => { document.body.dir = 'rtl'; });
+  // On the root: Firefox warns of a direction that only the body has.
+  await page.evaluate(() => { document.documentElement.dir = 'rtl'; });
   expect(await go('ArrowLeft', 'ArrowRight', 'ArrowRight')).toEqual(['b', 'a', 'c']);
   await go('Home', 'ArrowLeft');
   // One stop for all of them, then the panel, then what is in it. There the arrows are the field's.
