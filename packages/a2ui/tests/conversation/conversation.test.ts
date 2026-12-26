@@ -69,6 +69,16 @@ it('a person who asked too often reads how long to wait, without a line of the a
   }
 });
 
+it('a person who has too many runs open reads that the assistant is still answering, and no time that nobody knows', async () => {
+  const busy = new Response(JSON.stringify({ error: 'Too many runs are in progress.', code: 'TOO_MANY_RUNS' }), { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '1' } });
+  const { place, notice } = page(marked(), busy);
+  const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice, { reload: 'Again' }) });
+  await talk.opened;
+  await talk.say('Milk');
+  expect(notice.textContent).toBe('The assistant is still answering. Try again in a moment.Again');
+  talk.dispose();
+});
+
 describe('the cases that one call has to carry', () => {
   it('1. a page without server drawing starts empty, by the same call: it asks for its thread, and then for the screen', async () => {
     const { agent, kinds, asked, place } = page('<main><div data-forma-place="list"></div></main>', EMPTY, steps(LIST));

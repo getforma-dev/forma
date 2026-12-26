@@ -17,7 +17,7 @@ const WORDS = {
   stopped: 'The assistant could not finish. Look at the page before you try again.',
   /** The agent did not get it, and may get it the next time. */
   failed: 'The assistant did not get that. Try again.',
-  /** In place of `busy`, `failed` and `spent` when the server says how long: its `Retry-After`, in seconds. */
+  /** In place of `busy`, `failed` and `spent` when the server says how long: its `Retry-After`, in seconds. Not after `TOO_MANY_RUNS`: nobody knows when a run ends, so that time is only the shortest there is. */
   wait: (seconds: number): string => {
     const [size, unit] = seconds > 5400 ? [3600, 'hours'] : seconds > 90 ? [60, 'minutes'] : [1, 'seconds'];
     // One is said as two: longer than it has to be is never wrong.
@@ -76,7 +76,7 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     const isRefusal = kind === 'failed' && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
     const word: Word | undefined = kind === 'done' ? undefined : Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : isRefusal ? 'broken' : kind === 'refused' ? 'failed' : kind === 'failed' && result?.status === 'failed' ? 'stopped' : kind;
     // An outcome of `busy` without a result was never sent, and has no such time.
-    const seconds = (kind === 'failed' || kind === 'busy') && result?.failure?.retryAfter;
+    const seconds = code !== 'TOO_MANY_RUNS' && (kind === 'failed' || kind === 'busy') && result?.failure?.retryAfter;
     const sentence = own ?? (seconds ? all.wait(seconds) : word && all[word]);
     const hasButton = own === undefined && word !== undefined && !seconds && WITH_BUTTON.includes(word);
     if (element.firstChild?.nodeValue === (sentence ?? null) && (element.childNodes.length > 1) === hasButton) return;
