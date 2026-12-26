@@ -100,8 +100,9 @@ export function compiled(schema: Schema, parts: ComponentParts<never>): Componen
     give(name, self => {
       const { context, bindings } = self;
       const as = (value: unknown, count: Count): unknown => kind.fit(pick(value), { context, count });
-      if (bound) bindings.set(name, context.bind(name, as));
-      const now = bindings.get(name)?.value ?? context.prop(held, as);
+      const list = name === held && kind.list;
+      if (bound) bindings.set(name, context.bind(name, as, list));
+      const now = bindings.get(name)?.value ?? context.prop(held, as, list);
       return kind.show(kind.rows ? context.rows(now) : now, self, name);
     });
   };

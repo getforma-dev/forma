@@ -72,11 +72,11 @@ export class Context implements RenderContext {
     this.model = view.surface.component(instance.componentId);
   }
 
-  prop<T>(name: string, as: (value: unknown, count: Count) => T = asItIs): () => T | undefined {
-    return this.property(name, as);
+  prop<T>(name: string, as: (value: unknown, count: Count) => T = asItIs, rows = false): () => T | undefined {
+    return this.property(name, as, undefined, rows);
   }
 
-  bind<T>(name: string, as: (value: unknown, count: Count) => T = asItIs): WritableBinding<T> {
+  bind<T>(name: string, as: (value: unknown, count: Count) => T = asItIs, rows = false): WritableBinding<T> {
     const { view, instance, model } = this;
     const { surface } = view;
     const [held, hold] = createSignal<{ readonly value: unknown } | undefined>(undefined);
@@ -105,7 +105,7 @@ export class Context implements RenderContext {
       stands: () => typing.words !== undefined && jsonEquals(surface.dataModel.get(placeOf(typing.words.path)) ?? null, typing.words.value),
     };
     return {
-      value: this.property(name, as, held),
+      value: this.property(name, as, held, rows),
       set: value => untrack(() => {
         written = typing.words = undefined;
         const property = model.property(name);
@@ -258,10 +258,10 @@ export class Context implements RenderContext {
   }
 
   /** A getter for a property. `held` may put another value in its place. */
-  private property<T>(name: string, as: (value: unknown, count: Count) => T, held?: () => { readonly value: unknown } | undefined): () => T | undefined {
+  private property<T>(name: string, as: (value: unknown, count: Count) => T, held?: () => { readonly value: unknown } | undefined, rows = false): () => T | undefined {
     return this.counted((read, budget, count, again) => {
       // What the calls in it make counts while they make it. Then only what is handed on does.
-      const { value } = held?.() ?? { value: this.resolve(this.model.property(name), read, budget, count) };
+      const { value } = held?.() ?? { value: this.resolve(this.model.property(name), read, budget, count, rows) };
       again();
       return as(value, count);
     });
@@ -326,7 +326,11 @@ export class Context implements RenderContext {
     return getter;
   }
 
-  private resolve(value: unknown, read: Read, budget: Budget, made: Count): unknown {
+  private resolve(value: unknown, read: Read, budget: Budget, made: Count, rows = false): unknown {
+    // Every row of a template may be sent the same thousand options. Its length says how many rows `as` will count, so
+    // where they find no room nothing is made of them first: no data is read, and the drawing has its work for the others.
+    const { bounds } = this.view;
+    if (rows && Array.isArray(value) && value.length > bounds.room('rows')) throw bounds.full('rows');
     return typeof value === 'object' ? resolveDynamic(value, { ...this.evaluation(read, budget), made }) : value;
   }
 

@@ -39,6 +39,21 @@ test.describe('what every row of a template asks for again has a bound on the su
     expect(seen).toEqual([true, { 0: ROWS - 3, 1000: 1, 9000: 1 }, true, ['RECURSION_LIMIT_EXCEEDED row'], { 0: ROWS - 11, 1000: 10 }, true, ['RECURSION_LIMIT_EXCEEDED row']]);
   });
 
+  test('a list in a setting that finds no room is not worked out: of 9,996 rows with 1,000 options each, ten read the data for theirs, and every row has its name from the data', async ({ page }) => {
+    const seen = await page.evaluate(async rows => {
+      // Each option reads the data, so a row whose options were resolved listens to it, drawn or not.
+      const options = Array.from({ length: 1000 }, (_, index) => ({ label: { '@path': '/word' }, value: `${index}` }));
+      const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { word: 'w', name: 'Pick', rows: Array.from({ length: rows }, () => 0) }, components: [
+        { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'ChoicePicker', label: { '@path': '/name' }, options, value: [] }] });
+      await null;
+      const choices = set.findAll('.a2ui-choice');
+      return [choices.filter(choice => choice.querySelectorAll('input').length === 1000).length, choices.filter(choice => choice.querySelector('legend')!.textContent === 'Pick').length, set.processor.activeSubscriptions(), set.codes()];
+    }, ROWS - 2);
+    // What listens: the list, the name of each row, and the options of ten. A row that worked its options out first would
+    // listen too, and after some 250 of those the drawing has looked at all that it may, so the others would have no name.
+    expect(seen).toEqual([10, ROWS - 2, 1 + (ROWS - 2) + 10, ['RECURSION_LIMIT_EXCEEDED row']]);
+  });
+
   test('check rules: of 600 rows with 1,000 rules each, one drawing judges those of some 250, and as many again when something has left', async ({ page }) => {
     const seen = await page.evaluate(async () => {
       const { messages } = rig;
