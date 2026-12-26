@@ -15,7 +15,7 @@ own 0.x line. It is not part of the coordinated Forma release.
 | `@getforma/a2ui/views.json` | The compiled views of those components, for a server. The Forma build copies them, and no page loads them | Works |
 | `@getforma/a2ui/ag-ui` | A2UI carried by an AG-UI run | Works |
 | `@getforma/a2ui/approvals` | The questions of an agent that stops to ask, as forms | Works |
-| `@getforma/a2ui/adopt` | `hydrateSurfaces`, for a page whose surfaces a server drew into the first HTML | Works. [The server's half](../../crates/forma-a2ui/README.md#write-a-surface-into-the-first-response) is in `forma-a2ui` |
+| `@getforma/a2ui/adopt` | `hydrateWhenReady`, for a page whose surfaces a server drew into the first HTML | Works. [The server's half](../../crates/forma-a2ui/README.md#write-a-surface-into-the-first-response) is in `forma-a2ui` |
 | `@getforma/a2ui/define` | The words a catalog of your own components is declared in. For a build, in Node | Works |
 | `@getforma/a2ui/build` | `writeCatalog`: the document, types, page, server notes and model instructions of a declared catalog. For a build, in Node | Works |
 | `@getforma/a2ui/inspector` | A panel for development, beside your page: events, messages, surfaces, problems, and a replay of each run. Not in a production build | Works |
@@ -584,7 +584,9 @@ inspector. To give the same run to your whole page, with its client, take
 
 **Your whole page** is tested with an agent that you write down, `scriptAgent` of the same entry. `paint(messages)` makes the
 event that carries a surface. The page here is the one of [the section above](#carry-it-on-ag-ui), which exports its `views`
-so that the test can take them away:
+so that the test can take them away. Such a page draws as a real one does, and nothing in it waits for a file. If a
+surface has a rule or a value with a pattern, load what reads one before the page: `await basicCatalog.functions.regex?.load?.()`.
+Without that line a button with such a rule is still held back when the test presses it:
 
 ```ts
 // page.test.ts, beside page.ts
@@ -657,7 +659,7 @@ The conversation stays as it is. A reload after Back shows the surface that the 
 
 A server can write a surface into the first HTML: its frame, the elements of its components, and beside them one block
 of JSON with the messages that paint it ([the design](../../docs/design/agent-ui/SSR.md)). A person then sees the surface
-before any script has run. `hydrateSurfaces` takes those nodes over. It makes none of them again, so the focus, the
+before any script has run. `hydrateWhenReady` takes those nodes over. It makes none of them again, so the focus, the
 cursor and a film that plays stay as they are, and what a person typed meanwhile is typed again.
 
 Call it once, in place of `renderSurfaces`, before the first run. This is the whole page:
@@ -665,7 +667,7 @@ Call it once, in place of `renderSurfaces`, before the first run. This is the wh
 ```ts
 import { activities, createAgUiClient, interrupts, selectInterrupts, selectState, snapshots, state, text, type RunRequest } from '@getforma/ag-ui';
 import { MessageProcessor } from '@getforma/a2ui';
-import { hydrateSurfaces } from '@getforma/a2ui/adopt';
+import { hydrateWhenReady } from '@getforma/a2ui/adopt';
 import { createSurfaceBridge, type BridgeRequest } from '@getforma/a2ui/ag-ui';
 import { basicCatalog } from '@getforma/a2ui/basic';
 
@@ -675,13 +677,9 @@ const processor = new MessageProcessor({ catalogs: [basicCatalog] });
 const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state(), interrupts()] });
 const bridge = createSurfaceBridge(processor);
 
-// The server works out a rule with a pattern, and the page reads a pattern with a file that it loads later.
-// So it asks for that file first, if a surface in the document names the function. Other pages wait for nothing.
-const blocks = [...main.querySelectorAll('section[data-a2ui-surface] > script[type="application/json"]')];
-if (blocks.some(block => /"@call"\s*:\s*"regex"/.test(block.textContent ?? ''))) await basicCatalog.functions.regex?.load?.();
-
-// Takes over each surface that the server drew into <main>, and draws the ones that arrive later.
-const surfaces = hydrateSurfaces(processor, main, { label: 'Reports assistant' });
+// Takes over each surface that the server drew into <main>, and draws the ones that arrive later. The server worked out
+// each pattern, and the page loads what reads one. So a surface with a pattern waits for that file, and no other does.
+const surfaces = await hydrateWhenReady(processor, main, { label: 'Reports assistant' });
 // The bridge learns what the server painted, so the first run keeps these nodes.
 for (const { paint } of surfaces.served) if (paint) bridge.served(paint);
 // One thread has one state, so any of its surfaces names the state they were drawn from.
@@ -743,7 +741,7 @@ open before the page was loaded: [draw it](#when-the-agent-asks) as on any page.
 | `refusal` | What happened | On the page |
 |---|---|---|
 | none | Every node of the server was kept | The server's nodes, now live |
-| `html` | The page would have drawn something else: another value, key or element. Core says which rule on the console | The page's own drawing, in the frame's place, in the same turn |
+| `html` | The page would have drawn something else: another value, key or element. Core says which rule on the console. `hydrateSurfaces`, the same without the wait, gives this for a surface with a pattern | The page's own drawing, in the frame's place, in the same turn |
 | `settings` | The server drew with another language, time zone or list of `mediaOrigins` than the page has | The same |
 | `messages` | The engine refused the paint, as it refuses one in a stream: a catalog the page was not built with, or a surface that events brought first | What the engine holds, in the frame's place. If it holds nothing, the frame stays and is `inert` |
 | `block`, `version` | The block is missing, is no JSON, has more than 1,048,576 bytes, or is of another version | The frame stays and is `inert`: it can be read and not used |

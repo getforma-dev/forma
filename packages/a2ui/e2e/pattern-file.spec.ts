@@ -24,7 +24,7 @@ declare const app: App;
 
 const SCRIPT = `
   import { MessageProcessor, renderSurfaces } from '@getforma/a2ui';
-  import { hydrateSurfaces } from '@getforma/a2ui/adopt';
+  import { hydrateSurfaces, hydrateWhenReady } from '@getforma/a2ui/adopt';
   import { basicCatalog } from '@getforma/a2ui/basic';
   const processor = new MessageProcessor({ catalogs: [basicCatalog] });
   const main = document.querySelector('main');
@@ -43,13 +43,11 @@ const SCRIPT = `
     processor.complete();
     watch();
   };
-  // A page that arrived drawn. With \`wait\` it does what docs/design/agent-ui/SSR.md section 4.2 says: a surface in the
-  // document that names \`regex\` was worked out with it, so the page asks for what reads a pattern before it takes over.
+  // A page that arrived drawn. With \`wait\` it calls what docs/design/agent-ui/SSR.md section 4.2 says, and without it
+  // the takeover alone.
   app.takeOver = async wait => {
-    const blocks = [...main.querySelectorAll('section[data-a2ui-surface] > script[type="application/json"]')];
-    if (wait && blocks.some(block => /"@call"\s*:\s*"regex"/.test(block.textContent))) await basicCatalog.functions.regex.load?.();
     const arrived = [...main.querySelectorAll('*')];
-    const { served } = hydrateSurfaces(processor, main);
+    const { served } = wait ? await hydrateWhenReady(processor, main) : hydrateSurfaces(processor, main);
     watch();
     return { refusal: served[0].refusal ?? null, nodes: arrived.length, kept: arrived.filter(node => node.isConnected).length };
   };
@@ -73,17 +71,26 @@ const form = (zip: string, more: Body = {}): Body[] => [{ version: '1.0', create
   { id: 'go', component: 'Button', child: 'label', action: { event: { name: 'go' } }, '@checks': RULE, ...more },
   { id: 'label', component: 'Text', text: 'Send' },
 ] } }];
-/** The same without a pattern: other rules, and a date. */
+/** A pattern that only a template names, with a line break before its bracket: what the message check does not see as a call. */
+const TEMPLATE = { '@call': 'formatString', args: { value: "Bad: ${not(value: ${regex\n(value: ${/zip}, pattern: '^[0-9]{5}$')})}" } };
+const templated = (zip: string): Body[] => [{ version: '1.0', createSurface: { surfaceId: 'form', catalogId: BASIC, dataModel: { zip }, components: [
+  { id: 'root', component: 'Column', children: ['zip', 'said', 'go'] },
+  { id: 'zip', component: 'TextField', label: 'ZIP', value: { '@path': '/zip' } },
+  { id: 'said', component: 'Text', text: TEMPLATE },
+  { id: 'go', component: 'Button', child: 'label', action: { event: { name: 'go', context: { said: TEMPLATE } } } },
+  { id: 'label', component: 'Text', text: 'Send' },
+] } }];
+/** The same without a pattern: other rules, a date, and a text that has the name of the function in it. */
 const PLAIN: Body[] = [{ version: '1.0', createSurface: { surfaceId: 'form', catalogId: BASIC, dataModel: { zip: 'ada@example.com' }, components: [
   { id: 'root', component: 'Column', children: ['zip', 'go', 'when', 'icon'] },
   { id: 'zip', component: 'TextField', label: 'ZIP', value: { '@path': '/zip' }, '@checks': [{ condition: { '@call': 'email', args: { value: { '@path': '/zip' } } } }, { condition: { '@call': 'required', args: { value: { '@path': '/zip' } } } }] },
   { id: 'go', component: 'Button', child: 'label', action: { event: { name: 'go' } }, '@checks': [{ condition: { '@call': 'length', args: { value: { '@path': '/zip' }, min: 3 } } }] },
-  { id: 'label', component: 'Text', text: 'Send' },
+  { id: 'label', component: 'Text', text: { '@call': 'formatString', args: { value: 'Send ${/regex}' } } },
   { id: 'when', component: 'Text', text: { '@call': 'formatDate', args: { value: '2026-12-25T10:00:00Z', format: 'yyyy' } } },
   { id: 'icon', component: 'Icon', name: 'check' },
 ] } }];
 
-type Coming = 10 | 3_000 | 'never';
+type Coming = 10 | 300 | 3_000 | 'never';
 let files: Promise<Map<string, string>> | undefined;
 
 test.describe('what reads a pattern', () => {
@@ -244,6 +251,42 @@ test.describe('what reads a pattern', () => {
       expect(asked).toEqual(['regex']);
     });
   }
+
+  for (const coming of [10, 3_000] as const) {
+    test(`a page that arrived drawn waits for it too when only a template names the function, and nothing that a person has goes, when it comes after ${coming} ms`, async ({ page }) => {
+      const html = await served(page, templated('1'));
+      expect(html).toContain('Bad: true');
+      const asked = await open(page, coming, html);
+      await page.getByLabel('ZIP').press('End');
+      await page.keyboard.type('234');
+      await page.evaluate(() => {
+        const said = document.querySelector('[data-a2ui-id=said]')!;
+        new MutationObserver(() => app.written.push(said.textContent!)).observe(said, { subtree: true, childList: true, characterData: true });
+      });
+      const taken = await page.evaluate(() => app.takeOver(true));
+      expect(taken).toEqual({ refusal: null, nodes: taken.kept, kept: taken.kept });
+      expect(await state(page)).toMatchObject({ value: '1234', data: '1234' });
+      await expect(page.getByLabel('ZIP')).toBeFocused();
+      await page.keyboard.type('5');
+      await expect(page.locator('[data-a2ui-id=said]')).toHaveText('Bad: false');
+      // The first press goes out, and the text was never empty in between.
+      await page.getByRole('button', { name: 'Send' }).click();
+      expect(await page.evaluate(() => [app.actions, app.reports, app.written.filter(text => !text.startsWith('Bad: '))])).toEqual([['go'], [], []]);
+      expect(asked).toEqual(['regex']);
+    });
+  }
+
+  test('a page that arrived drawn with a value that fits never holds the button back, and a press goes out', async ({ page }) => {
+    const asked = await open(page, 300, await served(page, form('12345')));
+    await page.evaluate(() => {
+      const button = document.querySelector('.a2ui-button')!;
+      new MutationObserver(() => app.written.push(`aria-disabled ${button.getAttribute('aria-disabled')}`)).observe(button, { attributeFilter: ['aria-disabled'] });
+    });
+    expect(await page.evaluate(() => app.takeOver(true))).toMatchObject({ refusal: null });
+    await page.getByRole('button', { name: 'Send' }).click();
+    expect(await page.evaluate(() => [app.actions, app.reports, app.written])).toEqual([['go'], [], []]);
+    expect(asked).toEqual(['regex']);
+  });
 
   test('a page that arrived drawn and does not wait for it draws the surface itself, and shows the same when the rule is known', async ({ page, problems }) => {
     const asked = await open(page, 10, await served(page, form('')));

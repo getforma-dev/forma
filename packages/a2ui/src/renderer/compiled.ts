@@ -129,12 +129,12 @@ function compiled(schema: Schema, parts: ComponentParts<never>): ComponentImplem
   if (Object.hasOwn(settings, '@checks')) {
     give('@checks', ({ context }) => context.checks());
     const checks = ({ props }: Self) => props['@checks'] as ReturnType<ReturnType<RenderContext['checks']>>;
-    /** The first rule that failed, of those that make a control invalid or of the others. */
-    const failed = (self: Self, invalid: boolean) => checks(self).find(({ severity }) => severity && (severity === 'error') === invalid);
+    /** The sentence of the first rule that failed, of those that make a control invalid or of the others. */
+    const said = (self: Self, invalid: boolean) => checks(self).find(({ severity }) => severity && (severity === 'error') === invalid)?.message ?? '';
     // A rule that is not known yet marks nothing as wrong. It holds back what a person acts with, such as a Button.
-    give('invalid', self => createComputed(() => failed(self, true) !== undefined || (acts && checks(self).some(({ severity }) => !severity))));
-    give('error', self => createComputed(() => failed(self, true)?.message ?? ''));
-    give('hint', self => createComputed(() => failed(self, false)?.message ?? ''));
+    give('invalid', self => createComputed(() => checks(self).some(({ severity }) => (severity ? severity === 'error' : acts))));
+    give('error', self => createComputed(() => said(self, true)));
+    give('hint', self => createComputed(() => said(self, false)));
   }
 
   /** A number that a person changes may be on a slider, and a list of what they choose on radio buttons. */

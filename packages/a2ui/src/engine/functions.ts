@@ -134,8 +134,9 @@ export function evaluateChecks(rules: unknown, evaluation: Evaluation): CheckRes
   // that has done all its work: it is not left out.
   if (all.length > 0) spend(evaluation.budget, 'values', all.length);
   const validationResults = all.flatMap(rule => failedCheck(isObject(rule) ? rule : {}, evaluation) ?? []);
-  const errors = validationResults.filter(({ severity }) => severity === 'error');
-  return { isValid: !validationResults.some(({ severity }) => !severity || severity === 'error'), validationErrors: errors.flatMap(({ message }) => message ?? []), validationResults };
+  // One that is not known yet stops as an error does, and has no sentence.
+  const errors = validationResults.filter(({ severity }) => !severity || severity === 'error');
+  return { isValid: errors.length === 0, validationErrors: errors.flatMap(({ message }) => message ?? []), validationResults };
 }
 
 /** The result of a rule that did not pass. */

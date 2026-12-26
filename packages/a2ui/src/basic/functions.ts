@@ -63,11 +63,11 @@ function loadMatcher(): Promise<void> | undefined {
   coming ??= new Promise(settle => {
     const end = (found: Matcher | null = null): void => {
       clearTimeout(timer);
-      setMatcher((had: Matcher | null | undefined) => found ?? had ?? null);
+      setMatcher(() => found);
       settle();
     };
     const timer = setTimeout(end, MATCHER_PATIENCE);
-    import('./regex').then(({ parsePattern }) => end(parsePattern), () => end());
+    import('./regex').then(file => end(file.parsePattern), () => end());
   });
   return matcher() === undefined ? coming : undefined;
 }

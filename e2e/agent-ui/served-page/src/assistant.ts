@@ -2,7 +2,7 @@
 // runs. This takes those nodes over, and from then on holds the conversation with the agent.
 import { activities, createAgUiClient, interrupts, resume, selectAnswerable, selectInterrupts, selectState, snapshots, state, text, type RunRequest } from '@getforma/ag-ui';
 import { MessageProcessor } from '@getforma/a2ui';
-import { hydrateSurfaces } from '@getforma/a2ui/adopt';
+import { hydrateWhenReady } from '@getforma/a2ui/adopt';
 import { createSurfaceBridge, type BridgeRequest } from '@getforma/a2ui/ag-ui';
 import { basicCatalog } from '@getforma/a2ui/basic';
 
@@ -27,8 +27,9 @@ place.addEventListener('input', ({ target }) => {
 });
 
 // 1. Take over what the server drew into the place. A surface that arrives later is drawn there too.
-//    The label is the one the server wrote, and the language is the document's, which the server set.
-const surfaces = hydrateSurfaces(processor, place, { label: 'Assistant' });
+//    The label is the one the server wrote, and the language is the document's, which the server set. A surface with a
+//    pattern needs a file that the page loads later, and this waits for it. Any other is taken over at once.
+const surfaces = await hydrateWhenReady(processor, place, { label: 'Assistant' });
 
 // 2. Tell the bridge what the page shows, so that the first run keeps these nodes.
 const tellBridge = () => { for (const { paint } of surfaces.served) if (paint) bridge.served(paint); };

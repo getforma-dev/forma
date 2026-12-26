@@ -78,6 +78,45 @@ describe('the file that reads a pattern', () => {
     expect(Object.keys(functions).filter(name => functions[name]?.load !== undefined)).toEqual(['regex']);
   });
 
+  it('is asked for by a template that comes in the data, and not by data that only speaks of it', async () => {
+    const { page, asked, settled, support: { data } } = await start();
+    const { processor, reports } = page();
+    processor.processMessages(data('/about', 'With regex (a regular expression) you match a text. Call regex(a, b).'));
+    await settled();
+    expect(asked).not.toHaveBeenCalled();
+    processor.processMessages(data('/template', "${regex(value: ${/zip}, pattern: 'a')}"));
+    await settled();
+    expect([asked.mock.calls.length, reports]).toEqual([1, []]);
+  });
+
+  it.each<[string, unknown, number]>([
+    ['a template', '${regex(value: ${/zip}, pattern: \'a\')}', 1],
+    ['a call in a call of a template', '${not(value: ${regex(value: ${/zip}, pattern: \'a\')})}', 1],
+    ['a template with a line break before the bracket', '${regex \n\t(value: ${/zip}, pattern: \'a\')}', 1],
+    ['a template in an argument of a call in a list', { '@call': 'and', args: { values: [{ '@call': 'formatString', args: { value: '${regex(value: \'a\', pattern: \'a\')}' } }, true] } }, 1],
+    ['a template with an escape in it', '${regex(value: "\\"", pattern: "a")}', 1],
+    ['a template that reads a path of that name', '${/regex} (${/a})', 0],
+    ['a text that has the word and no interpolation', 'regex(a)', 0],
+  ])('is asked for by a message with %s, or not', async (_name, value, times) => {
+    const { page, asked, settled, support: { components } } = await start();
+    const { processor, reports } = page();
+    const said = typeof value === 'string' ? { '@call': 'formatString', args: { value } } : value;
+    processor.processMessages(components({ id: 'root', component: 'Button', child: 'label', action: { event: { name: 'go', context: { said } } } }));
+    await settled();
+    expect([asked.mock.calls.length, reports]).toEqual([times, []]);
+  });
+
+  it('is looked for in time that grows with the text', async () => {
+    const { functions, support: { CATALOG } } = await start();
+    const { loadCalled } = await import('../../src/engine/check.js');
+    const began = performance.now();
+    // An application may give a function of its own such a file, and call it what an escape in JSON looks like.
+    const own = { ...CATALOG, functions: { ...functions, turn: { ...functions.regex!, load: () => undefined } } };
+    for (const part of ['regex', 'regex\n', 'regex\\n', 'regex\\', 'turn', 'turn\\n', ' ', '@call"  ']) loadCalled('${' + part.repeat(1_000_000 / part.length), [own]);
+    // Some 30 ms. In time that grows with the square it is minutes.
+    expect(performance.now() - began).toBeLessThan(5_000);
+  });
+
   it('`load` gives one promise while the file is on its way, which settles when it is there, and nothing after that', async () => {
     const { functions, asked, arrive } = await start();
     const load = functions.regex!.load!;

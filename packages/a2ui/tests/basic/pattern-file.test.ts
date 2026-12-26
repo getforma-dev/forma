@@ -118,6 +118,14 @@ describe('until the file that reads a pattern is there', () => {
     page.end();
   });
 
+  it('the advice of another rule on the same field is shown meanwhile', async () => {
+    const page = await start([
+      FORM[0]!, { ...FORM[1], '@checks': [{ condition: ZIP, message: 'Five digits.' }, { condition: { '@path': '/advice' } }] }, ...FORM.slice(2),
+    ], { zip: '1', advice: { valid: false, message: 'Look at your last letter.', severity: 'warning' } });
+    expect([page.notes().wrong, page.field().closest('.a2ui-text-field')!.textContent]).toEqual([null, expect.stringContaining('Look at your last letter.')]);
+    page.end();
+  });
+
   it('a value that fits writes nothing anywhere: the button is free when the rule is known, and a press goes out', async () => {
     const page = await start(FORM, { zip: '12345' });
     expect(page.held()).toEqual({ disabled: 'true', why: '' });
@@ -141,6 +149,19 @@ describe('until the file that reads a pattern is there', () => {
     await page.arrive();
     page.button().click();
     expect(page.actions).toEqual([{ name: 'go', context: { fits: { valid: true } } }]);
+    page.end();
+  });
+
+  it('a press whose action has a pattern only in a template goes out the first time, because the message asked for the file', async () => {
+    const bad = { '@call': 'formatString', args: { value: "${not(value: ${regex(value: ${/zip}, pattern: '^[0-9]{5}$')})}" } };
+    const page = await start([
+      { id: 'root', component: 'Button', child: 'label', action: { event: { name: 'go', context: { bad } } } },
+      { id: 'label', component: 'Text', text: 'Send' },
+    ], { zip: '1234' });
+    expect(page.asked).toHaveBeenCalledTimes(1);
+    await page.arrive();
+    page.button().click();
+    expect([page.actions, page.reports]).toEqual([[{ name: 'go', context: { bad: 'true' } }], []]);
     page.end();
   });
 
@@ -208,6 +229,28 @@ describe('a test of an application, with the helpers of ./testing', () => {
     expect(button(screen)).toEqual(['true', 'Five digits.']);
     expect(screen.reports()).toEqual([]);
     screen.dispose();
+  });
+});
+
+describe('a test of a whole page, which has no helper that waits', () => {
+  it('asks for the file first, with one line, and then a button whose rule holds is free as soon as it is drawn', async () => {
+    vi.resetModules();
+    const { basicCatalog } = await import('../../src/basic.js');
+    const { MessageProcessor, renderSurfaces } = await import('../../src/index.js');
+    // The line of the README.
+    await basicCatalog.functions.regex?.load?.();
+    const processor = new MessageProcessor({ catalogs: [basicCatalog] });
+    const actions: string[] = [];
+    processor.onAction(({ name }) => actions.push(name));
+    const host = document.body.appendChild(document.createElement('main'));
+    const views = renderSurfaces(processor, host);
+    processor.processMessages([{ version: '1.0', createSurface: { surfaceId: 's', catalogId: basicCatalog.id, components: FORM as never, dataModel: { zip: '12345' } } }]);
+    const button = host.querySelector<HTMLElement>('.a2ui-button')!;
+    expect(button.getAttribute('aria-disabled')).toBeNull();
+    button.click();
+    expect(actions).toEqual(['go']);
+    views.dispose();
+    processor.dispose();
   });
 });
 

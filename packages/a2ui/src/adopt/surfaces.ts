@@ -4,6 +4,7 @@
 // Nothing here adopts or draws. Core's `hydrateIsland` takes the nodes, for the tree that `mountSurface` mounts, and
 // `renderer/mount.ts` does everything around it. A drawing that core refuses is mounted in its place.
 import { createEffect, createSignal, h, hydrateIsland } from '@getforma/core';
+import { loadCalled } from '../engine/check.js';
 import { isObject, own } from '../engine/json.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import { CONTENT } from '../renderer/dialog.js';
@@ -170,10 +171,36 @@ function read(frame: Element): Record<string, unknown> & { messages: unknown[] }
   return Array.isArray(messages) ? { ...block, messages } : 'block';
 }
 
+type Host = Element | ((surfaceId: string) => Element | undefined);
+const idOf = (frame: Element): string => frame.getAttribute('data-a2ui-surface') ?? '';
+
+/** The frames that a server drew. Nothing that an agent draws is a child of the element that the application gave: its components are in the content box. */
+const framesOf = (host: Host): HTMLElement[] => {
+  const [root, parentOf] = typeof host === 'function' ? [document, host] : [host, () => host];
+  return [...root.querySelectorAll<HTMLElement>(FRAME)].filter(frame => frame.parentElement === parentOf(idOf(frame)));
+};
+
 /**
- * `renderSurfaces` for a page that arrives drawn. Call it once for a processor, in place of `renderSurfaces`, before
- * the page opens its first run: from the page's entry, or from a `ref` or an effect, and never in the body of a
- * component. `host` is the element that holds the frames, or gives that element for a surface id.
+ * `hydrateSurfaces`, as soon as the page can work out what the server did. A function may load its code with its first
+ * use (`FunctionEntry.load`), as `regex` does. Taken over before that is there, a surface says something else than the
+ * server wrote, and is refused. So this asks for what the surfaces in the document name, in calls and in templates, and
+ * waits for it. Where they name none it asks for nothing. Until it settles the page is the server's: what a person
+ * types is kept.
+ */
+export async function hydrateWhenReady(processor: MessageProcessor<ComponentImplementation>, host: Host, options?: Omit<MountOptions, 'idPrefix'>): Promise<ReturnType<typeof hydrateSurfaces>> {
+  // Written anew, so that it reads the same whatever the server puts between two members.
+  const messages = framesOf(host).map(frame => (read(frame) as { messages?: unknown }).messages);
+  await Promise.all(loadCalled(JSON.stringify(messages), processor.catalogs));
+  return hydrateSurfaces(processor, host, options);
+}
+
+/**
+ * `renderSurfaces` for a page that arrives drawn, at once. A page whose surfaces may have a pattern calls
+ * `hydrateWhenReady`: here such a surface is refused (`html`) while what reads a pattern is not loaded.
+ *
+ * Call it once for a processor, in place of `renderSurfaces`, before the page opens its first run: from the page's
+ * entry, or from a `ref` or an effect, and never in the body of a component. `host` is the element that holds the
+ * frames, or gives that element for a surface id.
  *
  * Each frame that the server drew for a surface is taken over with every node in it: what a person entered meanwhile
  * is entered again, and the focus stays. `served` says what became of each frame, in their order. Where a frame was
@@ -181,23 +208,17 @@ function read(frame: Element): Record<string, unknown> & { messages: unknown[] }
  */
 export function hydrateSurfaces(
   processor: MessageProcessor<ComponentImplementation>,
-  host: Element | ((surfaceId: string) => Element | undefined),
+  host: Host,
   options: Omit<MountOptions, 'idPrefix'> = {},
 ): { view(surfaceId: string): SurfaceView | undefined; readonly served: readonly Served[]; dispose(): void } {
   const served: { surfaceId: string; refusal?: Served['refusal']; shows?: unknown; paint?: Paint }[] = [];
   const places = new Map<string, Place>();
-  const idOf = (frame: Element): string => frame.getAttribute('data-a2ui-surface') ?? '';
-  // Nothing that an agent draws is a child of the element that the application gave: its components are in the content box.
-  const frames = typeof host === 'function'
-    ? [...document.querySelectorAll<HTMLElement>(FRAME)].filter(frame => frame.parentElement === host(idOf(frame)))
-    : [...host.children].filter((child): child is HTMLElement => child.matches(FRAME));
-
-  for (const frame of frames) {
+  for (const frame of framesOf(host)) {
     const surfaceId = idOf(frame);
     const entry: (typeof served)[number] = { surfaceId };
     served.push(entry);
     // 1. The first frame of an id wins, whatever became of it: `view(id)` and the DOM ids can stand for one only.
-    if (served.some(each => each !== entry && each.surfaceId === surfaceId)) {
+    if (places.has(surfaceId)) {
       entry.refusal = 'repeated';
       frame.remove();
       continue;
