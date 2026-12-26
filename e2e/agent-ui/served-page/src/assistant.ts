@@ -1,6 +1,6 @@
 // The script of the page. The server has drawn the surface into the first response, so a person sees it before this
 // runs. This takes those nodes over, and from then on holds the conversation with the agent.
-import { activities, createAgUiClient, interrupts, resume, selectAnswerable, selectInterrupts, selectState, snapshots, state, text, type RunRequest } from '@getforma/ag-ui';
+import { activities, createAgUiClient, interrupts, resume, selectAnswerable, selectInterrupts, selectState, snapshots, state, type RunRequest } from '@getforma/ag-ui';
 import { MessageProcessor } from '@getforma/a2ui';
 import { hydrateSurfaces } from '@getforma/a2ui/adopt';
 import { createSurfaceBridge, type BridgeRequest } from '@getforma/a2ui/ag-ui';
@@ -13,7 +13,8 @@ const notice = main.querySelector('#notice')!;
 const question = main.querySelector('#question')!;
 
 const processor = new MessageProcessor({ catalogs: [basicCatalog] });
-const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state(), interrupts()] });
+// This agent draws and says nothing in words. For one that also writes messages, add `text()` to the families.
+const client = createAgUiClient({ url: '/agent', families: [activities(), snapshots(), state(), interrupts()] });
 const bridge = createSurfaceBridge(processor);
 
 /**
@@ -113,7 +114,18 @@ async function ask(asks: BridgeRequest, more?: Partial<RunRequest>): Promise<boo
 processor.onAction(action => void ask({ action }));
 
 /** What a person says to the agent in words. Until it gives `true`, the words are still the page's to keep. */
-export const say = (words: string) => ask({}, { messages: [...client.store.conversation(), { id: crypto.randomUUID(), role: 'user', content: words }] });
+const say = (words: string) => ask({}, { messages: [...client.store.conversation(), { id: crypto.randomUUID(), role: 'user', content: words }] });
+
+const form = main.querySelector('form')!;
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  const field = form.elements.namedItem('words') as HTMLInputElement;
+  const words = field.value;
+  // The words stay until the agent has them, and what was typed meanwhile stays too.
+  if (await say(words) && field.value === words) field.value = '';
+});
+// The server sent the button disabled, because nothing listened yet.
+form.querySelector('button')!.disabled = false;
 
 /**
  * What the agent stopped to ask. Its one question is a yes or a no, so two buttons do. For every other kind there is
@@ -174,5 +186,5 @@ async function recover() {
   // For whoever looks at the page from outside, such as a test: what became of each served surface.
   main.dataset.served = JSON.stringify(surfaces.served.map(({ surfaceId, refusal }) => ({ surfaceId, refusal: refusal ?? null })));
 }
-// Not awaited: an agent may take long, or never answer, and the islands of the page start meanwhile.
+// Not awaited: an agent may take long, or never answer.
 void recover();

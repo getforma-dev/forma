@@ -14,14 +14,14 @@ export const result = await build({
   app: 'served-page',
   outputDir: 'out/dist',
   ssr: true,
-  // The page with its script. A page without an island is sent with no script at all, and nothing would take
-  // the surface over: this one has an island.
-  entryPoints: [{ entry: 'src/list.tsx', outfile: 'list.js' }],
+  // The page, which the server draws, and its script, which only a browser runs. The page has no island, so nothing of
+  // list.tsx is sent. The route names the script after the page. Without it nothing would take the surface over.
+  entryPoints: [
+    { entry: 'src/list.tsx', outfile: 'list.js' },
+    { entry: 'src/assistant.ts', outfile: 'assistant.js', ssr: false },
+  ],
   cssEntries: [{ input: [stylesheet, 'src/app.css'], outfile: 'app.css' }],
-  routes: { '/list': { js: ['list'], css: ['app'] } },
-  // An island and the renderer of @getforma/a2ui each use parts of @getforma/core that the other does not. Together
-  // this route has about 30,300 B gzip of core, where a page may have 28,420 by default. The application allows it here.
-  sizeBudgets: { version: 1, routes: { '/list': { forma: { error: 31_000 } } } },
+  routes: { '/list': { js: ['list', 'assistant'], css: ['app'] } },
   // This application draws with the Basic Catalog alone. Its name here brings the compiled views of that catalog
   // into the manifest, where the server finds them. An application with a catalog of its own names its catalog.ts.
   catalogs: ['@getforma/a2ui/basic'],

@@ -4,7 +4,7 @@
 // the response on its way.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
@@ -118,6 +118,20 @@ test('with scripts off, the first response shows the list, and it is stored nowh
   assert.equal(html.split('<script type="application/json">').length - 1, 1, 'one block, which is data');
   assert.deepEqual([...writer.problems, ...reader.problems], []);
   await Promise.all([writer.context.close(), reader.context.close()]);
+});
+
+test('the page has one script and no island, and the route stays within the sizes of every page', async () => {
+  const read = file => JSON.parse(readFileSync(new URL(`served-page/out/dist/${file}`, import.meta.url), 'utf8'));
+  const { js, ir } = read('manifest.json').routes['/list'];
+  assert.match(js.join(' '), /^assistant\.\w+\.js$/);
+  assert.match(ir, /^list\./);
+  const [size] = read('size-report.json').routes;
+  assert.equal(size.class, 'page-script');
+  assert.deepEqual([size.exceeded, Object.values(size.budget.metrics).map(({ source }) => source).filter(source => source === 'route' || source === 'application')], [[], []], 'and no limit of its own');
+
+  const html = await (await fetch(`${server.origin}/list`)).text();
+  assert(!html.includes('data-forma-island'), html);
+  assert.deepEqual([...html.matchAll(/<script type="module" nonce="[^"]+" src="\/_assets\/([^"]+)"/g)].map(([, file]) => file), js);
 });
 
 test('with scripts on, the page takes every served node over, and the first press keeps the rows it was served with', async () => {
@@ -272,7 +286,7 @@ test('what a person types never goes into the address, and the form works while 
   assert.equal(slow.page.url(), `${server.origin}/list`);
   assert.equal(await slow.field(), 'private words');
   letScriptIn();
-  // Enter sends them once the island is live.
+  // Enter sends them once the script listens.
   await slow.page.waitForSelector('form button:enabled');
   await slow.settled(() => slow.page.press('#words', 'Enter'));
   assert.deepEqual(await slow.rows(), ['private words']);
