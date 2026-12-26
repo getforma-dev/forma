@@ -1,7 +1,7 @@
 // The page of the board: a place for the figures and the table, what was said, and a field to ask.
 import { activateIslands, createSignal, h, mount } from '@getforma/core';
 import { selectMessages } from '@getforma/ag-ui';
-import { hydrateSurfaces } from '@getforma/a2ui/adopt';
+import { hydrateWhenReady } from '@getforma/a2ui/adopt';
 import { basicCatalog } from '@getforma/a2ui/basic';
 import { conversation, tellPerson } from '@getforma/a2ui/conversation';
 import { dataCatalog } from '@getforma/a2ui-data';
@@ -13,7 +13,7 @@ const talk = conversation({
   // A press on a heading of the table, or on its button for more rows, goes to the agent like every press.
   catalogs: [basicCatalog, dataCatalog],
   place: main.querySelector('[data-forma-place]'),
-  hydrate: hydrateSurfaces,
+  hydrate: hydrateWhenReady,
   tell: tellPerson(main.querySelector('#notice')!),
 });
 // What was said, beside the board. Every word is a text node.

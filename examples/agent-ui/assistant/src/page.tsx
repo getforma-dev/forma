@@ -1,7 +1,7 @@
 // The page of the assistant: a place for its screens, what was said, its question, and a field to talk.
 import { activateIslands, createSignal, h, mount } from '@getforma/core';
 import { selectMessages } from '@getforma/ag-ui';
-import { hydrateSurfaces } from '@getforma/a2ui/adopt';
+import { hydrateWhenReady } from '@getforma/a2ui/adopt';
 import { basicCatalog } from '@getforma/a2ui/basic';
 import { askYesOrNo, conversation, tellPerson } from '@getforma/a2ui/conversation';
 import { inspect } from '@getforma/a2ui/inspector';
@@ -11,7 +11,7 @@ const talk = conversation({
   url: '/agent',
   catalogs: [basicCatalog],
   place: main.querySelector('[data-forma-place]'),
-  hydrate: hydrateSurfaces,
+  hydrate: hydrateWhenReady,
   tell: tellPerson(main.querySelector('#notice')!, { waiting: 'The assistant is still working on what was asked before.' }),
 });
 // The agent asks before it cancels. The question is its own, and the two buttons are the page's.

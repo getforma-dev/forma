@@ -14,7 +14,6 @@ import { ROOT, STARTER, buildServer, run, serve, stopServers, takeStarter, targe
 const NAME = 'bill-split';
 /** A key for the stand-in. It opens nothing anywhere. */
 const KEY = 'stand-in-key-that-opens-nothing';
-const BASIC = 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
 let app;
 let browser;
 let rules;
@@ -200,14 +199,15 @@ test('every excerpt of the README stands in a file of the starter, and a person 
   assert(lines(STARTER, beside) < lines(minimal, theirs), `${lines(STARTER, beside)} lines, and minimal has ${lines(minimal, theirs)}`);
 });
 
-/** What the stand-in draws when it is asked: a screen of the Basic Catalog, with a button. */
-const drawn = text => JSON.stringify({ messages: [{ version: '1.0', createSurface: { surfaceId: 'answer', catalogId: BASIC, components: [
+/** What the stand-in answers when it is asked for a new screen: the components of one, with a button. */
+const drawn = text => JSON.stringify({ components: [
   { id: 'root', component: 'Column', children: ['title', 'round'] },
   { id: 'title', component: 'Text', text },
   { id: 'round', component: 'Button', child: 'round_label', action: { event: { name: 'round_up' } } },
   { id: 'round_label', component: 'Text', text: 'Round up' },
-] } }] });
-const changed = text => JSON.stringify({ messages: [{ version: '1.0', updateComponents: { surfaceId: 'answer', components: [{ id: 'title', component: 'Text', text }] } }] });
+] });
+/** And for a change to the screen that is up: the one component that changes. */
+const changed = text => JSON.stringify({ components: [{ id: 'title', component: 'Text', text }] });
 /** Everything that a request says, each block of its last turn as a line. */
 const last = body => body.messages.at(-1).content.map(block => block.text ?? '').join('\n');
 /** What this test has said, so that the stand-in can tell a person's sentence from what the kit says of the surface. */

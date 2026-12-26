@@ -1,6 +1,6 @@
 import { activateIslands, createSignal, h, mount } from '@getforma/core';
 import { selectMessages } from '@getforma/ag-ui';
-import { hydrateSurfaces } from '@getforma/a2ui/adopt';
+import { hydrateWhenReady } from '@getforma/a2ui/adopt';
 import { basicCatalog } from '@getforma/a2ui/basic';
 import { conversation, tellPerson } from '@getforma/a2ui/conversation';
 import { inspect } from '@getforma/a2ui/inspector';
@@ -12,7 +12,7 @@ const talk = conversation({
   url: '/agent',
   catalogs: [basicCatalog],
   place: main.querySelector('[data-forma-place]'),
-  hydrate: hydrateSurfaces,
+  hydrate: hydrateWhenReady,
   // One sentence for the person when something did not work, in the element with role="status".
   tell: tellPerson(main.querySelector('#notice')!),
 });

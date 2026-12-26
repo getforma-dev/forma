@@ -20,8 +20,8 @@ export const result = await build({
   routes: { '/': { js: ['page'], css: ['app'] } },
   // Both catalogs: their compiled views go to the server, and the document of Forma Data into the output.
   catalogs: ['@getforma/a2ui/basic', '@getforma/a2ui-data'],
-  // A page with a conversation is over what a route may load by default, until FORMA-616 takes the matcher for
-  // patterns off every page that has none.
-  sizeBudgets: { version: 1, routes: { '/': { forma: { error: 31_000 }, agentUi: { error: 71_000 } } } },
+  // What few pages need is a file of its own, which a page asks for when it needs it. Without this line all of it
+  // is in the script of the page, and that is larger than a route may load.
+  codeSplitting: true,
   ...(process.argv.includes('--watch') ? { watch: true } : {}),
 });

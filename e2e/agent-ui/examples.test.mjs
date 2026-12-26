@@ -11,7 +11,6 @@ import { startModel } from './model-server.mjs';
 import { ROOT, run, serve, stopServers, targetDir } from './starter.mjs';
 
 const EXAMPLES = join(ROOT, 'examples/agent-ui');
-const BASIC = 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
 let browser;
 let model;
 const binaries = {};
@@ -330,8 +329,8 @@ test('the board: its server holds a column that a page names to the columns of t
 
 test('both examples take a model the way the starter does: the assistant has it write the second screen, and the board a note', { timeout: 900_000 }, async () => {
   const withModel = build(['forma-example-assistant/model', 'forma-example-board/model']);
-  const drawn = (surfaceId, text) => JSON.stringify({ messages: [{ version: '1.0', createSurface: { surfaceId, catalogId: BASIC, components: [{ id: 'root', component: 'Column', children: ['title'] }, { id: 'title', component: 'Text', text }] } }] });
-  model = await startModel({ key: 'stand-in-key-that-opens-nothing', answer: body => ({ input: drawn(body.messages.at(-1).content.some(({ text }) => /surface "year"/.test(text)) ? 'year' : 'note', 'Written by the stand-in') }) });
+  const drawn = JSON.stringify({ components: [{ id: 'root', component: 'Column', children: ['title'] }, { id: 'title', component: 'Text', text: 'Written by the stand-in' }] });
+  model = await startModel({ key: 'stand-in-key-that-opens-nothing', answer: () => ({ input: drawn }) });
   const env = { ANTHROPIC_API_KEY: 'stand-in-key-that-opens-nothing', ANTHROPIC_BASE_URL: model.origin };
   for (const [example, words, surface] of [['assistant', 'what does a year cost', 'year'], ['board', 'is it going to rain', 'note']]) {
     const server = await serve(withModel[example], env);
