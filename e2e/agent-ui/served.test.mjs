@@ -135,33 +135,74 @@ test('the page has one script and no island, and the route stays within the size
   assert.deepEqual([...html.matchAll(/<script type="module" nonce="[^"]+" src="\/_assets\/([^"]+)"/g)].map(([, file]) => file), js);
 });
 
-test('the script in the README of @getforma/a2ui can grow, with the size line that both READMEs give', async () => {
-  const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
-  const served = read('packages/a2ui/README.md').split('\n## A page that arrives drawn\n')[1].split('\n## ')[0];
-  const [, script] = served.match(/^```ts\n(.*?)^```$/ms);
-  // What an application adds: a line of its own, 6,000 characters of its own text, and the forms for the agent's questions.
-  const words = Array.from({ length: 600 }, (_, index) => createHash('sha256').update(`${index}`).digest('hex').slice(0, 10)).join('');
-  const own = `import { renderInterrupts } from '@getforma/a2ui/approvals';\n${script}\nconsole.log('ready', ${JSON.stringify(words)}, renderInterrupts);\n`;
-  const folder = new URL('served-page/out/readme/', import.meta.url);
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(new URL('assistant.ts', folder), own);
+const readText = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+const GUIDE = readText('packages/a2ui/README.md').split('\n## A page that arrives drawn\n')[1].split('\n## ')[0];
+const GUIDES = [['a2ui', GUIDE], ['forma-a2ui', readText('crates/forma-a2ui/README.md')]];
+const README = new URL('served-page/out/readme/', import.meta.url);
 
-  for (const [name, section] of [['a2ui', served], ['forma-a2ui', read('crates/forma-a2ui/README.md')]]) {
-    const [line, route] = section.match(/sizeBudgets: \{ version: 1, routes: \{ '([^']+)': \{ agentUi: \{ error: [\d_]+ \} \} \} \}/) ?? [];
-    assert(line, `the README of ${name} gives the line`);
-    // The limits of an application, also where this repository's own are set. A build over its limit throws.
-    execFileSync(process.execPath, ['--input-type=module', '-e', `
-      import { build } from '@getforma/build';
-      await build({
-        app: 'readme', outputDir: 'out/readme/${name}', ssr: true, ${line},
-        entryPoints: [{ entry: 'src/list.tsx', outfile: 'list.js' }, { entry: 'out/readme/assistant.ts', outfile: 'assistant.js', ssr: false }],
-        cssEntries: [{ input: 'src/app.css', outfile: 'app.css' }],
-        routes: { '${route}': { js: ['list', 'assistant'], css: ['app'] } },
-      });
-    `], { cwd: new URL('served-page/', import.meta.url), env: { ...process.env, FORMA_SIZE_POLICY: 'application' }, stdio: ['ignore', 'ignore', 'inherit'] });
-    const [size] = JSON.parse(readFileSync(new URL(`${name}/size-report.json`, folder), 'utf8')).routes;
+/** Writes the README's script with what an application adds: a line of its own, 6,000 characters of its own text, and the forms for the agent's questions. */
+function writeGrownScript() {
+  const [, script] = GUIDE.match(/^```ts\n(.*?)^```$/ms);
+  const words = Array.from({ length: 600 }, (_, index) => createHash('sha256').update(`${index}`).digest('hex').slice(0, 10)).join('');
+  mkdirSync(README, { recursive: true });
+  writeFileSync(new URL('assistant.ts', README), `import { renderInterrupts } from '@getforma/a2ui/approvals';\n${script}\nconsole.log('ready', ${JSON.stringify(words)}, renderInterrupts);\n`);
+}
+
+/**
+ * Builds a page with these options, under the limits of an application, also where this repository's own are set. A build
+ * over its limit throws, with what it said. Returns the route's row of the size report.
+ */
+function buildPage(name, { page = 'src/list.tsx', scripts = ['assistant'], route, options }) {
+  execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { build } from '@getforma/build';
+    await build({
+      app: 'readme', outputDir: 'out/readme/${name}', ssr: true, ${options},
+      entryPoints: [{ entry: '${page}', outfile: 'list.js' }, ...${JSON.stringify(scripts)}.map(name => ({ entry: 'out/readme/' + name + '.ts', outfile: name + '.js', ssr: false }))],
+      cssEntries: [{ input: 'src/app.css', outfile: 'app.css' }],
+      routes: { '${route}': { js: ${JSON.stringify(['list', ...scripts])}, css: ['app'] } },
+    });
+  `], { cwd: new URL('served-page/', import.meta.url), env: { ...process.env, FORMA_SIZE_POLICY: 'application' }, stdio: ['ignore', 'ignore', 'pipe'] });
+  return JSON.parse(readFileSync(new URL(`${name}/size-report.json`, README), 'utf8')).routes[0];
+}
+
+test('the script in the README of @getforma/a2ui can grow, with the size line that both READMEs give', () => {
+  writeGrownScript();
+  for (const [name, guide] of GUIDES) {
+    const [options, route] = guide.match(/sizeBudgets: \{ version: 1, routes: \{ '([^']+)': \{ agentUi: \{ error: [\d_]+ \} \} \} \}/) ?? [];
+    assert(options, `the README of ${name} gives the line`);
+    const size = buildPage(name, { route, options });
     const { source, severity } = size.budget.metrics.agentUi;
     assert.deepEqual([size.class, source, severity === 'error'], ['page-script', 'route', false]);
+  }
+});
+
+test('a page with an island beside the surface builds in both ways that the READMEs give, and not with two copies of core', () => {
+  writeGrownScript();
+  const page = readText('e2e/agent-ui/served-page/src/list.tsx')
+    .replace('import { h, mount }', 'import { activateIslands, createSignal, h, mount }')
+    .replace('function ListPage', 'function More() {\n  const [count, setCount] = createSignal(0);\n  return <button onClick={() => setCount(count() + 1)}>{() => count()}</button>;\n}\nfunction ListPage')
+    .replace('<h1>Shopping</h1>', '<h1>Shopping</h1><More />')
+    .replace(/^mount\(/m, 'await activateIslands({ More });\nmount(');
+  writeFileSync(new URL('island.tsx', README), page);
+  writeFileSync(new URL('both.tsx', README), `import './assistant';\n${page}`);
+
+  for (const [name, guide] of GUIDES) {
+    const row = guide.split('\n').find(line => line.startsWith('| An island beside the surface |')) ?? '';
+    const [limits, route] = row.match(/sizeBudgets: \{ version: 1, routes: \{ '([^']+)': \{ forma: \{ error: [\d_]+ \}, agentUi: \{ error: [\d_]+ \} \} \} \}/) ?? [];
+    const [split] = row.match(/codeSplitting: true/) ?? [];
+    const [more] = row.match(/forma: \{ error: [\d_]+ \}(?=` \|$)/) ?? [];
+    assert(limits && split && more, `the README of ${name} gives the lines`);
+    const island = 'out/readme/island.tsx';
+
+    const shared = buildPage(`${name}-split`, { page: island, route, options: `${split}, ${limits}` });
+    const single = buildPage(`${name}-one`, { page: 'out/readme/both.tsx', scripts: [], route, options: limits.replace(/forma: \{[^}]*\}/, more) });
+    for (const { class: kind, budget: { metrics } } of [shared, single]) {
+      assert.deepEqual([kind, metrics.forma.source, metrics.agentUi.source], ['islands', 'route', 'route']);
+      assert(![metrics.forma, metrics.agentUi].some(({ severity }) => severity === 'error'));
+    }
+    // Without the line the build stops, so the READMEs do not ask for a limit that nobody needs.
+    assert(Math.min(shared.forma.gzip, single.forma.gzip) > 28_420, `${shared.forma.gzip} and ${single.forma.gzip}`);
+    assert.throws(() => buildPage(`${name}-two`, { page: island, route, options: limits }), ({ stderr }) => /BUILD-819/.test(stderr) && /Forma code/.test(stderr));
   }
 });
 

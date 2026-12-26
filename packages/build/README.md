@@ -744,7 +744,9 @@ sent, also not what it imports, so a script that only the page's entry imports d
 not run. The script gets what any script of a page gets: the nonce, its digest, the
 preloads and the service worker. The route's class is `page-script`, and all of its
 bytes count. Several scripts are allowed. Without `codeSplitting` each has its own
-copy of what it uses.
+copy of what it uses. A page with an island can name scripts in the same way. Its own
+entry is then sent too, so set `codeSplitting: true`, or the route holds
+`@getforma/core` twice, which can take it over its limit.
 
 With `catalogs`, the build warns when a page has a place for a surface
 (`data-forma-place`) and no script: a surface there would be shown and never become
