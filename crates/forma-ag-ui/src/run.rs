@@ -113,7 +113,7 @@ impl<E: std::error::Error> std::error::Error for RunError<E> {}
 /// # }
 /// ```
 ///
-/// ```compile_fail,E0515
+/// ```compile_fail,E0716
 /// # fn leak(error: std::io::Error) -> forma_ag_ui::MetaValue {
 /// error.to_string().as_str().into()
 /// # }
