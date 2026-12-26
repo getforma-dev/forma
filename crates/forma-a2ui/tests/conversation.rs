@@ -1928,7 +1928,7 @@ struct Slips {
 async fn a_state_that_does_not_read_back_is_refused_and_the_thread_keeps_the_one_it_has() {
     let app = Small::<Slips>::new(
         |state, words| match words {
-            "divide" => state.average = 0.0 / 0.0,
+            "divide" => state.average = f64::NAN,
             "empty" => state.names.clear(),
             name => {
                 state.names.push(name.to_owned());
