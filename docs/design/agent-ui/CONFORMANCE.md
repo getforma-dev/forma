@@ -146,16 +146,16 @@ Each must find no difference:
 | Surfaces | All | Written by the server | The same HTML | Taken over | The same afterwards |
 |---|---|---|---|---|---|
 | The gallery | 154 | 151 | 151 | 151 | 151 |
-| Upstream's examples | 43 | 42 | 42 | 42 | 42 |
-| Upstream's cases for a renderer, after each step | 37 | 24 | 24 | 24 | 24 |
+| Upstream's examples | 43 | 43 | 43 | 43 | 43 |
+| Upstream's cases for a renderer, after each step | 37 | 29 | 29 | 29 | 29 |
 | The catalogs of an application | 16 | 16 | 16 | 16 | 16 |
 | The gallery of Forma Data | 27 | 27 | 27 | 27 | 27 |
 | What random surfaces found, made small | 15 | 15 | 15 | 15 | 15 |
 | Random surfaces | 240 | 240 | 240 | 240 | 240 |
-| All | 532 | 515 | 515 | 515 | 515 |
+| All | 532 | 521 | 521 | 521 | 521 |
 
 - The page of the gate starts with what reads a pattern loaded, as a page does that asks for it before it takes over ([SSR.md](SSR.md) section 4.2). The gate is about what the two sides draw, and `packages/a2ui/e2e/pattern-file.spec.ts` holds a page that waits for the file.
-- The server writes only a surface that is whole. The others are surfaces that are still arriving, that hold components nobody refers to, or that need a catalog, a component or a function that is not there.
+- The server writes only a surface that is whole. The others are surfaces that are still arriving, or that need a catalog, a component or a function that is not there. A component that nobody refers to is in none of the HTML, on either side (FORMA-603).
 - **Random surfaces** are made from the documents of three catalogs, with bindings, templates with and without keys, checks, calls in calls, states, choices, and texts in several scripts and with markup in them. The number of one is its seed. Each run takes the first 240. `FORMA_PARITY=1000` takes a thousand, or any other number. A surface with a difference is made as small as it goes before it is reported.
 - **The comparisons can fail.** A test puts faults into the HTML and into the page: an attribute more, less or other, a text, a marker, an order, a key, a node, or what stands in a field. The first comparison finds 710, the second 762 and the third 222, and none is missed. Each judges as it does for the gate. Core keeps three kinds by its contract, so the second cannot find them: an attribute that the page does not describe and rows in another order are found by the third, and rows without a key by the first.
 - **Only the first comparison sees a wrong attribute that the page puts right**, such as an `aria-description`: core does not compare what the page does not describe. Until the page takes over, and with scripts off, a person is told the wrong thing. So the first comparison does not take what the page writes later for a reason, and a second test holds it to every attribute of every surface that somebody wrote: less, other, or one more, 34,237 faults in all.
@@ -184,19 +184,19 @@ Each must find no difference:
 |---|---|---|---|
 | Amount | 2 | 1 | an element |
 | AudioPlayer | 12 | 0 | `aria-labelledby`, `data-state`, `hidden`, `lang`, `src`, a text |
-| Button | 97 | 90 | `aria-describedby`, `aria-description`, a text |
-| Card | 117 | 117 | Nothing |
+| Button | 103 | 96 | `aria-describedby`, `aria-description`, a text |
+| Card | 124 | 124 | Nothing |
 | CheckBox | 17 | 16 | `aria-describedby`, `aria-description` |
 | ChoicePicker | 27 | 0 | `aria-describedby`, `aria-description`, `aria-label`, `aria-labelledby`, `checked`, `id` |
-| Column | 171 | 171 | Nothing |
-| DateTimeInput | 16 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `max`, `min`, `value`, a text |
+| Column | 183 | 183 | Nothing |
+| DateTimeInput | 18 | 1 | `aria-describedby`, `aria-description`, `aria-invalid`, `max`, `min`, `value`, a text |
 | Divider | 26 | 26 | Nothing |
 | Entry | 2 | 1 | a text |
 | Figure | 16 | 0 | `data-direction`, `data-tone`, `lang`, a text |
-| Icon | 131 | 129 | `aria-hidden`, `d` |
+| Icon | 132 | 130 | `aria-hidden`, `d` |
 | Image | 57 | 1 | `alt`, `data-state`, `src` |
 | Level | 1 | 0 | `step` |
-| List | 16 | 16 | Nothing |
+| List | 17 | 17 | Nothing |
 | Modal | 14 | 8 | `role`, `tabindex` |
 | Panels | 2 | 2 | Nothing |
 | PeriodPicker | 1 | 1 | Nothing |
@@ -204,15 +204,15 @@ Each must find no difference:
 | Player | 1 | 1 | Nothing |
 | Popup | 1 | 1 | Nothing |
 | Reference | 1 | 1 | Nothing |
-| Row | 173 | 173 | Nothing |
+| Row | 174 | 174 | Nothing |
 | Sections | 1 | 1 | Nothing |
 | Sheet | 2 | 1 | `hidden` |
 | Slider | 13 | 0 | `aria-describedby`, `aria-description`, `aria-valuetext`, `data-empty`, `step` |
 | SummaryTable | 1 | 1 | Nothing |
 | Table | 13 | 0 | `hidden`, `lang`, a text |
 | Tabs | 10 | 0 | `aria-controls`, `aria-labelledby`, `id` |
-| Text | 579 | 543 | a text |
-| TextField | 35 | 24 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
+| Text | 605 | 569 | a text |
+| TextField | 40 | 29 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
 | Trend | 1 | 0 | an element |
 | Video | 11 | 1 | `data-state`, `hidden`, `lang`, `poster`, `src`, a text |
 

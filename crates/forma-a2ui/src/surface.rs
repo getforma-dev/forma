@@ -55,6 +55,9 @@ pub struct Surface {
     send_data_model: bool,
     /// The ids of the components, in the order they were given.
     components: Vec<String>,
+    /// It was made of messages. One of them may have left a component behind that the root does not reach any more,
+    /// and no message can delete one.
+    is_of_messages: bool,
     /// A page with this one surface.
     page: Validator,
 }
@@ -72,6 +75,7 @@ impl Surface {
             catalogs: catalogs.to_vec(),
             send_data_model: false,
             components: Vec::new(),
+            is_of_messages: false,
             page: Validator::new(catalogs.to_vec(), ValidationConfig::outgoing()),
         };
         let empty = surface.creation();
@@ -126,6 +130,7 @@ impl Surface {
                     let mut ordered = catalogs.to_vec();
                     ordered.sort_by_key(|catalog| Some(catalog.id()) != named);
                     let mut surface = Self::new(id.unwrap_or_default(), &ordered)?;
+                    surface.is_of_messages = true;
                     surface.components_of(body)?;
                     if let Some(data) = body.get("dataModel") {
                         surface.data("/", data.clone())?;
@@ -262,7 +267,9 @@ impl Surface {
     /// # Errors
     ///
     /// Every reason a page would refuse it, with every rule of [`ValidationConfig::strict`] held: a missing
-    /// root, a child that is not there, a component that nothing names.
+    /// root, a child that is not there, a component that nothing names. The last one is let through in a surface that
+    /// was made [of messages](Self::from_messages): an update may have left it behind, a page still has it, and a later
+    /// update may name it again. No page draws it until then.
     pub fn paint(&self) -> Result<AgentToRendererMessage, Vec<Problem>> {
         let mut body = self.creation();
         let components = self.components.iter().filter_map(|id| self.get(id));
@@ -272,7 +279,11 @@ impl Surface {
             body["dataModel"] = data;
         }
         let message = message("createSurface", body);
-        Validator::new(self.catalogs.clone(), ValidationConfig::strict()).check(&message)?;
+        let rules = ValidationConfig {
+            allow_orphan_components: self.is_of_messages,
+            ..ValidationConfig::strict()
+        };
+        Validator::new(self.catalogs.clone(), rules).check(&message)?;
         typed(message)
     }
 
@@ -355,6 +366,7 @@ impl Surface {
             catalogs: ordered,
             send_data_model: held.sends_data_model(),
             components,
+            is_of_messages: true,
             page,
         })
     }

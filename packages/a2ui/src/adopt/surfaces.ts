@@ -7,6 +7,7 @@ import { createEffect, createSignal, h, hydrateIsland } from '@getforma/core';
 import { loadCalled } from '../engine/check.js';
 import { isObject, nestsDeeper, own } from '../engine/json.js';
 import { MAX_NESTING } from '../engine/limits.js';
+import { JUDGED } from '../engine/judged.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import { CONTENT } from '../renderer/dialog.js';
 import { drawRoot, type Position, type View } from '../renderer/kernel.js';
@@ -246,6 +247,7 @@ export function hydrateSurfaces(
       frame.inert = surface === undefined;
       continue;
     }
+    processor[JUDGED](surfaceId);
     const { messageId, locale, timeZone, mediaOrigins, computed } = block;
     if (typeof messageId === 'string') entry.paint = { messageId, messages: block.messages };
     // 3. As texts, and the list as a set of texts.

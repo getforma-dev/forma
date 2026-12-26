@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- A surface that was made of messages is painted and written as HTML also when an update left a component behind in it that nothing names any more. The HTML does not have it, and the paint beside it does, because a later update may name it again. In a surface that you build yourself it is refused, as before (FORMA-603).
 - A conversation whose run may send no more in the middle of a surface takes that surface back to what it was before (FORMA-598).
 - A model draws with several catalogs in one screen (FORMA-605). `ModelKit::with_catalog` adds a catalog beside the surface's, and `ModelKit::catalogs` is what the page's `Validator` is made with. A model names a component and a function and no catalog: the kit writes `@catalogId` and `catalogId` from the name, and two catalogs that give one name to two things are refused when the kit is made. A kit of one catalog tells its model what it told before. **A model that writes `@catalogId` is refused now**, also when it names the kit's own catalog.
 - `Drawing::with_dataset` and `Drawing::with_figure` place a table and a figure of the module `dataset` at `/app/<name>`, with one sentence. In place of the shape a model gets one line: the sentence, the headings with their kinds, units and order, and how many rows there are of how many. No cell is told. Measured in [`evals/agent-ui`](../../evals/agent-ui/README.md): 100 runs of three models on ten requests, every first answer valid, 92 with everything that the request is owed.
