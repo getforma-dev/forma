@@ -24,19 +24,17 @@ mod report;
 #[allow(unreachable_pub, dead_code)]
 mod screen;
 
-use std::collections::{BTreeMap, VecDeque};
-use std::sync::{Mutex, OnceLock};
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
-use forma_a2ui::agent::{
-    ModelRequest, Outcome, Piece, Provider, Recorded, Reply, ReplyParts, StreamingProvider,
-};
+use forma_a2ui::agent::Outcome;
 use forma_a2ui::{ValidationConfig, Validator};
 use serde_json::{json, Value};
 
 use corpus::{json_of, read, Corpus};
 use owed::{holds, plain, stands_in};
 use replay::{
-    asked, now, repairs_in_all, replay, replies, runs_of, told_in_all, waited, word, Ran,
+    asked, held, in_pieces, repairs_in_all, replay, runs_of, told_in_all, waited, Ran, Random,
 };
 use screen::{Screen, Stage};
 
@@ -973,17 +971,6 @@ fn the_schema_that_names_the_components_is_as_valid_as_the_whole_one() {
     assert_eq!(counts(&short), (105, 103, 105, 104));
 }
 
-/// What a surface holds, to compare two of them.
-fn held(page: &Validator, id: &str) -> Value {
-    let Some(surface) = page.surface(id) else {
-        return Value::Null;
-    };
-    let mut ids: Vec<&str> = surface.component_ids().collect();
-    ids.sort_unstable();
-    let components: Vec<_> = ids.iter().map(|id| surface.component(id)).collect();
-    json!({ "catalog": surface.catalog_id(), "returns": surface.sends_data_model(), "components": components, "data": surface.data() })
-}
-
 /// Rule 1. What `draw` returns is all that an application sends, so a page gets each message of it and has to take
 /// every one, and after a run that ended without a valid answer it gets nothing.
 #[test]
@@ -1077,55 +1064,6 @@ fn the_models_were_told_what_they_are_told_now() {
     );
 }
 
-/// A model whose first answer arrives in pieces, and whose repairs are whole.
-struct InPieces {
-    first: Mutex<VecDeque<Piece>>,
-    repairs: Recorded,
-}
-
-#[derive(Debug, PartialEq)]
-struct Lost;
-
-struct Pieces(VecDeque<Piece>);
-
-impl ReplyParts for Pieces {
-    type Error = Lost;
-
-    async fn next(&mut self) -> Result<Piece, Lost> {
-        self.0.pop_front().ok_or(Lost)
-    }
-}
-
-impl Provider for InPieces {
-    type Error = Lost;
-
-    async fn answer(&self, request: &ModelRequest<'_>) -> Result<Reply, Lost> {
-        self.repairs.answer(request).await.map_err(|_| Lost)
-    }
-}
-
-impl StreamingProvider for InPieces {
-    type Parts = Pieces;
-
-    async fn stream(&self, _: &ModelRequest<'_>) -> Result<Pieces, Lost> {
-        Ok(Pieces(std::mem::take(
-            &mut *self.first.lock().expect("no test panics with it"),
-        )))
-    }
-}
-
-/// xorshift64: the same places in every run of the test.
-struct Random(u64);
-
-impl Random {
-    fn below(&mut self, limit: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        usize::try_from(self.0 % limit.max(1) as u64).expect("below a usize")
-    }
-}
-
 /// The recorded answers through `stream`, the first one cut at random places: the loop judges them as `draw` does
 /// and the page ends with the same surface.
 #[test]
@@ -1134,90 +1072,10 @@ fn the_same_answers_in_random_pieces_end_in_the_same_surface() {
     let mut random = Random(0x0515_2026_1225);
     let (mut streams, mut early) = (0, 0);
     for (run, whole) in recorded().iter().zip(ran()) {
-        let request = whole.request;
-        let id = request.surface.as_str();
         // Few large pieces, then many small ones.
         for count in [4, 60] {
-            let mut answers = VecDeque::from(replies(run));
-            let first = answers.pop_front().expect("a first answer");
-            let mut pieces = VecDeque::new();
-            for call in &first.calls {
-                pieces.push_back(Piece::Call {
-                    name: call.name.clone(),
-                });
-                let bytes = call.arguments.as_bytes();
-                let mut cuts: Vec<usize> =
-                    (0..count).map(|_| random.below(bytes.len() + 1)).collect();
-                cuts.push(bytes.len());
-                cuts.sort_unstable();
-                let mut from = 0;
-                for end in cuts {
-                    pieces.push_back(Piece::Arguments(bytes[from..end].to_vec()));
-                    from = end;
-                }
-            }
-            pieces.push_back(Piece::End {
-                cut_off: first.cut_off,
-                usage: first.usage,
-            });
-            let model = InPieces {
-                first: Mutex::new(pieces),
-                repairs: Recorded::new(answers),
-            };
-            let (mut record, mut page) = (whole.before.clone(), whole.before.clone());
-            let mut attempts = Vec::new();
-            let drawing = corpus.drawing(request);
-            let mut given = 0;
-            let result = {
-                let mut stream = corpus.kit(request).streaming.stream(
-                    &model,
-                    &mut record,
-                    &drawing,
-                    &mut attempts,
-                );
-                loop {
-                    match now(stream.next()) {
-                        Ok(Some(messages)) => {
-                            for message in &messages {
-                                assert_eq!(
-                                    page.check(message),
-                                    Ok(()),
-                                    "{}: the page takes {message}",
-                                    whole.name
-                                );
-                            }
-                            given += 1;
-                        }
-                        Ok(None) => break Ok(()),
-                        Err(error) => break Err(error),
-                    }
-                }
-            };
-            let name = &whole.name;
-            assert_eq!(result.is_ok(), whole.valid(), "{name} in {count} pieces");
-            let outcomes = |attempts: &[forma_a2ui::agent::Attempt]| {
-                attempts
-                    .iter()
-                    .map(|attempt| word(&attempt.outcome))
-                    .collect::<Vec<_>>()
-            };
-            assert_eq!(
-                outcomes(&attempts),
-                outcomes(&whole.attempts),
-                "{name} in {count} pieces"
-            );
-            assert_eq!(
-                held(&record, id),
-                held(&whole.after, id),
-                "{name} in {count} pieces: the surface"
-            );
-            assert_eq!(
-                held(&page, id),
-                held(&whole.after, id),
-                "{name} in {count} pieces: what the page was sent"
-            );
             streams += 1;
-            early += usize::from(given > 1);
+            early += usize::from(in_pieces(corpus, run, whole, &mut random, count));
         }
     }
     println!("{streams} streams, {early} of them gave something before the end");

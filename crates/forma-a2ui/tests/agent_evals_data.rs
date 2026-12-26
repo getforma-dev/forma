@@ -25,15 +25,34 @@ mod report;
 #[allow(unreachable_pub, dead_code)]
 mod screen;
 
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use forma_a2ui::agent::{Message, Recorded, Reply, ToolCall};
+use forma_a2ui::agent::{Message, Outcome, Recorded, Reply, ToolCall};
 use serde_json::{json, Value};
 
-use corpus::{root, Corpus, DATA_REQUESTS};
+use corpus::{json_of, read, root, Corpus, DATA_REQUESTS};
 use owed::{holds, missing};
-use replay::now;
+use replay::{
+    asked, held, in_pieces, now, repairs_in_all, replay, runs_of, told_in_all, Ran, Random,
+};
 use screen::{Screen, Stage};
+
+/// The round with the text that ships: the requests that were open during the search, and the ones held back.
+const RECORDINGS: [&str; 2] = [
+    "evals/agent-ui/recording/data-open.jsonl",
+    "evals/agent-ui/recording/data-held.jsonl",
+];
+
+/// The last round of the search, on two of the open requests. Its text was the one that ships, so its first answers
+/// count for the second rule of the bar.
+const SEARCH: &str = "evals/agent-ui/recording/data-search.jsonl";
+
+/// The bar of gate G6 without its rule about seconds, in percent of the runs, on at least so many runs.
+const VALID_AT_ONCE: f64 = 95.0;
+const VALID_AFTER_REPAIRS: f64 = 98.0;
+const EVERYTHING_OWED: f64 = 90.0;
+const RUNS: usize = 100;
 
 fn corpus() -> &'static (Corpus, Stage) {
     static CORPUS: OnceLock<(Corpus, Stage)> = OnceLock::new();
@@ -412,4 +431,258 @@ fn a_model_is_told_one_line_for_each_table_and_figure_of_a_request_and_none_of_i
             );
         }
     }
+}
+
+fn recorded() -> &'static Vec<Value> {
+    static RUNS: OnceLock<Vec<Value>> = OnceLock::new();
+    RUNS.get_or_init(|| {
+        let files = RECORDINGS.iter();
+        files.flat_map(|file| runs_of(&read(file))).collect()
+    })
+}
+
+fn ran() -> &'static Vec<Ran<'static>> {
+    static RAN: OnceLock<Vec<Ran<'static>>> = OnceLock::new();
+    RAN.get_or_init(|| {
+        let (corpus, stage) = corpus();
+        let runs = recorded().iter();
+        runs.map(|run| replay(corpus, stage, run)).collect()
+    })
+}
+
+#[allow(clippy::cast_precision_loss)] // a hundred runs
+fn percent(hits: usize, of: usize) -> f64 {
+    100.0 * hits as f64 / of as f64
+}
+
+#[test]
+fn the_recorded_answers_with_two_catalogs_meet_the_bar() {
+    let (corpus, stage) = corpus();
+    let ran = ran();
+    println!("{}", report::tables(ran, true));
+    let count = |holds: &dyn Fn(&Ran<'_>) -> bool| ran.iter().filter(|ran| holds(ran)).count();
+    let (runs, at_once, valid, served) = (
+        ran.len(),
+        count(&|ran| ran.valid_at_once()),
+        count(&|ran| ran.valid()),
+        count(&|ran| ran.serves()),
+    );
+    // Every run that was ever made with the text that ships counts for the first answers.
+    let search: Vec<Value> = runs_of(&read(SEARCH));
+    let search: Vec<Ran<'_>> = search
+        .iter()
+        .map(|run| replay(corpus, stage, run))
+        .collect();
+    let all = runs + search.len();
+    let all_at_once = at_once + search.iter().filter(|ran| ran.valid_at_once()).count();
+    assert!(runs >= RUNS, "{runs} runs are too few to say anything");
+    assert!(
+        percent(all_at_once, all) >= VALID_AT_ONCE,
+        "{all_at_once} of {all} first answers are valid"
+    );
+    assert!(
+        percent(valid, runs) >= VALID_AFTER_REPAIRS,
+        "{valid} of {runs} runs end in a valid answer"
+    );
+    assert!(
+        percent(served, runs) >= EVERYTHING_OWED,
+        "{served} of {runs} runs show everything that their request is owed"
+    );
+
+    // A request that no run serves has a cause that is not chance. Each model drew each request.
+    let mut by: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut models: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+    for one in ran {
+        *by.entry(one.request.id.as_str()).or_default() += usize::from(one.serves());
+        *models
+            .entry((one.request.id.as_str(), one.model.as_str()))
+            .or_default() += 1;
+    }
+    assert_eq!(by.len(), corpus.requests.len(), "every request was asked");
+    assert_eq!(models.len(), 3 * corpus.requests.len(), "of three models");
+    let never: Vec<&&str> = by
+        .iter()
+        .filter(|(_, served)| **served == 0)
+        .map(|(id, _)| id)
+        .collect();
+    assert!(never.is_empty(), "no run serves {never:?}");
+
+    // The README has these numbers. When one moves and the bar still holds, change it here and there.
+    assert_eq!((runs, at_once, valid, served), (100, 100, 100, 92));
+    assert_eq!((all, all_at_once), (112, 112));
+    assert_eq!(search.iter().filter(|ran| ran.serves()).count(), 12);
+    // What was not served: the smallest model, on two of the requests that were held back.
+    let missed: Vec<(&str, &str)> = ran
+        .iter()
+        .filter(|ran| !ran.serves())
+        .map(|ran| (ran.request.id.as_str(), ran.model.as_str()))
+        .collect();
+    let smallest = "claude-haiku-5-5";
+    assert_eq!(
+        missed,
+        [vec![("d06", smallest); 4], vec![("d09", smallest); 4]].concat()
+    );
+}
+
+/// Rule 1. What `draw` returns is all that an application sends: a page with both catalogs takes each message of it,
+/// and has the screen that was judged. No component of the second catalog goes out without its catalog.
+#[test]
+fn a_page_with_both_catalogs_takes_what_the_kit_wrote_from_each_recorded_answer() {
+    let (corpus, _) = corpus();
+    let mut of_the_second = 0;
+    for one in ran() {
+        let id = one.request.surface.as_str();
+        assert!(
+            one.valid(),
+            "{}: the recording has no run without a screen",
+            one.name
+        );
+        let kit = &corpus.kit(one.request).whole;
+        let mut page = one.before.clone();
+        for message in &one.sent {
+            assert_eq!(
+                page.check(message),
+                Ok(()),
+                "{}: a page takes {message}",
+                one.name
+            );
+        }
+        assert_eq!(page.complete(id), Ok(()), "{}", one.name);
+        assert_eq!(held(&page, id), held(&one.after, id), "{}", one.name);
+        let surface = page.surface(id).expect("the surface");
+        for component in surface
+            .component_ids()
+            .filter_map(|id| surface.component(id))
+        {
+            let kind = component["component"].as_str().unwrap_or_default();
+            let second = ["Table", "Figure"].contains(&kind);
+            let named = component.get("@catalogId").and_then(Value::as_str);
+            assert_eq!(
+                named,
+                second.then(|| kit.catalogs()[1].id()),
+                "{}: {component}",
+                one.name
+            );
+            of_the_second += usize::from(second);
+        }
+    }
+    assert!(
+        of_the_second > 150,
+        "{of_the_second} tables and figures were drawn"
+    );
+}
+
+/// No cell, in what the models of the recording were told: the first call of every run, and every repair.
+#[test]
+fn no_cell_of_a_placed_table_is_in_what_a_recorded_run_was_told() {
+    let (corpus, _) = corpus();
+    let mut calls = 0;
+    for run in recorded().iter().chain(&runs_of(&read(SEARCH))) {
+        let request = corpus.request(run["request"].as_str().expect("a request"));
+        let mut cells: Vec<String> = Vec::new();
+        for (_, _, table) in &request.tables {
+            for row in table.placed()["rows"].as_array().expect("rows") {
+                cells.push(row["name"].as_str().expect("a name").to_owned());
+                for cell in row["cells"].as_array().expect("cells") {
+                    cells.extend(cell.get("text").and_then(Value::as_str).map(str::to_owned));
+                    // A small number stands in any text. A large one is a cell and nothing else.
+                    let value = cell
+                        .get("value")
+                        .filter(|it| it.as_f64().is_some_and(|it| it >= 1000.0));
+                    cells.extend(value.map(Value::to_string));
+                }
+            }
+        }
+        for (_, _, figure) in &request.figures {
+            let placed = figure.placed();
+            let numbers = [&placed["value"], &placed["previous"]];
+            let large = numbers
+                .iter()
+                .filter(|it| it.as_f64().is_some_and(|it| it >= 1000.0));
+            cells.extend(large.map(|it| it.to_string()));
+        }
+        for asked in asked(corpus, run).1 {
+            calls += 1;
+            let said = asked.messages.iter().filter_map(|message| match message {
+                Message::User(text) | Message::Assistant(text) => Some(text.as_str()),
+                _ => None,
+            });
+            let told = format!("{}\n{}", asked.system, said.collect::<Vec<_>>().join("\n"));
+            for cell in &cells {
+                assert!(
+                    !told.contains(cell.as_str()),
+                    "{}: a model was told {cell}",
+                    run["run"]
+                );
+            }
+        }
+    }
+    assert!(calls >= 112, "{calls} calls");
+}
+
+/// The text that the recording answers is the text of today, or the recording says nothing about today's.
+#[test]
+fn the_models_of_the_recording_with_two_catalogs_were_told_what_they_are_told_now() {
+    let (corpus, _) = corpus();
+    let record = json_of("evals/agent-ui/recording/data-told.json");
+    let search = runs_of(&read(SEARCH));
+    let every: Vec<Value> = recorded().iter().chain(&search).cloned().collect();
+    for run in &every {
+        assert_eq!(
+            run["told"], record["told"],
+            "{}: recorded with another text than the rest",
+            run["run"]
+        );
+        assert!(
+            run["began"]
+                .as_u64()
+                .is_some_and(|began| began > 1_700_000_000),
+            "{}: when it began",
+            run["run"]
+        );
+    }
+    let names = |record: &Value| [record["told"].clone(), record["repairs"].clone()];
+    let now = [
+        json!(told_in_all(corpus)),
+        json!(repairs_in_all(corpus, &every)),
+    ];
+    let mut accepted = record["accepted"].as_array().into_iter().flatten();
+    let accepted = accepted.any(|accepted| {
+        let reason = accepted["reason"].as_str().unwrap_or_default();
+        names(accepted) == now && reason.split_whitespace().count() >= 3
+    });
+    let then = names(&record);
+    let [told, repairs] = &now;
+    assert!(
+        now == then || accepted,
+        "What a model with two catalogs is told has changed since the answers were recorded. `told` is the first call: the system text, the tool, a request, \
+         or what the kit says about a surface and the data. `repairs` is what it hears about a wrong answer. They are {told} and {repairs} now, and were {} and {}. \
+         Record again: evals/agent-ui/README.md, \"Recording again\". If only the wording changed, add {{\"told\": {told}, \"repairs\": {repairs}, \"reason\": \"...\"}} \
+         to \"accepted\" in evals/agent-ui/recording/data-told.json.",
+        then[0],
+        then[1]
+    );
+}
+
+/// The recorded answers through `stream`, the first one cut at random places: the loop judges them as `draw` does,
+/// the kit writes the same catalogs, and the page ends with the same surface.
+#[test]
+fn the_recorded_answers_with_two_catalogs_in_random_pieces_end_in_the_same_surface() {
+    let (corpus, _) = corpus();
+    let mut random = Random(0x0605_2026_1225);
+    let (mut streams, mut early) = (0, 0);
+    for (run, whole) in recorded().iter().zip(ran()) {
+        for count in [4, 60] {
+            streams += 1;
+            early += usize::from(in_pieces(corpus, run, whole, &mut random, count));
+        }
+    }
+    println!("{streams} streams, {early} of them gave something before the end");
+    assert_eq!(streams, 200);
+    assert!(early > streams / 2);
+    // None of these answers was refused, so one is made here: the loop is the one that the other recording holds.
+    assert!(ran().iter().all(|ran| ran
+        .attempts
+        .iter()
+        .all(|attempt| attempt.outcome == Outcome::Valid)));
 }
