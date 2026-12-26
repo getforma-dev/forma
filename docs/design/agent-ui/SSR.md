@@ -213,21 +213,24 @@ An application calls it once for a processor, in place of `renderSurfaces`. For 
 5. Set `adopting()` false. Now late bindings are computed, and `inPage` values, components without a view, replaced `impl`s and fallbacks are drawn. Then the edits are typed again, and `renderer/focus.ts` is told where the person is: it goes by events, and those were before the page ran.
 6. From here on it is `renderSurfaces`: a later surface is mounted, and a full paint puts a surface back where it stood.
 
-**A surface with a pattern needs one file first.** (F) The server works out `regex`, so what it wrote hangs on the answer: a Button that the rule holds back is written held back, with the reason. A page reads a pattern with a file of its own, which it loads with its first pattern (D57 in [ARCHITECTURE.md](ARCHITECTURE.md)). Until that is there the call is late, the page describes a Button that is free, and core refuses the HTML. So a page asks for the file before it takes over, when a surface in the document names the function:
+**A surface with a pattern needs one file first, and `hydrateWhenReady` waits for it.** (F) The server works out `regex`, so what it wrote hangs on the answer: a Button that the rule holds back is written held back, with the reason. A page reads a pattern with a file of its own, which it loads with its first pattern (D57 in [ARCHITECTURE.md](ARCHITECTURE.md)). Until that is there the call is late, the page describes something else, and core refuses the HTML. So `./adopt` has a second function, and it is the one that an application calls:
 
 ```ts
-const blocks = [...place.querySelectorAll('section[data-a2ui-surface] > script[type="application/json"]')];
-if (blocks.some(block => /"@call"\s*:\s*"regex"/.test(block.textContent ?? ''))) await basicCatalog.functions.regex?.load?.();
-const surfaces = hydrateSurfaces(processor, place, { label: 'Assistant' });
+// The same arguments, and the same answer when it settles
+export function hydrateWhenReady(processor, host, options?): Promise<ReturnType<typeof hydrateSurfaces>>;
+
+const surfaces = await hydrateWhenReady(processor, place, { label: 'Assistant' });
 ```
+
+It looks through the messages in the blocks for each function of the page's catalogs that has a file of its own (`FunctionEntry.load`), asks for those files, waits until each is there or is given up, and calls `hydrateSurfaces`. It finds a call as `@call` and inside a template, by the one rule that the engine has for a message (`loadCalled` in `engine/check.ts`).
 
 | | |
 |---|---|
-| What it costs | The takeover waits for one request, of 2,823 bytes gzip: 170 ms at 150 ms for each request, and about 590 ms on what Chrome calls "Slow 4G" (section 9.3 there). Until then the page is the server's: it can be read and typed in, what is typed is kept, and a press is lost, as it is before any takeover (4.4). A page without a pattern asks for nothing and waits for nothing |
-| Without the two lines | `html`: the page draws the surface itself, and shows the same once the rule is known. What a person typed before is lost |
+| What it costs | The takeover waits for one request, of 2,823 bytes gzip: 170 ms at 150 ms for each request, and about 590 ms on what Chrome calls "Slow 4G" (section 9.3 there). Until then the page is the server's: it can be read and typed in, what is typed is kept, and a press is lost, as it is before any takeover (4.4). A page without a pattern asks for nothing, and its surfaces are taken over in the same turn |
+| All surfaces of the call wait | Also one without a pattern. |
+| `hydrateSurfaces` alone | For a page whose surfaces never have a pattern, and for a caller that needs the answer at once. While the file is not there a surface with a pattern is refused with `html`: the page draws it itself and shows the same once the rule is known. What a person typed before is lost, and a button that the rule leaves free is held back for that time. Core's `FORMA_E_HYDRATE_VALUE` on the console does not name this cause |
 | The file does not come | `load` gives up after ten seconds at the latest, and never rejects. The page then takes over a rule that could not run. It says the rule's own sentence, which is what the server wrote if the rule had failed there |
-| Why `hydrateSurfaces` does not do it | It gives its answer at once, and one surface would have to wait while the others are taken over. That is for the call that owns the page's side of a served surface (FORMA-600) |
-| A build without `codeSplitting` | The file is part of the page's script, and is there one turn after it was asked for. The two lines cost nothing then, and are still needed |
+| A build without `codeSplitting` | The file is part of the page's script, and is there one turn after it was asked for. The wait costs nothing then, and is still needed |
 
 Steps 1 to 3 run for every frame before any is taken over, so the engine holds all the paints when the first tree is described. Steps 4 and 5 then run for one surface after the other, in one task. Nothing that step 5 writes is announced: the page starts to listen for news when it is done (D33 in [ARCHITECTURE.md](ARCHITECTURE.md)).
 

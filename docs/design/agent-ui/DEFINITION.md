@@ -259,7 +259,7 @@ A view is markup and bindings in the compiler's admitted subset ([subset.md](../
 | `object`, a list | Always there. An entry that is null is left out. So is a row that is not an object, has no key or repeats one, and a plain entry that is bound to a place where nothing is. In a list of booleans that one is `false`, as in a setting | absent fields; no entries |
 | `child`, `children`, a list of `child` | The drawn components. Place it as `{props.child}` inside an element, also when it is a field of a row | nothing |
 | `action` | `true` when the agent set it | `false` |
-| `checks: true` | `invalid`: a rule of severity `error` failed. `error`: the message of the first one. `hint`: the message of the first failed `warning` or `info` | `false`, empty and empty |
+| `checks: true` | `invalid`: a rule of severity `error` failed. On a component that has an action it is also true, with an empty `error`, while a rule is not known yet (D57 in [ARCHITECTURE.md](ARCHITECTURE.md)). `error`: the message of the first one. `hint`: the message of the first failed `warning` or `info` | `false`, empty and empty |
 | Always | `domId`, unique in the page | |
 
 - **What did not change is the same.** A view reads one value in one place, and only that place runs again when it changes. A list of plain values is the same list while it holds the same, an object is one object for good, and a row keeps its view for as long as its key is there, whatever the data does.

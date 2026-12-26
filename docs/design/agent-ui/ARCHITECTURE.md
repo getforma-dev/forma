@@ -47,7 +47,7 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
 
 **D1. The bridge imports types only.** A page that reads AG-UI without A2UI, or draws A2UI from another transport, loads one package. The bridge takes the client's store and events as arguments, so nothing but their types crosses.
 
-Entries. `@getforma/ag-ui`: `.` (the reader, the store and every event family, as named exports), `./forma` (the store as signals), `./testing`. `@getforma/a2ui`: `./engine` (`engine/` only, no DOM), `.` (`engine/`, `renderer/`), `./basic` (18 components and 14 functions), `./basic.css` (their stylesheet, which a page links and no script imports), `./views.json` (their compiled views, which a build copies for a server and no page loads, D42), `./ag-ui` (the bridge), `./approvals` (the forms for what an agent asks, for a page that has such an agent), `./adopt` (`hydrateSurfaces`, for a page that arrives drawn: [SSR.md](SSR.md)), and four that are never in a production page: `./define` (the vocabulary a catalog is declared in), `./build` (the generator, for Node), `./inspector` (the panel, D43) and `./testing`.
+Entries. `@getforma/ag-ui`: `.` (the reader, the store and every event family, as named exports), `./forma` (the store as signals), `./testing`. `@getforma/a2ui`: `./engine` (`engine/` only, no DOM), `.` (`engine/`, `renderer/`), `./basic` (18 components and 14 functions), `./basic.css` (their stylesheet, which a page links and no script imports), `./views.json` (their compiled views, which a build copies for a server and no page loads, D42), `./ag-ui` (the bridge), `./approvals` (the forms for what an agent asks, for a page that has such an agent), `./adopt` (`hydrateWhenReady` and `hydrateSurfaces`, for a page that arrives drawn: [SSR.md](SSR.md)), and four that are never in a production page: `./define` (the vocabulary a catalog is declared in), `./build` (the generator, for Node), `./inspector` (the panel, D43) and `./testing`.
 
 **D54. Forma Data is a fifth package, built as an application builds a catalog (FORMA-604, decided on 2026-12-25).** The approved plan named four packages. `@getforma/a2ui-data` is the fifth: private and on the 0.x line like the others, with `@getforma/a2ui` and `@getforma/core` as its peers. Its entries are `.` (`dataCatalog`, `createDataCatalog`), `./data.css`, `./views.json` and `./catalog.json`. [DATA-CATALOG.md](DATA-CATALOG.md) is its design, and section 10 there says what is built.
 
@@ -350,7 +350,7 @@ All paths are under `packages/a2ui/src/`.
 | `engine/processor.ts` | `MessageProcessor`: read, check, commit | FORMA-476; FORMA-554 adds the check phase, the settings per rule and `complete()`; FORMA-480 adds the wrapper and the protocol version of a catalog; FORMA-563 the budget of a call |
 | `engine/limits.ts` | Every engine cap of [SECURITY.md](SECURITY.md) section 6, as constants; `Work`, the count of what one processor's calls cost | FORMA-476; FORMA-563 adds `Work`; FORMA-565 adds the four caps on what a row of a template multiplies |
 | `engine/validation.ts` | `ValidationConfig`, the three presets, `settingsOf` | FORMA-477 |
-| `engine/check.ts` | The one reader of a table: `checkMessage` for messages and properties, `checkCall` for a call in a message and for one that runs, `refusalOf`, `references`, `describes`, `isBinding`. `dynamic.ts` and `functions.ts` import it | FORMA-477; FORMA-478 shares `checkCall`. FORMA-616: `checkMessage` asks for the file of each function that a component names (`FunctionEntry.load`, D57) |
+| `engine/check.ts` | The one reader of a table: `checkMessage` for messages and properties, `checkCall` for a call in a message and for one that runs, `refusalOf`, `references`, `describes`, `isBinding`. `dynamic.ts` and `functions.ts` import it | FORMA-477; FORMA-478 shares `checkCall`. FORMA-616 adds `loadCalled`, which asks for the file of each function that a message calls (`FunctionEntry.load`, D57), for the processor and for `adopt/surfaces.ts` |
 | `engine/topology.ts` | `ComponentTree`: composition, cycles, depth, drawn nodes, references, root | FORMA-554 |
 | `engine/dynamic.ts` | `Evaluation`, and `resolveDynamic`: literals, `@path`, `@@` keys, `@index`. `LATE`, the mark of a function that has no value yet, because it waits for the page or for a file of its own (D57), which no entry exports | FORMA-476; FORMA-478 adds `@call`; FORMA-511 adds `Evaluation.computed` |
 | `engine/expression.ts` | `parseTemplate`: the `${...}` template parser and its limits. Imported by `basic/functions.ts` only | FORMA-556 |
@@ -1000,7 +1000,7 @@ All paths are under `packages/a2ui/src/`.
 
 | File | One job | Owner |
 |---|---|---|
-| `adopt/surfaces.ts` | `hydrateSurfaces`, the entry `./adopt` ([SSR.md](SSR.md) 4.2). It reads the block, compares the settings, takes out what a person entered and enters it again, and hands the tree of `drawRoot` to core's `hydrateIsland` inside the frame that `renderer/mount.ts` wires. It holds no code that adopts or draws. It is no file of `renderer/`, which imports no way to draw an element or to take one over | FORMA-511 |
+| `adopt/surfaces.ts` | `hydrateSurfaces`, the entry `./adopt`, and `hydrateWhenReady`, which first waits for the files of the functions that the frames call (FORMA-616) ([SSR.md](SSR.md) 4.2). It reads the block, compares the settings, takes out what a person entered and enters it again, and hands the tree of `drawRoot` to core's `hydrateIsland` inside the frame that `renderer/mount.ts` wires. It holds no code that adopts or draws. It is no file of `renderer/`, which imports no way to draw an element or to take one over | FORMA-511 |
 | `basic/index.ts` | `basicCatalog`, `BASIC_CATALOG_ID`, and `createBasicCatalog`, which lays an application's replacements over the generated `parts` ([DEFINITION.md](DEFINITION.md) section 9). `createCatalog` over those, the functions, and `root`, which applies `weight` | FORMA-486; FORMA-488 |
 | `basic/catalog.ts` | `fromDocument` with upstream's document: the entries of [DEFINITION.md](DEFINITION.md) section 9. Runs in Node only | FORMA-488 |
 | `basic/{Text,Image,Icon,Divider,Video,AudioPlayer}.tsx` | The display set | FORMA-488 writes Text; FORMA-489 |
@@ -1873,47 +1873,47 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 
 | Group | In the proof | Allowance, gzip | Built |
 |---|---|---|---|
-| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300** | **14,037**, with every family but reasoning and subagents |
+| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300** | **14,038**, with every family but reasoning and subagents |
 | Transport, stop, timeouts, framing, limits, client | 4,695 | 2,400 | 3,102 |
 | Enforcement, its table for every event type, and the checker | 4,222. The generated table with `check.ts` is 8,576, and 2,470 gzip | 2,600 | 2,697 |
-| Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700 | 1,644 |
+| Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700 | 1,645 |
 | `chunks.ts` | new | 600 | 647 |
 | `json-patch.ts` | 3,635 | 1,500 | 825 |
-| `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500 | 1,601 |
-| `tools()`, the registry, consent, `parameters.ts` | new | 1,000 | 3,388: `families/tools.ts` 1,386, `tools.ts` 1,320, `parameters.ts` 624 |
-| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800** | **16,703** |
+| `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500 | 1,600 |
+| `tools()`, the registry, consent, `parameters.ts` | new | 1,000 | 3,386: `families/tools.ts` 1,386, `tools.ts` 1,320, `parameters.ts` 624 |
+| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800** | **16,785** |
 | JSON, pointer, data model | 4,081 | 1,600 | 1,660 |
-| Surface, component model, processor, catalog, the older keys | 6,702 | 3,000 | 3,301 |
-| `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message table and the checker | new | 3,600 | 7,430: the tree of `topology.ts` 3,227, `check.ts` 2,513, the checker 749, and the table |
-| Dynamic values, expressions, `functions.ts`, actions, `coerce.ts`, `address.ts` | 1,988 | 3,400 | 3,754 |
-| Reports, capabilities, metadata | 304 | 1,200 | 635 |
-| **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** | **18,877** |
-| Kernel, context, `media.ts`, child lists, mount | 5,946 | 4,000 | 9,202, with binding and checks, which are in `context.ts`, the key hint in `children.ts` (887), the bounds (708) and the dialogs (1,194) |
-| `compiled.ts`, `values.ts`, `gestures.ts`, `parts.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600 | 3,290, with the language and the time zone for a function of `derive` (21, FORMA-604), the handlers and the editing rule |
-| Accessibility, focus, fallbacks, statuses; and binding, checks and the editing rule | new | 2,500 | 6,221: `accessibility.ts` 2,130, `announce.ts` 1,818, `focus.ts` 1,251, and fallbacks, statuses and the words the rest |
-| **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** | **12,190** |
-| Tables for 18 components and 14 functions, and the catalog | new. 1,861 gzip as generated | 1,900 | 3,025 |
-| Display set | 1 of its 6 is in the proof | 2,200 | 3,187. Most of it is `richText`, with `markdown.ts`, which only a page that names it has: 1,950 by the measurement of FORMA-492. The default icons are 1,860 more, loaded with the first icon |
+| Surface, component model, processor, catalog, the older keys | 6,702 | 3,000 | 3,321 |
+| `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message table and the checker | new | 3,600 | 7,495: the tree of `topology.ts` 3,227, `check.ts` 2,513, the checker 749, and the table |
+| Dynamic values, expressions, `functions.ts`, actions, `coerce.ts`, `address.ts` | 1,988 | 3,400 | 3,746 |
+| Reports, capabilities, metadata | 304 | 1,200 | 638 |
+| **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** | **18,876** |
+| Kernel, context, `media.ts`, child lists, mount | 5,946 | 4,000 | 9,208, with binding and checks, which are in `context.ts`, the key hint in `children.ts` (887), the bounds (708) and the dialogs (1,194) |
+| `compiled.ts`, `values.ts`, `gestures.ts`, `parts.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600 | 3,282, with the language and the time zone for a function of `derive` (21, FORMA-604), the handlers and the editing rule |
+| Accessibility, focus, fallbacks, statuses; and binding, checks and the editing rule | new | 2,500 | 6,231: `accessibility.ts` 2,130, `announce.ts` 1,818, `focus.ts` 1,251, and fallbacks, statuses and the words the rest |
+| **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** | **12,192** |
+| Tables for 18 components and 14 functions, and the catalog | new. 1,861 gzip as generated | 1,900 | 3,027 |
+| Display set | 1 of its 6 is in the proof | 2,200 | 3,192. Most of it is `richText`, with `markdown.ts`, which only a page that names it has: 1,950 by the measurement of FORMA-492. The default icons are 1,860 more, loaded with the first icon |
 | Layout set | 4 of its 6 | 3,100 | 713. What they need of the renderer is in the row of the kernel: `openDialog`, a trigger that is no button, the key hint |
-| Choice inputs | 1 of its 4 | 2,200 | 1,265 |
-| Text inputs | new | 1,700 | 1,668 |
-| The 14 functions | new | 1,200 | 2,167: `functions.ts` 1,220, `date.ts` 924. What reads a pattern, `regex.ts`, was 2,676 here. A page loads it with its first pattern: 2,823 bytes gzip as a file of its own (FORMA-616, section 9.3) |
-| **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** | **3,659**. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |
-| **`@getforma/a2ui/approvals`** | new. Not in the plan, and not in the total | **4,700** of its own | 4,567 added to a page that has everything else. The gate measures that difference |
-| **Reserve** | | **21,000**: 500 of the first plan, and the 20,500 by which the ceiling was raised on 2026-12-24 | 2,390 are left: the 2 that were left before, and the 2,388 that FORMA-616 gave back (section 9.3). The groups above took the rest, each over its line, and FORMA-511 took 191 for the takeover of a server's drawing |
-| **Total** | **38,506 and 13,309** | **68,500** | **66,110** |
+| Choice inputs | 1 of its 4 | 2,200 | 1,266 |
+| Text inputs | new | 1,700 | 1,667 |
+| The 14 functions | new | 1,200 | 2,164: `functions.ts` 1,220, `date.ts` 924. What reads a pattern, `regex.ts`, was 2,676 here. A page loads it with its first pattern: 2,823 bytes gzip as a file of its own (FORMA-616, section 9.3) |
+| **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** | **3,660**. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |
+| **`@getforma/a2ui/approvals`** | new. Not in the plan, and not in the total | **4,700** of its own | 4,561 added to a page that has everything else. The gate measures that difference |
+| **Reserve** | | **21,000**: 500 of the first plan, and the 20,500 by which the ceiling was raised on 2026-12-24 | 2,304 are left: the 2 that were left before, and the 2,302 that FORMA-616 gave back (section 9.3). The groups above took the rest, each over its line, and FORMA-511 took 191 for the takeover of a server's drawing |
+| **Total** | **38,506 and 13,309** | **68,500** | **66,196** |
 
-- `node scripts/agent-ui-size-where.mjs` prints the "Built" column, groups and rows, and with `--modules` every module. A compressor shares what repeats, so the rows of a group do not add up to the group. The five groups add up to 65,466, about 700 less than the page as the script cuts it, which is 30 bytes larger than the gate's. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
+- `node scripts/agent-ui-size-where.mjs` prints the "Built" column, groups and rows, and with `--modules` every module. A compressor shares what repeats, so the rows of a group do not add up to the group. The five groups add up to 65,551, about 700 less than the page as the script cuts it, which is 22 bytes larger than the gate's. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
 - What a page loads later is not in its size. Three things are files of their own behind an `import()`: a catalog's document, the default icons, and what reads a pattern (section 9.3).
 - The bounds of FORMA-565 cost 1,831 bytes gzip on the page of the gate, most of them in the renderer.
 - The members of `RenderContext` that FORMA-488 added cost every page that draws, whether it uses them or not. With what only they reach: `checks` 305, `media` 270 with the address rule, `bind` 240.
 - A page that names only `text()`, `steps()` and `activities()` has its own line: 9,800 bytes gzip for `@getforma/ag-ui`, the sum of the five rows it loads. The proof's consumer, which does that much with 14 event types and no chunks, is 6,393. FORMA-470's size test holds the line: `packages/ag-ui/tests/size.test.ts`. Built: 9,791, which leaves 9.
 - The gate is the one ceiling, plus a ratchet per entry: growth fails until the pull request accepts it with `--write` (FORMA-459). The lines above are for planning: a module may pass its line while its group holds.
 - A group takes from the reserve only with a note in the pull request that does it.
-- Gate G3 (FORMA-499) passed with this ceiling and left it as it is. A page with everything is less than a third of that of the official renderer for Lit, as the [benchmark](../../../bench/agent-ui/README.md) measures it. What comes next, such as reasoning and subagents, has the 2,390 bytes of section 9.3 and what it can take out.
+- Gate G3 (FORMA-499) passed with this ceiling and left it as it is. A page with everything is less than a third of that of the official renderer for Lit, as the [benchmark](../../../bench/agent-ui/README.md) measures it. What comes next, such as reasoning and subagents, has the 2,304 bytes of section 9.3 and what it can take out.
 - `./approvals` may add 4,700 bytes gzip to the page that has everything else (its measure moves by about 30 with changes elsewhere, because the two share chunks) (`ADDED_ENTRIES` in `scripts/agent-ui-size.mjs`).
-- `@getforma/a2ui-data` may add 3,500 bytes gzip to the page that has everything else, and adds 2,916 (`ADDED_ENTRIES`, D54). Its stylesheet has a ratchet of its own: 2,368 gzip. What every catalog gained with it took 21 bytes of the reserve.
-- `./adopt` may add 2,000 bytes gzip to the page that has everything else, and adds 1,906 (`ADDED_ENTRIES`, [SSR.md](SSR.md) section 8): 1,572 as FORMA-511 built it, and the two things of D50. A page that does not import it pays 191 bytes gzip for what makes the takeover possible, from the reserve. Each part measured alone: the late functions in the engine and in a binding 71, the kernel's second look at what a server left out 68, the frame that `mount.ts` takes in place of making one 44, the bridge's `served` 18, and the mark of a component without a view 12.
+- `@getforma/a2ui-data` may add 3,500 bytes gzip to the page that has everything else, and adds 2,912 (`ADDED_ENTRIES`, D54). Its stylesheet has a ratchet of its own: 2,368 gzip. What every catalog gained with it took 21 bytes of the reserve.
+- `./adopt` may add 2,000 bytes gzip to the page that has everything else, and adds 1,933 (`ADDED_ENTRIES`, [SSR.md](SSR.md) section 8): 1,572 as FORMA-511 built it, the two things of D50, and `hydrateWhenReady` (FORMA-616), which took 27. A page that does not import it pays 191 bytes gzip for what makes the takeover possible, from the reserve. Each part measured alone: the late functions in the engine and in a binding 71, the kernel's second look at what a server left out 68, the frame that `mount.ts` takes in place of making one 44, the bridge's `served` 18, and the mark of a component without a view 12.
 
 ### 9.1 What the ceiling of 48,000 left
 
@@ -2000,24 +2000,24 @@ The cost if it is wrong is a fifth name in the inventories. A feature of `forma-
 
 ### 9.3 What a page loads later (FORMA-616)
 
-**D57. What reads a pattern is a file of its own, which a page loads with its first pattern. Nothing else was worth it.** The page of the gate went from 68,498 to 66,110 bytes gzip: 2,388 less. `basic/regex.ts` is 5,504 bytes minified and 2,823 gzip as a file of its own. It exists because a pattern of an agent may not hang a page (D39), and a page without a rule that has a pattern loaded it for nothing.
+**D57. What reads a pattern is a file of its own, which a page loads with its first pattern. Nothing else was worth it.** The page of the gate went from 68,498 to 66,196 bytes gzip: 2,302 less. `basic/regex.ts` is 5,504 bytes minified and 2,823 gzip as a file of its own. It exists because a pattern of an agent may not hang a page (D39), and a page without a rule that has a pattern loaded it for nothing.
 
 | Question | Decided |
 |---|---|
-| When is the file asked for? | When a message names `regex` in a component: the message check calls `FunctionEntry.load` of each function that it finds. A call that no message showed, such as one inside a `${...}` template, asks itself. Once in a page, whatever the number of rules, surfaces and processors |
+| When is the file asked for? | When a message calls `regex`, in an `@call` or in a `${...}` template, wherever the text of the template stands, also in the data. The processor asks for it before it applies the message (`loadCalled`). It looks for the name with its bracket and parses nothing, so a message that has a template and the words `regex (` in some other text asks too, and that costs one request. A call that no message showed, such as one that a function of the application makes, asks itself. Once in a page, whatever the number of rules, surfaces and processors |
 | What is a call until then? | Late: `execute` throws `LATE`, as a function does that waits for a page to take over (`Evaluation.computed`). A binding stands for `null`, nothing is reported, and whoever asked asks again when the file is there, because the call read the cell that it is put in |
 | A rule with a pattern | It is in the results without a `severity` and without a sentence: not known yet. `CheckResults.isValid` is false |
 | A field with such a rule | It is not marked and says nothing, whatever a person types meanwhile. When the rule is known it is held against the field as every rule is: seen while they type, read out once when they have left. Nothing is written twice |
 | A Button with such a rule | It is held back from the start, with `aria-disabled`, and has no reason to give yet. `compiled.ts` does this for every component that has an action. A rule that passes frees it, and one that fails gives its sentence. So a button that the rule holds back is never free for a moment |
-| A press whose action reads a pattern | Lost and not reported, as a press is before a page has taken over. The file was asked for when the message came, so this takes a network slower than a person |
+| A press whose action reads a pattern | Lost and not reported while the file is on its way, as a press is before a page has taken over. The button looks free meanwhile, because its action has no rule. The file was asked for when the message came, so this is the time of one request after that, and ten seconds at the most. After that a press goes out, the first one too. An agent that wants the button held back gives it a rule with the pattern |
 | The file does not come: an old page after a new deployment, or no network | The browser says so, or ten seconds pass (`MATCHER_PATIENCE`). The call then fails with `EXPRESSION_ERROR`, `Function "regex" could not be loaded.`, reported once for each component as every failure is. The rule has failed to run: a person gets its own sentence, or the words for a rule that could not be checked, and the Button stays held back. A file that comes after that is still taken |
-| A page that arrived drawn | The server worked the rule out ([SSR.md](SSR.md) section 3), so the page needs the file before it takes over: section 4.2 there has the two lines and what they cost |
-| A test, and the engine in Node | The unit tests of this package start with the file loaded (`tests/matcher.ts`). `send`, `drawSurface` and `drawRecording` of `./testing` wait for it, so a test of an application needs no line more. Whoever calls the engine alone awaits `catalog.functions.regex.load()` first |
+| A page that arrived drawn | The server worked the rule out ([SSR.md](SSR.md) section 3), so the page needs the file before it takes over: `hydrateWhenReady` waits for it, and section 4.2 there says what that costs |
+| A test, and the engine in Node | The unit tests of this package start with the file loaded (`tests/matcher.ts`). `send`, `drawSurface` and `drawRecording` of `./testing` wait for it, so a test with these three needs no line more. A test of a whole page, with `scriptAgent` and `paint`, has no such helper around it, and first awaits `basicCatalog.functions.regex?.load?.()`, as the README says. Whoever calls the engine alone awaits `catalog.functions.regex.load()` first |
 
 - **The file imports nothing.** A bundler puts what a later file shares with the page into one more file that every page loads at once. With the engine's error and its two caps imported, that was a file of 27 names beside the page's own. So `basic/functions.ts` hands the error and the caps over with each pattern, and a test holds that the file stands alone.
 - **One cell belongs to the page**, against rule 6 of section 1: what `basic/functions.ts` has of the file, written once. An `import()` answers a turn later also for a file that is there, and a rule cannot wait a turn at every key. The other way is a cell for each surface, which would make every new surface late for a moment.
-- **What it costs a page that has no Basic Catalog.** The way is the engine's and the renderer's: `@getforma/a2ui` alone grew by 119 bytes gzip, `./engine` by 8 and `@getforma/a2ui-data` by 78. In `basic/functions.ts` it is 221.
-- **`@getforma/build`.** An application that builds with `codeSplitting` has the file as a chunk of its own, which no route loads first, preloads or is charged for, with its hash in the manifest and in the service worker. The default icons and a catalog's document are the same. Without `codeSplitting` a route is one file with all three in it, they count, and a call is late for one turn only. The example of a served page builds without it: 68,349 bytes of agent UI code on its route, and 56,802 with it. The policy of a `forma-server` page lets the file in: its scripts carry a nonce, and `'strict-dynamic'` covers what they load.
+- **What it costs a page that has no Basic Catalog.** The way is the engine's and the renderer's: `@getforma/a2ui` alone grew by 193 bytes gzip, `./engine` by 82 and `@getforma/a2ui-data` by 75. In `basic/functions.ts` it is 217.
+- **`@getforma/build`.** An application that builds with `codeSplitting` has the file as a chunk of its own, which no route loads first, preloads or is charged for, with its hash in the manifest and in the service worker. The default icons and a catalog's document are the same. Without `codeSplitting` a route is one file with all three in it, they count, and a call is late for one turn only. The example of a served page builds without it: 68,468 bytes of agent UI code on its route, of the 68,500 that a route may have, and 56,911 with it. The policy of a `forma-server` page lets the file in: its scripts carry a nonce, and `'strict-dynamic'` covers what they load.
 
 **How late a rule is.** From the end of the call that draws a form to the moment its rule is known, with the published files from a server that sends them with gzip, under Chrome's own network throttle: `node scripts/agent-ui-late-file.mjs`. Medians of five loads, on 2026-12-25. It is the wait for one request, and 20 to 90 ms more.
 
@@ -2048,7 +2048,7 @@ The cost if it is wrong is a fifth name in the inventories. A feature of `forma-
 | `generated/basic-schema.ts` 1,919, `basic/functions.ts` 999, `generated/basic-page.ts` 808 | Every page with the Basic Catalog: its first message is checked against these tables | Nothing is drawn | No |
 | `ag-ui` `generated/schema.ts` 1,533, `client.ts` 1,006, `transport.ts` 796, the checker 752, `store.ts` 646, `chunks.ts` 643, `enforce.ts` 421 | Every page with an agent, with the first event | No answer | No |
 
-**The room.** 2,390 bytes are left under the ceiling of 68,500. FORMA-582 needs about 150. FORMA-600 brings an entry of its own, and small changes to the bridge and to the takeover. If the room is needed again, `formatDate` is 907 bytes by the same way.
+**The room.** 2,304 bytes are left under the ceiling of 68,500. FORMA-582 needs about 150. FORMA-600 brings an entry of its own, and small changes to the bridge and to the takeover. If the room is needed again, `formatDate` is 907 bytes by the same way.
 
 **Cost if wrong:** a form whose button is held back for the time of one request on its first load, and a second request on pages with a pattern. Taking it back is one import in `basic/functions.ts`.
 
