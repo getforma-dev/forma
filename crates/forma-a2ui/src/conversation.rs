@@ -95,6 +95,9 @@ use crate::validate::Validator;
 /// [`Turn::refuse`] names. Its value is `{"version": 1, "code": "..."}`. The page tells the person.
 pub const REFUSED: &str = "forma.conversation.refused";
 
+/// The name under which a thread keeps the ids of the surfaces that its screen made last.
+const SCREEN: &str = "forma.conversation.screen";
+
 /// How many surfaces are written as HTML at the same time. A drawing takes up to some 0.3 s of a processor and does
 /// not yield, so it runs where such work may run, and a few at a time.
 const DRAWN_AT_ONCE: usize = 4;
@@ -360,10 +363,14 @@ pub struct Turn<'a, C: Conversation> {
     app: &'a C,
     /// The state as the thread has it now.
     saved: Value,
+    /// The state as it was when the turn began, or when it was shown last: what `reply` has not changed.
+    settled: Value,
     /// The state as the page has it: none of a page that is older than its thread.
     at_page: Option<Value>,
     /// What this run has sent of each surface, which the page has then.
     sent: BTreeMap<String, Surface>,
+    /// The surfaces that the screen made when it was shown last.
+    screen: Vec<String>,
     has_shown: bool,
     questions: Vec<Interrupt>,
     /// What was not done, for the person: see [`REFUSED`].
@@ -409,7 +416,7 @@ impl<C: Conversation> Turn<'_, C> {
     /// The one way from the state to the page: saves the state with the thread, and then sends its screen. Each
     /// surface is kept with the thread before it is sent, so a page that loses the connection cannot press what the
     /// new surface does not offer. A page that has what the thread sent last gets what changed, and any other page
-    /// gets all of it.
+    /// gets all of it. A surface that the screen does not make any more leaves the page.
     ///
     /// # Errors
     ///
@@ -443,6 +450,17 @@ impl<C: Conversation> Turn<'_, C> {
                 }
             }
         }
+        // A surface that the screen made before and does not make now leaves the page. So does one that an earlier
+        // run began to write and never ended: nothing on it can be used.
+        let made: Vec<String> = screen.0.iter().map(|(_, it)| it.id().to_owned()).collect();
+        let left = self.screen.iter().filter(|id| !made.contains(id)).cloned();
+        let mut gone: Vec<String> = left.collect();
+        if !self.has_shown {
+            gone.extend(self.surfaces.unwritten());
+        }
+        for id in &gone {
+            updates.push(self.surfaces.remove(id));
+        }
         // A state that says nothing is not sent: an application without one has `()`.
         let is_new = state != self.saved;
         if !state.is_null() && (is_new || self.at_page.as_ref() != Some(&state)) {
@@ -464,6 +482,7 @@ impl<C: Conversation> Turn<'_, C> {
             }
             self.at_page = Some(state.clone());
         }
+        self.settled.clone_from(&state);
         self.saved = state;
         if !self.has_shown {
             // What a run took away that the page lost.
@@ -473,8 +492,15 @@ impl<C: Conversation> Turn<'_, C> {
         }
         self.has_shown = true;
         self.surfaces.keep(&mut self.run);
+        if made != self.screen {
+            self.run.keep(SCREEN, json!(made));
+            self.screen = made;
+        }
         for update in updates {
             update.send(&mut self.run).await?;
+        }
+        for id in gone {
+            self.sent.remove(&id);
         }
         for (_, surface) in screen.0 {
             self.sent.insert(surface.id().to_owned(), surface);
@@ -619,7 +645,8 @@ impl<C: Conversation> Turn<'_, C> {
                 result = self.show().await;
             }
         }
-        if result.is_ok() && serde_json::to_value(&self.state).ok().as_ref() != Some(&self.saved) {
+        if result.is_ok() && serde_json::to_value(&self.state).ok().as_ref() != Some(&self.settled)
+        {
             say(
                 "STATE_NOT_SHOWN",
                 &"the state was changed after the last show(), or never shown, so it is not saved",
@@ -709,7 +736,7 @@ pub enum StartError {
     /// The compiled views of a catalog are missing, or a server cannot draw one.
     Views(ViewsError),
     /// The page does not render with its places filled: `RENDER-106` names a place that its markup does not have.
-    Page(RenderError),
+    Page(Box<RenderError>),
     /// No place was named.
     NoPlace,
 }
@@ -794,7 +821,7 @@ impl<C: Conversation> Conversations<C> {
         let filled = setup.places.iter().fold(RenderCtx::new(), |ctx, place| {
             ctx.with_place(*place, RawHtml::trusted(String::new()))
         });
-        (setup.page)(&filled).map_err(StartError::Page)?;
+        (setup.page)(&filled).map_err(|error| StartError::Page(Box::new(error)))?;
         let policy = allow_surfaces(setup.policy);
         Ok(Self {
             app: Arc::new(app),
@@ -854,7 +881,12 @@ impl<C: Conversation> Conversations<C> {
     ///
     /// A [`Rejection`], which is an HTTP error. No run has started then.
     pub async fn run(&self, request: RunRequest<C::Owner>) -> Result<RunStream, Rejection> {
-        let request = request.owning(|owner, id| ThreadId::is_of(owner, id))?;
+        let request = request.owning(ThreadId::is_of)?;
+        // A thread is made when the server names it, for a page: `serve`, or `open`. No request makes one, so a
+        // person has the threads that the application gave them, and a thread that was deleted does not come back.
+        if request.is_new() {
+            return Err(Rejection::ThreadNotYours);
+        }
         let input = request.input();
         let state: C::State = request.state().inspect_err(|_| {
             self.app.failed(&Failure {
@@ -870,15 +902,21 @@ impl<C: Conversation> Conversations<C> {
         let app = Arc::clone(&self.app);
         let respond = request.respond_as(move |owner, input, run| async move {
             let entered = page.data.clone().map(|data| data.surfaces);
+            let screen = input.kept(SCREEN).cloned();
+            let screen = screen.and_then(|ids| serde_json::from_value(ids).ok());
+            let screen: Vec<String> = screen.unwrap_or_default();
             let saved = input.state().clone();
             // Nothing but the screen is asked for: of a page that was just opened, or to undo.
             let is_paint = page.asks == Asks::Paint
                 && input.answers().is_empty()
                 && input.repeated_answers().is_empty()
                 && input.results().is_empty();
+            // A thread that has had no run has no state, and its turn begins with the default of the type.
+            let settled = serde_json::to_value(&state).unwrap_or_default();
             let mut turn = Turn {
                 owner: &owner,
                 state,
+                settled,
                 entered: Entered(entered.unwrap_or_default()),
                 at_page: input.page_shows(&saved).then(|| saved.clone()),
                 saved,
@@ -888,6 +926,7 @@ impl<C: Conversation> Conversations<C> {
                 surfaces,
                 app: &*app,
                 sent: BTreeMap::new(),
+                screen,
                 has_shown: false,
                 questions: Vec::new(),
                 refused: Vec::new(),
@@ -907,7 +946,8 @@ impl<C: Conversation> Conversations<C> {
     /// them what the page's `conversation` reads there. `thread` is the name of the thread, such as `"shopping"` or
     /// `"list-42"`: a person has one thread for each name. Render the page with the context that comes back.
     ///
-    /// What the surfaces offer is saved with the thread before this returns, so a press on the page is taken.
+    /// The thread is made here, if it is new: the agent's route takes no thread that the server has not named. What
+    /// the surfaces offer is saved with it before this returns, so a press on the page is taken.
     /// A page whose surfaces cannot be read, made, written or kept leaves without them and asks for them, and
     /// [`Conversation::failed`] hears why. A drawing does not hold up other requests.
     pub async fn serve(&self, owner: &C::Owner, thread: &str, ctx: RenderCtx) -> RenderCtx {
@@ -948,6 +988,41 @@ impl<C: Conversation> Conversations<C> {
         ctx.with_place(own, RawHtml::trusted(mark))
     }
 
+    /// Names a thread of this person without drawing anything, and gives its id: for a page that no handler of
+    /// this server draws, which passes the id to `conversation` as `threadId`. The agent's route takes only a thread
+    /// that `serve` or this has named.
+    pub async fn open(&self, owner: &C::Owner, thread: &str) -> ThreadId {
+        let thread_id = ThreadId::of(owner, thread);
+        let _ = self.named(&owner.owner_key(), thread_id.as_str()).await;
+        thread_id
+    }
+
+    /// The thread as the store has it, with its revision. One that is not there is made, and saved.
+    async fn named(&self, key: &str, thread_id: &str) -> Option<(Thread, u64)> {
+        let store = self.endpoint.store();
+        // Another request may make the thread in between. Then read it, once.
+        for _ in 0..2 {
+            let made = match store.load(key, thread_id).await {
+                Ok(Some(stored)) => return Some((stored.thread, stored.revision)),
+                Ok(None) => store.save(key, thread_id, None, &Thread::default()).await,
+                Err(error) => Err(error),
+            };
+            match made {
+                Ok(revision) => return Some((Thread::default(), revision)),
+                Err(StoreError::Conflict) => {}
+                Err(error) => {
+                    self.app.failed(&Failure {
+                        code: "STORE_FAILED",
+                        thread_id,
+                        detail: &error,
+                    });
+                    return None;
+                }
+            }
+        }
+        None
+    }
+
     async fn drawn(&self, owner: &C::Owner, thread_id: &str) -> Drawn {
         let say = |code: &'static str, detail: &dyn fmt::Display| {
             self.app.failed(&Failure {
@@ -962,16 +1037,8 @@ impl<C: Conversation> Conversations<C> {
         let mut is_whole = false;
         // Another tab may save the thread in between. Then read it again, once.
         for _ in 0..2 {
-            let stored = match store.load(&key, thread_id).await {
-                Ok(stored) => stored,
-                Err(error) => {
-                    say("STORE_FAILED", &error);
-                    break;
-                }
-            };
-            let (mut thread, revision) = match stored {
-                Some(stored) => (stored.thread, Some(stored.revision)),
-                None => (Thread::default(), None),
+            let Some((mut thread, revision)) = self.named(&key, thread_id).await else {
+                break;
             };
             let mut surfaces = PageSurfaces::of_thread(&thread);
             drawn.has_more =
@@ -1016,7 +1083,7 @@ impl<C: Conversation> Conversations<C> {
             if thread.is_cut() {
                 break;
             }
-            match store.save(&key, thread_id, revision, &thread).await {
+            match store.save(&key, thread_id, Some(revision), &thread).await {
                 Ok(_) => {
                     (drawn.html, is_whole) = (html, true);
                     break;

@@ -420,9 +420,11 @@ struct Notes {
     lines: Vec<String>,
 }
 
-fn kept_by_the_server() -> RunEndpoint {
+fn notes_of_the_server() -> Router {
     let endpoint = RunEndpoint::new(MemoryThreadStore::new()).state_from_thread();
-    endpoint
+    Router::new()
+        .route("/notes", post(notes))
+        .with_state(endpoint)
 }
 
 async fn notes(request: RunRequest<Session>) -> Result<RunStream, Rejection> {
@@ -478,9 +480,7 @@ fn jobs() -> Router {
 
 #[tokio::test]
 async fn the_notes_and_the_job_of_the_readme_refuse_what_they_say_and_run_the_rest() {
-    let router = Router::new()
-        .route("/notes", post(notes))
-        .with_state(kept_by_the_server());
+    let router = notes_of_the_server();
     let mut theirs = TestPage::new(router.clone(), "/notes").on_thread("ada-notes");
     theirs.run(theirs.saying("How many?")).await.unwrap();
     assert_eq!(theirs.last_words(), "ada has 0 notes.");

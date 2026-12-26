@@ -252,14 +252,17 @@ describe('what must not happen to a person', () => {
     expect(talk.processor.surface('shopping')?.dataModel.get('/draft')).toBe('Eggs');
     expect(notice.textContent).toBe('The page was out of date. Look at it, and do that once more.');
     expect(JSON.stringify(agent.requests.at(-1)?.forwardedProps)).toContain('"draft":"Eggs"');
-    // The same holds for a request that the agent never got. After an answer that broke off the field is the agent's:
-    // it may have taken the word.
+    // After an answer that broke off the field is the agent's: it may have taken the word, and emptied the field for it.
     input.blur();
-    agent.answer(refuse(503, 'STORE_FAILED'), [...steps(screen('')), cut]);
-    expect((await talk.send({ action: PRESS })).kind).toBe('failed');
-    expect(place!.querySelector('input')?.value).toBe('Eggs');
+    agent.answer([...steps(screen('')), cut], refuse(503, 'STORE_FAILED'));
     expect((await talk.send({ action: PRESS })).kind).toBe('cut');
-    expect(place!.querySelector('input')?.value).toBe('');
+    expect(place!.querySelector('input')).toBe(input);
+    expect(input.value).toBe('');
+    // A request that the agent never got leaves the word where it is.
+    input.value = 'Tea';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect((await talk.send({ action: PRESS })).kind).toBe('failed');
+    expect(place!.querySelector('input')?.value).toBe('Tea');
     talk.dispose();
   });
 
@@ -307,9 +310,13 @@ describe('what must not happen to a person', () => {
       await vi.waitFor(() => expect(told.map(({ kind }) => kind)).toEqual(['waiting']));
       await vi.advanceTimersByTimeAsync(250);
       expect(agent.requests).toHaveLength(2);
+      let hasSettled = false;
+      void talk.opened.then(() => { hasSettled = true; });
       talk.dispose();
+      // The wait is over at once, and not when its time is up.
+      await vi.advanceTimersByTimeAsync(0);
+      expect(hasSettled).toBe(true);
       await vi.advanceTimersByTimeAsync(60_000);
-      await talk.opened;
       expect(agent.requests).toHaveLength(2);
       expect((await talk.say('Milk')).kind).toBe('missing');
       expect(agent.requests).toHaveLength(2);
@@ -393,7 +400,7 @@ describe('what the person is told', () => {
     expect(status.childNodes).toHaveLength(0);
   });
 
-  it('has a sentence for each code of the two crates, and says "try again" only where that can help', async () => {
+  it('has a sentence for each code of the two crates, and says to try again only where that can help', async () => {
     const { readFileSync } = await import('node:fs');
     const { resolve } = await import('node:path');
     const table = readFileSync(resolve(import.meta.dirname, '../../../../crates/forma-ag-ui/src/input.rs'), 'utf8');

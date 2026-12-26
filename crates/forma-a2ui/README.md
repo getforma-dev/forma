@@ -125,7 +125,7 @@ What the agent does, with the `Turn`:
 | On a `Turn` | |
 |---|---|
 | `turn.state` | The state of the thread. Change it, and show it |
-| `turn.show().await?` | **The one way from the state to the page**: it saves the state with the thread, and then sends its screen. A page that has what the thread sent last gets what changed, and any other page gets all of it. A state or a surface that is larger than a page reads (one event of 1 MiB) is refused: nothing is saved, nothing is sent, `turn.state` is again what the thread has, the log hears `TOO_LARGE` and the person is told. So a thread never holds what cannot be shown |
+| `turn.show().await?` | **The one way from the state to the page**: it saves the state with the thread, and then sends its screen. A page that has what the thread sent last gets what changed, and any other page gets all of it. A surface that the screen does not make any more leaves the page. A state or a surface that is larger than a page reads (one event of 1 MiB) is refused: nothing is saved, nothing is sent, `turn.state` is again what the thread has, the log hears `TOO_LARGE` and the person is told. So a thread never holds what cannot be shown |
 | `turn.said()` | What the person said in words, if the request is for that |
 | `turn.pressed("add")` | The press on a surface, if it is of this name, with its `context`. What the context holds from a field is what the page sent |
 | `turn.refused()` | A press that was not taken: on something that this thread does not offer now, as from a page that was open while the server started again. Do nothing of it. The conversation sends the screen as it is, tells the person and says it in the log |
@@ -151,7 +151,10 @@ async fn show_list(State(app): State<App>, visitor: Visitor) -> Result<PageRespo
 `"shopping"` names the thread. A person has one thread for each name, so an application with several lists says
 `"list-42"`. The id of a thread is that name and a digest over the owner and the name. The agent's route works the
 digest out again, and refuses a thread of another person with `THREAD_NOT_YOURS`, so the application is never asked whose
-thread it is, and an id is the same after a restart. The markup of the page has one empty element for the surfaces,
+thread it is, and an id is the same after a restart. **A thread is made when the server names it**, here in `serve`:
+no request makes one. So a person has the threads that your pages gave them, however many ids they work out, and a
+thread that you delete does not come back with the next press of a page that still shows it. A page that no handler of
+yours draws gets its id from `talk.open(&owner, "name").await`. The markup of the page has one empty element for the surfaces,
 outside every island: `<div data-forma-place="list"></div>`. `serve` puts the surfaces there, and with them the thread
 and the label for the page's script.
 

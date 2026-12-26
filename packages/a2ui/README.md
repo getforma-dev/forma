@@ -52,7 +52,7 @@ what it shows over what another tab did: its press acts on the thread as it is, 
 | `place` | The element that the server filled. It names the thread and the label, so the page does not. Give what `querySelector` gave: without an element the person is told, and nothing throws |
 | `tell` | Called with the `Outcome` of everything that was to go to the agent, also of what was not sent. `tellPerson(element)` writes a sentence for each, or write your own. It is required, so no page is silent by oversight |
 | `hydrate` | `hydrateSurfaces` of `@getforma/a2ui/adopt`, for [a page that arrives drawn](#a-page-that-arrives-drawn). A page without server drawing leaves it out, and does not carry the takeover |
-| `threadId`, `label` | Only for a page into whose place no server wrote them. The id is the server's: `ThreadId::of(&owner, "name")` |
+| `threadId`, `label` | Only for a page into whose place no server wrote them. The id is the server's, and the server has to have named the thread: `talk.open(&owner, "name").await` gives it |
 | `placeOf` | `surfaceId => element` for a surface that stands in another place: `id => (id === 'plan' ? side : undefined)` |
 | `tools` | `pageTools(registry)`, for [tools that the page runs](../ag-ui/README.md#tools-the-page-runs). Their results go back by themselves. While a person is asked for consent nothing else goes out, and an agent that calls without end is stopped after eight rounds |
 | `fetch` | A `fetch` of your own, as for a header: `(url, init) => fetch(url, { ...init, headers: { ...init?.headers, 'X-CSRF-Token': token } })` |

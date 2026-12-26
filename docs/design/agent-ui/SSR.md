@@ -268,7 +268,7 @@ await client.run({ ...(held === undefined && { state: drawnFrom }), ...request, 
 
 | Who | Does |
 |---|---|
-| The page handler | Marks the page when `thread.is_cut()` or `thread.interrupts()` is not empty: the example writes `data-behind` on its `main`. **It saves nothing while the thread is cut**, because the open run could then not save its end. When the surface offers something that the thread has not recorded, the page leaves without it |
+| The page handler | Marks the page when `thread.is_cut()` or `thread.interrupts()` is not empty: an attribute of the application's own, such as `data-behind` on its `main`. `Conversations::serve` writes `data-more` into the place, for more than these two: see below. **It saves nothing while the thread is cut**, because the open run could then not save its end. When the surface offers something that the thread has not recorded, the page leaves without it |
 | The page | On that mark, after the takeover: `input({ replay: true })`, once, and again while the answer is `THREAD_BUSY` ([BRIDGE.md](BRIDGE.md) 4.5). Until it has the answer it sends no press and no words, and says that it waits. The nodes stay: a request that was refused changed nothing on the page, so the bridge is told of the served paints again before the next one |
 | After the answer | The page has the state, the surfaces and the open questions of the thread. A run that was cut may have left half of a surface, so then it asks for a paint, unless a question is open |
 | Without an answer: no agent, or another failure | The page has only the old state. It asks for no paint, which would send that state, and stays closed: it sends nothing and says that it has to be loaded again |

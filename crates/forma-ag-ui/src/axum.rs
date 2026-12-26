@@ -680,7 +680,16 @@ impl<O: Owner> RunRequest<O> {
 ///
 /// What reads the thread as the application's own data takes this, and no
 /// [`RunRequest`]: the typed state ([`state`](Self::state)) here, and the surfaces
-/// of `forma-a2ui`. So a handler that leaves the decision out does not compile.
+/// of `forma-a2ui`. So a handler that leaves the decision out does not compile:
+///
+/// ```compile_fail,E0599
+/// # use forma_ag_ui::{Rejection, RunRequest};
+/// # struct Session;
+/// # #[derive(Default, serde::Deserialize)] struct Notes;
+/// fn notes(request: RunRequest<Session>) -> Result<Notes, Rejection> {
+///     request.state() // nobody said whose thread it is
+/// }
+/// ```
 #[derive(Debug)]
 pub struct ThreadRequest<O>(RunRequest<O>);
 
@@ -727,6 +736,12 @@ impl<O> ThreadRequest<O> {
     /// What the server takes from the request: see [`RunRequest::input`].
     pub fn input(&self) -> &TrustedInput {
         &self.0.input
+    }
+
+    /// Whether the store has no thread of this id for this owner: the request would make it. A server that names
+    /// its threads itself, before a page can ask for one, refuses such a request.
+    pub fn is_new(&self) -> bool {
+        self.0.revision.is_none()
     }
 
     /// The state that the run starts from, as a type of the application's: see
