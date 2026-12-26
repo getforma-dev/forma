@@ -154,6 +154,7 @@ struct Placed<'a> {
 
 impl Seat for Placed<'_> {
     const NAMES_ISLANDS: bool = true;
+    const EXPECTS_VALUES: bool = false;
 
     fn count_node(state: &mut WalkState) -> Result<(), IrError> {
         if state.nodes >= state.max_nodes {

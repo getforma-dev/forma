@@ -112,13 +112,12 @@ None of the five has a default: an implementation without one does not compile.
 What the agent does, with the `Turn`:
 
 ```rust
+    // An answer that comes again, as from an older tab, has been acted on or was lost with its run. The state is
+    // the server's, so nothing is done for it twice: the page is shown the list, and the person asks again.
     let mut answers = turn.input.answers().iter();
     if answers.any(|answer| answer.entry.status == ResumeEntryStatus::Resolved) {
         turn.state.items.clear();
     }
-    // An answer that comes again, as from an older tab, has been acted on or was lost with its run. The state is
-    // the server's, so nothing is done for it twice: the page is shown the list, and the person asks again.
-    let is_answer = !(turn.input.answers().is_empty() && turn.input.repeated_answers().is_empty());
     // What a person adds with the button, or says in words.
     let pressed = turn.pressed("add");
     let is_press = pressed.is_some();
@@ -129,8 +128,7 @@ What the agent does, with the `Turn`:
         .map(str::trim)
         .filter(|name| !name.is_empty());
     let name: Option<String> = name.map(|name| name.chars().take(MAX_NAME).collect());
-    // The question can still be the one that led to the answer.
-    let asks = !is_answer && turn.said() == Some(CLEAR);
+    let asks = turn.said() == Some(CLEAR);
     if name.is_some() && turn.state.items.len() >= MAX_ITEMS {
         // The page has words for this code, and keeps what the person typed.
         turn.refuse("LIST_FULL");
@@ -158,7 +156,7 @@ What the agent does, with the `Turn`:
 |---|---|
 | `turn.state` | The state of the thread. Change it, and show it. No page gets it |
 | `turn.show().await?` | **The one way from the state to the page**: it saves the state with the thread, as a write to your store in the middle of the run, and then sends its screen. So a person never sees what is not kept, also when the process ends while your model still works. If the store fails, nothing is sent and the run ends with `THREAD_NOT_SAVED`. A page that has what the thread sent last gets what changed, and any other page gets all of it. A surface that the screen does not make any more leaves the page. A state or a surface that is larger than one event of 1 MiB is refused (`TOO_LARGE`), and so is a state that does not read back (`STATE_NOT_KEPT`): a number that is not finite, or a field with `skip_serializing_if` and no `default`. Then nothing is saved, nothing is sent, `turn.state` is again what the thread has, the log hears it and the person is told. So a thread never holds what cannot be shown or read |
-| `turn.said()` | What the person said in words, if the request is for that |
+| `turn.said()` | What the person said in words, if the request is for that. The sentence from before a question is not said again when the answer comes |
 | `turn.pressed("add")` | The press on a surface, if it is of this name, with its `context`. What the context holds from a field is what the page sent |
 | `turn.refused()` | A press that was not taken: on something that this thread does not offer now, as from a page that was open while the server started again. Do nothing of it. The conversation sends the screen as it is, tells the person and says it in the log |
 | `turn.entered` | What the person typed into the surfaces, each by its own id: `entered.text("shopping", "draft")`. Only for a surface that is built with `.send_data_model()`: of any other there is nothing. `set` changes what stands in a field with the next `show`, as to empty one. The log hears `NOT_ENTERED` when it names a surface that the screen does not make, or one that does not return its data |
