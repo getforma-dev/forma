@@ -149,11 +149,11 @@ Each must find no difference:
 | Upstream's examples | 43 | 43 | 43 | 43 | 43 |
 | Upstream's cases for a renderer, after each step | 37 | 29 | 29 | 29 | 29 |
 | The catalogs of an application | 16 | 16 | 16 | 16 | 16 |
-| The gallery of Forma Data | 29 | 29 | 29 | 29 | 29 |
+| The gallery of Forma Data | 32 | 32 | 32 | 32 | 32 |
 | Texts with Markdown, in a Column and in a Button | 183 | 183 | 183 | 183 | 183 |
 | What random surfaces found, made small | 15 | 15 | 15 | 15 | 15 |
 | Random surfaces | 240 | 240 | 240 | 240 | 240 |
-| All | 717 | 706 | 706 | 706 | 706 |
+| All | 720 | 709 | 709 | 709 | 709 |
 
 - The page of the gate starts with what reads a pattern loaded, as a page does that asks for it before it takes over ([SSR.md](SSR.md) section 4.2). The gate is about what the two sides draw, and `packages/a2ui/e2e/pattern-file.spec.ts` holds a page that waits for the file.
 - **Texts with Markdown** (FORMA-622) are the 183 texts of `spec/agent-ui/corpus/markdown/cases.json`, which hold the page's reader and the server's to one tree. Each stands on a surface three times: as it is sent, in a Button, where a block is its words, and as a value of the data. The server writes a heading as an `h2`, and the page takes each element and each text over and writes nothing: of the 549 Texts of this group none has a write.
@@ -194,7 +194,7 @@ Each must find no difference:
 | DateTimeInput | 18 | 1 | `aria-describedby`, `aria-description`, `aria-invalid`, `max`, `min`, `value`, a text |
 | Divider | 26 | 26 | Nothing |
 | Entry | 2 | 1 | a text |
-| Figure | 22 | 0 | `data-direction`, `data-tone`, `lang`, a text |
+| Figure | 26 | 0 | `data-direction`, `data-tone`, `lang`, a text |
 | Icon | 132 | 130 | `aria-hidden`, `d` |
 | Image | 57 | 1 | `alt`, `data-state`, `src` |
 | Level | 1 | 0 | `step` |
@@ -206,12 +206,12 @@ Each must find no difference:
 | Player | 1 | 1 | Nothing |
 | Popup | 1 | 1 | Nothing |
 | Reference | 1 | 1 | Nothing |
-| Row | 176 | 176 | Nothing |
+| Row | 179 | 179 | Nothing |
 | Sections | 1 | 1 | Nothing |
 | Sheet | 2 | 1 | `hidden` |
 | Slider | 13 | 0 | `aria-describedby`, `aria-description`, `aria-valuetext`, `data-empty`, `step` |
 | SummaryTable | 1 | 1 | Nothing |
-| Table | 13 | 0 | `hidden`, `lang`, a text |
+| Table | 15 | 0 | `hidden`, `lang`, a text |
 | Tabs | 10 | 0 | `aria-controls`, `aria-labelledby`, `id` |
 | Text | 1154 | 1118 | a text |
 | TextField | 40 | 29 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |

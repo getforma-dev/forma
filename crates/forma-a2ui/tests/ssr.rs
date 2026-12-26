@@ -509,7 +509,7 @@ fn a_late_function_leaves_its_binding_empty() {
 }
 
 #[test]
-fn a_weight_is_written_as_a_browser_writes_it_and_only_for_the_basic_catalog() {
+fn a_weight_is_written_as_a_browser_writes_it() {
     let stage = Stage::new();
     let weighted =
         |id: &'static str, weight: Value| (id, "Text", json!({ "text": id, "weight": weight }));

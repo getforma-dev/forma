@@ -20,6 +20,7 @@ use super::text::{self, Drawn};
 use super::views::{Compiled, Facts, Given, View, Views, CONTROL};
 use super::RenderError;
 use crate::check::Scope;
+use crate::dataset::CATALOG_ID;
 use crate::eval::{
     derive, evaluate_checks, fit_with_children, is_longer, resolve_dynamic, units, Budget,
     Evaluation, Field, Resolved,
@@ -401,9 +402,9 @@ impl<'a> Drawing<'a> {
             .iter()
             .map(|(slot, all)| (*slot, all.as_slice()))
             .collect();
-        // Basic's own: every component has a weight, and no view draws it.
+        // In these two catalogs every component has a weight, and no view draws it.
         let weight = match component.get("weight") {
-            Some(weight) if catalog.id() == super::BASIC => {
+            Some(weight) if [super::BASIC, CATALOG_ID].contains(&catalog.id()) => {
                 flex_grow(&resolve_dynamic(weight, &evaluation))
             }
             _ => None,

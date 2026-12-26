@@ -1,5 +1,5 @@
 {
   "told": "3bc57cd8ca1d94a9",
   "repairs": "cbf29ce484222325",
-  "accepted": []
+  "accepted": [{ "told": "75421ffbe132e45b", "repairs": "cbf29ce484222325", "reason": "A Figure and a Table take a weight, so the sentence that they take none is gone (FORMA-620). More than wording, and no model was asked with it: README.md, 'Since the recording'. Every recorded answer is valid as it is." }]
 }

@@ -72,6 +72,9 @@
             }
           ],
           "description": "Bind it to a figure under /app. Never write the number yourself."
+        },
+        "weight": {
+          "$ref": "#/$defs/Weight"
         }
       },
       "required": [
@@ -144,6 +147,9 @@
         "more": {
           "$ref": "common_types.json#/$defs/Action",
           "description": "Raised by the button under the rows, which is there while `total` says that there are more."
+        },
+        "weight": {
+          "$ref": "#/$defs/Weight"
         }
       },
       "required": [
@@ -154,6 +160,10 @@
     }
   },
   "$defs": {
+    "Weight": {
+      "type": "number",
+      "description": "The relative weight of this component within a Row or Column. This is similar to the CSS 'flex-grow' property. Note: this may ONLY be set when the component is a direct descendant of a Row or Column."
+    },
     "Dataset": {
       "type": "object",
       "properties": {

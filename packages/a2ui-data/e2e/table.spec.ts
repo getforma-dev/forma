@@ -1,6 +1,7 @@
 // The Table and the Figure of "Forma Data" in a browser: what a person sees before and after the page runs, at 320
 // pixels and with large text, and what a press sends. The same DOM from the server and from the page is gate G5:
 // packages/a2ui/e2e/server-parity.spec.ts, the group "every entry of the gallery of Forma Data".
+import type { Page } from '@playwright/test';
 import { startServer } from '../../a2ui/e2e/support/parity/server.js';
 import { ENTRIES, expect, openGallery, openServed, rowsOf, test } from './support.js';
 
@@ -242,6 +243,52 @@ test('cards with a figure and a sentence stand side by side where they fit, and 
     expect(await lines(), `${width}`).toBe(expected);
     expect(await row.evaluate(row => row.scrollWidth - row.clientWidth), `${width}`).toBe(0);
   }
+});
+
+/** Of the first row of an entry: what each child holds beside its padding, on which line it starts, and how far the row scrolls. */
+const sharesOf = (page: Page, entry: string): Promise<{ widths: number[]; lines: number; out: number }> => page.locator(`#${entry} .a2ui-row, [data-a2ui-surface="${entry}"] .a2ui-row`).evaluate(row => {
+  const children = [...row.children];
+  return {
+    widths: children.map(child => { const { paddingInlineStart, paddingInlineEnd } = getComputedStyle(child); return child.getBoundingClientRect().width - parseFloat(paddingInlineStart) - parseFloat(paddingInlineEnd); }),
+    lines: new Set(children.map(child => Math.round(child.getBoundingClientRect().top))).size,
+    out: row.scrollWidth - row.clientWidth,
+  };
+});
+
+test('a figure and a table take their share of a row, as the page draws them and as the server wrote them, and go below each other on a telephone', async ({ page, problems }) => {
+  const entries = ['weighted-figures', 'weighted-table'] as const;
+  const check = async (width: number): Promise<void> => {
+    await page.setViewportSize({ width, height: 740 });
+    for (const entry of entries) {
+      const { widths, lines, out } = await sharesOf(page, entry);
+      expect({ lines, out }, `${entry} at ${width}`).toEqual({ lines: 1, out: 0 });
+      expect(widths[1]! / widths[0]!, `${entry} at ${width}`).toBeCloseTo(2, 1);
+    }
+    // Without a weight a table takes the room that the figure leaves.
+    const { widths, lines } = await sharesOf(page, 'table-in-a-row');
+    expect(lines).toBe(1);
+    expect(widths[1]).toBeGreaterThan(300);
+  };
+  const checkNarrow = async (): Promise<void> => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    for (const entry of ['weighted-table', 'table-in-a-row']) {
+      const { widths, lines, out } = await sharesOf(page, entry);
+      expect({ lines, out }, entry).toEqual({ lines: 2, out: 0 });
+      expect(widths[1], entry).toBeGreaterThan(280);
+    }
+  };
+  // A style attribute of the server needs a policy that lets one in. Without it the page sets the share when it runs.
+  await openServed(page, ['weighted-figures', 'weighted-table', 'table-in-a-row'].map(htmlOf).join(''), "default-src 'none'; style-src 'self'; style-src-attr 'unsafe-inline'");
+  await check(768);
+  await checkNarrow();
+  await page.unrouteAll();
+  await openGallery(page, problems, 'page=Shares of a row');
+  await check(1280);
+  await check(768);
+  await checkNarrow();
+  // With large text two figures do not fit beside each other either, and no number is cut.
+  await openGallery(page, problems, 'page=Shares of a row&text=200');
+  for (const entry of entries) expect(await sharesOf(page, entry), entry).toMatchObject({ lines: 2, out: 0 });
 });
 
 test('a press on a heading asks for the order and changes nothing, and the button for more asks for more', async ({ page, problems }) => {

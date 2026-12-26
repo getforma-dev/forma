@@ -9,11 +9,11 @@ export const parts: CatalogParts = {
   id: 'https://getforma.dev/a2ui/catalogs/data/v1/catalog.json',
   // Added to the 60 rows of A2UI_SCHEMA. The comment on a row is its place.
   schema: /* @__PURE__ */ extendSchema('46c5abb5', [
-    /* 60 FigureComponent */ { p: { id: 1, component: 'Figure', label: 2, figure: 61, '@catalogId': 0, '@accessibility': 10, '@metadata': 8 }, q: 4, c: 1 },
+    /* 60 FigureComponent */ { p: { id: 1, component: 'Figure', label: 2, figure: 61, '@catalogId': 0, '@accessibility': 10, '@metadata': 8, weight: 13 }, q: 4, c: 1 },
     /* 61 */ { m: { value: 62, '@path': 6, '@call': 4 }, r: 'value' },
     /* 62 */ { p: { value: 13, text: 0, unit: 0, previous: 13, period: 0, good: 63, asOf: 0 }, q: 1, c: 1 },
     /* 63 */ { v: ['up', 'down', 'neither'] },
-    /* 64 TableComponent */ { p: { id: 1, component: 'Table', title: 2, data: 65, '@catalogId': 0, '@accessibility': 10, '@metadata': 8, sortBy: 2, descending: 14, sort: 50, more: 50 }, q: 4, c: 1 },
+    /* 64 TableComponent */ { p: { id: 1, component: 'Table', title: 2, data: 65, '@catalogId': 0, '@accessibility': 10, '@metadata': 8, sortBy: 2, descending: 14, sort: 50, more: 50, weight: 13 }, q: 4, c: 1 },
     /* 65 */ { m: { columns: 66, '@path': 6, '@call': 4 }, r: 'value' },
     /* 66 Dataset */ { p: { columns: 67, rows: 71, total: 75, asOf: 0, source: 0 }, q: 2, c: 1 },
     /* 67 */ { t: 'array', i: 68 },

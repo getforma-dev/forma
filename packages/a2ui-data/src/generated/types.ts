@@ -3,6 +3,9 @@
 import type { Handlers, PageLocale } from '@getforma/a2ui';
 import type { AccessibilityAttributes, Action, ComponentId, DataBinding, DynamicBoolean, DynamicString, FunctionCall, Metadata } from '@getforma/a2ui';
 
+/** The relative weight of this component within a Row or Column. */
+export type Weight = number;
+
 /** A table that the application placed. */
 export type Dataset = {
   /** The columns, in order. */
@@ -30,6 +33,7 @@ export type FigureComponent = {
   label: DynamicString;
   /** Bind it to a figure under /app. */
   figure: { value: number; text?: string; unit?: string; previous?: number; period?: string; good?: 'up' | 'down' | 'neither'; asOf?: string } | DataBinding | FunctionCall;
+  weight?: Weight;
 };
 
 /** Rows and columns of data that the application placed. */
@@ -53,6 +57,7 @@ export type TableComponent = {
   sort?: Action;
   /** Raised by the button under the rows, which is there while `total` says that there are more. */
   more?: Action;
+  weight?: Weight;
 };
 
 /** One number that matters, with its name and its change from the period before. */
@@ -61,6 +66,7 @@ export interface FigureProps {
   label?: string;
   /** Bind it to a figure under /app. */
   figure: { value?: number; text?: string; unit?: string; previous?: number; period?: string; good: 'up' | 'down' | 'neither'; asOf?: string };
+  weight?: number;
   /** Worked out from the others. */
   said: string;
   /** Worked out from the others. */
@@ -99,6 +105,7 @@ export interface TableProps {
   sort: boolean;
   /** Raised by the button under the rows, which is there while `total` says that there are more. */
   more: boolean;
+  weight?: number;
   /** Worked out from the others. */
   places: string;
   /** Worked out from the others. */

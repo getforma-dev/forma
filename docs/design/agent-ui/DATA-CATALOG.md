@@ -469,7 +469,7 @@ The application placed these under "/app". Bind to the path of one, and never wr
 | What one drawing places | Not said | All of `/app`: a drawing that places one table takes away the others, as `with_data` always did. A drawing that places nothing leaves them. So one that adds a table places the others again | One rule for all that the application places |
 | A name | Not said | An identifier: a letter or `_`, then letters, digits and `_`. Anything else, and a name twice, is refused before a model is asked | The path is told as it stands, `/app/parcels`, and a name with a `/` or a line break would not stay one |
 | A heading, a unit, a period | "Every text quoted" | As JSON strings, each cut to 80 characters, and at most 100 columns of a table | A line break of any kind stays inside its line, and a table that made its columns out of data does not fill the prompt. The sentence is told whole: the application wrote it for the model |
-| `weight` | Not foreseen | The kit tells a model that a `Figure` and a `Table` take none | Two of three models wrote it for a figure in a row of the Basic Catalog. ARCHITECTURE.md, D59, has the numbers |
+| `weight` | Not foreseen | Both components take it, as the Basic Catalog's do (FORMA-620). At first the kit told a model that they take none | Two of three models wrote it for a figure in a row of the Basic Catalog. ARCHITECTURE.md, D59, has the numbers |
 
 **What a model did with it.** Ten requests, five of them held back, 100 runs of three models with the text that ships ([`evals/agent-ui`](../../../evals/agent-ui/README.md)). All 100 first answers were valid. 92 screens had everything that their request was owed, or 89 by a stricter reading of one request, and each request was served by at least six of its ten runs. In all 112 answers that were recorded, 91 tables and 108 figures were drawn, and none was written in place: each is bound to what the application placed. So the vocabulary needs no "a path and nothing else" (section 3).
 
@@ -478,7 +478,7 @@ The application placed these under "/app". Bind to the path of one, and never wr
 | The smallest model drew the placed figure and table where the person asked for one sentence | 4 of its 4 runs of that request. The other two models wrote the sentence in all 6 | The data that is placed pulls a small model towards it. Not tried: one more sentence, that what is placed is there to be used only if the request is about it |
 | A figure was named with the application's sentence, and the list wanted the word of the request | 4 runs, of the smallest model | The list's own narrowness: the screens are right. A list is not changed after the first answer |
 
-**Not built.** A `weight` for a figure in a row, which is bytes in a page. The line for a chart: FORMA-606 adds it with its component. A table of the whole when a model asks for more than 200 rows: the model is told how many there are, and `more` asks the application.
+**Not built.** The line for a chart: FORMA-606 adds it with its component. A table of the whole when a model asks for more than 200 rows: the model is told how many there are, and `more` asks the application.
 
 ## Sources
 

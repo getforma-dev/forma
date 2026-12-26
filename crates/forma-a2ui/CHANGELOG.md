@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- The first HTML has the `weight` of a `Table` and a `Figure` of Forma Data, as it has that of a component of the Basic Catalog. The model kit no longer tells a model that the two take none (FORMA-620).
 - A drawing that places less than the screen still shows says so to the developer: `valid, without data: Table.data "/app/parcels"`. `Attempt::without_data` names each component, its setting and the name under `/app`. Nothing is refused, and the model is not told (FORMA-621).
 - The log line of a refused answer says where its first problem is: `refused ["VALIDATION_FAILED"] in Button.action`. `Attempt::place` has it. It holds names of the catalogs alone, and never an id, a key, a value or a name that the model made up (FORMA-627).
 - Each feature builds by itself: `agui` alone did not (FORMA-628).

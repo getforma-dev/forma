@@ -481,13 +481,12 @@ fn a_kit_of_one_catalog_tells_a_model_what_it_told_before_and_a_second_catalog_o
     // Everything else of the second catalog's text stands as it was generated.
     let own = DATA_TEXT.find("type Dataset = {").expect("its own type");
     let head = DATA_TEXT.find("## Types\n").expect("its types") + "## Types\n".len();
-    // Behind it stands the one sentence that the kit adds for this pair of catalogs.
-    let lacks =
-        "Unlike the components of the first catalog above, Figure and Table take no `weight`.\n";
+    // Nothing stands behind it: a Figure and a Table take the `weight` that every component of the first takes.
     assert_eq!(
         added,
-        format!("{}{}{lacks}", &DATA_TEXT[..head], &DATA_TEXT[own..])
+        format!("{}{}", &DATA_TEXT[..head], &DATA_TEXT[own..])
     );
+    assert_eq!(added.matches("  weight?: Weight\n").count(), 2);
     assert!(
         added.len() + 1_400 < DATA_TEXT.len(),
         "{} of {}",
@@ -577,8 +576,8 @@ fn a_type_is_left_out_only_when_the_last_one_of_its_name_says_the_same() {
     assert_eq!(told(&two), lines(&[marks, plain]));
 }
 
-/// Every component of the Basic Catalog takes `weight`. Two of the three models wrote it for a `Figure` in a row
-/// too, in most of their answers, until the kit said that it is no setting of a figure.
+/// Every component of the Basic Catalog takes `weight`, and two of three models wrote it for a component of another
+/// catalog too, in most of their answers, until the kit said that this one does not take it.
 #[test]
 fn a_model_is_told_which_setting_of_every_component_of_the_first_catalog_the_second_lacks() {
     let system = |kit: &ModelKit| {
@@ -658,7 +657,17 @@ fn a_model_is_told_which_setting_of_every_component_of_the_first_catalog_the_sec
     let workshop = ModelKit::new(&workshop(), WORKSHOP_TEXT)
         .and_then(|kit| kit.with_catalog(&data(), DATA_TEXT));
     assert!(!system(&workshop.expect("two catalogs")).contains("Unlike"));
-    assert_eq!(system(&kit()).matches("Unlike the components").count(), 1);
+    assert!(!system(&kit()).contains("Unlike"));
+    // A figure without the `weight` of the Basic Catalog would be named.
+    let mut without = data();
+    let figure = &mut without["components"]["Figure"]["properties"];
+    let taken = figure.as_object_mut().and_then(|it| it.remove("weight"));
+    assert!(taken.is_some());
+    let kit =
+        ModelKit::new(&basic(), BASIC_TEXT).and_then(|kit| kit.with_catalog(&without, DATA_TEXT));
+    assert!(system(&kit.expect("two catalogs")).ends_with(
+        "Unlike the components of the first catalog above, Figure takes no `weight`.\n"
+    ));
 }
 
 #[test]

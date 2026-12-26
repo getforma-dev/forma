@@ -4589,6 +4589,299 @@
      }
     }
    ]
+  },
+  {
+   "id": "weighted-figures",
+   "page": "Shares of a row",
+   "state": "weighted-figures",
+   "name": "Two figures with the weights 1 and 2",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "weighted-figures",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Row",
+        "children": [
+         "profit",
+         "ontime"
+        ]
+       },
+       {
+        "id": "profit",
+        "component": "Figure",
+        "@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+        "label": "Profit",
+        "figure": {
+         "@path": "/app/profit"
+        },
+        "weight": 1
+       },
+       {
+        "id": "ontime",
+        "component": "Figure",
+        "@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+        "label": "Delivered on time",
+        "figure": {
+         "@path": "/app/ontime"
+        },
+        "weight": 2
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "profit": {
+         "value": -11484.5,
+         "unit": "EUR",
+         "previous": -10920,
+         "period": "week 49",
+         "good": "up"
+        },
+        "ontime": {
+         "value": 79.1,
+         "unit": "percent",
+         "previous": 81.4,
+         "period": "week 49",
+         "good": "up"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "weighted-table",
+   "page": "Shares of a row",
+   "state": "weighted-table",
+   "name": "A figure with the weight 1 and a table with 2",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "weighted-table",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Row",
+        "children": [
+         "profit",
+         "depots"
+        ]
+       },
+       {
+        "id": "profit",
+        "component": "Figure",
+        "@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+        "label": "Profit",
+        "figure": {
+         "@path": "/app/profit"
+        },
+        "weight": 1
+       },
+       {
+        "id": "depots",
+        "component": "Table",
+        "@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+        "title": "Parcels by depot",
+        "data": {
+         "@path": "/app/depots"
+        },
+        "weight": 2
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "profit": {
+         "value": -11484.5,
+         "unit": "EUR",
+         "previous": -10920,
+         "period": "week 49",
+         "good": "up"
+        },
+        "depots": {
+         "asOf": "2026-12-14T06:00:00Z",
+         "source": "dispatch log",
+         "columns": [
+          {
+           "key": "depot",
+           "label": "Depot"
+          },
+          {
+           "key": "parcels",
+           "label": "Parcels",
+           "kind": "number",
+           "sorted": "descending"
+          },
+          {
+           "key": "revenue",
+           "label": "Revenue",
+           "kind": "number",
+           "unit": "EUR"
+          }
+         ],
+         "rows": [
+          {
+           "key": "Northgate",
+           "name": "Northgate",
+           "cells": [
+            {
+             "value": 12840
+            },
+            {
+             "value": 51360.5
+            }
+           ]
+          },
+          {
+           "key": "Harbour",
+           "name": "Harbour",
+           "cells": [
+            {
+             "value": 9870
+            },
+            {
+             "value": 39480
+            }
+           ]
+          },
+          {
+           "key": "Quayside",
+           "name": "Quayside",
+           "cells": [
+            {
+             "value": 9310
+            },
+            {
+             "value": -1250.75
+            }
+           ]
+          }
+         ]
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "table-in-a-row",
+   "page": "Shares of a row",
+   "state": "table-in-a-row",
+   "name": "A figure and a table, without a weight",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "table-in-a-row",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Row",
+        "children": [
+         "profit",
+         "depots"
+        ]
+       },
+       {
+        "id": "profit",
+        "component": "Figure",
+        "@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+        "label": "Profit",
+        "figure": {
+         "@path": "/app/profit"
+        }
+       },
+       {
+        "id": "depots",
+        "component": "Table",
+        "@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+        "title": "Parcels by depot",
+        "data": {
+         "@path": "/app/depots"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "profit": {
+         "value": -11484.5,
+         "unit": "EUR",
+         "previous": -10920,
+         "period": "week 49",
+         "good": "up"
+        },
+        "depots": {
+         "asOf": "2026-12-14T06:00:00Z",
+         "source": "dispatch log",
+         "columns": [
+          {
+           "key": "depot",
+           "label": "Depot"
+          },
+          {
+           "key": "parcels",
+           "label": "Parcels",
+           "kind": "number",
+           "sorted": "descending"
+          },
+          {
+           "key": "revenue",
+           "label": "Revenue",
+           "kind": "number",
+           "unit": "EUR"
+          }
+         ],
+         "rows": [
+          {
+           "key": "Northgate",
+           "name": "Northgate",
+           "cells": [
+            {
+             "value": 12840
+            },
+            {
+             "value": 51360.5
+            }
+           ]
+          },
+          {
+           "key": "Harbour",
+           "name": "Harbour",
+           "cells": [
+            {
+             "value": 9870
+            },
+            {
+             "value": 39480
+            }
+           ]
+          },
+          {
+           "key": "Quayside",
+           "name": "Quayside",
+           "cells": [
+            {
+             "value": 9310
+            },
+            {
+             "value": -1250.75
+            }
+           ]
+          }
+         ]
+        }
+       }
+      }
+     }
+    }
+   ]
   }
  ]
 }
