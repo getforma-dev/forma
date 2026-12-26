@@ -4,7 +4,7 @@
 // own functions. FORMA-537 moves the folder, and then `create-app` and its scaffold gate do all of this.
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +14,8 @@ export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const STARTER = join(ROOT, 'packages/create-app/unreleased/agent-surface');
 const PACKAGES = ['core', 'compiler', 'build', 'ag-ui', 'a2ui'];
 const CRATES = ['forma-ir-derive', 'forma-ir', 'forma-server', 'forma-ag-ui', 'forma-a2ui'];
+/** The lock of a template that `create-app` offers: every tool that builds the starter's page builds that one too. */
+const NPM_LOCK = join(ROOT, 'packages/create-app/templates/minimal/admin/package-lock.json');
 /** Only against a command that hangs: a cold build of the server took four minutes on a busy machine. */
 const LIMIT_MS = 15 * 60_000;
 
@@ -50,6 +52,28 @@ function pack(into) {
   return { archives, crates };
 }
 
+const nameOf = path => path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length);
+const isTheirs = ([path]) => path !== '' && !nameOf(path).startsWith('@getforma/');
+
+/**
+ * Installs the archives, and everything that is not ours as the reviewed lock has it, version and digest. So a release
+ * of somebody else changes nothing here, and nothing runs that nobody looked at.
+ */
+function installPage(admin, archives) {
+  const file = join(admin, 'package-lock.json');
+  const { lockfileVersion, packages } = JSON.parse(readFileSync(NPM_LOCK, 'utf8'));
+  const reviewed = Object.entries(packages).filter(isTheirs);
+  // Each at the top, where npm looks for what an archive needs. What the template itself has there comes first.
+  const seed = {};
+  for (const [path, entry] of reviewed) seed[`node_modules/${nameOf(path)}`] ??= entry;
+  writeFileSync(file, JSON.stringify({ lockfileVersion, requires: true, packages: { '': JSON.parse(readFileSync(join(admin, 'package.json'), 'utf8')), ...seed } }));
+  run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', ...archives], admin);
+  const digests = new Set(reviewed.map(([, { integrity }]) => integrity));
+  for (const [path, { version, integrity }] of Object.entries(JSON.parse(readFileSync(file, 'utf8')).packages).filter(isTheirs)) {
+    if (!integrity || !digests.has(integrity)) throw new Error(`${path} ${version} is not in ${NPM_LOCK}: the starter needs something that nobody reviewed`);
+  }
+}
+
 /**
  * The starter as an application named `name`, in a new folder outside of the repository, installed from the archives.
  * @returns {{ app: string, seconds: Record<string, number> }}
@@ -67,12 +91,12 @@ export function takeStarter(name) {
   restoreGitignores(app);
   replacePlaceholders(app, { '{{PROJECT_NAME}}': name, '{{APP_NAME}}': applicationName(name), '{{project-name}}': name });
 
-  // In place of a registry: the crates by a patch, and the packages by their archives. The lock of the e2e lanes is
-  // where Cargo starts from, so the application builds with the versions that this repository tests with.
+  // In place of a registry: the crates by a patch, and the packages by their archives. Cargo starts from the lock of
+  // the e2e lanes, and npm from the one of a template, so the application builds with versions that were reviewed.
   mkdirSync(join(app, '.cargo'));
   writeFileSync(join(app, '.cargo/config.toml'), `[patch.crates-io]\n${Object.entries(crates).map(([crate, path]) => `${crate} = { path = ${JSON.stringify(path)} }`).join('\n')}\n`);
   copyFileSync(join(ROOT, 'e2e/Cargo.lock'), join(app, 'Cargo.lock'));
-  timed('install', () => run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', ...archives], join(app, 'admin')));
+  timed('install', () => installPage(join(app, 'admin'), archives));
   return { app, seconds };
 }
 

@@ -49,6 +49,9 @@ struct View {
     rows: usize,
 }
 
+/// How everybody looks at it first: the busiest ten.
+const FIRST: View = View { by: "rides", descending: true, rows: 10 };
+
 /// The application's own store: here in memory, and invented.
 pub(crate) struct Store {
     stations: Vec<Station>,
@@ -77,13 +80,13 @@ impl Store {
 
     fn view(&self, owner: &str) -> View {
         let views = self.views.lock().unwrap_or_else(PoisonError::into_inner);
-        views.get(owner).cloned().unwrap_or(View { by: "rides", descending: true, rows: 10 })
+        views.get(owner).cloned().unwrap_or(FIRST)
     }
 
     fn look(&self, owner: &str, change: impl FnOnce(&mut View)) {
-        let mut view = self.view(owner);
-        change(&mut view);
-        self.views.lock().unwrap_or_else(PoisonError::into_inner).insert(owner.to_owned(), view);
+        // Under one lock: of two presses at the same moment none is lost.
+        let mut views = self.views.lock().unwrap_or_else(PoisonError::into_inner);
+        change(views.entry(owner.to_owned()).or_insert(FIRST));
     }
 
     /// The table as this operator looks at it. It is sorted over every record and then cut, so the first row is
@@ -193,7 +196,7 @@ pub(crate) async fn reply(turn: &mut Turn<'_, Board>, board: &Board) -> Result<(
 mod tests {
     use serde_json::json;
 
-    use super::{column, Store, View};
+    use super::{column, Store, View, FIRST};
 
     #[test]
     fn a_column_is_one_of_the_table_or_none() {
@@ -209,6 +212,17 @@ mod tests {
         ] {
             assert_eq!(column(&named), None, "{named}");
         }
+    }
+
+    #[test]
+    fn of_two_changes_at_the_same_moment_none_is_lost() {
+        let store = Store::invented();
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| (0..2_000).for_each(|_| store.look("ann", |view| view.rows += 1)));
+            }
+        });
+        assert_eq!(store.view("ann").rows, FIRST.rows + 16_000);
     }
 
     #[test]

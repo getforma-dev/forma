@@ -60,6 +60,9 @@ pub fn screen(bill: &Bill, catalogs: &[Arc<Catalog>]) -> Result<Surface, Vec<Pro
     let sum =
         format!("{} and {} % tip is {}, between {}", money(bill.cents), bill.tip, money(bill.with_tip()), bill.people);
     let split = Button::new().child("split_label").action(Event::new("split"));
+    // `steps` is how many steps there are from one end to the other: here each is one percent, and one person.
+    let tip = Slider::new().label("Tip, in percent").min(0).max(MOST_TIP).steps(MOST_TIP);
+    let people = Slider::new().label("People").min(1).max(MOST_PEOPLE).steps(MOST_PEOPLE - 1);
     let mut surface = Surface::new("bill", catalogs)?;
     surface
         .add("root", Column::new().children(["each", "sum", "line", "amount", "tip", "people", "split"]))?
@@ -67,8 +70,8 @@ pub fn screen(bill: &Bill, catalogs: &[Arc<Catalog>]) -> Result<Surface, Vec<Pro
         .add("sum", Text::new().text(sum).variant(TextVariant::Caption))?
         .add("line", Divider::new())?
         .add("amount", TextField::new().label("The bill").value(path("/amount")).variant(TextFieldVariant::Number))?
-        .add("tip", Slider::new().label("Tip, in percent").min(0).max(MOST_TIP).value(path("/tip")))?
-        .add("people", Slider::new().label("People").min(1).max(MOST_PEOPLE).value(path("/people")))?
+        .add("tip", tip.value(path("/tip")))?
+        .add("people", people.value(path("/people")))?
         .add("split", split.variant(ButtonVariant::Primary))?
         .add("split_label", Text::new().text("Split it"))?
         .data("/amount", json!(money(bill.cents)))?
@@ -90,27 +93,34 @@ pub async fn reply(turn: &mut Turn<'_, Agent>) -> Result<(), Failed> {
     bill.tip = field("tip").and_then(Value::as_f64).map_or(bill.tip, |tip| within(tip, 0, MOST_TIP));
     bill.people = field("people").and_then(Value::as_f64).map_or(bill.people, |people| within(people, 1, MOST_PEOPLE));
     let heard = said.as_deref().map(|words| hear(bill, words));
+    if let Some(Some(told)) = &heard {
+        *bill = told.clone();
+    }
     let answer =
         format!("{} with the tip, between {}: {} each.", money(bill.with_tip()), bill.people, money(bill.each()));
     // The one way from the state to the page: it saves the bill with the thread, and then sends what changed.
     turn.show().await?;
     match heard {
-        Some(true) => turn.say(answer).await,
-        Some(false) => turn.say("Tell me the bill, as in \u{201c}94 for 3 with 20% tip\u{201d}.").await,
+        Some(Some(_)) => turn.say(answer).await,
+        Some(None) => turn.say("Tell me the bill, as in \u{201c}94 for 3 with 20% tip\u{201d}.").await,
         None => Ok(()),
     }
 }
 
 /// The rules for a sentence: a number before "%" or "percent" is the tip, one after "for" or "between" or before
-/// "people" is how many share, and any other number is the bill. Says whether there was a number at all.
-fn hear(bill: &mut Bill, words: &str) -> bool {
+/// "people" is how many share, and any other number is the bill. Gives the bill that was told, and nothing when there
+/// is no number, or one that these rules cannot read, such as "1,200": a guess would be a wrong sum.
+fn hear(bill: &Bill, words: &str) -> Option<Bill> {
+    let mut bill = bill.clone();
     let words = words.replace('%', " percent");
     let words: Vec<&str> = words.split_whitespace().collect();
     let mut heard = false;
     for (at, word) in words.iter().enumerate() {
-        let Ok(number) = word.trim_matches(|letter: char| !letter.is_ascii_digit()).parse::<f64>() else {
+        let digits = word.trim_matches(|letter: char| !letter.is_ascii_digit());
+        if digits.is_empty() {
             continue;
-        };
+        }
+        let number: f64 = digits.parse().ok()?;
         let before = at.checked_sub(1).and_then(|at| words.get(at)).copied().unwrap_or_default();
         let after = words.get(at + 1).copied().unwrap_or_default();
         if after.starts_with("percent") {
@@ -122,7 +132,7 @@ fn hear(bill: &mut Bill, words: &str) -> bool {
         }
         heard = true;
     }
-    heard
+    heard.then_some(bill)
 }
 
 /// A number that a person gave, as a whole one between two bounds.

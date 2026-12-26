@@ -33,10 +33,11 @@ talk.client.store.subscribe(() => {
 // The panel that shows what the agent sent. Only `npm run dev` builds it in.
 inspect({ processor: talk.processor, views: talk.surfaces, client: talk.client });
 
-/** The field to talk to the agent. An island, as every part of a page that listens. */
+/** The field to talk to the agent, and the line that says that it works: a model can take long. An island, as every part of a page that listens. */
 function Say() {
   // The button is sent disabled and works when the island does, so the browser never sends the form by itself.
   const [isLive, setLive] = createSignal(false);
+  const [isWorking, setWorking] = createSignal(false);
   return (
     <form
       ref={() => { setLive(true); }}
@@ -44,10 +45,13 @@ function Say() {
         event.preventDefault();
         const field = (event.currentTarget as HTMLFormElement).elements.namedItem('words') as HTMLInputElement;
         const words = field.value.trim();
-        // The words stay in the field until the agent has them.
-        if (words && (await talk.say(words)).kind === 'done' && field.value.trim() === words) field.value = '';
+        if (!words) return;
+        setWorking(true);
+        const { kind } = await talk.say(words).finally(() => setWorking(false));
+        if (kind === 'done' && field.value.trim() === words) field.value = ''; // they stay until the agent has them
       }}
     >
+      <p id="working" role="status">{() => (isWorking() ? 'The assistant is working on it.' : '')}</p>
       <label for="words">Say it in words</label>
       <input id="words" name="words" autocomplete="off" placeholder="94 for 3 with 20% tip" />
       <button disabled={() => !isLive()}>Send</button>

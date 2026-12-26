@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use forma_a2ui::basic::{self, Button, ButtonVariant, Column, List, Row, RowAlign, Text};
 use forma_a2ui::conversation::{Failed, Turn};
-use forma_a2ui::typed::{path, Event};
+use forma_a2ui::typed::{path, Accessibility, Event};
 use forma_a2ui::{Catalog, Problem, Surface};
 use forma_ag_ui::types::{Interrupt, ResumeEntryStatus};
 use serde::{Deserialize, Serialize};
@@ -51,10 +51,15 @@ fn money(cents: u64) -> String {
 /// The first screen: every subscription with its price and a button.
 pub(crate) fn screen(plans: &Plans, catalogs: &[Arc<Catalog>]) -> Result<Surface, Vec<Problem>> {
     let month: u64 = plans.plans.iter().map(|plan| plan.cents).sum();
-    let rows: Vec<Value> =
-        plans.plans.iter().map(|plan| json!({ "name": plan.name, "price": money(plan.cents) })).collect();
-    // The button of a row says which row: its context is bound to the row's own data.
-    let cancel = Event::new("cancel").context("name", path("name"));
+    let rows: Vec<Value> = plans
+        .plans
+        .iter()
+        .map(|plan| json!({ "name": plan.name, "price": money(plan.cents), "cancel": format!("Cancel {}", plan.name) }))
+        .collect();
+    // The button of a row says which row: its context is bound to the row's own data, and so is the name that a
+    // screen reader says, where five buttons with the word "Cancel" would sound the same.
+    let cancel = Button::new().child("cancel_label").action(Event::new("cancel").context("name", path("name")));
+    let named = Accessibility::new().label(path("cancel"));
     let mut surface = Surface::new("plans", catalogs)?;
     surface
         .add("root", Column::new().children(["sum", "rows"]))?
@@ -63,7 +68,7 @@ pub(crate) fn screen(plans: &Plans, catalogs: &[Arc<Catalog>]) -> Result<Surface
         .add("row", Row::new().children(["name", "price", "cancel"]).align(RowAlign::Center))?
         .add("name", Text::new().text(path("name")).weight(1))?
         .add("price", Text::new().text(path("price")))?
-        .add("cancel", Button::new().child("cancel_label").action(cancel).variant(ButtonVariant::Borderless))?
+        .add("cancel", cancel.variant(ButtonVariant::Borderless).accessibility(named))?
         .add("cancel_label", Text::new().text("Cancel"))?
         .data("/plans", json!(rows))?;
     Ok(surface)
@@ -71,9 +76,8 @@ pub(crate) fn screen(plans: &Plans, catalogs: &[Arc<Catalog>]) -> Result<Surface
 
 /// What the agent does with one request. An answer to what it asked before comes first.
 pub(crate) async fn reply(turn: &mut Turn<'_, Assistant>, assistant: &Assistant) -> Result<(), Failed> {
-    // A request that brings an answer says nothing new: what `turn.said()` gives then is the sentence from before
-    // the question. An answer acts on what the thread remembers, so one that comes a second time, as from an older
-    // tab, finds nothing asked: the page is shown the screen as it is, and nothing is done twice.
+    // An answer acts on what the thread remembers, so one that comes a second time, as from an older tab, finds
+    // nothing asked: the page is shown the screen as it is, and nothing is done twice.
     let answer = turn.input.answers().first().map(|answer| answer.entry.status == ResumeEntryStatus::Resolved);
     if answer.is_some() || !turn.input.repeated_answers().is_empty() {
         let asked = turn.state.asked.take();

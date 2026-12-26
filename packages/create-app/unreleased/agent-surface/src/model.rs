@@ -4,6 +4,8 @@
 //! `forma-a2ui` tells the model what it may draw, checks every message that it writes, and has a wrong answer
 //! corrected. This file is the part that only an application can write: the call to its own provider.
 
+use std::time::Duration;
+
 use forma_a2ui::agent::{
     DrawError, Drawing, Message, ModelKit, ModelRequest, Piece, Provider, Reply, ReplyParts, StreamingProvider,
     ToolCall, Usage,
@@ -17,6 +19,10 @@ use serde_json::{json, Value};
 /// The newest model that the documentation names for this work. `ANTHROPIC_MODEL` takes another.
 const MODEL: &str = "claude-opus-5-6";
 const API: &str = "https://api.anthropic.com";
+/// How long the API may be silent before the answer counts as lost. While the model works, it sends pings.
+const SILENCE: Duration = Duration::from_secs(60);
+/// The longest wait that the API may ask for, as after too many requests, before it is asked once more.
+const WAIT: Duration = Duration::from_secs(10);
 
 /// The model, with what it is told about the catalog.
 pub struct Model {
@@ -44,8 +50,11 @@ impl Model {
         let document = serde_json::from_str(basic::CATALOG).map_err(|error| error.to_string())?;
         let kit = ModelKit::new(&document, basic::INSTRUCTIONS).map_err(|error| error.to_string())?;
         let url = variable("ANTHROPIC_BASE_URL").unwrap_or_else(|| API.to_owned());
+        // No redirect: the key and the conversation go to this address and to no other.
+        let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
+        let http = http.connect_timeout(Duration::from_secs(10)).read_timeout(SILENCE).build();
         let api = Api {
-            http: reqwest::Client::new(),
+            http: http.map_err(|error| error.to_string())?,
             url: format!("{}/v1/messages", url.trim_end_matches('/')),
             key,
             model: variable("ANTHROPIC_MODEL").unwrap_or_else(|| MODEL.to_owned()),
@@ -92,7 +101,10 @@ fn asked<C: Conversation>(turn: &Turn<'_, C>) -> Vec<Message> {
         Said::Assistant(assistant) => assistant.content.clone().map(Message::Assistant),
         _ => None,
     });
-    let mut asked: Vec<Message> = history.collect();
+    // The API refuses a text with nothing in it, and would refuse every later request of the thread for it.
+    let is_blank =
+        |message: &Message| matches!(message, Message::User(text) | Message::Assistant(text) if text.trim().is_empty());
+    let mut asked: Vec<Message> = history.filter(|message| !is_blank(message)).collect();
     // What was said now is the last of the history already. A press is not in it.
     if let Asks::Action(action) = &turn.page.asks {
         let (name, context) = (&action.name, json!(action.context));
@@ -129,6 +141,29 @@ fn turns(messages: &[Message]) -> Vec<Value> {
     turns.into_iter().map(turn).collect()
 }
 
+impl Api {
+    async fn send(&self, body: &str) -> Result<reqwest::Response, String> {
+        let request = self
+            .http
+            .post(&self.url)
+            .header("x-api-key", &self.key)
+            .header("anthropic-version", "2026-10-21")
+            .header("content-type", "application/json")
+            .body(body.to_owned());
+        // An error of the client can name the address, and never holds the key.
+        request.send().await.map_err(|error| format!("the model's API was not reached: {error}"))
+    }
+}
+
+/// How long the API asks to wait before the same request again, if it was refused and may be sent again.
+fn wait_of(response: &reqwest::Response) -> Option<Duration> {
+    let header = |name| response.headers().get(name)?.to_str().ok();
+    if response.status().is_success() || header("x-should-retry") == Some("false") {
+        return None;
+    }
+    header("retry-after")?.parse().ok().map(Duration::from_secs)
+}
+
 impl StreamingProvider for Api {
     type Parts = Answer;
 
@@ -148,25 +183,24 @@ impl StreamingProvider for Api {
             "tools": [tool],
             "messages": turns(request.messages),
         });
-        let sent = self
-            .http
-            .post(&self.url)
-            .header("x-api-key", &self.key)
-            .header("anthropic-version", "2026-10-21")
-            .header("content-type", "application/json")
-            .body(body.to_string())
-            .send();
-        // An error of the client can name the address, and never holds the key.
-        let response = sent.await.map_err(|error| format!("the model's API was not reached: {error}"))?;
+        let body = body.to_string();
+        let mut response = self.send(&body).await?;
+        // Once, and only for a short wait: a person is looking at the page.
+        if let Some(wait) = wait_of(&response).filter(|wait| *wait <= WAIT) {
+            tracing::info!("the model's API answered {}: asked again in {wait:?}", response.status());
+            tokio::time::sleep(wait).await;
+            response = self.send(&body).await?;
+        }
         if !response.status().is_success() {
             let status = response.status();
+            let wait = wait_of(&response).map(|wait| format!(", and asks to wait {wait:?}")).unwrap_or_default();
             let said = response.text().await.unwrap_or_default();
             let said: Value = serde_json::from_str(&said).unwrap_or_default();
             // The kind and not the message, which may repeat what was sent.
             let kind = said["error"]["type"].as_str().unwrap_or("no reason given");
-            return Err(format!("the model's API answered {status}: {kind}"));
+            return Err(format!("the model's API answered {status}: {kind}{wait}"));
         }
-        Ok(Answer { response, unread: Vec::new(), input: None })
+        Ok(Answer { response, unread: Vec::new(), input: None, output: None, stopped: String::new() })
     }
 }
 
@@ -200,7 +234,10 @@ pub struct Answer {
     response: reqwest::Response,
     /// Bytes of an event whose end has not come.
     unread: Vec<u8>,
+    /// The tokens of the request and of the answer, and why the model stopped: what the stream has said so far.
     input: Option<u64>,
+    output: Option<u64>,
+    stopped: String,
 }
 
 impl Answer {
@@ -217,8 +254,13 @@ impl Answer {
                     None => continue,
                 }
             }
-            let more = self.response.chunk().await.map_err(|_| "the model's answer broke off")?;
-            self.unread.extend(more.ok_or("the model's answer ended before it was whole")?);
+            let more = self.response.chunk().await.map_err(|error| match error.is_timeout() {
+                true => "the model's API fell silent",
+                false => "the model's answer broke off",
+            })?;
+            let more = more.ok_or("the model's answer ended before it was whole")?;
+            // A line may end with "\r\n" too. Inside the JSON of an event a line end is written as an escape.
+            self.unread.extend(more.iter().filter(|byte| **byte != b'\r'));
         }
     }
 }
@@ -242,14 +284,20 @@ impl ReplyParts for Answer {
                     let text = event["delta"]["partial_json"].as_str().unwrap_or_default();
                     return Ok(Piece::Arguments(text.into()));
                 }
+                // There can be more than one, and only `message_stop` is the end.
                 Some("message_delta") => {
-                    let stopped = event["delta"]["stop_reason"].as_str().unwrap_or_default();
-                    if stopped == "refusal" {
-                        return Err("the model declined to answer".to_owned());
+                    if let Some(stopped) = event["delta"]["stop_reason"].as_str() {
+                        self.stopped = stopped.to_owned();
                     }
                     // The count of a stream is cumulative, so the last one is the whole.
-                    let usage = Usage::new(self.input, event["usage"]["output_tokens"].as_u64());
-                    return Ok(Piece::End { cut_off: stopped == "max_tokens", usage });
+                    self.output = event["usage"]["output_tokens"].as_u64().or(self.output);
+                }
+                Some("message_stop") => {
+                    if self.stopped == "refusal" {
+                        return Err("the model declined to answer".to_owned());
+                    }
+                    let cut_off = matches!(&*self.stopped, "max_tokens" | "model_context_window_exceeded");
+                    return Ok(Piece::End { cut_off, usage: Usage::new(self.input, self.output) });
                 }
                 Some("error") => {
                     let kind = event["error"]["type"].as_str().unwrap_or("no reason given");

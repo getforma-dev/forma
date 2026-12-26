@@ -51,8 +51,10 @@ What the agent does with one request is the function `reply`, and its rules for 
         }
 ```
 
-Add `"by"` to the list, and `60 by 4` is a bill of 60 between four. `Bill` is what the conversation remembers. It is
-the server's: `turn.show()` saves it and sends the page what changed, and no page can send one of its own.
+Add `"by"` to the list, and `60 by 4` is a bill of 60 between four. For a second button, give it an action of its own on
+the screen, `Event::new("again")`, and ask in `reply` whether `turn.pressed("again").is_some()`. `Bill` is what the
+conversation remembers. It is the server's: `turn.show()` saves it and sends the page what changed, and no page can
+send one of its own.
 
 ## Put a model in
 
@@ -61,11 +63,15 @@ ANTHROPIC_API_KEY=your-key cargo run --features model
 ```
 
 The page then starts without a screen, and the model draws one for what you say: `Ana had no wine, so she pays 12
-less`. The model is `claude-opus-5-6`, which needs an organization that keeps data for 30 days, and
-`ANTHROPIC_MODEL` names another, such as `claude-sonnet-5-6` or `claude-haiku-5-5`. `src/model.rs` is the call to the
-API. `forma-a2ui` tells the model what it may draw, checks every message that it writes, has a wrong answer
-corrected, and draws nothing that is not valid. The key is read from the environment and sent in one header. It is
-never logged and never stored. Without the feature nothing of this is compiled.
+less`. The model is `claude-opus-5-6`. An organization with zero data retention may not be able to use it, and
+`ANTHROPIC_MODEL` names another, such as `claude-sonnet-5-6` or `claude-haiku-5-5`. `ANTHROPIC_BASE_URL` names another
+address than the API's own, such as a gateway of yours. `src/model.rs` is the call to the API. `forma-a2ui` tells the
+model what it may draw, checks every message that it writes, has a wrong answer corrected, and draws nothing that is
+not valid. The key is read from the environment and sent in one header, to that address alone. It is never logged and
+never stored. Without the feature nothing of this is compiled.
+
+When the API does not answer, the page says only that the assistant could not finish. The reason is in the log of the
+server, by the line `tracing::warn!("{why}")` in `src/model.rs`.
 
 ## Before it leaves your machine
 

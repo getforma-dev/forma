@@ -66,7 +66,8 @@ function Home() {
       <section class="talk" aria-label="Conversation">
         <p>Cancel one, ask what a year costs, or have the prices checked.</p>
         <ol id="said" role="log" aria-label="What was said"></ol>
-        <div id="question" role="group" aria-label="The assistant asks"></div>
+        {/* `aria-live`: a screen reader says the question when it appears. A group alone is silent. */}
+          <div id="question" role="group" aria-label="The assistant asks" aria-live="polite"></div>
         <p id="notice" role="status"></p>
         <Say />
       </section>

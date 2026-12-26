@@ -80,21 +80,31 @@ test('the assistant: with scripts off the first response shows the subscriptions
   const plain = await reader.open();
   assert.equal(plain.response.headers()['cache-control'], 'no-store');
   assert.equal((await plain.lines('plans'))[0], '5 subscriptions, 64.97 a month');
-  assert.equal(await plain.page.getByRole('button', { name: 'Cancel' }).count(), 5);
+  // Each button says what it cancels to who does not see the row.
+  for (const name of ['Gym', 'Films', 'Music', 'News', 'Cloud storage']) {
+    const button = plain.page.getByRole('button', { name: `Cancel ${name}`, exact: true });
+    assert.deepEqual(await button.allTextContents(), ['Cancel'], name);
+  }
 
   const person = await visitor(server);
   const tab = await person.open();
-  await tab.page.getByRole('button', { name: 'Cancel' }).nth(1).click();
+  // Nothing is asked yet: no empty box stands there. The question is said when it comes, wherever the person is.
+  const question = tab.page.locator('#question');
+  assert.equal(await question.isVisible(), false);
+  assert.equal(await question.getAttribute('aria-live'), 'polite');
+  await tab.page.getByRole('button', { name: 'Cancel Films', exact: true }).click();
   await tab.says('#question', 'Cancel Films? It ends today and cannot be brought back.Yes, cancel itNo, keep it');
+  assert.equal(await question.isVisible(), true);
   // Until the answer nothing else goes to the agent, and the person is told why.
   await tab.say('what does a year cost');
   await tab.says('#notice', 'The assistant has a question. Answer it first.');
   assert.equal(await tab.page.locator('#words').inputValue(), 'what does a year cost');
   await tab.page.getByRole('button', { name: 'No, keep it' }).click();
   await tab.heard(1);
+  assert.equal(await question.isVisible(), false);
   assert.deepEqual(await tab.said(), ['Films stays.']);
   assert.equal((await tab.lines('plans'))[0], '5 subscriptions, 64.97 a month');
-  await tab.page.getByRole('button', { name: 'Cancel' }).nth(1).click();
+  await tab.page.getByRole('button', { name: 'Cancel Films', exact: true }).click();
   await tab.page.getByRole('button', { name: 'Yes, cancel it' }).click();
   await tab.heard(2);
   assert.equal((await tab.said())[1], 'Films is cancelled. You pay 50.98 a month now.');
@@ -325,6 +335,27 @@ test('the board: figures and a table from the store are in the first response, a
 test('the board: its server holds a column that a page names to the columns of the table', { timeout: 900_000 }, () => {
   const tests = run('cargo', ['test', '--locked', '--manifest-path', 'e2e/Cargo.toml', '-p', 'forma-example-board'], ROOT);
   assert.match(tests, /test agent::tests::a_column_is_one_of_the_table_or_none \.\.\. ok/);
+  assert.match(tests, /test agent::tests::of_two_changes_at_the_same_moment_none_is_lost \.\.\. ok/);
+});
+
+test('on a phone with text of twice the size neither example scrolls sideways', { timeout: 900_000 }, async () => {
+  for (const example of ['assistant', 'board']) {
+    const server = await serve(binaries[example]);
+    // Past the policy of the page, which would not let the test set a size.
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, bypassCSP: true });
+    const page = await context.newPage();
+    await page.goto(server.origin);
+    await page.waitForSelector('.talk button:enabled');
+    await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize), '32px');
+    if (example === 'assistant') {
+      await page.getByRole('button', { name: 'Cancel Gym', exact: true }).click();
+      await page.waitForSelector('#question button');
+    }
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, example);
+    await context.close();
+    await server.stop();
+  }
 });
 
 test('both examples take a model the way the starter does: the assistant has it write the second screen, and the board a note', { timeout: 900_000 }, async () => {
