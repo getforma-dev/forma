@@ -303,6 +303,38 @@ fn an_answer_that_cannot_be_read_gets_a_short_message_of_its_own() {
     }
 }
 
+/// A model that is shown its broken answer writes it again with the break, and one that is told only the
+/// column does not find it (FORMA-515). So the answer stays out, and the report says what stands at the
+/// place and what is open there.
+#[test]
+fn an_answer_that_is_no_json_is_not_sent_back_and_the_report_says_where_it_broke() {
+    let whole = json!({ "messages": [hello()] }).to_string();
+    // The brackets at the end are missing, and something else stands there.
+    let stray = format!("{},,0}}", whole.trim_end_matches("}]}"));
+    let drawn = draw(&main_surface(), vec![raw(&stray), reply(&json!([hello()]))]);
+    assert_eq!(drawn.outcomes(), [Outcome::Unreadable, Outcome::Valid]);
+    let second = &drawn.read()[1];
+    assert!(!second.contains("these arguments"), "{second}");
+    assert!(second.contains("and then \",0}\""), "{second}");
+    let open = "Open there, the outermost first: `{`, \"messages\" `[`, `{`. If the answer is whole at that place, `}]}` ends it and nothing follows.";
+    assert!(second.contains(open), "{second}");
+
+    // A setting that follows the bracket which closed its component.
+    let early = whole.replacen("\"Hello\"}]", "\"Hello\"}, \"weight\": 1]", 1);
+    assert_ne!(early, whole);
+    let drawn = draw(&main_surface(), vec![raw(&early), reply(&json!([hello()]))]);
+    let second = &drawn.read()[1];
+    assert!(second.contains("\"createSurface\" `{`, \"components\" `[`. A list holds no names, so the object before that place was closed one bracket too early."), "{second}");
+    assert!(!second.contains("ends it and nothing follows"), "{second}");
+
+    // An answer that is JSON and wrong in another way is still sent back.
+    let drawn = draw(
+        &main_surface(),
+        vec![raw("{\"messages\": \"[]\"}"), reply(&json!([hello()]))],
+    );
+    assert!(drawn.read()[1].contains("these arguments"));
+}
+
 #[test]
 fn an_answer_that_was_cut_off_is_never_drawn() {
     // Some libraries close the brackets of what has arrived, so it can be read and is still not whole.

@@ -2839,8 +2839,8 @@
       "answer": "later",
       "feature": "a2ui-express",
       "ticket": "FORMA-515",
-      "reason": "It saves tokens only if a model writes it as reliably as JSON. That is decided with our own numbers.",
-      "reopens": "The comparison in FORMA-515 favours it.",
+      "reason": "Decided with our own numbers in `evals/agent-ui`: not built. On our screens it would save about 49 % of the output tokens against the answers as models write them now, and 39 % against the same JSON without a blank, by an estimate from 30 answers, 28 of them of the smallest model. The input is saved already, because our instructions are signatures. It is a second language to compile, to stream and to repair, and how reliably a model writes it is not measured.",
+      "reopens": "An application waits on output: its screens take more than about 3,000 output tokens at the median with its data placed. Or a model that an application must use gives fewer than 95 % valid first answers in JSON.",
       "cases": [
        "test_renderer_state_express_retains_state_across_turns",
        "test_renderer_state_express_unknown_surface_rejected",

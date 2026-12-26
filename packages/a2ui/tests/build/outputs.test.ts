@@ -12,18 +12,22 @@ import { extendSchema, type CatalogParts, type ComponentParts } from '../../src/
 import type { Has } from '../../src/renderer/parts.js';
 import controls from '../fixtures/controls/catalog.ts';
 import reports from '../fixtures/reports/catalog.ts';
+import workshop from '../fixtures/workshop/catalog.ts';
 import { bundlePage, GENERATED, loadPage } from './page.ts';
 import { CONTROLS, declare, REPORTS, type Edit } from './support.ts';
 
 const FILES = ['catalog.json', 'types.ts', 'page.ts', 'server.json', 'instructions.md'];
+/** The catalog that models draw with in evals/agent-ui. */
+const WORKSHOP = join(import.meta.dirname, '../fixtures/workshop');
 
 it('the committed example is what the generator writes, twice the same bytes, and a refused catalog leaves it alone', () => {
-  // When this fails after a change that is meant: node tests/build/declare.mjs tests/fixtures/reports tests/fixtures/controls
+  // When this fails after a change that is meant: node tests/build/declare.mjs tests/fixtures/reports tests/fixtures/controls tests/fixtures/workshop
   const files = emitCatalog(reports, REPORTS);
   expect([...files.keys()]).toEqual(FILES.map(file => `generated/${file}`));
   for (const [path, text] of files) expect(readFileSync(join(REPORTS, path), 'utf8'), path).toBe(text);
   expect([...emitCatalog(reports, REPORTS)]).toEqual([...files]);
   for (const [path, text] of emitCatalog(controls, CONTROLS)) expect(readFileSync(join(CONTROLS, path), 'utf8'), path).toBe(text);
+  for (const [path, text] of emitCatalog(workshop, WORKSHOP)) expect(readFileSync(join(WORKSHOP, path), 'utf8'), path).toBe(text);
 });
 
 it('one change to the declaration changes exactly the files it should', () => {

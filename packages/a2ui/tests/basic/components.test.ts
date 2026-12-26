@@ -9,7 +9,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { A2UI_BASIC_SCHEMA, BASIC_COMPONENT } from '../../src/generated/basic-schema.js';
 import { basicCatalog } from '../../src/basic.js';
 
-const FOLDERS = { basic: '../../src/basic', reports: '../fixtures/reports', controls: '../fixtures/controls' };
+const FOLDERS = { basic: '../../src/basic', reports: '../fixtures/reports', controls: '../fixtures/controls', workshop: '../fixtures/workshop' };
 const folderOf = (name: keyof typeof FOLDERS): string => resolve(import.meta.dirname, FOLDERS[name]);
 /** One component in each file, under the file's name. */
 const viewsIn = (folder: string): string[] => readdirSync(folder).filter(file => file.endsWith('.tsx')).map(file => file.slice(0, -4)).sort();
@@ -34,7 +34,7 @@ function compile(file: string, name: string): { refused: string[]; bytes: number
 }
 
 describe('each component compiles for a server', () => {
-  for (const catalog of ['basic', 'reports', 'controls'] as const) for (const name of viewsIn(folderOf(catalog))) it(`${catalog}: ${name}`, () => {
+  for (const catalog of ['basic', 'reports', 'controls', 'workshop'] as const) for (const name of viewsIn(folderOf(catalog))) it(`${catalog}: ${name}`, () => {
     const { refused, bytes } = compile(join(folderOf(catalog), name), name);
     expect(refused).toEqual([]);
     expect(bytes).toBeGreaterThan(100);
