@@ -4882,6 +4882,155 @@
      }
     }
    ]
+  },
+  {
+   "id": "table-in-a-column",
+   "page": "Tables in a column",
+   "state": "table-in-a-column",
+   "name": "A column that puts its children at the start: a table, one in a card, one in a list in the middle and one in a list that goes sideways",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "table-in-a-column",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Column",
+        "align": "start",
+        "children": [
+         "alone",
+         "card",
+         "middle",
+         "sideways"
+        ]
+       },
+       {
+        "id": "alone",
+        "component": "Table",
+        "@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+        "title": "Parcels by depot",
+        "data": {
+         "@path": "/app/depots"
+        }
+       },
+       {
+        "id": "card",
+        "component": "Card",
+        "child": "carded"
+       },
+       {
+        "id": "carded",
+        "component": "Table",
+        "@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+        "title": "Parcels by depot",
+        "data": {
+         "@path": "/app/depots"
+        }
+       },
+       {
+        "id": "middle",
+        "component": "List",
+        "align": "center",
+        "children": [
+         "listed"
+        ]
+       },
+       {
+        "id": "listed",
+        "component": "Table",
+        "@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+        "title": "Parcels by depot",
+        "data": {
+         "@path": "/app/depots"
+        }
+       },
+       {
+        "id": "sideways",
+        "component": "List",
+        "direction": "horizontal",
+        "children": [
+         "beside"
+        ]
+       },
+       {
+        "id": "beside",
+        "component": "Table",
+        "@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+        "title": "Parcels by depot",
+        "data": {
+         "@path": "/app/depots"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "depots": {
+         "asOf": "2026-12-14T06:00:00Z",
+         "source": "dispatch log",
+         "columns": [
+          {
+           "key": "depot",
+           "label": "Depot"
+          },
+          {
+           "key": "parcels",
+           "label": "Parcels",
+           "kind": "number",
+           "sorted": "descending"
+          },
+          {
+           "key": "revenue",
+           "label": "Revenue",
+           "kind": "number",
+           "unit": "EUR"
+          }
+         ],
+         "rows": [
+          {
+           "key": "Northgate",
+           "name": "Northgate",
+           "cells": [
+            {
+             "value": 12840
+            },
+            {
+             "value": 51360.5
+            }
+           ]
+          },
+          {
+           "key": "Harbour",
+           "name": "Harbour",
+           "cells": [
+            {
+             "value": 9870
+            },
+            {
+             "value": 39480
+            }
+           ]
+          },
+          {
+           "key": "Quayside",
+           "name": "Quayside",
+           "cells": [
+            {
+             "value": 9310
+            },
+            {
+             "value": -1250.75
+            }
+           ]
+          }
+         ]
+        }
+       }
+      }
+     }
+    }
+   ]
   }
  ]
 }

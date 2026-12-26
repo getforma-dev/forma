@@ -113,6 +113,8 @@
     contain-intrinsic-inline-size: min(16rem, 45vi);
     .a2ui-row > & { min-inline-size: auto; }
     .a2ui-row > &:not([style*="flex-grow"]) { flex-grow: 1; }
+    /* In a list that goes sideways it is as wide as the list lets anything be. */
+    .a2ui-list[data-direction="horizontal"] > & { contain-intrinsic-inline-size: 20rem; }
 
     /* The table may scroll sideways, and no cell does: a cell wraps. */
     > .a2ui-table-box {
@@ -377,6 +379,12 @@
       }
     }
   }
+
+  /*
+   * A column that puts its children at the start, in the middle or at the end gives each the width that it asks for, and a
+   * table asks for none. So there it takes the whole width, and so does what holds one. The button of a dialog stays as it is.
+   */
+  :is(.a2ui-column, .a2ui-list:not([data-direction="horizontal"])) > :is(.a2ui-table, :has(.a2ui-table):not(.a2ui-modal)) { align-self: stretch; }
 
   /* A figure or a table that does not fit goes to the next line. Out of sight at the side nobody would look for it, and half an amount reads as another one. The same for one in a card or a column of the row. */
   .a2ui-row:has(.a2ui-figure, .a2ui-table) {

@@ -288,6 +288,33 @@ test('a figure and a table take their share of a row, as the page draws them and
   for (const entry of entries) expect(await sharesOf(page, entry), entry).toMatchObject({ lines: 2, out: 0 });
 });
 
+test('a table is as wide as the column that it stands in, however that aligns its children, also in a card and in a list, and in a sideways list as wide as the list lets it be', async ({ page, problems }) => {
+  /** How much room is left beside each of the four tables, and the width of the last one beside the most that its list lets it have. */
+  const check = async (width: number): Promise<void> => {
+    await page.setViewportSize({ width, height: 900 });
+    const measured = await page.locator(':is(#table-in-a-column, [data-a2ui-surface="table-in-a-column"]) .a2ui-table').evaluateAll(tables => tables.map(table => {
+      const { paddingInlineStart, paddingInlineEnd, borderInlineStartWidth, borderInlineEndWidth } = getComputedStyle(table.parentElement!);
+      const edges = [paddingInlineStart, paddingInlineEnd, borderInlineStartWidth, borderInlineEndWidth].map(parseFloat);
+      return { table: table.getBoundingClientRect().width, room: table.parentElement!.getBoundingClientRect().width - edges.reduce((sum, edge) => sum + edge), cut: table.querySelector('.a2ui-table-box')!.scrollWidth - table.querySelector('.a2ui-table-box')!.clientWidth };
+    }));
+    expect(measured.length).toBe(4);
+    const [alone, carded, listed, sideways] = measured;
+    for (const { table, room } of [alone!, carded!, listed!]) expect(Math.abs(table - room), `${width}: ${table} of ${room}`).toBeLessThan(1);
+    // Each of what holds one is as wide as the column too, and not only as wide as its table.
+    const surface = await page.locator(':is(#table-in-a-column, [data-a2ui-surface="table-in-a-column"]) .a2ui-column').first().evaluate(column => [...column.children].map(child => child.getBoundingClientRect().width - column.getBoundingClientRect().width));
+    // A list has room for the ring of what has the focus outside of its edges.
+    for (const less of surface) expect(less, `${width}: ${surface}`).toBeGreaterThan(-1);
+    expect(Math.abs(sideways!.table - Math.min(320, sideways!.room * 0.85)), `${width}: ${sideways!.table} of ${sideways!.room}`).toBeLessThan(1);
+    if (width > 700) expect([alone!.cut, carded!.cut, listed!.cut]).toEqual([0, 0, 0]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  };
+  await openServed(page, htmlOf('table-in-a-column'));
+  for (const width of [1280, 768, 360]) await check(width);
+  await page.unrouteAll();
+  await openGallery(page, problems, 'page=Tables in a column');
+  for (const width of [1280, 768, 360]) await check(width);
+});
+
 test('a press on a heading asks for the order and changes nothing, and the button for more asks for more', async ({ page, problems }) => {
   await openGallery(page, problems, 'page=Table states');
   const cut = page.locator('#table-cut');
