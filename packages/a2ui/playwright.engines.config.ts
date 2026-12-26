@@ -13,8 +13,8 @@ export const DIFFER = [
   'adoption', 'adoption-gallery', 'pattern-file', 'conversation-pattern',
   // The focus and the keyboard.
   'focus', 'repaint-focus', 'button', 'check-box', 'choice-picker', 'tabs', 'list-keys',
-  // Dialogs.
-  'modal', 'approval',
+  // Dialogs, and the forms for an agent's questions as a file that comes later.
+  'modal', 'approval', 'ask-person',
   // Dates and numbers.
   'date-time-input', 'slider',
   // Text in fields.

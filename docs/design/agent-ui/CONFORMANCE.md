@@ -263,6 +263,7 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui/e2e/adoption-gallery.spec.ts` | yes | Every surface of the gallery is taken over |  |
 | `packages/a2ui/e2e/announce.spec.ts` | no | What a person hears of an agent that goes on working | 5 |
 | `packages/a2ui/e2e/approval.spec.ts` | yes | The form for a question of the agent | 1 |
+| `packages/a2ui/e2e/ask-person.spec.ts` | yes | `askPerson`: the forms as a file that comes at once, late and not at all, and a page that is never asked |  |
 | `packages/a2ui/e2e/bounds.spec.ts` | no | What a row of a template multiplies | 1 |
 | `packages/a2ui/e2e/button.spec.ts` | yes | Button | 1 |
 | `packages/a2ui/e2e/check-box.spec.ts` | yes | CheckBox | 1 |

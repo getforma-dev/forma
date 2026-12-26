@@ -43,5 +43,5 @@ it('the first screen names what a reader needs for the page, and the README come
   const first = readme.split('\n| Entry | What it is | Today |')[0]!;
   expect(first.indexOf('## A conversation, in one call')).toBeGreaterThan(0);
   expect(readme.indexOf('## A conversation, in one call')).toBeLessThan(readme.indexOf('| `@getforma/a2ui/engine`'));
-  for (const name of ['conversation({', 'tellPerson(', 'askYesOrNo(', 'hydrate', 'data-forma-place', 'talk.say(', 'talk.answer(', 'talk.send(', 'outcome.kind', 'selectMessages(talk.client.store)', 'pageTools(registry)', 'renderInterrupts(', 'placeOf', 'threadId', 'fetch', 'talk.dispose()', 'forma-a2ui']) expect(first, name).toContain(name);
+  for (const name of ['conversation({', 'tellPerson(', 'askPerson(', 'askYesOrNo(', 'hydrate', 'data-forma-place', 'talk.say(', 'talk.answer(', 'talk.send(', 'outcome.kind', 'selectMessages(talk.client.store)', 'pageTools(registry)', 'renderInterrupts(', 'placeOf', 'threadId', 'fetch', 'talk.dispose()', 'forma-a2ui']) expect(first, name).toContain(name);
 });

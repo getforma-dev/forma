@@ -1,8 +1,11 @@
-// What a page tells the person of a conversation, and the one question that needs no form: a yes or a no. Both write
-// text nodes and buttons into an element of the page's own, and every word of them can be replaced. A page that says
-// everything itself imports neither.
-import { selectAnswerable } from '@getforma/ag-ui';
+// What a page tells the person of a conversation, and what the agent asks: every kind of question, as forms that come
+// with the first one, or the one question that needs no form, a yes or a no. Each writes into an element of the page's
+// own, and every word can be replaced. A page that says everything itself imports none of them.
+import { selectAnswerable, type PendingInterrupt, type ResumeEntry } from '@getforma/ag-ui';
+import type { Catalog } from '../engine/catalog.js';
 import { rest } from '../renderer/focus.js';
+import { KIT } from '../renderer/forms-kit.js';
+import type { ComponentImplementation, MountOptions } from '../renderer/types.js';
 import type { Conversation, Outcome } from './index.js';
 
 const WORDS = {
@@ -102,6 +105,36 @@ const READABLE = /[^\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/u;
 /** When a question has come or changed, it takes no press for this long, in milliseconds: the second click of a double click was meant for what stood there before. */
 const SETTLES = 500;
 
+/** How long the forms may take before the person is told that they are on their way, and before they are given up, in milliseconds. */
+const SOON = 500;
+const PATIENCE = 10_000;
+
+/**
+ * What a question does to the page around it, in one place for both ways of asking. Call `change` before a question is
+ * drawn, changed or taken away, and what it gives after that. The question comes into view. The focus goes to `element`
+ * from a button of a surface, from nowhere, and from a part of `element` that is gone. It stays in a field, and on
+ * everything else of the page. `back` is for the moment the agent is done and asks nothing more: a focus that is still
+ * here goes to where the person was. Where that is gone, it stays.
+ */
+function attend(element: HTMLElement): [change: (isAsked: boolean) => () => void, back: () => void] {
+  /** Where the person was before the question. */
+  let from: HTMLElement | null | undefined;
+  return [
+    isAsked => {
+      // Before anything goes: whoever pressed a button here, or one on a surface, was sent here by it.
+      const at = document.activeElement as HTMLElement | null;
+      const isHere = element.contains(at);
+      if (isAsked && !isHere) from = at;
+      return () => {
+        if (isAsked) show(element);
+        // Without a question it is where the person was, and the next one may come. An element of SVG takes the focus too.
+        if (isHere ? !element.contains(document.activeElement) : isAsked && at?.matches('body, section[data-a2ui-surface] button')) rest(element, { preventScroll: true });
+      };
+    },
+    () => { if (element.contains(document.activeElement)) from?.focus({ preventScroll: true }); },
+  ];
+}
+
 /** The words of `askYesOrNo`. */
 export interface YesOrNoWords {
   /** What stands there when the agent gave no message, or one in which nothing can be read. */
@@ -115,8 +148,8 @@ export interface YesOrNoWords {
 /**
  * Draws what the agent stopped to ask into `element`, with two buttons, and sends the answer: `resolved` without a
  * payload for the yes, `cancelled` for the no. For an agent that asks one thing at a time and takes a yes or a no. The
- * question is the agent's and the buttons are the page's, so an agent cannot name what a person presses. Every other
- * question needs a form: `renderInterrupts` of `@getforma/a2ui/approvals`.
+ * question is the agent's and the buttons are the page's, so an agent cannot name what a person presses. It is there
+ * at once and needs no file. Every other question needs a form: `askPerson`.
  *
  * A question takes no press for half a second after it came, and only a no when its time is over. It is scrolled into
  * view and read out. The focus goes to it from a button of a surface, from the question before it, and from nowhere. It
@@ -128,10 +161,9 @@ export interface YesOrNoWords {
 export function askYesOrNo(talk: Pick<Conversation, 'client' | 'answer'>, element: Element, words: Partial<YesOrNoWords> = {}): () => void {
   const { question = 'The assistant asks for a yes.', expired = 'The time for this question is over.', yes = 'Approve', no = 'Decline' } = words;
   const { store } = talk.client;
+  const [change, back] = attend(element as HTMLElement);
   let drawn: string | undefined;
   let ends: ReturnType<typeof setTimeout> | undefined;
-  /** Where the person was before the question. */
-  let from: HTMLElement | null | undefined;
   element.setAttribute('aria-live', 'polite');
   const draw = (): void => {
     const open = selectAnswerable(store).find(({ lost }) => !lost);
@@ -140,34 +172,130 @@ export function askYesOrNo(talk: Pick<Conversation, 'client' | 'answer'>, elemen
     if (now === drawn) return;
     drawn = now;
     clearTimeout(ends);
-    // Before the buttons go: whoever pressed one, or one on a surface, was sent here by it.
-    const at = document.activeElement as HTMLElement | null;
-    const isHere = element.contains(at);
+    const after = change(!!open);
     if (open) {
       const { id, message = '', expiresAt = '' } = open;
       const came = performance.now();
-      if (!isHere) from = at;
       const answer = (text: string, status: 'resolved' | 'cancelled'): HTMLButtonElement => button(text, async () => {
         // Its time may have gone by without the timer, as on a computer that slept.
         draw();
         if (drawn !== now || performance.now() - came < SETTLES) return;
         await talk.answer([{ interruptId: id, status }]);
         // Not before the agent is done: it may ask again, and the screen may change under the focus.
-        if (!drawn && element.contains(document.activeElement)) from?.focus({ preventScroll: true });
+        if (!drawn) back();
       });
       element.replaceChildren(READABLE.test(message) ? message : question, ...(isOver ? [` ${expired}`] : [answer(yes, 'resolved')]), answer(no, 'cancelled'));
-      show(element);
       // Text that is no date never ends, as in the client. A little later than its end, because a timer may be early.
       const left = Date.parse(expiresAt) - Date.now();
       if (left > 0) ends = setTimeout(draw, left + 50);
     } else element.replaceChildren();
-    // Without a question it is where the person was, and the next one may come. An element of SVG takes the focus too.
-    if (isHere || open && at?.matches('body, section[data-a2ui-surface] button')) rest(element as HTMLElement, { preventScroll: true });
+    after();
   };
   draw();
   const stop = store.subscribe(draw);
   return () => {
     clearTimeout(ends);
     stop();
+  };
+}
+
+/** The words of `askPerson`. Those of the forms themselves are `messages`. */
+export interface AskWords {
+  /** Stands there while the forms are on their way, when that takes longer than half a second. */
+  coming: string;
+  /** Stands there when the forms did not come. The question stays open, and nothing is answered. */
+  missing: string;
+  /** The button beside `missing`, which loads the page again. */
+  reload: string;
+}
+
+export interface AskOptions extends Pick<MountOptions, 'label' | 'messages'> {
+  /** What the forms are drawn with. Without it, the first catalog of the conversation that has every component of a form. */
+  catalog?: Catalog<ComponentImplementation>;
+  words?: Partial<AskWords>;
+}
+
+/**
+ * Draws what the agent stopped to ask into `element`, whatever it asks: a yes, a detail, several questions at once. The
+ * forms are `renderInterrupts` of `@getforma/a2ui/approvals`, in a file of their own, which the page asks for when the
+ * first question is open. A page that is never asked loads nothing of them. An agent that asks one thing at a time and
+ * takes a yes or a no needs no file: `askYesOrNo`.
+ *
+ * The forms are drawn with `catalog`, or else with the first catalog of the conversation that has every component of a
+ * form. While the file is on its way for more than half a second, `element` says that the assistant has a question.
+ * When it does not come, or no catalog can draw a form, it says that the question cannot be shown, with a button that
+ * loads the page again: a browser may keep a failed import, so nothing asks a second time. Nothing is answered for the
+ * person, the question stays open, and a file that comes late is still used.
+ *
+ * The question is scrolled into view, and the focus goes to it and back as for `askYesOrNo`. Between two questions the
+ * forms keep it where the last one stood. No form takes a press for half a second after it came, and one whose time is
+ * over can only be left without an answer.
+ *
+ * Give it an element with `role="group"` and a label. It gives the way to stop.
+ */
+export function askPerson(talk: Pick<Conversation, 'client' | 'answer' | 'processor'>, element: Element, { words = {}, ...options }: AskOptions = {}): () => void {
+  const { coming = 'The assistant has a question.', missing = 'The question cannot be shown right now.', reload = WORDS.reload } = words;
+  const { store } = talk.client;
+  const [change, back] = attend(element as HTMLElement);
+  // On the page before it says something, or a screen reader may miss that. The forms have a sentence of their own.
+  const sentence = element.appendChild(document.createElement('div'));
+  sentence.setAttribute('role', 'status');
+  let asked: readonly PendingInterrupt[] = [];
+  /** The forms, once their file is here. */
+  let forms: { show(now: readonly PendingInterrupt[]): void; end(): void } | undefined;
+  /** What runs while the file is on its way. There from the first question on. */
+  let timers: ReturnType<typeof setTimeout>[] | undefined;
+  /** What stands in the place of the forms while something is asked: 1 that they are on their way, 2 that they did not come. */
+  let says = 0;
+  let shown = 0;
+  let isOver = false;
+  const tell = (now = says): void => {
+    says = now;
+    const before = shown;
+    shown = forms || asked.length === 0 ? 0 : now;
+    // The same sentence again would be read out again.
+    if (shown !== before) sentence.replaceChildren(...(shown === 1 ? [coming] : shown === 2 ? [missing, button(reload, () => location.reload())] : []));
+  };
+  const answer = async (entries: ResumeEntry[]): Promise<Outcome['result']> => {
+    const { result } = await talk.answer(entries);
+    // Not before the agent is done: it may ask again, and the screen may change under the focus.
+    if (asked.length === 0) back();
+    return result;
+  };
+  const load = (): void => {
+    timers = [setTimeout(tell, SOON, 1), setTimeout(tell, PATIENCE, 2)];
+    void import('../approvals/forms.js').then(({ openForms }) => {
+      if (isOver) return;
+      const after = change(asked.length > 0);
+      // Throws when no catalog has what a form is made of.
+      forms = openForms(KIT, talk.processor.catalogs, element, { ...options, answer });
+      forms.show(asked);
+      tell();
+      after();
+    }).catch((error: unknown) => {
+      // The developer hears why. The person can do nothing here but load the page again.
+      globalThis.reportError?.(error);
+      tell(2);
+    }).finally(() => timers?.forEach(clearTimeout));
+  };
+  const draw = (): void => {
+    const now = selectAnswerable(store);
+    // This hears of every event of a run, and the questions are the same ones after most of them.
+    if (now.length === asked.length && now.every((each, at) => each === asked[at])) return;
+    const after = change(now.length > 0);
+    asked = now;
+    if (forms) forms.show(now);
+    else if (!timers) load();
+    tell();
+    after();
+  };
+  draw();
+  const stop = store.subscribe(draw);
+  return () => {
+    isOver = true;
+    timers?.forEach(clearTimeout);
+    stop();
+    forms?.end();
+    sentence.remove();
   };
 }
