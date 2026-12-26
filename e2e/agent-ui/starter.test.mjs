@@ -1,0 +1,311 @@
+// The starter `agent-surface`, taken as a person takes it and used once in a browser: with scripts and without, by
+// its rules and with a model. The model is a stand-in that answers as the documentation of the API says, on this
+// machine: nothing here calls a real one. `starter.mjs` has how the starter gets out of the repository.
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { chromium } from '@playwright/test';
+import { TEMPLATES } from '../../packages/create-app/src/scaffold.ts';
+import { startModel } from './model-server.mjs';
+import { ROOT, STARTER, buildServer, run, serve, stopServers, takeStarter } from './starter.mjs';
+
+const NAME = 'bill-split';
+/** A key for the stand-in. It opens nothing anywhere. */
+const KEY = 'stand-in-key-that-opens-nothing';
+const BASIC = 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
+let app;
+let browser;
+let rules;
+let model;
+const seconds = {};
+const timed = (what, work) => { const start = Date.now(); const result = work(); seconds[what] = Math.round((Date.now() - start) / 1000); return result; };
+const readme = () => readFileSync(join(STARTER, 'README.md'), 'utf8');
+/** The fenced blocks of the README, each with its language. */
+const blocks = () => [...readme().matchAll(/^```(\w+)\n([^]*?)^```$/gm)].map(([, language, text]) => ({ language, text }));
+
+before(async () => {
+  let taken;
+  ({ app, seconds: taken } = takeStarter(NAME));
+  Object.assign(seconds, taken);
+  // The first two commands of the README, as it gives them.
+  const [install, start] = blocks().find(({ language }) => language === 'bash').text.trim().split('\n');
+  assert.equal(start, 'cargo run');
+  timed('page', () => run('sh', ['-c', install], app));
+  rules = timed('server', () => buildServer(app, NAME));
+  const channel = process.env.FORMA_BROWSER_CHANNEL ?? (existsSync(chromium.executablePath()) ? undefined : 'chrome');
+  browser = await chromium.launch({ channel });
+});
+after(async () => {
+  await browser?.close();
+  await stopServers();
+  await model?.stop().catch(() => undefined);
+  // The folder outside of the repository, with the archives and what was built of the page.
+  if (app) rmSync(dirname(app), { recursive: true, force: true });
+  // For the log of a run: where the time of this check goes.
+  console.log(`starter: ${Object.entries(seconds).map(([what, took]) => `${what} ${took}s`).join(', ')}`);
+});
+
+/** A person at the page of a server. What the page reports as wrong is in `problems`. */
+async function visit(server, { scripts = true, ...options } = {}) {
+  const context = await browser.newContext({ javaScriptEnabled: scripts, ...options });
+  const page = await context.newPage();
+  page.setDefaultTimeout(20_000);
+  const problems = [];
+  page.on('pageerror', error => problems.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') problems.push(message.text()); });
+  const response = await page.goto(server.origin);
+  const say = async words => {
+    spoken.add(words);
+    await page.locator('#words').fill(words);
+    await page.keyboard.press('Enter');
+  };
+  const each = () => page.locator('[data-a2ui-id="each"]');
+  const said = () => page.locator('#said li').allTextContents();
+  return { page, context, response, problems, say, each, said };
+}
+
+test('the starter is not offered yet: no name, no help and no file of the package that goes to npm has it', { timeout: 300_000 }, () => {
+  assert(!TEMPLATES.includes('agent-surface'));
+  assert(!existsSync(join(ROOT, 'packages/create-app/templates/agent-surface')));
+  const [{ files }] = JSON.parse(run('npm', ['pack', '--dry-run', '--ignore-scripts', '--json'], join(ROOT, 'packages/create-app')));
+  assert(files.length > 20, 'the package has its templates');
+  assert.deepEqual(files.map(({ path }) => path).filter(path => /agent-surface|unreleased/.test(path)), []);
+  for (const { path } of files.filter(({ path }) => path.startsWith('dist/'))) {
+    assert(!readFileSync(join(ROOT, 'packages/create-app', path), 'utf8').includes('agent-surface'), path);
+  }
+  assert(!run(process.execPath, [join(ROOT, 'packages/create-app/dist/index.js'), '--help'], ROOT).includes('agent-surface'));
+});
+
+test('with scripts off, the first response shows the screen that the agent drew', { timeout: 300_000 }, async () => {
+  const server = await serve(rules);
+  const person = await visit(server, { scripts: false });
+  assert.equal(person.response.headers()['cache-control'], 'no-store');
+  assert.match(person.response.headers()['content-security-policy'], /script-src 'nonce-/);
+  assert.equal(await person.page.locator('h1').textContent(), 'Split the bill');
+  assert.equal(await person.each().textContent(), '24.15 each');
+  assert.equal(await person.page.getByLabel('The bill').inputValue(), '84.00');
+  assert.equal(await person.page.getByLabel('People').inputValue(), '4');
+  assert.equal(await person.page.getByRole('button', { name: 'Split it' }).count(), 1);
+  assert.equal(await person.page.locator('section.a2ui-surface').getAttribute('data-a2ui-surface'), 'bill');
+  // The build of a person names the application, and no placeholder is left in what they got.
+  assert.doesNotMatch(await person.response.text(), /\{\{/);
+  assert.match(server.output(), /^FORMA_LISTENING http:\/\/127\.0\.0\.1:\d+$/m);
+  await person.context.close();
+  await server.stop();
+});
+
+test('a person changes a field and presses the button, then says a sentence, all by keyboard: the screen and the words follow, and stay after a reload', { timeout: 300_000 }, async () => {
+  const server = await serve(rules);
+  const person = await visit(server);
+  const { page } = person;
+  await page.waitForSelector('.talk button:enabled');
+  // By keyboard alone: into the field, a new amount, on to the button.
+  await page.getByLabel('The bill').focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('120');
+  for (let presses = 0; presses < 3; presses += 1) await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Split it');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('[data-a2ui-id="each"]')?.textContent === '34.50 each');
+  assert.deepEqual(await person.said(), [], 'a press is no sentence');
+
+  await person.say('dinner was 94 for 3 with 20% tip');
+  await page.waitForFunction(() => document.querySelector('[data-a2ui-id="each"]')?.textContent === '37.60 each');
+  await page.waitForFunction(() => document.querySelectorAll('#said li').length === 2);
+  assert.deepEqual(await person.said(), ['dinner was 94 for 3 with 20% tip', '112.80 with the tip, between 3: 37.60 each.']);
+  assert.equal(await page.locator('#words').inputValue(), '', 'the field is empty once the agent has the words');
+  assert.equal(await page.getByLabel('The bill').inputValue(), '94.00');
+  assert.equal(await page.getByLabel('People').inputValue(), '3');
+
+  // A sentence without a number changes nothing, and the agent says what it takes.
+  await person.say('hello');
+  await page.waitForFunction(() => document.querySelectorAll('#said li').length === 4);
+  assert.match((await person.said())[3], /^Tell me the bill/);
+  assert.equal(await person.each().textContent(), '37.60 each');
+  // What a person types is held to what a bill can be.
+  await person.say('-5 for 99999 with 1e999 %');
+  await page.waitForFunction(() => document.querySelectorAll('#said li').length === 6);
+  assert.equal(await page.getByLabel('People').inputValue(), '12');
+  assert.equal(await page.getByLabel('Tip, in percent').inputValue(), '30');
+
+  // Loaded again: the screen is in the first response as the thread has it, and the words come back with the thread.
+  await person.say('60 for 4 with 0 %');
+  await page.waitForFunction(() => document.querySelector('[data-a2ui-id="each"]')?.textContent === '15.00 each');
+  const again = await page.reload();
+  assert.match(await again.text(), />15\.00 each</);
+  await page.waitForFunction(() => document.querySelectorAll('#said li').length === 8);
+  assert.deepEqual(person.problems, []);
+  await person.context.close();
+  await server.stop();
+});
+
+test('one edit changes the screen and one the rules, as the README says, and the files are as `cargo fmt` leaves them', { timeout: 300_000 }, async () => {
+  run('cargo', ['fmt', '--check'], app);
+  const file = join(app, 'src/agent.rs');
+  const source = readFileSync(file, 'utf8');
+  const edits = [['Text::new().text("Split it")', 'Text::new().text("Share it")'], ['["for", "between", "among"]', '["for", "between", "among", "by"]']];
+  for (const [from] of edits) {
+    assert.equal(source.split(from).length, 2, `${from} is in agent.rs once`);
+    assert(blocks().some(({ language, text }) => language === 'rust' && text.includes(from)), `the README shows ${from}`);
+  }
+  writeFileSync(file, edits.reduce((text, [from, to]) => text.replace(from, to), source));
+  try {
+    const server = await serve(timed('server after an edit', () => buildServer(app, NAME)));
+    const person = await visit(server);
+    assert.equal(await person.page.getByRole('button', { name: 'Share it' }).count(), 1);
+    await person.page.waitForSelector('.talk button:enabled');
+    await person.say('60 by 4');
+    await person.page.waitForFunction(() => document.querySelector('[data-a2ui-id="each"]')?.textContent === '17.25 each');
+    assert.deepEqual(person.problems, []);
+    await person.context.close();
+    await server.stop();
+  } finally {
+    writeFileSync(file, source);
+    rules = buildServer(app, NAME);
+  }
+});
+
+test('every excerpt of the README stands in a file of the starter, and a person reads less than in the minimal template', { timeout: 300_000 }, () => {
+  const sources = ['src/agent.rs', 'src/main.rs', 'src/model.rs', 'admin/src/app.tsx', 'admin/src/app.css', 'admin/build.ts', 'Cargo.toml'].map(file => readFileSync(join(STARTER, file), 'utf8'));
+  const excerpts = blocks().filter(({ language }) => language !== 'bash');
+  assert(excerpts.length >= 2);
+  for (const { text } of excerpts) assert(sources.some(source => source.includes(text)), `not in any file:\n${text}`);
+  // The commands: the two that `before` ran, and the one for a model, whose feature and variable the manifest and the code have.
+  assert.deepEqual(blocks().filter(({ language }) => language === 'bash').map(({ text }) => text.trim()), ['cd admin && npm ci && npm run build && cd ..\ncargo run', 'ANTHROPIC_API_KEY=your-key cargo run --features model']);
+  assert.match(readFileSync(join(STARTER, 'Cargo.toml'), 'utf8'), /^model = \[/m);
+  // Each file that the README's table names is there, and each source file is in the table.
+  const named = [...readme().matchAll(/`((?:src|admin)\/[\w./]+\.\w+)`/g)].map(([, file]) => file);
+  for (const file of named) assert(existsSync(join(STARTER, file)), file);
+  for (const file of ['src/agent.rs', 'src/main.rs', 'src/model.rs', 'admin/src/app.tsx', 'admin/src/app.css', 'admin/build.ts']) assert(named.includes(file), file);
+  assert(readme().split('\n').length <= 90, 'the README fits on two screens');
+
+  // What a person has to read beside the agent: the server, the page, its look and its build.
+  const lines = (root, files) => files.reduce((sum, file) => sum + readFileSync(join(root, file), 'utf8').split('\n').length - 1, 0);
+  const minimal = join(ROOT, 'packages/create-app/templates/minimal');
+  const beside = ['src/main.rs', 'admin/build.ts', 'admin/src/app.tsx', 'admin/src/app.css'];
+  const theirs = ['src/main.rs', 'admin/build.ts', 'admin/src/home/app.tsx', 'admin/src/about/app.tsx', 'admin/src/styles/app.css'];
+  assert.deepEqual(readdirSync(join(STARTER, 'src')).sort(), ['agent.rs', 'main.rs', 'model.rs']);
+  assert.deepEqual(readdirSync(join(STARTER, 'admin/src')).sort(), ['app.css', 'app.tsx']);
+  assert(beside.length < theirs.length);
+  assert(lines(STARTER, beside) < lines(minimal, theirs), `${lines(STARTER, beside)} lines, and minimal has ${lines(minimal, theirs)}`);
+});
+
+/** What the stand-in draws when it is asked: a screen of the Basic Catalog, with a button. */
+const drawn = text => JSON.stringify({ messages: [{ version: '1.0', createSurface: { surfaceId: 'answer', catalogId: BASIC, components: [
+  { id: 'root', component: 'Column', children: ['title', 'round'] },
+  { id: 'title', component: 'Text', text },
+  { id: 'round', component: 'Button', child: 'round_label', action: { event: { name: 'round_up' } } },
+  { id: 'round_label', component: 'Text', text: 'Round up' },
+] } }] });
+const changed = text => JSON.stringify({ messages: [{ version: '1.0', updateComponents: { surfaceId: 'answer', components: [{ id: 'title', component: 'Text', text }] } }] });
+/** Everything that a request says, each block of its last turn as a line. */
+const last = body => body.messages.at(-1).content.map(block => block.text ?? '').join('\n');
+/** What this test has said, so that the stand-in can tell a person's sentence from what the kit says of the surface. */
+const spoken = new Set();
+/** What the person said or pressed last. Each request has the whole history, and after it the kit's words. */
+const latest = body => body.messages.at(-1).content.map(block => block.text ?? '').findLast(text => spoken.has(text) || text.startsWith('The person pressed'));
+
+test('with the feature and a key, a model draws the screen: the request is the one of the documentation, and the key is in one header and in nothing that is printed', { timeout: 300_000 }, async () => {
+  const withModel = timed('server with the model', () => buildServer(app, NAME, ['model']));
+  let tries = 0;
+  model = await startModel({ key: KEY, answer(body) {
+    const words = latest(body);
+    // A wrong screen first, which the kit sends back with what is wrong: the second answer is right.
+    if (/twice/.test(words)) return { input: (tries += 1) === 1 ? changed('first try').replace('"Text"', '"Carousel"') : changed('second try') };
+    if (/pressed "round_up"/.test(words)) return { input: changed('Caf\u00e9 for two \u2014 32.00 each') };
+    if (/too long/.test(words)) return { input: drawn('cut').slice(0, 80), stopReason: 'max_tokens' };
+    if (/decline/.test(words)) return { stopReason: 'refusal' };
+    if (/overloaded/.test(words)) return { input: changed('half'), failAfter: 'arguments' };
+    if (/busy/.test(words)) return { status: 529, error: 'overloaded_error' };
+    if (/^fine \d$/.test(words)) return { input: changed(words) };
+    return { input: drawn('Caf\u00e9 for two \u2014 31.00 each') };
+  } });
+  const server = await serve(withModel, { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: model.origin });
+  assert.match(server.output(), /^The agent is the model claude-opus-5-6\.$/m);
+  const person = await visit(server);
+  const { page } = person;
+  // A model draws when it is asked: the page starts with the place empty.
+  assert.equal(await page.locator('section.a2ui-surface').count(), 0);
+  await page.waitForSelector('.talk button:enabled');
+  await person.say('Ana and Ben had caf\u00e9, 62 in all');
+  await page.waitForFunction(() => document.querySelector('[data-a2ui-id="title"]')?.textContent === 'Caf\u00e9 for two \u2014 31.00 each');
+
+  const [{ headers, body }] = model.requests;
+  assert.equal(headers['x-api-key'], KEY);
+  assert.equal(headers['anthropic-version'], '2026-10-21');
+  assert.equal(headers['content-type'], 'application/json');
+  assert.deepEqual(Object.keys(body).sort(), ['max_tokens', 'messages', 'model', 'stream', 'system', 'tools']);
+  assert.deepEqual([body.model, body.stream, body.max_tokens], ['claude-opus-5-6', true, 32_000]);
+  assert.match(body.system, /draw_surface/);
+  assert.match(body.system, /split a bill/, 'what the application is for is in the system text');
+  assert.doesNotMatch(body.system, /Ana and Ben/, 'and no word of a person is');
+  const [tool] = body.tools;
+  assert.deepEqual([body.tools.length, tool.name, tool.eager_input_streaming, tool.input_schema.type], [1, 'draw_surface', true, 'object']);
+  assert.deepEqual(body.messages.map(({ role }) => role), ['user'], 'the turns of one role are one');
+  assert.equal(body.messages[0].content[0].text, 'Ana and Ben had caf\u00e9, 62 in all');
+
+  // A press on what the model drew goes to the model, and it changes the screen that is there.
+  await page.getByRole('button', { name: 'Round up' }).click();
+  await page.waitForFunction(() => document.querySelector('[data-a2ui-id="title"]')?.textContent === 'Caf\u00e9 for two \u2014 32.00 each');
+  assert.match(last(model.requests.at(-1).body), /The person pressed "round_up" with \{\}\./);
+  assert.match(last(model.requests.at(-1).body), /31\.00 each/, 'the kit says what is on the surface');
+
+  // A wrong answer is sent back, and the right one is drawn. Nothing of the wrong one was on the page.
+  const before = model.requests.length;
+  await person.say('draw it twice');
+  await page.waitForFunction(() => document.querySelector('[data-a2ui-id="title"]')?.textContent === 'second try');
+  assert.equal(model.requests.length, before + 2);
+  assert.match(last(model.requests.at(-1).body), /Carousel/, 'the model is told what was wrong');
+
+  // Each way an answer can fail leaves the screen as it was, and tells the person. An answer that works takes the sentence away.
+  for (const [at, words] of ['this is too long', 'decline this', 'you are overloaded', 'you are busy'].entries()) {
+    const runs = model.requests.length;
+    await person.say(words);
+    await page.waitForFunction(() => document.querySelector('#notice').textContent.startsWith('The assistant could not finish.'));
+    assert.equal(await page.locator('[data-a2ui-id="title"]').textContent(), at ? `fine ${at}` : 'second try', words);
+    assert(model.requests.length > runs, words);
+    await person.say(`fine ${at + 1}`);
+    await page.waitForFunction(title => document.querySelector('[data-a2ui-id="title"]')?.textContent === title, `fine ${at + 1}`);
+    await page.waitForFunction(() => document.querySelector('#notice').textContent === '');
+  }
+  assert.match(server.output(), /the model's API answered 529[^\n]*overloaded_error/);
+  assert.match(server.output(), /the model declined to answer/);
+  assert.match(server.output(), /the model's API stopped the answer: overloaded_error/);
+  assert(!server.output().includes(KEY), 'the key is in nothing that the server printed');
+  assert(!(await page.content()).includes(KEY));
+  await person.context.close();
+  await server.stop();
+
+  // A key that the API does not take: the person is told, and the log has the reason without the key.
+  const wrong = await serve(withModel, { ANTHROPIC_API_KEY: 'another-key-that-opens-nothing', ANTHROPIC_BASE_URL: model.origin, ANTHROPIC_MODEL: 'claude-haiku-5-5' });
+  assert.match(wrong.output(), /^The agent is the model claude-haiku-5-5\.$/m);
+  const refused = await visit(wrong);
+  await refused.page.waitForSelector('.talk button:enabled');
+  await refused.say('split 40 between 2');
+  await refused.page.waitForFunction(() => document.querySelector('#notice').textContent !== '');
+  assert.match(wrong.output(), /the model's API answered 401[^\n]*authentication_error/);
+  assert(!wrong.output().includes('another-key-that-opens-nothing'));
+  assert.equal(model.requests.at(-1).body.model, 'claude-haiku-5-5');
+  await refused.context.close();
+  await wrong.stop();
+});
+
+test('without a key the build with the feature says so in one sentence and works by its rules, and the build without it says what to run when a key is set', { timeout: 300_000 }, async () => {
+  const withModel = buildServer(app, NAME, ['model']);
+  const noKey = await serve(withModel);
+  assert.equal(noKey.output().split('\n').filter(line => /ANTHROPIC/.test(line)).join('\n'), 'ANTHROPIC_API_KEY is not set: the agent works by its rules.');
+  const person = await visit(noKey, { scripts: false });
+  assert.equal(await person.each().textContent(), '24.15 each');
+  await person.context.close();
+  await noKey.stop();
+
+  const noFeature = await serve(rules, { ANTHROPIC_API_KEY: KEY });
+  assert.match(noFeature.output(), /^ANTHROPIC_API_KEY is set, and this build has no model: run `cargo run --features model`\.$/m);
+  assert(!noFeature.output().includes(KEY));
+  await noFeature.stop();
+  // Nothing of an HTTPS client is in a build without the feature.
+  const tree = run('cargo', ['tree', '--prefix', 'none', '--edges', 'normal'], app);
+  assert.doesNotMatch(tree, /^(reqwest|rustls) /m);
+  assert.match(run('cargo', ['tree', '--prefix', 'none', '--edges', 'normal', '--features', 'model'], app), /^reqwest /m);
+});

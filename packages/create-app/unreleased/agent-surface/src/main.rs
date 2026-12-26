@@ -1,0 +1,176 @@
+//! The server: the page, who somebody is, and how it starts. What the agent does is in `agent.rs`.
+
+use std::convert::Infallible;
+use std::fmt::Display;
+use std::sync::Arc;
+
+use axum::extract::{FromRequestParts, State};
+use axum::http::{header, request::Parts, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::Router;
+use forma_a2ui::conversation::{Conversation, Conversations, Entered, Failed, Failure, Screen, Setup, Turn};
+use forma_a2ui::{basic, Catalog};
+use forma_ag_ui::{DefaultTrustPolicy, MemoryThreadStore, Owner, RunEndpoint};
+use forma_ir::PageProps;
+use forma_server::{assets, load_ir_modules, sw, PageHandle, RenderCtx};
+use rust_embed::Embed;
+
+mod agent;
+#[cfg(feature = "model")]
+mod model;
+
+/// What `npm run build` wrote: the page, its script and stylesheet, and the views of the catalog.
+#[derive(Embed)]
+#[folder = "admin/dist/"]
+struct Assets;
+
+/// What the page is given. The agent's screen is not among it: the conversation puts it into its place.
+#[derive(PageProps)]
+struct Home {}
+
+/// Who somebody is. Here everybody is one person, which is right while the server listens on your machine alone.
+/// Put what your sign-in knows in its place: a thread is kept by `owner_key`, and nobody gets another person's.
+struct You;
+
+impl Owner for You {
+    fn owner_key(&self) -> String {
+        "you".to_owned()
+    }
+}
+
+impl<S: Sync> FromRequestParts<S> for You {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(_: &mut Parts, _: &S) -> Result<Self, Infallible> {
+        Ok(Self)
+    }
+}
+
+/// The conversation: what a thread remembers, the screen for it, and what the agent does with one request.
+struct Agent {
+    #[cfg(feature = "model")]
+    model: Option<model::Model>,
+}
+
+impl Conversation for Agent {
+    type Owner = You;
+    type State = agent::Bill;
+
+    async fn screen(
+        &self,
+        _: &You,
+        bill: &agent::Bill,
+        _: &Entered,
+        catalogs: &[Arc<Catalog>],
+    ) -> Result<Screen, Failed> {
+        // A model draws its own screen, when it is asked.
+        #[cfg(feature = "model")]
+        if self.model.is_some() {
+            return Ok(Screen::empty());
+        }
+        Ok(agent::screen(bill, catalogs)?.into())
+    }
+
+    async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
+        #[cfg(feature = "model")]
+        if let Some(model) = &self.model {
+            return model.draw(turn, "answer").await;
+        }
+        agent::reply(turn).await
+    }
+
+    /// Whatever the conversation could not do, with a code and without a word of a person.
+    fn failed(&self, failure: &Failure<'_>) {
+        tracing::warn!("{failure}");
+    }
+}
+
+#[derive(Clone)]
+struct App {
+    talk: Conversations<Agent>,
+    page: PageHandle<Home>,
+}
+
+/// The page. `serve` puts the screen of this person's thread `bill` into the place of the markup.
+async fn home(State(app): State<App>) -> Response {
+    let ctx = RenderCtx::new().with_title("Split the bill");
+    let ctx = app.talk.serve(&You, "bill", ctx).await;
+    match app.page.render(&Home {}, &ctx) {
+        // A `PageResponse` sends the HTML with the policy for its nonce and `Cache-Control: no-store`.
+        Ok(page) => page.into_response(),
+        Err(error) => {
+            tracing::error!(code = error.code(), route = error.route(), "{error}");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                [(header::CACHE_CONTROL, "no-store"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")],
+                "Internal Server Error",
+            )
+                .into_response()
+        }
+    }
+}
+
+/// Says why the server cannot start, and ends it.
+fn stop(why: impl Display) -> ! {
+    eprintln!("\n  {why}\n");
+    std::process::exit(1)
+}
+
+#[tokio::main]
+async fn main() {
+    tracing_subscriber::fmt::init();
+    if Assets::get("manifest.json").is_none() {
+        stop("The page is not built yet. Run: cd admin && npm ci && npm run build");
+    }
+    // The page, as for every forma-server application. What is wrong with it stops the server here.
+    let manifest = assets::load_manifest::<Assets>().unwrap_or_else(|error| stop(error));
+    let pages = load_ir_modules::<Assets>(&manifest).unwrap_or_else(|errors| stop(&errors[0]));
+    let page = pages.bind::<Home>("app").unwrap_or_else(|errors| stop(&errors[0]));
+    pages.finalize().unwrap_or_else(|errors| stop(&errors[0]));
+    sw::configure(sw::ServiceWorker::off()).unwrap_or_else(|error| stop(error));
+
+    // Loopback only. FORMA_PORT picks the port, and 0 asks the system for a free one.
+    let port = std::env::var("FORMA_PORT").map_or(Ok(3000), |port| port.parse::<u16>());
+    let port = port.unwrap_or_else(|_| stop("FORMA_PORT must be a number from 0 to 65535"));
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await;
+    let listener = listener.unwrap_or_else(|error| stop(format!("Port {port}: {error}")));
+    let origin = listener.local_addr().map(|address| format!("http://{address}"));
+    let origin = origin.unwrap_or_else(|error| stop(error));
+
+    // The conversation, made once. A view that is missing, or a place that the page does not have, stops the server.
+    let setup = Setup {
+        catalogs: &[basic::CATALOG],
+        manifest: &assets::asset::<Assets>("manifest.json").unwrap_or_else(|error| stop(error)),
+        file: &|file| assets::asset_bytes::<Assets>(file).map(|bytes| bytes.to_vec()),
+        page: &|ctx| page.render(&Home {}, ctx),
+        places: &["screen"],
+        // Your public origin and the path of the page, from your configuration and never from a request.
+        origin: &origin,
+        path: "/",
+        label: "Assistant",
+        locale: "en",
+        // The threads are in memory, and are gone when the server stops.
+        endpoint: RunEndpoint::new(MemoryThreadStore::new()),
+        policy: DefaultTrustPolicy::new(),
+    };
+    let agent = Agent {
+        #[cfg(feature = "model")]
+        model: model::Model::from_env(agent::ABOUT).unwrap_or_else(|error| stop(error)),
+    };
+    #[cfg(not(feature = "model"))]
+    if std::env::var_os("ANTHROPIC_API_KEY").is_some() {
+        eprintln!("ANTHROPIC_API_KEY is set, and this build has no model: run `cargo run --features model`.");
+    }
+    let talk = Conversations::new(agent, setup).unwrap_or_else(|error| stop(error));
+
+    let routes = Router::new()
+        .route("/", get(home))
+        .route("/agent", talk.agent())
+        .route("/sw.js", get(sw::serve_sw::<Assets>))
+        .route("/_assets/{*filename}", get(assets::serve_asset::<Assets>))
+        .with_state(App { talk, page: page.clone() });
+    // Printed only while this process owns the port.
+    println!("FORMA_LISTENING {origin}");
+    axum::serve(listener, routes).await.unwrap_or_else(|error| stop(error));
+}

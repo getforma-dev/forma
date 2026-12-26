@@ -1,0 +1,119 @@
+// Takes the starter `agent-surface` as a person takes it: into an empty folder outside of the repository, from the
+// packed archives of this tree's packages and crates. Until the first release nothing of it is on a registry, so the
+// archives stand in for one, and `create-app` does not offer the starter: this copies the folder with that package's
+// own functions. FORMA-537 moves the folder, and then `create-app` and its scaffold gate do all of this.
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { NEVER_COPY, applicationName, replacePlaceholders, restoreGitignores } from '../../packages/create-app/src/scaffold.ts';
+
+export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+export const STARTER = join(ROOT, 'packages/create-app/unreleased/agent-surface');
+const PACKAGES = ['core', 'compiler', 'build', 'ag-ui', 'a2ui'];
+const CRATES = ['forma-ir-derive', 'forma-ir', 'forma-server', 'forma-ag-ui', 'forma-a2ui'];
+/** Only against a command that hangs: a cold build of the server took four minutes on a busy machine. */
+const LIMIT_MS = 15 * 60_000;
+
+/** Runs a command and gives what it printed. What it printed on the error stream is in the failure. */
+export function run(command, args, cwd, env = {}) {
+  return execFileSync(command, args, { cwd, env: { ...process.env, ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, timeout: LIMIT_MS });
+}
+
+/** Where Cargo builds. Beside the e2e lanes by default, so that what they compiled is not compiled again. */
+export const targetDir = () => process.env.CARGO_TARGET_DIR ?? join(ROOT, 'e2e/target');
+
+/**
+ * The archives: each npm package as `npm pack` writes it, and each crate as `cargo package` does, unpacked for Cargo.
+ * @returns {{ archives: string[], crates: Record<string, string> }}
+ */
+function pack(into) {
+  for (const name of PACKAGES) {
+    if (!existsSync(join(ROOT, 'packages', name, 'dist'))) throw new Error(`packages/${name} is not built: run \`npm run build\` first`);
+  }
+  mkdirSync(join(into, 'npm'), { recursive: true });
+  const packed = JSON.parse(run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', join(into, 'npm'), ...PACKAGES.flatMap(name => ['-w', `packages/${name}`])], ROOT));
+  const archives = packed.map(({ filename }) => join(into, 'npm', basename(filename)));
+  // Without a lockfile and unverified: neither can be had for a crate whose dependency is on no registry yet.
+  run('cargo', ['package', '--no-verify', '--allow-dirty', '--exclude-lockfile', '--offline', ...CRATES.flatMap(name => ['-p', name])], ROOT, { CARGO_TARGET_DIR: join(into, 'cargo') });
+  const crates = {};
+  for (const file of readdirSync(join(into, 'cargo/package')).filter(name => name.endsWith('.crate'))) {
+    const name = CRATES.find(crate => new RegExp(`^${crate}-\\d`).test(file));
+    crates[name] = join(into, 'crates', name);
+    mkdirSync(crates[name], { recursive: true });
+    run('tar', ['-xzf', join(into, 'cargo/package', file), '-C', crates[name], '--strip-components=1'], into);
+    // An unpacked crate is no member of a workspace around it.
+    appendFileSync(join(crates[name], 'Cargo.toml'), '\n[workspace]\n');
+  }
+  return { archives, crates };
+}
+
+/**
+ * The starter as an application named `name`, in a new folder outside of the repository, installed from the archives.
+ * @returns {{ app: string, seconds: Record<string, number> }}
+ */
+export function takeStarter(name) {
+  const seconds = {};
+  const timed = (what, work) => { const start = Date.now(); const result = work(); seconds[what] = Math.round((Date.now() - start) / 1000); return result; };
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), 'forma-starter-')));
+  if (outside.startsWith(realpathSync(ROOT))) throw new Error('the folder for the starter is inside the repository');
+  const { archives, crates } = timed('pack', () => pack(join(outside, 'archives')));
+
+  // What `createApp` does with a template, with its own functions.
+  const app = join(outside, name);
+  cpSync(STARTER, app, { recursive: true, errorOnExist: true, force: false, filter: source => !NEVER_COPY.has(basename(source)) });
+  restoreGitignores(app);
+  replacePlaceholders(app, { '{{PROJECT_NAME}}': name, '{{APP_NAME}}': applicationName(name), '{{project-name}}': name });
+
+  // In place of a registry: the crates by a patch, and the packages by their archives. The lock of the e2e lanes is
+  // where Cargo starts from, so the application builds with the versions that this repository tests with.
+  mkdirSync(join(app, '.cargo'));
+  writeFileSync(join(app, '.cargo/config.toml'), `[patch.crates-io]\n${Object.entries(crates).map(([crate, path]) => `${crate} = { path = ${JSON.stringify(path)} }`).join('\n')}\n`);
+  copyFileSync(join(ROOT, 'e2e/Cargo.lock'), join(app, 'Cargo.lock'));
+  timed('install', () => run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', ...archives], join(app, 'admin')));
+  return { app, seconds };
+}
+
+let builds = 0;
+/** Builds the server of the application, and gives a copy of its binary: the next build writes the same file. */
+export function buildServer(app, name, features = []) {
+  run('cargo', ['build', ...features.flatMap(feature => ['--features', feature])], app, { CARGO_TARGET_DIR: targetDir() });
+  const binary = join(app, `server-${builds += 1}`);
+  copyFileSync(join(targetDir(), 'debug', name), binary);
+  return binary;
+}
+
+const started = new Set();
+/** Stops every server that is still running, as after a test that failed. */
+export const stopServers = () => Promise.all([...started].map(stop => stop()));
+
+/**
+ * Starts the server on a free port. `output()` is everything that it has printed so far, on both streams.
+ * @returns {Promise<{ origin: string, output(): string, stop(): Promise<void> }>}
+ */
+export async function serve(binary, env = {}) {
+  // Without the variables of whoever runs the tests: a key of theirs is none of this server's.
+  const { ANTHROPIC_API_KEY: _key, ANTHROPIC_BASE_URL: _url, ANTHROPIC_MODEL: _model, ...own } = process.env;
+  const child = spawn(binary, { env: { ...own, FORMA_PORT: '0', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let printed = '';
+  const exited = once(child, 'exit').catch(() => undefined);
+  const stop = async () => { started.delete(stop); child.kill(); await exited; };
+  started.add(stop);
+  const listening = new Promise((resolve, reject) => {
+    for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => {
+      printed += text;
+      const [, origin] = /^FORMA_LISTENING (http:\/\/127\.0\.0\.1:\d+)$/m.exec(printed) ?? [];
+      if (origin) resolve(origin);
+    });
+    child.once('exit', () => reject(new Error(`the server ended before it listened: ${printed}`)));
+    setTimeout(() => reject(new Error(`the server did not listen in time: ${printed}`)), 60_000).unref();
+  });
+  try {
+    return { origin: await listening, output: () => printed, stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
