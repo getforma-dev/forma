@@ -45,7 +45,7 @@ Four rules hold the profile together.
 | Styling through `--a2ui-*` properties and the host classes | **Adapt** | Everything we draw | Defaults come from Forma's tokens. No theme is read from a message. | FORMA-496 |
 | Rich text in Text | **Adapt** | Everything we draw | Text nodes by default. An optional entry builds DOM nodes from a small subset. Never an HTML string. | FORMA-489 |
 | Media and image addresses | **Adapt** | Everything we draw | http, https, or a relative path on the same host, under the page's policy: see "Addresses" | FORMA-489 |
-| An update to a field the person is editing | **Adapt** | Approvals | Applied when they leave the field, so typing is never overwritten | FORMA-492 |
+| An update to a field the person is editing | **Adapt** | Approvals | Applied when they leave the field, unless they typed after their last action on the surface: then their words are written again. Typing is never overwritten | FORMA-492 |
 | Metadata and extensions | **Adopt** | Every Forma addition | Forma's keys start with `dev_getforma_`. Unknown keys are kept and ignored. | FORMA-480 |
 | The batch wrapper, the older catalog key and catalog version checks | **Adopt** | The upstream listing | Small, and the 1.0 suites require them of every renderer | FORMA-480, FORMA-498 |
 | Components that arrive late, are unknown or form a cycle | **Adopt** | The dashboard with a model |  | FORMA-497 |

@@ -1,5 +1,6 @@
 // Which activity a surface belongs to, what an activity shows without a surface, and what waits for the next request.
 import { describe, expect, it, vi } from 'vitest';
+import { worked } from '../../../ag-ui/tests/processor-time.js';
 import { createSurfaceBridge } from '../../src/ag-ui.js';
 import { MessageProcessor } from '../../src/engine.js';
 import { append, BASIC, CANCELLED, components, create, data, label, page, patch, remove, shown, snapshot, status, surface, type Fields } from './support.js';
@@ -197,11 +198,11 @@ describe('a conversation that is restated', () => {
 it('a flood of activities does not hang the page: each costs one look at the conversation', async () => {
   const { bridge, client, processor, run } = page();
   const flood = (count: number): Fields[] => Array.from({ length: count }, (_, index) => status({ status: 'failed' }, `f${index}`));
-  const start = performance.now();
+  const start = worked();
   await run(flood(4_000));
   expect(bridge.statuses()).toHaveLength(4_000);
   expect([client.store.status(), processor.surfaceIds()]).toEqual(['finished', []]);
-  expect(performance.now() - start).toBeLessThan(10_000);
+  expect(worked() - start).toBeLessThan(10_000);
 }, 30_000);
 
 describe('a status', () => {

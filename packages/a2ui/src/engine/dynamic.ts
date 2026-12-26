@@ -57,7 +57,17 @@ export interface Evaluation {
    * throws ends the whole value. A list may hold thousands of calls, and each may write up to its own budget.
    */
   readonly made?: (characters: number) => void;
+  /**
+   * Set only while a page takes over what a server drew: the functions that the server worked out, each as the id of
+   * its catalog, a space and its name. Every other function is late. A binding that reaches one stands for null, a
+   * check rule that reaches one is passed over, and neither is a failure: `failed` is handed the package's own mark for
+   * it and no error, so that the renderer can work the value out afterwards. Without `failed` the mark is thrown.
+   */
+  readonly computed?: ReadonlySet<string> | undefined;
 }
+
+/** What a function that waits until the page has taken over hands to `Evaluation.failed`, or throws: see `Evaluation.computed`. */
+export const LATE: unique symbol = Symbol();
 
 /** A full budget, or one for a part of an evaluation that shares its `input` and its `values` with the others. */
 export const newBudget = (input = MAX_EXPRESSION_INPUT, values = MAX_VALUES): Budget => ({ steps: MAX_EXPRESSION_PARTS, depth: MAX_EXPRESSION_NESTING, text: MAX_EXPRESSION_LENGTH, output: MAX_EXPRESSION_OUTPUT, input, values });

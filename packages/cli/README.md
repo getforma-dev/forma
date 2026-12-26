@@ -308,7 +308,9 @@ Use `--help` for a command's flags, `--json` for structured output and
 An A2UI catalog lists the components an agent may draw with. The app declares it
 in a `catalog.ts`, and names that file in the `catalogs` list of `build.ts`. It
 needs `@getforma/a2ui`, which is experimental. An app without a catalog gets one
-sentence that says so.
+sentence that says so. With `@getforma/build` 3.3 the list may also name the
+standard catalog, `'@getforma/a2ui/basic'`, for a server that draws surfaces. It has
+no files in the app, so these commands pass over it.
 
 | Command | What it does |
 | --- | --- |

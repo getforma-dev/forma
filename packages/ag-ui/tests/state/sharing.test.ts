@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { JsonPatchOperation } from '../../src/index.js';
 import { applyPatch, equal, type DocumentSizes } from '../../src/json-patch.js';
 import { resolveLimits } from '../../src/limits.js';
+import { worked } from '../processor-time.js';
 
 type Json = null | number | Json[] | { [key: string]: Json };
 const LIMITS = resolveLimits();
@@ -135,12 +136,12 @@ describe('a patch copies only the way to what it changes', () => {
   it('5,000 changes of one value in a state of 90,000 take well under a second', () => {
     const sizes: DocumentSizes = new WeakMap();
     let document: unknown = { rows: Array.from({ length: 15_000 }, (_, id) => ({ id, a: 1, b: 2, c: 3, d: 4 })) };
-    const began = performance.now();
+    const began = worked();
     for (let index = 0; index < 5_000; index++) {
       const result = apply(document, [{ op: 'replace', path: `/rows/${index}/a`, value: -1 }], sizes);
       if (result.applied) document = result.value;
     }
-    const took = performance.now() - began;
+    const took = worked() - began;
     expect((document as { rows: { a: number }[] }).rows.filter(({ a }) => a === -1)).toHaveLength(5_000);
     // It takes about 40 ms, and 300 on a slow machine. Copying or counting the whole state each time takes many seconds.
     expect(took).toBeLessThan(2_000);

@@ -235,7 +235,7 @@ pub(crate) fn has_readable_expiry(interrupt: &Interrupt) -> bool {
 }
 
 /// Whether its time is over. One that cannot be read is over.
-fn has_expired(interrupt: &Interrupt, now: SystemTime) -> bool {
+pub(crate) fn has_expired(interrupt: &Interrupt, now: SystemTime) -> bool {
     let ends = |text| parse(text).unwrap_or(i64::MIN);
     interrupt
         .expires_at

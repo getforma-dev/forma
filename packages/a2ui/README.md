@@ -12,12 +12,14 @@ own 0.x line. It is not part of the coordinated Forma release.
 | `@getforma/a2ui/engine` | The engine alone, without a DOM | Works |
 | `@getforma/a2ui/basic` | The standard's 18 basic components and its 14 functions | Works |
 | `@getforma/a2ui/basic.css` | The stylesheet of those components | Works |
+| `@getforma/a2ui/views.json` | The compiled views of those components, for a server. The Forma build copies them, and no page loads them | Works |
 | `@getforma/a2ui/ag-ui` | A2UI carried by an AG-UI run | Works |
 | `@getforma/a2ui/approvals` | The questions of an agent that stops to ask, as forms | Works |
+| `@getforma/a2ui/adopt` | `hydrateSurfaces`, for a page whose surfaces a server drew into the first HTML | Works. [The server's half](../../crates/forma-a2ui/README.md#write-a-surface-into-the-first-response) is in `forma-a2ui` |
 | `@getforma/a2ui/define` | The words a catalog of your own components is declared in. For a build, in Node | Works |
 | `@getforma/a2ui/build` | `writeCatalog`: the document, types, page, server notes and model instructions of a declared catalog. For a build, in Node | Works |
-| `@getforma/a2ui/inspector` | A development panel. Not for production pages | Empty |
-| `@getforma/a2ui/testing` | Helpers for an application's tests | Works |
+| `@getforma/a2ui/inspector` | A panel for development, beside your page: events, messages, surfaces, problems, and a replay of each run. Not in a production build | Works |
+| `@getforma/a2ui/testing` | [Tests for your components](#test-your-components), without an agent and with or without a browser | Works |
 
 ```ts
 import { MessageProcessor, renderSurfaces } from '@getforma/a2ui';
@@ -277,6 +279,7 @@ run brings, and it writes what the next request says for A2UI. The server's half
 [`forma-a2ui`](../../crates/forma-a2ui/README.md), and any agent behind upstream's A2UI middleware works too.
 
 ```ts
+// page.ts
 import { activities, createAgUiClient, snapshots, state, text, type RunRequest } from '@getforma/ag-ui';
 import { MessageProcessor, renderSurfaces } from '@getforma/a2ui';
 import { createSurfaceBridge, type BridgeRequest } from '@getforma/a2ui/ag-ui';
@@ -284,7 +287,7 @@ import { basicCatalog } from '@getforma/a2ui/basic';
 
 const threadId = crypto.randomUUID();
 const processor = new MessageProcessor({ catalogs: [basicCatalog] });
-renderSurfaces(processor, document.querySelector('main')!, { label: 'Reports assistant' });
+export const views = renderSurfaces(processor, document.querySelector('main')!, { label: 'Reports assistant' });
 const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state()] });
 const bridge = createSurfaceBridge(processor);
 
@@ -312,6 +315,7 @@ await run(); // the first paint
 | `settled` | Call it with the result of every run, before the next `input()`. Without it the bridge trusts nothing |
 | Undo | `run({ paint: true, shows: now }, { state: earlier })`: draw the state I send, the page shows this other one |
 | A press that waits | Nothing waits but reports of what went wrong. They go out with the next request and start none |
+| What a person types meanwhile | What they typed after their last press on the surface is theirs. It is in the data when they leave the field, and goes with the next press, whatever the agent sent meanwhile. What went with the last press has been sent, so there the agent's value counts: an agent empties a field that way. Once they have left the field, its words are data like any other, and the answer to an earlier press may still take them. So may it after a press that you did not send because a run was open. To keep those too, enter them again after `settled`, as [the served page](../../e2e/agent-ui/served-page/src/assistant.ts) does |
 | An old page | `failure.code` is `A2UI_CATALOG_MISMATCH` when the server has none of the page's catalogs, as after a release. Ask the person to load the page again |
 | `statuses()` | The activities that have a status in place of a surface: `building`, `retrying` or `failed`. Tracked. `renderStatuses` shows them, or you do |
 | One client | One bridge, with its processor, serves one client. What a person typed goes back to the agent that made the surface, and to no other |
@@ -387,6 +391,216 @@ not enough, it does not do the thing, and says so. It checks each payload too, b
 - No form takes a press for half a second after one of them came or changed, so the second click of a double click never
   answers a question. The buttons look as always meanwhile.
 
+## See what the agent sent
+
+The inspector is a panel beside your page. It starts as a button in a corner that counts the errors, and opens at the
+first one: which message was refused, at which place, with the value that is there and what it means.
+
+```ts
+import { inspect } from '@getforma/a2ui/inspector';
+
+const options = { label: 'Reports assistant' };
+export const views = renderSurfaces(processor, document.querySelector('main')!, options);
+const takeAway = inspect({ processor, views, client, options });
+```
+
+Put the last two lines in place of the `renderSurfaces` line above, after `client`. Leave `client` out if you carry A2UI
+another way. `options` is what the page gave `renderSurfaces`, so that a replay looks the same.
+
+| Tab | What it shows |
+|---|---|
+| Runs | Each run with how it ended, its time, its bytes, and how many components it built anew, changed in place and left alone. Replay and export are here |
+| Events | Each event with its time, its size and what is in it |
+| Messages | Each A2UI message: what it built anew, changed in place and left alone, or why it was refused. Messages that came at once were drawn at once and are counted together. The replay counts them one by one |
+| Surfaces | The components as a tree, with those that are missing or that nothing names. For each, the paths that it reads and what is there. A path that leads nowhere says which names the data has in its place |
+| Data | The data of a surface, live. Choose a place to see which components read it |
+| Problems | Every report, run that failed and warning of the reader, with what it means |
+| Replay | A run, step by step, forwards and back, in a page of its own |
+
+**It is only in a build for development.** The entry has two files, and your bundler picks one by the condition
+`development`. Watch mode of the Forma build asks for it, and Vite and webpack do in their development modes. Any other
+build gets a function that does nothing. The Forma build says so when a page names it. With esbuild alone, set
+`conditions: ['development', 'module']`. A test in Node that uses `replay` needs it too: `node --conditions=development`. [`drawRecording`](#test-your-components) does not.
+
+**It only reads.** The page draws, sends and says the same with it and without it. It keeps the last 10,000 events and
+10,000 messages, as text, also while the panel is closed. To see them it puts a function of its own before `client.run`,
+three methods of the processor and the `set` of each data model, and `takeAway()` takes them back.
+
+**A file for a bug report or a test.** *Export to a file* puts a stand-in of the same length in the place of everything
+that a person typed or the agent said: texts, data and its names, ids, paths, arguments of tools, state, metadata and
+what was thrown. A replay of the file still draws the same components. The names of the standards and of your catalogs
+stay, and so do yes and no, times between events, numbers of one digit, and in a path the index of an item in a list, of
+the data or of a message. Any other number in a path is a name, such as a customer's, and gets a stand-in. So does an index
+of two digits or more where the data has an object of the list's name, because the path does not say which it leads to. *Leave everything in* exports it as it was.
+Do not commit such a file. Read the file before you hand it on: that a text was written twice can be seen in it.
+
+```ts
+import { readRecording, replay } from '@getforma/a2ui/inspector';
+
+const player = replay(readRecording(text), document.querySelector('main')!, { catalogs: [basicCatalog] });
+await player.go(player.length); // or any step before it
+```
+
+A recording has the messages, what a person changed in the data, and when each run ended. It does not have what only the
+page knew, such as which tab was open or where the focus was. What a screen reader is told of new content follows a timer, in
+a replay as on the page.
+
+## Test your components
+
+`@getforma/a2ui/testing` draws what an agent would send, and says what the agent would hear. It needs a DOM and nothing
+else: no agent, no server and no browser. In Vitest that is the environment `happy-dom` or `jsdom`.
+
+```ts
+// total.test.ts, beside catalog.ts
+import { afterEach, expect, it } from 'vitest';
+import { basicCatalog } from '@getforma/a2ui/basic';
+import { drawSurface, type TestScreen } from '@getforma/a2ui/testing';
+import { catalog } from './generated/page.js';
+
+let screen: TestScreen | undefined;
+afterEach(() => screen?.dispose());
+
+it('a total follows the data', async () => {
+  screen = await drawSurface(catalog, {
+    components: [{ id: 'root', component: 'Total', label: 'Today', amount: { '@path': '/amount' } }],
+    dataModel: { amount: '4 orders' },
+  });
+  expect(screen.element('root').textContent).toBe('Today: 4 orders');
+  await screen.write('/amount', '5 orders');
+  expect(screen.element('root').textContent).toBe('Today: 5 orders');
+});
+
+it('the agent hears what was typed when the button is pressed', async () => {
+  screen = await drawSurface([basicCatalog, catalog], {
+    components: [
+      { id: 'root', component: 'Column', children: ['note', 'send'] },
+      { id: 'note', component: 'TextField', label: 'Note', value: { '@path': '/note' } },
+      { id: 'send', component: 'Button', child: 'word', action: { event: { name: 'send_order', context: { note: { '@path': '/note' } } } } },
+      { id: 'word', component: 'Text', text: 'Send' },
+    ],
+  });
+  const field = screen.element('note').querySelector('input')!;
+  field.value = 'Leave at the desk';
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  screen.element('send').click();
+  expect(screen.actions()).toMatchObject([{ name: 'send_order', context: { note: 'Leave at the desk' } }]);
+});
+```
+
+| | |
+|---|---|
+| `drawSurface(catalogs, surface, options)` | One whole surface, from the members of a `createSurface`. The first catalog is the one that a component means when it names none |
+| `openScreen(catalogs, options)` | A page without a surface, for messages that you `send` yourself, as they came or piece by piece |
+| `options` | Those of `MessageProcessor` and `renderSurfaces`, such as `locale`, `now` and `mediaOrigins`, and `host`, the element to draw in |
+| `screen.send(...messages)`, `write(path, value)` | The agent speaks again, or changes the data |
+| `screen.element(id)`, `data(path)`, `tree()` | What a person sees, what the page holds, and every component with what became of it. Of several with one id, say which: `element('row', { index: 1 })`, `{ surfaceId: 'orders' }` |
+| `screen.actions()` | What the page would tell the agent, the oldest first |
+
+**What the page reports as an error fails the test**, with the code, the component and the place in the message: a setting
+of the wrong type, a component that never came, one that threw. One that throws only when its data changes fails it too, with
+what was thrown and without its name. If it happens after a press, the next call of the screen throws it, or `dispose()`.
+For a test that expects an error, `reports()` gives everything that was reported, and then none of it is thrown.
+
+**A value of the wrong type in the data is only a warning**, as on the page: the component is drawn without it, and the test
+passes. To be sure that there was none, look at what is drawn, or end the test with `expect(screen.reports()).toEqual([])`.
+
+**Take every surface off the page after its test.** A surface has timers, and in Node they outlive the document of the test
+file. One that goes off then fails the whole run, on a slow machine only, with `document is not defined`.
+
+| The surface came from | Take it away with |
+|---|---|
+| `drawSurface`, `openScreen` or `drawRecording` | `screen.dispose()`, which also throws an error that came late |
+| `renderSurfaces`, in your test or in a page that it loads | `dispose()` of what `renderSurfaces` returned |
+
+**In a browser**, with Playwright, the same functions run on a page that only your tests have:
+
+```ts
+// stage.ts, the script of stage.html
+import { basicCatalog } from '@getforma/a2ui/basic';
+import { drawSurface, type TestScreen } from '@getforma/a2ui/testing';
+import { catalog } from './generated/page.js';
+
+declare global {
+  var drawn: TestScreen;
+  var draw: (surface: Parameters<typeof drawSurface>[1]) => Promise<void>;
+}
+globalThis.draw = async surface => { globalThis.drawn = await drawSurface([catalog, basicCatalog], surface); };
+```
+
+```ts
+// total.spec.ts
+import { expect, test } from '@playwright/test';
+import type {} from './stage.js';
+
+test('a total is as wide as its words', async ({ page }) => {
+  await page.goto('/stage.html');
+  await page.evaluate(() => draw({
+    components: [{ id: 'root', component: 'Total', label: 'Today', amount: { '@path': '/amount' } }], dataModel: { amount: '4 orders' },
+  }));
+  await expect(page.getByText('Today: 4 orders')).toBeVisible();
+  await page.evaluate(() => drawn.write('/amount', '5 orders'));
+  await expect(page.getByText('Today: 5 orders')).toBeVisible();
+  expect(await page.evaluate(() => drawn.actions())).toEqual([]);
+});
+```
+
+**A run that happened becomes a test.** *Export to a file* in the [inspector](#see-what-the-agent-sent) writes a recording.
+This draws the page as it was at the end of it, with what the person had typed:
+
+```ts
+// orders.test.ts
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { basicCatalog } from '@getforma/a2ui/basic';
+import { drawRecording } from '@getforma/a2ui/testing';
+
+it('two orders and a note are drawn without a mistake', async () => {
+  const screen = await drawRecording(readFileSync('tests/fixtures/orders.json', 'utf8'), basicCatalog);
+  expect(screen.reports()).toEqual([]);
+  expect(screen.tree().children?.map(({ type, children }) => [type, children?.length])).toEqual([['Text', undefined], ['List', 2], ['TextField', undefined]]);
+  screen.dispose();
+});
+```
+
+Texts, names and ids in the file are stand-ins, unless you left everything in. To go through a recording step by step, take `replay` of the
+inspector. To give the same run to your whole page, with its client, take
+[`recordedAnswers`](../ag-ui/README.md#test-your-page-without-an-agent) of `@getforma/ag-ui/testing`.
+
+**Your whole page** is tested with an agent that you write down, `scriptAgent` of the same entry. `paint(messages)` makes the
+event that carries a surface. The page here is the one of [the section above](#carry-it-on-ag-ui), which exports its `views`
+so that the test can take them away:
+
+```ts
+// page.test.ts, beside page.ts
+import { afterEach, expect, it, vi } from 'vitest';
+import { message, scriptAgent } from '@getforma/ag-ui/testing';
+import { basicCatalog } from '@getforma/a2ui/basic';
+import { paint } from '@getforma/a2ui/testing';
+
+let page: typeof import('./page.js') | undefined;
+afterEach(() => {
+  page?.views.dispose();
+  vi.unstubAllGlobals();
+});
+
+it('the page draws what the agent paints, and the next request says what it shows', async () => {
+  const total = { id: 'root', component: 'Button', child: 'word', action: { event: { name: 'refresh' } } };
+  const orders = paint([{ version: '1.0', createSurface: { surfaceId: 'orders', catalogId: basicCatalog.id, components: [total, { id: 'word', component: 'Text', text: '4 orders' }] } }]);
+  const agent = scriptAgent([...message('m1', 'Here are your orders.'), orders], message('m2', 'Nothing is new.'));
+  vi.stubGlobal('fetch', agent.fetch);
+  document.body.innerHTML = '<main></main>';
+
+  page = await import('./page.js');
+  const main = document.querySelector('main')!;
+  expect(main.textContent).toContain('4 orders');
+  main.querySelector('button')!.click();
+  await vi.waitFor(() => expect(agent.requests).toHaveLength(2));
+  expect(agent.requests[1]?.forwardedProps).toMatchObject({ a2uiAction: { userAction: { name: 'refresh' } }, forma: { surface: { surfaceId: 'orders' } } });
+});
+```
+
+A production build of a page that names the entry says so, because it has the whole renderer in it.
+
 ## When the page is loaded again, and Back and Forward
 
 The server has the thread with its surfaces. Keep the thread's id in the address, and put these lines in place of the first
@@ -400,10 +614,12 @@ for (let wait = 200; LATER.includes(result?.failure?.code ?? ''); wait = Math.mi
   await new Promise(resolve => setTimeout(resolve, wait));
   result = await run({ replay: true });
 }
-if (!bridge.trusted()) await run({ paint: true }); // a new thread, or its last run was cut
+// A new thread, or its last run was cut. Without an answer the page has no state, and a paint would be of an empty one.
+if (result?.status === 'finished' && !bridge.trusted()) await run({ paint: true });
 ```
 
-A run of another tab can take a minute with a slow model. Show that the page waits for it.
+A run of another tab can take a minute with a slow model. Show that the page waits for it. When it ends with
+another failure, say so, and offer to load the page again.
 
 The browser's history is your part: one entry for each state that the page showed. To draw the surface of an entry is the
 server's, as for Undo:
@@ -420,6 +636,114 @@ addEventListener('popstate', ({ state }) => {
 ```
 
 The conversation stays as it is. A reload after Back shows the surface that the person went back to.
+
+## A page that arrives drawn
+
+A server can write a surface into the first HTML: its frame, the elements of its components, and beside them one block
+of JSON with the messages that paint it ([the design](../../docs/design/agent-ui/SSR.md)). A person then sees the surface
+before any script has run. `hydrateSurfaces` takes those nodes over. It makes none of them again, so the focus, the
+cursor and a film that plays stay as they are, and what a person typed meanwhile is typed again.
+
+Call it once, in place of `renderSurfaces`, before the first run. This is the whole page:
+
+```ts
+import { activities, createAgUiClient, interrupts, selectInterrupts, selectState, snapshots, state, text, type RunRequest } from '@getforma/ag-ui';
+import { MessageProcessor } from '@getforma/a2ui';
+import { hydrateSurfaces } from '@getforma/a2ui/adopt';
+import { createSurfaceBridge, type BridgeRequest } from '@getforma/a2ui/ag-ui';
+import { basicCatalog } from '@getforma/a2ui/basic';
+
+const main = document.querySelector('main')!;
+const threadId = main.dataset.thread!;
+const processor = new MessageProcessor({ catalogs: [basicCatalog] });
+const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state(), interrupts()] });
+const bridge = createSurfaceBridge(processor);
+
+// Takes over each surface that the server drew into <main>, and draws the ones that arrive later.
+const surfaces = hydrateSurfaces(processor, main, { label: 'Reports assistant' });
+// The bridge learns what the server painted, so the first run keeps these nodes.
+for (const { paint } of surfaces.served) if (paint) bridge.served(paint);
+// One thread has one state, so any of its surfaces names the state they were drawn from.
+const drawnFrom = surfaces.served.find(({ shows }) => shows !== undefined)?.shows as RunRequest['state'];
+
+let isBusy = false;
+async function run(asks: BridgeRequest = {}, more: Partial<RunRequest> = {}) {
+  if (isBusy) return;
+  isBusy = true;
+  try {
+    // The store has no state before a run has started. Until then the request carries the one from the document.
+    const first = selectState(client.store) === undefined && drawnFrom !== undefined && { state: drawnFrom };
+    const request = { threadId, runId: crypto.randomUUID(), messages: client.store.conversation(), ...first, ...await bridge.input(asks), ...more };
+    const result = await client.run(request, bridge.hooks(client.store));
+    bridge.settled(result);
+    return result;
+  } finally {
+    isBusy = false;
+  }
+}
+
+// A frame that was refused and that the page could not draw itself stays as the server wrote it, and cannot be used.
+const isMissing = () => surfaces.served.some(({ surfaceId, refusal }) => refusal && !surfaces.view(surfaceId));
+// The server says that the thread has more than the document shows: a run is open or was cut, or a question waits.
+let isBehind = main.hasAttribute('data-behind');
+// While the page is behind, its state is an old one, and a press would save it over what an open run did.
+processor.onAction(action => { if (!isBehind) void run({ action }); }); // say so to the person when it is not sent
+
+// Nothing but a request brings what the document lacks. Ask for the thread as the server has it, with its state.
+async function recover() {
+  if (!isBehind && !isMissing()) return;
+  const LATER = ['THREAD_BUSY', 'TOO_MANY_RUNS', 'TOO_MANY_REQUESTS'];
+  let result = await run({ replay: true });
+  for (let wait = 200; LATER.includes(result?.failure?.code ?? ''); wait = Math.min(2 * wait, 5_000)) {
+    await new Promise(resolve => setTimeout(resolve, wait));
+    // No run has started, so the page still shows what the server painted.
+    for (const { paint } of surfaces.served) if (paint) bridge.served(paint);
+    result = await run({ replay: true });
+  }
+  if (result?.status !== 'finished') {
+    // Without the thread there is only the old state, and a paint would send that. So the page stays as it is.
+    main.before('This may not be everything, and it cannot be changed right now. Load the page again.');
+    return;
+  }
+  // A thread that has had no run brings no surface, and one whose last run was cut may bring half of it. Then a paint
+  // of the state there is does. While a question is open nothing is painted, and the answer to it brings the rest.
+  if (selectInterrupts(client.store).length === 0 && (isMissing() || !bridge.trusted())) await run({ paint: true });
+  isBehind = false;
+}
+void recover(); // not awaited: an open run may take minutes, and the islands of the page start meanwhile
+```
+
+[`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page) is a whole application with this page: its build, the server
+that draws the surface into the first response, and what it does when no agent answers. It also shows a question of the agent that was
+open before the page was loaded: [draw it](#when-the-agent-asks) as on any page.
+
+`served` has one entry for each frame, in the order of the document:
+
+| `refusal` | What happened | On the page |
+|---|---|---|
+| none | Every node of the server was kept | The server's nodes, now live |
+| `html` | The page would have drawn something else: another value, key or element. Core says which rule on the console | The page's own drawing, in the frame's place, in the same turn |
+| `settings` | The server drew with another language, time zone or list of `mediaOrigins` than the page has | The same |
+| `messages` | The engine refused the paint, as it refuses one in a stream: a catalog the page was not built with, or a surface that events brought first | What the engine holds, in the frame's place. If it holds nothing, the frame stays and is `inert` |
+| `block`, `version` | The block is missing, is no JSON, has more than 1,048,576 bytes, or is of another version | The frame stays and is `inert`: it can be read and not used |
+| `repeated` | An earlier frame has the same surface id | This frame is removed |
+
+| | |
+|---|---|
+| The page needs an island | Whatever it does. The build gives a page without one no script, and says no more than `no interactive region`: the surface is then shown and never becomes live |
+| Its size | A page with an island and a surface fits. With `renderInterrupts` it has about 72,700 bytes gzip of agent UI code, where a page may have 68,500, and `@getforma/build` stops with `BUILD-819`. Allow it for the route: `sizeBudgets: { version: 1, routes: { '/reports': { agentUi: { error: 74_000 } } } }` |
+| `threadId` | One of each person's own, never a constant. A page that stays open while somebody else signs in sends its state under the new cookie. The server refuses a thread that is not theirs |
+| Where to call it | In the page's entry, or in a `ref` or an effect. Never in the body of a component, and not for an element that is an island itself |
+| `host` | The element whose children the frames are, or a function that gives that element for a surface id. A frame anywhere else is not looked at |
+| How many | An engine holds 32 surfaces, so a document brings no more. The engine refuses the 33rd as it would in a stream |
+| What a person did before | A text, a choice, a check box and a slider are entered again, and each component hears it as it hears a person. A press is lost: nothing listened yet. A word that an input method was still composing stays as the letters it had |
+| What comes late | A number or a date that the browser formats, an icon's drawing, the ids of tabs, the description of an Image: a server does not write them, so they come when the page has taken over. With scripts off a screen reader is not told of a picture. Format in your own code and send the text if it has to be in the first HTML |
+| A component of your own without a view | The server leaves an empty box for it, and the page draws the component when it has taken over |
+| An `impl` of your own in place of a view | Draw what the view draws while `context.adopting()` is true, as `richText` does. Otherwise the page refuses the server's HTML each time, and draws its own |
+| `label` | Yours is written if the server had another one |
+| `idPrefix` | Not an option here. The ids in the HTML are written, and start with `a2ui-<surface id>` |
+| The first run | It paints in full once, and the bridge keeps the nodes. From then on a Forma server sends changes |
+| `dispose()` | Takes away every frame: taken over, drawn later, and `inert` |
 
 ## Versions of a catalog
 
@@ -447,6 +771,15 @@ mkdir -p <application>/vendor
 npm pack --pack-destination <application>/vendor -w packages/ag-ui -w packages/a2ui
 cd <application>
 npm install @getforma/core ./vendor/getforma-ag-ui-0.1.0.tgz ./vendor/getforma-a2ui-0.1.0.tgz
+```
+
+[A page that arrives drawn](#a-page-that-arrives-drawn), and a catalog of your own, need `catalogs` in your build, which the released
+`@getforma/build` does not have. Pack the build and the compiler of the same commit too:
+
+```sh
+npm pack --pack-destination <application>/vendor -w packages/compiler -w packages/build
+cd <application>
+npm install --save-dev ./vendor/getforma-compiler-3.2.0.tgz ./vendor/getforma-build-3.2.0.tgz
 ```
 
 `@getforma/core` 3.2 or later is a peer. Only `@getforma/a2ui/ag-ui` and `@getforma/a2ui/approvals` need

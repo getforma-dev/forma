@@ -36,6 +36,8 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   whether an older page can draw what a newer server may send. Agents have it
   as the sixth read-only MCP tool, `catalog_diff`. `forma check` knows the
   `catalogs` list of build.ts. There are five new `FORMA_E_CATALOG_*` codes.
+  The list may name the standard catalog, `'@getforma/a2ui/basic'`, where the
+  app has `@getforma/build` 3.3. With an older one that name is a finding.
 
 - `forma check` reads `isolated: true` on an entry of build.ts. Such an entry
   names its own source, so check passes on a clean clone with no build. On an

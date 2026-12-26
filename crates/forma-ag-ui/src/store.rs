@@ -13,7 +13,7 @@ use std::time::Duration;
 use std::time::Instant;
 use std::{error, fmt};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::ser::{Formatter, Serializer};
 use serde_json::Value;
 #[cfg(feature = "axum")]
@@ -21,9 +21,10 @@ use tokio::time::Instant;
 
 use crate::input::MAX_ID;
 #[cfg(feature = "axum")]
-use crate::interrupt::ResumeError;
+use crate::interrupt::{has_expired, ResumeError};
 use crate::interrupt::{Answer, PendingInterrupts};
 use crate::limits::BoxFuture;
+use crate::sse::write_json;
 #[cfg(feature = "axum")]
 use crate::types::{
     ActivityDeltaEvent, ActivitySnapshotEvent, ContentPart, Event, JsonPatch, ResumeEntry,
@@ -110,16 +111,25 @@ pub struct Thread {
     interrupts: PendingInterrupts,
     /// The answers that were taken last, to know them when they come again.
     answered: Vec<Answer>,
+    /// The ids of those among them that came when the time was over.
+    answered_late: Vec<String>,
     interrupt_ids: VecDeque<String>,
     /// How many messages went to make room.
     left_out: usize,
-    /// As the last run left it. `None` before the first one, and when it is too large.
+    /// As the last run left it. `None` before the first one, and when it is too large. It may be null, so as
+    /// JSON none is no member at all.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     state: Option<Value>,
     activities: Vec<Shown>,
     /// The last run stopped before its end, or one did and none has painted since. The
     /// activities may not fit the state then.
     cut: bool,
     kept: BTreeMap<String, Value>,
+}
+
+/// Reads a member that is there, null included.
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(deserializer).map(Some)
 }
 
 /// An activity, and the message it stands behind. `None` is the start.
@@ -150,6 +160,9 @@ pub(crate) struct Taken {
     pub(crate) repeated: Vec<Answer>,
     /// The ids of entries that answer nothing.
     pub(crate) ignored: Vec<String>,
+    /// The ids of the questions, among both kinds of answers, whose time was over when the
+    /// answer first came.
+    pub(crate) late: Vec<String>,
 }
 
 impl Thread {
@@ -241,7 +254,7 @@ impl Thread {
             if id.len() > MAX_ID {
                 return Err(Rejection::TooComplex);
             }
-            if self.message(id).is_some() {
+            if self.message(id).is_some() || self.has_activity(id) {
                 return Err(Rejection::MessageIdUsed);
             }
             if let Message::Tool(result) = &message {
@@ -257,6 +270,11 @@ impl Thread {
         self.run_ids.push_back(run_id.to_owned());
         self.trim(&answered, false);
         Ok(())
+    }
+
+    /// An activity is a message on the page, so it shares no id with another one.
+    pub(crate) fn has_activity(&self, id: &str) -> bool {
+        self.activities.iter().any(|it| it.message.id == id)
     }
 
     fn put(&mut self, message: Message, origin: Origin) {
@@ -315,7 +333,8 @@ impl Thread {
 
     /// The last messages that `room` bytes of JSON hold, 200 at most. No result loses
     /// its call, and with `whole_turns` no answer its question. With `newest`, the
-    /// last one is in it whatever its size.
+    /// last one is in it whatever its size. Without it they are for a snapshot, so
+    /// they also end at one that is nested too deep for that.
     pub(crate) fn tail(&self, room: usize, newest: bool, whole_turns: bool) -> Tail {
         let all = self.entries.len();
         let mut left = room;
@@ -323,6 +342,11 @@ impl Thread {
         for entry in self.entries.iter().rev().take(KEPT_MESSAGES) {
             let size = json_size(entry);
             if size > left && !(newest && first == all) {
+                break;
+            }
+            // A result stands two levels deeper in a snapshot than in its event. One that is too deep
+            // there would take the whole snapshot with it.
+            if !newest && write_json(&[[&entry.message]], Count(0)).is_err() {
                 break;
             }
             left = left.saturating_sub(size);
@@ -534,7 +558,10 @@ impl Thread {
         self.activities[at].changed = last.unwrap_or_default() + 1;
     }
 
-    pub(crate) fn keep(&mut self, name: &str, value: Value) {
+    /// Keeps something of the application's with the thread under a name, as [`Run::keep`](crate::Run::keep)
+    /// does in a run. `null` takes it away. For a handler that has the thread and no run, such as the one that
+    /// writes a page: it loads the thread, keeps, and saves it over the revision it read.
+    pub fn keep(&mut self, name: &str, value: Value) {
         if value.is_null() {
             self.kept.remove(name);
         } else {
@@ -542,8 +569,25 @@ impl Thread {
         }
     }
 
-    /// Whether the last run stopped before its end, or an activity may not fit the state since one did.
-    pub(crate) fn is_cut(&self) -> bool {
+    /// Whether what the thread has may not be all: a run is open now, or the last one stopped before its end, and
+    /// what is drawn may not fit the state.
+    ///
+    /// For a handler that writes a page from the thread. Two things follow for it. The page asks for the thread once
+    /// more when it has loaded (`forwardedProps.forma.replay`), which waits for a run that is open. And the handler
+    /// saves nothing: a run that is open could then not save its end.
+    ///
+    /// ```
+    /// use forma_ag_ui::Thread;
+    ///
+    /// // What a page handler puts on the page, for the page's script.
+    /// fn asks_for_the_rest(thread: &Thread) -> bool {
+    ///     thread.is_cut() || !thread.interrupts().is_empty()
+    /// }
+    ///
+    /// assert!(!asks_for_the_rest(&Thread::default()));
+    /// ```
+    #[must_use]
+    pub fn is_cut(&self) -> bool {
         self.cut
     }
 
@@ -569,24 +613,40 @@ impl Thread {
 
     /// Takes the messages of a snapshot. One the thread had keeps its origin.
     pub(crate) fn replace(&mut self, messages: &[Message]) {
+        // Of two with one id a page keeps the last, in the place of the first.
+        let mut places = HashMap::new();
+        let mut once: Vec<&Message> = Vec::with_capacity(messages.len());
+        for message in messages {
+            let at = id_of(message).map(|id| *places.entry(id).or_insert(once.len()));
+            match at.and_then(|at| once.get_mut(at)) {
+                Some(first) => *first = message,
+                None => once.push(message),
+            }
+        }
         // One that carries an activity names them all.
-        if messages.iter().any(|it| matches!(it, Message::Activity(_))) {
+        if once.iter().any(|it| matches!(it, Message::Activity(_))) {
             self.activities.clear();
             let mut after = None;
-            for message in messages {
+            for message in &once {
                 match message {
                     Message::Activity(message) => self.show(after.clone(), message.clone()),
                     _ => after = id_of(message).map(str::to_owned),
                 }
             }
         }
+        // A message takes the place of an activity with its id.
+        let is_said = |id: &str| {
+            let mut same = once.iter().filter(|message| id_of(message) == Some(id));
+            same.any(|message| !matches!(message, Message::Activity(_)))
+        };
+        self.activities.retain(|it| !is_said(&it.message.id));
         let old = std::mem::take(&mut self.entries);
         let origins: HashMap<&str, Origin> = old
             .iter()
             .filter_map(|entry| Some((id_of(&entry.message)?, entry.origin)))
             .collect();
-        self.entries = messages
-            .iter()
+        self.entries = once
+            .into_iter()
             .filter(|message| !matches!(message, Message::Activity(_) | Message::Unknown(_)))
             .map(|message| Entry {
                 message: message.clone(),
@@ -599,7 +659,8 @@ impl Thread {
 
     /// Ends a run, and waits for the page tools it called. A run that did not
     /// end `in_order` may have stopped in the middle of a call: one without a
-    /// result whose arguments are no JSON goes. A message that says nothing goes too.
+    /// result whose arguments are no JSON goes. A message that says nothing goes too, and
+    /// so does a result without a call before it.
     ///
     /// A call from before waits on, unless a snapshot answered it or took it out.
     ///
@@ -626,6 +687,12 @@ impl Thread {
         self.entries.retain(|entry| {
             !matches!(&entry.message, Message::Assistant(message)
                 if message.tool_calls.is_none() && message.content.as_deref().unwrap_or("").is_empty())
+        });
+        // An agent may send a result for a call that nobody made. A provider refuses a history with one.
+        let mut calls = BTreeSet::new();
+        self.entries.retain(|entry| {
+            calls.extend(calls_of(&entry.message).map(|call| call.id.clone()));
+            !matches!(&entry.message, Message::Tool(result) if !calls.contains(&result.tool_call_id))
         });
         let unanswered: Vec<String> = unanswered(&self.entries)
             .map(|call| call.id.clone())
@@ -708,6 +775,12 @@ impl Thread {
             }
             taken.repeated.push(answer.clone());
         }
+        let is_repeated = |id: &&String| {
+            let mut repeated = taken.repeated.iter();
+            repeated.any(|answer| answer.interrupt.id == **id)
+        };
+        let late = self.answered_late.iter().filter(is_repeated);
+        taken.late = late.cloned().collect();
         let is_open = |entry: &ResumeEntry| {
             let mut open = self.interrupts().iter();
             open.any(|interrupt| interrupt.id == entry.interrupt_id)
@@ -720,6 +793,10 @@ impl Thread {
         {
             taken.answers = self.interrupts.answer(resume, now)?.answers;
             self.answered.clone_from(&taken.answers);
+            let asked = taken.answers.iter().map(|answer| &answer.interrupt);
+            let late = asked.filter(|interrupt| has_expired(interrupt, now));
+            self.answered_late = late.map(|interrupt| interrupt.id.clone()).collect();
+            taken.late.extend_from_slice(&self.answered_late);
             return Ok(taken);
         }
         let is_unknown = |entry: &&ResumeEntry| {
@@ -744,7 +821,7 @@ impl Thread {
     }
 
     /// Whether the thread has raised an interrupt with this id.
-    fn has_asked(&self, interrupt_id: &str) -> bool {
+    pub(crate) fn has_asked(&self, interrupt_id: &str) -> bool {
         self.interrupt_ids.iter().any(|id| id == interrupt_id)
     }
 
@@ -835,7 +912,7 @@ pub(crate) fn calls_of(message: &Message) -> impl Iterator<Item = &ToolCall> {
 }
 
 /// How long `value` is as JSON.
-fn json_size(value: &impl Serialize) -> usize {
+pub(crate) fn json_size(value: &impl Serialize) -> usize {
     let mut count = Count(0);
     // It fails for no message. If one did, it would take all the room.
     serde_json::to_writer(&mut count, value).map_or(usize::MAX, |()| count.0)
@@ -844,7 +921,7 @@ fn json_size(value: &impl Serialize) -> usize {
 /// About how much memory `value` takes: its JSON, and a fixed weight for each
 /// value and object in it. Many small ones take up to 85 times their text. This
 /// is an estimate: at least about half of the truth, and too much for some shapes.
-fn memory_size(value: &impl Serialize) -> usize {
+pub(crate) fn memory_size(value: &impl Serialize) -> usize {
     struct Weigh;
     impl Formatter for Weigh {
         fn begin_object<W: Write + ?Sized>(&mut self, out: &mut W) -> io::Result<()> {

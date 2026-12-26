@@ -23,6 +23,7 @@
       "default": "./dist/basic.js"
     },
     "./basic.css": "./dist/basic.css",
+    "./views.json": "./dist/views.json",
     "./ag-ui": {
       "types": "./dist/ag-ui.d.ts",
       "default": "./dist/ag-ui.js"
@@ -30,6 +31,10 @@
     "./approvals": {
       "types": "./dist/approvals.d.ts",
       "default": "./dist/approvals.js"
+    },
+    "./adopt": {
+      "types": "./dist/adopt.d.ts",
+      "default": "./dist/adopt.js"
     },
     "./define": {
       "types": "./dist/define.d.ts",
@@ -40,7 +45,8 @@
       "default": "./dist/build.js"
     },
     "./inspector": {
-      "types": "./dist/inspector.d.ts",
+      "types": "./dist/dev/inspector.d.ts",
+      "development": "./dist/dev/inspector.js",
       "default": "./dist/inspector.js"
     },
     "./testing": {
@@ -61,7 +67,7 @@
     "test:browser": "playwright test",
     "test:pixels": "playwright test --config playwright.pixels.config.ts",
     "gallery": "node gallery/serve.mjs",
-    "check:pack": "publint && attw --pack . --profile esm-only --exclude-entrypoints ./basic.css"
+    "check:pack": "publint && attw --pack . --profile esm-only --exclude-entrypoints ./basic.css ./views.json"
   },
   "peerDependencies": {
     "@getforma/ag-ui": "^0.1.0",
@@ -74,6 +80,7 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
+    "@getforma/build": "^3.2.0",
     "@getforma/compiler": "^3.2.0",
     "axe-core": "4.14.0",
     "happy-dom": "^21.0.4",

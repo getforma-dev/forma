@@ -123,7 +123,8 @@ person may do it is for the application to decide. `read_data_model` reads the d
 
 The feature `agui` carries surfaces in the runs of [`forma-ag-ui`](../forma-ag-ui/README.md). The page's half is
 `@getforma/a2ui/ag-ui`. [`examples/surface_server.rs`](examples/surface_server.rs) is a whole server: a shopping list with
-a field and a button, which these lines are from.
+a field and a button, which these lines are from. It needs the feature `agent` too, for the plan that its recorded model
+draws.
 
 ```rust
 let policy = allow_surfaces(DefaultTrustPolicy::new().allow_state(reads_as::<Shopping>));
@@ -189,6 +190,34 @@ update.send(&mut run).await?;
 | `page.errors`, `page.ignored` | For your log: what the page could not draw, and what of the request was not taken. Neither fails the run |
 | Every other client | Gets full paints that are right on their own. Nothing is said only in Forma's additions |
 
+## Test a handler that draws
+
+With the feature `testing`, `SurfacePage` puts surfaces on the [`TestPage`](../forma-ag-ui/README.md#test-your-handler) of
+`forma-ag-ui`. It draws nothing and needs no browser. It holds what a page would show, and says with each request what the bridge
+of `@getforma/a2ui` says.
+
+```rust
+#[tokio::test]
+async fn what_a_person_types_and_presses_is_on_the_list() {
+    let page = TestPage::new(app(), "/agent").header("cookie", "visitor=ada").with_state(json!({}));
+    let mut page = SurfacePage::new(page, vec![basic()]);
+
+    page.run(page.saying("milk")).await.unwrap();
+    page.write("shopping", "/draft", "bread");
+    page.run(page.pressing("shopping", "add")).await.unwrap();
+    assert_eq!(page.surface("shopping").data()["items"], json!([{"name": "milk"}, {"name": "bread"}]));
+    assert_eq!(page.last_words(), "bread is on the list.");
+}
+```
+
+| | |
+|---|---|
+| `page.write(surface, path, value)` | The data at a path changes, as when the person types or chooses. The server hears of it with an action, and with each request if the surface sends its data. It does not look for a field that is bound there, so test in the page that yours writes where the action reads |
+| `page.pressing(surface, component)` | The request of a press, with the context worked out from the data. `raising(surface, component, setting, row)` is for a component with several actions, and for one in a list, whose row is a path such as `/items/0` |
+| `page.surface(id)` | The components and the data, for your assertions |
+| A message that a page would refuse | Fails the test with the component, the place and the reason. So does a surface that is not whole when its run has finished, and a press that no person could make, because a check rule stands against it |
+| What is not there | The functions that only a browser computes, such as `formatDate`. A press whose context needs one fails and says so. How a component looks, and which data its field changes, is tested in the page: [`@getforma/a2ui/testing`](../../packages/a2ui/README.md#test-your-components) |
+
 ## Agree on a catalog with a page
 
 ```rust
@@ -247,6 +276,114 @@ validator.complete("main")?;      // the run ends: everything that was named mus
 | Cost | It follows the message, not the surface: a few microseconds for one changed component. Two kinds cost more, up to the caps: taking a branch out costs the size of the branch, and where the longest list could pass the node cap, the nodes are counted one by one |
 | To undo a run | Keep a clone from before it |
 
+## Work out what a page would show
+
+With the feature `eval`. A setting may be bound to the data or be a call. `resolve_dynamic` says what it stands for, with the answer of a page.
+
+```rust
+use forma_a2ui::eval::{resolve_dynamic, Budget, Evaluation};
+
+let budget = Budget::new();       // one for each drawing
+let evaluation = Evaluation { data: &data, catalogs, path: "/", index: None, budget: &budget };
+let greeting = json!({ "@call": "formatString", "args": { "value": "Hello, ${/user/name}!" } });
+let title = resolve_dynamic(&greeting, &evaluation);   // it borrows from the greeting and from the data
+assert_eq!(title.to_text(), "Hello, Ada!");
+```
+
+| | |
+|---|---|
+| Computed | `required`, `regex`, `length`, `numeric`, `email`, `formatString`, `and`, `or`, `not` |
+| Late: `null` here, and the page works it out | `formatNumber`, `formatCurrency`, `formatDate`, `pluralize`, which need the browser's language data, and every function of your own catalogs |
+| A failure | `null`, as in the page. `try_resolve_dynamic` says why |
+| Check rules | `evaluate_checks` |
+| The types and the rules of a view | `fit` and `derive` |
+| Caps | When `budget.is_spent()`, do not use the drawing. [SSR.md](../../docs/design/agent-ui/SSR.md), section 3, has the numbers |
+
+## Write a surface into the first response
+
+With the feature `ssr`. `render` writes a surface as HTML, so a page shows it before any script runs, and takes it over with `hydrateSurfaces` of `@getforma/a2ui/adopt` without making a node. The walker of `forma-ir` writes each component from its compiled view, as it writes a page.
+
+```rust
+use forma_a2ui::ssr::{render, Page, Views};
+
+// Before the server listens: the views that the build compiled for the catalog, with its notes for the server.
+let views = [Views::new(Arc::clone(&catalog), &server, modules).map_err(|errors| errors[0].to_string())?];
+
+// For a request: what the page will draw with, and the surface.
+let page = Page {
+    locale: "en".to_owned(),
+    time_zone: None,
+    media_origins: vec!["https://shop.example".to_owned()],
+    label: "Assistant".to_owned(),
+    address: Some("https://shop.example/orders".to_owned()),
+};
+let html = render(&surface, &views, &page)?;
+document.push_str(html.as_str());   // into the element that the page gives `hydrateSurfaces` as the host
+```
+
+A Forma build with `ssr` writes one compiled module for each view and names them in its manifest, under the id of the catalog, with the notes (`server.json`) beside them. `Views::new` takes both and checks every view against the document of its catalog. A view that a server cannot draw as a page draws it stops the start, and no request.
+
+| | |
+|---|---|
+| The HTML | The frame with the application's label, the components as the page has them at the moment it takes over, and a block with the one message that paints the surface. Every text of an agent is escaped by the walker, and the block holds no `<` |
+| What waits for the page | A function that needs the browser's language data (`formatNumber`, `formatCurrency`, `formatDate`, `pluralize`) and every function of your own catalogs: the text is empty at first. A value that only the page works out, such as the path of an icon. A component without a view, which is an empty hidden box |
+| Media | An address is written only if `media_origins` allows it, because a browser loads it before any script of the page has looked. The list has no default. A relative address continues `address`, and is left out without one |
+| `@accessibility` | The label and the description go on the element that the view marks with `data-control`, `live` and `hidden` on the component's. A label that is not ASCII, or beside a frame whose label is not, comes when the page has taken over |
+| With `agui` | `PageSurfaces::serve` writes the same HTML and records what the surface offers, so a press on a served button is taken. Keep it before you answer |
+| Errors | `RenderError`: `Surface` with what a page would refuse, `View` with the id of a component that the views cannot draw, `TooLarge`. Nothing is written then, and the page draws the surface from the stream |
+| Caps | 2,097,152 bytes of HTML, 1,048,576 bytes of the block, the budget of one drawing (`eval`), 100,000 places in the data, 12 levels of components, and a DOM id of 1,024 characters. [SSR.md](../../docs/design/agent-ui/SSR.md) has the reasons |
+| A page that is stored | The HTML holds one person's data. Send `Cache-Control: no-store` with it |
+
+`Surface::from_messages` makes a surface of what a model wrote: one `createSurface`, and the `updateComponents` and `updateDataModel` that follow for it. Each is checked as a page checks it. Messages with `sendDataModel` or `metadata` on the surface are refused: whether a page returns what a person types is yours to decide, with `send_data_model` on the surface.
+
+### In a page of forma-server
+
+With the feature `server`. Two calls put that HTML into a page that `forma-server` renders, with the headers of
+every page: `Cache-Control: no-store`, the nonce and the policy.
+
+```toml
+[dependencies]
+forma-server = { git = "https://github.com/getforma-dev/forma", rev = "<commit>" }
+forma-ir = { git = "https://github.com/getforma-dev/forma", rev = "<commit>" }
+forma-ag-ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>", features = ["axum"] }
+forma-a2ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>", features = ["server", "agui"] }
+```
+
+All of them from one commit, also `forma-server` and `forma-ir`, which are on crates.io. To Cargo a crate from there is
+another one than the same crate from git, so a `RenderCtx` of the one does not fit the other (`E0308`). The released ones
+also lack what this needs. The page is built from the same commit:
+[how to pack `@getforma/build` and `@getforma/a2ui`](../../packages/a2ui/README.md#use-it-before-the-first-release).
+
+```rust
+use forma_a2ui::server::{views, with_surface};
+
+// Before the server listens. `manifest` is the text of the build's manifest.json, and `embedded` gives a file's bytes.
+let views = [views(&manifest, Arc::clone(&catalog), embedded)?];
+
+// In the handler of the page, whose markup has <div data-forma-place="orders"></div>.
+let ctx = with_surface(RenderCtx::new(), "orders", html)?;
+let response = orders.render(&Orders {}, &ctx)?;
+```
+
+| | |
+|---|---|
+| `views` | Finds the compiled views of a catalog in the manifest's `catalogs`, holds each file to the SHA-384 digest that the manifest lists, and checks them as `Views::new` does. Call it for each catalog the server draws with, and do not start on an error |
+| The build | `ssr: true` and `catalogs`: the path of your `catalog.ts`, or `'@getforma/a2ui/basic'` when the application draws with the Basic Catalog alone |
+| An island | The page needs an island, whatever it does. The build gives a page without one no script, and says no more than `no interactive region`: the surface is then shown and never becomes live |
+| The size of the page | A page with an island and a surface fits. One that also draws the agent's questions with `@getforma/a2ui/approvals` has about 72,700 bytes gzip of agent UI code, where a page may have 68,500, and the build stops with `BUILD-819`. Allow it for the route: `sizeBudgets: { version: 1, routes: { '/orders': { agentUi: { error: 74_000 } } } }` |
+| `with_surface` | Puts a surface into the place, after what is there, and sets `<html lang>` to the language it was drawn with, because the page compares the two. Another language than the page already has is an error, `OtherLanguage`. All pages of a native navigation group have one language. **The direction is yours**: for a language that is written from the right, put `dir="rtl"` on an element of the page around the place |
+| The place | One empty `<div data-forma-place="NAME"></div>` of the page, outside every island. The page gives that element to `hydrateSurfaces` as the host. A page without it is not sent: `RENDER-106` |
+| When `render` refuses | Send the page without the surface. The page finds its place empty and asks for a paint with its first request |
+| Who keeps what was offered | A page handler has the thread and no run. `PageSurfaces::of_thread` reads what the thread kept, `serve` records what the new surface offers, and `keep_in` puts it back. Save the thread before the response leaves. A page that is loaded again offers what it did: then the thread is as it was, and there is nothing to save. Each new visitor is a thread in your store, so serve a surface to a person whom your sign-in knows, or keep such threads where they expire |
+| While a run is open | Do not save the thread. The run could not save its end over yours, and what it did would be lost. `thread.is_cut()` says that one may be open. If there is something new to save then, send the page without the surface |
+| What the thread has beyond the surface | An open run, one that was cut, and a question that waits for an answer are not in the document. Say so on the page when `thread.is_cut()` or `thread.interrupts()` is not empty, and the page asks for the thread once ([its half](../../packages/a2ui/README.md#a-page-that-arrives-drawn)) |
+| A model that changes a served surface | `page()` has what the runs of the thread sent, and not what `serve` wrote. So first send the surface in that run, `show(None, &surface)`, `keep`, `send`, and then take `page()` for the model. In the other order the person sees the surface of the last run come back |
+| How long it takes | Up to some 0.3 s of a processor in an optimized build, and 143 MB, for the dearest surface that a page takes. It does not yield. Hold what a page may send as its state to a size of your own, as the example does. Draw what has no such bound in `tokio::task::spawn_blocking`, a few at a time |
+| The id of the thread | Give each person one of their own, and refuse a request that names another. A page that stays open while somebody else signs in sends its state under the new cookie, and a constant id would save it as theirs |
+| Native navigation | A page that is reached without a full load gets its place empty, and draws the surface from a request. So the one script of the group bundles what draws: `@getforma/a2ui`, the catalog's entry, `@getforma/a2ui/adopt` and `@getforma/a2ui/ag-ui` |
+
+[`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page) is a whole application: the build, the page, the script that takes the surface over, and the server with a scripted agent.
+
 ## Let a model draw
 
 With the feature `agent`. The crate has no network client and knows no provider: the application calls its own model.
@@ -283,6 +420,83 @@ for message in drawn? { /* send it */ }
 | The record | `Attempt`: tokens counted as AG-UI counts them, and codes. No `Debug` or `Display` of the kit shows what was said: `DrawError` prints its kind and the codes. The sentences and the provider's error are in the variant |
 
 **What it does not see.** A valid screen can mislead: a wrong word, a figure the model wrote itself, or a button that says "Cancel" and raises `delete_all`. An event may have any name. So decide on the name and the context of an action when it arrives, never on what the button said, and place the figures yourself.
+
+### While the model writes
+
+A model takes seconds to write a screen. `stream` gives the messages for the page while the answer still arrives, so
+the first component is there long before the last.
+
+```rust
+// Once. A kit whose drawings arrive in parts tells its model the order that shows something early.
+let kit = ModelKit::new(&document, include_str!("../catalogs/reports/generated/instructions.md"))?.streaming();
+
+// For each request.
+let mut parts = kit.stream(&my_model, &mut page, &drawing, &mut attempts);
+while let Some(messages) = parts.next().await? {
+    // send them: the page shows them at once
+}
+```
+
+`my_model` implements `StreamingProvider` beside `Provider`: it says which tool is called, gives the next bytes of its
+arguments, and at the end the tokens. The documentation of the trait says how Anthropic's and OpenAI's streams fit,
+with a whole example. A model that has only whole answers needs none of this, and `draw` is as it was.
+
+| | |
+|---|---|
+| What goes out early | A model writes a screen as one long `createSurface`. The standard gives the same surface to one that is followed by `updateComponents` and `updateDataModel`, so that is what the page gets: the surface when its own settings are written, then each component, then each member of its data. What became complete in one piece of the answer is one message |
+| Half a message | Never goes out, wherever a piece ends: inside a character, an escape, a number or a name. Each message has passed the checks of `draw` on `page` before it is given |
+| The whole answer | Is judged when it is over, by the code of `draw`. The page has it already. If the parts did not add up to it, as for an answer that is written in an unusual order, the page gets the difference |
+| A wrong answer | What the page shows stays while the model writes again. A repair is drawn whole, and the page gets the difference to it: the components that changed, or the surface anew when the repaired screen leaves out a component that is shown |
+| No valid answer, or the provider fails | The page is taken back to where it was before the drawing, a new surface is deleted, and then the error is returned. So nobody is left with half a screen that looks finished |
+| A person leaves, or stops the run | Drop the drawing. The request to the model ends with it, `page` holds exactly what was given, and `attempts` has the open call as `unfinished` with what was known of its cost |
+| What is read | 1,048,576 bytes of an answer, as for a whole one. A longer one is let go of there, also when it never ends. Each byte is looked at once, so an answer that comes one byte at a time costs no more |
+| A button on the screen | May not be used while the screen is drawn, nor after a drawing that was dropped: its label may be the new one while its action is still the old one. With the feature `agui` the lines below see to that |
+| `with_send_data_model` | Counts when the drawing creates the surface. One that is there keeps what it was created with, also when it is painted anew |
+| `next` that is dropped while it waits | Ends the request to the model, and the drawing. The call after it takes the page back to where it was, and the one after that returns `DrawError::Unfinished`, so a half screen never passes for a whole one. Do not race `next` against a timer: to do something else meanwhile, pin the future of one call and go on with the same one |
+
+#### In a run of forma-ag-ui
+
+[`examples/surface_server.rs`](examples/surface_server.rs) has a recorded model draw a plan beside the shopping list
+when a person says `plan the week`. The model draws on the page as the thread was shown it:
+
+```rust
+// What the page was shown, as far as this server knows. The model draws on it.
+let mut shown = surfaces.page(&page.catalogs);
+```
+
+Each time the model has written something, it goes out: the surface in full the first time, then only what is new.
+
+```rust
+let update = surfaces.add(page, parts.page(), "plan", &messages);
+let update = update.map_err(Failed::Surface)?;
+surfaces.keep(run); // nothing on the plan can be pressed while it is written
+update.send(run).await?;
+```
+
+When the drawing is over, with its screen or with an error that took the page back, the surface offers something again.
+`written` gives what the page still lacks of it, which is nothing for most surfaces:
+
+```rust
+let rest = surfaces.written(&shown, "plan");
+let rest = rest.map_err(Failed::Surface)?;
+surfaces.keep(run);
+rest.send(run).await?;
+```
+
+A run that was stopped in the middle never gets there. The next one finds what it left:
+
+```rust
+let halves = surfaces.unwritten().into_iter();
+```
+
+| | |
+|---|---|
+| `page` | Has what the runs of this thread sent. A surface that `PageSurfaces::serve` wrote into a document is not on it, or is there as the last run left it: send it first, with `show(None, &surface)`, `keep` and `send` |
+| `add` | Takes back what the surface offered, so a press on it is `Asks::Refused` until `written`. It sends a full paint in place of a change when the messages create the surface or the page has no room for a change, and a removal when the messages deleted the surface. When the surface does not fit into one event it is an error, and the surface stays among the `unwritten`. The next `add` then tries to paint it in full. If it still does not fit, a later one tries again: after two messages more, after four, and so on, and those between are errors too. After a `show` of a surface that fits, `add` sends changes to that one. Take `page` again first |
+| A surface with very much data | A page takes no change of one with about 100,000 JSON values, so it would go out in full for each message. `add` holds the messages in place of that: the surface goes out in full after 256 of them, then after 512 and so on, and `written` gives the rest |
+| `unwritten` | The surfaces of a thread whose drawing was dropped. A page may show half a screen of each. The example removes them at the start of the next run; to write them again is as good |
+| The record | The thread keeps what was sent, as for every surface. A page that was loaded again gets the part that was sent, and no more |
+| A test without a model | `Recorded::new(replies).in_pieces_of(7)` gives each recorded reply seven bytes at a time |
 
 ### The tool's schema, and strict modes
 

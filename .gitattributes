@@ -28,6 +28,10 @@ crates/forma-server/tests/fixtures/composition-canvas/** -text
 # its original LF bytes when Git checks out the fixture on Windows.
 packages/compiler/tests/fixtures/conformance/composition-canvas/** text eol=lf
 
+# The compiled views of catalogs, and the manifest that holds their digests, are what the build wrote
+# (packages/build/tests/catalog-views.test.ts).
+crates/forma-server/tests/fixtures/catalog-views/** -text
+
 # forma-server's preview-frame fixtures are inlined and hashed byte-for-byte,
 # and one of them holds a carriage return on purpose (FRAME-103), so checkout
 # must never rewrite their line endings.
@@ -321,6 +325,11 @@ spec/vendor/*/MANIFEST.sha256 text eol=lf
 /packages/a2ui/** text eol=lf
 /crates/forma-ag-ui/** text eol=lf
 /crates/forma-a2ui/** text eol=lf
+# But for the one compiled module that the crate holds: the box of a component without a view. It is bytes, and its
+# signature has a CR and an LF in it.
+/crates/forma-a2ui/src/ssr/box.ir binary
+# And the modules of a build that the tests of the `server` feature load, each held to its digest.
+/crates/forma-a2ui/tests/fixtures/served-page/*.ir binary
 /docs/design/agent-ui/** text eol=lf
 /spec/agent-ui/** text eol=lf
 /bench/agent-ui/** text eol=lf

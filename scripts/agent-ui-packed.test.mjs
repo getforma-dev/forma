@@ -7,7 +7,9 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, wri
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { ROOT, publicEntries } from './agent-ui-size.mjs';
+import { compileViews } from '@getforma/build/catalogs';
+import * as compiler from '@getforma/compiler';
+import { ROOT, publicEntries, serverEntries } from './agent-ui-size.mjs';
 import { run } from './release-set.mjs';
 
 /** What `npm pack` says of each archive it wrote: its files too. */
@@ -59,6 +61,21 @@ test('packed archives install and import in a project outside the checkout', t =
   const text = readFileSync(new URL(sheet), 'utf8');
   assert.equal(text, readFileSync(styles[0].style, 'utf8'));
   assert.match(text, /^@layer a2ui\{/);
+  // The compiled views are in it too: under upstream's id, with the generated notes for the server, and each is what the
+  // compiler makes of the source of that name. Every application's server draws with these files.
+  const [{ specifier }] = serverEntries();
+  const list = createRequire(join(both, 'package.json')).resolve(specifier);
+  assert.equal(list, join(both, 'node_modules/@getforma/a2ui/dist/views.json'));
+  const { id, server, views } = JSON.parse(readFileSync(list, 'utf8'));
+  const upstream = JSON.parse(readFileSync(resolve(ROOT, 'spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json'), 'utf8'));
+  assert.equal(id, upstream.catalogId);
+  assert.deepEqual(server, JSON.parse(readFileSync(resolve(ROOT, 'packages/a2ui/src/generated/basic-server.json'), 'utf8')));
+  const names = Object.keys(upstream.components);
+  assert.equal(names.length, 18);
+  assert.deepEqual(Object.keys(views).sort(), names.sort());
+  const { modules, diagnostics } = compileViews(compiler, names.map(name => resolve(ROOT, `packages/a2ui/src/basic/${name}.tsx`)), resolve(ROOT, 'node_modules'));
+  assert.deepEqual(diagnostics.filter(({ strict }) => strict), []);
+  for (const name of names) assert(readFileSync(join(list, '..', views[name])).equals(modules.get(name)), `${views[name]} is not the module of ${name}.tsx: build packages/a2ui again`);
   // The gallery is a fixture of the repository: its page, its data and its tests stay out of what is published.
   const files = packed.get('packages/a2ui');
   assert(files.includes('dist/basic.css') && files.includes('dist/basic.js'), 'the list of packed files must be read');

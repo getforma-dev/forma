@@ -63,7 +63,7 @@ A2UI forbids creating a surface that is already live (S, `a2ui/json/agent_to_ren
 - **Keep** the live surface when all of these hold: nothing is in doubt (2.7); the new content is right, message for message; `createSurface` is the same apart from `components` and `dataModel`; and the new content names every component id the live surface has. Focus and typing position survive.
 - **Rebuild** otherwise: delete the surface, then apply the content from the start.
 
-**A full paint can arrive in the document (F).** A page that was drawn on the server holds, beside the HTML, the content of the snapshot that would have drawn it ([SSR.md](SSR.md) section 4). When the page has taken it over, it hands that content to the bridge. The bridge records it as a full paint in a run that finished: the surface is sure, and its activity has the `messageId` that the server named. The state it was drawn from goes to the page's requests and not to the bridge (4.1). The server records the same when it writes the HTML.
+**A full paint can arrive in the document (F).** A page that was drawn on the server holds, beside the HTML, the content of the snapshot that would have drawn it ([SSR.md](SSR.md) section 4). When the page has taken it over, it hands that content to the bridge. The bridge records it as a full paint in a run that finished: the surface is sure, and its activity has the `messageId` that the server named. The page's store has no such activity yet, and a request cannot bring one (S: an activity is never sent). So the first request names no surface, the first run paints in full, and the keep rule above leaves the surface as it is (D45 in [ARCHITECTURE.md](ARCHITECTURE.md)). The state it was drawn from goes to the page's requests and not to the bridge (4.1). The server records the same when it writes the HTML.
 
 Both paths must end in the state a fresh renderer would reach. So the bridge first applies the content to an empty engine with the same catalogs. To keep the surface it then writes what that one holds: all of the data, and every component in one message. The messages of the content themselves would not do, because each would be judged against what the old surface still has. Upstream's comment says its own client skips the repeated creation (`mw/src/index.ts:1074`). A2UI's MCP binding has a similar rule (`a2ui/extensions/mcp/docs/a2ui_extension_specification.md:438`).
 
@@ -81,6 +81,7 @@ Both paths must end in the state a fresh renderer would reach. So the bridge fir
   - The changes would hold more than 50,000 values. A page refuses a delta after which the content holds more than 100,000, and the run ends there. It asks for changes with at most 50,000, so the other 50,000 are for the changes of one run. Of a paint, what is over 50,000 counts too, because the page may get changes after it in the same run. A surface with more values than that is therefore painted in full in each run.
 - **Both sides count alike** (F): each object, list, text, number, yes or no and `null` is one value, and a text is one more for every 16 characters (UTF-16 code units). A server that finds the activity in its thread at the start of a run counts from what is there.
 - The messages of one event are applied in order, and no state between two of them is ever drawn (F). If one is refused, the others stand and the surface is in doubt (2.7).
+- **A surface that is written while its run is open** (F), such as one that a model draws ([ARCHITECTURE.md](ARCHITECTURE.md) D47), travels by these same rules. Its first event in a run is a full paint of what there is of it, unless the page asked for the changes of that surface. Each time more of it is written, the new messages follow as one change. Messages that create the surface go out as a full paint, because a change cannot create a surface that a page may still have (2.3). A surface that the writer takes back is removed as every surface is (section 5).
 
 ### 2.5 Message ids and surfaces
 
@@ -146,7 +147,7 @@ Upstream adds one thing: before it passes on `RUN_ERROR`, it replaces an unfinis
 | The engine reports an error, or a patch of the activity does not apply | No, until a later full paint in a run that finishes |
 | A patch of the state does not apply | No, until a full paint in a later run. The page has another state than the one the surface was drawn from |
 | Nobody told the bridge how the last run ended | No |
-| The page took over a surface that came in the document, with its paint ([SSR.md](SSR.md) 4.2) | Yes |
+| The page took over a surface that came in the document, with its paint ([SSR.md](SSR.md) 4.2) | Yes: the surface is sure. It is named from the second request on, when the store has its activity (2.3) |
 | The answer to a replay (4.5): the surfaces in it are full paints | As for any run. It ends as cancelled when the thread's last run stopped before its end, because the surface may not fit the state then |
 
 A full paint is of a surface that the server still has. **A removal that was lost needs a repetition of its own (F).** The server remembers the last 32 surfaces it took away, which is as many as a page holds, and saves them with the thread. A request with `forma.surface` comes only from a page whose last run finished, so it ends the wait, if that run is also the thread's last one (4.1). With any other request the server sends those removals again, before anything else. They leave nothing on any page (section 5).
@@ -189,6 +190,7 @@ Errors never start a run (F). If they did, an agent that repeats its mistake wou
 - Required by A2UI: `name`, `surfaceId`, `sourceComponentId`, `timestamp`, `context` (S, `a2ui/json/renderer_to_agent.json:58`). Upstream's type marks all of them optional (`mw/src/types.ts:128-143`). We always send all five.
 - A2UI 1.0 also has `userMessage`, `catalogId` and `metadata`. Upstream's type does not list them, but the middleware passes on the whole object (`mw/src/index.ts:480`). We send them when present.
 - Our server wraps the value as `{"version": "1.0", "action": <userAction>}` and validates it against `renderer_to_agent.json`. It then accepts only an action it issued for that surface (`decode_action`, FORMA-483; [ARCHITECTURE.md](ARCHITECTURE.md) section 8).
+- A surface that is still being written offers nothing, and neither does one whose run was dropped before it was written to its end (F): the label of a button may be the new one while its action is still the old one. A press on it is refused like any that was not issued.
 - Upstream turns the action into a user message for the model and hides that message from the page (`mw/src/index.ts:472-483`). Its id comes from `runId`, so a retry must reuse the `runId` and a new press must not (`mw/src/index.ts:455-456`).
 
 ### 3.3 Everything else
@@ -228,6 +230,8 @@ interface FormaProps {
   paint?: { version: 1 };
   /** "Give me the thread as you have it. This is not a run of the agent." */
   replay?: { version: 1 };
+  /** "Why each tool of mine ran, or did not, whose call this request answers", also one that still runs and is answered as unfinished. By the id of the call. For the server's record only. */
+  consent?: { version: 1; calls: Record<string, 'allowed' | 'scope' | 'readOnly' | 'refused' | 'unanswered' | 'failed' | 'notRun'> };
   /** A2UI's messages and metadata from page to agent. */
   a2ui?: {
     version: 1;
@@ -245,6 +249,7 @@ A standard peer passes `forwardedProps` on untouched and gives it no meaning (S,
 | `forma.surface` | Ignores it, paints in full | Bytes, nothing else |
 | `forma.paint` | Ignores it, may answer the last message again | Undo needs a Forma server |
 | `forma.replay` | Ignores it, and may answer the last message again | A page that is loaded again starts empty |
+| `forma.consent` | Ignores it | The server's record does not say why a tool of the page ran |
 | `forma.a2ui` | Ignores it | Error reports, function messages, the data model, all catalogs but the preferred one |
 
 ### 4.1 `surface`
@@ -252,7 +257,7 @@ A standard peer passes `forwardedProps` on untouched and gives it no meaning (S,
 - Sent only while the surface is trusted (2.7). Of several surfaces it names the one the person used, else the one painted last.
 - `shows` is the run `state` the live surface was drawn from, in the same shape as the request's `state`. It is left out when it equals `state`, which is the usual case, so the state is not sent twice.
 - The server rebuilds the old surface from `shows` and the new one from its result, and sends the difference. It may always send a full paint instead. Surfaces that are not named get a full paint.
-- A page that was drawn on the server has a surface before its store has a state. It sends the state that came with the surface as `state`, with each request until one has started a run ([SSR.md](SSR.md) 4.4). `shows` cannot stand in for it: the new surface is built from `state`.
+- A page that was drawn on the server has a surface before its store has a state. It sends the state that came with the surface as `state`, with each request until one has started a run ([SSR.md](SSR.md) 4.4). `shows` cannot stand in for it: the new surface is built from `state`. Such a page names no surface before a run has brought the activity into its store (2.3).
 - `shows` is a claim by the page. The server validates it like `state` and uses it only to compute the difference. A false claim can only spoil that page's own picture.
 - **The claim has to be the state that the thread's last run left.** Else another tab had a run since, or the page missed one, and its surface is not the one that the server has. It is then painted in full, and the thread, the page and the server's copy are one again. A server that does not know the thread takes the claim as it is.
 - On the page `shows` shares the room of the press and the returned data, and comes last (3.1). When there is none left for it, the page leaves out `surface`, and is painted in full.

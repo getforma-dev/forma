@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAgUiClient } from '../../src/index.js';
-import { replayFetch } from '../../src/testing.js';
+import { scriptAgent } from '../../src/testing.js';
 import { FINISHED, REQUEST, STARTED } from '../support.js';
 
 async function runAt(url: string, page?: { href: string; base?: string }) {
@@ -9,7 +9,7 @@ async function runAt(url: string, page?: { href: string; base?: string }) {
     if (page.base) vi.stubGlobal('document', { baseURI: page.base });
   }
   const calls: { url: unknown; mode: unknown }[] = [];
-  const replay = replayFetch([STARTED, FINISHED]);
+  const replay = scriptAgent([STARTED, FINISHED]);
   const client = createAgUiClient({ url, families: [], fetch: (input, init) => { calls.push({ url: input, mode: init?.mode }); return replay.fetch(input, init); } });
   return { result: await client.run(REQUEST), calls };
 }

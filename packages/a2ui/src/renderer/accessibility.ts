@@ -108,6 +108,9 @@ export function wordsIn(node: { readonly childNodes: ArrayLike<Node> }, left = '
 const UNSEEN = '[aria-hidden=true]:not([inert])';
 export const nameOf = (element: Element): string | undefined => element.getAttribute('aria-label') || element.getAttribute('alt') || undefined;
 
+/** The attributes that change what `wordsIn` reads or what is a button. A view may write each of them late. */
+const NAMING = ['alt', 'aria-hidden', 'aria-label', 'hidden', 'role'];
+
 /** The words that stand on a control, or beside it as its label: the first of them, see `READ`. */
 function shownOn(control: Element, left?: string): string {
   const around = control.closest('label') ?? [...control.children].find(({ localName }) => localName === 'legend');
@@ -200,9 +203,10 @@ function settle(view: View, instance: Held, context: Context, element: Element):
     // A name wins over the words on a button, because the standard says so. So that it cannot say something else than
     // what a person who sees would press, words that it leaves out are read after it, and before the agent's
     // description, which could turn them around. The name may also be that of something in the button.
+    // Where the agent gave none of the two, neither here nor in the button, the button is as it is without settings.
     const { label, description } = now;
-    const isButton = on.matches(BUTTON);
-    const shown = label === undefined && !isButton ? '' : shownOn(on, UNSEEN);
+    const isRead = label !== undefined || (on.matches(BUTTON) && (description !== undefined || pressed.has(on)));
+    const shown = isRead ? shownOn(on, UNSEEN) : '';
     const name = (label ?? (had('aria-label') || wordsIn(on, undefined, nameOf, { more: READ }))).slice(0, READ);
     const words = shown !== '' && WORD.test(shown) && !says(name, shown) ? shown.slice(0, SAID) : undefined;
     // The error of a field stays a part of what is said of it.
@@ -214,7 +218,11 @@ function settle(view: View, instance: Held, context: Context, element: Element):
     return attributesOf({ ...now, description: said }, on.localName, role, had('alt'));
   };
 
-  const watch = new MutationObserver(() => look());
+  const watch = new MutationObserver(changes => {
+    // What stands in place of the view's own is no news. Somebody else on the page, such as a translator, may write it
+    // too, and the two would never end. But a new role may make a button of it.
+    if (changes.some(({ target, attributeName: name }) => name === null || name === 'role' || !over.get(target as Element)?.has(name))) look();
+  });
   const look = (): void => {
     if (instance.released) return;
     const control = controlOf(element);
@@ -227,9 +235,9 @@ function settle(view: View, instance: Held, context: Context, element: Element):
       write(control, named);
       write(element, around);
     }
-    // The control may be another one later, and so may its error and the words on it.
+    // The control may be another one later, and so may its error and the words on it. A sentence that was hidden is one of them.
     const isWatched = pressed.size > 0 || ((now.label ?? now.description) !== undefined && (control !== element || over.get(element)?.has('aria-describedby') === true || element.matches('button, fieldset')));
-    if (isWatched) watch.observe(element, { subtree: true, childList: true, characterData: true, attributeFilter: ['role'] });
+    if (isWatched) watch.observe(element, { subtree: true, childList: true, characterData: true, attributeFilter: NAMING });
     else watch.disconnect();
   };
 

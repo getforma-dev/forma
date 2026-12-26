@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+- FORMA-512: a place in a page, and the language of the document. Additive: a
+  page whose handler names neither keeps every byte.
+  `RenderCtx::with_place(name, RawHtml)` puts reviewed markup into the one
+  element that the page's author wrote as `<div data-forma-place="NAME"></div>`,
+  outside every island. What is given a second time for a name stands after the
+  first. The place is looked for in the markup of each response, as the outlet
+  of native navigation is. A page that does not have it exactly once in that
+  shape is not sent: the new `RenderError::Place`, `RENDER-106`, names the place.
+  In a native navigation group a full document has its places filled, and the
+  answer to a navigation has them empty, because that markup may hold no
+  script, no style and no media. `RenderCtx::with_lang` sets `<html lang>`,
+  which was always `en`, and `RenderCtx::lang` reads it back. In a navigation
+  group the full document takes the one language that its owners name, and two
+  different ones are refused (`RENDER-601`). `AssetManifest`
+  gains no member for the build's `catalogs`: an application may build one by
+  hand, and a test now holds the members it has.
+
 - FORMA-489: `PolicyExtensions::media_src` adds a source for audio and video.
   The strict policy names no `media-src`, so they load from nowhere until a route
   names a source, the application's own origin (`'self'`) included. A source is

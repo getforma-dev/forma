@@ -1,6 +1,7 @@
 // `validate` and `process_messages`, the one-message cases of the specification's own tests, and the timing cases.
 import assert from 'node:assert/strict';
 import type { Rules } from '../../../../../scripts/agent-ui-profile.mjs';
+import { worked } from '../../../../ag-ui/tests/processor-time.js';
 import { MessageProcessor, reportOf, resolveDynamic, STRICT_VALIDATION, type A2uiReport, type Catalog, type ValidationConfig } from '../../../src/engine.js';
 import { checkMessage, refusalOf, type CheckScope } from '../../../src/engine/check.js';
 import { readOlderKeys } from '../../../src/engine/older-keys.js';
@@ -143,9 +144,9 @@ export function measureGrowth(testCase: Case): void {
     const processor = new MessageProcessor({ catalogs, validation, locale: 'en-US' });
     const errors: A2uiReport[] = [];
     processor.onReport(report => errors.push(report));
-    const start = performance.now();
+    const start = worked();
     processor.processMessages(messages);
-    const elapsed = performance.now() - start;
+    const elapsed = worked() - start;
     assert.deepEqual(errors, []);
     assert.equal(processor.surface('s1')?.componentIds().length, messages.length - 1, 'every component was stored');
     return elapsed;

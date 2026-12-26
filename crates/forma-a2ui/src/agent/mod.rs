@@ -39,14 +39,18 @@
 mod answer;
 mod draw;
 mod model;
+mod reader;
 mod recorded;
 mod repair;
+mod settle;
 mod shape;
+mod stream;
 mod tool;
 mod usage;
 
 pub use draw::{Attempt, DrawError, Drawing, ModelKit, Outcome, MAX_REPAIRS};
 pub use model::{Content, Message, ModelRequest, Provider, Reply, ToolCall};
-pub use recorded::{Asked, NothingRecorded, Recorded};
+pub use recorded::{Asked, NothingRecorded, Recorded, RecordedParts};
+pub use stream::{Piece, ReplyParts, Stream, StreamingProvider};
 pub use tool::ToolDefinition;
 pub use usage::{Part, Usage};

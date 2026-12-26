@@ -2,9 +2,11 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
-use std::future::poll_fn;
+use std::future::{poll_fn, Future};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::pin::pin;
 use std::sync::Arc;
+use std::task::Poll;
 use std::time::SystemTime;
 
 use axum::body::Body;
@@ -14,13 +16,15 @@ use axum::http::uri::Authority;
 use axum::http::{header, HeaderMap, HeaderName, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use futures_core::Stream;
-use serde_json::{json, Value};
-use tokio::time::timeout;
+use serde_json::{json, Map, Value};
+use tokio::sync::oneshot;
+use tokio::time::{sleep, timeout};
 
+use crate::audit::{Audit, RunAudit, Whose};
 use crate::channel::{ChannelError, ChannelSink, RunStream};
 use crate::input::parse_input;
 use crate::limits::{Gate, Lease, Limits, RunBudget, Slot};
-use crate::record::{Open, Place, Record, ThreadSink};
+use crate::record::{Open, Place, Record, ThreadSink, SAVE_TIME};
 use crate::replay;
 use crate::run::{Run, RunError, RunIds, Sink};
 use crate::store::{id_of, StoreError, Thread, ThreadStore};
@@ -113,6 +117,7 @@ pub struct RunEndpoint {
     store: Arc<dyn ThreadStore>,
     policy: Arc<dyn TrustPolicy>,
     budget: Option<Arc<dyn RunBudget>>,
+    audit: Option<Audit>,
     limits: Limits,
     gate: Arc<Gate>,
     origins: Vec<WebOrigin>,
@@ -136,6 +141,7 @@ impl RunEndpoint {
             store: Arc::new(store),
             policy: Arc::new(DefaultTrustPolicy::new()),
             budget: None,
+            audit: None,
             limits: Limits::default(),
             gate: Arc::default(),
             origins: Vec::new(),
@@ -154,6 +160,14 @@ impl RunEndpoint {
     #[must_use]
     pub fn budget(mut self, budget: impl RunBudget + 'static) -> Self {
         self.budget = Some(Arc::new(budget));
+        self
+    }
+
+    /// Puts on record who approved what, which tools ran, and what each run cost. Without
+    /// this nothing is. No run waits for the log, and none fails with it.
+    #[must_use]
+    pub fn audit(mut self, audit: Audit) -> Self {
+        self.audit = Some(audit);
         self
     }
 
@@ -384,6 +398,10 @@ pub struct RunRequest<O> {
     head: Vec<Event>,
     thread: Thread,
     revision: Option<u64>,
+    /// Answers to questions that are not open. They are for the audit log.
+    ignored: Vec<String>,
+    /// What the page says of the consent to its tools. For the audit log too.
+    consents: Map<String, Value>,
     store: Arc<dyn ThreadStore>,
     /// `None` for a page that asks for the thread alone: no run is open, and nothing is saved.
     lease: Option<Lease>,
@@ -457,6 +475,12 @@ impl<O: Owner> RunRequest<O> {
         };
         let resume = request.resume.take().unwrap_or_default();
         let is_replay = replay::is_asked(&mut request);
+        let consents = replay::consents(&mut request);
+        let whose = || Whose {
+            owner: key.clone(),
+            thread_id: ids.thread_id.clone(),
+            run_id: ids.run_id.clone(),
+        };
         let has_tools = request
             .tools
             .as_ref()
@@ -508,6 +532,7 @@ impl<O: Owner> RunRequest<O> {
             kept: thread.all_kept().clone(),
             last_state,
             page_is_current,
+            audit: None,
         };
         if is_replay {
             return Ok(Self {
@@ -518,13 +543,21 @@ impl<O: Owner> RunRequest<O> {
                 head: replay::snapshots(&thread, own, &[], &named),
                 thread,
                 revision,
+                ignored: Vec::new(),
+                consents,
                 store: endpoint.store,
                 lease: None,
                 slot: Some(lease.slot()),
                 key,
             });
         }
-        let taken = thread.answer(&resume, SystemTime::now())?;
+        let taken = thread
+            .answer(&resume, SystemTime::now())
+            .inspect_err(|error| {
+                if let Some(audit) = &endpoint.audit {
+                    audit.refused_answer(&whose(), error, &thread, resume.len());
+                }
+            })?;
         let ignored = taken.ignored.iter();
         admitted
             .dropped
@@ -564,6 +597,9 @@ impl<O: Owner> RunRequest<O> {
                 results,
                 answers: taken.answers,
                 repeated_answers: taken.repeated,
+                audit: endpoint
+                    .audit
+                    .map(|audit| RunAudit::new(audit, whose(), taken.late)),
                 ..input(&thread, admitted)
             },
             ids,
@@ -571,6 +607,8 @@ impl<O: Owner> RunRequest<O> {
             head,
             thread,
             revision,
+            ignored: taken.ignored,
+            consents,
             store: endpoint.store,
             slot: asks_again.then(|| lease.slot()),
             lease: Some(lease),
@@ -595,88 +633,159 @@ impl<O> RunRequest<O> {
     /// has to be asked again first, or asks for the conversation alone, `work` is
     /// not called.
     ///
+    /// When this is dropped while it waits for the store, as when the connection breaks,
+    /// the save goes on for 10 seconds more. What it saved is on record, the run ends as
+    /// cancelled, and `work` is not called.
+    ///
     /// # Errors
     ///
     /// When the thread cannot be saved. No run has started then.
     pub async fn respond<W, F>(self, work: W) -> Result<RunStream, Rejection>
     where
         W: FnOnce(TrustedInput, Run<ThreadSink>) -> F + Send + 'static,
-        F: std::future::Future<Output = ()> + Send + 'static,
+        F: Future<Output = ()> + Send + 'static,
+    {
+        // A dropped request must not part what the store has from the log, nor from the end
+        // of the run. So all of it is in a task of its own.
+        let (waits, page) = oneshot::channel();
+        let begun = tokio::spawn(self.begin(work, page)).await;
+        drop(waits);
+        // It ends without a result when the runtime stops, or a part of it panics.
+        begun.unwrap_or(Err(Rejection::StoreFailed))
+    }
+
+    /// `page` ends when nobody waits for the response any more.
+    fn begin<W, F>(
+        self,
+        work: W,
+        page: oneshot::Receiver<()>,
+    ) -> impl Future<Output = Result<RunStream, Rejection>> + Send + 'static
+    where
+        W: FnOnce(TrustedInput, Run<ThreadSink>) -> F + Send + 'static,
+        F: Future<Output = ()> + Send + 'static,
     {
         let Self {
-            input,
+            mut input,
             ids,
             dropped,
             head,
             mut thread,
             revision,
+            ignored,
+            consents,
             store,
             lease,
             slot,
             key: owner,
             ..
         } = self;
-        let Some(lease) = lease else {
-            return Ok(RunStream::spawn(move |page| async move {
-                // On an error the page is gone.
-                let _ = restate(page, ids, head, &thread).await;
-            })
-            .holding(slot));
-        };
-        let asks_again = thread.interrupts().to_vec();
-        // Until the run has ended, what the store has is a run that was cut. If this process
-        // dies now, nobody else would say so, and the page would take the thread for whole.
-        let was_cut = thread.set_cut(asks_again.is_empty() || thread.is_cut());
-        let revision = store
-            .save(&owner, &ids.thread_id, revision, &thread)
-            .await
-            .map_err(refusal)?;
-        thread.set_cut(was_cut);
-        if asks_again.is_empty() {
-            thread.set_state(input.state.clone());
-        }
-        let page_tools: Vec<String> = input
-            .page_tools
-            .iter()
-            .map(|tool| tool.name.clone())
-            .collect();
-        let open = Open {
-            record: Record::new(thread, &page_tools),
-            place: Place {
-                store,
-                owner,
-                thread_id: ids.thread_id.clone(),
-                revision,
-            },
-            lease,
-        };
-        Ok(RunStream::spawn(move |page| async move {
-            let sink = ThreadSink::new(page, open);
-            let state = Some(input.state.clone());
-            // On an error the run is dropped, which ends the stream.
-            let Ok(mut run) = Run::start(sink, ids, &page_tools, state).await else {
-                return;
+        async move {
+            let Some(lease) = lease else {
+                return Ok(RunStream::spawn(move |page| async move {
+                    // On an error the page is gone.
+                    let _ = restate(page, ids, head, &thread).await;
+                })
+                .holding(slot));
             };
-            if send_all(&mut run, head).await.is_err() {
-                return;
+            let asks_again = thread.interrupts().to_vec();
+            // Until the run has ended, what the store has is a run that was cut. If this process
+            // dies now, nobody else would say so, and the page would take the thread for whole.
+            let was_cut = thread.set_cut(asks_again.is_empty() || thread.is_cut());
+            let save = async {
+                let save = store.save(&owner, &ids.thread_id, revision, &thread);
+                save.await
+            };
+            let saved = while_somebody_waits(save, page).await;
+            // One that hangs or panics has failed.
+            let revision = saved
+                .map_or(Err(Rejection::StoreFailed), |it| it.map_err(refusal))
+                .inspect_err(|error| {
+                    if let (Some(audit), Rejection::StoreFailed) = (&input.audit, error) {
+                        audit.unsaved(&input, &thread, &consents, error.code());
+                    }
+                })?;
+            thread.set_cut(was_cut);
+            if let Some(audit) = &input.audit {
+                audit.ignored_answers(&ignored, |id| thread.has_asked(id));
             }
-            if let Some(sink) = run.sink_mut() {
-                sink.is_restating = false;
+            // To ask again is no run of the agent's, and nothing new was asked.
+            input.audit = input.audit.filter(|_| asks_again.is_empty());
+            if let Some(audit) = &input.audit {
+                audit.began(&input, ids.parent_run_id.as_deref(), &thread, &consents);
             }
-            if let Some(names) = dropped {
-                if run.custom(INPUT_DROPPED, names).await.is_err() {
-                    return;
+            if asks_again.is_empty() {
+                thread.set_state(input.state.clone());
+            }
+            let page_tools: Vec<String> = input
+                .page_tools
+                .iter()
+                .map(|tool| tool.name.clone())
+                .collect();
+            let open = Open {
+                record: Record::new(thread, &page_tools),
+                place: Place {
+                    store,
+                    owner,
+                    thread_id: ids.thread_id.clone(),
+                    revision,
+                },
+                lease,
+                audit: input.audit.clone(),
+            };
+            Ok(RunStream::spawn(move |page| {
+                // Now, and not when the work is first polled: if the page has left by then it
+                // never is, and the run still has to end.
+                let state = Some(input.state.clone());
+                let run = Run::open(ThreadSink::new(page, open), ids, &page_tools, state);
+                async move {
+                    // On an error the run is dropped, which ends the stream.
+                    let Ok(mut run) = run else { return };
+                    if run.flush().await.is_err() || send_all(&mut run, head).await.is_err() {
+                        return;
+                    }
+                    if let Some(sink) = run.sink_mut() {
+                        sink.is_restating = false;
+                    }
+                    if let Some(names) = dropped {
+                        if run.custom(INPUT_DROPPED, names).await.is_err() {
+                            return;
+                        }
+                    }
+                    if !asks_again.is_empty() {
+                        // On an error the run is dropped, which ends the stream.
+                        let _ = run.interrupt(asks_again).await;
+                        return;
+                    }
+                    work(input, run).await;
                 }
-            }
-            if !asks_again.is_empty() {
-                // On an error the run is dropped, which ends the stream.
-                let _ = run.interrupt(asks_again).await;
-                return;
-            }
-            work(input, run).await;
-        })
-        .holding(slot))
+            })
+            .holding(slot))
+        }
     }
+}
+
+/// Does the work while `page` is open and [`SAVE_TIME`] longer. `None` if it takes more:
+/// a store that hangs must not keep the thread closed when nobody waits any more. `None`
+/// too if it panics, because the store may have saved by then, and that goes on record.
+async fn while_somebody_waits<T>(
+    work: impl Future<Output = T>,
+    page: oneshot::Receiver<()>,
+) -> Option<T> {
+    let mut work = pin!(work);
+    let mut late = pin!(async {
+        let _ = page.await;
+        sleep(SAVE_TIME).await;
+    });
+    poll_fn(|cx| {
+        // After a panic the work is not polled again.
+        let polled = catch_unwind(AssertUnwindSafe(|| work.as_mut().poll(cx)));
+        match polled {
+            Ok(Poll::Ready(done)) => Poll::Ready(Some(done)),
+            Ok(Poll::Pending) => late.as_mut().poll(cx).map(|()| None),
+            Err(_) => Poll::Ready(None),
+        }
+    })
+    .await
 }
 
 /// Gives a page the thread as it is, in a run that ends as the thread's last one did.

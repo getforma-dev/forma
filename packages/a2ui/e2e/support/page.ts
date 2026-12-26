@@ -13,7 +13,7 @@ const PACKAGE = resolve(import.meta.dirname, '../..');
 /** The page of the tests, and the one other place that `test.use({ media })` lets media come from. */
 export const HERE = 'https://page.test';
 export const CDN = 'https://cdn.example';
-const POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; require-trusted-types-for 'script'; trusted-types forma";
+export const POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; require-trusted-types-for 'script'; trusted-types forma";
 
 /** `development` takes the build of `@getforma/core` that says what it does not like. */
 export type Mode = 'production' | 'development';
@@ -29,7 +29,7 @@ function script(name: string, mode: Mode): Promise<string> {
       entryPoints: [resolve(PACKAGE, 'e2e/pages', name)], absWorkingDir: PACKAGE, bundle: true, write: false, format: 'esm', target: 'es2022', logLevel: 'silent',
       // The example catalogs import the package as an application does. The warnings that it gives in development are data
       // for `onReport`, and have a test of their own (tests/renderer/values.test.ts).
-      ...(name === 'rig.ts' && { alias: { '@getforma/a2ui': resolve(PACKAGE, 'src/index.ts') } }), define: { 'process.env.NODE_ENV': '"production"' },
+      ...(['rig.ts', 'inspected.ts'].includes(name) && { alias: { '@getforma/a2ui': resolve(PACKAGE, 'src/index.ts') } }), define: { 'process.env.NODE_ENV': '"production"' },
       conditions: [mode], jsx: 'transform', jsxFactory: 'h', jsxFragment: 'Fragment', plugins: [formaClientPlugin()],
     }).then(({ outputFiles }) => outputFiles[0]!.text);
     scripts.set(key, text);

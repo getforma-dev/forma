@@ -24,7 +24,7 @@ string or a pending checklist does not authorize publication.
 
 3.2.N (N≥1) is the `@getforma/cli` bridge line. The [compiler exception](#compiler-321-exception) is separate. The
 [CLI changelog](../packages/cli/CHANGELOG.md) links the published packages
-and source tags for 3.2.1 to 3.2.5. The coordinated framework baseline stays at 3.2.0.
+and source tags for 3.2.1 to 3.2.6. The coordinated framework baseline stays at 3.2.0.
 From 3.3.0 the coordinated set is nine packages.
 
 - **Bridge releases.** `@getforma/cli@3.2.N` holds only `packages/cli`, with its
@@ -70,6 +70,10 @@ From 3.3.0 the coordinated set is nine packages.
      For 3.2.5 only, the owner accepted two rounds of the same day. The first
      confirmed twelve defects, all fixed before the second. The second
      confirmed fifteen, none of them worse than in 3.2.4. They are for 3.2.6.
+     For 3.2.6 only, the owner accepted two rounds and a check of the last
+     changes, on 2026-12-25. The rounds confirmed twelve and four defects, all
+     fixed but one. The check confirmed two. None of the three that are left is
+     new in 3.2.6. They are for a later bridge release.
      Two consecutive dry rounds are still required to close the bug bash
      and to qualify each later bridge release.
   2. Bump `packages/cli/package.json` (and its shrinkwrap root) to `3.2.N` on
@@ -77,8 +81,8 @@ From 3.3.0 the coordinated set is nine packages.
      on that commit. When main holds CLI changes for a framework version that
      is not released, start a branch at an earlier main commit, bump there, run
      the three CLI workflows on it by hand, and bring it into main with a merge
-     commit, never a squash. 3.2.4 and 3.2.5 were released this way. The commit
-     to tag is then the last one of that branch.
+     commit, never a squash. 3.2.4, 3.2.5 and 3.2.6 were released this way. The
+     commit to tag is then the last one of that branch.
   3. Tag that exact main commit `cli-v3.2.N` and push the tag. Never retag.
      The `npm-publish` environment must allow `cli-v*` tags, and `cli-v*` tags
      carry the same admin-only tag rule as `v*`.
@@ -151,7 +155,7 @@ packs, records, audits or publishes them. Until their first release they are
   the 3.2 profiles do not contain the files.
 - **Gates.** `npm run check` builds and tests the four with everything else, then
   checks types, packed exports, sizes, the source rules and an install of the packed
-  archives. CI adds the Rust 1.85 floor, Windows, 32-bit and `cargo-deny`.
+  archives. In CI they have a job of their own, `check-agent-ui`. CI adds the Rust 1.85 floor, Windows, 32-bit and `cargo-deny`.
 - **Sizes.** `scripts/agent-ui-size.mjs` holds each public entry to its line in
   `scripts/agent-ui-size.json` and both packages together to 68,500 B gzip. To accept
   growth, run it with `--write` and commit the changed lines; the ceiling does not move.
@@ -384,7 +388,7 @@ the immutable release record's original zero-credit statement.
 
 Only tag pushes trigger release.yml. `check` requires the latest readable,
 successful main-push CI run for the exact commit, including the executed R17
-command and release workflow probes. A skipped required job, failed run, missing
+command in both of its jobs (`check` and `check-agent-ui`) and release workflow probes. A skipped required job, failed run, missing
 run or API failure refuses the release. It does not silently wait forever;
 rerun after CI completes if the tag arrived first.
 

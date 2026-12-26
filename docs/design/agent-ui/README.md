@@ -1,7 +1,7 @@
 # Agent UI: A2UI 1.0 and AG-UI 1.0 as a native part of the Forma Stack
 
 This is the design record for four optional packages: `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
-They are experimental and unpublished, on their own 0.x line ([repository layout](../../REPOSITORY-LAYOUT.md)). The coordinated release set is unchanged. In published code this work changes three packages. `@getforma/build`: the size allowance, the options `isolated` on an entry and `catalogs`, the entry `@getforma/build/catalogs`, and new codes. `@getforma/compiler`: the texts of BUILD-819 and BUILD-827. `@getforma/cli`: the command `forma catalog`, the tool `catalog_diff`, which its MCP server lists for every application, and `forma check`, which reads `isolated` and `catalogs`. A build that uses none of them writes what it wrote before.
+They are experimental and unpublished, on their own 0.x line ([repository layout](../../REPOSITORY-LAYOUT.md)). The coordinated release set is unchanged. In published code this work changes five packages. `@getforma/build`: the size allowance, the options `isolated` on an entry and `catalogs`, the entry `@getforma/build/catalogs`, and new codes. `@getforma/compiler`: the texts of BUILD-819 and BUILD-827. `@getforma/cli`: the command `forma catalog`, the tool `catalog_diff`, which its MCP server lists for every application, and `forma check`, which reads `isolated` and `catalogs`. `forma-ir`: a walk of components that are arranged at request time, readers of a module's markup, and two escapers (FORMA-509). `forma-server`: a place in a page, the language of the document and the error `RENDER-106` (FORMA-512), and `PolicyExtensions::media_src` (FORMA-489). A build and a page that use none of them are what they were before.
 
 AG-UI is the event stream between an agent and a page, over HTTP and server-sent events. A2UI is the description of a screen that travels on it.
 With both, a Forma app can show a screen that an agent composed from the app's own components, and any agent or client that speaks the standards can connect to it.
@@ -17,6 +17,7 @@ With both, a Forma app can show a screen that an agent composed from the app's o
 | [SECURITY.md](SECURITY.md) | The threat model, the requirements AS-n and every cap, each tied to a test (FORMA-460) |
 | [A11Y-CHECK.md](A11Y-CHECK.md) | What a person listens for with a screen reader, step by step, in twenty minutes (FORMA-495) |
 | [SSR.md](SSR.md) | What the first HTML of a surface holds, how the page takes it over, and what FORMA-508 to FORMA-513 build (FORMA-507) |
+| [GATEWAY.md](GATEWAY.md) | How a remote agent joins an application through its own server: one run step by step, who holds the thread, what the agent may ask for and learn, and the tickets that would build it (FORMA-521) |
 | [UPSTREAM.md](UPSTREAM.md) | The runbook for an upstream update: the weekly report, the commands, what needs a person (FORMA-538) |
 | [acceptance-matrix.md](acceptance-matrix.md) | Each rule of the standards we adopt, traced to a test and a ticket (FORMA-456) |
 
@@ -63,11 +64,11 @@ So the proof is a starting shape, not a result. Gate G3 measures again, like for
 | Deliverable | What it is | Entries or features | Depends on |
 |---|---|---|---|
 | `@getforma/ag-ui` | The stream reader for the browser: pipeline, run store, event families | `.`, `./forma`, `./testing` | Nothing. Only `./forma` needs `@getforma/core` |
-| `@getforma/a2ui` | The engine and the renderer, with all 18 components of the Basic Catalog | `.`, `./engine`, `./basic`, `./basic.css`, `./ag-ui`, `./approvals`, `./define`, `./build`, `./inspector`, `./testing`; later `./adopt` | `@getforma/core` as a peer |
-| `forma-ag-ui` | The Rust producer, the request handling and the thread store | `axum` | serde |
-| `forma-a2ui` | Rust types, the catalog, validation before sending, the builder and differ, the bridge to `forma-ag-ui`, the model kit, and later server rendering | `agui`, `agent`, `build`; later `eval`, `ssr` | serde; `forma-ir` behind `ssr` |
+| `@getforma/a2ui` | The engine and the renderer, with all 18 components of the Basic Catalog | `.`, `./engine`, `./basic`, `./basic.css`, `./ag-ui`, `./approvals`, `./adopt`, `./define`, `./build`, `./inspector`, `./testing` | `@getforma/core` as a peer |
+| `forma-ag-ui` | The Rust producer, the request handling and the thread store | `axum`, `testing` | serde |
+| `forma-a2ui` | Rust types, the catalog, validation before sending, the builder and differ, the bridge to `forma-ag-ui`, the model kit and server rendering | `agui`, `agent`, `build`, `eval`, `ssr`, `server`, `testing` | serde; `forma-ir` behind `ssr` |
 
-The Rust side is not a second engine. It validates and builds what our own server sends, and later renders it as HTML. It does not process incoming surfaces.
+The Rust side is not a second engine. It validates and builds what our own server sends, and renders it as HTML for the first response. It does not process incoming surfaces.
 
 ```
   rules or a model ──┐
@@ -120,7 +121,7 @@ Authentication is outside both standards and stays the application's. The requir
 | G2 | Every upstream suite that tests the engine runs, and each skipped case is named in the profile | FORMA-485 |
 | G3 | A like-for-like measurement against the official renderer says continue (AU-13). **Passed on 2026-12-24**: smaller, and better on all four timings in each of six rounds ([`bench/agent-ui`](../../../bench/agent-ui/README.md)) | FORMA-499 |
 | G4 | The reference dashboard's catalog is one declaration | FORMA-505 |
-| G5 | The server and the browser produce the same DOM for a surface | FORMA-513 |
+| G5 | The server and the browser produce the same DOM for a surface. **Passed on 2026-12-25**: no difference in the surfaces of [CONFORMANCE.md](CONFORMANCE.md#gate-g5) but what [SSR.md](SSR.md) leaves to the page | FORMA-513 |
 | G6 | Surfaces generated by a model meet the evaluation bar | FORMA-515 |
 | G7 | A reader who starts cold reaches a working surface from the documentation | FORMA-529 |
 | G8 | The stable release is decided (AU-9) | FORMA-542 |

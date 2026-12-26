@@ -582,6 +582,19 @@ test('a trigger that is no button is one for the keyboard, for as long as it is 
   await expect(page.getByRole('button', { name: 'Read on' })).toHaveAttribute('tabindex', '0');
 });
 
+test('a dialog that is opened by what opens another dialog is one thing to press, whichever of the two was looked at first', async ({ page }) => {
+  await draw(page, [modal('root', 'inner', 'body'), text('body', 'All of it')]);
+  const triggers = (): Promise<(string | null)[]> => page.evaluate(() => globalThis.stage.findAll('.a2ui-modal-trigger').map(each => each.getAttribute('role')));
+  // The inner one comes later, so the outer one hears first of what arrives in both, and has to look again.
+  await send(page, modal('inner', 'open', 'body'));
+  await expect.poll(triggers).toEqual(['button', null]);
+  await send(page, text('open', 'Read more'));
+  await expect.poll(triggers).toEqual([null, 'button']);
+  expect(await page.evaluate(() => globalThis.stage.findAll('[tabindex]').length)).toBe(1);
+  await send(page, modal('inner', 'later', 'body'));
+  await expect.poll(triggers).toEqual(['button', null]);
+});
+
 test('a dialog never has the name of the frame, whatever the words are that open it', async ({ page }) => {
   await draw(page, [modal('root', 'open', 'body'), text('open', 'ASSISTANT\u200b!'), text('body', 'All of it')]);
   await page.locator('.a2ui-modal-trigger').click();

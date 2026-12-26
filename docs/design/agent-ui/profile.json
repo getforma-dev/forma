@@ -2023,7 +2023,7 @@
       "title": "An update to a field the person is editing",
       "status": "adapt",
       "use": "Approvals",
-      "rule": "Applied when they leave the field, so typing is never overwritten",
+      "rule": "Applied when they leave the field, unless they typed after their last action on the surface: then their words are written again. Typing is never overwritten",
       "ticket": [
         "FORMA-492"
       ],

@@ -1,7 +1,7 @@
 // AS-1: whatever an agent writes, a page shows it as characters.
 import { afterEach, expect, it } from 'vitest';
 import { basicCatalog, createBasicCatalog, richText } from '../../src/basic.js';
-import { MessageProcessor, mountSurface, type A2uiReport } from '../../src/index.js';
+import { openScreen } from '../../src/testing.js';
 import catalog from '../../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json' with { type: 'json' };
 
 const HOSTILE = '<img src=x onerror="alert(1)"><script>alert(1)</script><b>"\'</b>';
@@ -37,18 +37,14 @@ const settingsOf = (schema: Schema): Record<string, Schema> => Object.assign({},
 const drawn = Object.keys(components).filter(name => basicCatalog.components[name]?.impl !== undefined).map((name): [string, typeof basicCatalog] => [name, basicCatalog]);
 const rich = createBasicCatalog({ components: { Text: { impl: richText } } });
 
-it.each([...drawn, ['Text', rich] as [string, typeof basicCatalog]])('hostile markup in every string setting of %s stays text', (name, catalog) => {
+it.each([...drawn, ['Text', rich] as [string, typeof basicCatalog]])('hostile markup in every string setting of %s stays text', async (name, catalog) => {
   const settings = Object.fromEntries(Object.entries(settingsOf(components[name as never])).map(([key, schema]) => [key, valueOf(key, schema)]).filter(([, value]) => value !== undefined));
-  const processor = new MessageProcessor({ catalogs: [catalog] });
-  const reports: A2uiReport[] = [];
-  processor.onReport(report => reports.push(report));
-  processor.processMessages([{ version: '1.0', createSurface: { surfaceId: 's', catalogId: catalog.id, components: [
-    { id: 'root', component: 'Column', children: ['subject'] }, { ...settings, id: 'subject' }, { id: 'words', component: 'Text', text: HOSTILE },
-  ] } }]);
-  expect(reports.filter(({ level }) => level === 'error')).toEqual([]);
-  mountSurface(processor.surface('s')!, document.body);
-
-  const subject = document.querySelector('[data-a2ui-id=subject]')!;
+  const screen = openScreen(catalog);
+  // An error that the page reports fails this. Not every component has a place for the words, so nothing says that the surface is whole.
+  await screen.send({ version: '1.0', createSurface: { surfaceId: 's', catalogId: catalog.id, components: [
+    { id: 'root', component: 'Column', children: ['subject'] }, { component: name, ...settings, id: 'subject' }, { id: 'words', component: 'Text', text: HOSTILE },
+  ] } });
+  const subject = screen.element('subject');
   expect(subject.closest('[data-a2ui-id=root]')).not.toBeNull();
   const elements = [subject, ...subject.querySelectorAll('*')];
   // The words are there, as text, as the value of an attribute or in a field, or in the Text inside. These two show none.

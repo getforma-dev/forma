@@ -49,10 +49,11 @@
  *
  * The agent UI packages, `@getforma/ag-ui` and `@getforma/a2ui`, are Forma's code
  * too, held to an allowance of their own (FORMA-459): 68,500 B on a route that
- * bundles either, reported as `agentUi` beside `forma`. Such a route still has
- * 28,420 B for core and the router, and its JavaScript ceiling grows by the agent
- * UI bytes it measures, up to that allowance, so the rest of the route has no more
- * room than on any other page. The fields are present only on a route that bundles
+ * bundles either, reported as `agentUi` beside `forma`. Such a route has 31,000 B
+ * for core and the router (FORMA-599): its island and the renderer of the agent's
+ * surfaces each use parts of core that the other does not. Its JavaScript ceiling
+ * grows by the agent UI bytes it measures, up to that allowance, and by nothing for
+ * core, so the route as a whole has no more room than on any other page. The fields are present only on a route that bundles
  * one of the two, so every other route is measured and reported as if they did not
  * exist.
  *
@@ -106,6 +107,9 @@ export const CANVAS_JAVASCRIPT_CEILING_GZIP = 365 * 1024;
 /** The agent UI packages' allowance on a route that bundles either, gzip -9; the route's JavaScript ceiling grows by what is used of it. */
 export const AGENT_UI_CEILING_GZIP = 68_500;
 
+/** Forma code on such a route, gzip -9, where its class has less: an island and the renderer use different parts of core (FORMA-599). */
+export const AGENT_UI_FORMA_CEILING_GZIP = 31_000;
+
 /** The packages counted against `AGENT_UI_CEILING_GZIP` instead of N2's figure. */
 export const AGENT_UI_PACKAGES: ReadonlySet<string> = new Set(['@getforma/ag-ui', '@getforma/a2ui']);
 
@@ -140,12 +144,15 @@ export interface RouteCeilings {
 /**
  * The ceilings of a class; a canvas declaration raises only the JavaScript of a route that has JavaScript.
  * `agentUiGzip` is the agent UI code a route bundles, absent when it bundles none: the JavaScript ceiling grows
- * by those bytes up to their allowance, never by the unused part of it.
+ * by those bytes up to their allowance, never by the unused part of it, and Forma's code has the room that an island
+ * and the renderer need together.
  */
 export function routeCeilings(routeClass: RouteClass, canvas = false, agentUiGzip?: number): RouteCeilings {
   if (agentUiGzip !== undefined && routeClass !== 'no-interactive-region') {
     const { forma, javascript } = routeCeilings(routeClass, canvas);
-    return { forma, javascript: javascript + Math.min(agentUiGzip, AGENT_UI_CEILING_GZIP), agentUi: AGENT_UI_CEILING_GZIP };
+    return {
+      forma: Math.max(forma, AGENT_UI_FORMA_CEILING_GZIP), javascript: javascript + Math.min(agentUiGzip, AGENT_UI_CEILING_GZIP), agentUi: AGENT_UI_CEILING_GZIP,
+    };
   }
   if (routeClass === 'no-interactive-region') return { forma: 0, javascript: 0 };
   if (routeClass === 'navigation-group') return { forma: NAVIGATION_FORMA_CEILING_GZIP, javascript: NAVIGATION_JAVASCRIPT_CEILING_GZIP };
@@ -595,6 +602,25 @@ function partName(input: string, packages: Map<string, string | undefined>): str
   let root = dirname(resolve(input));
   while (!existsSync(join(root, 'package.json'))) root = dirname(root);
   return `${name}/${relative(root, resolve(input)).split(sep).join('/')}`;
+}
+
+/**
+ * What the build says when a page still names an entry of the agent UI packages that is for development. A production
+ * build resolves the inspector to one that does nothing, so nobody downloads a panel, and whoever wonders where it is
+ * reads why. The testing entries have no such file: a page that names one has all of it.
+ *
+ * Verified by: packages/build/tests/route-size.test.ts > "says that the inspector of @getforma/a2ui is not in a production build of a page that names it"
+ * and > "says that a page has a testing entry in it"
+ */
+export function developmentNotices(metafiles: readonly Metafile[]): string[] {
+  const packages = new Map<string, string | undefined>();
+  const inputs = metafiles.flatMap(({ outputs }) => Object.values(outputs)).flatMap((output) => Object.entries(output.inputs));
+  const named = new Set(inputs.filter(([, { bytesInOutput }]) => bytesInOutput > 0).map(([input]) => partName(input, packages)));
+  return [
+    ...(named.has('@getforma/a2ui/dist/inspector.js') ? ['The inspector of @getforma/a2ui is not in this build: inspect() does nothing in production. It is there in watch mode.'] : []),
+    ...['@getforma/a2ui', '@getforma/ag-ui'].filter((name) => named.has(`${name}/dist/testing.js`))
+      .map((name) => `${name}/testing is in this build, and every visitor downloads it. It is for tests: import it only from files that no page imports.`),
+  ];
 }
 
 /** How many parts a failure names. */

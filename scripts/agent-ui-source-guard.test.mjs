@@ -11,7 +11,7 @@ import { dirname, join, resolve } from 'node:path';
 import { build } from 'esbuild';
 import ts from 'typescript';
 import { EXPERIMENTAL_NPM_PACKAGES } from './experimental-line.mjs';
-import { ROOT, bundle, publicEntries } from './agent-ui-size.mjs';
+import { ROOT, bundle, publicEntries, serverEntries } from './agent-ui-size.mjs';
 
 const HTML_SINKS = new Set(['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'setHTMLUnsafe', 'parseHTMLUnsafe', 'createContextualFragment',
   'parseFromString', 'srcdoc', 'dangerouslySetInnerHTML', 'trustedHtml']);
@@ -143,6 +143,21 @@ test('no page entry loads the vocabulary or the generator, and a page that asks 
   await assert.rejects(bundle('export * from "@getforma/a2ui/build";'), /Could not resolve "node:(fs|crypto|path)"/);
 });
 
+test('no entry reads the compiled views, which are for a server, and none can be bundled into a page', async () => {
+  const [{ specifier, file }, ...others] = serverEntries();
+  assert.deepEqual([specifier, others], ['@getforma/a2ui/views.json', []]);
+  const { views } = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(Object.keys(views).length, 18);
+  // The bundler names each file it read, so a page that imports the list shows what the others must not.
+  const isForServer = input => input.startsWith('packages/a2ui/dist/views');
+  assert.deepEqual((await bundle(`export { default } from ${JSON.stringify(specifier)};`)).inputs.filter(isForServer), ['packages/a2ui/dist/views.json']);
+  for (const entry of publicEntries().filter(({ style }) => !style)) {
+    const { inputs } = await bundle(`export * from ${JSON.stringify(entry.specifier)};`, ROOT, entry.node ? 'node' : 'browser');
+    assert.deepEqual(inputs.filter(isForServer), [], entry.specifier);
+  }
+  await assert.rejects(bundle(`import ${JSON.stringify(resolve(dirname(file), views.Text))};`), /No loader is configured for "\.ir" files/);
+});
+
 test("@getforma/ag-ui's base entry reaches nothing outside its package, in code or in types", async () => {
   const directory = resolve(ROOT, 'packages/ag-ui');
   assert.deepEqual(await outsideImports('dist/index.js', directory), []);
@@ -161,8 +176,8 @@ test('@getforma/a2ui/ag-ui and ./approvals reach @getforma/core and nothing else
   assert.deepEqual(await outsideImports('dist/ag-ui.js', directory), ['@getforma/core']);
   assert.deepEqual([...new Set(await outsideImports('dist/approvals.js', directory))], ['@getforma/core']);
   // Their types are where the two packages meet: a page without the protocol leaves all of it out.
-  // Its script entries: the stylesheet of the Basic Catalog has neither types nor imports.
-  const names = Object.keys(JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).exports).filter(entry => !entry.endsWith('.css')).map(entry => entry.slice(2) || 'index');
+  // Its script entries: the stylesheet of the Basic Catalog and the list of its views have neither types nor imports.
+  const names = Object.keys(JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).exports).filter(entry => !/\.(css|json)$/.test(entry)).map(entry => entry.slice(2) || 'index');
   assert(names.length > 4);
   const naming = names.filter(name => [...outsideTypes(join(directory, `dist/${name}.d.ts`)), readFileSync(join(directory, `dist/${name}.js`), 'utf8')].some(text => text.includes('@getforma/ag-ui')));
   assert.deepEqual(naming, ['ag-ui', 'approvals']);

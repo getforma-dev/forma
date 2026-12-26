@@ -37,6 +37,7 @@ export interface WritableBinding<T> {
   set(value: T): boolean;
   /**
    * From `true` on, `value` stays what it is at that moment, whatever arrives. With `false` it follows the data again.
+   * What was typed after the last action on the surface is then written once more, if an update has come since.
    * For a field that a person is typing in. Called with `true` again after a `set`, it holds what was written, unless
    * that would read other than `text`, which is what the field says: then `value` stays as it was.
    *

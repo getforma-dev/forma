@@ -5,7 +5,7 @@ coordinates eight framework packages, including the optional router. Use
 matching framework versions and commit both npm and Cargo lockfiles for a
 native app.
 
-[CLI 3.2.5](../packages/cli/README.md) ships separately. In the
+[CLI 3.2.6](../packages/cli/README.md) ships separately. In the
 [repair shop tutorial](https://getforma.dev/docs/3.2/agents/), preview a
 route across TypeScript and Rust, make an island respond to a click and
 check the result in the running app. Follow along in your terminal or ask
@@ -55,7 +55,8 @@ an editor for a preview with Forma's read-only MCP tools.
 
 Start with [contributing](../CONTRIBUTING.md) and the [testing policy](TESTING.md).
 The [cross-package tests](../e2e/README.md), [parity harness](../e2e/parity/README.md),
-[performance protocol](../e2e/performance/README.md) and [native fuzzers](../fuzz/README.md)
+[performance protocol](../e2e/performance/README.md), [native fuzzers](../fuzz/README.md) and
+[agent UI fuzzers](../fuzz/agent-ui/README.md)
 explain the checks behind the contracts. The [release guide](RELEASING.md) describes
 maintainer procedures; it is not required to build an application.
 

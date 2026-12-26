@@ -192,6 +192,19 @@ impl<S: Sink> Run<S> {
         page_tools: &[String],
         state: Option<Value>,
     ) -> Result<Self, RunError<S::Error>> {
+        let mut run = Self::open(sink, ids, page_tools, state)?;
+        run.flush().await?;
+        Ok(run)
+    }
+
+    /// A run whose `RUN_STARTED` goes out with the first [`flush`](Self::flush). Dropped
+    /// before that, it ends as any other run does.
+    pub(crate) fn open(
+        sink: S,
+        ids: RunIds,
+        page_tools: &[String],
+        state: Option<Value>,
+    ) -> Result<Self, SequenceError> {
         let started = Event::RunStarted(RunStartedEvent {
             thread_id: ids.thread_id.clone(),
             run_id: ids.run_id.clone(),
@@ -207,7 +220,8 @@ impl<S: Sink> Run<S> {
             usage: None,
             result: None,
         };
-        run.write(started).await?;
+        run.sequencer.check(&started)?;
+        run.unsent = Some(started);
         Ok(run)
     }
 
@@ -376,7 +390,7 @@ impl<S: Sink> Run<S> {
         self.flush().await
     }
 
-    async fn flush(&mut self) -> Result<(), RunError<S::Error>> {
+    pub(crate) async fn flush(&mut self) -> Result<(), RunError<S::Error>> {
         if let (Some(event), Some(sink)) = (&self.unsent, &mut self.sink) {
             sink.send(event).await.map_err(RunError::Sink)?;
             self.unsent = None;

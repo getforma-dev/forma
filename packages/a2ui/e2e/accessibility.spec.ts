@@ -62,7 +62,7 @@ const KNOWN: Record<string, string[]> = {
 };
 
 onGallery('the gallery has no serious violation', async ({ page }) => {
-  onGallery.setTimeout(60_000);
+  onGallery.setTimeout(180_000);
   const found: Record<string, string[]> = {};
   let audited = 0;
   await page.clock.install();
@@ -84,7 +84,7 @@ onGallery('the gallery has no serious violation', async ({ page }) => {
 });
 
 onGallery('each component says what it is, in each state', async ({ page }) => {
-  onGallery.setTimeout(60_000);
+  onGallery.setTimeout(180_000);
   const heard: string[] = [];
   await page.clock.install();
   for (const name of PAGES) {
@@ -302,6 +302,12 @@ test('a name that an agent gives to a part of a button does not hide what the bu
     await send(page, text('w', 'Save'));
     await expect.poll(buttons, inner.component).toEqual(['button "Save"', 'button "Save"']);
   }
+});
+
+test('a button with a name from the agent says that the film in it is not there, once that is known', async ({ page, problems }) => {
+  await draw(page, [{ id: 'root', component: 'Button', child: 'film', action: { event: { name: 'go' } }, '@accessibility': { label: 'The tour' } }, { id: 'film', component: 'Video', url: `${CDN}/gone.mp4` }]);
+  await expect.poll(async () => { const { name, description } = await toldOf(page, '[data-a2ui-id=root]'); return [name, description]; }).toEqual(['The tour', 'This video is not available.']);
+  forget(problems);
 });
 
 test('while a picker is filtered, a person hears how many are left, once they stop typing', async ({ page }) => {

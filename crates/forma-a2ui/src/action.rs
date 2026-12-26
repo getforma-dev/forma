@@ -15,12 +15,18 @@ use crate::validate::SurfaceState;
 
 /// How many actions a thread remembers as taken.
 const MAX_TAKEN: usize = 256;
+/// How many surfaces a thread keeps the offers of: as many as it keeps activities. A page holds 32, but each page
+/// that a server writes is a new one, and none of them says that it has gone.
+const MAX_OFFERED: usize = 64;
 
 /// The actions a thread's surfaces offer, and which surfaces return their data.
 ///
 /// It is plain data for a thread store to keep, one for each thread, in memory or as JSON. An action that was
 /// offered on another thread is not in it, so it is refused. A new thread has the empty one, the default.
 /// A member that a later version of this crate adds is passed over, so a release can be taken back.
+///
+/// It holds the last 64 surfaces that offered something. The one that did so longest ago goes first. A press on such
+/// a one is refused, as after a restart, and counts again when the surface was sent once more.
 ///
 /// Hold the thread's lock, or its row, from [`decode_action`] until the change is saved.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -34,6 +40,9 @@ pub struct IssuedActions {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct IssuedSurface {
+    /// Larger than that of the surfaces that offered something before it. See [`IssuedActions::put`].
+    #[serde(default)]
+    offered: u64,
     send_data_model: bool,
     actions: Vec<IssuedAction>,
 }
@@ -106,11 +115,39 @@ impl IssuedActions {
                 });
             }
         }
+        self.put(surface_id, send_data_model, offered);
+    }
+
+    fn put(&mut self, surface_id: &str, send_data_model: bool, actions: Vec<IssuedAction>) {
+        let newer = |than: u64| {
+            let all = self.surfaces.values();
+            all.filter(|it| it.offered > than).count()
+        };
+        let old = self.surfaces.get(surface_id).map(|it| it.offered);
+        // One that is among the last keeps its place. So a page that is loaded again leaves the thread as it was.
+        let offered = old.filter(|old| newer(*old) < MAX_OFFERED / 2);
+        let offered = offered.unwrap_or_else(|| {
+            let last = self.surfaces.values().map(|it| it.offered).max();
+            last.unwrap_or_default() + 1
+        });
         let issued = IssuedSurface {
+            offered,
             send_data_model,
-            actions: offered,
+            actions,
         };
         self.surfaces.insert(surface_id.to_owned(), issued);
+        if self.surfaces.len() > MAX_OFFERED {
+            let oldest = self.surfaces.iter().min_by_key(|(_, it)| it.offered);
+            if let Some(id) = oldest.map(|(id, _)| id.clone()) {
+                self.surfaces.remove(&id);
+            }
+        }
+    }
+
+    /// Records a surface that is on the page and offers nothing now, such as one that is still being written.
+    #[cfg(feature = "agui")]
+    pub(crate) fn offer_nothing(&mut self, surface_id: &str, send_data_model: bool) {
+        self.put(surface_id, send_data_model, Vec::new());
     }
 
     /// Forgets a surface that was deleted: nothing on it can be used any more.

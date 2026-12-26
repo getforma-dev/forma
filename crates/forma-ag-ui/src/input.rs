@@ -174,8 +174,10 @@ pub fn parse_input(body: &[u8], limits: &Limits) -> Result<RunAgentInput, Reject
     if !is_modest(body) {
         return Err(Rejection::TooComplex);
     }
+    // JSON is UTF-8 (RFC 8259, 8.1). The parser would not look inside a member that nobody asks for.
+    let text = std::str::from_utf8(body).map_err(|_| Rejection::NotJson)?;
     let mut input: RunAgentInput =
-        serde_json::from_slice(body).map_err(|error| match error.classify() {
+        serde_json::from_str(text).map_err(|error| match error.classify() {
             Category::Data => Rejection::NotARunInput,
             _ => Rejection::NotJson,
         })?;

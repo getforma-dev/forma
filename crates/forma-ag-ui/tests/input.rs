@@ -493,3 +493,20 @@ fn no_mutation_of_a_valid_request_panics_or_gets_past_the_policy() {
         assert!(refusals.contains(code), "{code} in {refusals:?}");
     }
 }
+
+/// Found by the fuzz target `request`: the parser does not look inside a member that it passes over.
+#[tokio::test]
+async fn a_body_that_is_not_utf_8_is_no_json_also_where_nobody_reads_it() {
+    let server = server();
+    let body = |unknown: &[u8]| {
+        let rest = br#"","threadId":"t","runId":"r","messages":[]}"#;
+        [br#"{"unknown":""#.as_slice(), unknown, rest].concat()
+    };
+    for wrong in [&b"\xf8"[..], b"\xc3", b"\xed\xa0\x80"] {
+        let response = server.send(request("ada", body(wrong))).await;
+        refused(response, 400, "MALFORMED_JSON").await;
+    }
+    assert_eq!(server.runs(), 0);
+    let response = server.send(request("ada", body("é".as_bytes()))).await;
+    assert_eq!(events(response).await.len(), 5);
+}

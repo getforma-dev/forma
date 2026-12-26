@@ -261,6 +261,27 @@ fn a_surface_that_a_validator_holds_offers_what_it_draws() {
     assert!(read_data_model(&returned, &issued).is_ok());
 }
 
+/// Found by the fuzz target `request`: read quickly and not exactly, one sum in twelve became its neighbour.
+#[test]
+fn a_number_with_many_digits_is_the_one_that_was_offered() {
+    for tenths in 0..500 {
+        let amount = f64::from(tenths) * 0.1 + 0.2;
+        let mut surface = Surface::new("orders", &catalogs()).expect("the id is right");
+        let button = json!({ "action": event("pay", json!({ "amount": amount })) });
+        surface
+            .component("root", "Button", button)
+            .expect("the surface is right");
+        // As a page writes it, and as the request is read.
+        let sent = action("pay", "root", &json!({ "amount": amount })).to_string();
+        let sent = serde_json::from_str(&sent).expect("JSON");
+        let taken = decode(&sent, &issued(&surface));
+        assert_eq!(
+            taken.map(|it| it.context["amount"].clone()),
+            Ok(json!(amount))
+        );
+    }
+}
+
 #[test]
 fn a_context_outside_the_declared_shape_is_refused() {
     let issued = issued(&surface("orders"));

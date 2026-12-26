@@ -88,6 +88,7 @@ Field names are stable: a field is added, never renamed or removed, within a maj
 | RENDER-103 | browser shell | Route is absent or is not explicitly Browser. |
 | RENDER-104 | document assets | Manifest or referenced resource integrity is invalid; no unchecked tag is emitted. |
 | RENDER-105 | static SSR | Declared islands, executable request configuration or effective module preloads require a JavaScript entry; no response is produced. |
+| RENDER-106 | filled place | The handler filled a place (`RenderCtx::with_place`) that the page does not have exactly once as an empty `<div data-forma-place="NAME"></div>` outside every island; no response is produced. |
 | LOAD-109 | startup/reload | A parsed island module is paired with an empty SSR JavaScript list. Startup refuses; debug reload retains the prior valid module/manifest pair. |
 | RENDER-406 | typed render | Registry has not successfully finalized; no response is produced. |
 

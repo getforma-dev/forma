@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { activities, createAgUiClient, state, type EventFamily, type Message, type RunAgentInput, type RunRequest } from '../../src/index.js';
-import { replayFetch } from '../../src/testing.js';
-import { FINISHED, REQUEST, STARTED, frame, server } from '../support.js';
+import { scriptAgent } from '../../src/testing.js';
+import { FINISHED, REQUEST, STARTED, frame, server, wire } from '../support.js';
 
 const USER: Message = { id: 'u', role: 'user', content: 'hello' };
 const CALLS: Message = { id: 'a', role: 'assistant', toolCalls: [{ id: 'c1', type: 'function', function: { name: 'f', arguments: '{}' } }, { id: 'c2', type: 'function', function: { name: 'f', arguments: '{}' } }] };
@@ -13,7 +13,7 @@ const offering = (name: string, input: Partial<RunAgentInput>): EventFamily => (
 
 /** Sends one request and gives what the server got. */
 async function send(request: object, families: EventFamily[] = []) {
-  const replay = replayFetch([STARTED, FINISHED]);
+  const replay = scriptAgent([STARTED, FINISHED]);
   const client = createAgUiClient({ url: '/run', families, fetch: replay.fetch });
   const seen: RunAgentInput[] = [];
   const settled = await client.run({ ...REQUEST, ...request } as RunRequest, { onRequest: input => seen.push(input) });
@@ -53,7 +53,7 @@ describe('the request', () => {
   });
 
   it('each run sends a run id of its own', async () => {
-    const replay = replayFetch([STARTED, FINISHED], [STARTED, FINISHED], [STARTED, FINISHED]);
+    const replay = scriptAgent([STARTED, FINISHED], [STARTED, FINISHED], [STARTED, FINISHED]);
     const client = createAgUiClient({ url: '/run', families: [], fetch: replay.fetch });
     await client.run(REQUEST);
     expect(await client.run(REQUEST)).toEqual({ status: 'rejected', failure: { kind: 'malformed', message: 'request/runId: it was used before on this thread' } });
@@ -62,7 +62,7 @@ describe('the request', () => {
   });
 
   it('one client serves one thread: the state and the messages of one never go out with another', async () => {
-    const replay = replayFetch([STARTED, { type: 'STATE_SNAPSHOT', snapshot: { secret: 't' } }, FINISHED], [STARTED, FINISHED]);
+    const replay = scriptAgent([STARTED, { type: 'STATE_SNAPSHOT', snapshot: { secret: 't' } }, FINISHED], [STARTED, FINISHED]);
     const client = createAgUiClient({ url: '/run', families: [state()], fetch: replay.fetch });
     await client.run({ ...REQUEST, messages: [USER] });
     expect(await client.run({ ...REQUEST, threadId: 't2', runId: 'r2' })).toEqual({ status: 'rejected', failure: { kind: 'malformed', message: 'request/threadId: this client serves another thread' } });
@@ -72,7 +72,7 @@ describe('the request', () => {
   });
 
   it('a request that was refused before it was sent settles no thread and uses no run id', async () => {
-    const replay = replayFetch([STARTED, FINISHED]);
+    const replay = scriptAgent([STARTED, FINISHED]);
     const client = createAgUiClient({ url: '/run', families: [], fetch: replay.fetch });
     await client.run({ ...REQUEST, threadId: 'wrong', state: null });
     expect((await client.run(REQUEST)).status).toBe('finished');
@@ -137,7 +137,7 @@ describe('the request', () => {
   });
 
   it('a hook that changes the request it is shown does not change what is sent', async () => {
-    const replay = replayFetch([STARTED, FINISHED]);
+    const replay = scriptAgent([STARTED, FINISHED]);
     const client = createAgUiClient({ url: '/run', families: [], fetch: replay.fetch });
     await client.run({ ...REQUEST, messages: [USER] }, { onRequest: input => { input.messages.length = 0; input.threadId = 'other'; } });
     expect(replay.requests[0]).toMatchObject({ threadId: 't', messages: [USER] });
@@ -176,7 +176,7 @@ describe('what the page sent joins the conversation', () => {
   });
 
   it('only what the store does not hold, a tool result beside its call, and activities stay in place', async () => {
-    const replay = replayFetch([STARTED, FINISHED], [STARTED, FINISHED, STARTED, FINISHED]);
+    const replay = scriptAgent([STARTED, FINISHED], [STARTED, FINISHED, STARTED, FINISHED]);
     const client = createAgUiClient({ url: '/run', families: [], fetch: replay.fetch });
     await client.run({ ...REQUEST, messages: [USER, CALLS, { ...USER, id: 'u2' }] });
     await client.run({ ...REQUEST, runId: 'r2', messages: [...client.store.conversation(), result('r1', 'c1'), { ...USER, id: 'u3' }] });
@@ -185,14 +185,14 @@ describe('what the page sent joins the conversation', () => {
 
   it('once for a response: a later run in it may have dropped the message', async () => {
     const dropAll: EventFamily<undefined> = { name: 'drop', types: ['CUSTOM'], init: () => undefined, reduce: (_event, { conversation }) => conversation.replace([]) };
-    const client = createAgUiClient({ url: '/run', families: [dropAll], fetch: replayFetch([STARTED, { type: 'CUSTOM', name: 'drop', value: 1 }, FINISHED, STARTED, FINISHED]).fetch });
+    const client = createAgUiClient({ url: '/run', families: [dropAll], fetch: scriptAgent([STARTED, { type: 'CUSTOM', name: 'drop', value: 1 }, FINISHED, STARTED, FINISHED]).fetch });
     await client.run({ ...REQUEST, messages: [USER] });
     expect(client.store.conversation()).toEqual([]);
   });
 
   it.each<[string, unknown[]]>([['a stream that never starts a run', []], ['a run that fails before it begins', [{ type: 'RUN_ERROR', message: 'busy' }]]])(
     'a request that fails before that changes nothing: %s', async (_name, stream) => {
-      const replay = replayFetch(stream, [STARTED, FINISHED]);
+      const replay = scriptAgent(wire(...stream), [STARTED, FINISHED]);
       const client = createAgUiClient({ url: '/run', families: [], fetch: replay.fetch });
       await client.run({ ...REQUEST, messages: [USER] });
       expect(client.store.conversation()).toEqual([]);
@@ -226,7 +226,7 @@ describe('a server that does not stream', () => {
 
   it('a request that fails is a network failure, and the client is free again', async () => {
     let calls = 0;
-    const replay = replayFetch([STARTED, FINISHED]);
+    const replay = scriptAgent([STARTED, FINISHED]);
     const client = createAgUiClient({ url: '/run', families: [], fetch: (url, init) => { if (calls++ === 0) throw new TypeError('offline'); return replay.fetch(url, init); } });
     expect(await client.run(REQUEST)).toEqual({ status: 'rejected', failure: { kind: 'network', message: 'offline' } });
     expect(await client.run({ ...REQUEST, runId: 'r2' })).toEqual({ status: 'finished' });
