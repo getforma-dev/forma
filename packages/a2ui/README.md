@@ -50,13 +50,7 @@ and the page is sent everything again.
 **The build of the page needs `codeSplitting: true`.** What few pages need is then a file of its own, which a page asks for
 when it needs it: what reads the pattern of a rule, the icons, the document of a catalog. A page with these lines has about
 59,600 bytes of agent UI code, gzip, where a route may have 68,500 by default. Without `codeSplitting` all of it is in the
-page's script, about 71,100 bytes, and `@getforma/build` stops with `BUILD-819`. A page that arrives drawn has an island
-too, and so more of `@getforma/core` than a route may have by default. It needs the second line as well:
-
-```js
-codeSplitting: true,
-sizeBudgets: { version: 1, routes: { '/list': { forma: { error: 31_000 } } } },
-```
+page's script, about 71,100 bytes, and `@getforma/build` stops with `BUILD-819`.
 
 | Option | |
 |---|---|
@@ -849,7 +843,7 @@ open before the page was loaded: [draw it](#when-the-agent-asks) as on any page.
 | | |
 |---|---|
 | The page needs an island | Whatever it does. The build gives a page without one no script, and says no more than `no interactive region`: the surface is then shown and never becomes live |
-| Its size | With an island beside the surface `@getforma/build` stops with `BUILD-819`: the route has about 30,300 bytes gzip of `@getforma/core`, where a page may have 28,420 by default. Allow it for the route: `sizeBudgets: { version: 1, routes: { '/reports': { forma: { error: 31_000 } } } }`. With `renderInterrupts` the agent UI code is over its 68,500 too, at about 72,600: `agentUi: { error: 74_000 }` |
+| Its size | With `codeSplitting: true` in its build a page with an island, a surface and `renderInterrupts` fits: about 64,500 bytes gzip of agent UI code, where a page may have 68,500. Without it all of that is in one script, about 75,800 bytes, and `@getforma/build` stops with `BUILD-819` |
 | `threadId` | One of each person's own, never a constant. A page that stays open while somebody else signs in sends its state under the new cookie. The server refuses a thread that is not theirs |
 | Where to call it | In the page's entry, or in a `ref` or an effect. Never in the body of a component, and not for an element that is an island itself |
 | `host` | The element whose children the frames are, or a function that gives that element for a surface id. A frame anywhere else is not looked at |

@@ -355,10 +355,11 @@ remain the class ceilings below.
 
 A route that bundles `@getforma/ag-ui` or `@getforma/a2ui` has one more figure. Their
 code is Forma's too, but it is held to its own 68,500 B, reported as `agentUi`. Such a
-route still has its class's allowance for core and the router, and its ceiling for all
-JavaScript is higher by the agent UI bytes it measures, up to 68,500 B: an `islands`
-route with 20,000 B of agent UI code is held to 96,800 B. The application's own code
-gains no room. A route that bundles neither is measured and reported as if the
+route has 31,000 B for core and the router, or its class's allowance where that is more:
+an island and the renderer of the agent's surfaces each use parts of core that the other
+does not. Its ceiling for all JavaScript is higher by the agent UI bytes it measures, up
+to 68,500 B: an `islands` route with 20,000 B of agent UI code is held to 96,800 B. The
+application's own code gains no room. A route that bundles neither is measured and reported as if the
 allowance did not exist. `@getforma/a2ui/inspector` is a panel for development: watch
 mode has it, and in a production build it does nothing and the build says so. The build
 also says so when a page has `@getforma/a2ui/testing` or `@getforma/ag-ui/testing` in it.
@@ -440,8 +441,8 @@ metric replaces that entire metric's application rule; its omitted fields use
 class defaults as above. There are no wildcard routes. Class defaults retain
 28,420 B ordinary Forma, 75 KiB page and 365 KiB canvas error limits; the verified
 navigation group retains its separate 40,708 B / 64 KiB defaults. A route that
-bundles an agent UI package adds 68,500 B for that code, and the bytes measured of it
-to its JavaScript limit; a threshold for `javascript` alone is checked against the
+bundles an agent UI package has 31,000 B for Forma, 68,500 B for that code, and the bytes
+measured of it are added to its JavaScript limit; a threshold for `javascript` alone is checked against the
 lower limit first, so state its `error` when `warning` is above it. No-JavaScript
 routes always enforce zero, whatever the configuration.
 

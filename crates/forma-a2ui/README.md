@@ -226,14 +226,9 @@ Everything is made once, before the server listens:
 | `endpoint` | `RunEndpoint::new(store)` of `forma-ag-ui`, with its budget, its audit log and its limits. The threads are in its store |
 | `policy` | What else a page may send, such as the result of a tool that it runs: `DefaultTrustPolicy::new()` for nothing |
 
-The build of the page needs two lines. With the first one a page loads what few pages need when it needs it, such as what
-reads the pattern of a rule. Without it all of that is in the page's script, which is then too large, and `@getforma/build`
-stops with `BUILD-819`. The second one is for the island that a page drawn by a server needs:
-
-```js
-codeSplitting: true,
-sizeBudgets: { version: 1, routes: { '/list': { forma: { error: 31_000 } } } },
-```
+The build of the page needs `codeSplitting: true`. A page then loads what few pages need when it needs it, such as what reads
+the pattern of a rule. Without it all of that is in the page's script, which is too large, and `@getforma/build` stops with
+`BUILD-819`.
 
 What the conversation holds, so that an application does not:
 
@@ -646,7 +641,7 @@ let response = orders.render(&Orders {}, &ctx)?;
 | `views` | Finds the compiled views of a catalog in the manifest's `catalogs`, holds each file to the SHA-384 digest that the manifest lists, and checks them as `Views::new` does. Call it for each catalog the server draws with, and do not start on an error |
 | The build | `ssr: true` and `catalogs`: the path of your `catalog.ts`, or `'@getforma/a2ui/basic'` when the application draws with the Basic Catalog alone |
 | An island | The page needs an island, whatever it does. The build gives a page without one no script, and says no more than `no interactive region`: the surface is then shown and never becomes live |
-| The size of the page | With an island beside the surface the build stops with `BUILD-819`: the route has about 30,300 bytes gzip of `@getforma/core`, where a page may have 28,420 by default. Allow it for the route: `sizeBudgets: { version: 1, routes: { '/orders': { forma: { error: 31_000 } } } }`. A page that also draws the agent's questions with `@getforma/a2ui/approvals` needs `agentUi: { error: 74_000 }` beside it |
+| The size of the page | With `codeSplitting: true` in its build a page with an island and a surface fits, and so does one that also draws the agent's questions with `@getforma/a2ui/approvals`: about 64,500 bytes gzip of agent UI code, where a page may have 68,500. Without it all of that is in one script, and the build stops with `BUILD-819` |
 | `with_surface` | Puts a surface into the place, after what is there, and sets `<html lang>` to the language it was drawn with, because the page compares the two. Another language than the page already has is an error, `OtherLanguage`. All pages of a native navigation group have one language. **The direction is yours**: for a language that is written from the right, put `dir="rtl"` on an element of the page around the place |
 | The place | One empty `<div data-forma-place="NAME"></div>` of the page, outside every island. The page gives that element to `hydrateWhenReady` as the host. A page without it is not sent: `RENDER-106` |
 | When `render` refuses | Send the page without the surface. The page finds its place empty and asks for a paint with its first request |

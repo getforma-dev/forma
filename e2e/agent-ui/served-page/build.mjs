@@ -22,9 +22,6 @@ export const result = await build({
   // What few pages need is a file of its own, which a page asks for when it needs it: what reads the pattern of a rule,
   // the icons, the document of a catalog. Without this line they are in the script of the page, and it is too large.
   codeSplitting: true,
-  // An island and the renderer of @getforma/a2ui each use parts of @getforma/core that the other does not. Together
-  // this route has about 30,400 B gzip of core, where a page may have 28,420 by default. The application allows it here.
-  sizeBudgets: { version: 1, routes: { '/list': { forma: { error: 31_000 } } } },
   // This application draws with the Basic Catalog alone. Its name here brings the compiled views of that catalog
   // into the manifest, where the server finds them. An application with a catalog of its own names its catalog.ts.
   catalogs: ['@getforma/a2ui/basic'],
