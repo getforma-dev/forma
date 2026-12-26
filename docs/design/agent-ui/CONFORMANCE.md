@@ -102,7 +102,7 @@ The adapter gate is `npx playwright test conformance.spec.ts` in `packages/a2ui`
 
 ## Gate G6
 
-G6 (FORMA-515) is no suite of upstream either. It asks whether the screens that a model draws with the kit are valid and show what was asked for, and it is answered on recorded answers: [`evals/agent-ui`](../../../evals/agent-ui/README.md) has the thirty requests, what each is owed, the method and every count.
+G6 (FORMA-515, FORMA-602) is no suite of upstream either. It asks whether the screens that a model draws with the kit are valid and show what was asked for, and it is answered on recorded answers: [`evals/agent-ui`](../../../evals/agent-ui/README.md) has the forty requests, what each is owed, the method and every count.
 
 ```
 cargo test -p forma-a2ui --features agent,ssr --test agent_evals
@@ -110,15 +110,16 @@ cargo test -p forma-a2ui --features agent,ssr --test agent_evals
 
 It runs with the crate's tests, with no model, no key and no network, in about three seconds.
 
-| Rule | Bar | The recording of 2026-12-25, 210 runs |
+| Rule | Bar | The recording of 2026-12-25, 200 runs |
 |---|---|---|
 | An answer that the checks refuse reaches a page | Never | None |
-| The first answer is valid | At least 95 % | 205 (97.6 %) |
-| An answer is valid after at most two repairs | At least 98 % | 210 (100 %) |
-| A person finds everything that the request is owed | At least 90 % | 210 (100 %) |
+| The first answer is valid | At least 95 % | 197 (98.5 %) |
+| An answer is valid after at most two repairs | At least 98 % | 200 (100 %) |
+| A person finds everything that the request is owed | At least 90 % | 199 (99.5 %) |
 | A request that no run serves | None | None |
+| The mean time until a valid screen, for each model | Not longer than before the change by more than a tenth | 6 %, 19 % and 25 % shorter |
 
-The gate was passed on 2026-12-25. A press counts when a page opens its address, and [`addresses.json`](../../../evals/agent-ui/addresses.json) holds the evaluation and the page to the same answer.
+The gate was passed on 2026-12-25 with the kit of FORMA-515, and again on the same day with the kit of FORMA-602, in which a model writes the components and the data of a surface and the kit writes the messages around them ([ARCHITECTURE.md](ARCHITECTURE.md), D54). A press counts when a page opens its address, and [`addresses.json`](../../../evals/agent-ui/addresses.json) holds the evaluation and the page to the same answer.
 
 The test also fails when what a model is told has changed since the recording, and says how to record again. It sends the same answers through `ModelKit::stream` in random pieces, which have to end in the same surface.
 

@@ -1,36 +1,41 @@
 # Generated surfaces, measured (gate G6)
 
-After a change of the instructions, of a catalog or of the model: are the screens better or worse? This folder answers that with thirty requests, a list of what each is owed, the answers that three models gave, and a bar. The answers are recorded, so the crate's tests hold them to the bar with no model, no key and no network.
+After a change of the instructions, of a catalog or of the model: are the screens better or worse? This folder answers that with forty requests, a list of what each is owed, the answers that three models gave, and a bar. The answers are recorded, so the crate's tests hold them to the bar with no model, no key and no network.
 
 ## The answer
 
-Recorded on 2026-12-25. 210 runs: thirty requests, seven runs each.
+Recorded on 2026-12-25, with the kit of FORMA-602. 200 runs: forty requests, five runs each.
 
 | # | Rule | Bar | The final round | |
 |---|---|---|---|---|
-| 1 | An answer that the checks refuse reaches a page | Never | None of the 6 that were refused, of 216 answers | Met |
-| 2 | The first answer is valid | At least 95 % of at least 200 runs | 205 of 210 (97.6 %, 95 % range 95 to 99) | Met |
-| 3 | An answer is valid after at most two repairs | At least 98 % | 210 of 210 (100 %, 98 to 100) | Met |
-| 4 | A person finds everything that the request is owed | At least 90 % | 210 of 210 (100 %, 98 to 100) | Met |
+| 1 | An answer that the checks refuse reaches a page | Never | None of the 3 that were refused, of 203 answers | Met |
+| 2 | The first answer is valid | At least 95 % of at least 200 runs | 197 of 200 (98.5 %, 95 % range 96 to 99) | Met |
+| 3 | An answer is valid after at most two repairs | At least 98 % | 200 of 200 (100 %, 98 to 100) | Met |
+| 4 | A person finds everything that the request is owed | At least 90 % | 199 of 200 (99.5 %, 97 to 100) | Met |
 | 5 | A request that no run serves | None | None | Met |
+| 6 | The mean time until a valid screen, repairs included, for each model by itself | Not longer than before the change by more than a tenth | 7.6 seconds where it was 8.1, 5.6 where it was 6.9, and 7.4 where it was 9.9 | Met |
 
-**Gate G6 is passed, on 2026-12-25.** Eight runs have a button that opens a `mailto:` address: all seven of `b01`, which asks for a button to email somebody, and one of `n05`. When they were recorded a page refused such an address. Now it opens it ([PROFILE.md](../../docs/design/agent-ui/PROFILE.md), "Addresses"). The bar and the recorded answers are the same as before.
-
-It took three rounds on the twenty open requests. The first round missed rule 3 and the second missed rule 2, each by one run.
+**Gate G6 is passed, on 2026-12-25, with the text that ships.** Rule 2 counts every run that was ever made with that text: they are these 200. The runs of the search were made with other texts, and are counted under "What was tried".
 
 | Finding | |
 |---|---|
-| The only answer that was ever refused, in 490 runs | One that is no JSON: 18 first answers, 17 of them from the smallest model. Every one ends in the same stray characters where its last brackets belong. No answer broke a rule of the catalog, of the tree or of the data |
-| What made the repairs work | The report now says what stands at the broken place and which brackets are open there, and the broken answer is no longer sent back. Runs with such a first answer that ended valid: 2 of 5 before, 6 of 8 after, 5 of 5 in the final round |
-| What the last rule costs | Asking for JSON "as a formatter writes it" took the first answers from 132 to 136 of 140 valid. It also made the answers 27 % longer and 36 % slower at the median. The two larger models pay that and gain nothing |
-| Express | Not built. On our own screens it would save about 49 % of the output tokens against the answers as models write them now, and 39 % against the same JSON without a blank. It is an estimate that no compiler has read |
+| What a model writes now | The components and the data of one surface, and nothing around them. The kit writes the messages of the standard. Before, a model wrote `{"messages": [{"version": "1.0", "createSurface": {...}}]}` |
+| No answer of the final round was broken JSON | In FORMA-515 that was the only thing that ever went wrong: 18 first answers of 490. Here the three first answers that were refused broke a rule of the catalog or of the tree, and each was set right by one repair |
+| Answers that are no JSON were of two kinds | The first ends where the messages around the screen close, and those brackets are missing. The second has one bracket too many behind a deep setting, most often an action whose context binds several values. Both are the smallest model's |
+| What the flat tool does about them | The first kind is gone: none of 60 first answers to the two requests that broke that way, where the kit as it was had 11 of 20. It does nothing about the second: without a rule on formatting, 3 of 30 first answers to the worst request were valid |
+| What a rule for the deep settings does | Asked to write only a setting that holds objects inside objects over several lines, the smallest model gave 39 valid first answers of 40 on the four requests with such settings. The rule of before asked for the whole answer that way, and the two larger models paid for it in every answer |
+| The schema of the tool | It names the components and no setting, and is as valid: 103 valid first answers of 105 with it and with the whole one, on the same requests. A model reads 9,816 tokens at the median where it read 15,472 |
+| The rule on where `@checks` stands | Gone. With it 42 of 60 first answers were valid, without it 45 of 60 |
+| People wait less | 6.9 seconds at the mean where it was 8.3, for the same 30 requests and three models at the same hour. The largest model gains most: its answers are no longer formatted from end to end |
 
 ## What is here
 
 | File | What it is |
 |---|---|
-| `requests.json` | The thirty requests: what a person asks, the screen that is up, the data that the application places, and what the request is owed |
+| `requests.json` | The forty requests: what a person asks, the screen that is up, the data that the application places, and what the request is owed |
 | `recording/open.jsonl`, `recording/held.jsonl` | The final round, one run a line: each answer as the model wrote it, with its tokens and seconds |
+| `recording/whole-schema.jsonl` | The open requests once more, with every setting of every component in the schema of the tool |
+| `recording/before.jsonl` | Runs of the kit as it was before the tool was flat, made in turns with the final round: the verdict, the tokens and the seconds of each call. The answers are not kept, because the kit that read them is gone |
 | `recording/told.json` | The names of the text that the models were told, first and in repairs, and the changes of wording that were accepted since |
 | `src/record.rs` | The recorder, an example of the crate `forma-a2ui`. It asks the models. Not for CI |
 | `src/corpus.rs`, `src/replay.rs` | The requests as an application has them ready, and a recorded run through the kit again |
@@ -51,13 +56,14 @@ Each is what a person would type, with invented names and figures.
 | Requests | Catalog | How many | Change a screen that is up | Data placed by the application |
 |---|---|---|---|---|
 | `b01` to `b10`: the ten of the model study of 2026-12-23, in its words | Basic | 10 | 1 | 0 |
-| `n01` to `n10`: new | Basic | 10 | 4 | 4 |
-| `w01` to `w10`: new | The desk of a bicycle workshop | 10 | 3 | 5 |
-| | | 30 | 8 | 9 |
+| `n01` to `n15`: new | Basic | 15 | 6 | 6 |
+| `w01` to `w15`: new | The desk of a bicycle workshop | 15 | 5 | 8 |
+| | | 40 | 12 | 14 |
 
 - **The workshop catalog is made up.** It has nine components and no functions, and is whole without the Basic Catalog: a page, groups, sentences, figures, a table of repair jobs, a field, a choice, a switch, and a button for the five things that the workshop does. It stands for the catalog of an application: its buttons send the application's own actions, and its table shows the application's own rows.
 - **Data placed by the application** goes in with `Drawing::with_data`. The model is told its shape and none of its values, so a figure on the screen is there only if the model bound to it.
-- **Ten are held back**: `n06` to `n10` and `w06` to `w10`. They were written with the others. No answer to them existed until the instructions were final, and they were recorded once.
+- **Ten are held back**: `n11` to `n15` and `w11` to `w15`. They were written before the kit of FORMA-602 was measured, and committed with what each is owed. No answer to them existed until the text was final, and they were recorded once.
+- **The ten that were held back for the first evaluation** (`n06` to `n10`, `w06` to `w10`) are open now. Their answers were seen when FORMA-515 ended.
 
 ## What a request is owed
 
@@ -104,47 +110,106 @@ A server writes what a page shows at first. A person gets to more than that, so 
 | Part | What it was |
 |---|---|
 | The kit | As an application has it: `ModelKit::new` with the catalog and its generated `instructions.md`, nothing added. The system text, the tool, the conversation and each repair are the kit's own |
-| The loop | `ModelKit::draw` for 150 runs and `ModelKit::stream` for 60, each with up to two repairs |
-| Models | claude-haiku-5-5 and claude-sonnet-5-6, three runs of each request, one of them streamed. claude-opus-5-6, one run |
+| The loop | `ModelKit::draw` for 120 runs and `ModelKit::stream` for 80, each with up to two repairs |
+| Models | claude-haiku-5-5 and claude-sonnet-5-6, two runs of each request, one of them streamed. claude-opus-5-6, one run |
 | The provider | The Claude Code command line 2.1.335 in print mode: a new process for each call, in an empty folder, no tools of its own, no settings, default effort, at most four at once. It is signed in already, so no key is read, kept or printed |
 | The tool | The command line takes a schema for the answer and offers it to the model as a tool under its own name. The recorder gives it the schema of `draw_surface` and takes the first call of that tool as the answer. What the command line would do about a wrong one is never waited for |
-| A call | One request to a model. A run is one to three calls. The final round is 216 calls for 210 runs |
+| A call | One request to a model. A run is one to three calls. The final round is 203 calls for 200 runs |
+| In turns | The open requests were recorded with the whole schema and by the kit as it was at the same hour, each in a process of its own beside the final round, and the held-back ones beside the kit as it was. So a slow hour is slow for all of them |
 
-What a model is told for a request of the Basic Catalog, in tokens as the provider counts them:
+What a model is told for a new screen of the Basic Catalog, in tokens as the provider counts them:
 
-| Part | Tokens |
-|---|---|
-| The kit's rules | About 940 |
-| The catalog's instructions | 7,498 |
-| The schema of the tool | 6,378 |
-| What the command line adds of its own | About 1,100 |
-| The conversation: the request, and what the kit says about the surface | 30 to 300 |
-| All of it, at the median | 15,960 |
+| Part | Before | Now |
+|---|---|---|
+| The kit's rules | About 940 | About 965 |
+| The catalog's instructions | 7,498 | 7,498 |
+| The schema of the tool | 6,378 | About 260 |
+| What the command line adds of its own | About 1,100 | About 1,100 |
+| The conversation: the request, and what the kit says about the screen | 30 to 300 | 30 to 300 |
+| All of it, at the median | 15,960 | 9,836 |
 
-For the workshop catalog the instructions and the rules are 2,909 tokens, the schema 3,397, and all of it 7,485. The system text and the tool are the same for every request of a kit, so a provider can cache them.
+For the workshop catalog all of it is 4,273 tokens, where it was 7,485. The system text is the same for every request of a kit, and the tool is one of two, so a provider can cache them.
 
-## The rounds
+## What was tried
 
-A round is 140 runs: the twenty open requests, seven runs each. The instructions changed twice, and each change was measured on the same requests.
+All of it on the requests that broke most in FORMA-515, with the smallest model, ten runs of each request for each text, through `ModelKit::draw` with its repairs. The texts ran side by side, one call of each at a time.
 
-| Round | What a model is told | First answer valid | Valid after the repairs | Everything owed | Tokens out, median | Seconds, median |
+| | What a model is told | Runs | First answer valid | Valid after the repairs | Seconds until a valid screen, mean |
+|---|---|---|---|---|---|
+| T | The kit as it was: the messages of the standard, and the whole answer as a formatter writes it | 60 | 49 | 60 | 10.7 |
+| A | The flat tool: `components`, and `dataModel` or `updateDataModel`. No rule on formatting | 60 | 42 | 58 | 12.2 |
+| B | The same with one name for the data, `data` | 60 | 50 | 59 | 10.4 |
+| A0 | A without the rule on where `@checks` stands | 60 | 45 | 58 | 10.8 |
+
+| Request | T | A | B | A0 | What it is |
+|---|---|---|---|---|---|
+| `b02` | 5 | 9 | 10 | 10 | A few lines of text |
+| `w02` | 4 | 9 | 9 | 9 | Five figures and a sentence |
+| `b04` | 10 | 9 | 10 | 9 | Five rows, a button in each |
+| `b07` | 10 | 8 | 10 | 10 | A form with rules |
+| `b09` | 10 | 6 | 9 | 7 | A form with rules, and a button whose action binds what was typed |
+| `b06` | 10 | 1 | 2 | 0 | Settings, and a button whose action binds five values |
+
+Valid first answers of ten.
+
+**Two kinds of break.** Every refused first answer of these 240 runs is JSON that broke, as in FORMA-515, but for six that a rule of the catalog or of the tree refused and one repair set right. The broken ones are of two kinds.
+
+| | The first kind | The second kind |
+|---|---|---|
+| Where the text breaks | Behind the last component, where the messages around the screen close | Behind a setting that is nested four or five deep, most often `action` > `event` > `context` > a binding |
+| What is wrong | The last brackets are missing: those of `createSurface`, of its message and of `messages` | One closing bracket too many. `{"@path": "/settings/volume"}}}}}}` has six where five are open |
+| Which requests | `b02` and `w02`: short screens, which the smallest model writes on one line | `b06` and `b09` |
+| With the kit as it was | 11 of 20 first answers | None of 20: the model wrote 12 of them over several lines, as it was asked to |
+| With the flat tool, and no rule on formatting | None of 60 | 35 of 60 |
+
+No answer that is written over several lines broke: none of 26 with the kit as it was, in FORMA-515 none of 20.
+
+**So the flat tool takes the first kind away, and a rule on formatting the second.** The rule of before asked for the whole answer as a formatter writes it. The two larger models did that in every answer, which made their answers a quarter longer for nothing, and the smallest did it for long screens only. Tried in its place: one rule for the settings that are deep.
+
+> Write a setting that holds objects inside objects, such as an action with its context or a list of `@checks`, as a formatter does: over several lines, indented by two spaces for each level, with each closing bracket on a line of its own. Write everything else on one line.
+
+| On the four requests with such settings | Runs | First answer valid | Valid after the repairs | Seconds until a valid screen, mean |
+|---|---|---|---|---|
+| T, the kit as it was | 40 | 40 | 40 | 12.0 |
+| A, flat | 40 | 24 | 38 | 16.3 |
+| A0, flat, without the rule on `@checks` | 40 | 26 | 38 | 14.4 |
+| Y, A with the rule for deep settings | 40 | 35 | 40 | 14.7 |
+| **Y0, A0 with the rule for deep settings: what ships** | 40 | 39 | 40 | 12.0 |
+
+`b06` went from 0 of 10 to 9 of 10. The smallest model writes most of these answers on one line all the same, 26 of 40, and 25 of those are valid. The rule changes how it writes them too: 17 of the 26 have a blank after each colon and comma, and none of the 40 answers without the rule had.
+
+**What the names decide.** A and B differ in the name of the data and in nothing else. 42 and 50 valid first answers of 60 do not differ by more than chance (Fisher's exact test, p = 0.13), and neither do 45, of the third text with A's names. So the names are the standard's own: `dataModel` is what a `createSurface` calls it, and `updateDataModel` what changes it. They are two things of two types, and with two names the kit can say which of them a screen takes.
+
+**The rule on where `@checks` stands did not earn its place**: 42 of 60 with it and 45 without, and 35 of 40 against 39 of 40 beside the rule for deep settings.
+
+**What the provider does with the arguments** was seen on the way, and explains the stray characters of FORMA-515. A model writes each argument of a call as a text of its own, and the provider reads each as JSON. So `components` and `dataModel` come with one style of blanks between them and another inside. An argument that is no JSON comes back as far as it could be read, with `,,0}` behind it, or whole as a string. The kit reports both as broken JSON, with the place.
+
+**Each component as an argument of its own** was tried for eight runs and not taken: `{"root": {...}, "title": {...}}`, so that no list has to be closed. The provider hands an argument that the schema does not name on as a string, and a kit cannot build on that. One of the first three answers had the bracket too many all the same.
+
+### Before: the three rounds of FORMA-515
+
+The first evaluation had three rounds of 140 runs on twenty requests, with the kit that asked for the messages of the standard.
+
+| Round | What changed | First answer valid | Valid after the repairs | Seconds, median |
+|---|---|---|---|---|
+| 1 | The kit as it was | 135 | 137 | 6.2 |
+| 2 | A repair report that says where the JSON broke, and no copy of the broken answer. One rule on where `@checks` goes | 132 | 138 | 6.1 |
+| 3 | One more rule: write the JSON as a formatter does | 136 | 140 | 8.3 |
+
+Its final round, 210 runs with the text of round 3, had 205 valid first answers, all valid after the repairs, and all served. What it found about repairs still holds: a model that is shown its broken answer writes it again, so the report says what stands at the broken place and keeps the answer out. Its two rules are gone again. The recording of that round is in the history of this repository.
+
+## The schema of the tool
+
+The schema that a model is offered names each component, and leaves its settings to the instructions, which say the same. Compared with the schema that writes every setting out, on the same 105 runs: 25 of the open requests, the two smaller models with two runs each, and the largest with five.
+
+| | Runs | First answer valid | Valid after the repairs | Everything owed | Tokens in, median | Seconds until a valid screen, mean |
 |---|---|---|---|---|---|---|
-| 1 | The kit as it was | 135 (96.4 %) | **137 (97.9 %)** | 136 (97.1 %) | 968 | 6.2 |
-| 2 | A repair report that says where the JSON broke, and no copy of the broken answer. One rule on where `@checks` goes | **132 (94.3 %)** | 138 (98.6 %) | 138 (98.6 %) | 947 | 6.1 |
-| 3 | One more rule: write the JSON as a formatter does | 136 (97.1 %) | 140 (100 %) | 140 (100 %) | 1,198 | 8.3 |
-| Held back, once, with the text of round 3 | | 69 of 70 (98.6 %) | 70 (100 %) | 70 (100 %) | 1,004 | 5.4 |
+| Every setting in the schema | 105 | 103 | 105 | 103 | 15,472 | 7.1 |
+| The components by name: what ships | 105 | 103 | 105 | 104 | 9,831 | 7.0 |
 
-The numbers in bold are below the bar. The final round is round 3 and the held-back requests together.
+The whole schema is 11 KB and about 5,900 tokens for the Basic Catalog, and the short one 0.5 KB and about 260. `ModelKit::whole_schema` offers the whole one, for a provider that holds its model to the schema while it writes.
 
-**Round 1.** Five first answers were no JSON, all from the smallest model. Three of those runs stayed so through both repairs, with the same text each time, break included. The kit told the model the column of the mistake and sent the answer back, and the model copied it. In nine more tries with a better report and the answer still attached it copied it nine times. Without the answer, three of nine came back valid. So the kit now describes the place and keeps the broken answer out. One of the three had written `@checks` behind the bracket that closed its component, so the rules now say where it goes.
-
-**Round 2.** The repairs worked: six of the eight runs came back valid. But eight first answers were no JSON, which is below rule 2. All thirteen of both rounds end the same way: at a place where brackets close, the text stops and `,0}` follows. Tried on the three requests that broke most, six runs each with the smallest model: 10 of 18 first answers broke before, 4 of 18 with a rule for one component a line, 1 of 18 with a rule to write the JSON as a formatter does.
-
-**Round 3.** Four first answers were no JSON, and all four were repaired. The two larger models followed the new rule in every answer, the smallest in 20 of 60. None of its 20 formatted answers broke, and 4 of its 40 others did: one in ten, as before.
-
-The three rounds do not differ by more than chance in their first answers: the 95 % ranges are 92 to 98, 89 to 97 and 93 to 99. What the rounds do show is the repair, from 2 of 5 to 6 of 8 to 4 of 4.
-
-One list was read differently after round 1. Four answers to `n05` had taken a phone number off a card, as asked, and the reader still drew the component that the update left behind. A page does not draw it, and now neither does the reader. By the reader of that day the first round served 132, not 136.
+**What the short schema costs.** In two of the 200 runs of the final round a model wrote every component with its `id` and its `component` and nothing else, which is all that the schema names: once the smallest model and once the middle one, both for the workshop catalog. The check refused them, the repair named each setting that was missing, and the second answer was valid. No answer with the whole schema was like that.
 
 ## The final round
 
@@ -152,34 +217,56 @@ The 95 % range of each share is in brackets, after Wilson. Tokens and seconds ar
 
 | | Runs | First answer valid | Valid after the repairs | Everything owed | Tokens in | Tokens out | Seconds | Calls a run |
 |---|---|---|---|---|---|---|---|---|
-| All | 210 | 205 (97.6 %, 95 to 99) | 210 (100 %, 98 to 100) | 210 (100 %, 98 to 100) | 15,961 | 1,122 | 7.2 | 1.03 |
-| claude-haiku-5-5 | 90 | 85 (94.4 %, 88 to 98) | 90 (100 %, 96 to 100) | 90 (100 %, 96 to 100) | 15,997 | 1,376 | 7.8 | 1.07 |
-| claude-sonnet-5-6 | 90 | 90 (100 %, 96 to 100) | 90 (100 %, 96 to 100) | 90 (100 %, 96 to 100) | 15,939 | 895 | 6.0 | 1.00 |
-| claude-opus-5-6 | 30 | 30 (100 %, 89 to 100) | 30 (100 %, 89 to 100) | 30 (100 %, 89 to 100) | 15,924 | 1,086 | 9.4 | 1.00 |
-| The study's requests | 70 | 68 (97.1 %, 90 to 99) | 70 (100 %, 95 to 100) | 70 (100 %, 95 to 100) | 15,986 | 1,502 | 13.5 | 1.03 |
-| New, Basic Catalog | 70 | 70 (100 %, 95 to 100) | 70 (100 %, 95 to 100) | 70 (100 %, 95 to 100) | 16,040 | 1,132 | 6.2 | 1.00 |
-| New, workshop catalog | 70 | 67 (95.7 %, 88 to 99) | 70 (100 %, 95 to 100) | 70 (100 %, 95 to 100) | 7,485 | 907 | 5.4 | 1.06 |
-| Open | 140 | 136 (97.1 %, 93 to 99) | 140 (100 %, 97 to 100) | 140 (100 %, 97 to 100) | 15,967 | 1,198 | 8.3 | 1.04 |
-| Held back | 70 | 69 (98.6 %, 92 to 100) | 70 (100 %, 95 to 100) | 70 (100 %, 95 to 100) | 11,810 | 1,004 | 5.4 | 1.01 |
-| `ModelKit::draw` | 150 | 147 (98.0 %, 94 to 99) | 150 (100 %, 98 to 100) | 150 (100 %, 98 to 100) | 15,943 | 1,124 | 7.2 | 1.03 |
-| `ModelKit::stream` | 60 | 58 (96.7 %, 89 to 99) | 60 (100 %, 94 to 100) | 60 (100 %, 94 to 100) | 16,028 | 1,111 | 7.0 | 1.03 |
-| A new screen | 105 | 103 (98.1 %, 93 to 99) | 105 (100 %, 96 to 100) | 105 (100 %, 96 to 100) | 15,967 | 1,256 | 9.7 | 1.02 |
-| A new screen, data placed | 49 | 46 (93.9 %, 83 to 98) | 49 (100 %, 93 to 100) | 49 (100 %, 93 to 100) | 7,549 | 1,055 | 6.0 | 1.08 |
-| A change | 42 | 42 (100 %, 92 to 100) | 42 (100 %, 92 to 100) | 42 (100 %, 92 to 100) | 16,090 | 770 | 5.1 | 1.00 |
-| A change, data placed | 14 | 14 (100 %, 78 to 100) | 14 (100 %, 78 to 100) | 14 (100 %, 78 to 100) | 11,911 | 1,022 | 6.5 | 1.00 |
+| All | 200 | 197 (98.5 %, 96 to 99) | 200 (100 %, 98 to 100) | 199 (99.5 %, 97 to 100) | 9,816 | 888 | 5.8 | 1.01 |
+| claude-haiku-5-5 | 80 | 78 (97.5 %, 91 to 99) | 80 (100 %, 95 to 100) | 80 (100 %, 95 to 100) | 9,859 | 1,426 | 6.8 | 1.02 |
+| claude-sonnet-5-6 | 80 | 79 (98.8 %, 93 to 100) | 80 (100 %, 95 to 100) | 80 (100 %, 95 to 100) | 9,801 | 571 | 4.5 | 1.01 |
+| claude-opus-5-6 | 40 | 40 (100 %, 91 to 100) | 40 (100 %, 91 to 100) | 39 (97.5 %, 87 to 100) | 9,780 | 784 | 6.8 | 1.00 |
+| The study's requests | 50 | 50 (100 %, 93 to 100) | 50 (100 %, 93 to 100) | 50 (100 %, 93 to 100) | 9,840 | 1,404 | 8.0 | 1.00 |
+| New, Basic Catalog | 75 | 75 (100 %, 95 to 100) | 75 (100 %, 95 to 100) | 75 (100 %, 95 to 100) | 9,889 | 870 | 5.6 | 1.00 |
+| New, workshop catalog | 75 | 72 (96.0 %, 89 to 99) | 75 (100 %, 95 to 100) | 74 (98.7 %, 93 to 100) | 4,273 | 703 | 4.9 | 1.04 |
+| Open | 150 | 148 (98.7 %, 95 to 100) | 150 (100 %, 98 to 100) | 149 (99.3 %, 96 to 100) | 9,821 | 920 | 5.9 | 1.01 |
+| Held back | 50 | 49 (98.0 %, 90 to 100) | 50 (100 %, 93 to 100) | 50 (100 %, 93 to 100) | 7,179 | 834 | 5.6 | 1.02 |
+| `ModelKit::draw` | 120 | 119 (99.2 %, 95 to 100) | 120 (100 %, 97 to 100) | 119 (99.2 %, 95 to 100) | 9,792 | 868 | 6.2 | 1.01 |
+| `ModelKit::stream` | 80 | 78 (97.5 %, 91 to 99) | 80 (100 %, 95 to 100) | 80 (100 %, 95 to 100) | 9,845 | 928 | 5.5 | 1.02 |
+| A new screen | 90 | 90 (100 %, 96 to 100) | 90 (100 %, 96 to 100) | 90 (100 %, 96 to 100) | 9,821 | 1,186 | 6.8 | 1.00 |
+| A new screen, data placed | 50 | 48 (96.0 %, 87 to 99) | 50 (100 %, 93 to 100) | 49 (98.0 %, 90 to 100) | 4,308 | 830 | 5.4 | 1.04 |
+| A change | 40 | 40 (100 %, 91 to 100) | 40 (100 %, 91 to 100) | 40 (100 %, 91 to 100) | 10,001 | 542 | 3.7 | 1.00 |
+| A change, data placed | 20 | 19 (95.0 %, 76 to 99) | 20 (100 %, 84 to 100) | 20 (100 %, 84 to 100) | 7,308 | 626 | 5.8 | 1.05 |
 
-Every request was valid in all seven runs after the repairs, and served in all seven.
+Every request was valid in all five runs after the repairs. Every request but one was served in all five: `w02` in four.
 
-The same 210 runs go through `ModelKit::stream` in the test, the first answer cut at random places with a fixed seed, twice each: 420 streams end in the same surface as the whole answer, with the same verdict for each call.
+The same 200 runs go through `ModelKit::stream` in the test, the first answer cut at random places with a fixed seed, twice each: 400 streams end in the same surface as the whole answer, with the same verdict for each call, and 397 of them gave the page something before the end.
+
+### Until a valid screen
+
+How long a person waits: the seconds of every call of a run, repairs included, until an answer is valid.
+
+| The final round | Runs | With a valid screen | Mean | Median | Slowest tenth |
+|---|---|---|---|---|---|
+| All | 200 | 200 | 6.6 | 5.8 | 11.8 |
+| claude-haiku-5-5 | 80 | 80 | 7.7 | 6.9 | 12.8 |
+| claude-sonnet-5-6 | 80 | 80 | 5.0 | 4.6 | 8.0 |
+| claude-opus-5-6 | 40 | 40 | 7.6 | 6.8 | 13.7 |
+
+Rule 6 holds that against the kit as it was. Seconds differ from hour to hour on one machine, so the two were recorded in turns: 30 requests, 20 of the open ones and the ten held back, each asked once of each model through `ModelKit::draw` by the kit as it was, in a process beside the one of the final round. The run of the final round for the same request, the same model and the same way of asking stands against it.
+
+| | Runs | Before: mean | Median | Slowest tenth | Now: mean | Median | Slowest tenth | Now against before |
+|---|---|---|---|---|---|---|---|---|
+| All | 90 | 8.3 | 7.1 | 15.6 | 6.9 | 5.8 | 13.7 | 17 % less |
+| claude-haiku-5-5 | 30 | 8.1 | 7.6 | 15.5 | 7.6 | 6.7 | 14.9 | 6 % less |
+| claude-sonnet-5-6 | 30 | 6.9 | 6.3 | 11.6 | 5.6 | 4.8 | 8.6 | 19 % less |
+| claude-opus-5-6 | 30 | 9.9 | 8.3 | 17.7 | 7.4 | 6.5 | 13.8 | 25 % less |
+
+All 90 runs of each side ended with a valid screen. Of the 90 first answers of before, 88 were valid, and both that were not were broken JSON. The mean of the second round of FORMA-515, which FORMA-602 set as its mark, was 8.2 seconds on twenty of these requests at another hour.
 
 ### What it costs
 
 | | |
 |---|---|
-| The final round in all | 216 calls, 2.83 million tokens in, 294,000 out, 33 minutes of model time |
-| Reasoning | 109,000 of the output tokens. The smallest model spends a median of 774 on it in a call, the two others none in most |
-| A run that needed a repair | 19.8 seconds at the median, against 7.2 |
-| The whole work, with three rounds, the held-back requests and every trial | 606 calls |
+| The final round in all | 203 calls, 1.58 million tokens in, 222,000 out, 22 minutes of model time |
+| Reasoning | 99,000 of the output tokens. The smallest model spends a median of 874 on it in a call, the largest 141, the middle one none in most |
+| A run that needed a repair | 7.2 seconds at the median, against 5.8 |
+| The whole work of FORMA-602: the search, both comparisons and the final round | 836 calls |
 
 Seconds are for the whole process of the command line, with up to four running at once.
 
@@ -187,10 +274,12 @@ Seconds are for the whole process of the command line, with up to four running a
 
 | What | How often | Why | What was done |
 |---|---|---|---|
-| A first answer that is no JSON | 18 of 490 runs of all rounds: 17 of 210 from claude-haiku-5-5, 1 of 210 from claude-sonnet-5-6, 0 of 70 from claude-opus-5-6. 5 of the final 210 | Where brackets close, at the end of the answer or behind a component with a long action, the text stops and `,0}` follows. What comes after that place is lost. It is the answer as the provider gave it: the recorder adds and removes nothing | The repair report, and the rule on formatting. A provider that holds an answer to the tool's schema while it is written would not give such an answer at all. The command line does not |
-| A repair that is no JSON either | 6 of 8 repairs in round 1, 5 of 11 in round 2, 1 of 6 in the final round | The model writes its answer again as it was | The broken answer is not sent back |
-| A valid screen that lacks something | 1 of 490: `b10`, round 1. The old price of a line stayed on the screen | The model changed the component and not the data | Nothing. It is the kind of miss that rule 4 is for |
-| An answer that a rule of the catalog, the tree or the data refuses | 0 of 490 | | |
+| A first answer that is no JSON | None of the 200 of the final round. With the kit as it was, 2 of the 90 runs beside it, 11 of the 60 of the search, and 18 of 490 in FORMA-515 | Two kinds, see "What was tried": the brackets around the screen are missing, or one bracket too many stands behind a deep setting. What comes after that place is lost | The model no longer writes what stands around the screen, and it is asked to write deep settings over several lines |
+| A first answer with components that have no settings | 2 of 200: `w08` and `w15`, one run each | The schema of the tool names `id` and `component` and no setting, and the model wrote what the schema names | Nothing. The repair names each setting that is missing, and both second answers were valid |
+| A first answer that a rule of the tree refuses | 1 of 200: `w02`, a note that no parent holds | The model left a component out of its parent's list | Nothing. The repair names it |
+| A repair that is not valid either | None of 3. In the search, 24 of 79 | The model writes its answer again as it was | An argument that the provider hands on as text is reported as broken JSON too, and is not sent back |
+| A valid screen that lacks something | 1 of 200: `w02`, the largest model. The count of late jobs stands in a sentence and not beside its label | The model wrote a sentence where the list wants a figure with its name | Nothing. It is the kind of miss that rule 4 is for |
+| An address that a page refuses | None in 1,221 recorded runs of both evaluations. 36 runs open an e-mail address: 31 as `mailto:priya@example.com`, and five with an address from the data behind `mailto:`. None has a bare `%`, a raw `&`, a blank between two recipients or a `cc` | | Nothing to say to a model about it |
 
 In the study of 2026-12-23 the ten requests `b01` to `b10` had 135 of 144 first answers valid, and its nine failures were dates without a time zone. With the kit's own instructions no answer failed that way.
 
@@ -198,13 +287,15 @@ In the study of 2026-12-23 the ten requests `b01` to `b10` had 135 of 144 first 
 
 Set before the first answer was recorded.
 
-Rules 1 to 3 are the bar that the model study proposed. Rules 4 and 5 were proposed here, for these reasons.
+Rules 1 to 3 are the bar that the model study proposed. Rules 4 and 5 were proposed in FORMA-515, for these reasons.
 
 - **It cannot be above rule 3.** A run with no valid answer shows nothing, so it serves nobody.
 - **A miss costs a person a turn.** A wrong first answer costs one more call, which nobody sees. A screen without the button that was asked for is seen, and the person has to ask again. So it should be rarer than a wrong first answer may be, which is 5 %.
 - **The lists are strict, and twenty of them were written blind.** A check wants a figure to be readable and a control to have a name. A good screen that is drawn in a way its list did not foresee fails it. The ten lists of the study's requests were tried on the study's public answers, and all 45 valid ones met them. The twenty new lists were tried on nothing. So the bar leaves room for the lists' own mistakes: 90 %, not 95.
-- **With 210 runs the number can tell 95 % from 85 %.** A set-up that truly serves 95 % passes a bar of 90 % in more than 99 of 100 recordings. One that truly serves 85 % passes in about 2 of 100.
+- **With about 200 runs the number can tell 95 % from 85 %.** A set-up that truly serves 95 % passes a bar of 90 % in more than 99 of 100 recordings. One that truly serves 85 % passes in about 2 of 100.
 - **Rule 5 is the hole that the study found.** There one request was answered validly eleven times and drawn as four empty panels eleven times. A request that is never served has a cause that is not chance: the catalog, the instructions or the list.
+
+**Rule 6 was set by FORMA-602, before its first run.** A change can help the grade and not the person. The rule that asked for the whole answer as a formatter writes it took the first answers from 132 to 136 of 140, and made people wait 10.8 seconds at the mean in place of 8.2. So the time until a valid screen, repairs included, is in the report, and may not grow by more than a tenth for any model. A tenth, because the mean of a few dozen runs moves by about that much from one hour to the next.
 
 A list is written before the first answer to its request. Afterwards it changes only when it contradicts the request itself, such as a sum that is wrong, or when a review finds that it lets a bad screen pass, and this page names each such change.
 
@@ -218,7 +309,11 @@ A review after the final round found nine lists that did. They were made stricte
 
 Three lists changed before any answer of this evaluation: trying the study's lists on the study's answers showed a wrong sum in `b10`, and that `b09` asked for words where a slider has limits. `n10` asks for a rating in the same way, so it got the same choice of ways.
 
+The ten lists of FORMA-602, `n11` to `n15` and `w11` to `w15`, were written blind as well. No list changed after its answers were seen.
+
 ## Express: build it or not
+
+The counts of this section are of the first evaluation (FORMA-515). Its answers had the messages of the standard around each screen, a few dozen tokens of an answer, and its tool had every setting in its schema.
 
 Express is upstream's compact notation: one line for each component, `save = Button(label, Event("save"))`, in place of JSON. Upstream reports 45 % fewer input tokens and 63 % fewer output tokens.
 
@@ -235,26 +330,26 @@ Counted with the same provider. Upstream's own cases have both notations for the
 | The catalog's document, which upstream's JSON prompt holds | 14,461 |
 | Our instructions: a signature for each component, with its sentences | 7,498 |
 | The least that Express needs: each component and function as a call, with no sentence | 402 |
-| The schema of our tool, which an answer in Express would not need | 6,378 |
+| The schema of our tool then, which an answer in Express would not need. It names only the components now, in about 260 tokens | 6,378 |
 
 **Decision: not built now.** The profile keeps it as "later", and says when to look again.
 
 | Reason | |
 |---|---|
 | Upstream's 63 % is the size of its cases | They are a few components each, so the envelope of a message is most of the JSON. On our screens Express saves about 49 % of the output against JSON as models write it now, and 39 % against compact JSON |
-| The input is saved already | Our instructions are signatures and take 48 % fewer tokens than the document. What is left to save is the tool's schema, and that does not need a new notation: an answer as text between tags saves it too |
+| The input is saved already | Our instructions are signatures and take 48 % fewer tokens than the document. What was left to save was the tool's schema, and that needed no new notation: it names the components and no setting now (FORMA-602) |
 | The largest saving is not to write data at all | The application places its data and the model binds to it. In the study that took 37 % off the output. An application that does so has less left for Express to shorten |
 | It is a second language to keep right | A compiler, a decompiler for the examples in the prompt, and a reader for a stream: 311 cases of upstream in six suites. And a second kind of answer for the repair loop |
 | How reliably a model writes it is not known | The models here have seen JSON all their lives. Nothing was measured for Express, and it cannot be without the compiler |
 
-One thing speaks for it. The only failure that was measured is a mistake in closing brackets, and Express closes a component on its own line. If that failure comes back with a model that an application has to use, Express is one answer to it.
+One thing speaks for it. The only failure that was measured is a mistake in closing brackets, and Express closes a component on its own line. FORMA-602 found which brackets were missed, and no answer of its final round broke. If that failure comes back with a model that an application has to use, Express is one answer to it.
 
 | It is built when | |
 |---|---|
 | Output is what an application waits for | Its screens take more than about 3,000 output tokens at the median with its data placed, or its people wait for the screen and not for the first component |
 | JSON stays below the bar | A model that an application must use gives fewer than 95 % valid first answers with these rules |
 
-Then the compiler comes first, and this folder measures the two notations on the same thirty requests.
+Then the compiler comes first, and this folder measures the two notations on the same forty requests.
 
 The saving is large, and it does not carry the decision by itself. The decision rests on the last four reasons: the input is saved, data that the application places needs no notation, a second language has to be kept right, and nobody has measured how reliably a model writes it.
 
@@ -271,8 +366,10 @@ cargo test -p forma-a2ui --features agent,ssr --test agent_evals -- --nocapture
 | Test | Fails when |
 |---|---|
 | `the_recorded_answers_meet_the_bar` | A change of the checks takes the recorded answers below the bar, or moves a count of this page |
+| `nobody_waits_longer_for_a_valid_screen_than_before_the_tool_was_flat` | The mean time until a valid screen is longer than before by more than a tenth for one of the models, or moves |
+| `the_schema_that_names_the_components_is_as_valid_as_the_whole_one` | A count of the comparison of the two schemas moves |
 | `nothing_that_was_refused_reaches_a_page` | Something of a refused answer is returned, or a page would not take what is returned |
-| `the_models_were_told_what_they_are_told_now` | The system text, the tool, a request, what the kit says about a surface, or what it says in one of the six recorded repairs has changed since the recording |
+| `the_models_were_told_what_they_are_told_now` | The system text, the tool, a request, what the kit says about a surface, or what it says in one of the three recorded repairs has changed since the recording |
 | `a_press_opens_the_addresses_that_a_page_opens_and_no_other` | The reader takes an address of `addresses.json` that a page refuses, or the other way round |
 | `the_same_answers_in_random_pieces_end_in_the_same_surface` | An answer that arrives in pieces ends elsewhere than the whole one |
 
@@ -287,24 +384,31 @@ cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- report
 
 ### Recording again
 
-When the test says that the text has changed. It needs the Claude Code command line, signed in, and makes about 220 calls.
+When the test says that the text has changed. It needs the Claude Code command line, signed in, and makes about 210 calls, and as many again for the two comparisons.
 
 1. Move the two files of `recording/` away. A run that is in a file is not made again.
 2. Record the open requests and look at the report. Change the instructions only between such rounds, and never after a look at the held-back ones.
 
    ```
-   cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- record --open --out evals/agent-ui/recording/open.jsonl
-   cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- record --held --out evals/agent-ui/recording/held.jsonl
+   cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- record --open --out evals/agent-ui/recording/open.jsonl --plan claude-haiku-5-5:1+1,claude-sonnet-5-6:1+1,claude-opus-5-6:1+0
+   cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- record --held --out evals/agent-ui/recording/held.jsonl --plan claude-haiku-5-5:1+1,claude-sonnet-5-6:1+1,claude-opus-5-6:1+0
    ```
 3. Write the two names that `record_surfaces told evals/agent-ui/recording/*.jsonl` prints into `recording/told.json`, and empty `accepted`.
 4. Run the test. It prints the tables of this page. Put the counts into the test and into this page.
+
+**The two comparisons** are recorded beside the open requests, at the same hour, each in a process of its own: give each `--at-once`, so that four calls run in all.
+
+| File | How |
+|---|---|
+| `recording/whole-schema.jsonl` | The same command with `--whole-schema`, for the requests and models to compare |
+| `recording/before.jsonl` | The recorder of the commit to compare with, built there and given `--requests` with this folder's file. Its answers are taken out of each line: a kit that is gone cannot read them, and the test reads the verdicts and the seconds |
 
 **A change that is only wording** needs no new recording. Add one line to `accepted` in `recording/told.json`, with the two names that the test prints and the reason, where a reviewer sees it. `told` is the first call of every request, and `repairs` is what the kit says about the wrong answers of the recording:
 
 ```json
 {
-  "told": "6f3ba1b02e47b4f1",
-  "repairs": "9ef8177efa2fdd26",
+  "told": "d316f676804b10c8",
+  "repairs": "08b177d4951836f4",
   "accepted": [{ "told": "0123456789abcdef", "repairs": "fedcba9876543210", "reason": "A comma in the rule on dates. No rule changed." }]
 }
 ```
@@ -332,11 +436,15 @@ Without the compiled views of that catalog a report counts what is valid, and no
 ## Limits of these numbers
 
 - **One provider, through a command line.** Its models, at default effort. The command line adds about 1,100 tokens of its own to each call, today's date among them, and offers the tool under its own name and with its own description. An application calls its provider directly.
-- **Seven runs of a request.** The numbers of one request are coarse, and so are those of the largest model, which had 30 runs.
-- **A list says that what it names is there.** It does not say that the screen is good to look at, that its order makes sense, or that nothing is on it that nobody asked for, unless the list names it. All 70 held-back runs met their lists, so the lists may be easier than they should be.
-- **The repairs are of one kind.** All six in the recording are about an answer that is no JSON. What the kit says about an answer that a rule refuses was never needed, so a change of that text does not make the recording stale.
+- **Five runs of a request.** The numbers of one request are coarse, and so are those of the largest model, which had 40 runs.
+- **A list says that what it names is there.** It does not say that the screen is good to look at, that its order makes sense, or that nothing is on it that nobody asked for, unless the list names it. All 50 held-back runs met their lists, so the lists may be easier than they should be.
+- **The repairs of the recording are three, and none is about broken JSON.** Two name settings that are missing and one a component that no parent holds, so a change of that text makes the recording stale. What the kit says about an answer that is no JSON is held by the tests of the kit. In the search 55 of 79 repairs were valid.
 - **A figure is tied to its label in three lists only**, `w02`, `w09` and `n01`, and only where the label stands right before it. Elsewhere, as in `b02`, a figure under the wrong label passes.
 - **The reader is not a browser.** It formats numbers, dates and plurals with its own code, in English, and reads a date field from its component, and tabs and dialogs laid open. A screen that only works once its script runs is not seen as a person sees it.
-- **The rounds differ by less than chance in their first answers.** What the formatting rule gains is shown on the three worst requests (1 of 18 against 10 of 18) and is not shown on all twenty.
+- **The search has ten runs of a request, with one model.** It shows the two kinds of break and what ends each: none of 60 against 11 of 20, and 39 of 40 against 24 of 40. It does not rank two texts that differ by a name.
+- **The rule for deep settings was searched with the whole schema and ships with the short one.** The final round is its measure with the short one.
+- **The comparison of the schemas has 105 runs a side**, and five of them are the largest model's. It can tell 98 % from 90 %, and not from 95 %.
+- **Rule 6 rests on 30 runs of each model on each side.** The mean of 30 such runs moves by about a second from one recording to the next. So "6 % less" for the smallest model says "not slower", and no more.
 - **The Express figures for our screens are an estimate.**
 - **The held-back requests were recorded once.** They are open now. A next change of the instructions needs new ones to hold back.
+- **The Express figures are of the first evaluation**, when a model wrote the messages around a screen as well.
