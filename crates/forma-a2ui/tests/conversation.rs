@@ -194,7 +194,13 @@ impl Conversation for Shop {
             return Err(Failed::other("the database is down"));
         }
         let draft = showing.entered.text("orders", "draft");
-        Ok(list_surface(&showing.state.items, draft, showing.catalogs)?.into())
+        let list = Screen::from(list_surface(&showing.state.items, draft, showing.catalogs)?);
+        if showing.state.notes != "a plan by hand" {
+            return Ok(list);
+        }
+        let mut plan = Surface::new("plan", showing.catalogs)?;
+        plan.component("root", "Text", json!({ "text": "Written by hand" }))?;
+        Ok(list.and(plan))
     }
 
     async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
@@ -291,7 +297,11 @@ impl Conversation for Shop {
             }
             Some("the wrong name") => turn.entered.set("shopping", "draft", json!("")),
             Some("one id") => return Ok(turn.run.text("always-the-same", "Hello.").await?),
-            Some("plan") => {
+            Some("a plan by hand") => {
+                turn.show().await?;
+                turn.state.notes = "a plan by hand".to_owned();
+            }
+            Some("plan" | "plan, if you can") => {
                 turn.show().await?;
                 let document = serde_json::from_str(CATALOG).unwrap();
                 let kit = ModelKit::new(&document, INSTRUCTIONS).unwrap().streaming();
@@ -336,7 +346,12 @@ impl Conversation for Shop {
                     self.shown.open();
                     self.go_on.pass().await;
                 }
-                return drawn;
+                // An agent for which the plan is only an addition goes on without it.
+                return if said.as_deref() == Some("plan, if you can") {
+                    Ok(())
+                } else {
+                    drawn
+                };
             }
             Some(name) => turn.state.items.push(name.to_owned()),
         }
@@ -524,8 +539,10 @@ fn refused(events: &[Event]) -> Vec<String> {
 
 /// Whether a run told the person that an earlier one left a surface unfinished, which it took away.
 fn told_not_finished(events: &[Event]) -> bool {
-    let is_told = |event: &Event| matches!(event, Event::Custom(it) if it.name == NOT_FINISHED && it.value == json!({ "version": 1 }));
-    events.iter().any(is_told)
+    let is_told = |event: &&Event| matches!(event, Event::Custom(it) if it.name == NOT_FINISHED && it.value == json!({ "version": 1 }));
+    let times = events.iter().filter(is_told).count();
+    assert!(times < 2, "it is told {times} times");
+    times == 1
 }
 
 fn run_error(events: &[Event]) -> Option<String> {
@@ -551,6 +568,18 @@ async fn paint(page: &mut SurfacePage) -> Vec<Event> {
 
 async fn say(page: &mut SurfacePage, words: &str) -> Vec<Event> {
     page.run(page.saying(words)).await.expect("a run")
+}
+
+/// The same, on a page that may come before the server has seen that the page of an open run has gone.
+async fn say_when_free(page: &mut SurfacePage, words: &str) -> Vec<Event> {
+    for _ in 0..500 {
+        match page.run(page.saying(words)).await {
+            Ok(events) => return events,
+            Err(busy) => assert_eq!(busy.code, "THREAD_BUSY"),
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("the run does not end");
 }
 
 #[tokio::test]
@@ -2263,18 +2292,38 @@ async fn a_page_that_was_loaded_again_in_the_middle_of_a_drawing_hears_that_it_w
         () = app.shown.pass() => {}
     }
     let mut other = server.tab("ann", "week").await;
-    let events = loop {
-        match other.run(other.saying("Eggs")).await {
-            Ok(events) => break events,
-            Err(busy) => assert_eq!(busy.code, "THREAD_BUSY"),
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    };
+    let events = say_when_free(&mut other, "Eggs").await;
     assert!(told_not_finished(&events) && refused(&events).is_empty());
     assert_eq!(kinds(&events).last().unwrap(), "RUN_FINISHED");
     assert_eq!(other.surface_ids().collect::<Vec<_>>(), ["orders"]);
     assert_eq!(rows(&other), ["Milk", "Eggs"]);
     assert!(!told_not_finished(&add(&mut other, "Tea").await));
+
+    // Where the person asks for the plan again and gets it, whole, there is nothing to tell: neither then nor later. The
+    // same where the screen makes it. A model that fails leaves nothing of it, and then the person hears.
+    for (words, answers, is_told) in [
+        ("plan", vec![], false),
+        ("a plan by hand", vec![], false),
+        ("plan, if you can", vec![new_plan(true); 3], true),
+    ] {
+        app.leaves_a_half.store(true, Ordering::Relaxed);
+        let mut tab = server.tab("ann", words).await;
+        let request = tab.saying("plan");
+        tokio::select! {
+            ended = tab.run(request) => panic!("the plan is never finished: {ended:?}"),
+            () = app.shown.pass() => {}
+        }
+        app.leaves_a_half.store(false, Ordering::Relaxed);
+        *app.answers.lock().unwrap() = answers;
+        let mut again = server.tab("ann", words).await;
+        let events = say_when_free(&mut again, words).await;
+        assert_eq!(kinds(&events).last().unwrap(), "RUN_FINISHED", "{words}");
+        // The half has gone all the same. A model that fails takes away what it wrote as well.
+        assert_eq!(taken_away(&events)[0], "plan", "{words}");
+        assert_eq!(told_not_finished(&events), is_told, "{words}");
+        assert_eq!(again.surface_ids().any(|id| id == "plan"), !is_told);
+        assert!(!told_not_finished(&paint(&mut again).await), "{words}");
+    }
 }
 
 #[tokio::test]

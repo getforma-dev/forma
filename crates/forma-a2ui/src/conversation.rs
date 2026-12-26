@@ -95,8 +95,8 @@ use crate::validate::Validator;
 pub const REFUSED: &str = "forma.conversation.refused";
 
 /// The name of the custom event that says that this run took away a surface that an earlier run began to write and never
-/// ended, because nothing on it could be used. Its value is `{"version": 1}`. What this run was asked for was done all the
-/// same. The page tells the person.
+/// ended, because nothing on it could be used, and did not write it anew. Its value is `{"version": 1}`, and it comes once,
+/// at the end of the run. What this run was asked for was done all the same. The page tells the person.
 pub const NOT_FINISHED: &str = "forma.conversation.not_finished";
 
 /// The name under which a thread keeps the ids of the surfaces that its screen made last, for a run or for a
@@ -426,6 +426,9 @@ pub struct Turn<'a, C: Conversation> {
     /// The surfaces that an earlier run began to write and never ended, and one that only the page has, until this
     /// one takes them away.
     unwritten: Vec<String>,
+    /// Those that an earlier run began and this one took away, until this one writes them to their end: see
+    /// [`NOT_FINISHED`].
+    unfinished: Vec<String>,
     /// Whether `show` was called, and whether it worked.
     has_tried: bool,
     has_shown: bool,
@@ -549,7 +552,7 @@ impl<C: Conversation> Turn<'_, C> {
         // Not one that only the page has: the press on it was refused, and the person hears that.
         let halves = self.surfaces.unwritten();
         let is_half = |id: &String| self.unwritten.contains(id) && halves.contains(id);
-        let has_half = gone.iter().any(is_half);
+        let taken: Vec<String> = gone.iter().filter(|id| is_half(id)).cloned().collect();
         for id in &gone {
             updates.push(self.surfaces.remove(id));
         }
@@ -575,14 +578,12 @@ impl<C: Conversation> Turn<'_, C> {
         self.settled.clone_from(&state);
         self.saved = Some(state);
         self.unwritten.clear();
+        self.unfinished.extend(taken);
+        self.unfinished.retain(|id| !made.contains(id));
         let had = std::mem::replace(&mut self.screen, made);
         self.look_at_entered(&screen, &had);
         for update in lost.into_iter().chain(updates) {
             update.send(&mut self.run).await?;
-        }
-        if has_half {
-            let told = json!({ "version": 1 });
-            self.run.custom(NOT_FINISHED, told).await?;
         }
         for id in gone {
             self.sent.remove(&id);
@@ -745,6 +746,10 @@ impl<C: Conversation> Turn<'_, C> {
     /// When the rest does not fit into one event, or the run cannot be written.
     pub async fn written(&mut self, surface_id: &str, page: &Validator) -> Result<(), Failed> {
         let rest = self.surfaces.written(page, surface_id)?;
+        // Not after a model that failed and left nothing of it.
+        if page.surface(surface_id).is_some() {
+            self.unfinished.retain(|id| id != surface_id);
+        }
         self.surfaces.keep(&mut self.run);
         Ok(rest.send(&mut self.run).await?)
     }
@@ -794,7 +799,10 @@ impl<C: Conversation> Turn<'_, C> {
                 is_said = true;
                 self.run.fail(REPLY_FAILED, "REPLY_FAILED").await.map(drop)
             }
-            Ok(()) => finish(self.run, self.refused, self.questions).await,
+            Ok(()) => {
+                let is_unfinished = !self.unfinished.is_empty();
+                finish(self.run, is_unfinished, self.refused, self.questions).await
+            }
         };
         match ended {
             Ok(()) | Err(RunError::Sink(ThreadSinkError::Page(_) | ThreadSinkError::Over)) => {}
@@ -808,12 +816,17 @@ impl<C: Conversation> Turn<'_, C> {
     }
 }
 
-/// Ends a run in order: with what was not done, for the person, and with the questions.
+/// Ends a run in order: with what an earlier one left unfinished and what was not done, for the person, and with the
+/// questions.
 async fn finish(
     mut run: Run<ThreadSink>,
+    is_unfinished: bool,
     refused: Vec<&'static str>,
     questions: Vec<Interrupt>,
 ) -> Result<(), RunError<ThreadSinkError>> {
+    if is_unfinished {
+        run.custom(NOT_FINISHED, json!({ "version": 1 })).await?;
+    }
     for code in refused {
         let told = json!({ "version": 1, "code": code });
         run.custom(REFUSED, told).await?;
@@ -1175,6 +1188,7 @@ impl<C: Conversation> Conversations<C> {
                 page,
                 run,
                 unwritten,
+                unfinished: Vec::new(),
                 surfaces,
                 app: &*app,
                 sent: BTreeMap::new(),
