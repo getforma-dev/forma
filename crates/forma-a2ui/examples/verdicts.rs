@@ -6,14 +6,15 @@
 //! | `{ "catalogs": [document] }` | `null`. The messages after it are judged with these |
 //! | `{ "messages": [message] }` | For each settings why every message is refused, or `null`, and what the surfaces hold in the end |
 //! | `{ "pattern": text }` | Why the pattern is refused, or `null` |
+//! | `{ "markdown": text }` | What the text is when it is read as Markdown: the tree of a page's reader |
 //! | `{ "state": value, "patch": [operation], "result": value }` | Whether the patch applies and gives this result |
 
 use std::io::{self, BufRead, Write};
 use std::sync::Arc;
 
 use forma_a2ui::{
-    check_pattern, read_older_keys, refusal_of, Catalog, Scope, SurfaceState, ValidationConfig,
-    Validator,
+    check_pattern, markdown_tree, read_older_keys, refusal_of, Catalog, Scope, SurfaceState,
+    ValidationConfig, Validator,
 };
 use forma_ag_ui::Sequencer;
 use serde_json::{json, Map, Value};
@@ -79,6 +80,8 @@ fn main() -> io::Result<()> {
             })
         } else if let Some(pattern) = input["pattern"].as_str() {
             json!(check_pattern(pattern).err().map(|refusal| refusal.word()))
+        } else if let Some(text) = input["markdown"].as_str() {
+            markdown_tree(text)
         } else {
             json!(patched(&input["state"], &input["patch"], &input["result"]))
         };

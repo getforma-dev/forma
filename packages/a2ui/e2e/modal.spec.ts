@@ -615,6 +615,17 @@ test('a trigger that is no button is one for the keyboard, for as long as it is 
   await expect(page.getByRole('button', { name: 'Read on' })).toHaveAttribute('tabindex', '0');
 });
 
+test('the name of a dialog that a text opens has the words of its blocks apart, as it has them for a button', async ({ page }) => {
+  await draw(page, [modal('root', 'open', 'body'), text('open', '## Details\n\nSee what\nis *in* it\n\n- one\n- two'), text('body', 'All of it')]);
+  await expect(page.locator('.a2ui-modal-trigger :is(h2, p, li)')).toHaveCount(4);
+  await page.locator('.a2ui-modal-trigger').click();
+  await expect(page.locator('dialog')).toHaveAttribute('aria-label', 'Details See what is in it one two');
+  await page.keyboard.press('Escape');
+  await send(page, ...button('open', '## Details\n\nSee it'));
+  await page.getByRole('button', { name: 'Details See it' }).click();
+  await expect(page.locator('dialog')).toHaveAttribute('aria-label', 'Details See it');
+});
+
 test('a dialog that is opened by what opens another dialog is one thing to press, whichever of the two was looked at first', async ({ page }) => {
   await draw(page, [modal('root', 'inner', 'body'), text('body', 'All of it')]);
   const triggers = (): Promise<(string | null)[]> => page.evaluate(() => globalThis.stage.findAll('.a2ui-modal-trigger').map(each => each.getAttribute('role')));

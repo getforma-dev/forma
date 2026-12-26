@@ -1,6 +1,6 @@
 // AS-1: whatever an agent writes, a page shows it as characters.
 import { afterEach, expect, it } from 'vitest';
-import { basicCatalog, createBasicCatalog, richText } from '../../src/basic.js';
+import { basicCatalog, createBasicCatalog, plainText } from '../../src/basic.js';
 import { openScreen } from '../../src/testing.js';
 import catalog from '../../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json' with { type: 'json' };
 
@@ -35,9 +35,9 @@ function valueOf(name: string, schema: Schema): unknown {
 const settingsOf = (schema: Schema): Record<string, Schema> => Object.assign({}, schema.properties, ...(schema.allOf ?? []).map(settingsOf));
 
 const drawn = Object.keys(components).filter(name => basicCatalog.components[name]?.impl !== undefined).map((name): [string, typeof basicCatalog] => [name, basicCatalog]);
-const rich = createBasicCatalog({ components: { Text: { impl: richText } } });
+const plain = createBasicCatalog({ components: { Text: { impl: plainText } } });
 
-it.each([...drawn, ['Text', rich] as [string, typeof basicCatalog]])('hostile markup in every string setting of %s stays text', async (name, catalog) => {
+it.each([...drawn, ['Text', plain] as [string, typeof basicCatalog]])('hostile markup in every string setting of %s stays text', async (name, catalog) => {
   const settings = Object.fromEntries(Object.entries(settingsOf(components[name as never])).map(([key, schema]) => [key, valueOf(key, schema)]).filter(([, value]) => value !== undefined));
   const screen = openScreen(catalog);
   // An error that the page reports fails this. Not every component has a place for the words, so nothing says that the surface is whole.

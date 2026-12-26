@@ -132,12 +132,16 @@ test.describe('what reads a pattern', () => {
 
   test('is in none of the files that a page loads first, and a page without a pattern never asks for it', async ({ page }) => {
     const built = await (await open(page, 10), files!);
-    const first = [...built].filter(([name]) => !/^(?:regex|icons|catalog)-/.test(name)).map(([, text]) => text).join('');
+    const first = [...built].filter(([name]) => !/^(?:regex|date|icons|catalog)-/.test(name)).map(([, text]) => text).join('');
     const later = [...built].find(([name]) => name.startsWith('regex-'))?.[1] ?? '';
     // What only the matcher has: the standard's words for a pattern that it refuses.
     for (const word of ['NESTED_QUANTIFIER', 'UNSUPPORTED_SYNTAX', 'refuses its pattern']) expect([word, first.includes(word), later.includes(word)]).toEqual([word, false, true]);
     // It is all of its file: nothing that it shares with the page is a second file for every page.
     expect(later).not.toMatch(/\bimport\b/);
+    // What writes a date is such a file too, which a page asks for with its first date.
+    const dates = [...built].find(([name]) => name.startsWith('date-'))?.[1] ?? '';
+    expect(['dayPeriod', first.includes('dayPeriod'), dates.includes('dayPeriod')]).toEqual(['dayPeriod', false, true]);
+    expect(dates).not.toMatch(/\bimport\b/);
     expect([...built.keys()].filter(name => name.startsWith('chunk'))).toEqual([]);
 
     const asked = await open(page, 10);
@@ -147,7 +151,8 @@ test.describe('what reads a pattern', () => {
     await page.getByRole('button', { name: 'Send' }).click();
     await expect.poll(() => page.evaluate(() => app.actions)).toEqual(['go']);
     await expect(page.locator('svg path').last()).toHaveAttribute('d', /^M/);
-    expect(asked).toEqual(['icons']);
+    // The page has a date and an icon, and asks for what writes the one and draws the other.
+    expect(asked).toEqual(['date', 'icons']);
   });
 
   test('is let in by the policy of a forma-server page, whose scripts carry a nonce', async ({ page, problems }) => {
@@ -303,14 +308,14 @@ test.describe('what reads a pattern', () => {
     expect(asked).toEqual(['regex']);
   });
 
-  test('a page that arrived drawn without a pattern takes over at once and asks for nothing', async ({ page }) => {
+  test('a page that arrived drawn without a pattern takes over without it, and asks for nothing of a pattern', async ({ page }) => {
     const asked = await open(page, 'never', await served(page, PLAIN));
-    // The same call: no surface names the function, so there is nothing to wait for.
+    // The same call: no surface names the function, so it waits for what writes the date of this one alone.
     const taken = await page.evaluate(() => app.takeOver(true));
     expect(taken).toEqual({ refusal: null, nodes: taken.kept, kept: taken.kept });
     await expect(page.locator('[data-a2ui-id=when]')).toHaveText('2026');
     await expect(page.locator('svg path').last()).toHaveAttribute('d', /^M/);
-    expect(asked).toEqual(['icons']);
+    expect(asked).toEqual(['date', 'icons']);
   });
 
   test('a page that arrived drawn with one block that nests too deep refuses that frame alone, asks for nothing on its account, and takes the others over', async ({ page }) => {
@@ -329,7 +334,7 @@ test.describe('what reads a pattern', () => {
     });
     const deep = `${'['.repeat(5_000)}${JSON.stringify(ZIP)}${']'.repeat(5_000)}`;
     const frame = `<section class="a2ui-surface" data-a2ui-surface="deep"><p class="a2ui-surface-label">A2UI</p><div class="a2ui-surface-content"></div><script type="application/json">{"v":1,"messages":[{"version":"1.0","createSurface":{"surfaceId":"deep","catalogId":"${BASIC}","dataModel":${deep}}}]}</script></section>`;
-    for (const [html, files] of [[plain, ['icons']], [ruled, ['regex']]] as const) {
+    for (const [html, files] of [[plain, ['date', 'icons']], [ruled, ['regex']]] as const) {
       const asked = await open(page, 10, frame + html);
       await page.evaluate(() => app.takeOver(true));
       expect(await page.evaluate(() => app.refusals)).toEqual(['messages', null]);

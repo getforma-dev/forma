@@ -20,10 +20,10 @@ export function createCatalog({ id, schema, components, functions = {}, document
   return {
     id, protocolVersion: '1.0', functions, document,
     components: Object.fromEntries(Object.entries(components).map(([name, parts]): [string, ComponentEntry<ComponentImplementation>] => {
-      const { at, allowedParents, allowedChildren } = parts;
+      const { at, allowedParents, allowedChildren, phrasing } = parts;
       const impl = drawnBy(parts);
       // A component that draws itself has no view for a server (docs/design/agent-ui/SSR.md section 2).
-      return [name, { table: { schema, at, ...(allowedParents && { allowedParents }), ...(allowedChildren && { allowedChildren }) }, ...(impl && { impl }), ...(impl && !('draw' in parts) && { browserOnly: true }) }];
+      return [name, { table: { schema, at, ...(allowedParents && { allowedParents }), ...(allowedChildren && { allowedChildren }) }, ...(impl && { impl }), ...(impl && !('draw' in parts) && { browserOnly: true }), phrasing }];
     })),
   };
 }
@@ -48,7 +48,8 @@ export const messagesOf = (props: object): Messages | undefined => contextOf(pro
 /** What an instance draws with, for a view that the package brings. */
 export const contextOf = (props: object): RenderContext => (props as { readonly [SELF]: Self })[SELF].context;
 
-function compiled(schema: Schema, parts: ComponentParts<never>): ComponentImplementation {
+/** What draws a view of the generator, for whoever names it as an `impl`. */
+export function compiled(schema: Schema, parts: ComponentParts<never>): ComponentImplementation {
   const { at, draw, on, inside = {}, state = {}, derive = {}, first = {}, later = {} } = parts;
   const { p: settings = {} } = schema[at] ?? {};
   /** What is in each list that a rule asked about. A list that a view reads is another one when it holds something else. */

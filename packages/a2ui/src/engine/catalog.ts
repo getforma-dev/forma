@@ -27,6 +27,8 @@ export interface ComponentEntry<I = unknown> {
    * drawing over keeps that box until it has, and draws the component then.
    */
   readonly browserOnly?: boolean | undefined;
+  /** True for a component whose children stand where HTML takes no block, as in a `button`. */
+  readonly phrasing?: boolean | undefined;
   readonly metadata?: Metadata;
 }
 

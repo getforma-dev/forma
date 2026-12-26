@@ -32,8 +32,10 @@ test('the compiled views of the workshop catalog are what its sources compile to
   for (const name of names) assert(readFileSync(join(VIEWS, `${name}.ir`)).equals(modules.get(name)), `${name}.ir is not the module of ${name}.tsx: write the views again`);
 });
 
-test('a page in English writes the texts that the reader of the evaluation is held to', () => {
+test('a page in English writes the texts that the reader of the evaluation is held to', async () => {
   const { data, texts } = json(resolve(ROOT, 'evals/agent-ui/formats.json'));
+  // What writes a date is a file that a page loads with its first date. This asks what it writes, so it is here first.
+  await basicCatalog.functions.formatDate.load();
   const processor = new MessageProcessor({ catalogs: [basicCatalog], locale: 'en-US', timeZone: 'UTC' });
   processor.processMessages({ version: '1.0', createSurface: { surfaceId: 's', catalogId: basicCatalog.id, components: [{ id: 'root', component: 'Column', children: [] }], dataModel: data } });
   const surface = processor.surface('s');

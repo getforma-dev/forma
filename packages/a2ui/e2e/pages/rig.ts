@@ -1,7 +1,7 @@
 // The page of the renderer's tests: a processor, a place to draw in, and a count of what the DOM was asked to do.
 import * as core from '@getforma/core';
 import { renderInterrupts } from '../../src/approvals.js';
-import { basicCatalog, createBasicCatalog, richText } from '../../src/basic.js';
+import { basicCatalog, createBasicCatalog, plainText } from '../../src/basic.js';
 import { MessageProcessor, mountSurface, renderStatuses, renderSurfaces, STRICT_VALIDATION, type A2uiReport, type MountOptions, type SurfaceModel, type SurfaceView, type UserAction } from '../../src/index.js';
 import { createView, drawRoot, type Instance, type Position } from '../../src/renderer/kernel.js';
 import type { ComponentImplementation } from '../../src/renderer/types.js';
@@ -64,9 +64,9 @@ const withBasic = (catalog: typeof basicCatalog): typeof basicCatalog => ({ ...c
 const controls = withBasic(controlsCatalog);
 const figures = withBasic(reportsCatalog);
 
-/** The Basic Catalog as a page has it that draws Markdown, and brings one icon of its own. */
+/** The Basic Catalog as a page has it that shows a text as it is written, and brings one icon of its own. */
 const replaced = {
-  ...createBasicCatalog({ components: { Text: { impl: richText }, Icon: { later: { path: ({ name }: { name?: string }) => (name === 'home' ? 'M4 4h16v16H4z' : '') } } } }),
+  ...createBasicCatalog({ components: { Text: { impl: plainText }, Icon: { later: { path: ({ name }: { name?: string }) => (name === 'home' ? 'M4 4h16v16H4z' : '') } } } }),
   id: 'https://example.com/catalogs/replaced/v1/catalog.json',
 };
 
@@ -74,6 +74,7 @@ const replaced = {
 // starts with it there: it is part of this one script, and arrives before the first test looks. A page that waits
 // for it has its own tests in e2e/pattern-file.spec.ts.
 void basicCatalog.functions.regex?.load?.();
+void basicCatalog.functions.formatDate?.load?.();
 
 const catalogs = [ownCatalog, basicCatalog, replaced, controls, figures];
 /** A page that arrives with its surfaces drawn by a server: what the server sends, and what `hydrateSurfaces` makes of it. */

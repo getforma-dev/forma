@@ -73,10 +73,10 @@ export function emitPage({ id, components }: ReadCatalog, { header, runtime, typ
   const own = typeof rows !== 'string';
 
   const parts = components.map(component => {
-    const { name, settings, derived, state, keys, exports, pending, browserOnly, allowedParents, allowedChildren } = component;
+    const { name, settings, derived, state, keys, exports, pending, browserOnly, phrasing, allowedParents, allowedChildren } = component;
     const place = placeName(`${name}Component`);
     const limits = Object.entries({ allowedParents, allowedChildren }).flatMap(([limit, all]) => (all ? [`${limit}: [${all.map(literal).join(', ')}]`] : []));
-    const placed = [`at: ${own ? rows.table.definitions.get(`${name}Component`) : place}`, ...limits];
+    const placed = [`at: ${own ? rows.table.definitions.get(`${name}Component`) : place}`, ...limits, ...(phrasing ? ['phrasing: true'] : [])];
     if (pending) return `    ${name}: { ${placed.join(', ')} },\n`;
     if (browserOnly) return `    ${name}: { ${[...placed, `impl: ${name}`].join(', ')} },\n`;
 

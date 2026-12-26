@@ -202,7 +202,7 @@ test.describe('what every row of a template asks for again has a bound on the su
     expect(seen).toEqual([10_000, [], ['o9999'], [], ['8999'], 1]);
   });
 
-  for (const catalog of ['basicCatalog', 'replaced'] as const) test(`the text of one large object: 9,998 rows that show it make it once for all, and once more when it changes (${catalog === 'replaced' ? 'rich text' : 'plain text'})`, async ({ page }) => {
+  for (const catalog of ['basicCatalog', 'replaced'] as const) test(`the text of one large object: 9,998 rows that show it make it once for all, and once more when it changes (${catalog === 'replaced' ? 'plain text' : 'rich text'})`, async ({ page }) => {
     const seen = await page.evaluate(async ({ rows, catalog }) => {
       const { messages } = rig;
       const set = rig.stage();

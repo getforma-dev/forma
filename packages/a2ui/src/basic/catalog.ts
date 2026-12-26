@@ -28,6 +28,8 @@ export default fromDocument(document, {
       wrong: inPage(false), problem: inPage(''), advice: inPage(''), quiet: inPage(''),
     },
   },
+  // HTML takes no heading and no list in a `button`.
+  Button: { phrasing: true },
   Icon: { derive: { path: inPage('') } },
   // An image without the attribute is read out by its address.
   Image: { derive: { alt: inPage('') } },

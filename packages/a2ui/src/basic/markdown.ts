@@ -47,7 +47,8 @@ export function readMarkdown(text: string, made: () => void): Nodes {
       endLists();
       const code: string[] = [];
       while (++at < all.length && !(FENCE.exec(all[at]!)?.[1]?.startsWith(fence) && /^[`~]+$/.test(all[at]!.trim()))) code.push(all[at]!);
-      blocks.push(element('pre', [element('code', [code.join('\n')])]));
+      // A block without a line holds no text, so that a page and a server have the same nodes in it.
+      blocks.push(element('pre', [element('code', [code.join('\n')].filter(Boolean))]));
       continue;
     }
     if (line.trim() === '') {
@@ -119,7 +120,8 @@ interface Open {
 
 /** The address of a link or of a picture, right after its text. It is not used. */
 const TARGET = /\]\((?:[^()\s]|\([^()\s]*\))*(?:[ \t]+"[^"]*")?\)/y;
-const WORD = /[\p{L}\p{N}]/u;
+/** A letter or a digit, by the property that the standard library of Rust has too: a server reads the same. */
+const WORD = /[\p{Alpha}\p{N}]/u;
 const SPACE = /\s/;
 
 function readInline(text: string, element: (tag: Tag, nodes: Nodes) => MarkdownElement): Nodes {
@@ -245,7 +247,7 @@ function readInline(text: string, element: (tag: Tag, nodes: Nodes) => MarkdownE
 }
 
 /** Adds nodes, with one text where two meet. */
-function append(nodes: Nodes, more: Nodes): void {
+export function append(nodes: Nodes, more: Nodes): void {
   for (const node of more) {
     const last = nodes.at(-1);
     if (typeof node === 'string' && typeof last === 'string') nodes[nodes.length - 1] = last + node;

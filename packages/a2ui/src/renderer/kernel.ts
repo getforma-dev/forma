@@ -80,6 +80,8 @@ export interface Held extends Instance {
   readonly property: string;
   /** Levels below the root. */
   readonly depth: number;
+  /** HTML takes no block in it: its component says so of its children, or one around it does. */
+  readonly phrasing: boolean | undefined;
   state: InstanceState;
   /** Something else must be drawn in its place: it failed and the agent has sent its component again since, or it was left out while the page took over what a server drew. */
   mended: boolean;
@@ -439,7 +441,7 @@ function instanceOf({ surface, bounds, adopting }: View, parent: Held | undefine
   // has no view. Its row is then of no run, which makes the key `~Type:id`, and it is made anew when the page has taken over.
   const waits = untrack(adopting) && (state !== 'resolved' || !!entry?.browserOnly);
   return {
-    key, round: waits ? '' : round, componentId: id, type, catalog, scope, suffix, parent, property, depth, state,
+    key, round: waits ? '' : round, componentId: id, type, catalog, scope, suffix, parent, property, depth, state, phrasing: parent?.phrasing || entry?.phrasing,
     mended: waits, released: false, holds, positions: new Map(), releases: new Set(),
   };
 }

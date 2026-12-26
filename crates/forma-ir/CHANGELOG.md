@@ -5,6 +5,13 @@
 - FORMA-527: a component that a caller arranges with `walk_children` prints no
   warning for a server slot without a value. There it is a setting that nobody
   sent. A page warns as before, because there its handler may have a bug.
+- FORMA-622: `Component::written`, for a slot whose text the caller has read
+  into elements. Where the module writes the slot as text, the walk writes the
+  caller's `Piece`s and no marker: an element that opens, a text, the end of
+  the last element. Only the 14 elements of `Piece::ELEMENTS` are taken, what
+  was opened has to be closed, each attribute goes through the attribute
+  writer, each text is escaped, and each counts as a node. Empty unless set:
+  a page, and an arrangement without it, is written as before.
 - FORMA-513: `Component::holds_empty_texts`, `true` unless set. Without it
   nothing stands in the place of an empty text of a component that a caller
   arranges, so the page's script puts the text node there before adoption. A

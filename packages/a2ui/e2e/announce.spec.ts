@@ -369,7 +369,7 @@ test('of a long text without spaces a person hears what was added too', async ({
 
 test('of a long rich text that goes on a person hears what was added', async ({ page }) => {
   const start = `${'An answer that is written while a person waits for it. '.repeat(25)}It sto`;
-  await draw(page, [text('root', at('/t'), live('polite'))], { t: `# Title\n\n${start}` }, { catalog: 'replaced' });
+  await draw(page, [text('root', at('/t'), live('polite'))], { t: `# Title\n\n${start}` });
   await page.clock.runFor(10_000);
   await heard(page);
   let now = `# Title\n\n${start}`;

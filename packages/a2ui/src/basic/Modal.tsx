@@ -21,9 +21,9 @@ export const on: ModalHandlers = {
     // While the dialog is open, it is the element that the handlers hear.
     if (key === 'close') (own as HTMLDialogElement).close();
     if (key !== 'open') return;
-    // Its name is the label that the agent gave it, or else what the person pressed. Not by `aria-labelledby`: Chrome reads nothing out of what cannot be reached.
-    const trigger = own.querySelector(':scope > .a2ui-modal-trigger') as Element;
-    set('title', titleOf(props, own, own.getAttribute('aria-label') || trigger.querySelector('[aria-label]')?.getAttribute('aria-label') || trigger.textContent?.trim().slice(0, 200) || trigger.querySelector('img')?.alt));
+    // Its name is the label that the agent gave it, or else what the person pressed. Not by `aria-labelledby`: Chrome reads nothing out of what cannot be reached. `innerText` keeps the words of two blocks apart, and `textContent`, for a DOM without layout such as jsdom, does not.
+    const trigger = own.querySelector(':scope > .a2ui-modal-trigger') as HTMLElement;
+    set('title', titleOf(props, own, own.getAttribute('aria-label') || trigger.querySelector('[aria-label]')?.getAttribute('aria-label') || (trigger.innerText ?? trigger.textContent).trim().replace(/\s+/g, ' ').slice(0, 200) || trigger.querySelector('img')?.alt));
     set('open', true);
     openDialog(own.querySelector(':scope > dialog'));
   },

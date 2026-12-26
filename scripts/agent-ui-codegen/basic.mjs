@@ -25,6 +25,12 @@ const COMMAND = 'node scripts/agent-ui-codegen/basic.mjs';
 const FOLDER = 'packages/a2ui/src';
 const DOCUMENT = A2UI.documents.find(({ file }) => file === CATALOG_FILE).path;
 
+/**
+ * The text settings that a server writes as Markdown (D60). A note of this catalog alone, and none that a declaration can
+ * have: the page has to draw the same elements, and only the package's own Text does (`basic/rich-text.ts`).
+ */
+const MARKDOWN = { Text: ['text'] };
+
 /** The files as `path -> text`, with paths relative to `root`, from the drawing notes and the catalog document of `root`. */
 export function generateBasic(root = REPOSITORY, document = documentOf(root)) {
   const header = headerOf(A2UI, root, COMMAND);
@@ -32,7 +38,7 @@ export function generateBasic(root = REPOSITORY, document = documentOf(root)) {
   const texts = {
     'basic-props.ts': `${header}\nimport type { Handlers, PageLocale } from '../renderer/parts.js';\n\n${emitProps(read.components)}`,
     'basic-page.ts': emitPage(read, { header, runtime: '../renderer/parts.js', types: './basic-props.js', views: '../basic', document: `../../../../${A2UI.vendor}/${DOCUMENT}`, rows: './basic-schema.js' }),
-    'basic-server.json': emitServer(read.components),
+    'basic-server.json': emitServer(read.components.map(each => (Object.hasOwn(MARKDOWN, each.name) ? { ...each, drawing: { ...each.drawing, markdown: MARKDOWN[each.name] } } : each))),
     'basic-instructions.md': emitInstructions(read.document),
   };
   return new Map(BASIC_FILES.map(file => [`${A2UI.typescript}/${file}`, texts[file]]));

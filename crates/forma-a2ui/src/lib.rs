@@ -76,6 +76,7 @@ mod diff;
 pub mod eval;
 mod evaluator;
 mod generated;
+mod markdown;
 pub mod pointer;
 mod regex;
 mod returned_data;
@@ -100,6 +101,7 @@ pub use check::{
 pub use diff::{diff, Difference};
 pub use evaluator::Reference;
 pub use generated::{check as table, schema, types};
+pub use markdown::markdown_tree;
 pub use regex::{check_pattern, PatternRefusal};
 pub use returned_data::read_data_model;
 pub use surface::Surface;
