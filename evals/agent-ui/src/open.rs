@@ -8,6 +8,9 @@
 //! | The template of a list | Its component once for each row, each with an id of its own |
 //! | A path inside a row | The whole path |
 //! | `formatNumber`, `formatCurrency`, `formatDate`, `pluralize` and `formatString` | The text that a page writes |
+//!
+//! A component of a second catalog stands as it is, with its `@catalogId`: a `Table` or a `Figure` of the catalog
+//! "Forma Data" is read from what the server writes for it, in `screen.rs`.
 
 use std::sync::Arc;
 
@@ -37,7 +40,9 @@ pub struct Open {
     pub components: Vec<Value>,
     rules: Vec<Rule>,
     data: Value,
+    /// The catalogs of the page, and the id of the surface's own.
     catalogs: Vec<Arc<Catalog>>,
+    default: String,
 }
 
 /// Where a component is drawn: at the top, or in a row of a list.
@@ -61,12 +66,13 @@ impl Row {
 }
 
 impl Open {
-    pub fn of(surface: &SurfaceState, catalog: &Arc<Catalog>) -> Self {
+    pub fn of(surface: &SurfaceState, catalogs: &[Arc<Catalog>]) -> Self {
         let mut open = Self {
             components: Vec::new(),
             rules: Vec::new(),
             data: surface.data(),
-            catalogs: vec![catalog.clone()],
+            catalogs: catalogs.to_vec(),
+            default: surface.catalog_id().unwrap_or_default().to_owned(),
         };
         let top = Row {
             path: "/".to_owned(),
@@ -83,10 +89,7 @@ impl Open {
         let Some(sent) = surface.component(id) else {
             return;
         };
-        let named = references(
-            sent,
-            &Scope::new(&self.catalogs, Some(self.catalogs[0].id())),
-        );
+        let named = references(sent, &Scope::new(&self.catalogs, Some(&self.default)));
         let mut component = self.written(sent, row);
         component["id"] = json!(format!("{id}{}", row.ending));
         let mut below = Vec::new();
@@ -213,7 +216,7 @@ impl Open {
     fn evaluated<T>(&self, work: impl FnOnce(&Evaluation<'_>) -> T) -> T {
         work(&Evaluation {
             data: &self.data,
-            catalogs: Scope::new(&self.catalogs, Some(self.catalogs[0].id())),
+            catalogs: Scope::new(&self.catalogs, Some(&self.default)),
             path: "/",
             index: None,
             budget: &Budget::new(),

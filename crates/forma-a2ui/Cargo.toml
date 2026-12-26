@@ -141,6 +141,10 @@ required-features = ["agent"]
 name = "agent_evals"
 required-features = ["agent", "ssr"]
 
+[[test]]
+name = "agent_evals_data"
+required-features = ["agent", "ssr"]
+
 # The recorder of `evals/agent-ui`. It is an example of this crate so that every check of the crate compiles it.
 [[example]]
 name = "record_surfaces"

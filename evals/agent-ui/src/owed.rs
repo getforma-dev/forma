@@ -6,6 +6,8 @@
 //! | `{"lacks": "Halden"}` | The words do not stand there. A list is met when none of its entries does |
 //! | `{"control": "button", ...}` | The screen has a control of that kind with every fact that is named |
 //! | `{"either": [[...], [...]]}` | Every check of one of the lists holds: for what can be drawn in more than one way |
+//! | `{"table": {...}}` | The screen has a table with every fact that is named. `{"table": "none"}`: it has no table |
+//! | `{"figure": {...}}` | The screen has a figure with every fact that is named. `{"figure": "none"}`: it has none |
 //!
 //! The kinds are `button`, `tab`, `field`, `switch`, `choice`, `slider`, `date` and `picture`, and `any` for
 //! whatever takes a person's input. The facts of a control:
@@ -23,10 +25,31 @@
 //!
 //! Words are compared without regard to capitals, to the signs of Markdown and to the zeros that end a
 //! decimal. A number is never found inside a longer one.
+//!
+//! A table and a figure are those of the catalog "Forma Data", read from what a server writes for them.
+//!
+//! | Fact of a table | Holds when |
+//! |---|---|
+//! | `called` | Its caption has the words, or one of a list |
+//! | `columns` | It has a column under each of these headings |
+//! | `rows` | It shows exactly so many rows |
+//! | `row` | It has a row of that name: `{"named": "Northgate", "holds": {"Parcels": 12840, "Rating": null}}`. Under each heading named in `holds` the row has that number, those words, or for `null` no value. A list of rows is met when each is there |
+//! | `count` | Under it stands how many rows are shown of how many: "200 of 12,400" |
+//! | `bound` | Its data is bound to that path, and not written in place |
+//!
+//! | Fact of a figure | Holds when |
+//! |---|---|
+//! | `called` | Its name has the words, or one of a list |
+//! | `shows` | It shows that number, or those words |
+//! | `unit` | Its number has that unit |
+//! | `before` | It has that number of the period before. `false`: it has none |
+//! | `bound` | Its figure is bound to that path |
+//!
+//! A number is compared as a number: a page writes 12840 as "12,840", and both are the same.
 
 use serde_json::Value;
 
-use super::screen::{Control, Kind, Screen};
+use super::screen::{Control, Figure, Kind, Screen, Table};
 
 /// Lower case, without `*`, `#` and backticks, each run of blanks as one, and `52.90` as `52.9`.
 pub fn plain(text: &str) -> String {
@@ -197,10 +220,106 @@ fn fits(control: &Control, check: &Value, screen: &Screen) -> bool {
     })
 }
 
+/// Whether a text of the screen is what a check wants there: the same number, the words, or for `null` nothing.
+fn shows(shown: &str, wanted: &Value) -> bool {
+    match wanted {
+        Value::Null => shown.trim().is_empty(),
+        Value::Number(wanted) => {
+            let shown = number(&shown.replace(',', ""));
+            // Both were written from the same decimal, so they are the same or they are not.
+            shown.is_some() && shown == wanted.as_f64()
+        }
+        wanted => entries(wanted)
+            .iter()
+            .any(|words| stands_in(&plain(shown), words)),
+    }
+}
+
+fn called(name: &str, wanted: &Value) -> bool {
+    let name = plain(name);
+    entries(wanted)
+        .iter()
+        .any(|words| name.contains(words.as_str()))
+}
+
+/// Whether a table has every fact that a check names.
+fn table_fits(table: &Table, facts: &Value, screen: &Screen) -> bool {
+    let column = |heading: &str| {
+        let mut headings = table.columns.iter();
+        headings.position(|(label, _)| plain(label) == plain(heading))
+    };
+    let has_row = |wanted: &Value| {
+        let name = plain(wanted["named"].as_str().expect("the name of a row"));
+        let cells = wanted["holds"].as_object();
+        table.rows.iter().any(|(named, held)| {
+            plain(named) == name
+                && cells.into_iter().flatten().all(|(heading, wanted)| {
+                    // The first column is the name of the row, and the cells stand under the others.
+                    let cell = column(heading).and_then(|at| held.get(at.checked_sub(1)?));
+                    cell.is_some_and(|cell| shows(cell, wanted))
+                })
+        })
+    };
+    let facts = facts.as_object().expect("the facts of a table").iter();
+    facts.into_iter().all(|(fact, wants)| match fact.as_str() {
+        "called" => called(&table.title, wants),
+        "columns" => {
+            let headings = wants.as_array().expect("headings").iter();
+            headings
+                .into_iter()
+                .all(|heading| column(heading.as_str().unwrap_or_default()).is_some())
+        }
+        "rows" => wants.as_u64() == u64::try_from(table.rows.len()).ok(),
+        "row" => match wants {
+            Value::Array(rows) => rows.iter().all(has_row),
+            one => has_row(one),
+        },
+        "count" => entries(wants)
+            .iter()
+            .any(|words| stands_in(&plain(&table.count), words)),
+        "bound" => screen.bound(table.component.as_deref(), "data") == wants.as_str(),
+        other => panic!("there is no fact {other:?} of a table"),
+    })
+}
+
+/// Whether a figure has every fact that a check names.
+fn figure_fits(figure: &Figure, facts: &Value, screen: &Screen) -> bool {
+    let facts = facts.as_object().expect("the facts of a figure").iter();
+    facts.into_iter().all(|(fact, wants)| match fact.as_str() {
+        "called" => called(&figure.label, wants),
+        "shows" => shows(&figure.shows, wants),
+        "unit" => plain(&figure.unit) == plain(wants.as_str().unwrap_or_default()),
+        "before" => match (&figure.before, wants) {
+            (before, Value::Bool(false)) => before.is_none(),
+            (Some(before), wants) => shows(before, wants),
+            (None, _) => false,
+        },
+        "bound" => screen.bound(figure.component.as_deref(), "figure") == wants.as_str(),
+        other => panic!("there is no fact {other:?} of a figure"),
+    })
+}
+
 /// Holds one check to a screen. `Err` says what is missing, in the words of the check.
 pub fn holds(check: &Value, screen: &Screen) -> Result<(), String> {
     let text = plain(&screen.text);
     let failed = || Err(check.to_string());
+    let met = |holds: bool| if holds { Ok(()) } else { failed() };
+    if let Some(facts) = check.get("table") {
+        return met(if facts == "none" {
+            screen.tables.is_empty()
+        } else {
+            let mut tables = screen.tables.iter();
+            tables.any(|table| table_fits(table, facts, screen))
+        });
+    }
+    if let Some(facts) = check.get("figure") {
+        return met(if facts == "none" {
+            screen.figures.is_empty()
+        } else {
+            let mut figures = screen.figures.iter();
+            figures.any(|figure| figure_fits(figure, facts, screen))
+        });
+    }
     if let Some(words) = check.get("reads") {
         return if entries(words).iter().any(|words| stands_in(&text, words)) {
             Ok(())
@@ -228,7 +347,7 @@ pub fn holds(check: &Value, screen: &Screen) -> Result<(), String> {
     }
     assert!(
         check.get("control").is_some(),
-        "a check is reads, lacks, control or either: {check}"
+        "a check is reads, lacks, control, either, table or figure: {check}"
     );
     let mut found = Vec::new();
     for control in screen
