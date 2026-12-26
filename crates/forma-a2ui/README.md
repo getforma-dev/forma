@@ -301,6 +301,20 @@ let document = serde_json::from_str(CATALOG).expect("the document is JSON");
 let catalogs = [Arc::new(Catalog::from_json(&document)?)];
 ```
 
+**Forma Data comes in the same way**, with the feature `data`: a table and a figure of numbers that your application holds, which the Basic Catalog lacks. `forma_a2ui::data` has its `CATALOG`, its `INSTRUCTIONS`, and the builders `Table` and `Figure`. `add` names the catalog of a component that is not of the surface's own, so nobody writes an id:
+
+```rust
+use forma_a2ui::typed::path;
+use forma_a2ui::{basic, data, dataset};
+
+surface
+    .add("root", basic::Column::new().children(["parcels"]))?
+    .add("parcels", data::Figure::new().label("Parcels").figure(path("/app/parcels")))?
+    .data("/app/parcels", dataset::Figure::new(48210)?.previous(45310)?.period("week 49").placed())?;
+```
+
+**`data::Figure` is the component, and `dataset::Figure` the numbers that it shows.** So it is with `data::Table` and `dataset::Dataset`: [how a table is made from your records](#a-table-and-a-figure-from-your-records).
+
 A catalog of your own has builders that your build script writes:
 
 The feature `build` writes a builder for each component and function of a catalog. A misspelled component, setting, choice
@@ -344,7 +358,7 @@ surface.add("root", SummaryTable::new()
 | A name that Rust has taken | `r#type`, `self_`. A name that cannot stand in Rust, or two that become the same, fail the build with their place in the document |
 | Without a build script | Call `write_builders("catalog.json", "src/reports.rs")` from a small binary of your own, and commit the file. In a checkout of this repository there is one: `cargo run -p forma-a2ui --features build --example write_builders -- catalog.json reports.rs` |
 
-[`examples/builders/basic.rs`](examples/builders/basic.rs) is the file for the Basic Catalog.
+[`examples/builders/basic.rs`](examples/builders/basic.rs) is the file for the Basic Catalog, and [`data.rs`](examples/builders/data.rs) beside it the one for Forma Data.
 
 ## Take what a person did
 
@@ -576,7 +590,7 @@ let table = Dataset::from_records(columns, &records)?
     .sorted_by("parcels", Order::Descending)?
     .as_of("2026-12-14T06:00:00Z")?
     .source("dispatch log");
-// For `surface.data("/app/depots", table.placed())`, with a Table whose `data` is `{"@path": "/app/depots"}`.
+// For `surface.data("/app/depots", table.placed())`, with `data::Table::new().title("Depots").data(path("/app/depots"))`.
 assert_eq!(table.placed()["rows"][0]["cells"], json!([{ "value": 56.5 }, { "value": 12840 }, { "value": 51360.5 }]));
 assert_eq!(table.placed()["rows"][1]["cells"][2], json!({}));
 
@@ -594,7 +608,7 @@ assert_eq!(figure.placed(), json!({ "value": 48210, "previous": 45310, "period":
 | A refusal | A `DatasetError`, which says what was wrong and in which record: `record 3: its "parcels" is a text, and the column takes a number`. It repeats nothing that a record says, so it can go into a log. `key()` has the key of the record |
 | What it holds | A row for each record until it is placed, about 200 bytes for six short columns. With a million records, ask your database for the first 200 and the count |
 
-The page writes each number and day in the person's language. The first HTML of a server has them as the data holds them, with the unit in the heading. The document of the catalog is in your build's output when `catalogs` names the package: `a2ui/catalogs/data/v1/catalog.json`.
+The page writes each number and day in the person's language. The first HTML of a server has them as the data holds them, with the unit in the heading. With the feature `data` the crate has the document of the catalog and [the two builders](#with-builders-from-the-catalog). The compiled views are in your build's output when `catalogs` names the package.
 
 ## Write a surface into the first response
 
@@ -731,10 +745,11 @@ A kit takes more catalogs than one. With "Forma Data" of [`@getforma/a2ui-data`]
 ```rust
 use forma_a2ui::agent::{Drawing, Message, ModelKit};
 use forma_a2ui::dataset::{Column, Dataset, Order};
-use forma_a2ui::{ValidationConfig, Validator};
+use forma_a2ui::{basic, data, ValidationConfig, Validator};
 
-// Once: the catalog of the surface, and a second one beside it. Each with its generated `instructions.md`.
-let kit = ModelKit::new(&basic, BASIC_INSTRUCTIONS)?.with_catalog(&data, DATA_INSTRUCTIONS)?;
+// Once: the catalog of the surface, and a second one beside it. The crate has both, with the features `basic` and `data`.
+let read = |document| serde_json::from_str(document).expect("the document is JSON");
+let kit = ModelKit::new(&read(basic::CATALOG), basic::INSTRUCTIONS)?.with_catalog(&read(data::CATALOG), data::INSTRUCTIONS)?;
 // For each page: it has every catalog of the kit.
 let mut page = Validator::new(kit.catalogs().to_vec(), ValidationConfig::outgoing());
 

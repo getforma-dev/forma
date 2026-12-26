@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- The feature `data` (FORMA-635): the catalog Forma Data comes with the crate, as the Basic Catalog does with `basic`. `data::CATALOG` is its document, `data::INSTRUCTIONS` what a model is told of it, and `data::Table` and `data::Figure` are its builders. An application outside of this repository had none of the three. `data::Figure` is the component, and `dataset::Figure` the numbers that it shows.
 - **What few applications set is in `Setup::options`** (FORMA-634): `media_origins`, `time_zone`, `label_of` and `policy`. Write `options: Options::default()`, or `Options { time_zone: Some("Europe/Berlin"), ..Options::default() }`.
 - **`Setup::page` gives `Result<PageResponse, Box<RenderError>>`** (FORMA-634): `page: &|ctx| Ok(page.render(&Home {}, ctx)?)`. Clippy of Rust 1.97 called the error of the closure too large, and so whoever copied the line was told of a mistake.
 - `Options::label_of`: the label of one surface, by its id, as `labelOf` of the page has it (FORMA-629).

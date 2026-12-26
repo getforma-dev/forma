@@ -432,7 +432,7 @@ The package imports `@getforma/a2ui`, `@getforma/a2ui/define` and `@getforma/cor
 [ARCHITECTURE.md](ARCHITECTURE.md), D59, has the decisions. This is what an application writes, and what the build changed.
 
 ```rust
-let kit = ModelKit::new(&basic, BASIC_INSTRUCTIONS)?.with_catalog(&data, DATA_INSTRUCTIONS)?;   // once
+let kit = ModelKit::new(&basic, basic::INSTRUCTIONS)?.with_catalog(&data, data::INSTRUCTIONS)?;   // once
 let mut page = Validator::new(kit.catalogs().to_vec(), ValidationConfig::outgoing());           // for each page
 
 let table = Dataset::from_records(columns, &records)?.sorted_by("week", Order::Ascending)?;

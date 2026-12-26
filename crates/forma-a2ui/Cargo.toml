@@ -51,6 +51,8 @@ agent = ["eval"]
 build = []
 # The standard's Basic Catalog: its document, a builder for each of its components and functions, and the text for a model.
 basic = []
+# The catalog Forma Data: its document, a builder for its table and its figure, and the text for a model.
+data = []
 # Works out bindings, functions and check rules, with the values that a page gives them.
 eval = ["dep:ryu-js"]
 # Writes a checked surface as HTML, with the message that paints it beside it.
@@ -83,6 +85,14 @@ required-features = ["agui"]
 [[test]]
 name = "basic"
 required-features = ["basic"]
+
+[[test]]
+name = "data"
+required-features = ["data", "basic"]
+
+[[test]]
+name = "dataset"
+required-features = ["data"]
 
 [[test]]
 name = "testing"
@@ -138,7 +148,7 @@ required-features = ["agent"]
 
 [[test]]
 name = "agent_catalogs"
-required-features = ["agent"]
+required-features = ["agent", "basic", "data"]
 
 [[test]]
 name = "agent_stream"

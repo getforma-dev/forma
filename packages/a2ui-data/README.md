@@ -36,7 +36,8 @@ processor.onAction(action => { /* `sort_rows` and `more_rows` go to your server,
 // Then, as they arrive: processor.processMessages(messages);
 ```
 
-On the server, with [`forma-a2ui`](../../crates/forma-a2ui/README.md), ten lines:
+On the server, with [`forma-a2ui`](../../crates/forma-a2ui/README.md) and its feature `data`, ten lines. `Table` is of the
+module `forma_a2ui::data`, `Dataset` and `Column` are of `forma_a2ui::dataset`, and `path` is of `forma_a2ui::typed`:
 
 ```rust
 let depot = Column::text("depot", "Depot");
@@ -45,13 +46,13 @@ let table = Dataset::from_records([depot, parcels], &records)?
     .share_of("parcels", "Share")?
     .sorted_by("parcels", Order::Descending)?
     .source("dispatch log");
-let shown = json!({ "title": "Parcels by depot", "data": { "@path": "/app/depots" } });
+let shown = Table::new().title("Parcels by depot").data(path("/app/depots"));
 let mut surface = Surface::new("depots", &catalogs)?;
-surface.component("root", "Table", shown)?;
+surface.add("root", shown)?;
 surface.data("/app/depots", table.placed())?;
 ```
 
-`records` is what your query returned: anything that `serde` writes as an object for each record. The share counts every
+`forma_a2ui::data::CATALOG` is the document that `catalogs` is made from. `records` is what your query returned: anything that `serde` writes as an object for each record. The share counts every
 record and the order is of all of them, because both are made before the table is cut to its first 200 rows. The page
 then shows this, and a server that draws the first HTML writes the same table with scripts off:
 
@@ -87,10 +88,11 @@ Beside a `text` the earlier number is left out, because it has no such words: "d
 
 An agent then writes `{"id": "root", "component": "Table", "title": "Parcels by depot", "data": {"@path": "/app/depots"}}`,
 or a `Figure` with a `label` and `figure`. In a surface of the Basic Catalog each of the two says
-`"@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json"`. Both take a `weight`, their share of a Row, as every component of the Basic Catalog does.
+`"@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json"`. The builders of the crate write it. Both take a `weight`, their share of a Row, as every component of the Basic Catalog does.
 
 **When a model writes the screen**, it names neither the catalog nor a number. On a Rust server the model kit of
-`forma-a2ui` takes this catalog beside the Basic Catalog, `ModelKit::new(..)?.with_catalog(..)?`, and the application
+`forma-a2ui` takes this catalog beside the Basic Catalog: `ModelKit::new(..)?.with_catalog(&document, data::INSTRUCTIONS)?`, with the
+text that a model is told of it. And the application
 places each table with one sentence about it: `Drawing::with_dataset("depots", "Parcels by depot in week 50", &table)`.
 The model is told that sentence, the headings with their kinds and units, and how many rows there are of how many. It is
 told no cell. It answers with a heading, a sentence and a `Table` that is bound to `/app/depots`, and the kit writes

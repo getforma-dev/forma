@@ -28,7 +28,7 @@ mod reports {
 }
 
 /// Each catalog whose builders are in this repository.
-const KEPT: [(&str, &str); 4] = [
+const KEPT: [(&str, &str); 5] = [
     (
         "../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json",
         "examples/builders/basic.rs",
@@ -39,6 +39,7 @@ const KEPT: [(&str, &str); 4] = [
     ),
     ("tests/builders/names.json", "tests/builders/names.rs"),
     ("tests/builders/optional.json", "tests/builders/optional.rs"),
+    ("src/data/catalog.json", "examples/builders/data.rs"),
 ];
 
 fn file(path: &str) -> PathBuf {

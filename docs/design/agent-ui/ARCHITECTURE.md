@@ -1437,7 +1437,7 @@ The crate is not a second engine. It checks and builds what our own server sends
 | `src/capabilities.rs` | `ServedCatalogs`: the catalogs a page and the server have in common (FORMA-503). FORMA-479 adds the rest of what a page declares and the agent's own declaration, with `acceptsInlineCatalogs: false` | FORMA-503, FORMA-479 |
 | `src/validate.rs` | `Validator`, which holds each surface's state; `ValidationConfig` | FORMA-555 |
 | `src/regex.rs` | `check_pattern`: the dialect and the safety check of `regex`, as `basic/regex.ts` has them (D39) | FORMA-573; FORMA-508 keeps what a part matches, for `src/eval/pattern.rs` |
-| `src/topology.rs`, `src/data.rs` | The tree and the data of one surface, with the verdicts of `engine/topology.ts` and `engine/data-model.ts`. Private to the crate | FORMA-555 |
+| `src/topology.rs`, `src/data_model.rs` | The tree and the data of one surface, with the verdicts of `engine/topology.ts` and `engine/data-model.ts`. Private to the crate | FORMA-555 |
 | `src/surface.rs`, `src/diff.rs` | `Surface`: components with their actions, and data; `diff`, `Difference` (D21) | FORMA-483 |
 | `src/action.rs`, `src/returned_data.rs` | `read_message`; `IssuedActions`, `decode_action`, `DecodedAction`, `ActionError` (AS-10); `read_data_model` (AS-15) | FORMA-483 |
 | `src/agui.rs` | The carriage of [BRIDGE.md](BRIDGE.md): `PageRequest`, what a request says about the page's surfaces; `PageSurfaces` and `SurfaceUpdate`, what takes the page to the next one | FORMA-484; FORMA-516 adds `page`, `add`, `written` and `unwritten`, for a surface that is written while its run is open |
@@ -1448,6 +1448,7 @@ The crate is not a second engine. It checks and builds what our own server sends
 | `src/build.rs`, `src/build/` | A catalog document to Rust builders: `shape.rs` reads the schemas, `names.rs` makes the names and comments, `build.rs` writes the file | FORMA-502 |
 | `src/typed.rs` | What generated builders are made of, and what a caller hands to them: `path`, `Event`, `Check`, `Accessibility` | FORMA-502 |
 | `src/basic.rs`, `src/basic/` | Behind the feature `basic` (D61): the standard's Basic Catalog for a server that draws with it. `CATALOG`, its document as JSON; `INSTRUCTIONS`, what a model is told of it; and a builder for each of its 18 components and 14 functions, with `CATALOG_ID`. `src/basic/catalog.json` and `instructions.md` are copies, because a published crate cannot reach outside its folder, and `tests/basic.rs` holds them to the vendored document and the generated text | FORMA-527 |
+| `src/data.rs`, `src/data/` | Behind the feature `data` (D61): the catalog Forma Data in the same way, with the builders `Table` and `Figure`. Its document and its text for a model are copies of what `packages/a2ui-data` generates, and `tests/data.rs` holds them to it |
 
 ```rust
 impl Catalog {
@@ -2336,6 +2337,7 @@ Since then the sign that a request is on its way (FORMA-624) and what a review o
 - **The crate has copies of the document and of the text**, because a published crate cannot reach outside its folder. `tests/basic.rs` fails when either differs from the vendored document or from what the generator wrote, and says which file to copy.
 - **The document is upstream's own text.** Rule 6 of [`spec/vendor/README.md`](../../../spec/vendor/README.md) holds for it as for the generated code: the crate ships the license and the notices with its first release (FORMA-537).
 - An application with a catalog of its own is as before: its document is its own file, and its build script writes its builders.
+- **Forma Data comes in the same way, with the feature `data` (FORMA-635).** An application had its document alone, in the npm package. The text for a model was in no package, so nobody outside of this repository could let a model draw a table. `src/data.rs` has `CATALOG`, `INSTRUCTIONS` and the builders, `src/data/` the copies, and `tests/data.rs` says which file to copy. It is ours, and the few descriptions that it shares with the Basic Catalog, such as that of `weight`, are upstream's words: the same rule holds. A builder writes `@catalogId` when the surface is of another catalog (`Surface::add`). The numbers stay in `dataset`, which needs no feature: `data::Figure` is the component, `dataset::Figure` what it shows.
 - Cost if wrong: 63 KB of text in the crate's archive that an application with its own catalog never compiles, and one more file to copy when the pin of the standard moves.
 
 ### 9.6 What people copy (FORMA-626)
