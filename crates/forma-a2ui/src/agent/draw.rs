@@ -296,7 +296,7 @@ impl Drawing {
     }
 
     /// Data the application has: the result of a query, a record, a list. It goes to the page under
-    /// `/app` in the surface's data, in place of what was there.
+    /// `/app` in the surface's data, in place of what was there, tables and figures of an earlier drawing included.
     ///
     /// The model is told its shape: the names, the types and how long each list is. It is told no value,
     /// and cannot send one either, so no figure on the screen is retyped. Say in the conversation what the
@@ -330,8 +330,10 @@ impl Drawing {
     /// `sentence` says what the table is, in a few words: "Parcels delivered in each week". It is your text and it
     /// goes to the model, so write it yourself, and put nothing into it that a person typed.
     ///
-    /// What one drawing places is all that stands under `/app` afterwards. A later drawing that places nothing
-    /// leaves it there, and a kit with that catalog tells its model the same line again, without the sentence: the
+    /// **What one drawing places is all that stands under `/app` afterwards.** So a drawing that adds a table to a
+    /// screen places everything again that the screen still shows: the tables and figures of before, and the data of
+    /// `with_data`. What is left out is gone from the page, a component that is bound to it shows nothing, and no
+    /// error says so. A later drawing that places nothing leaves all of it there, and a kit with that catalog tells its model the same line again, without the sentence: the
     /// form of the data says what it is. It says so of every table and figure under `/app` that has this form,
     /// whoever wrote it.
     ///
@@ -354,7 +356,8 @@ impl Drawing {
     }
 
     /// One number that the application has, for a `Figure` of the catalog "Forma Data". It is placed as a table
-    /// is with [`with_dataset`](Self::with_dataset). The model is told its unit, whether it has the number of the
+    /// is with [`with_dataset`](Self::with_dataset), and like one it takes the place of all that earlier drawings
+    /// placed: place again what the screen still shows. The model is told its unit, whether it has the number of the
     /// period before, and for which period. It is told neither number, nor the application's own text of one.
     #[must_use]
     pub fn with_figure(

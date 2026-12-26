@@ -359,6 +359,28 @@ fn two_catalogs_with_one_name_for_two_things_are_refused_when_the_kit_is_made() 
     );
     assert!(kit().with_catalog(&same, same_text).is_ok());
 
+    // Described alike in words, and by a definition that each document has of its own.
+    let referring = |id: &str, component: &str, inner: Value| {
+        let mut loud = function("loud", "string");
+        loud["properties"]["args"] = json!({ "$ref": "#/$defs/Args" });
+        let (mut document, text) = small(id, &[component], json!({ "loud": loud }));
+        document["$defs"] = json!({
+            "Args": { "type": "object", "properties": { "value": { "$ref": "#/$defs/Inner" }, "again": { "$ref": "#/$defs/Args" } } },
+            "Inner": inner,
+        });
+        (document, text)
+    };
+    let string = json!({ "type": "string" });
+    let (first, first_text) = referring("urn:first", "Label", string.clone());
+    let kit_of_first = || ModelKit::new(&first, first_text).expect("a kit");
+    let (alike, alike_text) = referring("urn:alike", "Badge", string);
+    assert!(kit_of_first().with_catalog(&alike, alike_text).is_ok());
+    let (unlike, unlike_text) = referring("urn:unlike", "Badge", json!({ "type": "number" }));
+    let error = kit_of_first()
+        .with_catalog(&unlike, unlike_text)
+        .expect_err("a clash two references away");
+    assert_eq!(error.path, "/functions/loud");
+
     // Instructions of another catalog, as for the first one.
     let error = kit()
         .with_catalog(&three, four_text)
@@ -493,6 +515,68 @@ fn a_kit_of_one_catalog_tells_a_model_what_it_told_before_and_a_second_catalog_o
     );
 }
 
+/// "The type of that name above" is the nearest one above. So a type is left out only when that one says the same,
+/// with the types that it names.
+#[test]
+fn a_type_is_left_out_only_when_the_last_one_of_its_name_says_the_same() {
+    let catalog = |id: &str, component: &str, types: &str| -> (Value, &'static str) {
+        let (document, _) = small(id, &[component], json!({}));
+        let text = format!(
+            "Its \"catalogId\" is {}.\n\n## Types\n{types}\n## Components\n\n{component} {{}}\n",
+            json!(id)
+        );
+        (document, Box::leak(text.into_boxed_str()))
+    };
+    let told = |catalogs: &[(Value, &'static str)]| {
+        let mut kit = ModelKit::new(&catalogs[0].0, catalogs[0].1).expect("a kit");
+        for (document, text) in &catalogs[1..] {
+            kit = kit.with_catalog(document, text).expect("a further catalog");
+        }
+        let drawn = draw_with(&kit, &mut page(&kit), &ask("Draw."), Vec::new());
+        let system = drawn.asked[0].system.clone();
+        let from = system.find("Its \"catalogId\"").expect("the first catalog");
+        let lines = system[from..]
+            .lines()
+            .filter(|line| line.starts_with("type "));
+        lines.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let (plain, good) = (
+        "type Tone = \"plain\" | \"loud\"\n",
+        "type Tone = \"good\" | \"bad\"\n",
+    );
+    let marks = "type Mark = { tone: Tone }\n";
+    let lines = |types: &[&str]| -> Vec<String> {
+        types.iter().map(|it| it.trim_end().to_owned()).collect()
+    };
+    // The one in between says something else, so the third is written again.
+    let three = [
+        catalog("urn:a", "Label", plain),
+        catalog("urn:b", "Badge", good),
+        catalog("urn:c", "Chip", plain),
+    ];
+    assert_eq!(told(&three), lines(&[plain, good, plain]));
+    // Said again in the same words right after, it is not.
+    let three = [
+        catalog("urn:a", "Label", plain),
+        catalog("urn:b", "Badge", good),
+        catalog("urn:c", "Chip", good),
+    ];
+    assert_eq!(told(&three), lines(&[plain, good]));
+    // A type in the same words that names another one says what that one says.
+    let both = |tone: &str| format!("{marks}{tone}");
+    let three = [
+        catalog("urn:a", "Label", &both(plain)),
+        catalog("urn:b", "Badge", good),
+        catalog("urn:c", "Chip", &both(good)),
+    ];
+    assert_eq!(told(&three), lines(&[marks, plain, good, marks]));
+    let two = [
+        catalog("urn:a", "Label", &both(plain)),
+        catalog("urn:b", "Badge", &both(plain)),
+    ];
+    assert_eq!(told(&two), lines(&[marks, plain]));
+}
+
 /// Every component of the Basic Catalog takes `weight`. Two of the three models wrote it for a `Figure` in a row
 /// too, in most of their answers, until the kit said that it is no setting of a figure.
 #[test]
@@ -583,8 +667,12 @@ fn the_whole_schema_of_two_catalogs_keeps_their_types_apart_and_every_reference_
     let tone = |values: Value| json!({ "type": "string", "enum": values });
     let with_tone = |id: &str, name: &str, values: Value| {
         let (mut document, text) = small(id, &[name], json!({}));
-        document["$defs"] = json!({ "Tone": tone(values) });
+        // `Mark` is the same in both, and says something else in each: it refers to `Tone`.
+        let mark =
+            json!({ "type": "object", "properties": { "tone": { "$ref": "#/$defs/Tone" } } });
+        document["$defs"] = json!({ "Tone": tone(values), "Mark": mark });
         document["components"][name]["properties"]["tone"] = json!({ "$ref": "#/$defs/Tone" });
+        document["components"][name]["properties"]["mark"] = json!({ "$ref": "#/$defs/Mark" });
         (document, text)
     };
     let (one, one_text) = with_tone("urn:one", "Label", json!(["plain", "loud"]));
@@ -596,20 +684,27 @@ fn the_whole_schema_of_two_catalogs_keeps_their_types_apart_and_every_reference_
         let members = schema["$defs"]["Component"]["anyOf"]
             .as_array()
             .expect("a union");
-        let tone_of = |name: &str| {
+        let follow = |value: &Value| {
+            let reference = value["$ref"].as_str().expect("a reference");
+            let place = reference.trim_start_matches('#');
+            schema.pointer(place).expect("it leads somewhere").clone()
+        };
+        for (name, values) in [
+            ("Label", json!(["plain", "loud"])),
+            ("Badge", json!(["good", "bad"])),
+        ] {
             let member = members
                 .iter()
                 .find(|it| it["properties"]["component"]["const"] == name);
-            let reference = member.expect("the component")["properties"]["tone"]["$ref"]
-                .as_str()
-                .expect("a reference");
-            schema
-                .pointer(reference.trim_start_matches('#'))
-                .expect("it leads somewhere")["enum"]
-                .clone()
-        };
-        assert_eq!(tone_of("Label"), json!(["plain", "loud"]));
-        assert_eq!(tone_of("Badge"), json!(["good", "bad"]));
+            let settings = &member.expect("the component")["properties"];
+            assert_eq!(follow(&settings["tone"])["enum"], values, "{name}");
+            let mark = follow(&settings["mark"]);
+            assert_eq!(
+                follow(&mark["properties"]["tone"])["enum"],
+                values,
+                "the mark of {name}"
+            );
+        }
         let written = schema.to_string();
         for reference in written.split("\"$ref\":\"#/$defs/").skip(1) {
             let name = reference.split('"').next().unwrap_or_default();
@@ -1011,6 +1106,37 @@ fn a_change_without_the_data_placed_again_tells_what_the_page_still_has() {
         !said.contains("has this shape") && !said.contains("/app/week:"),
         "{said}"
     );
+}
+
+/// A page may hold what the application wrote itself, with all that the standard allows beside a component.
+#[test]
+fn what_a_model_may_not_write_is_not_shown_to_it_on_a_screen_that_the_application_wrote() {
+    let alone = ModelKit::new(&basic(), BASIC_TEXT).expect("the Basic Catalog");
+    for kit in [alone, kit()] {
+        let mut page = page(&kit);
+        let call =
+            json!({ "@call": "formatString", "catalogId": BASIC, "args": { "value": "Hello" } });
+        let create = json!({ "version": "1.0", "createSurface": { "surfaceId": "main", "catalogId": BASIC, "components": [
+            { "id": "root", "component": "Column", "@catalogId": BASIC, "children": ["said"], "@metadata": { "extensions": { "own": 1 } } },
+            { "id": "said", "component": "Text", "@catalogId": BASIC, "text": call },
+        ] } });
+        assert_eq!(page.check(&create), Ok(()));
+        let drawn = draw_with(&kit, &mut page.clone(), &ask("Say more."), Vec::new());
+        let said = drawn.said();
+        let components = said.lines().nth(1).expect("the components");
+        let components: Value = serde_json::from_str(components).expect("a list");
+        assert_eq!(
+            components,
+            json!([
+                { "id": "root", "component": "Column", "children": ["said"] },
+                { "id": "said", "component": "Text", "text": { "@call": "formatString", "args": { "value": "Hello" } } },
+            ])
+        );
+        // So an answer that copies what it was shown is drawn.
+        let copied = json!({ "components": components });
+        let drawn = draw_with(&kit, &mut page, &ask("Keep it."), vec![reply(&copied)]);
+        assert_eq!(drawn.outcomes(), [Outcome::Valid], "{:?}", drawn.result);
+    }
 }
 
 #[test]

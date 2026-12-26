@@ -743,15 +743,15 @@ The kit writes `"@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalo
 |---|---|
 | The catalogs | The first is the surface's. `with_catalog` adds one, and the order of the calls changes nothing that a model is told. A kit of one catalog tells its model what it told before |
 | Who writes the catalog | The kit, from the name: `@catalogId` beside a component of a further catalog, and `catalogId` beside a call of a function that only a further catalog has. A call without one is a call of the surface's catalog, wherever it stands, as a page reads it. A model that writes `@catalogId` is refused |
-| Refused when the kit is made | The same catalog twice, a component's name that two catalogs have, and a function's name that two of them describe differently. The `CatalogError` names both catalogs and the name |
+| Refused when the kit is made | The same catalog twice, a component's name that two catalogs have, and a function's name that two of them describe differently, also in a definition that the description refers to. The `CatalogError` names both catalogs and the name |
 | A page without one of the catalogs | `DrawError::Application`, with the id that is missing, and no model is asked |
-| `with_dataset`, `with_figure` | A table and a figure of `dataset`, at `/app/<name>`, beside what `with_data` places. What one drawing places is all that stands under `/app` afterwards |
+| `with_dataset`, `with_figure` | A table and a figure of `dataset`, at `/app/<name>`, beside what `with_data` places. What one drawing places is all that stands under `/app` afterwards. So a drawing that adds a table to a screen places again every table, figure and value that the screen still shows. A component that is bound to something left out shows nothing, and no error says so |
 | What the model is told | The sentence, each heading with its kind, its unit and its order, and how many rows there are: `200 of 12,400 rows` for a table that is cut. Of a figure its unit, whether it has the number of the period before, and for which period. No cell, no number and no name of a row, at first, in a repair or later. A heading is told, so do not make columns out of a person's data |
-| The sentence | Your text, for the model: what the table is, in a few words. It is told whole, as a JSON string |
+| The sentence | Your text, for the model: what the table is, in a few words. It is told whole, as a JSON string in which nothing ends the line or turns its direction |
 | A name | A letter or `_`, then letters, digits and `_`. Another one, a name twice, or a table beside data of `with_data` that is no object is a `DrawError::Application` |
-| A change without the data | The table stays on the page, and the model is told the same line without its sentence. A kit with the catalog "Forma Data" knows a table and a figure under `/app` by their form, whoever wrote them. Every other kit tells the shape |
+| A change without the data | The table stays on the page, and the model is told the same line without its sentence. A kit with the catalog "Forma Data" knows a table and a figure under `/app` by their form, whoever wrote them, while `/app` has at most 100 members, for a member whose name is an identifier, and for 16 KB of such lines. The rest is told by its shape, as every other kit tells all of it |
 | What it costs | 1,563 tokens more than the Basic Catalog alone for the same request, as the provider counts them. A type that an earlier catalog's text has in the same words is not written again |
-| How well models do it | Three models, ten requests, 100 runs: every first answer valid, and 92 screens with everything that the request was owed. [`evals/agent-ui`](../../evals/agent-ui/README.md) has the requests, the answers and what went wrong |
+| How well models do it | Three models, ten requests, 100 runs: every first answer valid, and 92 screens with everything that the request was owed, 89 by a stricter reading of one request. [`evals/agent-ui`](../../evals/agent-ui/README.md) has the requests, the answers and what went wrong |
 
 ### While the model writes
 

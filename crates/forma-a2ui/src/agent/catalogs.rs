@@ -4,7 +4,7 @@
 //! A model names a component and a function, and never a catalog. So no two catalogs of a kit may give one name to
 //! two things, and the kit knows from a name which catalog to write.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -56,16 +56,46 @@ impl Source {
         // A call without a catalog is one of the surface's catalog, wherever it stands. Two functions of one name are
         // no trouble while they take and give the same.
         let functions = known.catalog.functions();
-        let described = |source: &Self, name: &str| source.document["functions"][name].clone();
         let mut names = self.catalog.functions().keys();
         let differs = |name: &&String| {
-            functions.contains_key(*name) && described(self, name) != described(known, name)
+            let at = join("/functions", name);
+            functions.contains_key(*name) && !same(&self.document, &known.document, at)
         };
         if let Some(name) = names.find(differs) {
             let says = format!("is a function of {old:?} and of {new:?}, and the two describe it differently. A model names a function and no catalog");
             return Err(CatalogError::new(&join("/functions", name), says));
         }
         Ok(())
+    }
+}
+
+/// Whether two documents say the same at a place, with all that it refers to inside its own document. A definition
+/// of one name may say one thing here and another there.
+fn same(new: &Value, old: &Value, at: String) -> bool {
+    let mut seen = HashSet::new();
+    let mut waiting = vec![at];
+    while let Some(at) = waiting.pop() {
+        let described = new.pointer(&at);
+        if described != old.pointer(&at) {
+            return false;
+        }
+        if let Some(described) = described.filter(|_| seen.insert(at)) {
+            references(described, &mut waiting);
+        }
+    }
+    true
+}
+
+/// The places in its own document that a value refers to.
+fn references(value: &Value, found: &mut Vec<String>) {
+    match value {
+        Value::Array(items) => items.iter().for_each(|item| references(item, found)),
+        Value::Object(members) => {
+            let reference = members.get("$ref").and_then(Value::as_str);
+            found.extend(reference.and_then(|it| Some(it.strip_prefix('#')?.to_owned())));
+            members.values().for_each(|inner| references(inner, found));
+        }
+        _ => {}
     }
 }
 
@@ -80,17 +110,22 @@ pub(super) fn told(sources: &[Source]) -> String {
         return text;
     }
     text.push_str(SEVERAL);
-    let mut known: HashSet<&str> = types(first.instructions).collect();
+    // What each name says where it was written last. A model that looks for the type of a name above finds that one.
+    let mut last: HashMap<&str, BTreeSet<&str>> =
+        meanings(first.instructions).into_iter().collect();
     for source in more {
         text.push('\n');
-        // A type that a catalog before it has in the same words is not written again: the standard's own types are
+        // A type that says the same where it was written last is not written again: the standard's own types are
         // more than a quarter of a small catalog's text.
         let mut rest = source.instructions;
-        for block in types(source.instructions) {
+        for (block, (name, meaning)) in
+            types(source.instructions).zip(meanings(source.instructions))
+        {
             let (before, after) = rest.split_once(block).unwrap_or((rest, ""));
             text.push_str(before);
-            if known.insert(block) {
+            if last.get(name) != Some(&meaning) {
                 text.push_str(block);
+                last.insert(name, meaning);
             }
             rest = after;
         }
@@ -170,6 +205,30 @@ fn types(instructions: &str) -> impl Iterator<Item = &str> {
     })
 }
 
+/// The name of each type of a generated `instructions.md`, in their order, with all that it says: its own lines, and
+/// those of every type that they name.
+fn meanings<'a>(instructions: &'a str) -> Vec<(&'a str, BTreeSet<&'a str>)> {
+    let mut all: Vec<(&str, &str)> = Vec::new();
+    for block in types(instructions) {
+        all.push((block.split_whitespace().nth(1).unwrap_or_default(), block));
+    }
+    let meaning = |block: &'a str| {
+        let mut reached = BTreeSet::new();
+        let mut waiting = vec![block];
+        while let Some(block) = waiting.pop() {
+            if reached.insert(block) {
+                let words = block.split(|one: char| one != '_' && !one.is_alphanumeric());
+                let words: HashSet<&str> = words.collect();
+                let named = all.iter().filter(|(name, _)| words.contains(name));
+                waiting.extend(named.map(|(_, block)| *block));
+            }
+        }
+        reached
+    };
+    let found = all.iter().map(|(name, block)| (*name, meaning(block)));
+    found.collect()
+}
+
 /// Whether the catalogs that the kit writes are put into a value, or taken out of it.
 #[derive(Clone, Copy, PartialEq)]
 enum Catalogs {
@@ -188,16 +247,20 @@ pub(super) fn name_catalogs(message: &mut Value, sources: &[Source]) {
     }
 }
 
-/// A component of a surface as a model writes it: without the catalog that the kit wrote beside it and beside its
-/// calls. A model that is shown one would write it again, and a model names no catalog.
+/// A component of a surface as a model writes it: without its metadata, and without the catalog beside it and
+/// beside its calls, whether the kit wrote it or the application named the surface's own. A model that is shown one
+/// would write it again, and is refused for it.
 pub(super) fn as_a_model_writes(component: &Value, sources: &[Source]) -> Value {
     let mut component = component.clone();
+    if let Some(members) = component.as_object_mut() {
+        members.remove("@metadata");
+    }
     component_catalog(&mut component, sources, Catalogs::Left);
     component
 }
 
 fn component_catalog(component: &mut Value, sources: &[Source], how: Catalogs) {
-    let Some((surface, more)) = sources.split_first().filter(|(_, more)| !more.is_empty()) else {
+    let Some((surface, more)) = sources.split_first() else {
         return;
     };
     let kind = component.get("component").and_then(Value::as_str);
@@ -205,13 +268,13 @@ fn component_catalog(component: &mut Value, sources: &[Source], how: Catalogs) {
         let has = |source: &&Source| source.catalog.components().contains_key(kind);
         more.iter().find(has)
     });
-    if let (Some(of), Some(members)) = (of, component.as_object_mut()) {
-        named(members, "@catalogId", of, how);
+    if let Some(members) = component.as_object_mut() {
+        named(members, "@catalogId", surface, of, how);
     }
     call_catalogs(component, surface, more, how);
 }
 
-/// Every call in a value whose function only a further catalog has: its catalog.
+/// The catalog of every call in a value. Only a call whose function no other than a further catalog has needs one.
 fn call_catalogs(value: &mut Value, surface: &Source, more: &[Source], how: Catalogs) {
     match value {
         Value::Array(items) => {
@@ -220,14 +283,14 @@ fn call_catalogs(value: &mut Value, surface: &Source, more: &[Source], how: Cata
             }
         }
         Value::Object(members) => {
-            let name = members.get("@call").and_then(Value::as_str);
-            let name = name.filter(|name| !surface.catalog.functions().contains_key(*name));
+            let call = members.get("@call").and_then(Value::as_str);
+            let name = call.filter(|name| !surface.catalog.functions().contains_key(*name));
             let of = name.and_then(|name| {
                 let has = |source: &&Source| source.catalog.functions().contains_key(name);
                 more.iter().find(has)
             });
-            if let Some(of) = of {
-                named(members, "catalogId", of, how);
+            if call.is_some() {
+                named(members, "catalogId", surface, of, how);
             }
             for inner in members.values_mut() {
                 call_catalogs(inner, surface, more, how);
@@ -237,14 +300,22 @@ fn call_catalogs(value: &mut Value, surface: &Source, more: &[Source], how: Cata
     }
 }
 
-/// Writes the catalog under `key` where there is none, or takes away the one that the kit would write there.
-fn named(members: &mut serde_json::Map<String, Value>, key: &str, of: &Source, how: Catalogs) {
-    let id = of.catalog.id();
-    match how {
-        Catalogs::Written if !members.contains_key(key) => {
-            members.insert(key.to_owned(), json!(id));
+/// Writes the further catalog `of` under `key` where there is none. Or takes away that one, or the surface's own,
+/// which says nothing that its absence does not.
+fn named(
+    members: &mut serde_json::Map<String, Value>,
+    key: &str,
+    surface: &Source,
+    of: Option<&Source>,
+    how: Catalogs,
+) {
+    let written = members.get(key).and_then(Value::as_str);
+    let is = |source: &Source| written == Some(source.catalog.id());
+    match (how, of) {
+        (Catalogs::Written, Some(of)) if !members.contains_key(key) => {
+            members.insert(key.to_owned(), json!(of.catalog.id()));
         }
-        Catalogs::Left if members.get(key).and_then(Value::as_str) == Some(id) => {
+        (Catalogs::Left, of) if is(surface) || of.is_some_and(is) => {
             members.remove(key);
         }
         _ => {}
