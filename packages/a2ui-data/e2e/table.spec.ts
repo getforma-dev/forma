@@ -188,27 +188,36 @@ test.describe('at 320 pixels with text at 200 %', () => {
 });
 
 for (const [name, width, settings] of [['a wide screen', 1280, ''], ['a telephone', 360, ''], ['a telephone with text at 200 %', 360, '&text=200']] as const) {
-  test(`three figures side by side keep each number in one piece on ${name}, and what does not fit is scrolled to`, async ({ page, problems }) => {
+  test(`three figures side by side keep each number in one piece and in sight on ${name}, and what does not fit is on the next line`, async ({ page, problems }) => {
     await page.setViewportSize({ width, height: 740 });
     await openGallery(page, problems, `page=Figures in a row${settings}`);
     const row = page.locator('#figures-in-a-row .a2ui-row');
-    const { lines, wide, words, reached } = await row.evaluate(row => {
+    const { lines, wide, words, hidden, rows } = await row.evaluate(row => {
       const linesOf = (element: Element): number => {
         const range = document.createRange();
         range.selectNodeContents(element);
         return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
       };
       const figures = [...row.querySelectorAll('.a2ui-figure')];
-      row.scrollLeft = row.scrollWidth;
+      const numbers = figures.map(figure => figure.querySelector('.a2ui-figure-number > .a2ui-said')!);
+      const box = row.getBoundingClientRect();
+      const isIn = (element: Element): boolean => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const { left, right } = range.getBoundingClientRect();
+        return left >= box.left - 1 && right <= box.right + 1;
+      };
       return {
-        lines: figures.map(figure => linesOf(figure.querySelector('.a2ui-figure-number > .a2ui-said')!)),
+        lines: numbers.map(linesOf),
         // No word of a name is broken either: it has at most a line for each word.
         words: figures.map(figure => figure.querySelector('.a2ui-figure-label')!).every(label => linesOf(label) <= label.textContent!.split(' ').length),
         wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        reached: figures.at(-1)!.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1,
+        hidden: [numbers.filter(number => !isIn(number)).length, row.scrollWidth - row.clientWidth],
+        rows: new Set(figures.map(figure => Math.round(figure.getBoundingClientRect().top))).size,
       };
     });
-    expect({ lines, wide, words, reached }).toEqual({ lines: [1, 1, 1], wide: 0, words: true, reached: true });
+    expect({ lines, wide, words, hidden }).toEqual({ lines: [1, 1, 1], wide: 0, words: true, hidden: [0, 0] });
+    expect(rows > 1).toBe(width === 360);
     await expect(row.locator('.a2ui-figure-number > .a2ui-said').first()).toHaveText('-€11,484.50');
   });
 }

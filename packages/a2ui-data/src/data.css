@@ -360,12 +360,15 @@
     }
   }
 
+  /* A figure that does not fit goes to the next line. Out of sight at the side nobody would look for it, and half an amount reads as another one. */
+  .a2ui-row:has(> .a2ui-figure) { flex-wrap: wrap; }
+
   :where(.a2ui-figure) {
     display: flex;
     flex-direction: column;
     align-items: start;
     gap: var(--_data-xs);
-    /* In a row it gets no narrower than its longest word or its number: then the row scrolls, as basic.css has it. */
+    /* In a row it gets no narrower than its longest word or its number. */
     min-inline-size: auto;
 
     /* Two sentences side by side are not read as one. */
@@ -380,7 +383,8 @@
       letter-spacing: -0.01em;
 
       > .a2ui-unit { color: var(--_data-muted); font-size: 0.5em; font-weight: 400; letter-spacing: 0; }
-      /* A part of a number reads as another number. Where nothing scrolls, one that is wider than the page breaks all the same. */
+      /* A part of a number reads as another number. So in a row it stays whole, and is no larger than what a narrow screen holds. */
+      .a2ui-row & { font-size: min(var(--_data-largest), 10vi); }
       .a2ui-row & > :is(.a2ui-number, .a2ui-said) { white-space: nowrap; }
     }
     /* An arrow and the word. Which way is good news adds a colour, and never the only sign. */
