@@ -145,6 +145,7 @@ async fn main() {
         media_origins: None,
         time_zone: None,
         label: "Assistant",
+        label_of: None,
         locale: "en",
         // The threads are in memory, and are gone when the server stops.
         endpoint: RunEndpoint::new(MemoryThreadStore::new()),

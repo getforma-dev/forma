@@ -201,6 +201,7 @@ Everything is made once, before the server listens:
         media_origins: None,
         time_zone: None,
         label: "Assistant",
+        label_of: None,
         locale: "en",
         // Here anybody may load the page, and each new visitor is a thread in memory. Sign people in, or keep
         // the threads where they expire.
@@ -223,6 +224,7 @@ Everything is made once, before the server listens:
 | `origin`, `path` | Your public origin and the path of the page, from your configuration and never from a request |
 | `media_origins`, `time_zone` | Where pictures, sound and films may come from, and the time zone in which dates are shown. `None` is your `origin` alone, and dates as they are written. **The page says the same two** to `conversation`, as `mediaOrigins: ['https://app.example', 'https://pictures.example']` and `timeZone: 'Europe/Berlin'`. With other ones it refuses what the server drew, and draws it again itself. Your content security policy has to allow such an origin too |
 | `label`, `locale` | What the page calls the frame around a surface, and its language. The page's script reads the label from the document |
+| `label_of` | The label of one surface, by its id, for surfaces that stand beside each other: `Some(\|id\| (id == "plan").then(\|\| "Your plan".to_owned()))`. Where it gives `None`, `label` holds. **The page says the same** to `conversation`, as `labelOf`. A page that does not writes the one label over yours when its script runs, and keeps the rest of the frame |
 | `endpoint` | `RunEndpoint::new(store)` of `forma-ag-ui`, with its budget, its audit log and its limits. The threads are in its store |
 | `policy` | What else a page may send, such as the result of a tool that it runs: `DefaultTrustPolicy::new()` for nothing |
 

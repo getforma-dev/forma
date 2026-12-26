@@ -566,6 +566,7 @@ impl<C: Conversation<Owner = Visitor>> Server<C> {
             time_zone: None,
             path: "/orders",
             label: "Assistant",
+            label_of: None,
             locale: "en",
             // More requests in a minute than a person makes: a test makes them in a moment.
             endpoint: RunEndpoint::new(store).limits(Limits {
@@ -1779,6 +1780,7 @@ async fn a_screen_puts_each_surface_into_its_place_and_one_that_leaves_the_scree
         time_zone: None,
         path: "/orders",
         label: "Assistant",
+        label_of: None,
         locale: "en",
         endpoint: RunEndpoint::new(MemoryThreadStore::new()),
         policy: DefaultTrustPolicy::new(),
@@ -2809,6 +2811,7 @@ async fn a_document_shows_pictures_of_the_origins_that_the_setup_names_and_says_
             time_zone,
             path: "/orders",
             label: "Assistant",
+            label_of: None,
             locale: "en",
             endpoint: RunEndpoint::new(Arc::new(MemoryThreadStore::new()) as Arc<dyn ThreadStore>),
             policy: DefaultTrustPolicy::new(),
@@ -2830,6 +2833,46 @@ async fn a_document_shows_pictures_of_the_origins_that_the_setup_names_and_says_
     assert!(!html.contains(picture), "{html}");
     assert!(html.contains(r#""mediaOrigins":["https://app.example"]"#));
     assert!(!html.contains("timeZone"), "{html}");
+}
+
+#[tokio::test]
+async fn each_surface_of_a_document_has_the_label_that_the_setup_gives_it_by_its_id() {
+    let page = orders();
+    let manifest = assets::asset::<Built>("manifest.json").expect("the manifest");
+    // Two surfaces: the list, and a plan beside it.
+    let store = Arc::new(MemoryThreadStore::new());
+    let state = json!({ "state": { "items": ["Milk"], "notes": "a plan by hand" } });
+    let thread: Thread = serde_json::from_value(state).unwrap();
+    let id = ThreadId::of(&visitor("ann"), "week");
+    store.save("ann", id.as_str(), None, &thread).await.unwrap();
+    let setup = Setup {
+        catalogs: &[CATALOG],
+        manifest: &manifest,
+        file: &file,
+        page: &|ctx| page.render(&Orders {}, ctx),
+        places: &["orders"],
+        origin: ORIGIN,
+        media_origins: None,
+        time_zone: None,
+        path: "/orders",
+        label: "Assistant",
+        label_of: Some(|id| (id == "plan").then(|| "Ann's <plan>".to_owned())),
+        locale: "en",
+        endpoint: RunEndpoint::new(store as Arc<dyn ThreadStore>),
+        policy: DefaultTrustPolicy::new(),
+    };
+    let talk = Conversations::new(Shop::default(), setup).expect("it starts");
+    let ctx = talk.serve(&visitor("ann"), "week", RenderCtx::new()).await;
+    let response = page.render(&Orders {}, &ctx).expect("a page");
+    let html = response.into_parts_unchecked().html;
+    for frame in [
+        r#"data-a2ui-surface="orders" aria-label="Assistant"><p class="a2ui-surface-label">Assistant</p>"#,
+        r#"data-a2ui-surface="plan" aria-label="Ann's &lt;plan&gt;"><p class="a2ui-surface-label">Ann's &lt;plan&gt;</p>"#,
+    ] {
+        assert!(html.contains(frame), "{frame}\n{html}");
+    }
+    // The label of the page's script stays the one for all.
+    assert!(html.contains(r#" data-label="Assistant""#), "{html}");
 }
 
 /// The build of an application with a catalog of its own, which brings the Basic Catalog with it.
@@ -2854,6 +2897,7 @@ async fn a_page_may_name_its_catalogs_in_another_order_than_the_server() {
         time_zone: None,
         path: "/orders",
         label: "Assistant",
+        label_of: None,
         locale: "en",
         endpoint: RunEndpoint::new(Arc::new(MemoryThreadStore::new()) as Arc<dyn ThreadStore>),
         policy: DefaultTrustPolicy::new(),

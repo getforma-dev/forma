@@ -2003,7 +2003,7 @@ interface ConversationOptions {
   url: string; catalogs: readonly Catalog[]; place: Element | null; tell(outcome: Outcome): void;   // required
   hydrate?: typeof hydrateWhenReady; placeOf?(surfaceId: string): Element | undefined; onOpenUrl?(url: string): boolean;
   mediaOrigins?: readonly string[]; timeZone?: string;   // the same two as `Setup` of the server that drew the page
-  threadId?: string; label?: string; tools?: PageTools; fetch?: typeof fetch;
+  threadId?: string; label?: string; labelOf?(surfaceId: string): string | undefined; tools?: PageTools; fetch?: typeof fetch;
 }
 interface Conversation {
   readonly threadId: string;
@@ -2039,7 +2039,7 @@ impl<C: Conversation> Conversations<C> {
     pub async fn run(&self, request: RunRequest<C::Owner>) -> Result<RunStream, Rejection>;
     pub fn endpoint(&self) -> &RunEndpoint;   pub fn app(&self) -> &C;   pub fn catalogs(&self) -> &[Arc<Catalog>];
 }
-pub struct Setup<'a> { pub catalogs, pub manifest, pub file, pub page, pub places, pub origin, pub media_origins, pub path, pub label, pub locale, pub time_zone, pub endpoint, pub policy }
+pub struct Setup<'a> { pub catalogs, pub manifest, pub file, pub page, pub places, pub origin, pub media_origins, pub path, pub label, pub label_of, pub locale, pub time_zone, pub endpoint, pub policy }
 impl<C: Conversation> Turn<'_, C> {   // pub: owner, state, entered, input, page, run, surfaces
     pub fn thread(&self) -> &str;   pub fn said(&self) -> Option<&str>;   pub fn pressed(&self, name: &str) -> Option<&DecodedAction>;   pub fn refused(&self) -> Option<&ActionError>;
     pub async fn show(&mut self) -> Result<(), Failed>;   pub async fn say(&mut self, words: impl Into<String>) -> Result<(), Failed>;

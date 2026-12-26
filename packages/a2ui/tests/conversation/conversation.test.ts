@@ -208,6 +208,15 @@ describe('the cases that one call has to carry', () => {
     }
   });
 
+  it('a surface has the label that the page gives it by its id, and any other the one of the place', async () => {
+    const plan = steps(LIST, snapshot([surface('Monday: soup', 'plan')], 'a2ui-surface-plan'));
+    const { place } = page(marked(), plan, EMPTY);
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, labelOf: id => (id === 'plan' ? 'Your plan' : undefined), tell: () => undefined });
+    await talk.say('Plan the week');
+    expect([...place!.querySelectorAll('.a2ui-surface')].map(frame => [frame.getAttribute('aria-label'), frame.querySelector('.a2ui-surface-label')?.textContent])).toEqual([['Assistant', 'Assistant'], ['Your plan', 'Your plan']]);
+    talk.dispose();
+  });
+
   it('8. an application that has outgrown it takes the parts in hand, and they are the ones that the conversation uses', async () => {
     const { agent, asked, place } = page(marked(), steps(LIST), steps(snapshot([surface('Nothing', 'shopping')], 'a2ui-surface-shopping')), EMPTY);
     const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: () => undefined });

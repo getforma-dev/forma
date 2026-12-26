@@ -30,8 +30,6 @@ export function mountSurface(surface: SurfaceModel<ComponentImplementation>, hos
   return view;
 }
 
-const labelOf = ({ label, messages }: MountOptions): string => label ?? wordsFor('label', messages).text;
-
 /** The frame of a surface that a server drew, as `./adopt` hands it to what draws, and how the tree takes the nodes in it over. */
 export interface ServedFrame {
   readonly element: HTMLElement;
@@ -56,7 +54,7 @@ export interface Place {
 
 function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { idPrefix = `a2ui-${surface.id}`, ...options }: MountOptions, voice: Voice, room: Room, kept?: Kept, served?: ServedFrame): Mounted {
   return createRoot(end => untrack(() => {
-    const label = labelOf(options);
+    const label = options.label ?? wordsFor('label', options.messages).text;
     const view = createView(surface, idPrefix, { ...options, label }, served?.adopting, room);
     let gone = false;
     const { element, content } = served ?? frame(surface.id, label);
@@ -142,7 +140,7 @@ export const renderSurfaces: (
 export function drawSurfaces(
   processor: MessageProcessor<ComponentImplementation>,
   host: Element | ((surfaceId: string) => Element | undefined),
-  { label, ...options }: SurfacesOptions = {},
+  { labelOf, ...options }: SurfacesOptions = {},
   /** Also, for each surface that was deleted in this turn, a comment where it stood, and where the person was in it. */
   places = new Map<string, Place>(),
 ): { view(surfaceId: string): SurfaceView | undefined; dispose(): void } {
@@ -175,7 +173,8 @@ export function drawSurfaces(
       draw(isNew) {
         // Whoever sends the message must not own what it draws.
         const before = places.get(id);
-        const make = (served?: ServedFrame): Mounted => createUnownedRoot(() => mount(surface, into, { ...options, ...(label !== undefined && { label: typeof label === 'function' ? label(id) : label }) }, voice, room, before?.kept, served));
+        const label = labelOf?.(id);
+        const make = (served?: ServedFrame): Mounted => createUnownedRoot(() => mount(surface, into, label === undefined ? options : { ...options, label }, voice, room, before?.kept, served));
         view = before?.draw ? before.draw(make) : make();
         views.set(id, { view, forget });
         if (before?.place?.parentNode === into) before.place.replaceWith(view.element);

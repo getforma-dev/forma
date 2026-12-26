@@ -139,6 +139,7 @@ fn start(origin: &str) -> io::Result<App> {
         media_origins: None,
         time_zone: None,
         label: "Assistant",
+        label_of: None,
         locale: "en",
         // Here anybody may load the page, and each new visitor is a thread in memory. Sign people in, or keep
         // the threads where they expire.

@@ -176,7 +176,7 @@ export interface MountOptions {
 }
 
 /** What `renderSurfaces` takes. */
-export interface SurfacesOptions extends Omit<MountOptions, 'label'> {
-  /** As in `MountOptions`, for all surfaces or for each by its id. Two that stand beside each other are told apart by it. */
-  label?: string | ((surfaceId: string) => string);
+export interface SurfacesOptions extends MountOptions {
+  /** The label of one surface, by its id. Where it gives nothing, `label` holds. Two that stand beside each other are told apart by it. */
+  labelOf?(surfaceId: string): string | undefined;
 }

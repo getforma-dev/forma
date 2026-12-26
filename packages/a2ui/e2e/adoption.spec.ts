@@ -618,6 +618,29 @@ test.describe('the page draws with other settings than the server', () => {
     expect(over).toMatchObject({ first: dom({ attributes: 1, created: 1, removed: 1 }), served: [{ surfaceId: 's' }], kept: over.nodes - 1 });
     expect(await page.evaluate(() => [document.querySelector('section')!.getAttribute('aria-label'), document.querySelector('.a2ui-surface-label')!.textContent, taken.left()])).toEqual(['Orders desk', 'Orders desk', ['#text Server\'s word']]);
   });
+
+  test('two surfaces have the labels that both sides say for each, and where the server had one for all the page writes its own', async ({ page }) => {
+    const screen = (id: string): object => paint({ components: [{ id: 'root', component: 'Text', text: `Surface ${id}` }] }, id);
+    const take = (): Promise<unknown> => page.evaluate(() => {
+      globalThis.taken = rig.take(undefined, { label: 'Assistant', labelOf: id => (id === 'plan' ? 'Your plan' : undefined) });
+      return { first: taken.first, served: taken.served, errors: rig.errors };
+    });
+    const served = [{ surfaceId: 'orders' }, { surfaceId: 'plan' }];
+    const areTwoRegions = async (): Promise<void> => {
+      await expect(page.getByRole('region')).toHaveCount(2);
+      for (const [name, text] of [['Assistant', 'Surface orders'], ['Your plan', 'Surface plan']]) await expect(page.getByRole('region', { name, exact: true })).toHaveText(new RegExp(`^${name}${text}`));
+    };
+    const [orders, plan, same] = [await write(page, [[screen('orders')]]), await write(page, [[screen('plan')]], { label: 'Your plan' }), await write(page, [[screen('plan')]])];
+    await arrive(page, orders + plan);
+    await areTwoRegions();
+    expect(await take()).toEqual({ first: dom(), served, errors: [] });
+    await areTwoRegions();
+    // The nodes of a server that does not know the label are taken over all the same.
+    await arrive(page, orders + same);
+    await expect(page.getByRole('region', { name: 'Assistant', exact: true })).toHaveCount(2);
+    expect(await take()).toEqual({ first: dom({ attributes: 1, created: 1, removed: 1 }), served, errors: [] });
+    await areTwoRegions();
+  });
 });
 
 test('a late function is computed when the page has taken over', async ({ page }) => {

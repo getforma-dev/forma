@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `labelOf(surfaceId)` beside `label`, in `renderSurfaces`, `hydrateSurfaces`, `hydrateWhenReady` and `conversation`: a name for each surface, so that a screen reader finds two regions with names of their own. Where it gives nothing, `label` holds. `label` is one text now: a function that was given as `label` goes to `labelOf` (FORMA-629).
 - Firefox: a date or a time that a person was typing was written over by an update of the agent, and the field was judged as if they had left it. And when they took one part out to type another, the month, the year and the time were emptied with it. Both are kept now, as in Chromium and Safari.
 - Firefox: a Slider without steps could only be set to its two ends with the arrow keys when its range was short, such as zero to one. An arrow key moves it by a hundredth of the range in every browser, and from right to left the other way. Every other key, and an arrow with Alt, Control or Command, stays the browser's.
 - Firefox: on a page from right to left, a sentence of the package in English had its full stop at the wrong end: that a film is not there, that a part is missing, that an answer is awaited, how many options a filter leaves. A sentence whose language runs the other way than the page reads in its own direction now.
