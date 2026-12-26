@@ -20,9 +20,9 @@ import type { PageTools } from './tools.js';
  * What became of something that was to go to the agent.
  * - `done`: the agent has it, and answered.
  * - `busy`, `asked`: nothing was sent. Another request is under way, or the server has one. The agent waits for an answer to its question.
- * - `refused`: the agent got it and did not do it. `code` says why: `PRESS_REFUSED` for a button that the page should not have shown any more, `TOO_LARGE`, or a code of your own agent.
+ * - `refused`: the agent got it and did not do it. `code` says why: `PRESS_REFUSED` for a button that the page should not have shown any more, or a code of your own agent. `TOO_LARGE` comes as this or as `failed`, by what the agent made of it. Nothing was changed either way.
  * - `cut`: the answer broke off. The agent may have done it all the same.
- * - `failed`: the agent did not get it. `code` and `status` say why, where the server did.
+ * - `failed`: the agent did not get it, or stopped with an error: then `result.status` is `failed`, and it may have done a part. `code` and `status` say why, where the server did.
  * - `waiting`, `behind`, `missing`: only while the conversation opens. A run of another page is open, and this one asks again. The thread did not come, so the page may not show everything. A surface that the server drew is not live, or the page names no thread.
  */
 export interface Outcome {
@@ -49,7 +49,7 @@ export interface ConversationOptions {
    * no server drew into. Give what `querySelector` gave: without an element the person is told, and nothing throws.
    */
   place: Element | null;
-  /** Hears what became of each thing, a request that was not sent included: `tellPerson(element)`, or your own. */
+  /** Hears what became of each thing, a request that was not sent included: `tellPerson(element)`, or your own. It is first called after `conversation` has returned. */
   tell(outcome: Outcome): void;
   /**
    * For a page that arrives drawn: `hydrateSurfaces` of `@getforma/a2ui/adopt`, which takes over what the server drew.
@@ -103,7 +103,10 @@ const MAX_ROUNDS = 8;
  * `tell`, and reported to the developer.
  */
 export function conversation(options: ConversationOptions): Conversation {
-  const { place, tell, tools } = options;
+  const { place, tools } = options;
+  // A build does not check types, so a page can come without it. It then talks, and the developer hears why nobody is told.
+  const hears = typeof options.tell === 'function';
+  if (!hears) globalThis.reportError?.(new Error('conversation: `tell` is no function, so nobody hears what became of anything'));
   const mark = [...place?.children ?? []].find(child => child.matches(MARK));
   const threadId = mark?.getAttribute('data-forma-thread') ?? options.threadId ?? '';
   /** Why the page cannot hold a conversation at all, for the developer. The README says more about each. */
@@ -210,7 +213,8 @@ export function conversation(options: ConversationOptions): Conversation {
   };
 
   const told = (outcome: Outcome): Outcome => {
-    if (!isDisposed) tell(outcome);
+    // What the application does with it stops nothing here.
+    if (!isDisposed && hears) try { options.tell(outcome); } catch (error) { globalThis.reportError?.(error); }
     return outcome;
   };
 
@@ -233,7 +237,7 @@ export function conversation(options: ConversationOptions): Conversation {
   const open = async (): Promise<Outcome> => {
     let came = await once({ replay: true });
     for (let wait = 200; came.kind === 'busy' && !isDisposed; wait = Math.min(2 * wait, 5_000)) {
-      tell({ kind: 'waiting' });
+      told({ kind: 'waiting' });
       await new Promise<void>(resolve => { wake = resolve; setTimeout(resolve, wait); });
       if (!isDisposed) came = await once({ replay: true });
     }
@@ -253,8 +257,8 @@ export function conversation(options: ConversationOptions): Conversation {
     send,
     say: words => send({}, { messages: [...store.conversation(), { id: crypto.randomUUID(), role: 'user', content: words }] }),
     answer: entries => send({}, resume(store, [...entries])),
-    // Nobody has to wait for it: an agent may take long, or never answer.
-    opened: dead ? Promise.resolve(told({ kind: 'missing' })) : isBehind ? open().catch(fails).finally(() => { isBusy = false; }) : Promise.resolve({ kind: 'done' }),
+    // Nobody has to wait for it: an agent may take long, or never answer. `tell` may name what this returns, so it is not called before.
+    opened: dead ? Promise.resolve().then(() => told({ kind: 'missing' })) : isBehind ? open().catch(fails).finally(() => { isBusy = false; }) : Promise.resolve({ kind: 'done' }),
     client, processor, bridge, surfaces,
     dispose() {
       isDisposed = true;

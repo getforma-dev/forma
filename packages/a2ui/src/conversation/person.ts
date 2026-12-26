@@ -13,6 +13,8 @@ const WORDS = {
   waiting: 'The assistant is still working.',
   /** An answer broke off. What the agent did may be on the page already, and is on the server. */
   cut: 'The connection was lost. Look at the page before you try again.',
+  /** The agent began, and stopped with an error. It may have done a part, and the page may show it. */
+  stopped: 'The assistant could not finish. Look at the page before you try again.',
   /** The agent did not get it, and may get it the next time. */
   failed: 'The assistant did not get that. Try again.',
   /** The server refuses the request as it is, so the same one again changes nothing. */
@@ -43,14 +45,14 @@ const WORDS = {
 export type PersonWords = typeof WORDS & { codes: Readonly<Record<string, string>> };
 
 type Word = keyof typeof WORDS;
-/** The codes of `forma-ag-ui` and `forma-a2ui` that have a sentence of their own. Every other one is `failed`, or `broken` when the server will say the same again. */
+/** The codes of `forma-ag-ui` and `forma-a2ui` that have a sentence of their own. Every other one is `failed`, `stopped` when a run ended with it, or `broken` when the server will say the same again. */
 const BY_CODE: Readonly<Record<string, Word>> = {
   THREAD_NOT_YOURS: 'stale', A2UI_CATALOG_MISMATCH: 'stale', NO_OWNER: 'signedOut', BUDGET_SPENT: 'spent', THREAD_CHANGED: 'busy',
-  TOO_LARGE: 'tooMuch', BODY_TOO_LARGE: 'tooMuch', TOO_COMPLEX: 'tooMuch', STATE_UNREADABLE: 'unreadable', PRESS_REFUSED: 'pressRefused',
+  TOO_LARGE: 'tooMuch', BODY_TOO_LARGE: 'tooMuch', TOO_COMPLEX: 'tooMuch', STATE_UNREADABLE: 'unreadable', PRESS_REFUSED: 'pressRefused', STATE_NOT_KEPT: 'broken',
   INTERRUPT_ANSWERED: 'closed', INTERRUPT_NOT_PENDING: 'closed', INTERRUPT_EXPIRED: 'closed',
 };
 /** After these a person can do nothing here but load the page again, or may want to. */
-const WITH_BUTTON: readonly Word[] = ['busy', 'cut', 'failed', 'broken', 'behind', 'missing', 'stale'];
+const WITH_BUTTON: readonly Word[] = ['busy', 'cut', 'stopped', 'failed', 'broken', 'behind', 'missing', 'stale'];
 
 /**
  * Gives the `tell` of `conversation`: one sentence in `element` for what became of the last thing, and nothing after
@@ -62,11 +64,11 @@ const WITH_BUTTON: readonly Word[] = ['busy', 'cut', 'failed', 'broken', 'behind
  */
 export function tellPerson(element: Element, words: Partial<PersonWords> = {}): (outcome: Outcome) => void {
   const all = { ...WORDS, ...words };
-  return ({ kind, code = '', status = 0 }) => {
+  return ({ kind, code = '', status = 0, result }) => {
     const own = Object.hasOwn(all.codes ?? {}, code) ? all.codes?.[code] : undefined;
     // The server has understood such a request and will not take it: every 4xx but a wait (408, 409, 429).
     const isRefusal = kind === 'failed' && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
-    const word: Word | undefined = kind === 'done' ? undefined : Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : isRefusal ? 'broken' : kind === 'refused' ? 'failed' : kind;
+    const word: Word | undefined = kind === 'done' ? undefined : Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : isRefusal ? 'broken' : kind === 'refused' ? 'failed' : kind === 'failed' && result?.status === 'failed' ? 'stopped' : kind;
     const sentence = own ?? (word && all[word]);
     const hasButton = own === undefined && word !== undefined && WITH_BUTTON.includes(word);
     if (element.firstChild?.nodeValue === (sentence ?? null) && (element.childNodes.length > 1) === hasButton) return;

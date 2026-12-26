@@ -236,6 +236,53 @@ describe('what must not happen to a person', () => {
     expect(errors).toHaveLength(4);
   });
 
+  it('a `tell` that is missing, throws, or names the conversation stops nothing, and is not called before the conversation is there', async () => {
+    const errors: string[] = [];
+    vi.stubGlobal('reportError', (error: unknown) => errors.push(String(error)));
+    // Without a place, where the person is told at once: the page's script loads all the same.
+    const heard: string[] = [];
+    const lost = conversation({ url: '/agent', catalogs: [basicCatalog], place: null, tell: ({ kind }) => { heard.push(`${kind} on ${lost.threadId || 'no thread'}`); } });
+    expect(heard).toEqual([]);
+    expect((await lost.opened).kind).toBe('missing');
+    expect(heard).toEqual(['missing on no thread']);
+    lost.dispose();
+
+    errors.length = 0;
+    const { agent, place } = page(marked(MORE), refuse(409, 'THREAD_BUSY'), EMPTY, EMPTY, EMPTY);
+    const loud = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: () => { throw new Error('a slip'); } });
+    // It throws while the conversation waits for its thread, too, and the thread comes.
+    expect((await loud.opened).kind).toBe('done');
+    expect((await loud.say('Milk')).kind).toBe('done');
+    expect(errors).toEqual(Array(3).fill('Error: a slip'));
+    loud.dispose();
+
+    errors.length = 0;
+    document.body.innerHTML = marked();
+    const options = { url: '/agent', catalogs: [basicCatalog], place: document.querySelector('[data-forma-place="list"]') };
+    const mute = conversation(options as unknown as Parameters<typeof conversation>[0]);
+    agent.answer(EMPTY, EMPTY);
+    expect((await mute.say('Milk')).kind).toBe('done');
+    expect((await mute.say('Eggs')).kind).toBe('done');
+    expect(errors).toEqual(['Error: conversation: `tell` is no function, so nobody hears what became of anything']);
+    mute.dispose();
+  });
+
+  it('a surface that the server drew and that the next screen does not make leaves the page', async () => {
+    const PAINT = [create('order', { components: [label('root', 'Order')] })];
+    const block = JSON.stringify({ v: 1, messageId: 'a2ui-surface-order', messages: PAINT, locale: 'en-US', mediaOrigins: [location.origin] });
+    document.documentElement.lang = 'en-US';
+    // As the server takes one away: a snapshot that makes it and deletes it.
+    const removal = snapshot([...PAINT, { version: '1.0', deleteSurface: { surfaceId: 'order' } }], 'a2ui-surface-order');
+    const { place } = page(`<main><div data-forma-place="list"><section class="a2ui-surface" data-a2ui-surface="order" aria-label="Assistant"><p class="a2ui-surface-label">Assistant</p><div class="a2ui-surface-content"></div><script type="application/json">${block}</script></section><template data-forma-thread="order.1f" data-label="Assistant"></template></div></main>`,
+      steps(snapshot([surface('Thank you', 'receipt')], 'a2ui-surface-receipt'), removal));
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, hydrate: hydrateSurfaces, tell: () => undefined });
+    expect(place!.querySelector('[data-a2ui-surface="order"]')).not.toBeNull();
+    expect((await talk.send({ action: { ...PRESS, surfaceId: 'order' } })).kind).toBe('done');
+    expect(place!.querySelector('[data-a2ui-surface="order"]')).toBeNull();
+    expect(place!.querySelector('[data-a2ui-surface="receipt"]')?.textContent).toContain('Thank you');
+    talk.dispose();
+  });
+
   it('a press that the server refused is told, and what the person typed is still there', async () => {
     const field = { id: 'draft', component: 'TextField', label: 'To buy', value: { '@path': '/draft' } };
     const screen = (draft: string) => snapshot([create('shopping', { components: [{ id: 'root', component: 'Column', children: ['draft'] }, field], dataModel: { draft }, sendDataModel: true })], 'a2ui-surface-shopping');
@@ -430,6 +477,12 @@ describe('what the person is told', () => {
     expect(said({ kind: 'refused', code: 'TOO_LARGE' })).toBe('That is more than fits here. Nothing was changed.');
     expect(said({ kind: 'failed', code: 'TOO_LARGE' })).toBe('That is more than fits here. Nothing was changed.');
     // What may work the next time: no connection, a server that is down, an agent that failed.
-    for (const outcome of [{ kind: 'failed' }, { kind: 'failed', status: 502 }, { kind: 'failed', status: 503, code: 'STORE_FAILED' }, { kind: 'failed', code: 'REPLY_FAILED' }] as const) expect(said(outcome)).toBe('The assistant did not get that. Try again.');
+    for (const outcome of [{ kind: 'failed' }, { kind: 'failed', status: 502 }, { kind: 'failed', status: 503, code: 'STORE_FAILED' }] as const) expect(said(outcome)).toBe('The assistant did not get that. Try again.');
+    // A run that began and ended with an error may have done a part, which the page may show: to try again blindly could do
+    // it twice. Whatever its code is, unless that has a sentence of its own.
+    const result = { status: 'failed', failure: { kind: 'run-error', message: '' } } as const;
+    for (const code of ['REPLY_FAILED', 'STATE_NOT_SHOWN', 'THREAD_NOT_SAVED', 'RUN_ABANDONED', 'A_CODE_OF_SOME_AGENT']) expect(said({ kind: 'failed', code, result }), code).toBe('The assistant could not finish. Look at the page before you try again.');
+    expect(said({ kind: 'failed', code: 'TOO_LARGE', result })).toBe('That is more than fits here. Nothing was changed.');
+    expect(said({ kind: 'failed', code: 'STATE_NOT_KEPT', result })).toBe('That cannot be done from this page right now.');
   });
 });
