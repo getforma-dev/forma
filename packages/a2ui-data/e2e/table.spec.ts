@@ -187,12 +187,16 @@ test.describe('at 320 pixels with text at 200 %', () => {
   });
 });
 
-for (const [name, width, settings] of [['a wide screen', 1280, ''], ['a telephone', 360, ''], ['a telephone with text at 200 %', 360, '&text=200']] as const) {
+// The second font is wide, as the one that a machine with Linux has by itself.
+for (const [name, width, settings, font] of [
+  ['a wide screen', 1280, '', ''], ['a telephone', 360, '', ''], ['a telephone with text at 200 %', 360, '&text=200', ''], ['a telephone with text at 200 % in a wide font', 360, '&text=200', 'Verdana, "DejaVu Sans", sans-serif'],
+] as const) {
   for (const [kind, entry] of [['three figures side by side', 'Figures in a row'], ['figures in cards and in a column side by side', 'Figures in cards']] as const) test(`${kind} keep each number in one piece and in sight on ${name}, and what does not fit is on the next line`, async ({ page, problems }) => {
     await page.setViewportSize({ width, height: 740 });
     await openGallery(page, problems, `page=${entry}${settings}`);
+    await page.evaluate(font => { document.body.style.fontFamily = font; }, font);
     const row = page.locator('main .a2ui-row');
-    const { lines, wide, words, hidden, rows } = await row.evaluate(row => {
+    const { rows, ...seen } = await row.evaluate(row => {
       const linesOf = (element: Element): number => {
         const range = document.createRange();
         range.selectNodeContents(element);
@@ -200,6 +204,7 @@ for (const [name, width, settings] of [['a wide screen', 1280, ''], ['a telephon
       };
       const figures = [...row.querySelectorAll('.a2ui-figure')];
       const numbers = figures.map(figure => figure.querySelector('.a2ui-figure-number > .a2ui-said')!);
+      const names = figures.map(figure => figure.querySelector('.a2ui-figure-label')!);
       const box = row.getBoundingClientRect();
       const isIn = (element: Element): boolean => {
         const range = document.createRange();
@@ -210,13 +215,15 @@ for (const [name, width, settings] of [['a wide screen', 1280, ''], ['a telephon
       return {
         lines: numbers.map(linesOf),
         // No word of a name is broken either: it has at most a line for each word.
-        words: figures.map(figure => figure.querySelector('.a2ui-figure-label')!).every(label => linesOf(label) <= label.textContent!.split(' ').length),
+        words: names.every(label => linesOf(label) <= label.textContent!.split(' ').length),
         wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        hidden: [numbers.filter(number => !isIn(number)).length, row.scrollWidth - row.clientWidth],
+        hidden: [...numbers, ...names].filter(element => !isIn(element)).map(element => element.textContent),
+        // At most a part of a card's empty edge.
+        out: Math.floor((row.scrollWidth - row.clientWidth) / 8),
         rows: new Set([...row.children].map(child => Math.round(child.getBoundingClientRect().top))).size,
       };
     });
-    expect({ lines, wide, words, hidden }).toEqual({ lines: [1, 1, 1], wide: 0, words: true, hidden: [0, 0] });
+    expect(seen).toEqual({ lines: [1, 1, 1], wide: 0, words: true, hidden: [], out: 0 });
     expect(rows > 1).toBe(width === 360);
     await expect(row.locator('.a2ui-figure-number > .a2ui-said').first()).toHaveText('-€11,484.50');
   });
