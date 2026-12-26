@@ -182,8 +182,8 @@ export function conversation(options: ConversationOptions): Conversation {
   /** The last run of the thread that this page has all of. The server sends changes only to a page that names its last one. */
   let lastRun: string | undefined;
   let hasStarted = false;
-  /** The code for a surface that a run of this request took away, because an earlier one never finished it. The server says it once, and the agent may call a tool of the page in the same run. */
-  let unfinished: string | undefined;
+  /** The surfaces that a run of this request took away, because an earlier one never finished them. The server says it once. */
+  let halves: unknown[] = [];
   /** Ends a wait: for the next try while the thread opens. */
   let wake: (() => void) | undefined;
 
@@ -206,7 +206,7 @@ export function conversation(options: ConversationOptions): Conversation {
         isRun ||= event.type === 'RUN_STARTED';
         if (event.type === 'CUSTOM') {
           if (event.name === REFUSED) refused ??= String((event.value as { code?: unknown } | null)?.code ?? '');
-          if (event.name === NOT_FINISHED) unfinished = 'NOT_FINISHED';
+          if (event.name === NOT_FINISHED) halves = halves.concat((event.value as { surfaces?: unknown } | null)?.surfaces ?? []);
         }
         onEvent(event);
       },
@@ -230,20 +230,24 @@ export function conversation(options: ConversationOptions): Conversation {
       if (field.value !== words) field.value = words;
       field.dispatchEvent(new Event('input', { bubbles: true }));
     }
-    const why = refused ?? code ?? unfinished;
+    const why = refused ?? code;
     return { kind, ...(why !== undefined && { code: why }), ...(http !== undefined && { status: http }), result };
   };
 
+  /** Says what an earlier run left unfinished, where nothing else is to be told and it is still not there: the agent may call a tool of the page first, and write it in the run after. */
+  const whole = (outcome: Outcome): Outcome =>
+    (outcome.kind === 'done' && selectInterrupts(store).length === 0 && halves.some(id => !processor.surface(String(id))) ? { ...outcome, code: 'NOT_FINISHED' } : outcome);
+
   /** A request, and then the page's tools for as long as the agent calls them. The door is held all the while, also while a person is asked for consent. */
   const request = async (asks?: BridgeRequest, more?: Partial<RunRequest>): Promise<Outcome> => {
-    unfinished = undefined;
+    halves = [];
     let outcome = await once(asks, more);
     for (let round = 0; tools && outcome.kind === 'done' && !isDisposed && selectInterrupts(store).length === 0 && await tools.run(store); round += 1) {
       if (isDisposed) break;
       if (round === MAX_ROUNDS) return { kind: 'failed', code: 'TOOL_ROUNDS' };
       outcome = await once();
     }
-    return outcome;
+    return whole(outcome);
   };
 
   const told = (outcome: Outcome): Outcome => {
@@ -284,7 +288,7 @@ export function conversation(options: ConversationOptions): Conversation {
     // So the screen is asked for as it is. While a question is open nothing is painted, and the answer brings the rest.
     if (came.kind === 'done' && !isDisposed && selectInterrupts(store).length === 0) came = await once({ paint: true });
     if (isDisposed) return came;
-    return told(isMissing() ? { ...came, kind: 'missing' } : came.kind === 'done' ? came : { ...came, kind: 'behind' });
+    return told(isMissing() ? { ...came, kind: 'missing' } : came.kind === 'done' ? whole(came) : { ...came, kind: 'behind' });
   };
   const fails = (error: unknown): Outcome => {
     globalThis.reportError?.(error);

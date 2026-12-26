@@ -805,7 +805,7 @@ describe('the focus and a question', () => {
 
 describe('what the page is told and lets the application decide', () => {
   it('hears that an earlier answer was not finished beside what was done now, and the person is told once', async () => {
-    const unfinished = { type: 'CUSTOM', name: 'forma.conversation.not_finished', value: { version: 1 } };
+    const unfinished = { type: 'CUSTOM', name: 'forma.conversation.not_finished', value: { version: 1, surfaces: ['plan'] } };
     const { place, notice } = page(marked(), steps(LIST, unfinished), EMPTY);
     const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
     // It is done, so a page takes the words out of its field.
@@ -817,7 +817,7 @@ describe('what the page is told and lets the application decide', () => {
   });
 
   it('the person is told also when the agent calls a tool of the page in the run that says it', async () => {
-    const unfinished = { type: 'CUSTOM', name: 'forma.conversation.not_finished', value: { version: 1 } };
+    const unfinished = { type: 'CUSTOM', name: 'forma.conversation.not_finished', value: { version: 1, surfaces: ['plan'] } };
     const calls = steps(LIST, { type: 'TOOL_CALL_START', toolCallId: 'c', toolCallName: 'today' }, { type: 'TOOL_CALL_ARGS', toolCallId: 'c', delta: '{}' }, { type: 'TOOL_CALL_END', toolCallId: 'c' }, unfinished);
     const { asked, place, notice } = page(marked(), calls, message('m1', 'It is Monday.'), EMPTY);
     const registry = createToolRegistry();
@@ -830,6 +830,30 @@ describe('what the page is told and lets the application decide', () => {
     expect((await talk.say('Eggs')).code).toBeUndefined();
     expect(notice.textContent).toBe('');
     talk.dispose();
+  });
+
+  it('says of an unfinished answer nothing beside the finished one, a question, a cut or a refusal, which say what is so now', async () => {
+    const unfinished = { type: 'CUSTOM', name: 'forma.conversation.not_finished', value: { version: 1, surfaces: ['plan'] } };
+    const CALLS = steps(LIST, { type: 'TOOL_CALL_START', toolCallId: 'c', toolCallName: 'today' }, { type: 'TOOL_CALL_ARGS', toolCallId: 'c', delta: '{}' }, { type: 'TOOL_CALL_END', toolCallId: 'c' }, unfinished);
+    const registry = createToolRegistry();
+    registry.register({ name: 'today', description: 'The day', parameters: { type: 'object' } }, () => 'Monday', 'read-only');
+    const PLAN = steps(LIST, snapshot([surface('Monday: soup', 'plan')], 'a2ui-surface-plan'));
+    const cases: [string, Answer[], [string, string?, number?]][] = [
+      ['the run after the tool writes it', [CALLS, PLAN], ['done']],
+      ['the same run writes it and names it all the same', [[...PLAN, ...steps(unfinished)]], ['done']],
+      ['a question waits', [[...steps(unfinished), ...ASKS]], ['done']],
+      ['the run after the tool is cut', [CALLS, [cut]], ['cut']],
+      ['the sign-in has ended after the tool', [CALLS, new Response(null, { status: 401 })], ['failed', undefined, 401]],
+      ['something else was refused', [steps(unfinished, { type: 'CUSTOM', name: 'forma.conversation.refused', value: { version: 1, code: 'LIST_FULL' } })], ['refused', 'LIST_FULL']],
+    ];
+    for (const [name, answers, outcome] of cases) {
+      const { place, notice } = page(marked(), ...answers);
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tools: pageTools(registry), tell: tellPerson(notice) });
+      const { kind, code, status } = await talk.say('Milk');
+      expect([kind, code, status], name).toEqual([outcome[0], outcome[1], outcome[2]]);
+      expect(notice.textContent, name).not.toContain('did not finish its last answer');
+      talk.dispose();
+    }
   });
 
   it('tells the person that a file of the page did not come by what the report says of itself, and not by its words', async () => {

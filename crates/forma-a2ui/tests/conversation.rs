@@ -539,7 +539,7 @@ fn refused(events: &[Event]) -> Vec<String> {
 
 /// Whether a run told the person that an earlier one left a surface unfinished, which it took away.
 fn told_not_finished(events: &[Event]) -> bool {
-    let is_told = |event: &&Event| matches!(event, Event::Custom(it) if it.name == NOT_FINISHED && it.value == json!({ "version": 1 }));
+    let is_told = |event: &&Event| matches!(event, Event::Custom(it) if it.name == NOT_FINISHED && it.value == json!({ "version": 1, "surfaces": ["plan"] }));
     let times = events.iter().filter(is_told).count();
     assert!(times < 2, "it is told {times} times");
     times == 1
@@ -2324,6 +2324,45 @@ async fn a_page_that_was_loaded_again_in_the_middle_of_a_drawing_hears_that_it_w
         assert_eq!(again.surface_ids().any(|id| id == "plan"), !is_told);
         assert!(!told_not_finished(&paint(&mut again).await), "{words}");
     }
+}
+
+#[tokio::test]
+async fn a_press_on_a_surface_that_was_never_finished_is_told_as_that_and_not_as_a_page_that_is_out_of_date(
+) {
+    let server = shop();
+    let app = server.talk.app();
+    let mut tab = server.tab("ann", "week").await;
+    app.leaves_a_half.store(true, Ordering::Relaxed);
+    let request = tab.saying("plan");
+    tokio::select! {
+        ended = tab.run(request) => panic!("the plan is never finished: {ended:?}"),
+        () = app.shown.pass() => {}
+    }
+    app.leaves_a_half.store(false, Ordering::Relaxed);
+    let mut loaded = server.tab("ann", "week").await;
+    let mut tries = 0;
+    while let Err(busy) = loaded.reload().await {
+        assert_eq!(busy.code, "THREAD_BUSY");
+        tries += 1;
+        assert!(tries < 500, "the run does not end");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    // The button has come to the page, and to nobody's record of what can be pressed.
+    let mut press = loaded.pressing("orders", "add");
+    let action = &mut press.forwarded_props.as_mut().unwrap()["a2uiAction"]["userAction"];
+    for (member, value) in [
+        ("surfaceId", "plan"),
+        ("sourceComponentId", "done"),
+        ("name", "plan_done"),
+    ] {
+        action[member] = json!(value);
+    }
+    let events = loaded.run(press).await.expect("a run");
+    // The surface has gone with the button, so "do that once more" would be the wrong word.
+    assert_eq!(taken_away(&events), ["plan"]);
+    assert!(told_not_finished(&events) && refused(&events).is_empty());
+    // The log has the press all the same.
+    assert!(app.log().iter().any(|line| line.contains("PRESS_REFUSED")));
 }
 
 #[tokio::test]

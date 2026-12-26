@@ -95,8 +95,10 @@ use crate::validate::Validator;
 pub const REFUSED: &str = "forma.conversation.refused";
 
 /// The name of the custom event that says that this run took away a surface that an earlier run began to write and never
-/// ended, because nothing on it could be used, and did not write it anew. Its value is `{"version": 1}`, and it comes once,
-/// at the end of the run. What this run was asked for was done all the same. The page tells the person.
+/// ended, because nothing on it could be used, and did not write it anew. Its value is
+/// `{"version": 1, "surfaces": ["..."]}`, and it comes once, at the end of the run. What this run was asked for was done all
+/// the same. The page tells the person, unless the surface is there by then: the agent may call a tool of the page first,
+/// and write it in the run after.
 pub const NOT_FINISHED: &str = "forma.conversation.not_finished";
 
 /// The name under which a thread keeps the ids of the surfaces that its screen made last, for a run or for a
@@ -800,8 +802,13 @@ impl<C: Conversation> Turn<'_, C> {
                 self.run.fail(REPLY_FAILED, "REPLY_FAILED").await.map(drop)
             }
             Ok(()) => {
-                let is_unfinished = !self.unfinished.is_empty();
-                finish(self.run, is_unfinished, self.refused, self.questions).await
+                // A press on a surface that was never finished. It has gone, so nobody can do that once more, which is
+                // what the person would hear. That it was not finished says it.
+                let on = self.page.refused_on();
+                if self.unfinished.iter().any(|id| Some(id.as_str()) == on) {
+                    self.refused.retain(|code| *code != "PRESS_REFUSED");
+                }
+                finish(self.run, self.unfinished, self.refused, self.questions).await
             }
         };
         match ended {
@@ -820,12 +827,13 @@ impl<C: Conversation> Turn<'_, C> {
 /// questions.
 async fn finish(
     mut run: Run<ThreadSink>,
-    is_unfinished: bool,
+    unfinished: Vec<String>,
     refused: Vec<&'static str>,
     questions: Vec<Interrupt>,
 ) -> Result<(), RunError<ThreadSinkError>> {
-    if is_unfinished {
-        run.custom(NOT_FINISHED, json!({ "version": 1 })).await?;
+    if !unfinished.is_empty() {
+        let told = json!({ "version": 1, "surfaces": unfinished });
+        run.custom(NOT_FINISHED, told).await?;
     }
     for code in refused {
         let told = json!({ "version": 1, "code": code });
