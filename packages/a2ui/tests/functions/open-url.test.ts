@@ -47,7 +47,7 @@ describe('an address', () => {
   });
 
   it('of an e-mail is written anew: whatever stands in it, only letters, digits and a few signs are opened, and the text is the same', () => {
-    const signs = [...Array.from({ length: 256 }, (_, code) => String.fromCharCode(code)), '\u2028', '\u02bc', '\uff07', '\ud83d\ude00', '\ud83d', '\ude00', '\ufeff'];
+    const signs = [...Array.from({ length: 256 }, (_, code) => String.fromCharCode(code)), '\u2028', '\u02bc', '\uff07', '\u017f', '\u212a', '\ud83d\ude00', '\ud83d', '\ude00', '\ufeff'];
     const opened: Record<string, string[]> = { recipient: [], host: [], subject: [], body: [] };
     for (const sign of signs) {
       const escaped = sign.isWellFormed() ? encodeURIComponent(sign) : '%ED%A0%BD';
@@ -56,7 +56,7 @@ describe('an address', () => {
           const mail = addressToOpen(start + given + end);
           if (mail === undefined) continue;
           opened[part]?.push(given);
-          expect(mail).toMatch(/^mailto:[\p{L}\p{M}\p{Nd}._+@-]*(\?(subject|body)=([\w*.-]|%[\dA-F]{2})*)?$/iu);
+          expect(mail).toMatch(/^mailto:[\p{L}\p{M}\p{Nd}._+@-]*(\?(subject|body)=([A-Za-z0-9_*.-]|%[0-9A-F]{2})*)?$/u);
           if (part === 'subject' || part === 'body') expect(decodeURIComponent(mail.slice(mail.indexOf('=') + 1))).toBe(`x${sign}y`);
         }
       }
@@ -96,13 +96,25 @@ describe('an address', () => {
 
   it.each([
     ['tel:', '1', '*'], ['tel:', '-', ''], ['tel:+', '(', '#'], ['tel:', '1-', '%'], ['mailto:', 'a', ''], ['mailto:', 'a@b,', ''], ['mailto:a@', 'b', '@'], ['mailto:', '\u0301', '@'], ['mailto:?', '&', ''],
-    ['mailto:?', 'subject=&', ''], ['mailto:?body=', "'", '%'], ['mailto:?body=', '%41', '%4'], ['mailto:?body=', '%F0%9F%98%80', '%F0'], ['mailto:?body=', '\n', '\0'], ['mailto:?subject=', ' ', '%0a'], ['mailto:?body=', 'subject=', '&cc'], ['mailto:?subject=', 'body=', '&subject'], ['https://', 'a', '@b'], ['https://a/', 'a', ' '],
+    ['mailto:?', 'subject=&', ''], ['mailto:?body=', "'", '%'], ['mailto:?body=', '%41', '%4'], ['mailto:?body=', '%F0%9F%98%80', '%F0'], ['mailto:?body=', '\n', '\0'], ['mailto:?subject=', ' ', '%0a'], ['mailto:?body=', 'subject=', '&cc'], ['mailto:?subject=', 'body=', '&subject'],
+    ['mailto:?subject=', 'a', '&cc'], ['mailto:?subject=', 'a', '&b&c'], ['mailto:?subject=x', '&a', ''], ['mailto:?', 'a&', ''], ['mailto:?subject&', 'a', ''], ['https://', 'a', '@b'], ['https://a/', 'a', ' '],
   ])('that almost fits is refused in linear time: %s%s…%s', (start, middle, end) => {
     // The short one first: a pattern that is not linear fails on it in seconds, and would take an hour for the long one.
     for (const length of [50_000, 1_000_000]) {
       const address = start + middle.repeat(length / middle.length) + end;
       const begun = performance.now();
       expect(addressToOpen(address)).toBeUndefined();
+      expect(performance.now() - begun).toBeLessThan(500);
+    }
+  });
+
+  it.each([
+    ['tel:', '1', ''], ['mailto:', 'a', '@b.example'], ['mailto:a@b.example', ',a@b.example', ''], ['mailto:?subject=', 'a', ''], ['mailto:?subject=x&body=', 'a ', ''], ['mailto:?body=', 'a=', '&subject'], ['mailto:?', '&', 'body=x'], ['https://a/', 'a', ''],
+  ])('that fits is opened in linear time: %s%s…%s', (start, middle, end) => {
+    for (const length of [50_000, 1_000_000]) {
+      const address = start + middle.repeat(length / middle.length) + end;
+      const begun = performance.now();
+      expect(addressToOpen(address)).toBeDefined();
       expect(performance.now() - begun).toBeLessThan(500);
     }
   });

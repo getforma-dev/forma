@@ -233,7 +233,8 @@ impl Screen {
 
 /// Whether a page opens an address: `addressToOpen` of `packages/a2ui/src/engine/address.ts`. `addresses.json` holds the
 /// two together. The page writes an e-mail anew before it opens it. Whether it opens does not depend on how that is
-/// written, so it is not written here. The page also refuses a host that its browser cannot read, and rarer characters.
+/// written, so it is not written here. The page also refuses a host that its browser cannot read. In a recipient the two
+/// differ on rare characters, both ways: only the page takes an enclosing mark, and only this a Roman numeral sign.
 pub fn opens(url: &str) -> bool {
     let hidden = |one: char| {
         one.is_whitespace()

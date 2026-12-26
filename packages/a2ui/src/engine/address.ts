@@ -31,10 +31,12 @@ export function addressToOpen(address: unknown): string | undefined {
   if (typeof address !== 'string') return undefined;
   try {
     const opened = address.replace(/^(mailto:[^?]*\?)(.*)/is, (_, start: string, fields: string) =>
-      // A control character that is no line break, or half of a character. `decodeURIComponent` throws where `URLSearchParams` would repair.
-      /[^\P{Cc}\r\n]|\p{Cs}/u.test(decodeURIComponent(fields)) ? ''
-        // `URLSearchParams` reads a `+` as a blank and writes a blank as `+`, and in an e-mail a `+` is a plus sign. A `=` that is left stands after a name.
-        : start + String(new URLSearchParams(fields.replaceAll('+', '%2B'))).replaceAll('+', '%20').replace(/\w+=/g, name => name.toLowerCase()));
+      // More fields than a subject and a body: refused before `URLSearchParams`, which takes quadratic time on many without a `=`.
+      fields.split('&').filter(Boolean).length > 2
+        // A control character that is no line break, or half of a character. `decodeURIComponent` throws where `URLSearchParams` would repair.
+        || /[^\P{Cc}\r\n]|\p{Cs}/u.test(decodeURIComponent(fields)) ? ''
+        // `URLSearchParams` reads a `+` as a blank and writes a blank as `+`, and in an e-mail a `+` is a plus sign. The names are matched from their start: a search for one inside a long text takes quadratic time.
+        : start + String(new URLSearchParams(fields.replaceAll('+', '%2B'))).replaceAll('+', '%20').replace(/(?:^|&)\w+=/g, name => name.toLowerCase()));
     if (isUsable(opened, PHONE_OR_MAIL)) return opened;
   } catch { /* An escape that is none. */ }
   return undefined;
