@@ -6,6 +6,7 @@
 //! [`ServedCatalogs::agree`] chooses the catalogs from what a page says it can draw.
 //! The [`dataset`] module makes a table and a figure from an application's records, for the components that are bound to them.
 //! With the `agent` feature, the `agent` module has a model draw, and checks what it wrote.
+//! With the `basic` feature, the `basic` module brings the standard's Basic Catalog: its document, and a builder for each component.
 //! With the `eval` feature, the `eval` module works out what a binding stands for, as a page does.
 //! With the `ssr` feature, the `ssr` module writes a surface as HTML for the first response of a page.
 //! With the `testing` feature, `testing::SurfacePage` holds the surfaces of a handler in a test, and presses what is on them.
@@ -48,11 +49,17 @@
 //! ```
 #![forbid(unsafe_code)]
 
+// The builders of `basic` are written as an application's are, and name this crate by its name.
+#[cfg(feature = "basic")]
+extern crate self as forma_a2ui;
+
 mod action;
 #[cfg(feature = "agent")]
 pub mod agent;
 #[cfg(feature = "agui")]
 pub mod agui;
+#[cfg(feature = "basic")]
+pub mod basic;
 #[cfg(feature = "build")]
 pub mod build;
 mod capabilities;
