@@ -30,7 +30,7 @@ export function generateBasic(root = REPOSITORY, document = documentOf(root)) {
   const header = headerOf(A2UI, root, COMMAND);
   const read = readCatalog({ ...declared, document }, join(root, FOLDER, 'basic'), readSource(A2UI, root, { [CATALOG_FILE]: document }));
   const texts = {
-    'basic-props.ts': `${header}\nimport type { Handlers } from '../renderer/parts.js';\n\n${emitProps(read.components)}`,
+    'basic-props.ts': `${header}\nimport type { Handlers, PageLocale } from '../renderer/parts.js';\n\n${emitProps(read.components)}`,
     'basic-page.ts': emitPage(read, { header, runtime: '../renderer/parts.js', types: './basic-props.js', views: '../basic', document: `../../../../${A2UI.vendor}/${DOCUMENT}`, rows: './basic-schema.js' }),
     'basic-server.json': emitServer(read.components),
     'basic-instructions.md': emitInstructions(read.document),

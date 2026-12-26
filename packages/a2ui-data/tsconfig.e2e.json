@@ -1,0 +1,6 @@
+{
+  // The browser tests. They run in Node and in the newest Chrome, so they may use more of the language than the package may.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "lib": ["ES2024", "DOM", "DOM.Iterable", "DOM.AsyncIterable"] },
+  "include": ["e2e"]
+}

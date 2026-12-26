@@ -7,4 +7,4 @@ export { mountSurface, renderSurfaces, type SurfaceView } from './renderer/mount
 export { renderStatuses } from './renderer/status.js';
 export { createCatalog } from './renderer/compiled.js';
 export { componentParts, type CatalogParts, type ComponentParts, type ComponentPlace, type Gesture, type Handlers } from './renderer/parts.js';
-export type { ComponentImplementation, MountOptions, RenderContext, SurfacesOptions, WritableBinding } from './renderer/types.js';
+export type { ComponentImplementation, MountOptions, PageLocale, RenderContext, SurfacesOptions, WritableBinding } from './renderer/types.js';

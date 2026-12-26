@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { activities, createAgUiClient, state, type EventFamily, type Message, type RunAgentInput, type RunRequest } from '../../src/index.js';
 import { scriptAgent } from '../../src/testing.js';
 import { FINISHED, REQUEST, STARTED, frame, server, wire } from '../support.js';
@@ -218,6 +218,35 @@ describe('a server that does not stream', () => {
     ['a type that only begins alike', '', { headers: { 'Content-Type': 'text/event-stream-not' } }, { status: 200, message: 'the response is not text/event-stream' }],
   ])('is a rejected run with %s', async (_name, body, init, failure) => {
     expect(await answer(body, init)).toEqual({ status: 'rejected', failure: { kind: 'http', ...failure } });
+  });
+
+  it.each<[string, string, number | undefined]>([
+    ['a number of seconds', '120', 120],
+    ['now', '0', 0],
+    ['a date', new Date(Date.UTC(2026, 11, 25, 12, 5)).toUTCString(), 300],
+    ['a date that is over', 'Sun, 06 Nov 1994 08:49:37 GMT', 0],
+    ['twenty days', '1728000', 1_728_000],
+    ['a year, which no timer can wait', '31536000', undefined],
+    ['more digits than a number has', '9'.repeat(400), undefined],
+    ['the last date there is', 'Fri, 31 Dec 9999 23:59:59 GMT', undefined],
+    ['less than nothing', '-5', undefined],
+    ['a number of another form', '1e9', undefined],
+    ['a part of a second', '1.5', undefined],
+    ['a date without a zone', 'Fri Dec 25 12:05:00 2026', undefined],
+    ['a date of another form', '2026-12-25T12:05:00Z', undefined],
+    ['a day that is none', 'Fri, 99 Dec 2026 12:05:00 GMT', undefined],
+    ['words', 'five minutes', undefined],
+    ['nothing', '', undefined],
+    ['two of them', '120, 60', undefined],
+    ['two dates', 'Fri, 25 Dec 2026 12:05:00 GMT, Fri, 25 Dec 2026 12:06:00 GMT', undefined],
+  ])('says when to ask again, by Retry-After: %s', async (_name, header, retryAfter) => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 25, 12) });
+    try {
+      const { failure } = await answer('{"error":"Too many today."}', { status: 429, headers: { ...JSON_TYPE, 'Retry-After': header, 'X-Reason': 'private' } });
+      expect(failure).toStrictEqual({ kind: 'http', status: 429, message: 'Too many today.', ...(retryAfter !== undefined && { retryAfter }) });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('takes the content type with a parameter and in any case', async () => {

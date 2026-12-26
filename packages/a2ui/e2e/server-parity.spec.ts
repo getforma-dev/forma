@@ -22,7 +22,7 @@ import { random } from './support/parity/random.js';
 import { EMPTY_TEXT, RULES, SPACE_BESIDE_A_MARK, ruleFor } from './support/parity/rules.js';
 import { SETTINGS, answer, compare, go, unlike } from './support/parity/run.js';
 import { BASIC, startServer } from './support/parity/server.js';
-import { cases, examples, found, gallery, ownCatalogs, surface } from './support/parity/surfaces.js';
+import { cases, dataGallery, examples, found, gallery, ownCatalogs, surface } from './support/parity/surfaces.js';
 declare const rig: Rig;
 
 const IN_EACH_RUN = 240;
@@ -32,6 +32,7 @@ const GROUPS: readonly { readonly name: string; readonly row: string; surfaces()
   { name: "every example of upstream's", row: "Upstream's examples", surfaces: examples },
   { name: "every surface of upstream's cases for a renderer", row: "Upstream's cases for a renderer, after each step", surfaces: cases },
   { name: "every surface of an application's own catalogs", row: "The catalogs of an application", surfaces: ownCatalogs },
+  { name: 'every entry of the gallery of Forma Data', row: 'The gallery of Forma Data', surfaces: dataGallery },
   { name: 'every surface that once was not the same', row: 'What random surfaces found, made small', surfaces: found },
   { name: 'every random surface', row: 'Random surfaces', surfaces: () => Array.from({ length: Number(process.env.FORMA_PARITY ?? IN_EACH_RUN) }, (_, seed) => random(seed)) },
 ];

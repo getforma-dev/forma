@@ -36,8 +36,18 @@ describe('steps', () => {
 
   it('an error closes them, and a new run or a new request begins without any', async () => {
     const failed = [STARTED, start('a'), { type: 'RUN_ERROR', message: 'x' }];
-    expect(await stepsAfter(failed)).toEqual([{ name: 'a', open: false }]);
+    expect(await stepsAfter(failed)).toEqual([{ name: 'a', open: false, unfinished: true }]);
     expect(await stepsAfter([...failed, STARTED, start('b')])).toEqual([{ name: 'b', open: true }]);
     expect(await stepsAfter([STARTED, start('a'), finish('a'), FINISHED], wire())).toEqual([]);
+  });
+
+  it('a step that was open when the run failed says so, and no other step does', async () => {
+    const events = [STARTED, start('done'), finish('done'), start('writing', { metadata: { file: 1 } }), start('writing', { subagentRunId: 's' })];
+    const [done, writing, theirs] = [{ name: 'done', open: false }, { name: 'writing', metadata: { file: 1 } }, { name: 'writing', subagentRunId: 's' }];
+    expect(await stepsAfter([...events, { type: 'RUN_ERROR', message: 'x' }])).toStrictEqual([done, { ...writing, open: false, unfinished: true }, { ...theirs, open: false, unfinished: true }]);
+    // A stream that was cut says nothing of the run, so there they are open.
+    expect(await stepsAfter(events)).toStrictEqual([done, { ...writing, open: true }, { ...theirs, open: true }]);
+    // An error after the end of a run finds them all finished.
+    expect(await stepsAfter([STARTED, start('done'), finish('done'), FINISHED, { type: 'RUN_ERROR', message: 'late' }])).toStrictEqual([done]);
   });
 });

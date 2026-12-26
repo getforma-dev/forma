@@ -13,7 +13,7 @@ import { validateNavigation, navigationOptions, navigationFilename, validateNavi
 import {jsxNamespaceFallback} from './jsx-namespace.js';
 import { checkBrowserReactiveReads } from './reactive-reads.js';
 import * as esbuild from 'esbuild';
-import { generateManifest } from './manifest.js';
+import { generateManifest, warnOfPlaces } from './manifest.js';
 import { BUILD_WRITER_VERSION, checkProjectCompatibility, requireCompatibleCompiler, resolveAppName } from './compatibility.js';
 import { compatibilityGuard } from './compatibility-watch.js';
 import { watchSourceRecovery } from './watch-source-recovery.js';
@@ -1167,6 +1167,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       // The dev manifest selects a complete retained generation. Old URLs stay
       // readable for requests already holding an earlier manifest/HTML response.
       const { manifest, warnings } = writeDevManifest() ?? await firstManifest;
+      warnOfPlaces(config, manifest, products, warnings);
       console.log(`\nDev manifest written: ${shownDir}/manifest.json`);
 
       // Generate a dev service worker so /sw.js doesn't 404
@@ -1281,6 +1282,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
 
     // ── Manifest generation ───────────────────────────────────────────
     const { manifest, warnings, classes } = generateManifest(config, assets, graph?.staticDependencies, graph?.files, products, identity, retained, documents.keys(), views);
+    warnOfPlaces(config, manifest, products, warnings);
     if (duplicateCore) warnings.push(`${duplicateCore.code}: ${duplicateCore.message}`);
     mark('manifest');
 

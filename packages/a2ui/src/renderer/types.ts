@@ -1,9 +1,13 @@
 // What a catalog gives the renderer for a component, and what a component is given to draw with.
 import type { Scope } from '../engine/dynamic.js';
+import type { Environment } from '../engine/surface.js';
 import type { A2uiReport } from '../engine/errors.js';
 import type { ValidationResult } from '../generated/types.js';
 import type { Fallbacks } from './fallbacks.js';
 import type { Messages } from './messages.js';
+
+/** What a value is written in for the person in front of the page: a BCP 47 language tag, and an IANA time zone, or none for the browser's own. */
+export type PageLocale = Pick<Environment, 'locale' | 'timeZone'>;
 
 /** What a page's catalogs hold for each component: `Catalog<ComponentImplementation>`. */
 export interface ComponentImplementation {
@@ -76,7 +80,8 @@ export interface RenderContext {
   bind<T = unknown>(name: string, as?: (value: unknown, count: Count) => T): WritableBinding<T>;
   /**
    * A tracked getter for every rule of `@checks` that failed, in order. One of severity `error` makes a control invalid,
-   * and the others are advice. A rule that cannot be resolved has failed.
+   * and the others are advice. A rule that cannot be resolved has failed. One that has no `severity` is not known yet,
+   * because the page still loads what works it out: it marks nothing, and what a person presses waits for it.
    */
   checks(): () => readonly ValidationResult[];
   /**
@@ -123,6 +128,8 @@ export interface RenderContext {
   media(address: unknown): string | undefined;
   /** The words that the application gave in place of the package's own: `MountOptions.messages`. */
   readonly messages: Messages | undefined;
+  /** The language and the time zone that the standard's functions write in on this page: `ProcessorOptions.locale` and `timeZone`. */
+  readonly page: PageLocale;
   /**
    * The text of any value: nothing for null, compact JSON for an object or a list. Use it in an `as` that shows data of
    * any type: the text of an object in the data is made once for all the components that show it, until the data changes.

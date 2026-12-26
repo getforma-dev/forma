@@ -13,13 +13,14 @@ const read = (path: string): unknown => JSON.parse(readFileSync(resolve(PACKAGE,
 export interface CatalogDocument { readonly catalogId: string; readonly components: Record<string, object>; readonly functions?: Record<string, object>; readonly $defs?: Record<string, object> }
 interface Source { readonly document: string; readonly server: string; readonly views: string }
 
-/** The catalogs that a server and the page have here: the standard's own, and the two examples of an application's. */
+/** The catalogs that a server and the page have here: the standard's own, the two examples of an application's, and the one of `@getforma/a2ui-data`. */
 const SOURCES: readonly Source[] = [
   { document: '../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json', server: 'src/generated/basic-server.json', views: 'src/basic' },
   ...['controls', 'reports'].map(name => ({ document: `tests/fixtures/${name}/generated/catalog.json`, server: `tests/fixtures/${name}/generated/server.json`, views: `tests/fixtures/${name}` })),
+  { document: '../a2ui-data/src/generated/catalog.json', server: '../a2ui-data/src/generated/server.json', views: '../a2ui-data/src' },
 ];
 export const CATALOGS = SOURCES.map(({ document }) => read(document) as CatalogDocument);
-export const [BASIC, CONTROLS, REPORTS] = CATALOGS.map(({ catalogId }) => catalogId) as [string, string, string];
+export const [BASIC, CONTROLS, REPORTS, DATA] = CATALOGS.map(({ catalogId }) => catalogId) as [string, string, string, string];
 
 export interface Drawn { readonly html?: string; readonly refused?: string }
 

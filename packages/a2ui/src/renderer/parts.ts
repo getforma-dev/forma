@@ -4,6 +4,8 @@ import type { Schema } from '../../../shared/check.js';
 import type { FunctionEntry } from '../engine/catalog.js';
 import type { ComponentImplementation, RenderContext } from './types.js';
 
+export type { PageLocale } from './types.js';
+
 type Value = string | number | boolean;
 
 /** What a handler is given: the settings, the row the person touched, and the two things a component may do. */
@@ -55,7 +57,7 @@ export interface ComponentParts<P> extends Omit<ComponentPlace, 'impl'> {
   readonly derive?: Readonly<Record<string, (props: P, row: never, has: Has) => Value | undefined>>;
   /** What each function of `later` stands for until the page runs. */
   readonly first?: Readonly<Record<string, Value>>;
-  /** What the view's file exports as `derive`. */
+  /** What the view's file exports as `derive`: a function for each `inPage` value, given the settings, the row or nothing, and the page's language and time zone. */
   readonly later?: object;
 }
 export interface CatalogParts {

@@ -85,6 +85,62 @@ impl RunStream {
     /// wait, and when a [`Canceller`] says so. After the end of a run it goes on
     /// without the page, and nothing here limits its time.
     ///
+    /// So work that writes in two places belongs on a task of its own, and gives the
+    /// run only its reports. A page that leaves then ends the reports, and not the work:
+    ///
+    /// ```
+    /// use forma_ag_ui::{ChannelError, ChannelSink, Run, RunError, RunIds, RunStream};
+    /// use tokio::sync::mpsc::{self, UnboundedSender};
+    /// # use std::sync::{Arc, Mutex};
+    /// # use tokio::{task::yield_now, time::{timeout, Duration}};
+    ///
+    /// #[derive(Clone, Default)]
+    /// struct Database(Arc<Mutex<Vec<&'static str>>>);
+    ///
+    /// impl Database {
+    ///     async fn write(&self, row: &'static str) {
+    /// #       yield_now().await;
+    ///         self.0.lock().unwrap().push(row);
+    ///     }
+    /// }
+    ///
+    /// async fn publish(database: Database, steps: UnboundedSender<&'static str>) {
+    ///     let _ = steps.send("saving"); // it fails when nobody listens any more
+    ///     database.write("the report").await;
+    ///     let _ = steps.send("listing");
+    ///     database.write("its place in the list").await;
+    /// }
+    ///
+    /// async fn report(sink: ChannelSink, database: Database) -> Result<(), RunError<ChannelError>> {
+    ///     let mut run = Run::start(sink, RunIds::new("thread-1", "run-1"), &[], None).await?;
+    ///     let (steps, mut begun) = mpsc::unbounded_channel();
+    ///     tokio::spawn(publish(database, steps));
+    ///     while let Some(step) = begun.recv().await {
+    ///         run.step_start(step).await?;
+    ///     }
+    ///     run.complete().await?;
+    ///     Ok(())
+    /// }
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() {
+    /// let database = Database::default();
+    /// let work = database.clone();
+    /// let stream = RunStream::spawn(|sink| async move {
+    ///     let _ = report(sink, work).await;
+    /// });
+    /// # while database.0.lock().unwrap().is_empty() {
+    /// #     yield_now().await;
+    /// # }
+    /// // The page leaves after the first write.
+    /// assert_eq!(*database.0.lock().unwrap(), ["the report"]);
+    /// drop(stream);
+    /// # let both = async { while database.0.lock().unwrap().len() < 2 { yield_now().await } };
+    /// # timeout(Duration::from_secs(5), both).await.expect("the second write");
+    /// assert_eq!(*database.0.lock().unwrap(), ["the report", "its place in the list"]);
+    /// # }
+    /// ```
+    ///
     /// The runtime needs its timers, as `#[tokio::main]` gives them. Outside a
     /// runtime the work does not run, and the stream is one `RUN_ERROR`.
     pub fn spawn<W, F>(work: W) -> Self

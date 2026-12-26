@@ -8,6 +8,13 @@ own 0.x line. It is not part of the coordinated Forma release. The server side f
 Rust is [`forma-ag-ui`](../../crates/forma-ag-ui/README.md). The examples of the two
 pages are one application.
 
+**Start with a conversation, if the agent draws into your page.** One call holds it:
+[`conversation` of `@getforma/a2ui/conversation`](../a2ui/README.md#a-conversation-in-one-call). It makes the client of
+this package and sends every request itself, so that nothing goes out while a run is open or a question waits, and it
+tells the person what became of each thing. This package is what it stands on: the reader of the stream, its checks and
+the store. Use it by itself for a page that talks with an agent in words, as below. `talk.client` of a conversation is
+the client of this file, with the same store, selectors and tools.
+
 | Entry | What it is |
 |---|---|
 | `@getforma/ag-ui` | The stream reader, its checks and the run store |
@@ -39,12 +46,15 @@ family reads still reaches `onEvent`, checked.
 | `truncated` | The stream was cut or went silent. What came before the cut is still there |
 | `aborted` | `stop()`, `dispose()`, or the page went away |
 
+After an HTTP error `failure` has its `status`, the `message` and `code` of its body, and `retryAfter`: the seconds of the
+server's `Retry-After`. It is absent when the server sent none, one that cannot be read, or one of more than 23 days.
+
 ## The families
 
 | Family | Read it with | What it does |
 |---|---|---|
 | `text()` | `selectMessages` | Messages, put together from their pieces |
-| `steps()` | `selectSteps` | The phases of a run |
+| `steps()` | `selectSteps` | The phases of a run. One is `open` until it has finished. When the run failed first it is `unfinished` |
 | `activities()` | `selectActivities` | Activities and the changes to them |
 | `tools(registry)` | `selectToolCalls` | Tool calls, and [the tools that the page runs](#tools-the-page-runs) |
 | `interrupts()` | `selectInterrupts`, `selectAnswerable` | [What the agent asks](#answer-what-the-agent-asks) before it goes on |
@@ -336,7 +346,7 @@ An answer is a list of steps, a `Response`, or a function that makes one of the 
 |---|---|
 | An event | That event. Your editor knows the types |
 | `...message(id, 'Two ', 'seats')` | A whole message, in two pieces |
-| `pause(500)` | Nothing for half a second. It waits with `setTimeout`, so the clock of your test runner moves it. Move it a little further than the pause: the reader lets the page have a turn after it |
+| `pause(500)` | Nothing for half a second. It waits with `setTimeout`, so the clock of your test runner moves it |
 | `cut` | The end of the connection, in the middle of the run |
 | `hang` | Nothing any more, and a connection that stays open. `agent.open` says how many the page still reads, which is 0 after its Stop button |
 

@@ -151,6 +151,7 @@ dependencies = [
 name = "forma-a2ui"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "base64",
  "forma-ag-ui",
  "forma-ir",
@@ -160,6 +161,7 @@ dependencies = [
  "ryu-js",
  "serde",
  "serde_json",
+ "tokio",
  "unicode-ident",
 ]
 

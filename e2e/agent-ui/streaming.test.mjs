@@ -32,7 +32,7 @@ const PIECE = Number(/const PIECE: usize = (\d+);/.exec(example)[1]);
 const PIECES = Math.ceil(Buffer.byteLength(PLANNED) / PIECE);
 
 /** How many pieces it takes until each component of the recorded answer is written to its last byte. */
-const writtenAfter = Object.fromEntries(JSON.parse(PLANNED).messages[0].createSurface.components.map(({ id }) => {
+const writtenAfter = Object.fromEntries(JSON.parse(PLANNED).components.map(({ id }) => {
   const from = PLANNED.indexOf(`{"id":"${id}"`);
   let [at, open] = [from, 0];
   do open += { '{': 1, '}': -1 }[PLANNED[at++]] ?? 0; while (open > 0);

@@ -23,6 +23,9 @@ export const PUBLISHED_FOLDER = 'published';
 const BASIC_CATALOG = '@getforma/a2ui/basic';
 /** The first Forma minor whose build knows that name. An older one takes it for a path, and fails. */
 const KNOWS_BASIC = '3.3';
+/** How build.ts names a catalog that another package brings (`PACKAGED` of @getforma/build): by the package, with its scope. A file of that name is a file. */
+const PACKAGED = /^@[\w.~-]+\/[\w.~-]+$/;
+const isPackaged = (name: string, file: string): boolean => name === BASIC_CATALOG || (PACKAGED.test(name) && !isFile(file));
 
 /** One `catalog.ts`. */
 export interface CatalogSource {
@@ -35,14 +38,15 @@ export interface CatalogSource {
 
 /**
  * The catalogs build.ts names; null when it may name some that cannot be read without running it. The standard catalog
- * is left out where the app's own @getforma/build knows its name, which its version says.
+ * and the catalog of any other package are left out where the app's own @getforma/build knows such a name, which its
+ * version says.
  */
 export function catalogSources(config: BuildConfig | null, npmDir: string): CatalogSource[] | null {
   if (config?.notRead || config?.parseError || config?.catalogs === 'unread') return null;
   if (!config?.catalogs) return [];
   return config.catalogs.files.flatMap((name) => {
-    if (name === BASIC_CATALOG && knowsBasic(npmDir)) return [];
     const file = path.resolve(path.dirname(config.file), name);
+    if (isPackaged(name, file) && knowsBasic(npmDir)) return [];
     return [{ name, file, folder: path.dirname(file) }];
   });
 }
@@ -62,6 +66,7 @@ export function catalogListProblems(config: BuildConfig, sources: readonly Catal
   return sources.flatMap(({ name, file, folder }) => {
     const refuse = (code: string, why: string): RawDiagnostic[] => [{ layer: 'lint', code, strict: true, page: '', file: config.file, line, column, message: `catalogs names ${projectText(name)}${why}` }];
     if (name === BASIC_CATALOG) return refuse(BUNDLE_FAILURE, `, which is not a file: as the name of the standard catalog it needs @getforma/build ${KNOWS_BASIC}`);
+    if (isPackaged(name, file)) return refuse(BUNDLE_FAILURE, `, which is not a file: as the name of a package that brings a catalog it needs @getforma/build ${KNOWS_BASIC}`);
     if (!isFile(file)) return refuse(BUNDLE_FAILURE, ', which is not a file');
     if (output !== null && isInsideRel(path.relative(output, file))) return refuse(BUNDLE_FAILURE, ', which is inside outputDir: the build replaces outputDir whole, and would delete the declaration');
     const real = realpathSync(folder);

@@ -33,7 +33,7 @@ Four rules hold the profile together.
 | The data model and bindings by JSON Pointer | **Adopt** | The dashboard |  | FORMA-476 |
 | Inputs that write back to the data model | **Adopt** | Approvals |  | FORMA-491, FORMA-492 |
 | Actions and error reports to the agent | **Adopt** | The dashboard | Our own server accepts only an action it issued for that surface. The browser engine does not restrict action names. | FORMA-476, FORMA-483 |
-| Functions and expressions (the 15 standard functions) | **Adapt** | Approvals, the dashboard | Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes only a complete http or https address: see "Addresses". `regex` applies the safety check of A2UI `c2e13e5a`, with the work budget of upstream's own package. Syntax that the text allows and that package refuses, such as `[^]` and `\ud83d\ude00`, is matched. | FORMA-478, FORMA-556, FORMA-573 |
+| Functions and expressions (the 15 standard functions) | **Adapt** | Approvals, the dashboard | Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes a complete http or https address, an e-mail or a phone number: see "Addresses". `regex` applies the safety check of A2UI `c2e13e5a`, with the work budget of upstream's own package. Syntax that the text allows and that package refuses, such as `[^]` and `\ud83d\ude00`, is matched. | FORMA-478, FORMA-556, FORMA-573 |
 | Checks on inputs and their results | **Adopt** | Approvals |  | FORMA-478, FORMA-492 |
 | Message validation | **Adapt** | Everything we draw or send | Set rule by rule: see "Validation, rule by rule" | FORMA-477, FORMA-554, FORMA-482, FORMA-555 |
 | The capabilities report, the returned data model and catalog agreement | **Adopt** | A platform card | A catalog's id is an address that carries its version. A published catalog never changes: any other content, a better sentence included, gets a new id. A page lists the ids it was built with, preferred first. The server draws with the first one it also has, and keeps serving an older id for a window its application states. If it has none, the run fails with `CATALOG_NOT_FOUND`. | FORMA-479, FORMA-503 |
@@ -52,7 +52,7 @@ Four rules hold the profile together.
 | The AG-UI binding | **Adopt** | All of them | Written as our own contract | FORMA-461, FORMA-484 |
 | Direct JSON from a model | **Adopt** | The dashboard with a model | Asked for as a typed tool call, then validated and repaired on the server | FORMA-514, FORMA-516 |
 | Direct JSON as tagged text in a reply | **Later** |  | The suites parse a model's prose: tags around JSON, and repair of text that is almost JSON. Our model kit asks for a typed tool call, whose arguments arrive as JSON. Reopens: FORMA-514 chooses text replies for a provider without tool calls, or FORMA-516 streams from text. | FORMA-514 |
-| The compact Express format | **Later** |  | It saves tokens only if a model writes it as reliably as JSON. That is decided with our own numbers. Reopens: The comparison in FORMA-515 favours it. | FORMA-515 |
+| The compact Express format | **Later** |  | Decided with our own numbers in `evals/agent-ui`: not built. On our screens it would save about 49 % of the output tokens against the answers as models write them now, and 39 % against the same JSON without a blank, by an estimate from 30 answers, 28 of them of the smallest model. The input is saved already, because our instructions are signatures. It is a second language to compile, to stream and to repair, and how reliably a model writes it is not measured. Reopens: An application waits on output: its screens take more than about 3,000 output tokens at the median with its data placed. Or a model that an application must use gives fewer than 95 % valid first answers in JSON. | FORMA-515 |
 | The address policy upstream is still drafting | **Later** |  | It is an upstream proposal with its own policy object, host lists and rewriting. No upstream core harness runs the suite yet. Ours is fixed: see "Addresses". Reopens: Upstream adopts the proposal (#4045). | FORMA-478 |
 | Function calls between renderer and agent | **Later** |  | No Forma use needs them. A call to a function the page does not have is reported as an error. Reopens: A named use. | FORMA-523 |
 | The MCP binding | **Later** |  | No host is named. Reopens: A named host and a named use. | FORMA-524 |
@@ -106,18 +106,33 @@ We refuse more than upstream's validator does. These are all the reasons:
 
 ### Addresses
 
-The [Basic Catalog guide](../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/basic_catalog_implementation_guide.md) says which addresses `openUrl` and the media components may use. It calls its rules a target while upstream's own address policy is a draft (#4045). We apply them now, and accept fewer schemes.
+The [Basic Catalog guide](../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/basic_catalog_implementation_guide.md) says which addresses `openUrl` and the media components may use. It calls its rules a target while upstream's own address policy is a draft (#4045). We apply them now, and accept less.
 
 | Address | `openUrl` | Media and images |
 |---|---|---|
 | `http://host` or `https://host` | Accepted | Accepted, under the page's policy |
 | A relative path on the same host | Refused | Accepted, under the page's policy |
 | `//host`, `https:host`, or an address with a user name | Refused | Refused |
-| Whitespace, a control, format or other invisible character, or a backslash anywhere | Refused, never trimmed | Refused, never trimmed |
+| Whitespace, a control, format or other invisible character, or a backslash anywhere but in the fields of an e-mail | Refused, never trimmed | Refused, never trimmed |
 | A complete address that a browser cannot read, such as `https://host:99999/` | Refused | Refused |
-| `mailto:` and `tel:` | Refused. The guide accepts them | Refused |
+| `mailto:` with plain recipients or none, and with a `subject` and a `body` or without | Accepted, and its fields are written anew: see below | Refused |
+| `tel:` with digits, and with nothing else but a plus before them and `(`, `)`, `.` and `-` | Accepted | Refused |
+| Any other `mailto:` or `tel:` | Refused. The guide accepts them | Refused |
 | `data:` | Refused | Refused. The guide accepts most image, audio and video types |
 | Any other scheme | Refused | Refused |
+
+An address is used as it is written or not at all. **An e-mail is the one exception.** Only the browser reads a web address, and a phone number holds nothing but digits and what separates them. A `mailto:` address goes on to a mail program, and on its way it may pass a script, a shell and a list with separators of its own. Each of them has read a quote, a comma or a control character as the start of another field, such as a file to add ([CVE-2022-4055](https://nvd.nist.gov/vuln/detail/CVE-2022-4055) is about this kind of fault). To refuse those characters one by one would miss the next one, and would refuse `?subject=Hello, Priya` too. So the page reads the fields and writes them itself:
+
+| Part | Rule |
+|---|---|
+| Recipients | None, or some with a comma between them. Each is letters and digits of any script, `.`, `_`, `+` and `-`, then `@`, then a host of letters, digits, `.` and `-`. Anything else refuses the address, a percent sign, a quote and a blank too. They are opened as they are written |
+| Fields | `subject` and `body`, each once at the most, in capitals or not. Any other refuses the address: `attach`, and `to`, `cc` and `bcc` too |
+| The text of a field | It is decoded. Raw or encoded, any character may stand in it but a control character and half of a surrogate pair. A line break may stand in `body`. A `+` is a plus sign. A text that cannot be decoded refuses the address, so a percent sign is written `%25`, and an `&` is written `%26` |
+| What is opened | The fields in their order, their names in small letters. In a text only letters, digits, `*`, `-`, `.` and `_` stand as they are. All else is percent-encoded UTF-8. An empty field between two `&` is left out |
+
+`onOpenUrl` gets the address that will be opened. [`addresses.json`](../../../evals/agent-ui/addresses.json) has crafted and common addresses, each with what is opened.
+
+A phone number is refused with `*`, `#`, `;`, a percent sign, a letter or a space. A phone network may take `*` and `#` as a command, for example to forward every call. The others can hide one, or say what to dial after the call is answered. A person cannot see that on the button.
 
 ## AG-UI 1.0
 
@@ -169,6 +184,7 @@ Each one sits in an extension point and carries a version.
 | The actions a component can raise | The catalog document: `metadata.extensions.dev_getforma_actions` on a component | `version` inside the entry | Ignores it |  | FORMA-488 |
 | The server-rendering handshake | A JSON block in the frame of a surface that the server drew, with the paint beside the HTML ([SSR.md](SSR.md) 4.1) | `v` in the block | Is not involved: it draws from the stream as usual |  | FORMA-507, FORMA-511 |
 | Catalog ids | Addresses under `https://getforma.dev/a2ui/catalogs/` | The version is part of the address | Treats them as any custom catalog |  | FORMA-503 |
+| The catalog Forma Data: a table and a figure | A catalog of its own, `https://getforma.dev/a2ui/catalogs/data/v1/catalog.json`, which a surface names in `catalogId` or a component in `@catalogId` ([DATA-CATALOG.md](DATA-CATALOG.md)) | `v1` in the id | Is never sent it, because it does not list the catalog. For a component of it that arrives all the same it answers `CATALOG_NOT_FOUND` |  | FORMA-506, FORMA-604 |
 <!-- end: additions -->
 
 ## Upstream policy

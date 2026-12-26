@@ -114,6 +114,30 @@ describe('ending a run', () => {
     expect([source.wasCancelled(), vi.getTimerCount(), listening]).toEqual([true, 0, 0]);
   });
 
+  it('the head of a response counts as heard, and a server that sends a head and then nothing is silent', async () => {
+    const after = (ms: number) => {
+      const source = server();
+      const fetch: typeof source.fetch = async (...request) => {
+        await new Promise(resolve => setTimeout(resolve, ms));
+        return source.fetch(...request);
+      };
+      return { source, result: createAgUiClient({ url: '/run', families: [], fetch, limits: LIMITS }).run(REQUEST) };
+    };
+    const { source, result } = after(900);
+    await vi.advanceTimersByTimeAsync(1800);
+    source.send(frame(STARTED, FINISHED));
+    source.end();
+    expect(await result).toEqual({ status: 'finished' });
+
+    const silent = after(900);
+    let isOver = false;
+    void silent.result.then(() => { isOver = true; });
+    await vi.advanceTimersByTimeAsync(1899);
+    expect(isOver).toBe(false);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(await silent.result).toMatchObject({ status: 'truncated', failure: { kind: 'timeout', limit: 'idleTimeoutMs' } });
+  });
+
   it('an error body that keeps coming is not silent', async () => {
     const { source, result } = open({ status: 422 });
     for (const part of ['{"error":', '"no such', ' action"}']) {
@@ -254,6 +278,37 @@ describe('a stream that is queued while the page is slow', () => {
     });
   });
 
+  // As in a hidden tab. packages/a2ui/e2e/hidden-tab.spec.ts has a real one.
+  it('waits for no timer, which a browser may hold back for a second', async () => {
+    const real = globalThis.setTimeout;
+    vi.stubGlobal('setTimeout', (then: () => void, ms = 0) => real(then, Math.max(ms, 1000)));
+    try {
+      const source = server();
+      source.send(frame(...queued.slice(0, 400), FINISHED));
+      source.end();
+      const start = performance.now();
+      expect(await createAgUiClient({ url: '/run', families: [], fetch: source.fetch }).run(REQUEST, { onEvent: () => draw(1) })).toEqual({ status: 'finished' });
+      // Eight turns, at the least.
+      expect(performance.now() - start).toBeGreaterThan(400);
+      expect(performance.now() - start).toBeLessThan(2000);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each<[string, Partial<Limits>, number | undefined, string]>([
+    ['finished', {}, undefined, 'finished'], ['was stopped', {}, 100, 'aborted'], ['took too long', { responseTimeoutMs: 100 }, undefined, 'truncated'], ['broke a limit', { maxResponseEvents: 200 }, undefined, 'rejected'],
+  ])('a run that %s leaves nothing open that would keep a process alive', async (_name, limits, stopAfter, status) => {
+    const source = server();
+    source.send(frame(...queued.slice(0, 400), FINISHED));
+    source.end();
+    const client = createAgUiClient({ url: '/run', families: [], fetch: source.fetch, limits });
+    if (stopAfter !== undefined) setTimeout(client.stop, stopAfter);
+    expect((await client.run(REQUEST, { onEvent: () => draw(1) })).status).toBe(status);
+    // A port that was closed goes a turn later.
+    await vi.waitFor(() => { expect(process.getActiveResourcesInfo()).not.toContain('MessagePort'); });
+  });
+
   it('a slow onBytes gives the page its turns too', async () => {
     const source = server();
     source.send(...Array.from({ length: EVENTS }, () => ': ping\n'));
@@ -262,6 +317,37 @@ describe('a stream that is queued while the page is slow', () => {
     let chunks = 0;
     expect(await client.run(REQUEST, { onBytes: () => { chunks++; draw(1); } })).toEqual({ status: 'aborted' });
     expect(chunks).toBeLessThan(EVENTS / 2);
+  });
+
+  // The renderer counts its work until a microtask of its own runs, so a chunk of many events may not start that count anew with each.
+  it('the events of one chunk are read without a microtask between them, until a turn is due', async () => {
+    const microtasksDuring = async (msOfEvent: number) => {
+      let now = 0;
+      const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+      try {
+        const source = server();
+        source.send(frame(...queued.slice(0, 100), FINISHED));
+        source.end();
+        const client = createAgUiClient({ url: '/run', families: [], fetch: source.fetch });
+        let events = 0;
+        const readBy: number[] = [];
+        let isAsked = false;
+        const onEvent = () => {
+          events++;
+          now += msOfEvent;
+          if (isAsked) return;
+          isAsked = true;
+          queueMicrotask(() => { isAsked = false; readBy.push(events); });
+        };
+        expect(await client.run(REQUEST, { onEvent })).toEqual({ status: 'finished' });
+        return readBy;
+      } finally {
+        clock.mockRestore();
+      }
+    };
+    expect(await microtasksDuring(0)).toEqual([101]);
+    // More than 50 ms have passed after 6 events of 10 ms, and again after each 6 more.
+    expect(await microtasksDuring(10)).toEqual([...Array.from({ length: 16 }, (_, turn) => (turn + 1) * 6), 101]);
   });
 
   // They run while the reader waits for the next chunk, so that wait is not always idle.

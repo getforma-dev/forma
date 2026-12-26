@@ -8,10 +8,26 @@ use crate::catalog::is_identifier;
 
 /// How many members of one object are named. An object with more is a map from data to data, and its
 /// names are data too.
-const MAX_MEMBERS: usize = 100;
+pub(super) const MAX_MEMBERS: usize = 100;
 
 /// The longest text, in bytes: more than the schema of a large catalog would hide the question.
-const MAX_SHAPE: usize = 16_384;
+pub(super) const MAX_SHAPE: usize = 16_384;
+
+/// A text of the application as a JSON string that stays inside its line, whoever reads it. JSON escapes the ASCII
+/// control characters. The others, the two separators of Unicode that end a line, and what turns the direction of
+/// the text around it are written as `\u2028` too.
+pub(super) fn quoted(text: &str) -> String {
+    let mut written = String::new();
+    for one in Value::from(text).to_string().chars() {
+        let breaks_or_turns = matches!(one, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+        if breaks_or_turns || one.is_control() {
+            written.push_str(&format!("\\u{:04x}", u32::from(one)));
+        } else {
+            written.push(one);
+        }
+    }
+    written
+}
 
 /// Writes it like the signatures of a catalog: `{total: number; rows: {id: string}[] /* 3 items */}`.
 ///
@@ -68,7 +84,7 @@ fn write(values: &[&Value], most: usize, text: &mut String) {
                 if is_identifier(name) {
                     form.push_str(name);
                 } else {
-                    form.push_str(&Value::from(name).to_string());
+                    form.push_str(&quoted(name));
                 }
                 let always = values.len() == objects.len();
                 form.push_str(if always { ": " } else { "?: " });
@@ -127,6 +143,24 @@ mod tests {
              tags: any[] /* 0 items */; total: number; \"two words\": boolean}"
         );
         assert_eq!(shape(&json!([1, "a"])), "(number | string)[] /* 2 items */");
+    }
+
+    #[test]
+    fn a_text_ends_no_line_and_turns_no_direction() {
+        let text = "a\n\r\t\"\\ \u{7f}\u{85}\u{61c}\u{200e}\u{200f}\u{2028}\u{2029}\u{202a}\u{202e}\u{2066}\u{2069} é…\u{202f}漢";
+        let written = quoted(text);
+        assert_eq!(
+            written,
+            "\"a\\n\\r\\t\\\"\\\\ \\u007f\\u0085\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a\\u202e\\u2066\\u2069 é…\u{202f}漢\""
+        );
+        assert_eq!(
+            serde_json::from_str::<String>(&written).ok().as_deref(),
+            Some(text)
+        );
+        assert_eq!(
+            shape(&json!({ "x\u{2028}y": 1 })),
+            "{\"x\\u2028y\": number}"
+        );
     }
 
     #[test]

@@ -99,6 +99,10 @@ name = "thread_store"
 required-features = ["axum"]
 
 [[test]]
+name = "thread_state"
+required-features = ["axum"]
+
+[[test]]
 name = "tool_results"
 required-features = ["axum"]
 

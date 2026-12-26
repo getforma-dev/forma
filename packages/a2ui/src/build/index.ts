@@ -25,7 +25,7 @@ export function emitCatalog(declared: DeclaredCatalog, folder: string): Map<stri
   const { model, document, components } = catalog;
   const table = buildChecks(model, components.map(({ name }) => `${name}Component`), { extend: ROOTS, marks: MARKS });
   const types = emitTypes(model, '', { holds: ({ file }) => file === CATALOG_FILE, imports: RUNTIME, flat: true }).trimStart();
-  const handlers = components.some(({ browserOnly }) => !browserOnly) ? `import type { Handlers } from '${RUNTIME}';\n` : '';
+  const handlers = components.some(({ browserOnly }) => !browserOnly) ? `import type { ${['Handlers', ...(components.some(({ exports }) => exports.derive) ? ['PageLocale'] : [])].join(', ')} } from '${RUNTIME}';\n` : '';
   return new Map([
     [DOCUMENT, `${JSON.stringify(document, null, 2)}\n`],
     ['generated/types.ts', `${HEADER}\n${handlers}${types}\n${emitProps(components)}`],

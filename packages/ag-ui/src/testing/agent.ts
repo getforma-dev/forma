@@ -27,7 +27,7 @@ export interface ScriptedAgent {
   answer(...more: Answer[]): void;
 }
 
-/** The agent says nothing for so long. It waits with `setTimeout`, so the clock of your test runner moves it: a little further than the pause, because the reader waits a turn after it. */
+/** The agent says nothing for so long. It waits with `setTimeout`, so the clock of your test runner moves it. */
 export const pause = (ms: number): ScriptStep => ({ wire: 'pause', ms });
 /** The connection is lost here. */
 export const cut: ScriptStep = { wire: 'cut' };

@@ -8,7 +8,7 @@ import { dress, keepControls, keepPressable } from './element.js';
 import { listen } from './gestures.js';
 import type { Messages } from './messages.js';
 import type { CatalogParts, ComponentParts, Has } from './parts.js';
-import type { ComponentImplementation, Count, RenderContext, WritableBinding } from './types.js';
+import type { ComponentImplementation, Count, PageLocale, RenderContext, WritableBinding } from './types.js';
 import { formsOf, kindsOf, type Get, type Kind, type Rule } from './values.js';
 
 /** A catalog that a page can draw, from the parts that the generator wrote. */
@@ -58,7 +58,7 @@ function compiled(schema: Schema, parts: ComponentParts<never>): ComponentImplem
     if (set === undefined) sets.set(list, set = new Set<unknown>(field === undefined ? list : list.map(each => each[field])));
     return set.has(value);
   };
-  const rules = Object.entries({ ...derive, ...later } as Record<string, (props: object, row?: object, has?: Has) => unknown>).map(([target, work]): Rule => {
+  const rules = Object.entries({ ...derive, ...later } as Record<string, (props: object, row?: object, has?: Has | PageLocale) => unknown>).map(([target, work]): Rule => {
     const dot = target.lastIndexOf('.');
     return {
       list: target.slice(0, Math.max(dot, 0)), name: target.slice(dot + 1),
@@ -66,7 +66,7 @@ function compiled(schema: Schema, parts: ComponentParts<never>): ComponentImplem
         if (!Object.hasOwn(first, target)) return work(props, row, has);
         if (context.adopting()) return first[target];
         try {
-          return work(props, row);
+          return work(props, row, context.page);
         } catch (detail) {
           // Thrown on, it would take the row off the page and keep it off.
           context.report({ code: 'DATA_ERROR', level: 'warning', path: `/${target.replaceAll('.', '/')}`, detail, message: `Component "${context.componentId}": "${target}" could not be worked out, and has its first value.` });
@@ -106,12 +106,16 @@ function compiled(schema: Schema, parts: ComponentParts<never>): ComponentImplem
   };
 
   const holders = Object.values(inside);
+  /** Whether a person acts with it: it has an action. */
+  let acts = false;
   for (const [name, place] of Object.entries(settings)) {
     if (name === 'component' || name === 'id' || name.startsWith('@')) continue;
     const kind = kindOf(place, name);
     const { child } = kind;
-    if (nodeOf(name)?.r === 'action') give(name, ({ context }) => context.has(name));
-    else if (child !== undefined) give(name, ({ context }) => () => context[child](name));
+    if (nodeOf(name)?.r === 'action') {
+      acts = true;
+      give(name, ({ context }) => context.has(name));
+    } else if (child !== undefined) give(name, ({ context }) => () => context[child](name));
     // The object form of a setting is handed over field by field, and the setting itself is then absent.
     else giveValue(name, name, kind, value => (holders.includes(name) && isObject(value) ? undefined : value));
   }
@@ -124,11 +128,13 @@ function compiled(schema: Schema, parts: ComponentParts<never>): ComponentImplem
   give('domId', ({ context }) => () => context.domId());
   if (Object.hasOwn(settings, '@checks')) {
     give('@checks', ({ context }) => context.checks());
-    /** The first rule that failed, of those that make a control invalid or of the others. */
-    const failed = ({ props }: Self, invalid: boolean) => (props['@checks'] as ReturnType<ReturnType<RenderContext['checks']>>).find(({ severity }) => (severity === 'error') === invalid);
-    give('invalid', self => createComputed(() => failed(self, true) !== undefined));
-    give('error', self => createComputed(() => failed(self, true)?.message ?? ''));
-    give('hint', self => createComputed(() => failed(self, false)?.message ?? ''));
+    const checks = ({ props }: Self) => props['@checks'] as ReturnType<ReturnType<RenderContext['checks']>>;
+    /** The sentence of the first rule that failed, of those that make a control invalid or of the others. */
+    const said = (self: Self, invalid: boolean) => checks(self).find(({ severity }) => severity && (severity === 'error') === invalid)?.message ?? '';
+    // A rule that is not known yet marks nothing as wrong. It holds back what a person acts with, such as a Button.
+    give('invalid', self => createComputed(() => checks(self).some(({ severity }) => (severity ? severity === 'error' : acts))));
+    give('error', self => createComputed(() => said(self, true)));
+    give('hint', self => createComputed(() => said(self, false)));
   }
 
   /** A number that a person changes may be on a slider, and a list of what they choose on radio buttons. */

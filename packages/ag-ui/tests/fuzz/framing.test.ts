@@ -1,14 +1,14 @@
 import { expect, it } from 'vitest';
 import { campaign, TIME_LIMIT, type Random } from '../../../shared/fuzz.js';
 import { LimitError } from '../../src/limits.js';
-import { SseDecoder } from '../../src/sse.js';
+import { createSseDecoder } from '../../src/sse.js';
 import { frame } from '../support.js';
 import { streams } from './support.js';
 
 const CAPS = { maxLineBytes: 100, maxEventBytes: 130, maxBufferedBytes: 160 };
 
 function decode(chunks: readonly Uint8Array[]): { events: string[]; pending: boolean; over: boolean } {
-  const decoder = new SseDecoder(CAPS);
+  const decoder = createSseDecoder(CAPS);
   const events: string[] = [];
   try {
     for (const chunk of chunks) for (const event of decoder.push(chunk)) events.push(event);

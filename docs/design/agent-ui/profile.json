@@ -1512,7 +1512,7 @@
       "title": "Functions and expressions (the 15 standard functions)",
       "status": "adapt",
       "use": "Approvals, the dashboard",
-      "rule": "Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes only a complete http or https address: see \"Addresses\". `regex` applies the safety check of A2UI `c2e13e5a`, with the work budget of upstream's own package. Syntax that the text allows and that package refuses, such as `[^]` and `\\ud83d\\ude00`, is matched.",
+      "rule": "Formatters use the page's locale. An evaluation budget applies. `openUrl` runs inside a user gesture and takes a complete http or https address, an e-mail or a phone number: see \"Addresses\". `regex` applies the safety check of A2UI `c2e13e5a`, with the work budget of upstream's own package. Syntax that the text allows and that package refuses, such as `[^]` and `\\ud83d\\ude00`, is matched.",
       "ticket": [
         "FORMA-478",
         "FORMA-556",
@@ -2242,8 +2242,8 @@
       "ticket": [
         "FORMA-515"
       ],
-      "reason": "It saves tokens only if a model writes it as reliably as JSON. That is decided with our own numbers.",
-      "reopens": "The comparison in FORMA-515 favours it.",
+      "reason": "Decided with our own numbers in `evals/agent-ui`: not built. On our screens it would save about 49 % of the output tokens against the answers as models write them now, and 39 % against the same JSON without a blank, by an estimate from 30 answers, 28 of them of the smallest model. The input is saved already, because our instructions are signatures. It is a second language to compile, to stream and to repair, and how reliably a model writes it is not measured.",
+      "reopens": "An application waits on output: its screens take more than about 3,000 output tokens at the median with its data placed. Or a model that an application must use gives fewer than 95 % valid first answers in JSON.",
       "upstream": [
         "F-AGT-21",
         "F-AGT-22",
@@ -3440,6 +3440,22 @@
       "where": "Addresses under `https://getforma.dev/a2ui/catalogs/`",
       "versionField": "The version is part of the address",
       "peer": "Treats them as any custom catalog",
+      "covers": []
+    },
+    {
+      "id": "forma-data-catalog",
+      "protocol": "a2ui",
+      "title": "The catalog Forma Data: a table and a figure",
+      "status": "addition",
+      "use": "Every application that shows numbers: the Basic Catalog has no table",
+      "rule": null,
+      "ticket": [
+        "FORMA-506",
+        "FORMA-604"
+      ],
+      "where": "A catalog of its own, `https://getforma.dev/a2ui/catalogs/data/v1/catalog.json`, which a surface names in `catalogId` or a component in `@catalogId` ([DATA-CATALOG.md](DATA-CATALOG.md))",
+      "versionField": "`v1` in the id",
+      "peer": "Is never sent it, because it does not list the catalog. For a component of it that arrives all the same it answers `CATALOG_NOT_FOUND`",
       "covers": []
     }
   ]

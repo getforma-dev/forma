@@ -1,6 +1,6 @@
 // Generated from catalog.ts by @getforma/a2ui/build. Do not edit.
 
-import type { Handlers } from '@getforma/a2ui';
+import type { Handlers, PageLocale } from '@getforma/a2ui';
 import type { AccessibilityAttributes, Checks, Child, ChildList, ComponentId, DataBinding, DynamicBoolean, DynamicNumber, DynamicString, DynamicStringList, FunctionCall, Metadata } from '@getforma/a2ui';
 
 /** A line of text that a person can change. */
@@ -210,7 +210,7 @@ export interface EntryProps {
 }
 export type EntryHandlers = Handlers<EntryProps, { label: string; value: string }, never>;
 export interface EntryDerive {
-  length: (props: EntryProps) => number;
+  length: (props: EntryProps, row: undefined, page: PageLocale) => number;
 }
 
 /** A number that a person can change. */
@@ -225,7 +225,7 @@ export interface AmountProps {
 }
 export type AmountHandlers = Handlers<AmountProps, { label: string; value: number }, never>;
 export interface AmountDerive {
-  given: (props: AmountProps) => boolean;
+  given: (props: AmountProps, row: undefined, page: PageLocale) => boolean;
 }
 
 /** A number that a person picks on a scale. */
@@ -246,7 +246,7 @@ export interface LevelProps {
 }
 export type LevelHandlers = Handlers<LevelProps, { label: string; value: number }, never>;
 export interface LevelDerive {
-  step: (props: LevelProps) => string;
+  step: (props: LevelProps, row: undefined, page: PageLocale) => string;
 }
 
 /** Where something was read. */
@@ -353,5 +353,5 @@ export interface SheetProps {
 }
 export type SheetHandlers = Handlers<SheetProps, { title: string; count: number; price: number; size: 'small' | 'large'; paid: boolean; tags: string[]; buyer: { name?: string; age?: number }; lines: { id: string; text?: string; amount?: number; tone: 'good' | 'bad' | 'plain'; sent: boolean; by: { name?: string; tone: 'good' | 'bad' }; seal?: 'sealed'; marks: number[]; steps: { key: string; text?: string }[] }[] }, never>;
 export interface SheetDerive {
-  'lines.long': (props: SheetProps, row: SheetProps['lines'][number]) => boolean;
+  'lines.long': (props: SheetProps, row: SheetProps['lines'][number], page: PageLocale) => boolean;
 }

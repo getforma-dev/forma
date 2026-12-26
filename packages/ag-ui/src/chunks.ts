@@ -18,9 +18,9 @@ const SHORTHANDS: Partial<Record<EventType, Shorthand>> = {
 };
 
 /** These close no chunk stream. Every other event closes the one in its lane. */
-const ASIDE = /^(RAW|ACTIVITY_.*|REASONING_ENCRYPTED_VALUE|SUBAGENT_STARTED)$/;
+const ASIDE = /^(RAW$|ACTIVITY_|REASONING_ENCRYPTED|SUBAGENT_STARTED)/;
 /** These close the chunk stream of every lane. */
-const RUN_LEVEL = /^(RUN_.*|MESSAGES_SNAPSHOT)$/;
+const RUN_LEVEL = /^(RUN_|MESSAGES_)/;
 
 /** Any event, read by the names of its fields. */
 interface Fields extends Readonly<Record<string, unknown>> {

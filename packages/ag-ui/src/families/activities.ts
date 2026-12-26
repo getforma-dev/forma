@@ -22,10 +22,8 @@ const ACTIVITIES: EventFamily<DocumentSizes> = {
     }
     const activity = known as ActivityMessage;
     const result = applyPatch(activity.content, event.patch, limits, sizes);
-    if (!result.applied) return warn(`patch-not-applied:ACTIVITY_DELTA:${id}: ${result.reason}`);
-    const { value } = result;
-    if (!isContainer(value) || Array.isArray(value)) return warn(`patch-not-applied:ACTIVITY_DELTA:${id}: the content must stay an object`);
-    put({ ...activity, activityType, content: value });
+    if (result.applied && isContainer(result.value) && !Array.isArray(result.value)) put({ ...activity, activityType, content: result.value });
+    else warn(`patch-not-applied:ACTIVITY_DELTA:${id}: ${result.applied ? 'the content must stay an object' : result.reason}`);
   },
 };
 

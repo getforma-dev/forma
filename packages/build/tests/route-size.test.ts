@@ -181,7 +181,7 @@ describe('the agent UI packages have an allowance of their own (FORMA-459)', () 
     // One byte of agent UI code makes room for one byte, not for 68,500 B of the application's own.
     expect(agentRoute(1, 0, 76_800).exceeded).toEqual([]);
     expect(agentRoute(1, 0, 76_801).exceeded).toEqual(['javascript']);
-    for (const [routeClass, canvas] of [['islands', false], ['islands', true], ['whole-page-mount', false], ['navigation-group', false]] as const) {
+    for (const [routeClass, canvas] of [['islands', false], ['islands', true], ['page-script', false], ['page-script', true], ['whole-page-mount', false], ['navigation-group', false]] as const) {
       const plain = routeCeilings(routeClass, canvas);
       expect(plain).not.toHaveProperty('agentUi');
       for (const [measured, added] of [[0, 0], [20_000, 20_000], [68_500, 68_500], [68_501, 68_500]] as const) {
@@ -354,7 +354,7 @@ describe('the size report per route (FORMA-021, FORMA-190)', () => {
     expect(routeCeilings('no-interactive-region')).toEqual({ forma: 0, javascript: 0 });
     // A canvas declaration gives no JavaScript to a route that has no interactive region.
     expect(routeCeilings('no-interactive-region', true)).toEqual({ forma: 0, javascript: 0 });
-    for (const routeClass of ['islands', 'whole-page-mount'] as const) {
+    for (const routeClass of ['islands', 'page-script', 'whole-page-mount'] as const) {
       expect(routeCeilings(routeClass)).toEqual({ forma: 28_420, javascript: 76_800 });
       expect(routeCeilings(routeClass, true)).toEqual({ forma: 28_420, javascript: 373_760 });
     }
@@ -368,12 +368,15 @@ describe('the size report per route (FORMA-021, FORMA-190)', () => {
     const cases: Array<[string, RouteClass, boolean, Bytes, Bytes, string, number]> = [
       ['Forma code of islands', 'islands', false, { forma: 28_420, application: 0 }, { forma: 28_421, application: 0 }, 'Forma code 28,421', 28_420],
       ['Forma code of a whole-page mount', 'whole-page-mount', false, { forma: 28_420, application: 0 }, { forma: 28_421, application: 0 }, 'Forma code 28,421', 28_420],
+      ['Forma code of a page script', 'page-script', false, { forma: 28_420, application: 0 }, { forma: 28_421, application: 0 }, 'Forma code 28,421', 28_420],
+      ['JavaScript of a page script', 'page-script', false, { forma: 1_000, application: 75_800 }, { forma: 1_000, application: 75_801 }, 'JavaScript 76,801', 76_800],
+      ['JavaScript of a page script on a canvas', 'page-script', true, { forma: 1_000, application: 372_760 }, { forma: 1_000, application: 372_761 }, 'JavaScript 373,761', 373_760],
       ['JavaScript of islands', 'islands', false, { forma: 1_000, application: 75_800 }, { forma: 1_000, application: 75_801 }, 'JavaScript 76,801', 76_800],
       ['JavaScript of a whole-page mount', 'whole-page-mount', false, { forma: 1_000, application: 75_800 }, { forma: 1_000, application: 75_801 }, 'JavaScript 76,801', 76_800],
       ['JavaScript of a canvas', 'whole-page-mount', true, { forma: 1_000, application: 372_760 }, { forma: 1_000, application: 372_761 }, 'JavaScript 373,761', 373_760],
       ['JavaScript of a route with no interactive region', 'no-interactive-region', false, { forma: 0, application: 0 }, { forma: 0, application: 1 }, 'JavaScript 1', 0],
     ];
-    const label = { 'islands': 'islands', 'whole-page-mount': 'whole-page mount', 'no-interactive-region': 'no interactive region' };
+    const label = { 'islands': 'islands', 'page-script': 'page script', 'whole-page-mount': 'whole-page mount', 'no-interactive-region': 'no interactive region' };
     for (const [measure, routeClass, canvas, at, over, named, ceiling] of cases) {
       const atCeiling = route('/page', routeClass, { ...at, canvas });
       expect(atCeiling.over, `${measure}: at its ceiling`).toBe(false);
@@ -385,6 +388,15 @@ describe('the size report per route (FORMA-021, FORMA-190)', () => {
       expect(failure.message, measure).toMatch(/^BUILD-819 a route is over its size ceiling/);
       expect(failure.message, measure).toContain(`/page (${label[routeClass]}${canvas ? ', canvas' : ''}) ${named} B against ${ceiling.toLocaleString('en-US')} B`);
     }
+  });
+
+  it('prints each class by a name that the README lists for the report', () => {
+    const readme = readFileSync(join(__dirname, '../README.md'), 'utf8');
+    const listed = /^\| \*\*Size report\*\* \| Per route: its class \(([^)]+)\)/m.exec(readme)![1].split(', ');
+    const classes: Record<RouteClass, true> = { 'no-interactive-region': true, islands: true, 'page-script': true, 'whole-page-mount': true, 'navigation-group': true };
+    const printed = (Object.keys(classes) as RouteClass[]).map((routeClass) =>
+      /\/page \(([^)]+)\)/.exec(routeSizeFailure([route('/page', routeClass, { forma: 100_000 })])!.message)![1]);
+    expect(listed.map((name) => name.replace('authenticated ', '')).sort()).toEqual(printed.sort());
   });
 
   it('counts the service worker in the JavaScript of a route that has JavaScript, and never in one that has none', () => {

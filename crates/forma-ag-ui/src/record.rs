@@ -15,8 +15,9 @@ use crate::audit::{AuditEvent, RunAudit};
 use crate::channel::{ChannelError, ChannelSink};
 use crate::input::MAX_ID;
 use crate::limits::Lease;
-use crate::run::{abandoned, Sink};
-use crate::store::{unanswered, Entry, Origin, StoreError, Thread, ThreadStore};
+use crate::run::{abandoned, Run, RunError, Sink};
+use crate::sequence::SequenceError;
+use crate::store::{keeps, unanswered, Entry, Origin, StoreError, Thread, ThreadStore};
 use crate::types::{
     AssistantMessage, DeveloperMessage, Event, FunctionCall, Interrupt, Message, RunErrorEvent,
     RunFinishedEvent, RunFinishedOutcome, SystemMessage, TextMessageRole, TokenUsage, ToolCall,
@@ -51,13 +52,16 @@ const MAX_PAGE_CALL_ID: usize = MAX_ID - "-result".len();
 /// A save that has begun goes on when the ending that waits for it is dropped, as
 /// by a timeout of yours. The page then hears of the end when the thread is saved.
 ///
-/// One request is one run: after its end, the sink takes nothing more.
+/// One request is one run: after its end, the sink takes nothing more. Nor does it after a save in the middle
+/// of the run ([`Run::save_state`]) that failed: a page is not shown what is not kept.
 #[derive(Debug)]
 pub struct ThreadSink {
     /// `None` once `end` gave it away.
     page: Option<ChannelSink>,
     /// `None` once the thread is saved.
     open: Option<Open>,
+    /// A save in the middle of the run that nobody waits for any more. The next save goes after it.
+    midway: Option<Saving>,
     /// The save of the end, once it has begun. It has a task of its own, so that
     /// a write that is dropped does not leave open whether the store has it.
     saving: Option<(Saving, Vec<AuditEvent>)>,
@@ -93,7 +97,15 @@ pub enum ThreadSinkError {
     },
     /// The thread could not be saved, or it was deleted while the run was open.
     NotSaved(StoreError),
-    /// The run is over.
+    /// Whose the state is decides how it is kept, and this was the other way. The state of a server
+    /// ([`RunEndpoint::state_from_thread`](crate::RunEndpoint::state_from_thread)) goes to no page, so a run sends
+    /// no `STATE_SNAPSHOT` and no `STATE_DELTA`, and saves it with [`Run::save_state`]. The state of a page is
+    /// sent as these events. End the run.
+    WhoseState {
+        /// Whether it is the server's.
+        is_servers: bool,
+    },
+    /// The run is over, or its thread could not be saved a moment ago.
     Over,
 }
 
@@ -110,6 +122,8 @@ impl fmt::Display for ThreadSinkError {
                 "the page runs `{tool}`, and the id of a call to it has at most {MAX_PAGE_CALL_ID} bytes"
             ),
             Self::NotSaved(error) => write!(f, "the thread was not saved: {error}"),
+            Self::WhoseState { is_servers: true } => f.write_str("the state of this thread is the server's and goes to no page: save it with `Run::save_state`"),
+            Self::WhoseState { is_servers: false } => f.write_str("the state of this thread is the page's: send it as an event, or make it the server's with `RunEndpoint::state_from_thread`"),
             Self::Over => f.write_str("the run is over, and one request is one run"),
         }
     }
@@ -126,9 +140,22 @@ pub(crate) struct Open {
     pub(crate) lease: Lease,
     /// `None` without an audit log, and for a run that only asks again.
     pub(crate) audit: Option<RunAudit>,
+    /// Whether the state is the server's, which no event carries.
+    pub(crate) state_is_servers: bool,
+    /// Whether the thread was given something since it was saved last that a page may not see before it is saved.
+    pub(crate) is_unsaved: bool,
 }
 
 impl Open {
+    /// Why the thread cannot take this event.
+    fn refuses(&self, event: &Event) -> Option<ThreadSinkError> {
+        let is_state = matches!(event, Event::StateSnapshot(_) | Event::StateDelta(_));
+        if is_state && self.state_is_servers {
+            return Some(ThreadSinkError::WhoseState { is_servers: true });
+        }
+        self.record.refuses(event)
+    }
+
     /// Takes an event that the page has, or will have with the end.
     fn take(&mut self, event: &Event) {
         self.record.take(event);
@@ -169,12 +196,17 @@ impl fmt::Debug for Place {
     }
 }
 
-type Saving = JoinHandle<Result<(), StoreError>>;
+/// Gives the new revision of the thread.
+type Saving = JoinHandle<Result<u64, StoreError>>;
 
 impl Place {
-    fn save(&self, thread: Thread, runtime: &Handle) -> Saving {
-        let place = self.clone();
+    /// Saves the thread, after a save that is still under way: over the revision which that one gives.
+    fn save(&self, first: Option<Saving>, thread: Thread, runtime: &Handle) -> Saving {
+        let mut place = self.clone();
         runtime.spawn(async move {
+            if let Some(mut first) = first {
+                place.revision = saved(&mut first).await?;
+            }
             place
                 .store
                 .save(
@@ -184,13 +216,12 @@ impl Place {
                     &thread,
                 )
                 .await
-                .map(drop)
         })
     }
 }
 
 /// Waits for a save. A store that panics has failed.
-async fn saved(saving: &mut Saving) -> Result<(), StoreError> {
+async fn saved(saving: &mut Saving) -> Result<u64, StoreError> {
     let done = saving.await;
     done.unwrap_or_else(|error| Err(StoreError::Failed(Box::new(error))))
 }
@@ -200,10 +231,71 @@ impl ThreadSink {
         Self {
             page: Some(page),
             open: Some(open),
+            midway: None,
             saving: None,
             not_saved: false,
             is_restating: true,
         }
+    }
+
+    /// Saves the thread as it is saved when a run is cut here, with this state. Nothing is written when the store
+    /// has all of it already.
+    ///
+    /// When this is dropped while it waits, the save goes on, and the next one goes after it.
+    async fn save(&mut self, state: Value) -> Result<(), ThreadSinkError> {
+        let Some(open) = self.open.as_mut().filter(|_| !self.not_saved) else {
+            return Err(ThreadSinkError::Over);
+        };
+        if !open.state_is_servers {
+            return Err(ThreadSinkError::WhoseState { is_servers: false });
+        }
+        if !open.is_unsaved && open.record.thread.state() == Some(&state) {
+            return Ok(());
+        }
+        open.is_unsaved = true;
+        open.record.thread.set_state(state);
+        let thread = open.record.finished(&abandoned(None));
+        let first = self.midway.take();
+        let saving = open.place.save(first, thread, &Handle::current());
+        let result = saved(self.midway.insert(saving)).await;
+        self.midway = None;
+        match result {
+            Ok(revision) => {
+                open.place.revision = revision;
+                open.is_unsaved = false;
+                Ok(())
+            }
+            Err(error) => {
+                self.not_saved = true;
+                Err(ThreadSinkError::NotSaved(error))
+            }
+        }
+    }
+}
+
+impl Run<ThreadSink> {
+    /// Saves the state of the thread now, in the middle of the run, with all that the run has kept and said so far.
+    /// For a state that is the server's ([`RunEndpoint::state_from_thread`](crate::RunEndpoint::state_from_thread)).
+    /// Call it before you send what shows the state: a page then never shows what the store does not have.
+    ///
+    /// **No page gets the state**, not here and not with a replay. What a page has to know, send it in an event of
+    /// your own, such as an activity or a custom event.
+    ///
+    /// Until the run has ended, the thread is saved as one that was cut ([`Thread::is_cut`]). Nothing is written when
+    /// the store has all of it already.
+    ///
+    /// # Errors
+    ///
+    /// [`SequenceError::StateTooLarge`] for a state that a thread does not keep: more than 100,000 values, or more
+    /// than 1 MiB of JSON. Nothing has changed then. [`ThreadSinkError::NotSaved`] when the store fails. The run then
+    /// takes nothing more, and ends with `THREAD_NOT_SAVED`.
+    pub async fn save_state(&mut self, mut state: Value) -> Result<(), RunError<ThreadSinkError>> {
+        if !keeps(&mut state) {
+            return Err(SequenceError::StateTooLarge.into());
+        }
+        self.flush().await?;
+        let sink = self.sink_mut().ok_or(SequenceError::RunOver)?;
+        sink.save(state).await.map_err(RunError::Sink)
     }
 }
 
@@ -211,15 +303,19 @@ impl Sink for ThreadSink {
     type Error = ThreadSinkError;
 
     async fn send(&mut self, event: &Event) -> Result<(), ThreadSinkError> {
+        if self.not_saved {
+            return Err(ThreadSinkError::Over);
+        }
         if let (Some(open), Some(page)) = (&self.open, &self.page) {
-            if let Some(error) = open.record.refuses(event) {
+            if let Some(error) = open.refuses(event) {
                 return Err(error);
             }
             if ends(event) {
                 // This may be dropped while it waits. `end` then waits in its place.
                 let (saving, _) = self.saving.get_or_insert_with(|| {
                     let thread = open.record.finished(event);
-                    let saving = open.place.save(thread, &Handle::current());
+                    let first = self.midway.take();
+                    let saving = open.place.save(first, thread, &Handle::current());
                     (saving, open.ending(event, page))
                 });
                 let result = saved(saving).await;
@@ -245,7 +341,9 @@ impl Sink for ThreadSink {
 
     fn keep(&mut self, name: &str, value: Value) {
         if let Some(open) = &mut self.open {
-            open.record.thread.keep(name, value);
+            let thread = &mut open.record.thread;
+            open.is_unsaved |= thread.kept(name) != Some(&value).filter(|value| !value.is_null());
+            thread.keep(name, value);
         }
     }
 
@@ -262,13 +360,12 @@ impl Sink for ThreadSink {
         let usage = usage_of(&last);
         let runtime = Handle::try_current();
         let (false, Ok(runtime)) = (self.not_saved, runtime) else {
-            // Refused by the store, or nothing can wait for it.
-            write(
-                open.audit.as_ref(),
-                open.ending(&not_saved(usage.clone()), &page),
-            );
+            // Refused by the store, or nothing can wait for it. What was not sent before is not sent now: it is
+            // not kept either.
+            let end = not_saved(usage);
+            write(open.audit.as_ref(), open.ending(&end, &page));
             drop(open);
-            return page.end(replace_end(last, not_saved(usage)));
+            return page.end(vec![end]);
         };
         let (mut saving, ending) = match self.saving.take() {
             Some(begun) => {
@@ -278,10 +375,7 @@ impl Sink for ThreadSink {
             }
             None => {
                 let mut on_record = None;
-                if last
-                    .iter()
-                    .any(|event| open.record.refuses(event).is_some())
-                {
+                if last.iter().any(|event| open.refuses(event).is_some()) {
                     // The refused event, and what would have closed it.
                     last = vec![abandoned(None)];
                     // The page is not told what it cost.
@@ -294,7 +388,9 @@ impl Sink for ThreadSink {
                     return;
                 };
                 let ending = open.ending(on_record.as_ref().unwrap_or(end), &page);
-                (open.place.save(open.record.finished(end), &runtime), ending)
+                let thread = open.record.finished(end);
+                let first = self.midway.take();
+                (open.place.save(first, thread, &runtime), ending)
             }
         };
         let failed = open.ending(&not_saved(usage), &page);
@@ -303,7 +399,7 @@ impl Sink for ThreadSink {
         runtime.spawn(async move {
             let result = timeout(SAVE_TIME, saved(&mut saving)).await;
             saving.abort();
-            let is_saved = matches!(result, Ok(Ok(())));
+            let is_saved = matches!(result, Ok(Ok(_)));
             write(audit.as_ref(), if is_saved { ending } else { failed });
             drop(lease);
             if !is_saved {
