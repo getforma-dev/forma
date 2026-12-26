@@ -149,10 +149,10 @@ Each must find no difference:
 | Upstream's examples | 43 | 42 | 42 | 42 | 42 |
 | Upstream's cases for a renderer, after each step | 37 | 24 | 24 | 24 | 24 |
 | The catalogs of an application | 16 | 16 | 16 | 16 | 16 |
-| The gallery of Forma Data | 28 | 28 | 28 | 28 | 28 |
+| The gallery of Forma Data | 29 | 29 | 29 | 29 | 29 |
 | What random surfaces found, made small | 15 | 15 | 15 | 15 | 15 |
 | Random surfaces | 240 | 240 | 240 | 240 | 240 |
-| All | 533 | 516 | 516 | 516 | 516 |
+| All | 534 | 517 | 517 | 517 | 517 |
 
 - The page of the gate starts with what reads a pattern loaded, as a page does that asks for it before it takes over ([SSR.md](SSR.md) section 4.2). The gate is about what the two sides draw, and `packages/a2ui/e2e/pattern-file.spec.ts` holds a page that waits for the file.
 - The server writes only a surface that is whole. The others are surfaces that are still arriving, that hold components nobody refers to, or that need a catalog, a component or a function that is not there.
