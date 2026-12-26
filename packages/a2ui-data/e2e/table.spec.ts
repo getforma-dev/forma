@@ -192,6 +192,58 @@ test.describe('at 320 pixels with text at 200 %', () => {
   });
 });
 
+for (const [name, width, settings] of [['a wide screen', 1280, ''], ['a telephone', 360, ''], ['a telephone with text at 200 %', 360, '&text=200']] as const) {
+  for (const [kind, entry] of [['three figures side by side', 'Figures in a row'], ['figures in cards and in a column side by side', 'Figures in cards']] as const) test(`${kind} keep each number in one piece and in sight on ${name}, and what does not fit is on the next line`, async ({ page, problems }) => {
+    await page.setViewportSize({ width, height: 740 });
+    await openGallery(page, problems, `page=${entry}${settings}`);
+    const row = page.locator('main .a2ui-row');
+    const { lines, wide, words, hidden, rows } = await row.evaluate(row => {
+      const linesOf = (element: Element): number => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+      };
+      const figures = [...row.querySelectorAll('.a2ui-figure')];
+      const numbers = figures.map(figure => figure.querySelector('.a2ui-figure-number > .a2ui-said')!);
+      const box = row.getBoundingClientRect();
+      const isIn = (element: Element): boolean => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const { left, right } = range.getBoundingClientRect();
+        return left >= box.left - 1 && right <= box.right + 1;
+      };
+      return {
+        lines: numbers.map(linesOf),
+        // No word of a name is broken either: it has at most a line for each word.
+        words: figures.map(figure => figure.querySelector('.a2ui-figure-label')!).every(label => linesOf(label) <= label.textContent!.split(' ').length),
+        wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        hidden: [numbers.filter(number => !isIn(number)).length, row.scrollWidth - row.clientWidth],
+        rows: new Set([...row.children].map(child => Math.round(child.getBoundingClientRect().top))).size,
+      };
+    });
+    expect({ lines, wide, words, hidden }).toEqual({ lines: [1, 1, 1], wide: 0, words: true, hidden: [0, 0] });
+    expect(rows > 1).toBe(width === 360);
+    await expect(row.locator('.a2ui-figure-number > .a2ui-said').first()).toHaveText('-€11,484.50');
+  });
+}
+
+test('cards with a figure and a sentence stand side by side where they fit, and below each other on a telephone', async ({ page, problems }) => {
+  await openGallery(page, problems, 'page=Figures in cards');
+  const row = page.locator('main .a2ui-row');
+  await row.evaluate(row => {
+    for (const child of row.children) {
+      const sentence = Object.assign(document.createElement('span'), { className: 'a2ui-text', textContent: 'Compared with the same week of the last year, without the holidays' });
+      child.append(sentence);
+    }
+  });
+  const lines = (): Promise<number> => row.evaluate(row => new Set([...row.children].map(child => Math.round(child.getBoundingClientRect().top))).size);
+  for (const [width, expected] of [[1280, 1], [768, 1], [360, 3]] as const) {
+    await page.setViewportSize({ width, height: 740 });
+    expect(await lines(), `${width}`).toBe(expected);
+    expect(await row.evaluate(row => row.scrollWidth - row.clientWidth), `${width}`).toBe(0);
+  }
+});
+
 test('a press on a heading asks for the order and changes nothing, and the button for more asks for more', async ({ page, problems }) => {
   await openGallery(page, problems, 'page=Table states');
   const cut = page.locator('#table-cut');

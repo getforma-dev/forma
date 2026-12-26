@@ -120,7 +120,7 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
       // The status is not moved to the end instead: it is a live region, which a screen reader may read again or lose.
       if (!served) host.insertBefore(element, endOf(host));
       // Not before: what the page makes while it takes a server's drawing over is no news.
-      changed.observe(content, { subtree: true, childList: true, characterData: true, characterDataOldValue: true, attributeFilter: ['inert'] });
+      changed.observe(content, { subtree: true, childList: true, characterData: true, characterDataOldValue: true, attributeFilter: ['inert', 'hidden'] });
     }
     return { element, instances, dispose, leave: focus.leave };
   }));

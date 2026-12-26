@@ -47,7 +47,7 @@ thread has it, and the page asks the server for the rest.
 | The moment | After a reload or Back | In a second tab |
 |---|---|---|
 | The agent has asked | The question is there again, with its buttons | The same. The answer of one tab is the answer. The other one still shows the question: the same answer from it does nothing a second time, and another one is refused with "This question is not open any more." |
-| The second screen is being written | The run ends with the page that asked. What was written of the screen is taken away, and the sentence stands without an answer: ask again | "The assistant is still working on what was asked before." What is typed meanwhile is not sent. Then all of the second screen |
+| The second screen is being written | The run ends with the page that asked. What was written of the screen is taken away, the sentence stands without an answer, and the page says that the assistant did not finish: ask again | "The assistant is still working on what was asked before." What is typed meanwhile is not sent. Then all of the second screen |
 | The second screen is written | It comes back whole, after the first one: it is the thread's and not in the document | The same |
 | The agent takes long | The run ends with the page that asked, and the sentence stands without an answer | It waits, as above, and then has the answer |
 

@@ -360,17 +360,29 @@
     }
   }
 
+  /* A figure that does not fit goes to the next line. Out of sight at the side nobody would look for it, and half an amount reads as another one. The same for one in a card or a column of the row. */
+  .a2ui-row:has(.a2ui-figure) {
+    flex-wrap: wrap;
+
+    /* A browser breaks the line by the size that a child starts from: for a sentence its whole length on one line. So what holds one starts from less, and stands beside the others for as long as they fit. */
+    > :is(.a2ui-card, .a2ui-column, .a2ui-text):not([style*="flex-grow"]) {
+      flex: 1 1 min(100%, 10rem);
+      max-inline-size: max-content;
+    }
+  }
+
   :where(.a2ui-figure) {
-    display: grid;
-    /* Beside one that is taller, because its name takes two lines, the number stays under its own name. */
-    align-content: start;
+    display: flex;
+    flex-direction: column;
+    align-items: start;
     gap: var(--_data-xs);
-    justify-items: start;
+    /* In a row it gets no narrower than its longest word or its number. */
+    min-inline-size: auto;
 
     /* Two sentences side by side are not read as one. */
     &:not(:last-child) { padding-inline-end: var(--_data-m); }
 
-    > p { margin: 0; overflow-wrap: anywhere; }
+    > p { margin: 0; max-inline-size: 100%; overflow-wrap: break-word; }
     > .a2ui-figure-label { color: var(--_data-muted); }
     > .a2ui-figure-number {
       font-size: var(--_data-largest);
@@ -379,6 +391,14 @@
       letter-spacing: -0.01em;
 
       > .a2ui-unit { color: var(--_data-muted); font-size: 0.5em; font-weight: 400; letter-spacing: 0; }
+      /*
+       * A part of a number reads as another number. So in a row it stays whole, and on a narrow screen it is smaller, in a
+       * card more so. With text at 200 % a telephone of 360 pixels then holds eleven characters, as in "-€11,484.50". The
+       * row scrolls to the end of a longer one.
+       */
+      .a2ui-row & { font-size: min(var(--_data-largest), 10vi); }
+      .a2ui-row .a2ui-card & { font-size: min(var(--_data-largest), 7vi); }
+      .a2ui-row & > :is(.a2ui-number, .a2ui-said) { white-space: nowrap; }
     }
     /* An arrow and the word. Which way is good news adds a colour, and never the only sign. */
     > .a2ui-figure-change {

@@ -11,7 +11,6 @@
 //! the agent does.
 
 use std::fmt::Display;
-use std::sync::Arc;
 
 use axum::extract::State;
 use axum::http::{header, StatusCode};
@@ -19,8 +18,8 @@ use axum::middleware::from_fn;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
-use forma_a2ui::conversation::{Conversation, Conversations, Entered, Failed, Failure, Screen, Setup, Turn};
-use forma_a2ui::{basic, Catalog};
+use forma_a2ui::basic;
+use forma_a2ui::conversation::{Conversation, Conversations, Failed, Failure, Screen, Setup, Showing, Turn};
 use forma_ag_ui::{DefaultTrustPolicy, MemoryThreadStore, RunEndpoint};
 use forma_ir::PageProps;
 use forma_server::{assets, load_ir_modules, sw, PageHandle, RenderCtx};
@@ -56,14 +55,8 @@ impl Conversation for Board {
     /// A thread remembers nothing: everything is in the store.
     type State = ();
 
-    async fn screen(
-        &self,
-        visitor: &Visitor,
-        (): &(),
-        _: &Entered,
-        catalogs: &[Arc<Catalog>],
-    ) -> Result<Screen, Failed> {
-        Ok(agent::screen(&self.store, &visitor.0, catalogs)?.into())
+    async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
+        Ok(agent::screen(&self.store, &showing.owner.0, showing.catalogs)?.into())
     }
 
     async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
@@ -127,6 +120,8 @@ async fn main() {
         places: &["board"],
         origin: &origin,
         path: "/",
+        media_origins: None,
+        time_zone: None,
         label: "Assistant",
         locale: "en",
         // Anybody may load the page, and each new visitor is a thread in memory. Sign people in, or keep the threads

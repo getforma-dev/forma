@@ -43,7 +43,7 @@ an editor for a preview with Forma's read-only MCP tools.
 
 - [Client router](design/router/README.md): the decisions behind `@getforma/router`,
   with its [acceptance matrix](design/router/acceptance-matrix-design.md).
-- [Agent UI](design/agent-ui/README.md): A2UI 1.0 and AG-UI 1.0 as four optional,
+- [Agent UI](design/agent-ui/README.md): A2UI 1.0 and AG-UI 1.0 as five optional,
   experimental packages. The charter and decisions, the
   [building contract](design/agent-ui/ARCHITECTURE.md), the
   [profile](design/agent-ui/PROFILE.md) of what Forma adopts, the

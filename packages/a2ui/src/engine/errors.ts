@@ -19,26 +19,31 @@ export interface A2uiReport {
   componentId?: string;
   /** Stays on the page: what was thrown, where the message does not say it. */
   detail?: unknown;
+  /** Stays on the page: a file of the page's own did not come, and only a new page asks for it again. */
+  isFileMissing?: true;
 }
 
 /** Where an error is. */
 export interface Place { readonly path?: string; readonly componentId?: string }
 
 /** `cause` stays on the page, as the `detail` of the report: use it where the original may hold a value from the data. */
-export interface A2uiErrorOptions extends Place { readonly cause?: unknown }
+export interface A2uiErrorOptions extends Place { readonly cause?: unknown; readonly isFileMissing?: boolean }
 
 /** A failure with a code of the standard. Its message must be fit to send: see `A2uiReport.message`. */
 export class A2uiError extends Error {
   readonly code: ReportCode;
   readonly path?: string;
   readonly componentId?: string;
+  /** See `A2uiReport.isFileMissing`. */
+  readonly isFileMissing?: true;
 
-  constructor(code: ReportCode, message: string, { path, componentId, cause }: A2uiErrorOptions = {}) {
+  constructor(code: ReportCode, message: string, { path, componentId, cause, isFileMissing }: A2uiErrorOptions = {}) {
     super(message, cause === undefined ? undefined : { cause });
     this.name = 'A2uiError';
     this.code = code;
     if (path !== undefined) this.path = path;
     if (componentId !== undefined) this.componentId = componentId;
+    if (isFileMissing) this.isFileMissing = true;
   }
 }
 
@@ -51,8 +56,8 @@ export function reportOf(error: unknown, componentId?: string): Omit<A2uiReport,
   const id = (known ? error.componentId : undefined) ?? componentId;
   const component = id !== undefined && { componentId: id };
   if (!known) return { code: 'EXECUTION_ERROR', level: 'error', origin: 'renderer', message: 'A component or a function threw.', ...component, detail: error };
-  const { code, message, path, cause } = error;
-  return { code, level: 'error', origin: 'message', message, ...(path !== undefined && { path }), ...component, ...(cause !== undefined && { detail: cause }) };
+  const { code, message, path, cause, isFileMissing } = error;
+  return { code, level: 'error', origin: 'message', message, ...(path !== undefined && { path }), ...component, ...(cause !== undefined && { detail: cause }), ...(isFileMissing && { isFileMissing }) };
 }
 
 /** One sentence for what the checker found at `path`. It names the place and never the value there. */

@@ -37,6 +37,9 @@ pub(crate) const OPERATIONS: &str = "a2ui_operations";
 /// Forma's additions in `forwardedProps` (4), each with a version of its own.
 pub(crate) const FORMA: &str = "forma";
 pub(crate) const VERSION: u64 = 1;
+/// Under `forma` in the metadata of a full paint: nobody has touched the surface in this run (2.3).
+#[cfg(any(feature = "conversation", feature = "testing"))]
+pub(crate) const RESTATED: &str = "restated";
 /// What a person did, as upstream's middleware reads it (3.2).
 pub(crate) const ACTION: &str = "a2uiAction";
 /// The page's catalog, as upstream's middleware reads it (3.3).
@@ -91,6 +94,9 @@ pub struct PageRequest {
     /// Whether it names a surface at all, and has the thread's last run. Only a page whose last run came to its
     /// end does (2.7).
     is_whole: bool,
+    /// The surface of a refused press, and whether this thread has a record of it.
+    #[cfg(feature = "conversation")]
+    refused_on: Option<(String, bool)>,
 }
 
 /// What a request is for, in the order in which a server looks (4.2).
@@ -210,11 +216,15 @@ impl PageRequest {
         let is_whole = shows.is_some();
         // The page has the surface, and a button on it that this server does not offer there. So it was drawn by
         // another release, and the difference between two surfaces of this one would not show it (6).
-        let refused = action.filter(|_| matches!(asks, Asks::Refused(_)));
+        // One that is malformed names nothing.
+        let refused = action.filter(
+            |_| matches!(&asks, Asks::Refused(error) if !matches!(error, ActionError::Malformed(_))),
+        );
         let refused = refused.and_then(|action| action.get("surfaceId")?.as_str());
-        let shows = shows.filter(|(id, _)| {
-            refused != Some(id.as_str()) || surfaces.issued.sends_data_model(id).is_none()
-        });
+        let is_known = |id: &str| surfaces.issued.sends_data_model(id).is_some();
+        let shows = shows.filter(|(id, _)| refused != Some(id.as_str()) || !is_known(id));
+        #[cfg(feature = "conversation")]
+        let refused_on = refused.map(|id| (id.to_owned(), is_known(id)));
         Ok(Self {
             catalogs,
             asks,
@@ -223,7 +233,23 @@ impl PageRequest {
             ignored,
             shows,
             is_whole,
+            #[cfg(feature = "conversation")]
+            refused_on,
         })
+    }
+
+    /// The surface of a refused press that this thread has no record of: it was sent in a run whose end was not
+    /// saved, or by a thread that was deleted since. Nothing but a removal takes it off the page.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn unknown(&self) -> Option<&str> {
+        let (id, is_known) = self.refused_on.as_ref()?;
+        (!is_known).then_some(id)
+    }
+
+    /// The surface of a refused press.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn refused_on(&self) -> Option<&str> {
+        self.refused_on.as_ref().map(|(id, _)| id.as_str())
     }
 
     /// The state that the page's copy of a surface was drawn from, when the page has it whole and asks for
@@ -746,6 +772,47 @@ impl PageSurfaces {
             .retain(|id| issued.sends_data_model(id).is_none());
         let again = self.removed.iter().map(|id| removal(id));
         again.map(|event| SurfaceUpdate(Some(event))).collect()
+    }
+
+    /// Whether a removal of this surface has gone out, now or again with [`remove_again`](Self::remove_again).
+    #[cfg(feature = "conversation")]
+    pub(crate) fn is_removed(&self, surface_id: &str) -> bool {
+        self.removed.iter().any(|id| id == surface_id)
+    }
+
+    /// The surfaces of the thread that are not `made` by its screen, such as one that a model wrote, as the runs before
+    /// this one left them: for a page that does not have the thread's last run. Nothing else says that it lacks them.
+    ///
+    /// Each says that it is only restated. A page that has the surface as it is here then keeps what a person typed into
+    /// it. The data that the page returned is not put in here: such a page may have an older copy, and its data would
+    /// be written over what another run has drawn since.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn others(&self, input: &TrustedInput, made: &[String]) -> Vec<SurfaceUpdate> {
+        let others = input.activities().iter().filter(|activity| {
+            let id = activity.id.strip_prefix(ACTIVITY);
+            let id = id.and_then(|id| id.strip_prefix('-'));
+            // One that was taken away offers nothing, and what this run wrote of one has gone out in full.
+            id.is_some_and(|id| {
+                self.issued.sends_data_model(id).is_some()
+                    && !self.sent.contains_key(id)
+                    && !made.iter().any(|made| made == id)
+            })
+        });
+        others
+            .map(|activity| {
+                SurfaceUpdate(Some(Event::ActivitySnapshot(ActivitySnapshotEvent {
+                    message_id: activity.id.clone(),
+                    activity_type: ACTIVITY.to_owned(),
+                    content: activity.content.clone(),
+                    replace: Some(true),
+                    metadata: Some(BTreeMap::from([(
+                        FORMA.to_owned(),
+                        json!({ RESTATED: { "version": VERSION } }),
+                    )])),
+                    ..Default::default()
+                })))
+            })
+            .collect()
     }
 
     /// Whether the page takes these messages, as far as this server knows it, and there is room for them. The

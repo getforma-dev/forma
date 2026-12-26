@@ -47,7 +47,7 @@ export function Table(props: TableProps) {
   );
 }
 
-/** The most decimals that the numbers of a column are filled up to. One number with more has them alone. */
+/** The most decimals that the numbers of a column are filled up to: one digit. One number with more has them alone. */
 const PLACES = 6;
 
 /** The values of a table that only a page works out, in these words. */
@@ -59,16 +59,17 @@ export function tableValues(words: Words = {}, writer: Writer = createWriter()):
       // A cell has no name: it belongs to the column at its place, after the one that names the row.
       const column = props.data.columns[Number(cell.key) + 1];
       if (cell.text) return column?.kind === 'date' ? writer.day(cell.text, page) : '';
-      return cell.value === undefined ? say.empty : writer.number(cell.value, column?.unit, page, Number(props.places.split(' ')[Number(cell.key)] ?? 0));
+      return cell.value === undefined ? say.empty : writer.number(cell.value, column?.unit, page, Number(props.places[Number(cell.key)] ?? 0));
     },
-    // For each column after the first: as many as the number with the most of them, so that digits stand under digits.
+    // For each column after the first: as many as the number with the most of them, so that digits stand under digits. One
+    // digit for each, so a cell finds its own without a look at the others.
     places({ data: { columns, rows } }) {
       const most = columns.slice(1).map(() => 0);
       for (const { cells } of rows) for (const { key, text, value } of cells) {
         const before = most[Number(key)];
         if (before !== undefined && !text && value !== undefined) most[Number(key)] = Math.max(before, Math.min(decimals(value), PLACES));
       }
-      return most.join(' ');
+      return most.join('');
     },
     count(props, _, page) {
       const { columns, rows, total = 0 } = props.data;

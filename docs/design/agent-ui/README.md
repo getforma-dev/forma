@@ -1,6 +1,6 @@
 # Agent UI: A2UI 1.0 and AG-UI 1.0 as a native part of the Forma Stack
 
-This is the design record for four optional packages: `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
+This is the design record for five optional packages: `@getforma/ag-ui`, `@getforma/a2ui`, `@getforma/a2ui-data`, `forma-ag-ui` and `forma-a2ui`. The plan had four, and Forma Data came later (D54 in [ARCHITECTURE.md](ARCHITECTURE.md)): the decisions below say "four" where they were taken before that.
 They are experimental and unpublished, on their own 0.x line ([repository layout](../../REPOSITORY-LAYOUT.md)). The coordinated release set is unchanged. In published code this work changes five packages. `@getforma/build`: the size allowance, the options `isolated` on an entry and `catalogs`, scripts for a page without an island (FORMA-617), the entry `@getforma/build/catalogs`, and new codes. `@getforma/compiler`: the texts of BUILD-611, BUILD-819 and BUILD-827, and whether a page has a place. `@getforma/cli`: the command `forma catalog`, the tool `catalog_diff`, which its MCP server lists for every application, and `forma check`, which reads `isolated` and `catalogs`. `forma-ir`: a walk of components that are arranged at request time, readers of a module's markup, and two escapers (FORMA-509). `forma-server`: a place in a page, the language of the document and the error `RENDER-106` (FORMA-512), and `PolicyExtensions::media_src` (FORMA-489). A build and a page that use none of them are what they were before.
 
 AG-UI is the event stream between an agent and a page, over HTTP and server-sent events. A2UI is the description of a screen that travels on it.
@@ -8,7 +8,7 @@ With both, a Forma app can show a screen that an agent composed from the app's o
 
 | Document | Holds |
 |---|---|
-| This file | The charter, the four deliverables, one request step by step, the three trust boundaries, and the decisions AU-1 to AU-17 |
+| This file | The charter, the five deliverables, one request step by step, the three trust boundaries, and the decisions AU-1 to AU-17 |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | The building contract: modules, exports, dependency directions, the byte plan |
 | [DEFINITION.md](DEFINITION.md) | How a component and a catalog are declared once, three ways compared, and everything that is generated from the declaration (FORMA-487) |
 | [PROFILE.md](PROFILE.md), [`profile.json`](profile.json) | What Forma does with each feature of the two standards, as a document and as data (FORMA-457) |
@@ -18,7 +18,7 @@ With both, a Forma app can show a screen that an agent composed from the app's o
 | [A11Y-CHECK.md](A11Y-CHECK.md) | What a person listens for with a screen reader, step by step, in twenty minutes (FORMA-495) |
 | [SSR.md](SSR.md) | What the first HTML of a surface holds, how the page takes it over, and what FORMA-508 to FORMA-513 build (FORMA-507) |
 | [GATEWAY.md](GATEWAY.md) | How a remote agent joins an application through its own server: one run step by step, who holds the thread, what the agent may ask for and learn, and the tickets that would build it (FORMA-521) |
-| [DATA-CATALOG.md](DATA-CATALOG.md) | Forma Data, a second catalog of Forma's own in `@getforma/a2ui-data`: figures, tables and two charts, the one shape of data they bind to, and what the first HTML holds of them. `Table` and `Figure` are built (FORMA-604), and section 10 says what the build changed. The charts and a model with two catalogs are its next tickets (FORMA-506) |
+| [DATA-CATALOG.md](DATA-CATALOG.md) | Forma Data, a second catalog of Forma's own in `@getforma/a2ui-data`: figures, tables and two charts, the one shape of data they bind to, and what the first HTML holds of them. `Table` and `Figure` are built (FORMA-604), and section 10 says what the build changed. A model with two catalogs is built too (FORMA-605). The charts are next (FORMA-606, FORMA-607) |
 | [UPSTREAM.md](UPSTREAM.md) | The runbook for an upstream update: the weekly report, the commands, what needs a person (FORMA-538) |
 | [acceptance-matrix.md](acceptance-matrix.md) | Each rule of the standards we adopt, traced to a test and a ticket (FORMA-456) |
 
@@ -43,7 +43,7 @@ A claim about the proof comes from its write-up on the reference dashboard. That
 | A named test for each security requirement | A component that is not in the page's own catalogs |
 | A profile entry, with a Forma use or a reason, for every feature and every skipped conformance case | An edit to a vendored file |
 
-In scope: the four deliverables, the profile, conformance against upstream's suites, catalogs declared once, server rendering, a kit for models, approvals and page tools, an inspector, a testing kit and documentation.
+In scope: the five deliverables, the profile, conformance against upstream's suites, catalogs declared once, server rendering, a kit for models, approvals and page tools, an inspector, a testing kit and documentation.
 Out of scope: protocol versions before 1.0, components outside a page's own catalogs, the A2A and protobuf bindings, a WebSocket transport, and features with no Forma use yet, which wait as Later in the profile.
 
 ## 2. What the proof showed, and what it did not
@@ -60,14 +60,15 @@ The proof ran the reference dashboard end to end on both standards with Forma's 
 
 So the proof is a starting shape, not a result. Gate G3 measures again, like for like (AU-13, AU-17).
 
-## 3. The four deliverables
+## 3. The five deliverables
 
 | Deliverable | What it is | Entries or features | Depends on |
 |---|---|---|---|
 | `@getforma/ag-ui` | The stream reader for the browser: pipeline, run store, event families | `.`, `./forma`, `./testing` | Nothing. Only `./forma` needs `@getforma/core` |
-| `@getforma/a2ui` | The engine and the renderer, with all 18 components of the Basic Catalog | `.`, `./engine`, `./basic`, `./basic.css`, `./ag-ui`, `./approvals`, `./adopt`, `./define`, `./build`, `./inspector`, `./testing` | `@getforma/core` as a peer |
+| `@getforma/a2ui` | The engine and the renderer, with all 18 components of the Basic Catalog | `.`, `./engine`, `./basic`, `./basic.css`, `./ag-ui`, `./approvals`, `./adopt`, `./conversation`, `./views.json`, `./define`, `./build`, `./inspector`, `./testing` | `@getforma/core` as a peer. `./conversation` needs `@getforma/ag-ui` |
+| `@getforma/a2ui-data` | Forma Data, a second catalog: `Table` and `Figure`, for data that the application placed | `.`, `./data.css`, `./views.json`, `./catalog.json` | `@getforma/a2ui` and `@getforma/core` as peers |
 | `forma-ag-ui` | The Rust producer, the request handling and the thread store | `axum`, `testing` | serde |
-| `forma-a2ui` | Rust types, the catalog, validation before sending, the builder and differ, the bridge to `forma-ag-ui`, the model kit and server rendering | `agui`, `agent`, `build`, `eval`, `ssr`, `server`, `testing` | serde; `forma-ir` behind `ssr` |
+| `forma-a2ui` | Rust types, the catalog, validation before sending, the builder and differ, the bridge to `forma-ag-ui`, the model kit and server rendering | `agui`, `agent`, `build`, `conversation`, `eval`, `ssr`, `server`, `testing` | serde; `forma-ir` behind `ssr`; `forma-server` behind `server` and `conversation` |
 
 The Rust side is not a second engine. It validates and builds what our own server sends, and renders it as HTML for the first response. It does not process incoming surfaces.
 

@@ -16,3 +16,17 @@ for (const name of PAGES.filter(name => name !== 'Table rows')) {
     });
   }
 }
+
+// On a telephone figures go to the next line, and no amount is cut.
+for (const name of ['Figures in a row', 'Figures in cards']) {
+  for (const [look, settings] of Object.entries({ telephone: 'theme=light', 'telephone-large': 'theme=light&text=200' })) {
+    test(`${name}, ${look}`, async ({ page }) => {
+      const problems: string[] = [];
+      await page.setViewportSize({ width: 360, height: 740 });
+      await openGallery(page, problems, `page=${name}&${settings}`);
+      await page.evaluate(() => document.fonts.ready);
+      await expect(page.locator('main')).toHaveScreenshot(`${name.toLowerCase().replaceAll(' ', '-')}-${look}.png`);
+      expect(problems).toEqual([]);
+    });
+  }
+}

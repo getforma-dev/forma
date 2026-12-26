@@ -7,7 +7,7 @@ use super::tool::TOOL;
 use crate::check::operation;
 use crate::data::index;
 use crate::evaluator::MAX_PROBLEMS;
-use crate::pointer::{self, join, PointerError};
+use crate::pointer::{self, join, PointerError, MAX_PATH};
 use crate::regex::refused_in;
 use crate::surface::{message, MAX_EVENT};
 use crate::types::ErrorCode;
@@ -339,7 +339,7 @@ pub(super) fn not_a_models(message: &Value, surface_id: &str, app: Option<&Value
     found.problems
 }
 
-/// The bindings to application data that is not there, in a message the validator took.
+/// The bindings to application data that is not there, in a message that the validator has yet to take.
 ///
 /// The model was told the shape of that data, so it made the path up, and a page would draw nothing there
 /// without a word.
@@ -419,6 +419,11 @@ impl<'a> Found<'a> {
     }
 
     fn bindings(&mut self, value: &Value, path: &str, id: Option<&str>, app: Option<&Value>) {
+        // The validator refuses a message with a longer path, and is asked after this. To go on would copy a long name
+        // once for each thing under it.
+        if path.len() > MAX_PATH {
+            return;
+        }
         match value {
             Value::Array(items) => {
                 for (index, item) in items.iter().enumerate() {
@@ -457,4 +462,22 @@ fn is_missing(bound: &str, app: Option<&Value>) -> bool {
         });
     }
     first == APP && at.is_none()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_that_the_validator_refuses_is_not_walked_to_its_end() {
+        let gone = json!({ "@path": "/app/gone" });
+        let of = |name: &str| {
+            let component = json!({ "id": "a", "component": "Text", name: [gone] });
+            let message = json!({ "createSurface": { "components": [component] } });
+            made_up_bindings(&message, "main", None).len()
+        };
+        assert_eq!(of("text"), 1);
+        // A long name over a long list would be copied for each thing in it.
+        assert_eq!(of(&"n".repeat(MAX_PATH)), 0);
+    }
 }

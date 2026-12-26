@@ -18,12 +18,13 @@ import type { PageTools } from './tools.js';
 
 /**
  * What became of something that was to go to the agent.
- * - `done`: the agent has it, and answered.
+ * - `done`: the agent has it, and answered. With the code `NOT_FINISHED` a surface that an earlier run began to write was taken away, because nothing on it could be used, and was not written anew.
  * - `busy`, `asked`: nothing was sent. Another request is under way, or the server has one. The agent waits for an answer to its question.
  * - `refused`: the agent got it and did not do it. `code` says why: `PRESS_REFUSED` for a button that the page should not have shown any more, or a code of your own agent. `TOO_LARGE` comes as this or as `failed`, by what the agent made of it. Nothing was changed either way.
- * - `cut`: the answer broke off. The agent may have done it all the same.
+ * - `cut`: the answer broke off, or the page ended the run itself (`talk.client.stop()`). The agent may have done it all the same.
  * - `failed`: the agent did not get it, or stopped with an error: then `result.status` is `failed`, and it may have done a part. `code` and `status` say why, where the server did.
- * - `waiting`, `behind`, `missing`: only while the conversation opens. A run of another page is open, and this one asks again. The thread did not come, so the page may not show everything. A surface that the server drew is not live, or the page names no thread.
+ * - `waiting`, `behind`: only while the conversation opens. A run of another page is open, and this one asks again. The thread did not come, so the page may not show everything.
+ * - `missing`: something of the page is not there. A surface that the server drew is not live, the page names no thread, or, at any time, the file that reads the pattern of a rule did not come.
  */
 export interface Outcome {
   readonly kind: 'done' | 'busy' | 'asked' | 'refused' | 'cut' | 'failed' | 'waiting' | 'behind' | 'missing';
@@ -42,7 +43,7 @@ interface Drawn {
   dispose(): void;
 }
 /** What draws them: `renderSurfaces`, or `hydrateWhenReady` of `@getforma/a2ui/adopt`, which may have a file to wait for. */
-type Draw = (processor: MessageProcessor<ComponentImplementation>, host: (surfaceId: string) => Element | undefined, options?: { label?: string }) => Drawn | Promise<Drawn>;
+type Draw = (processor: MessageProcessor<ComponentImplementation>, host: (surfaceId: string) => Element | undefined, options?: { label?: string; mediaOrigins?: readonly string[] }) => Drawn | Promise<Drawn>;
 
 export interface ConversationOptions {
   /** The agent's route, on the page's own origin. */
@@ -61,11 +62,17 @@ export interface ConversationOptions {
    * A page that leaves it out does not carry the takeover.
    */
   hydrate?: Draw;
+  /** Asked before a button of a surface opens an address, an e-mail or a call. Only `true` opens it. As for `MessageProcessor`. */
+  onOpenUrl?(url: string): boolean;
+  /** Where pictures, sound and films may come from, in place of the page's own origin alone. As `Setup::media_origins` of the server that drew the page: it refuses what was drawn with another list, and draws it again. */
+  mediaOrigins?: readonly string[];
+  /** The time zone of dates, such as `Europe/Berlin`. As `Setup::time_zone` of the server that drew the page. */
+  timeZone?: string;
   /** For a surface that stands elsewhere than in `place`: its element. */
   placeOf?(surfaceId: string): Element | undefined;
   /** The thread, as the server made it (`ThreadId::of`). Only for a page into whose place no server wrote it. */
   threadId?: string;
-  /** What the application calls the frame around a surface. A served place brings the one that its server drew with. */
+  /** What the application calls the frame around each surface: one name for all. A served place brings the one that its server drew with. */
   label?: string;
   /** The tools that the page runs: `pageTools(registry)`. */
   tools?: PageTools;
@@ -100,6 +107,8 @@ const FRAME = 'section[data-a2ui-surface]';
 const LATER = ['THREAD_BUSY', 'TOO_MANY_RUNS', 'TOO_MANY_REQUESTS'];
 /** The server's custom event for what was not done in a run that came to its end: `forma_a2ui::conversation::REFUSED`. */
 const REFUSED = 'forma.conversation.refused';
+/** And the one for a surface of an earlier run that this one took away: `forma_a2ui::conversation::NOT_FINISHED`. */
+const NOT_FINISHED = 'forma.conversation.not_finished';
 /** How often the results of the page's tools go back before the agent has to be done. */
 const MAX_ROUNDS = 8;
 
@@ -124,7 +133,9 @@ export function conversation(options: ConversationOptions): Conversation {
         : !options.hydrate && place.querySelector(FRAME) ? 'the place arrives drawn: pass `hydrate: hydrateWhenReady`' : '';
   if (dead) report(dead);
 
-  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [...options.catalogs] });
+  const processor = new MessageProcessor<ComponentImplementation>({
+    catalogs: [...options.catalogs], ...(options.timeZone !== undefined && { timeZone: options.timeZone }), ...(options.onOpenUrl && { onOpenUrl: options.onOpenUrl }),
+  });
   const client = createAgUiClient({ url: options.url, families: [text(), activities(), snapshots(), interrupts(), ...(tools ? [tools.family] : [])], ...(options.fetch && { fetch: options.fetch }) });
   const { store } = client;
   const bridge = createSurfaceBridge(processor);
@@ -154,7 +165,7 @@ export function conversation(options: ConversationOptions): Conversation {
   document.addEventListener('input', hear);
 
   // A page that cannot hold a conversation draws nothing: what the server wrote stays to be read.
-  const drawn = dead ? surfaces : (options.hydrate ?? renderSurfaces)(processor, host, label === undefined ? {} : { label });
+  const drawn = dead ? surfaces : (options.hydrate ?? renderSurfaces)(processor, host, { ...(label !== undefined && { label }), ...(options.mediaOrigins && { mediaOrigins: options.mediaOrigins }) });
   /** The takeover, while it waits for a file. Until it is done the page is the server's, and the door is shut. */
   const taking = drawn instanceof Promise ? drawn.then(take) : take(drawn);
 
@@ -171,6 +182,8 @@ export function conversation(options: ConversationOptions): Conversation {
   /** The last run of the thread that this page has all of. The server sends changes only to a page that names its last one. */
   let lastRun: string | undefined;
   let hasStarted = false;
+  /** The surfaces that a run of this request took away, because an earlier one never finished them. The server says it once. */
+  let halves: unknown[] = [];
   /** Ends a wait: for the next try while the thread opens. */
   let wake: (() => void) | undefined;
 
@@ -191,7 +204,10 @@ export function conversation(options: ConversationOptions): Conversation {
       onRequest,
       onEvent(event) {
         isRun ||= event.type === 'RUN_STARTED';
-        if (event.type === 'CUSTOM' && event.name === REFUSED) refused ??= String((event.value as { code?: unknown } | null)?.code ?? '');
+        if (event.type === 'CUSTOM') {
+          if (event.name === REFUSED) refused ??= String((event.value as { code?: unknown } | null)?.code ?? '');
+          if (event.name === NOT_FINISHED) halves = halves.concat((event.value as { surfaces?: unknown } | null)?.surfaces ?? []);
+        }
         onEvent(event);
       },
     });
@@ -202,7 +218,7 @@ export function conversation(options: ConversationOptions): Conversation {
     if (result.status !== 'finished') lastRun = undefined;
     else if (!asks.replay) lastRun = runId;
     const { status, failure: { code, status: http } = {} } = result;
-    const kind = status === 'finished' ? (refused === undefined ? 'done' : 'refused') : status === 'truncated' ? 'cut' : LATER.includes(code ?? '') ? 'busy' : 'failed';
+    const kind = status === 'finished' ? (refused === undefined ? 'done' : 'refused') : status === 'truncated' || status === 'aborted' ? 'cut' : LATER.includes(code ?? '') ? 'busy' : 'failed';
     // What the agent did not take is still the person's, also when the server drew the screen again without it. Not
     // after an answer that broke off: the agent may have taken it.
     if (kind !== 'done' && kind !== 'cut') typed ??= carried;
@@ -218,15 +234,20 @@ export function conversation(options: ConversationOptions): Conversation {
     return { kind, ...(why !== undefined && { code: why }), ...(http !== undefined && { status: http }), result };
   };
 
+  /** Says what an earlier run left unfinished, where nothing else is to be told and it is still not there: the agent may call a tool of the page first, and write it in the run after. */
+  const whole = (outcome: Outcome): Outcome =>
+    (outcome.kind === 'done' && selectInterrupts(store).length === 0 && halves.some(id => !processor.surface(String(id))) ? { ...outcome, code: 'NOT_FINISHED' } : outcome);
+
   /** A request, and then the page's tools for as long as the agent calls them. The door is held all the while, also while a person is asked for consent. */
   const request = async (asks?: BridgeRequest, more?: Partial<RunRequest>): Promise<Outcome> => {
+    halves = [];
     let outcome = await once(asks, more);
     for (let round = 0; tools && outcome.kind === 'done' && !isDisposed && selectInterrupts(store).length === 0 && await tools.run(store); round += 1) {
       if (isDisposed) break;
       if (round === MAX_ROUNDS) return { kind: 'failed', code: 'TOOL_ROUNDS' };
       outcome = await once();
     }
-    return outcome;
+    return whole(outcome);
   };
 
   const told = (outcome: Outcome): Outcome => {
@@ -249,6 +270,8 @@ export function conversation(options: ConversationOptions): Conversation {
     }
   };
   const stopActions = processor.onAction(action => void send({ action }));
+  // Without what reads a pattern a right value is marked as wrong for good, and only a new page asks for the file again.
+  const stopReports = processor.onReport(({ isFileMissing }) => { if (isFileMissing) told({ kind: 'missing' }); });
 
   /** Waits for the takeover, and brings what the document did not: the rest of the thread, or all of it. */
   const open = async (): Promise<Outcome> => {
@@ -265,7 +288,7 @@ export function conversation(options: ConversationOptions): Conversation {
     // So the screen is asked for as it is. While a question is open nothing is painted, and the answer brings the rest.
     if (came.kind === 'done' && !isDisposed && selectInterrupts(store).length === 0) came = await once({ paint: true });
     if (isDisposed) return came;
-    return told(isMissing() ? { ...came, kind: 'missing' } : came.kind === 'done' ? came : { ...came, kind: 'behind' });
+    return told(isMissing() ? { ...came, kind: 'missing' } : came.kind === 'done' ? whole(came) : { ...came, kind: 'behind' });
   };
   const fails = (error: unknown): Outcome => {
     globalThis.reportError?.(error);
@@ -276,7 +299,11 @@ export function conversation(options: ConversationOptions): Conversation {
     threadId,
     send,
     say: words => send({}, { messages: [...store.conversation(), { id: crypto.randomUUID(), role: 'user', content: words }] }),
-    answer: entries => send({}, resume(store, [...entries])),
+    answer: async entries => {
+      // The client sends no yes to a question whose time is over. Said here, so that nobody is told to try again.
+      const isLate = selectInterrupts(store).some(({ id, expired }) => expired && entries.some(({ interruptId, status }) => interruptId === id && status === 'resolved'));
+      return isLate ? told({ kind: 'failed', code: 'INTERRUPT_EXPIRED' }) : send({}, resume(store, [...entries]));
+    },
     // Nobody has to wait for it: an agent may take long, or never answer. `tell` may name what this returns, so it is not called before.
     opened: isBusy ? open().catch(fails).finally(() => { isBusy = false; }) : Promise.resolve({ kind: 'done' }),
     client, processor, bridge,
@@ -286,6 +313,7 @@ export function conversation(options: ConversationOptions): Conversation {
       wake?.();
       document.removeEventListener('input', hear);
       stopActions();
+      stopReports();
       client.dispose();
       bridge.dispose();
       surfaces.dispose();

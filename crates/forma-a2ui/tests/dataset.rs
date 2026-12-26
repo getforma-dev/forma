@@ -268,11 +268,11 @@ fn a_share_is_of_all_records_and_stands_before_the_other_numbers() {
     assert_eq!((missing.key(), missing.record()), (Some("Quay"), None));
     assert_eq!(
         missing.to_string(),
-        r#"the record "Quay": it has no "parcels", so the whole is not known"#
+        r#"the record that `key()` names: it has no "parcels", so the whole is not known"#
     );
     assert_eq!(
         refusal(with(json!(-1))),
-        r#"the record "Quay": its "parcels" is negative, and a part of a whole is not"#
+        r#"the record that `key()` names: its "parcels" is negative, and a part of a whole is not"#
     );
     let nothing = Dataset::from_records(
         [
@@ -467,11 +467,11 @@ fn every_refusal_says_what_was_wrong_and_in_which_record() {
         ),
         (
             json!({ "depot": "Quay", "parcels": "many" }),
-            r#"record 1: its "parcels" is the text "many", and the column takes a number"#,
+            r#"record 1: its "parcels" is a text, and the column takes a number"#,
         ),
         (
             json!({ "depot": "Quay", "parcels": "12" }),
-            r#"record 1: its "parcels" is the text "12", and the column takes a number"#,
+            r#"record 1: its "parcels" is a text, and the column takes a number"#,
         ),
         (
             json!({ "depot": "Quay", "parcels": [1] }),
@@ -479,25 +479,27 @@ fn every_refusal_says_what_was_wrong_and_in_which_record() {
         ),
         (
             json!({ "depot": "Quay", "opened": "last year" }),
-            r#"record 1: its "opened" is the text "last year", and the column takes a day such as "2026-12-07""#,
+            r#"record 1: its "opened" is a text, and the column takes a day such as "2026-12-07""#,
         ),
         (
             json!({ "depot": "Quay", "opened": "2026-02-30" }),
-            r#"record 1: its "opened" is the text "2026-02-30", and the column takes a day such as "2026-12-07""#,
+            r#"record 1: its "opened" is a text, and the column takes a day such as "2026-12-07""#,
         ),
         (
             json!({ "depot": "Quay", "opened": 20_261_207 }),
-            r#"record 1: its "opened" is the number 20261207, and the column takes a day such as "2026-12-07""#,
+            r#"record 1: its "opened" is a number, and the column takes a day such as "2026-12-07""#,
         ),
         (
             json!({ "depot": "Harbour" }),
-            r#"record 1: its key "Harbour" is the key of record 0 too. Name the member that tells them apart, with from_keyed_records"#,
+            r#"record 1: its key is the key of record 0 too. Name the member that tells them apart, with from_keyed_records"#,
         ),
     ];
     for (record, says) in cases {
         let error = with(record);
         assert_eq!(error.to_string(), says);
-        assert_eq!((error.record(), error.key()), (Some(1), None));
+        // The key is there for the application, where the record has one that another has too.
+        let key = says.contains("the key of record").then_some("Harbour");
+        assert_eq!((error.record(), error.key()), (Some(1), key));
     }
     let keyed = |record: Value| {
         refusal(Dataset::from_keyed_records(
@@ -516,8 +518,36 @@ fn every_refusal_says_what_was_wrong_and_in_which_record() {
     );
     assert_eq!(
         keyed(json!({ "id": "1", "depot": "Pier" })),
-        r#"record 1: its key "1" is the key of record 0 too. Name the member that tells them apart, with from_keyed_records"#
+        r#"record 1: its key is the key of record 0 too. Name the member that tells them apart, with from_keyed_records"#
     );
+
+    // The error goes to a log as it is, so it holds nothing of what a record says, whatever was wrong with it.
+    let person = "Ann Smith, 14 Mill Lane";
+    let two = [
+        Column::text("depot", "Depot"),
+        Column::number("owed", "Owed"),
+    ];
+    let owes = |depot: Value, owed: Value| json!({ "depot": depot, "owed": owed });
+    let of = |records: [Value; 2]| Dataset::from_records(two.clone(), records);
+    let share = |owed: Value| {
+        let table = of([owes(json!("Quay"), json!(1)), owes(json!(person), owed)]);
+        table.expect("a table").share_of("owed", "Share")
+    };
+    for error in [
+        of([
+            owes(json!("Quay"), json!(1)),
+            owes(json!("Pier"), json!(person)),
+        ]),
+        of([owes(json!(person), json!(1)), owes(json!(person), json!(2))]),
+        share(Value::Null),
+        share(json!(-14)),
+    ] {
+        let said = refusal(error);
+        assert!(
+            !said.contains("Ann") && !said.contains("14") && said.contains("record"),
+            "{said}"
+        );
+    }
 
     // What is wrong with the columns is about no record.
     let none: [Value; 0] = [];

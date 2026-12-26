@@ -136,6 +136,26 @@ const dataCatalog = createDataCatalog({ words: { lang: 'de', none: 'Keine Zeilen
 Numbers and dates are written in the `locale` and the `timeZone` of your `MessageProcessor`, as the standard's own
 functions write them. A time without a zone is written as it stands.
 
+## Use it before the first release
+
+It is not on npm yet. Pack it with the two packages beside it, from one commit that you name, and commit the archives to
+your application:
+
+```sh
+git clone https://github.com/getforma-dev/forma.git && cd forma
+git checkout <commit>
+npm ci --ignore-scripts
+npm run build
+mkdir -p <application>/vendor
+npm pack --pack-destination <application>/vendor -w packages/ag-ui -w packages/a2ui -w packages/a2ui-data
+cd <application>
+npm install @getforma/core ./vendor/getforma-ag-ui-0.1.0.tgz ./vendor/getforma-a2ui-0.1.0.tgz ./vendor/getforma-a2ui-data-0.1.0.tgz
+```
+
+A server that draws the first HTML needs `catalogs: ['@getforma/a2ui-data']` in the build. The released `@getforma/build` does
+not have that option, so pack the build and the compiler of the same commit too:
+[the lines](../a2ui/README.md#use-it-before-the-first-release).
+
 ## The look
 
 `data.css` reads the properties of the page that `basic.css` reads: `--a2ui-color-background`, `--a2ui-color-on-background`,

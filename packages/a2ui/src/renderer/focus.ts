@@ -66,7 +66,7 @@ const kindOf = (element: Element): string => {
 const typeOf = ({ type, componentId }: Held): string => `${type}:${componentId}`;
 /** The row that the data of a component is in. One that moves has a name for good. */
 const rowOf = ({ scope }: Held): string => (scope as { readonly name?: string }).name ?? scope.path;
-const isGone = (element: Element): boolean => !element.isConnected || element.closest('[inert]') !== null;
+const isGone = (element: Element): boolean => !element.isConnected || element.closest('[inert], [hidden]') !== null;
 
 /** The instance that an element belongs to, also one that is only a part of its markup. */
 export function ownerOf({ owners }: View, element: Element): Held | undefined {

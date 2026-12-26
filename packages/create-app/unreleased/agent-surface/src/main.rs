@@ -2,15 +2,14 @@
 
 use std::convert::Infallible;
 use std::fmt::Display;
-use std::sync::Arc;
 
 use axum::extract::{FromRequestParts, State};
 use axum::http::{header, request::Parts, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
-use forma_a2ui::conversation::{Conversation, Conversations, Entered, Failed, Failure, Screen, Setup, Turn};
-use forma_a2ui::{basic, Catalog};
+use forma_a2ui::basic;
+use forma_a2ui::conversation::{Conversation, Conversations, Failed, Failure, Screen, Setup, Showing, Turn};
 use forma_ag_ui::{DefaultTrustPolicy, MemoryThreadStore, Owner, RunEndpoint};
 use forma_ir::PageProps;
 use forma_server::{assets, load_ir_modules, sw, PageHandle, RenderCtx};
@@ -57,19 +56,13 @@ impl Conversation for Agent {
     type Owner = You;
     type State = agent::Bill;
 
-    async fn screen(
-        &self,
-        _: &You,
-        bill: &agent::Bill,
-        _: &Entered,
-        catalogs: &[Arc<Catalog>],
-    ) -> Result<Screen, Failed> {
+    async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
         // A model draws its own screen, when it is asked.
         #[cfg(feature = "model")]
         if self.model.is_some() {
             return Ok(Screen::empty());
         }
-        Ok(agent::screen(bill, catalogs)?.into())
+        Ok(agent::screen(showing.state, showing.catalogs)?.into())
     }
 
     async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
@@ -148,6 +141,9 @@ async fn main() {
         // Your public origin and the path of the page, from your configuration and never from a request.
         origin: &origin,
         path: "/",
+        // Pictures from your own origin alone, and days as they are written. The page has to say the same.
+        media_origins: None,
+        time_zone: None,
         label: "Assistant",
         locale: "en",
         // The threads are in memory, and are gone when the server stops.

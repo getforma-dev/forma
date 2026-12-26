@@ -1,5 +1,5 @@
 // The Table of the catalog "Forma Data", as a page draws it (docs/design/agent-ui/DATA-CATALOG.md, sections 2, 4 and 5).
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDataCatalog } from '../src/index.js';
 import { at, DEPOTS, draw } from './support.js';
 
@@ -66,6 +66,16 @@ describe('a table', () => {
     expect(column([900], 'KWH')).toEqual(['900 KWH']);
     // A 0 has no sign.
     expect([column([-0]), column([-0], 'EUR')]).toEqual([['0'], ['€0.00']]);
+
+    // Each column has its own, past the tenth too, and to find it costs a cell nothing for the others.
+    document.body.replaceChildren();
+    const wide = Array.from({ length: 300 }, (_, index) => (index % 7) + 1);
+    const split = vi.spyOn(String.prototype, 'split');
+    const drawn = draw(table(), { app: { depots: { columns: [{ key: 'n', label: 'Name' }, ...wide.map((_, index) => ({ key: `c${index}`, label: `C${index}`, kind: 'number' }))], rows: [{ key: 'a', name: 'a', cells: wide.map(places => ({ value: Number(`0.${'1'.repeat(places)}`) })) }, { key: 'b', name: 'b', cells: wide.map(() => ({ value: 2 })) }] } } });
+    const whole = split.mock.contexts.filter(text => String(text).length >= wide.length).length;
+    split.mockRestore();
+    expect(whole).toBeLessThan(10);
+    expect(drawn.cells()[1]!.slice(1).map(cell => cell.split('|')[2]!.split('.')[1]!.length)).toEqual(wide.map(places => Math.min(places, 6)));
 
     // A cell that changes takes its column along.
     document.body.replaceChildren();

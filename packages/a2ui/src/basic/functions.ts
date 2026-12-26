@@ -76,7 +76,7 @@ function matches({ value, pattern }: Args, context: FunctionContext): boolean {
   // The cell is read here too, so whoever asked asks again when the matcher is there.
   if (loadMatcher()) throw LATE;
   const parsePattern = matcher();
-  if (!parsePattern) throw new A2uiError('EXPRESSION_ERROR', 'Function "regex" could not be loaded.');
+  if (!parsePattern) throw new A2uiError('EXPRESSION_ERROR', 'Function "regex" could not be loaded.', { isFileMissing: true });
   const work = (amount: number): void => context.spend('steps', amount / PATTERN_WORK);
   const text = String(pattern);
   const parsed = context.once(`pattern ${text}`, () => {

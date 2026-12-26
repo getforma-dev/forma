@@ -61,6 +61,8 @@ async function visitor(server, { scripts = true } = {}) {
       page, response,
       say: async words => { await page.locator('#words').fill(words); await page.keyboard.press('Enter'); },
       said: () => page.locator('#said li').allTextContents(),
+      /** Presses a button of the question. It takes no press before it has stood for half a second, which nobody can read it in. */
+      press: async name => { await page.waitForTimeout(600); await page.getByRole('button', { name }).click(); },
       /** Waits for the end of the answer. What a test waits for may be on the page before, and a page sends nothing until then. */
       over: async () => { while (asked > 0) await new Promise(done => setTimeout(done, 10)); },
       /** Waits until this many things were said. */
@@ -105,13 +107,13 @@ test('the assistant: with scripts off the first response shows the subscriptions
   await tab.say('what does a year cost');
   await tab.says('#notice', 'The assistant has a question. Answer it first.');
   assert.equal(await tab.page.locator('#words').inputValue(), 'what does a year cost');
-  await tab.page.getByRole('button', { name: 'No, keep it' }).click();
+  await tab.press('No, keep it');
   await tab.heard(1);
   assert.equal(await question.isVisible(), false);
   assert.deepEqual(await tab.said(), ['Films stays.']);
   assert.equal((await tab.lines('plans'))[0], '5 subscriptions, 64.97 a month');
   await tab.page.getByRole('button', { name: 'Cancel Films', exact: true }).click();
-  await tab.page.getByRole('button', { name: 'Yes, cancel it' }).click();
+  await tab.press('Yes, cancel it');
   await tab.heard(2);
   assert.equal((await tab.said())[1], 'Films is cancelled. You pay 50.98 a month now.');
   assert.equal((await tab.lines('plans'))[0], '4 subscriptions, 50.98 a month');
@@ -140,12 +142,12 @@ test('the assistant: a question that is open is there after a reload, after Back
   await second.says('#question', QUESTION);
 
   // The second tab says yes. The first one still shows the question: no page is told of another.
-  await second.page.getByRole('button', { name: 'Yes, cancel it' }).click();
+  await second.press('Yes, cancel it');
   await second.heard(2);
   assert.equal((await second.lines('plans'))[0], '4 subscriptions, 35.97 a month');
   assert.equal(await first.question(), QUESTION);
   // Another answer from the first tab is refused, and the person is told. Nothing is done for it.
-  await first.page.getByRole('button', { name: 'No, keep it' }).click();
+  await first.press('No, keep it');
   await first.says('#notice', 'This question is not open any more.');
   assert.equal(await first.question(), '');
   await first.reload();
@@ -160,9 +162,9 @@ test('the assistant: a question that is open is there after a reload, after Back
   await older.says('#question', QUESTION);
   await newer.reload();
   await newer.says('#question', QUESTION);
-  await newer.page.getByRole('button', { name: 'Yes, cancel it' }).click();
+  await newer.press('Yes, cancel it');
   await newer.heard(2);
-  await older.page.getByRole('button', { name: 'Yes, cancel it' }).click();
+  await older.press('Yes, cancel it');
   await older.page.waitForFunction(() => document.querySelector('[data-a2ui-id="sum"]').textContent === '4 subscriptions, 35.97 a month');
   await older.says('#question', '');
   await older.reload();
@@ -214,8 +216,8 @@ test('the assistant: a second screen is written piece by piece while the first s
   assert.deepEqual(await first.lines('plans'), rows);
   await person.context.close();
 
-  // Loaded again in the middle, by reload and by Back: the run ends with the page that asked, the half goes, and
-  // the sentence stands without an answer. Asked again, the screen is written whole.
+  // Loaded again in the middle, by reload and by Back: the run ends with the page that asked, the half goes, the
+  // sentence stands without an answer, and the person is told. Asked again, the screen is written whole.
   for (const leave of ['reload', 'back']) {
     const other = await visitor(server);
     const tab = await other.open();
@@ -230,7 +232,7 @@ test('the assistant: a second screen is written piece by piece while the first s
     } else await tab.reload();
     await tab.heard(1);
     await tab.page.waitForFunction(() => document.querySelector('[data-a2ui-surface="year"]') === null);
-    assert.deepEqual([await tab.said(), await tab.notice(), await tab.lines('plans')], [['what does a year cost'], '', rows], leave);
+    assert.deepEqual([await tab.said(), await tab.notice(), await tab.lines('plans')], [['what does a year cost'], 'The assistant did not finish its last answer. Ask again.', rows], leave);
     // The steps that were meant for the run that ended are taken by nobody: the next run has its own.
     await tab.say('what does a year cost');
     await tab.page.waitForFunction(() => document.querySelector('[data-a2ui-surface="year"] [data-a2ui-id="title"]') !== null);
@@ -261,7 +263,7 @@ test('the assistant: while the agent takes long the page that asked says that it
   });
   // A second Enter is not sent and the person is told, and the line stays with the run that goes on.
   await first.page.locator('#words').press('Enter');
-  await first.says('#notice', 'The assistant is still answering. Try again in a moment.Load the page again');
+  await first.says('#notice', 'The assistant is still answering. Try again in a moment.');
   server.step(11);
   assert.equal(await first.working(), 'The assistant is working on it.', 'eleven steps of twelve');
   server.step();

@@ -147,7 +147,7 @@ impl Rejection {
             Self::BudgetSpent => (429, "BUDGET_SPENT", "No more runs can be started for now."),
             Self::ThreadChanged => (409, "THREAD_CHANGED", "The conversation changed in the meantime. Try again."),
             Self::StoreFailed => (503, "STORE_FAILED", "The conversation could not be read or saved."),
-            Self::ThreadNotYours => (403, "THREAD_NOT_YOURS", "This page was opened by somebody else. Load it again."),
+            Self::ThreadNotYours => (403, "THREAD_NOT_YOURS", "This page is out of date. Load it again."),
             Self::StateUnreadable => (500, "STATE_UNREADABLE", "What was saved here cannot be read right now."),
             Self::ByApplication { status, code, message } => (status, code, message),
         }

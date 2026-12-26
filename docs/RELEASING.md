@@ -134,30 +134,32 @@ From 3.3.0 the coordinated set is nine packages.
 
 ## The experimental agent UI line
 
-`@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui` are workspace
+`@getforma/ag-ui`, `@getforma/a2ui`, `@getforma/a2ui-data`, `forma-ag-ui` and `forma-a2ui` are workspace
 members on their own 0.x versions. They are not in the coordinated set: no `v*` tag
 packs, records, audits or publishes them. Until their first release they are
 `"private": true` in npm and `publish = false` in Cargo.
 
 - **One list.** [`scripts/experimental-line.mjs`](../scripts/experimental-line.mjs)
-  names the four. `scripts/agent-ui-inventory.test.mjs` fails when a workspace
+  names the five. `scripts/agent-ui-inventory.test.mjs` fails when a workspace
   member is in neither line or in both, and when a coordinated package depends on
   an experimental one.
-- **Preparing a coordinated version.** `release-set.mjs version` leaves the four
-  versions alone. It rewrites only the two npm packages' `@getforma/core` peer
+- **Preparing a coordinated version.** `release-set.mjs version` leaves the five
+  versions alone. It rewrites only the three npm packages' `@getforma/core` peer
   range, as it does the router's, because `npm ci` refuses a workspace whose peer
   range excludes the core beside it.
 - **Renewing the scheduler profiles.** `release-set.mjs version` now rewrites
-  `packages/ag-ui/package.json` and `packages/a2ui/package.json`. When the reviewed
-  profiles in `scripts/check-scheduler-inputs.json` are next renewed, add both paths to
+  `packages/ag-ui/package.json`, `packages/a2ui/package.json` and
+  `packages/a2ui-data/package.json`. When the reviewed
+  profiles in `scripts/check-scheduler-inputs.json` are next renewed, add all three paths to
   its `versionFiles` in the same change. Without them a pre-release and its final are
   refused as differing in a non-version input. They cannot be added earlier, because
   the 3.2 profiles do not contain the files.
-- **Gates.** `npm run check` builds and tests the four with everything else, then
+- **Gates.** `npm run check` builds and tests the five with everything else, then
   checks types, packed exports, sizes, the source rules and an install of the packed
   archives. In CI they have a job of their own, `check-agent-ui`. CI adds the Rust 1.85 floor, Windows, 32-bit and `cargo-deny`.
 - **Sizes.** `scripts/agent-ui-size.mjs` holds each public entry to its line in
-  `scripts/agent-ui-size.json` and both packages together to 68,500 B gzip. To accept
+  `scripts/agent-ui-size.json` and `@getforma/ag-ui` and `@getforma/a2ui` together to 68,500 B gzip. What
+  `@getforma/a2ui-data` may add to that has a limit of its own there. To accept
   growth, run it with `--write` and commit the changed lines; the ceiling does not move.
 
 ### Use before the first release
@@ -171,13 +173,13 @@ git checkout <commit>
 npm ci --ignore-scripts
 npm run build
 mkdir -p <application>/vendor
-npm pack --pack-destination <application>/vendor -w packages/ag-ui -w packages/a2ui
+npm pack --pack-destination <application>/vendor -w packages/ag-ui -w packages/a2ui -w packages/a2ui-data
 cd <application>
-npm install ./vendor/getforma-ag-ui-0.1.0.tgz ./vendor/getforma-a2ui-0.1.0.tgz
+npm install ./vendor/getforma-ag-ui-0.1.0.tgz ./vendor/getforma-a2ui-0.1.0.tgz ./vendor/getforma-a2ui-data-0.1.0.tgz
 ```
 
 npm cannot install one folder of a git repository, so a git address does not work for
-these two. Cargo can, so the crates need only the commit:
+these three. An application without tables and figures of data leaves the third one out. Cargo can, so the crates need only the commit:
 
 ```toml
 [dependencies]

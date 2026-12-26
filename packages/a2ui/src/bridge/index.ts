@@ -7,7 +7,7 @@ import { jsonEquals } from '../engine/json.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import type { ErrorMessage, UserAction } from '../generated/types.js';
 import { countValues, wellFormed } from '../../../shared/json.js';
-import { activityOf, addedBy, carriesCalls, isSurfaceActivity, messagesIn, notCarriedBy, statusIn, writeRequest, type Content, type Status } from './carriage.js';
+import { activityOf, addedBy, carriesCalls, isRestated, isSurfaceActivity, messagesIn, notCarriedBy, statusIn, writeRequest, type Content, type Status } from './carriage.js';
 import { changesTo, createdBy, deletedBy, removal, targetOf, tried } from './repaint.js';
 
 export interface BridgeOptions {
@@ -177,16 +177,21 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     }
   };
 
-  /** 2.3: draws an activity from its start. What it drew before, and does not any more, goes, unless this is a part of it. */
-  const paint = (activity: string, messages: readonly unknown[], isWhole = true): void => {
+  /**
+   * 2.3: draws an activity from its start. What it drew before, and does not any more, goes, unless this is a part of it.
+   * `isSame`: the page has drawn these very messages, and the agent has touched nothing since. So a surface keeps its
+   * data also when it is in doubt.
+   */
+  const paint = (activity: string, messages: readonly unknown[], isWhole = true, isSame = false): void => {
     const created = createdBy(messages);
     if (isWhole) for (const surfaceId of lost.get(activity) ?? []) release(activity, surfaceId);
     const kept = new Map<string, unknown[]>();
-    if ([...created].some(surfaceId => sure.has(surfaceId))) {
+    const mayStay = (surfaceId: string): boolean => isSame || sure.has(surfaceId);
+    if ([...created].some(mayStay)) {
       const next = tried(processor, messages);
       for (const surfaceId of created) {
         const [live, fresh] = [processor.surface(surfaceId), next?.surface(surfaceId)];
-        const changes = live && fresh && sure.has(surfaceId) && changesTo(live, fresh);
+        const changes = live && fresh && mayStay(surfaceId) && changesTo(live, fresh, isSame);
         if (changes) kept.set(surfaceId, changes);
       }
     }
@@ -212,7 +217,7 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     own(activity, added, apply(added.filter(message => mayDraw(activity, message, created))));
   };
 
-  const draw = (activity: string, content: Content, heirs: Heirs): void => {
+  const draw = (activity: string, content: Content, heirs: Heirs, isSame = false): void => {
     contents.set(activity, content);
     const messages = messagesIn(content);
     const status = messages ? undefined : statusIn(content);
@@ -221,7 +226,7 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     paint(activity, (messages ?? []).filter(message => {
       const surfaceId = targetOf(message) ?? '';
       return !created.has(surfaceId) || (heirs.get(surfaceId) ?? activity) === activity;
-    }));
+    }), true, isSame);
     // After the paint, which may take back that another activity failed. Else the page would say that for a moment.
     note(activity, status);
   };
@@ -266,7 +271,7 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
       const change = activity === about ? event : undefined;
       const added = change?.type === 'ACTIVITY_DELTA' ? addedBy(change.patch) : undefined;
       // The store keeps the content when a snapshot says the same, and the page may still have changed since.
-      if (before === undefined || (change?.type === 'ACTIVITY_SNAPSHOT' && change.replace !== false)) draw(activity, content, heirs);
+      if (before === undefined || (change?.type === 'ACTIVITY_SNAPSHOT' && change.replace !== false)) draw(activity, content, heirs, before !== undefined && isRestated(event) && jsonEquals(content, before));
       else if (content === before) {
         // The patch did not apply. Or it changed nothing, and then this costs one full paint.
         if (change?.type === 'ACTIVITY_DELTA') doubt();

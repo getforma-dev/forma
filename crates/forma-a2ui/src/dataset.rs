@@ -132,6 +132,9 @@ impl Column {
 }
 
 /// Why records did not become a table, or a number no figure.
+///
+/// **Its text holds nothing of a record**: it names the record by its place, the column, and the kind of the value. So
+/// it can go into a log as it is, also when the records are about people. [`key`](Self::key) has the key, for you.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DatasetError {
     record: Option<usize>,
@@ -163,13 +166,14 @@ impl DatasetError {
     }
 
     /// The record that was wrong, by its place among those that were given. The first is 0. `None` when the table as
-    /// a whole was wrong, or when the record is named by its key.
+    /// a whole was wrong, or when only [`key`](Self::key) names the record.
     #[must_use]
     pub fn record(&self) -> Option<usize> {
         self.record
     }
 
-    /// The key of the record that was wrong, once the records have keys: they may stand in another order by then.
+    /// The key of the record that was wrong, once the records have keys: they may stand in another order by then. It is
+    /// data of yours, and the text of the error does not hold it.
     #[must_use]
     pub fn key(&self) -> Option<&str> {
         self.key.as_deref()
@@ -180,7 +184,7 @@ impl fmt::Display for DatasetError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match (self.record, &self.key) {
             (Some(record), _) => write!(formatter, "record {record}: {}", self.message),
-            (None, Some(key)) => write!(formatter, "the record {key:?}: {}", self.message),
+            (None, Some(_)) => write!(formatter, "the record that `key()` names: {}", self.message),
             (None, None) => formatter.write_str(&self.message),
         }
     }
@@ -367,14 +371,16 @@ impl Dataset {
             .windows(2)
             .find(|pair| rows[pair[0]].key() == rows[pair[1]].key())
         {
-            return Err(DatasetError::at(
-                pair[1],
-                format!(
-                    "its key {:?} is the key of record {} too. Name the member that tells them apart, with from_keyed_records",
-                    rows[pair[1]].key(),
-                    pair[0]
-                ),
-            ));
+            return Err(DatasetError {
+                key: Some(rows[pair[1]].key().to_owned()),
+                ..DatasetError::at(
+                    pair[1],
+                    format!(
+                        "its key is the key of record {} too. Name the member that tells them apart, with from_keyed_records",
+                        pair[0]
+                    ),
+                )
+            });
         }
 
         // A list grows by doubling. What it has too many would be held for as long as the table is.
@@ -706,12 +712,9 @@ fn what(value: &Value) -> &'static str {
 
 /// The cell that a column makes of one member of a record.
 fn cell_of(column: &Column, value: Option<&Value>) -> Result<Cell, String> {
+    // What it is and never what it says: the error goes to a log, and the value may be a person's name.
     let other = |value: &Value, takes: &str| {
-        let shown = match value {
-            Value::String(text) => format!("the text {text:?}"),
-            Value::Number(number) => format!("the number {number}"),
-            other => what(other).to_owned(),
-        };
+        let shown = what(value);
         Err(format!(
             "its {:?} is {shown}, and the column takes {takes}",
             column.key

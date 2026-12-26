@@ -25,16 +25,17 @@ export const removal = (surfaceId: string): unknown => ({ version: '1.0', delete
 /**
  * The messages that take a live surface to what `next` is, or undefined when they cannot. What a creation says has no
  * other message, and none deletes a component. They write all of the data and every component, so the surface ends as a
- * fresh one would, and what draws it stays: the focus, and the place of the cursor.
+ * fresh one would, and what draws it stays: the focus, and the place of the cursor. `keepsData` leaves the data out, with
+ * what a person typed.
  */
-export function changesTo(live: SurfaceModel, next: SurfaceModel): unknown[] | undefined {
+export function changesTo(live: SurfaceModel, next: SurfaceModel, keepsData = false): unknown[] | undefined {
   const { id: surfaceId, catalogId, sendDataModel } = next;
   const ids = new Set(next.componentIds());
   const isSame = catalogId === live.catalogId && sendDataModel === live.sendDataModel && jsonEquals(next.metadata(), live.metadata());
   if (!isSame || !live.componentIds().every(id => ids.has(id))) return undefined;
   const components = [...ids].map(id => next.component(id).definition()).filter((component): component is Component => component !== undefined);
   return [
-    { version: '1.0', updateDataModel: { surfaceId, path: '/', value: next.dataModel.get('/') } },
+    ...(keepsData ? [] : [{ version: '1.0', updateDataModel: { surfaceId, path: '/', value: next.dataModel.get('/') } }]),
     ...(components.length > 0 ? [{ version: '1.0', updateComponents: { surfaceId, components } }] : []),
   ];
 }
