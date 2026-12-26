@@ -82,7 +82,7 @@ while the agent waits for an answer to its question. Each gives an `Outcome`, an
 
 | `outcome.kind` | What became of it |
 |---|---|
-| `done` | The agent has it, and answered. With the code `NOT_FINISHED` a surface that an earlier answer began to write was taken away, because that answer never came to its end |
+| `done` | The agent has it, and answered. With the code `NOT_FINISHED` a surface that an earlier answer began to write was taken away, because that answer never came to its end, and was not written anew. The code is there also when the agent called a tool of the page in between |
 | `busy`, `asked` | Nothing was sent: another request is under way, or the agent waits for an answer to its question |
 | `refused` | The agent got it and did not do it. `outcome.code` says why: `PRESS_REFUSED` for a button that the page should not have shown any more, or a code of your agent's own, such as `LIST_FULL` |
 | `cut` | The answer broke off, or the page ended it with `talk.client.stop()`. The agent may have done it all the same |
@@ -102,12 +102,12 @@ was typed.
 | | |
 |---|---|
 | `tellPerson(element, words?)` | One sentence in `element` for each outcome, and nothing after `done` but that an earlier answer was not finished. Each code of the two crates has a sentence, and only what may work the next time says "try again". After an error in the middle of a run it says to look at the page first. The same sentence twice changes nothing, so a screen reader says it once. The sentence is scrolled into view, because the surface may be longer than the window. Replace any of them: `{ missing: 'The list cannot be used right now.', codes: { LIST_FULL: 'The list is full.' } }`. A page that says everything itself leaves it out, and does not carry it |
-| `askYesOrNo(talk, element, words?)` | Draws what the agent stopped to ask, with two buttons, scrolls it into view and has it read out. The focus goes to it from a button of a surface, from the question before it and from nowhere, and never out of a field. It takes no press for half a second after the question came, so a double click never answers the next one. When the time of a question is over it says so and leaves only the no. For any other question: `renderInterrupts(mirror(talk.client.store, selectAnswerable), element, { catalog, answer: async entries => (await talk.answer(entries)).result })`, [below](#when-the-agent-asks) |
+| `askYesOrNo(talk, element, words?)` | Draws what the agent stopped to ask, with two buttons, scrolls it into view and has it read out. The focus goes to it from a button of a surface, from the question before it and from nowhere, and never out of a field. When the agent is done and asks nothing more, it goes back to where the person was, or stays with `element` where that is gone. It takes no press for half a second after the question came, so a double click never answers the next one. When the time of a question is over it says so and leaves only the no. For any other question: `renderInterrupts(mirror(talk.client.store, selectAnswerable), element, { catalog, answer: async entries => (await talk.answer(entries)).result })`, [below](#when-the-agent-asks) |
 | Words beside the surface | `talk.client.store.subscribe(() => draw(selectMessages(talk.client.store)))`, with `selectMessages` of `@getforma/ag-ui`. They come back with the thread when the page is loaded again |
 | What the document did not bring | The place says when the thread has more than the document shows: a run that is open, a question, words, a surface that a model wrote. The page then asks for its thread before anything else goes out |
 | An application that has outgrown it | `talk.client`, `talk.processor`, `talk.bridge` and `talk.surfaces` are the parts that the conversation uses, and the rest of this file is about them. `talk.send({ paint: true })` asks for the screen as it is |
 | `talk.dispose()` | Lets go of everything: the open run, a wait, the surfaces. Nothing is sent after it |
-| Bytes | 1,840 gzip for `conversation` on a page that has the same parts by hand, 950 for `tellPerson`, 560 for `askYesOrNo`, and 1,538 for `pageTools` on a page that calls it. A page that does not import the entry pays nothing |
+| Bytes | 1,840 gzip for `conversation` on a page that has the same parts by hand, 940 for `tellPerson`, 580 for `askYesOrNo`, and 1,538 for `pageTools` on a page that calls it. A page that does not import the entry pays nothing |
 
 The rest of this file is the parts, for a page that needs only some of them or wants one in its own hands.
 

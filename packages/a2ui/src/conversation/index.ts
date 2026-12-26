@@ -18,7 +18,7 @@ import type { PageTools } from './tools.js';
 
 /**
  * What became of something that was to go to the agent.
- * - `done`: the agent has it, and answered. With the code `NOT_FINISHED` a surface that an earlier run began to write was taken away, because nothing on it could be used.
+ * - `done`: the agent has it, and answered. With the code `NOT_FINISHED` a surface that an earlier run began to write was taken away, because nothing on it could be used, and was not written anew.
  * - `busy`, `asked`: nothing was sent. Another request is under way, or the server has one. The agent waits for an answer to its question.
  * - `refused`: the agent got it and did not do it. `code` says why: `PRESS_REFUSED` for a button that the page should not have shown any more, or a code of your own agent. `TOO_LARGE` comes as this or as `failed`, by what the agent made of it. Nothing was changed either way.
  * - `cut`: the answer broke off, or the page ended the run itself (`talk.client.stop()`). The agent may have done it all the same.
@@ -182,6 +182,8 @@ export function conversation(options: ConversationOptions): Conversation {
   /** The last run of the thread that this page has all of. The server sends changes only to a page that names its last one. */
   let lastRun: string | undefined;
   let hasStarted = false;
+  /** The code for a surface that a run of this request took away, because an earlier one never finished it. The server says it once, and the agent may call a tool of the page in the same run. */
+  let unfinished: string | undefined;
   /** Ends a wait: for the next try while the thread opens. */
   let wake: (() => void) | undefined;
 
@@ -192,7 +194,6 @@ export function conversation(options: ConversationOptions): Conversation {
     if (!asks.replay) typed = undefined;
     const runId = crypto.randomUUID();
     let refused: string | undefined;
-    let isUnfinished = false;
     let isRun = false;
     const { onRequest, onEvent } = bridge.hooks(store);
     const said = await bridge.input(asks);
@@ -203,8 +204,10 @@ export function conversation(options: ConversationOptions): Conversation {
       onRequest,
       onEvent(event) {
         isRun ||= event.type === 'RUN_STARTED';
-        if (event.type === 'CUSTOM' && event.name === REFUSED) refused ??= String((event.value as { code?: unknown } | null)?.code ?? '');
-        isUnfinished ||= event.type === 'CUSTOM' && event.name === NOT_FINISHED;
+        if (event.type === 'CUSTOM') {
+          if (event.name === REFUSED) refused ??= String((event.value as { code?: unknown } | null)?.code ?? '');
+          if (event.name === NOT_FINISHED) unfinished = 'NOT_FINISHED';
+        }
         onEvent(event);
       },
     });
@@ -227,12 +230,13 @@ export function conversation(options: ConversationOptions): Conversation {
       if (field.value !== words) field.value = words;
       field.dispatchEvent(new Event('input', { bubbles: true }));
     }
-    const why = refused ?? code ?? (isUnfinished ? 'NOT_FINISHED' : undefined);
+    const why = refused ?? code ?? unfinished;
     return { kind, ...(why !== undefined && { code: why }), ...(http !== undefined && { status: http }), result };
   };
 
   /** A request, and then the page's tools for as long as the agent calls them. The door is held all the while, also while a person is asked for consent. */
   const request = async (asks?: BridgeRequest, more?: Partial<RunRequest>): Promise<Outcome> => {
+    unfinished = undefined;
     let outcome = await once(asks, more);
     for (let round = 0; tools && outcome.kind === 'done' && !isDisposed && selectInterrupts(store).length === 0 && await tools.run(store); round += 1) {
       if (isDisposed) break;

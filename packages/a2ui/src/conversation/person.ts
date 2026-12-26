@@ -84,9 +84,7 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
 }
 
 function button(textContent: string, press: () => void): HTMLButtonElement {
-  const made = Object.assign(document.createElement('button'), { type: 'button', textContent });
-  made.addEventListener('click', press);
-  return made;
+  return Object.assign(document.createElement('button'), { type: 'button', textContent, onclick: press });
 }
 /** On a screen that is taller than the window it may stand below what a person has just pressed. */
 const show = (element: Element): void => element.scrollIntoView({ block: 'nearest' });
@@ -114,7 +112,8 @@ export interface YesOrNoWords {
  *
  * A question takes no press for half a second after it came, and only a no when its time is over. It is scrolled into
  * view and read out. The focus goes to it from a button of a surface, from the question before it, and from nowhere. It
- * stays in a field, and on everything else of the page.
+ * stays in a field, and on everything else of the page. When the agent is done and asks nothing more, a focus that is
+ * still here goes back to where the person was. Where that is gone, it stays with `element`, so keep that on the page.
  *
  * Give it an element with `role="group"` and a label. It gives the way to stop.
  */
@@ -123,31 +122,39 @@ export function askYesOrNo(talk: Pick<Conversation, 'client' | 'answer'>, elemen
   const { store } = talk.client;
   let drawn: string | undefined;
   let ends: ReturnType<typeof setTimeout> | undefined;
+  /** Where the person was before the question. */
+  let from: HTMLElement | null | undefined;
   element.setAttribute('aria-live', 'polite');
   const draw = (): void => {
-    const [open] = selectAnswerable(store).filter(({ lost }) => !lost);
+    const open = selectAnswerable(store).find(({ lost }) => !lost);
     const isOver = open?.expired;
     const now = open && open.id + isOver;
     if (now === drawn) return;
     drawn = now;
     clearTimeout(ends);
-    if (open === undefined) return element.replaceChildren();
-    const { id, message = '', expiresAt = '' } = open;
-    const came = performance.now();
     // Before the buttons go: whoever pressed one, or one on a surface, was sent here by it.
-    const { activeElement } = document;
-    const isFree = !activeElement || activeElement === document.body || element.contains(activeElement) || activeElement.matches('section[data-a2ui-surface] button');
-    const answer = (text: string, status: 'resolved' | 'cancelled'): HTMLButtonElement => button(text, () => {
-      // Its time may have gone by without the timer, as on a computer that slept.
-      draw();
-      if (drawn === now && performance.now() - came >= SETTLES) void talk.answer([{ interruptId: id, status }]);
-    });
-    element.replaceChildren(READABLE.test(message) ? message : question, ...(isOver ? [` ${expired}`] : [answer(yes, 'resolved')]), answer(no, 'cancelled'));
-    show(element);
-    if (isFree && element instanceof HTMLElement) rest(element, { preventScroll: true });
-    // Text that is no date never ends, as in the client. A little later than its end, because a timer may be early.
-    const left = Date.parse(expiresAt) - Date.now();
-    if (left > 0) ends = setTimeout(draw, left + 50);
+    const at = document.activeElement as HTMLElement | null;
+    const isHere = element.contains(at);
+    if (open) {
+      const { id, message = '', expiresAt = '' } = open;
+      const came = performance.now();
+      if (!isHere) from = at;
+      const answer = (text: string, status: 'resolved' | 'cancelled'): HTMLButtonElement => button(text, async () => {
+        // Its time may have gone by without the timer, as on a computer that slept.
+        draw();
+        if (drawn !== now || performance.now() - came < SETTLES) return;
+        await talk.answer([{ interruptId: id, status }]);
+        // Not before the agent is done: it may ask again, and the screen may change under the focus.
+        if (!drawn && element.contains(document.activeElement)) from?.focus({ preventScroll: true });
+      });
+      element.replaceChildren(READABLE.test(message) ? message : question, ...(isOver ? [` ${expired}`] : [answer(yes, 'resolved')]), answer(no, 'cancelled'));
+      show(element);
+      // Text that is no date never ends, as in the client. A little later than its end, because a timer may be early.
+      const left = Date.parse(expiresAt) - Date.now();
+      if (left > 0) ends = setTimeout(draw, left + 50);
+    } else element.replaceChildren();
+    // Without a question it is where the person was, and the next one may come. An element of SVG takes the focus too.
+    if (isHere || open && at?.matches('body, section[data-a2ui-surface] button')) rest(element as HTMLElement, { preventScroll: true });
   };
   draw();
   const stop = store.subscribe(draw);
