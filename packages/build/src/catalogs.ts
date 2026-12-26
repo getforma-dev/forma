@@ -291,7 +291,8 @@ async function watchSource(source: Source, catalogs: Catalogs): Promise<void> {
  */
 function documentsOf(sources: readonly Source[], packaged: readonly Packaged[]): Map<string, Buffer> {
   const found = new Map<string, Buffer>();
-  const owners = new Map<string, { readonly name: string }>();
+  const owners = new Map<string, { readonly name: string; readonly id: string }>();
+  const both = (one: string, other: string, path: string): Error => new Error(`@getforma/build: ${one} and ${other} would both be served at /${path}. Give one of them another id`);
   for (const source of sources) {
     const own = new Set<string>();
     for (const file of [...filesIn(join(source.folder, 'generated'), /^catalog\.json$/), ...filesIn(join(source.folder, 'published'), /\.json$/)]) {
@@ -304,8 +305,8 @@ function documentsOf(sources: readonly Source[], packaged: readonly Packaged[]):
       if (own.has(key)) continue; // The released document is the one just written.
       own.add(key);
       const other = owners.get(key);
-      if (other) throw new Error(`@getforma/build: ${other.name} and ${source.name} would both be served at /${path}. Give one of them another id`);
-      owners.set(key, source);
+      if (other) throw both(other.name, source.name, path);
+      owners.set(key, { name: source.name, id });
       found.set(path, bytes);
     }
   }
@@ -313,9 +314,13 @@ function documentsOf(sources: readonly Source[], packaged: readonly Packaged[]):
   for (const { name, id, document } of packaged) {
     const path = pathOf(id);
     if (document === undefined || path === undefined) continue;
+    const key = path.toLowerCase();
+    const other = owners.get(key);
+    // The path leaves the host out, so another catalog can have the same one. It would be read at this one's address.
+    if (other !== undefined && other.id !== id) throw both(other.name, name, path);
     // The application's own document of that id is the one its page and its server draw with.
-    if (owners.has(path.toLowerCase())) continue;
-    owners.set(path.toLowerCase(), { name });
+    if (other !== undefined) continue;
+    owners.set(key, { name, id });
     found.set(path, document);
   }
   return found;

@@ -186,6 +186,32 @@ describe('the compiled views of a catalog', () => {
     expect(JSON.parse(read('dist/catalogs/charts/v1/catalog.json'))).toMatchObject({ title: 'Notes' });
   });
 
+  it('a document of a package that another catalog has the address of fails the build, also between two packages, and names both', async () => {
+    const at = (host: string): string => `https://${host}/catalogs/charts/v1/catalog.json`;
+    const installed = (host: string, ...names: string[]) => {
+      const made = application();
+      for (const name of names) {
+        const id = at(`${name}.example`);
+        made.write(`node_modules/@acme/${name}/package.json`, JSON.stringify({ name: `@acme/${name}`, version: '1.0.0', type: 'module', exports: { './views.json': './dist/views.json' } }));
+        made.write(`node_modules/@acme/${name}/dist/views.json`, JSON.stringify({ id, server: {}, views: {}, document: 'catalog.json' }));
+        made.write(`node_modules/@acme/${name}/dist/catalog.json`, JSON.stringify({ catalogId: id, components: {} }));
+      }
+      made.write('catalogs/notes/catalog.ts', CATALOG.replace(ID, at(host)));
+      return { dist: made.dist, built: build({ ...made.config, catalogs: [...made.config.catalogs!, ...names.map(name => `@acme/${name}`)] }) };
+    };
+    // One path on two hosts is one file in the output, and one of the two ids would lead to the other's document.
+    const own = installed('own.example', 'charts');
+    await expect(own.built).rejects.toThrow('catalogs/notes/catalog.ts and @acme/charts would both be served at /catalogs/charts/v1/catalog.json. Give one of them another id');
+    expect(existsSync(own.dist)).toBe(false);
+    const two = installed('own.example/own', 'charts', 'plots');
+    await expect(two.built).rejects.toThrow('@acme/charts and @acme/plots would both be served at /catalogs/charts/v1/catalog.json. Give one of them another id');
+    expect(existsSync(two.dist)).toBe(false);
+    // The same id is the same catalog, and the application's own goes before the package's.
+    const same = installed('charts.example', 'charts');
+    expect(Object.keys((await same.built).manifest.catalogs!)).toEqual([at('charts.example'), BASIC]);
+    expect(JSON.parse(readFileSync(join(same.dist, 'catalogs/charts/v1/catalog.json'), 'utf8'))).toMatchObject({ title: 'Notes' });
+  });
+
   it('have the same bytes in another folder, and a change in one view changes one module', async () => {
     const [one, other] = [application(), application()];
     const first = await build(one.config);

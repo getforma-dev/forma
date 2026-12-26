@@ -648,6 +648,7 @@ await build({
 | With `ssr: true` | `catalogs` in the manifest has the package's catalog after your own and before the Basic Catalog. Its views are copied as they were released, each a file of `assets` |
 | Written | Nothing in the package, and no `generated/` folder |
 | A catalog of your own with the same id | Goes before the package's, in the manifest and in the output |
+| A catalog of another id with the same path, yours or another package's | Fails the build: both documents would be one file. The path of an id leaves out its host |
 | Without the package, or without `./views.json` in it | `BUILD-809`, before anything is written |
 
 A name is a package when it is no file and reads `@scope/name`. Any other name that is no file is refused as before.
