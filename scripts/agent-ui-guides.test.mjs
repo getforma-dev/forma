@@ -150,25 +150,74 @@ test('the TypeScript of each guide compiles as an application has it, against th
   assert(compiled >= 2, `${compiled} files were compiled`);
 });
 
-test('the sentence that the guide gives for each outcome is the one that tellPerson writes', async () => {
+test('the sentence that the guide gives for each outcome, and whether a button stands with it, is what tellPerson writes', async () => {
   const { tellPerson } = await import('@getforma/a2ui/conversation');
   // An element as far as `tellPerson` uses one.
   const element = { written: [], replaceChildren(...nodes) { this.written = nodes; }, scrollIntoView() {}, get firstChild() { return null; }, childNodes: [] };
-  const before = globalThis.document;
-  globalThis.document = { createElement: () => ({}) };
+  const before = ['document', 'navigator'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  const browser = { onLine: true };
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => ({}) } });
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: browser });
   try {
-    const tell = tellPerson(element);
-    const reads = outcome => { element.written = []; tell(outcome); return element.written[0] ?? ''; };
-    const table = guide('conversation.md').split('## What became of it')[1].split('\n## ')[0];
-    const rows = [...table.matchAll(/^\| `(\w+)`(?:, with the code `(\w+)`)? \|.*\| (.*) \|$/gm)];
-    assert(rows.length >= 9, `${rows.length} rows`);
-    for (const [, kind, code, sentence] of rows) {
-      assert.equal(sentence === 'Nothing' ? '' : sentence, reads({ kind, ...(code && { code }) }), `${kind} ${code ?? ''}`);
+    /** The sentence, and whether the button is there that loads the page again. */
+    const reads = (outcome, words) => { element.written = []; tellPerson(element, words)(outcome); return [element.written[0] ?? '', element.written.length > 1]; };
+    const text = guide('conversation.md');
+    const table = text.split('## What became of it')[1].split('\n## ')[0];
+    const rows = [...table.matchAll(/^\| `(\w+)`(?:, with the code `(\w+)`|, (without a network))? \| .* \| (.*) \| (Yes|No) \|$/gm)];
+    assert.equal(rows.length, table.match(/^\| `\w+`/gm).length, 'every row is read');
+    for (const [, kind, code, isOffline, sentence, button] of rows) {
+      const outcome = { kind, ...(code && { code }) };
+      browser.onLine = !isOffline;
+      assert.deepEqual([sentence === 'Nothing' ? '' : sentence, button === 'Yes'], reads(outcome), `${kind} ${code ?? isOffline ?? ''}`);
+      // No sentence has the button without a network.
+      browser.onLine = false;
+      assert.equal(reads(outcome)[1], false, `${kind} ${code ?? ''} without a network`);
+      browser.onLine = true;
     }
+    assert(rows.some(([, , , isOffline]) => isOffline), 'the commonest lost connection is in the table');
+    // What stands below the table: an agent that stopped with an error, and a code of your own without its sentence.
+    const [, stopped] = /then stopped with an error is `failed` too, and the person reads\s+`([^`]+)`, with the button/.exec(table);
+    assert.deepEqual(reads({ kind: 'failed', result: { status: 'failed' } }), [stopped, true]);
+    assert.deepEqual(reads({ kind: 'refused', code: 'LIST_FULL' }), reads({ kind: 'refused' }), 'until a code has its sentence it reads as any other');
+    // So the guide gives a sentence to every code with which its agent refuses.
+    const scripts = [...scriptsOf(text).values()].join('');
+    const refuses = blocksOf(text).filter(({ language }) => language === 'rust').flatMap(({ code }) => [...code.matchAll(/turn\.refuse\("(\w+)"\)/g)].map(([, code]) => code));
+    assert(refuses.length > 0);
+    for (const code of refuses) {
+      const [, own] = new RegExp(`\\b${code}: '([^']+)'`).exec(scripts) ?? [];
+      assert(own, `the guide gives ${code} its sentence`);
+      assert.deepEqual(reads({ kind: 'refused', code }, { codes: { [code]: own } }), [own, false]);
+    }
+    // The sentences that the sections on an old page and on a lost connection quote are in the table.
+    const disturbed = text.split('## When the conversation is disturbed')[1].split('\n## ')[0];
+    const quoted = [...disturbed.matchAll(/person reads\s+`([^`]+)`/g)].map(([, words]) => words);
+    assert.equal(quoted.length, 2);
+    for (const words of quoted) assert(rows.some(([, , , , sentence]) => sentence === words), words);
     // Every kind that the package has is in the table. Its type is the list.
     const kinds = /kind: ((?:'\w+' \| )+'\w+')/.exec(read('packages/a2ui/dist/conversation.d.ts'))[1].match(/\w+/g);
     assert.deepEqual([...new Set(rows.map(([, kind]) => kind))].sort(), kinds.sort());
   } finally {
-    globalThis.document = before;
+    for (const [name, had] of before) {
+      if (had) Object.defineProperty(globalThis, name, had);
+      else delete globalThis[name];
+    }
   }
+});
+
+test('what the quickstart says of how long a person waits is what the recordings hold', () => {
+  const lines = file => read(`evals/agent-ui/recording/${file}`).trim().split('\n').map(line => JSON.parse(line));
+  // The runs that stand against the kit as it was: the same request, the same model and the same way of asking.
+  const pairs = new Set(lines('before.jsonl').map(({ run }) => run));
+  const runs = [...lines('open.jsonl'), ...lines('held.jsonl')].filter(({ run }) => pairs.has(run));
+  assert.equal(runs.length, pairs.size);
+  const waits = new Map();
+  for (const { model, calls } of runs) waits.set(model, [...(waits.get(model) ?? []), calls.reduce((sum, { seconds }) => sum + seconds, 0)]);
+  // Each model has the same number of runs. To a tenth of a second, as the report has it: 7.55 is 7.6.
+  const means = [...waits.values()].map(all => Math.round(all.reduce((sum, one) => sum + one, 0) / all.length * 10 + 1e-6) / 10);
+  const text = guide('quickstart.md').replaceAll(/\s+/g, ' ');
+  const [, others, models, from, to] = /recordings of [\d-]+, with this catalog and (\w+) others?, (\w+) models took between ([\d.]+) and ([\d.]+) seconds at the mean/.exec(text) ?? [];
+  assert.deepEqual([Number(from), Number(to)], [Math.min(...means), Math.max(...means)]);
+  assert.deepEqual([models, waits.size], ['three', 3]);
+  const catalogs = new Map(JSON.parse(read('evals/agent-ui/requests.json')).map(({ id, catalog }) => [id, catalog]));
+  assert.deepEqual([others, new Set(runs.map(({ request }) => catalogs.get(request)))], ['one', new Set(['basic', 'workshop'])], 'the catalog of the starter is the Basic Catalog');
 });

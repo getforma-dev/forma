@@ -43,7 +43,7 @@ The person sees it, and presses or says the next thing.
 |---|---|---|
 | Your agent, on your server | Decides what is on the screen and what a press does. It is a function of yours: rules, or a call to a model | Sends markup or script. A model writes data, and the server checks that data before a page gets it |
 | The catalog | Lists the components that a screen may use. The standard's Basic Catalog has 18, such as Text, Button, TextField, Slider and List, and you can add your own | Grows at run time. A page draws only from the catalogs it was built with |
-| The page | Draws the screen with those components, in your stylesheet, and sends presses and words back | Reads a string of an agent as HTML. Every such string becomes a text node |
+| The page | Draws the screen with those components, in your stylesheet, and sends presses and words back | Reads a string of an agent as HTML. HTML in one is shown as text. A `Text` reads Markdown, for headings, lists and emphasis, and no other component does |
 | Your server | Remembers the conversation: what was said, what is on the screen, and a state of your own | Gives that state to a page, or takes one from a page |
 
 So an agent, or a model behind it, can arrange what you built and cannot bring anything new into the page.
@@ -71,7 +71,7 @@ Measured on the page of the quickstart, by its own build, on 2026-12-26.
 
 A page that only shows a sentence needs none of this, which is the first point of the list above. On the server each
 person has a thread for each conversation, in a store that you choose. With a model, each press and each sentence is
-one call to it, and a person waits for that.
+at least one request to it, and up to three when what it draws has to be corrected. A person waits for that.
 
 ## What stands today
 
@@ -104,4 +104,4 @@ one call to it, and a person waits for that.
 Until those are written, the READMEs of the packages have what they will say:
 [`@getforma/a2ui`](../../packages/a2ui/README.md) and [`@getforma/ag-ui`](../../packages/ag-ui/README.md) for the page,
 [`forma-a2ui`](../../crates/forma-a2ui/README.md) and [`forma-ag-ui`](../../crates/forma-ag-ui/README.md) for the
-server. They are long, and they are right.
+server.

@@ -2,10 +2,11 @@
 //! started as an application starts it. The page is `fixtures/served-page`, whose markup has the place `orders`.
 
 use std::convert::Infallible;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use axum::extract::FromRequestParts;
+use axum::extract::{FromRequestParts, Request};
 use axum::http::request::Parts;
+use axum::routing::any;
 use axum::Router;
 use forma_a2ui::conversation::{Conversation, Conversations, Options, Setup, ThreadId};
 use forma_a2ui::testing::SurfacePage;
@@ -16,6 +17,7 @@ use forma_ir::PageProps;
 use forma_server::{assets, load_ir_modules, PageHandle};
 use rust_embed::Embed;
 use serde_json::{json, Value};
+use tower::ServiceExt;
 
 #[derive(Embed)]
 #[folder = "tests/fixtures/served-page/"]
@@ -74,17 +76,34 @@ pub(crate) fn with_setup<T>(page: &PageHandle<Home>, start: impl FnOnce(Setup<'_
 /// A server with the conversation of a guide, as it stands when it listens.
 pub(crate) struct Server<C: Conversation<Owner = You>> {
     pub(crate) talk: Conversations<C>,
+    /// The route of the agent as it stands now: a tab keeps the address and not the server.
+    route: Arc<Mutex<Router>>,
 }
 
 impl<C: Conversation<Owner = You>> Server<C> {
     pub(crate) fn start(app: C) -> Self {
-        let talk = with_setup(&page(), |setup| Conversations::new(app, setup));
-        Self { talk: talk.expect("it starts") }
+        let talk = with_setup(&page(), |setup| Conversations::new(app, setup)).expect("it starts");
+        let route = Router::new().route("/agent", talk.agent());
+        Self { talk, route: Arc::new(Mutex::new(route)) }
+    }
+
+    /// Stops the server and starts it again at the same address. Its threads were in memory, so they are gone.
+    pub(crate) fn start_again(&mut self, app: C) {
+        let Self { talk, route } = Self::start(app);
+        self.talk = talk;
+        *self.route.lock().unwrap() = route.lock().unwrap().clone();
     }
 
     /// A tab of the person on the thread `name`, as `conversation` of the page's package talks.
     pub(crate) async fn tab(&self, name: &str) -> SurfacePage {
-        let router = Router::new().route("/agent", self.talk.agent());
+        let route = Arc::clone(&self.route);
+        let router = Router::new().route(
+            "/agent",
+            any(move |request: Request| {
+                let now = route.lock().unwrap().clone();
+                now.oneshot(request)
+            }),
+        );
         let id = self.talk.open(&You, name).await;
         let page = TestPage::new(router, "/agent").on_thread(id.as_str()).naming_runs();
         let mut tab = SurfacePage::new(page, vec![Arc::clone(&self.talk.catalogs()[0])]);

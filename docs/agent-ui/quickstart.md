@@ -10,7 +10,7 @@ key and no account.
 ## What you need
 
 - Rust 1.85 or later, with Cargo.
-- Node 22 or later, with npm.
+- Node 24.22 or a later 24, with npm. The repository asks for it, and until the first release you build in it.
 - A browser.
 
 ## Get the starter
@@ -20,8 +20,7 @@ The starter is a small application: a server in Rust, a page, and an agent that 
 ### Before the first release
 
 The starter is not offered by `create-app` yet, and no package is on a registry. So you build the packages once, from
-a clone, and take the starter out of it. For this you also need git, and Node 24.22 or later, which the repository
-itself asks for.
+a clone, and take the starter out of it. For this you also need git.
 
 ```bash not-run="the test runs in the clone that these lines make"
 git clone https://github.com/getforma-dev/forma.git
@@ -42,7 +41,7 @@ That makes two folders. `tip-calculator` is your application. `archives` beside 
 the clone, packed as a registry will have them. Your application names them by their path, so leave `archives` where
 it is.
 
-With the first release this section becomes one command of `create-app`, and `archives` goes.
+With the first release this section becomes one command of `create-app`, `archives` goes, and Node 22 or later is enough.
 
 ## Run it
 
@@ -164,9 +163,12 @@ and `reply`, which calls both. `reply` is what the agent does with one request, 
 
 ## See what travelled
 
-Run `npm run dev` in `admin` in place of `npm run build`, start the server again, and press **Inspector** in the
-corner of the page. It lists each run with its events, and each screen with its components. `npm run dev` keeps
-running and builds again when a file changes. A build with `npm run build` has no inspector in it.
+Run `npm run dev` in `admin` in place of `npm run build`. It keeps running and builds again when a file changes, so
+leave it there and start the server in a second terminal. Then press **Inspector** in the corner of the page. It lists
+each run with its events, and each screen with its components.
+
+When you are done, stop `npm run dev` with Ctrl-C and run `npm run build`. Until then the page is the build for
+development, which is several times as large.
 
 ## A model in place of the rules
 
@@ -186,10 +188,10 @@ model too.
 **What it costs.**
 
 - The feature builds an HTTPS client into the server, so the first build with it takes longer.
-- Each sentence and each press is one request to the model, and your provider bills you for it. Every request
-  carries the description of the 18 components and the conversation so far: about 25,000 bytes before anybody has
+- Each sentence and each press is at least one request to the model, and up to three when what it draws has to be
+  corrected. Your provider bills you for each. Every request carries the description of the 18 components and the conversation so far: about 25,000 bytes before anybody has
   said a word.
-- A person waits for each answer. In our recordings of 2026-12-25, with another catalog, three models took between
+- A person waits for each answer. In our recordings of 2026-12-25, with this catalog and one other, three models took between
   5.6 and 7.6 seconds at the mean until a valid screen stood ([the method and the numbers](../../evals/agent-ui/README.md)).
 - The model is `claude-opus-5-6`. `ANTHROPIC_MODEL` names another, such as `claude-haiku-5-5`. An organization with
   zero data retention may not be able to use the default.

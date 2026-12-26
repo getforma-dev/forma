@@ -12,7 +12,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { chromium } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
 import { blocksOf, guide, headingsOf } from '../../scripts/agent-ui-guides.mjs';
 import { startModel } from './model-server.mjs';
 import { ROOT, targetDir } from './starter.mjs';
@@ -169,8 +169,12 @@ test('the commands of the quickstart, in an empty folder outside of the reposito
   // What a person needs is what the files ask for.
   const manifest = join(ROOT, 'packages/create-app/unreleased/agent-surface');
   says(`Rust ${/^rust-version = "([\d.]+)"$/m.exec(readFileSync(join(manifest, 'Cargo.toml'), 'utf8'))[1]} or later`);
-  says(`Node ${/\d+/.exec(JSON.parse(readFileSync(join(manifest, 'admin/package.json'), 'utf8')).engines.node)[0]} or later`);
-  says(`Node ${/[\d.]+/.exec(root.engines.node)[0].replace(/\.0$/, '')} or later`);
+  // Until the first release a person builds in the repository, so its Node is the one to have. The list says it.
+  const [, least, major, next] = /^>=((\d+)\.\d+)\.0 <(\d+)$/.exec(root.engines.node);
+  assert.equal(Number(next), Number(major) + 1);
+  const needs = QUICKSTART.split('## What you need')[1].split('\n## ')[0];
+  assert.deepEqual([...needs.matchAll(/^- Node (.+?), with npm\./gm)].map(([, version]) => version), [`${least} or a later ${major}`]);
+  says(`With the first release this section becomes one command of \`create-app\`, \`archives\` goes, and Node ${/\d+/.exec(JSON.parse(readFileSync(join(manifest, 'admin/package.json'), 'utf8')).engines.node)[0]} or later is enough.`);
 
   // The starter: the block as it stands. Its last line goes into the application, and so do the blocks after it.
   const [, name] = /take-starter\.mjs ([\w-]+)\ncd \1\n$/.exec(take.code) ?? [];
@@ -327,6 +331,42 @@ test('the five changes of the quickstart, in its order and each as its own edit,
   await server.stop();
 });
 
+test('the inspector of the quickstart: a build that keeps running, a server beside it, and the way back', { timeout: 900_000 }, async () => {
+  assert(app, 'the first test has taken the starter');
+  const admin = join(app, 'admin');
+  const scripts = () => readdirSync(join(admin, 'dist')).filter(file => file.endsWith('.js')).reduce((sum, file) => sum + statSync(join(admin, 'dist', file)).size, 0);
+  const small = scripts();
+  const buttons = async () => {
+    server = await start('cargo run', app);
+    const person = await visit(server.origin);
+    const count = await person.page.getByRole('button', { name: 'Inspector' }).count();
+    await person.context.close();
+    await server.stop();
+    return count;
+  };
+  says('leave it there and start the server in a second terminal');
+  // In a group of its own: npm starts the build as a child, and both have to end.
+  const watch = spawn('npm', ['run', 'dev'], { cwd: admin, env: environment(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const ended = once(watch, 'exit');
+  const stop = async () => { running.delete(stop); try { process.kill(-watch.pid, 'SIGINT'); } catch { /* it has ended */ } await ended; };
+  running.add(stop);
+  await new Promise((resolve, reject) => {
+    let printed = '';
+    for (const stream of [watch.stdout, watch.stderr]) stream.setEncoding('utf8').on('data', text => { printed += text; if (/watching for changes/.test(printed)) resolve(); });
+    watch.once('exit', () => reject(new Error(`the build ended: ${printed}`)));
+    setTimeout(() => reject(new Error(`the build did not finish: ${printed}`)), 300_000).unref();
+  });
+  assert.equal(await buttons(), 1);
+  assert.equal(watch.exitCode, null, 'it keeps running beside the server');
+  says('stop `npm run dev` with Ctrl-C and run `npm run build`');
+  await stop();
+  says('the build for development, which is several times as large');
+  assert(scripts() > 3 * small, `${scripts()} bytes of script, and ${small} without the inspector`);
+  shell('npm run build', admin);
+  assert.equal(await buttons(), 0);
+  assert.equal(scripts(), small);
+});
+
 /** What the stand-in answers when it is asked for a new screen: the components of one, with a button. */
 const drawn = text => JSON.stringify({ components: [
   { id: 'root', component: 'Column', children: ['title', 'round'] },
@@ -345,7 +385,9 @@ test('the model of the quickstart: the command as it stands, what is sent with i
   const [, key, command] = /^ANTHROPIC_API_KEY=(\S+) (cargo run --features model)\n$/.exec(code) ?? [];
   assert(command, 'the block is the key and the command');
   const sentence = says('Ana had no wine, so she pays 12 less');
+  let isWrong = false;
   const model = await startModel({ key, answer(body) {
+    if (isWrong) return { input: JSON.stringify({ components: [{ id: 'root', component: 'Carousel' }] }) };
     if (/is the API there/.test(last(body))) return { status: 529, error: 'overloaded_error' };
     return { input: /pressed "round_up"/.test(last(body)) ? changed('Ana pays 19.00') : drawn('Ana pays 18.50') };
   } });
@@ -385,6 +427,19 @@ test('the model of the quickstart: the command as it stands, what is sent with i
   await page.waitForFunction(told => document.querySelector('#notice').firstChild?.nodeValue === told, told);
   assert.match(withModel.output(), /the model's API answered 529[^\n]*overloaded_error/);
   assert.doesNotMatch(await page.content(), /overloaded_error/);
+
+  // What it costs: a sentence is one request, and up to three when what the model draws is wrong each time.
+  for (const [name, text] of [['quickstart.md', QUICKSTART], ['README.md', guide('README.md')]]) {
+    assert.match(flat(text), /each (sentence|press) and each (sentence|press) is at least one request to (the model|it), and up to three when what it draws has to be corrected\./i, name);
+  }
+  const had = model.requests.length;
+  isWrong = true;
+  await page.locator('#words').fill('draw what is not in the catalog');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => model.requests.length - had, { timeout: 30_000 }).toBe(3);
+  await page.waitForFunction(() => document.querySelector('#working').textContent === '');
+  assert.equal(model.requests.length - had, 3, 'and no fourth');
+  assert.equal(await page.locator('[data-a2ui-id="title"]').textContent(), 'Ana pays 19.00', 'and none of the three reached the page');
   // The key is in nothing that the server printed and in nothing that the page got.
   assert(!withModel.output().includes(key) && !(await page.content()).includes(key));
   assert.deepEqual(person.problems.filter(problem => !/529|Failed to load resource/.test(problem)), []);

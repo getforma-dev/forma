@@ -200,20 +200,29 @@ talk.client.store.subscribe(() => {
 
 ## What a person presses
 
-A button names an event, and the event can bring values with it. Here the screen gets a field and two buttons:
+A button names an event, and the event can bring values with it. Here the screen gets a field, two buttons, and a
+button on each row of the list:
 
 ```rust
-/// The screen of the list: what is on it, a field for one more thing, and two buttons.
+/// The screen of the list: what is on it, each with a button, then a field for one more thing, and two buttons.
 fn list(packing: &Packing, draft: &str, catalogs: &[Arc<Catalog>]) -> Result<Surface, Vec<Problem>> {
-    let rows: Vec<Value> = packing.things.iter().map(|name| json!({ "name": name })).collect();
+    let row = |name: &String| json!({ "name": name, "take_off": format!("Take off {name}") });
+    let rows: Vec<Value> = packing.things.iter().map(row).collect();
     // The press brings what stands in the field: its context is bound to the same place in the data.
     let add = Event::new("add").context("name", path("/draft"));
+    // The button of a row brings the name in that row. A screen reader says the name too, where the same words on
+    // every button would sound the same.
+    let take_off = Event::new("take_off").context("name", path("name"));
+    let named = Accessibility::new().label(path("take_off"));
     let mut surface = Surface::new("packing", catalogs)?;
     surface
         .add("root", Column::new().children(["count", "things", "draft", "add", "empty"]))?
         .add("count", Text::new().text(format!("{} to pack", rows.len())))?
         .add("things", List::new().children(path("/things").each("thing")))?
-        .add("thing", Text::new().text(path("name")))?
+        .add("thing", Row::new().children(["name", "take_off"]))?
+        .add("name", Text::new().text(path("name")))?
+        .add("take_off", Button::new().child("take_off_label").action(take_off).accessibility(named))?
+        .add("take_off_label", Text::new().text("Take off"))?
         .add("draft", TextField::new().label("One more thing").value(path("/draft")))?
         .add("add", Button::new().child("add_label").action(add))?
         .add("add_label", Text::new().text("Add"))?
@@ -226,7 +235,15 @@ fn list(packing: &Packing, draft: &str, catalogs: &[Arc<Catalog>]) -> Result<Sur
 }
 ```
 
-`screen` of the trait calls it, with what the person has typed so far:
+Mind the slash of a path. `path("/draft")` begins at the top of the data. `path("name")`, without one, is read from
+the row that the component stands in, and `each("thing")` draws the component `thing` once for each row.
+
+A `Text` reads Markdown, also in what a person typed: `1. Socks` becomes a numbered list, and `# Hat` a heading. HTML
+in it stays text. `plainText` turns the Markdown off for a page, and
+[the README of the package](../../packages/a2ui/README.md#parts-of-the-basic-catalog-in-your-own-way) has the line. The
+first HTML has it all the same, until the page has drawn such a screen anew.
+
+`screen` of the trait calls the function, with what the person has typed so far:
 
 ```rust
 let draft = showing.entered.text("packing", "draft");
@@ -242,11 +259,31 @@ let said = turn.said().map(str::to_owned);
 let typed = turn.pressed("add").and_then(|add| add.context.get("name")?.as_str().map(str::to_owned));
 // A person typed it, so it is held to what a thing can be.
 let thing: String = typed.or(said).unwrap_or_default().trim().chars().take(LONGEST).collect();
+if thing.is_empty() {
+    return Ok(()); // nothing was said or typed, or the press was refused
+}
 ```
 
-What a context holds from a field is what the page sent, so treat it as you treat any form: bound it, and decide
-whether this person may do what it asks. A press on something that the thread does not offer never reaches these
-lines. The conversation refuses it.
+Keep the last three lines. Add can be pressed with nothing in the field, and `reply` is also called for a press that
+the conversation has refused, because the thread does not offer that button any more. For such a press `turn.said()`
+and `turn.pressed(..)` give nothing, and `turn.refused()` says why. So whatever `reply` does without asking one of
+them is done for a refused press too.
+
+What a context holds is what the page sent, so treat it as you treat any form: bound it, and decide whether this
+person may do what it asks. That goes for the name that the button of a row brings. The conversation knows that the
+thread offers such a button, and not for which rows, and an older page can send the name of a row that is gone. So look
+it up in the state:
+
+```rust
+if let Some(press) = turn.pressed("take_off") {
+    // The name is what the page sent. One that is not on the list, or not any more, takes nothing off it.
+    let name = press.context.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
+    if let Some(at) = turn.state.things.iter().position(|thing| *thing == name) {
+        turn.state.things.remove(at);
+    }
+    return turn.show().await;
+}
+```
 
 When the agent will not do what was asked, it says so with a code, and changes nothing:
 
@@ -286,6 +323,7 @@ changed, and any other page gets all of it.
 | `turn.state` | The state. Change it, and show it |
 | `turn.show().await?` | Saves the state with the thread, and then sends its screen |
 | `turn.said()`, `turn.pressed("add")` | What the person said, or pressed |
+| `turn.refused()` | Why a press was not taken, such as one on a button that is gone. `said` and `pressed` give nothing then. Do nothing of it: the person is told, and is sent the screen as it is |
 | `turn.entered` | What the person typed. `set` changes what stands in a field with the next `show`, as to empty one |
 | `turn.say(..).await?` | Words of the agent |
 | `turn.refuse("LIST_FULL")` | Tells the person that it was not done, with a code that the page has words for |
@@ -406,29 +444,34 @@ this page.
 ## What became of it: the outcomes
 
 `talk.say(words)` gives an `Outcome`. `tell` gets the same one, and the one of every press. `tellPerson` writes
-one sentence for each:
+one sentence for each, and after some of them a button that loads the page again:
 
-| `outcome.kind` | What became of it | What the person reads |
-|---|---|---|
-| `done` | The agent has it, and answered | Nothing |
-| `done`, with the code `NOT_FINISHED` | The same. And a second screen that an earlier answer began to write was taken away, because that answer never came to its end | The assistant did not finish its last answer. Ask again. |
-| `busy` | Not sent: another request of this page is under way | The assistant is still answering. Try again in a moment. |
-| `asked` | Not sent: the agent waits for an answer to its question | The assistant has a question. Answer it first. |
-| `refused` | The agent got it and did not do it. `outcome.code` says why | The assistant did not get that. Try again. |
-| `refused`, with the code `PRESS_REFUSED` | A press on a button that the thread does not offer any more. The page has been sent the screen as it is | The page was out of date. Look at it, and do that once more. |
-| `cut` | The answer broke off. The agent may have done it all the same | The connection was lost. Look at the page before you try again. |
-| `failed` | The agent did not get it. `outcome.status` and `outcome.code` say why, where the server did | The assistant did not get that. Try again. |
-| `failed`, with the code `NO_OWNER` | The sign-in has ended | You are signed out. Sign in to go on. |
-| `waiting` | The page has opened while a run of another page is open, and asks again | The assistant is still working. |
-| `behind` | The thread did not come when the page opened | This may not be everything. Load the page again to see all of it. |
-| `missing` | Something of the page is not there, such as its place | This cannot be used right now. |
+| `outcome.kind` | What became of it | What the person reads | Button |
+|---|---|---|---|
+| `done` | The agent has it, and answered | Nothing | No |
+| `done`, with the code `NOT_FINISHED` | The same. And a second screen that an earlier answer began to write was taken away, because that answer never came to its end | The assistant did not finish its last answer. Ask again. | No |
+| `busy` | Not sent: another request of this page is under way | The assistant is still answering. Try again in a moment. | No |
+| `asked` | Not sent: the agent waits for an answer to its question | The assistant has a question. Answer it first. | No |
+| `refused` | The agent got it and did not do it. `outcome.code` says why | The assistant did not get that. Try again. | Yes |
+| `refused`, with the code `PRESS_REFUSED` | A press on a button that the thread does not offer any more. The page has been sent the screen as it is | The page was out of date. Look at it, and do that once more. | No |
+| `cut` | The answer broke off. The agent may have done it all the same | The connection was lost. Look at the page before you try again. | Yes |
+| `failed` | The agent did not get it. `outcome.status` and `outcome.code` say why, where the server did | The assistant did not get that. Try again. | Yes |
+| `failed`, without a network | The request did not leave the page, and the browser says that it has no network | There is no network connection. What you typed is still here. | No |
+| `failed`, with the code `THREAD_NOT_YOURS` | The server does not have this thread, as after a start that lost the threads in memory | This page is out of date. | Yes |
+| `failed`, with the code `NO_OWNER` | The sign-in has ended | You are signed out. Sign in to go on. | No |
+| `waiting` | The page has opened while a run of another page is open, and asks again | The assistant is still working. | No |
+| `behind` | The thread did not come when the page opened | This may not be everything. Load the page again to see all of it. | Yes |
+| `missing` | Something of the page is not there, such as its place | This cannot be used right now. | Yes |
 
 An agent that began and then stopped with an error is `failed` too, and the person reads
-`The assistant could not finish. Look at the page before you try again.` After `cut`, `failed`, `behind` and `missing` the sentence has a
-button that loads the page again. The page never does that by itself.
+`The assistant could not finish. Look at the page before you try again.`, with the button.
 
-A code of your own agent has no sentence until you give it one. For more than a sentence, write a `tell` of your
-own, and name it in place of `tellPerson(..)` in the call of `conversation`:
+The button stands only where loading the page can help. While the browser says that it has no network, no sentence has
+it: the page would be gone, with what was typed. The page never loads itself again.
+
+Give each code of your own agent its sentence. Until you do, the person reads that the assistant did not get it and
+that they may try again, which is wrong for a full list. For more than a sentence, write a `tell` of your own, and
+name it in place of `tellPerson(..)` in the call of `conversation`:
 
 ```ts
 // tell.ts
@@ -459,12 +502,18 @@ is then sent all of it. No page is told of another, so until it asks, the older 
 
 ### A page that is old
 
-A page can show a button that the thread does not offer any more: the other tab took that screen away, or the server
-was started again with threads that it keeps in memory. Such a press does nothing. The agent's code is not asked,
-the page is sent the screen as it is, and the person reads that the page was out of date.
+A page can show a button that the thread does not offer any more, because the other tab took that screen away. The
+conversation refuses the press. `reply` is called with `turn.refused()` set, and an agent that acts only on what was
+said or pressed does nothing of it. The page is then sent the screen as it is, and the person reads that the page was
+out of date.
 
-A page that was built with another release of your components than the server draws with reads
-`This page is out of date.`, with the button that loads it again.
+A server that was started again and kept its threads in memory has lost them. No request makes a thread, only a page
+that is loaded does. So a press or a sentence on the old page is refused with an HTTP 403, `reply` is not called, and
+no screen comes: the old one stays. The person reads `This page is out of date.`, with the button that loads it
+again, and the new page begins with an empty thread. A store that outlives the server spares them that.
+
+They read the same, with the same button, on a page that was built with another release of your components than the
+server draws with.
 
 ### A reload in the middle of an answer
 
@@ -481,6 +530,9 @@ The person reads that the connection was lost, and the outcome is `cut`. The age
 which is why the sentence says to look at the page first. The page does not have the end of that run, so with its
 next request it is sent everything. Nothing bounds how long an agent may take: put a timeout of your own around a
 call that can hang.
+
+A press while there is no network at all does not leave the page. The outcome is `failed`, and the person reads
+`There is no network connection. What you typed is still here.` They press again when the network is back.
 
 ## What the page never sends, and never gets
 

@@ -46,6 +46,47 @@ fn every_rust_block_of_a_guide_stands_in_its_module_word_for_word() {
     }
 }
 
+/// The lines of a module that its guide leaves out of the middle of a function. A guide may show a part of a function,
+/// but whoever pastes its blocks in must not miss a line between two of them.
+fn left_out<'a>(guide: &str, module: &'a str) -> Vec<&'a str> {
+    let here = lines(module);
+    let mut is_shown = vec![false; here.len()];
+    for block in blocks(guide) {
+        let wanted = lines(block);
+        for at in 0..(here.len() + 1).saturating_sub(wanted.len()) {
+            if here[at..at + wanted.len()] == wanted {
+                is_shown[at..at + wanted.len()].fill(true);
+            }
+        }
+    }
+    // A function begins at its signature, or at the comment that documents it.
+    let begins = |line: &str| {
+        let line = line.strip_prefix("pub(super) ").unwrap_or(line);
+        ["///", "fn ", "async fn "].iter().any(|start| line.starts_with(start))
+    };
+    let starts = (0..here.len()).filter(|&at| begins(here[at]));
+    let starts: Vec<usize> = starts.chain([here.len()]).collect();
+    let functions = starts.windows(2).map(|pair| pair[0]..pair[1]);
+    let gaps = functions.flat_map(|function| {
+        let first = function.clone().find(|&at| is_shown[at]).unwrap_or(function.end);
+        let last = function.clone().rev().find(|&at| is_shown[at]).unwrap_or(first);
+        first..last
+    });
+    gaps.filter(|&at| !is_shown[at]).map(|at| here[at]).collect()
+}
+
+#[test]
+fn a_guide_leaves_no_line_out_of_the_middle_of_a_function() {
+    for (name, guide, module) in GUIDES {
+        assert_eq!(left_out(guide, module), Vec::<&str>::new(), "{name} shows what stands around these lines");
+    }
+    // What stands before the first shown line and after the last one may be left out, and nothing between them.
+    let module = "fn one() {\n    let a = 1;\n    if a > 1 {\n        return;\n    }\n    two(a);\n    three();\n}\n";
+    let guide = |second: &str| format!("a\n```rust\nlet a = 1;\n```\nb\n```rust\n{second}two(a);\n```\n");
+    assert_eq!(left_out(&guide(""), module), ["if a > 1 {", "return;", "}"]);
+    assert!(left_out(&guide("if a > 1 {\n    return;\n}\n"), module).is_empty());
+}
+
 #[test]
 fn a_block_that_is_not_in_the_module_is_found() {
     let module = "fn one() {\n    two();\n}\n";
