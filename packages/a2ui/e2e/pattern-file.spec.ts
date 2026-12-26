@@ -207,7 +207,7 @@ test.describe('what reads a pattern', () => {
     expect(await page.evaluate(() => app.written)).toEqual(['field (read out): Five digits.', 'button: Five digits.']);
   });
 
-  test('that is not there: each component reports it once, the button stays held back, and a person gets the rule\'s sentence or the words for a rule that could not run', async ({ page, problems }) => {
+  test(`that is not there: each component reports it once, the button stays held back, and a person gets the rule's sentence or the words for a rule that could not run`, async ({ page, problems }) => {
     const asked = await open(page, 'never');
     await page.evaluate(messages => app.mount(messages), form('12345', { '@checks': [{ condition: ZIP }] }));
     const gone = ['error EXPRESSION_ERROR zip: Function "regex" could not be loaded.', 'error EXPRESSION_ERROR go: Function "regex" could not be loaded.'];

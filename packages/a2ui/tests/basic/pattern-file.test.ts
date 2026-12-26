@@ -160,8 +160,59 @@ describe('until the file that reads a pattern is there', () => {
   });
 });
 
+describe('a test of an application, with the helpers of ./testing', () => {
+  /** The helpers and the catalog from modules of their own, with the file held until `arrive`. */
+  async function kit() {
+    vi.resetModules();
+    let arrive = (): void => {};
+    const held = new Promise<void>(resolve => { arrive = resolve; });
+    vi.doMock('../../src/basic/regex.js', async () => {
+      await held;
+      return vi.importActual('../../src/basic/regex.js');
+    });
+    const { basicCatalog } = await import('../../src/basic.js');
+    const { drawSurface, openScreen } = await import('../../src/testing.js');
+    const turns = async (): Promise<void> => { for (let turn = 0; turn < 10; turn += 1) await new Promise(resolve => setImmediate(resolve)); };
+    const button = (screen: { element(id: string): HTMLElement }): unknown => [screen.element('go').getAttribute('aria-disabled'), screen.element('go').querySelector('.a2ui-error')!.textContent];
+    return { basicCatalog, drawSurface, openScreen, arrive, turns, button };
+  }
+
+  it('needs no line more: drawSurface waits for the file, so what the test reads is what a person finds when the page is ready', async () => {
+    const { basicCatalog, drawSurface, arrive, turns, button } = await kit();
+    let screen: Awaited<ReturnType<typeof drawSurface>> | undefined;
+    const drawing = drawSurface(basicCatalog, { dataModel: { zip: '1234' }, components: FORM as never }).then(drawn => { screen = drawn; });
+    // A surface is whole when it is drawn, also after the wait: a child that never came still fails the test.
+    const broken = drawSurface(basicCatalog, { components: [{ ...FORM[0], children: ['zip', 'nobody'] }, FORM[1]] as never }).then(() => 'drawn', (error: Error) => error.message);
+    await turns();
+    // Nothing is drawn before the file is there, so no test sees a rule that is not known yet.
+    expect([screen, document.querySelector('.a2ui-button')]).toEqual([undefined, null]);
+    arrive();
+    await drawing;
+    expect(await broken).toContain('INTEGRITY_ERROR');
+    expect(button(screen!)).toEqual(['true', 'Five digits.']);
+    await screen!.write('/zip', '12345');
+    expect(button(screen!)).toEqual([null, '']);
+    expect(screen!.reports()).toEqual([]);
+    screen!.dispose();
+  });
+
+  it('send waits for the file too, on a screen that a test opened itself', async () => {
+    const { basicCatalog, openScreen, arrive, turns, button } = await kit();
+    const screen = openScreen(basicCatalog);
+    let sent = false;
+    const sending = screen.send({ version: '1.0', createSurface: { surfaceId: 'surface', catalogId: basicCatalog.id, dataModel: { zip: '1234' }, components: FORM as never } }).then(() => { sent = true; });
+    await turns();
+    expect([sent, document.querySelector('.a2ui-button')]).toEqual([false, null]);
+    arrive();
+    await sending;
+    expect(button(screen)).toEqual(['true', 'Five digits.']);
+    expect(screen.reports()).toEqual([]);
+    screen.dispose();
+  });
+});
+
 describe('when the file that reads a pattern does not come', () => {
-  it('each component with such a rule reports it once, the button stays held back, and a person gets the rule\'s sentence or the words for a rule that could not run', async () => {
+  it(`each component with such a rule reports it once, the button stays held back, and a person gets the rule's sentence or the words for a rule that could not run`, async () => {
     const page = await start([
       ...FORM.slice(0, 2),
       { id: 'go', component: 'Button', child: 'label', action: { event: { name: 'go' } }, '@checks': [{ condition: ZIP }] },
