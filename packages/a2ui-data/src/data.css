@@ -361,7 +361,15 @@
   }
 
   /* A figure that does not fit goes to the next line. Out of sight at the side nobody would look for it, and half an amount reads as another one. The same for one in a card or a column of the row. */
-  .a2ui-row:has(.a2ui-figure) { flex-wrap: wrap; }
+  .a2ui-row:has(.a2ui-figure) {
+    flex-wrap: wrap;
+
+    /* A browser breaks the line by the size that a child starts from: for a sentence its whole length on one line. So what holds one starts from less, and stands beside the others for as long as they fit. */
+    > :is(.a2ui-card, .a2ui-column, .a2ui-text):not([style*="flex-grow"]) {
+      flex: 1 1 min(100%, 10rem);
+      max-inline-size: max-content;
+    }
+  }
 
   :where(.a2ui-figure) {
     display: flex;
@@ -389,7 +397,7 @@
        * row scrolls to the end of a longer one.
        */
       .a2ui-row & { font-size: min(var(--_data-largest), 10vi); }
-      .a2ui-card & { font-size: min(var(--_data-largest), 7vi); }
+      .a2ui-row .a2ui-card & { font-size: min(var(--_data-largest), 7vi); }
       .a2ui-row & > :is(.a2ui-number, .a2ui-said) { white-space: nowrap; }
     }
     /* An arrow and the word. Which way is good news adds a colour, and never the only sign. */

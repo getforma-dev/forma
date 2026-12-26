@@ -222,6 +222,23 @@ for (const [name, width, settings] of [['a wide screen', 1280, ''], ['a telephon
   });
 }
 
+test('cards with a figure and a sentence stand side by side where they fit, and below each other on a telephone', async ({ page, problems }) => {
+  await openGallery(page, problems, 'page=Figures in cards');
+  const row = page.locator('main .a2ui-row');
+  await row.evaluate(row => {
+    for (const child of row.children) {
+      const sentence = Object.assign(document.createElement('span'), { className: 'a2ui-text', textContent: 'Compared with the same week of the last year, without the holidays' });
+      child.append(sentence);
+    }
+  });
+  const lines = (): Promise<number> => row.evaluate(row => new Set([...row.children].map(child => Math.round(child.getBoundingClientRect().top))).size);
+  for (const [width, expected] of [[1280, 1], [768, 1], [360, 3]] as const) {
+    await page.setViewportSize({ width, height: 740 });
+    expect(await lines(), `${width}`).toBe(expected);
+    expect(await row.evaluate(row => row.scrollWidth - row.clientWidth), `${width}`).toBe(0);
+  }
+});
+
 test('a press on a heading asks for the order and changes nothing, and the button for more asks for more', async ({ page, problems }) => {
   await openGallery(page, problems, 'page=Table states');
   const cut = page.locator('#table-cut');
