@@ -1,4 +1,5 @@
 // What the fields that a person types in share: when a rule that failed is held against them.
+import { hasFocus } from '../renderer/gestures.js';
 
 /** What a field knows about its checks and about the person in it. */
 interface Typed {
@@ -35,7 +36,7 @@ interface Step { readonly event: Event; readonly props: Typed; set(name: 'stage'
  */
 export function follow({ event, props, set }: Step): void {
   const field = event.target as Element;
-  if ((field.getRootNode() as Document | ShadowRoot).activeElement !== field) {
+  if (!hasFocus(field)) {
     if (event.type !== 'focusout' || props.stage !== '') set('stage', 'left');
   } else if (event.type === 'input') set('stage', props.wrong ? 'mending' : 'typing');
 }

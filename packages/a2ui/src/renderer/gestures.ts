@@ -78,7 +78,11 @@ function touched(target: Element | null, element: Element): { own: boolean; key:
  */
 const given = (field: HTMLInputElement): string => field.getAttribute('value') ?? field.defaultValue;
 
-const hasFocus = (field: Element): boolean => (field.getRootNode() as Document | ShadowRoot).activeElement === field;
+/**
+ * Whether a person is in a field. While Firefox reports what was typed into a part of a date or a time, it names the
+ * page as what has the focus, and the field only as what the focus is within.
+ */
+export const hasFocus = (field: Element): boolean => (field.getRootNode() as Document | ShadowRoot).activeElement === field || field.matches(':focus-within');
 
 /**
  * Calls `then` once when the focus has gone from a field. Not when the window loses it, or when a list moves the field and
