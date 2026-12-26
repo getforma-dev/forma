@@ -110,7 +110,7 @@ test('with scripts off, the first response shows the screen that the agent drew'
 
 test('nothing in the first minute looks like a fault: the build of the page and the first load of it print no warning', { timeout: 900_000 }, async () => {
   assert.match(built, /Manifest written/, 'the build has said what it did');
-  assert.doesNotMatch(built, /BUILD-\d+|warning:|\bOVER\b|\berror:/i);
+  assert.doesNotMatch(built, /BUILD-\d+|\bwarning\b|\bOVER\b|\berror:/i);
   const server = await serve(rules);
   const person = await visit(server);
   await person.page.waitForSelector('.talk button:enabled');

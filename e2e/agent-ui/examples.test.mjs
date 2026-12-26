@@ -14,6 +14,8 @@ const EXAMPLES = join(ROOT, 'examples/agent-ui');
 let browser;
 let model;
 const binaries = {};
+/** What the build of each page printed, on both streams. */
+const printed = {};
 
 /** Builds the servers of both examples, with these features, and gives the path of each binary. */
 function build(features = []) {
@@ -27,7 +29,7 @@ function build(features = []) {
 before(async () => {
   // The pages are built by this tree's @getforma/build, as the other lanes that build a page do.
   run('npm', ['run', 'build', '-w', 'packages/compiler', '-w', 'packages/build'], ROOT);
-  for (const example of ['assistant', 'board']) run(process.execPath, [join(EXAMPLES, example, 'build.mjs')], ROOT);
+  for (const example of ['assistant', 'board']) printed[example] = run('sh', ['-c', '"$0" "$1" 2>&1', process.execPath, join(EXAMPLES, example, 'build.mjs')], ROOT);
   Object.assign(binaries, build());
   const channel = process.env.FORMA_BROWSER_CHANNEL ?? (existsSync(chromium.executablePath()) ? undefined : 'chrome');
   browser = await chromium.launch({ channel });
@@ -103,6 +105,8 @@ test('the assistant: with scripts off the first response shows the subscriptions
   await tab.page.getByRole('button', { name: 'Cancel Films', exact: true }).click();
   await tab.says('#question', 'Cancel Films? It ends today and cannot be brought back.Yes, cancel itNo, keep it');
   assert.equal(await question.isVisible(), true);
+  const looks = name => tab.page.getByRole('button', { name }).evaluate(button => { const { borderRadius, padding, backgroundColor } = getComputedStyle(button); return [borderRadius, padding, backgroundColor]; });
+  assert.deepEqual(await looks('No, keep it'), await looks('Send'), 'the buttons of the question look like the page');
   // Until the answer nothing else goes to the agent, and the person is told why.
   await tab.say('what does a year cost');
   await tab.says('#notice', 'The assistant has a question. Answer it first.');
@@ -362,8 +366,10 @@ test('the board: its server holds a column that a page names to the columns of t
   assert.match(tests, /test agent::tests::of_two_changes_at_the_same_moment_none_is_lost \.\.\. ok/);
 });
 
-test('of both examples the page sends its script and nothing of itself, and until the script listens no button sends the form and Enter does nothing', { timeout: 900_000 }, async () => {
+test('of both examples the build has no complaint of its own, the page sends its script and nothing of itself, and until the script listens no button sends the form and Enter does nothing', { timeout: 900_000 }, async () => {
   for (const example of ['assistant', 'board']) {
+    assert.match(printed[example], /Manifest written/, example);
+    assert.doesNotMatch(printed[example], /BUILD-\d+|\bOVER\b/, example);
     const { routes } = JSON.parse(readFileSync(join(EXAMPLES, example, 'out/dist/manifest.json'), 'utf8'));
     assert.match(routes['/'].js[0], /^assistant\./, example);
     assert.deepEqual(routes['/'].js.filter(file => file.startsWith('page.')), [], example);
@@ -482,6 +488,8 @@ test('the board with a model draws with both catalogs under the question, from w
   const names = await page.locator(`${stations} th .a2ui-plain`).allTextContents();
   const rides = await page.locator(`${stations} tr`).evaluateAll(rows => rows.map(row => row.children[1].querySelector('.a2ui-number').textContent));
   assert.deepEqual([names.length, rides.length], [36, 36]);
+  const sums = ['8298', '7800', '326']; // the rides of today and of yesterday, and the bicycles
+  for (const sum of sums) assert((await page.locator('[data-a2ui-surface="board"]').innerText()).replaceAll(',', '').includes(sum), sum);
   const board = await tab.lines('board');
 
   await tab.say('where do I take bicycles first');
@@ -508,7 +516,7 @@ test('the board with a model draws with both catalogs under the question, from w
   /** No name of a station, and no number that has three digits or more, which nothing else in a request has by chance. */
   const isKept = sent => {
     const all = JSON.stringify(sent.messages);
-    for (const kept of [...names, ...rides.filter(ride => ride.length > 2), '8298', '7800']) assert(!all.includes(kept), kept);
+    for (const kept of [...names, ...rides.filter(ride => ride.length > 2), ...sums]) assert(!all.includes(kept), kept);
     for (const name of names) assert(!sent.system.includes(name), name);
   };
   isKept(body);

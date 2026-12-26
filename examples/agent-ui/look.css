@@ -105,8 +105,9 @@ h1 {
   grid-column: 1 / -1;
 }
 
+/* The field and the page's own buttons. What a model draws in `#answer` has its look from the catalogs. */
 .talk > form > input,
-.talk > form > button {
+.talk > :not(#answer) > button {
   padding: 0.55rem 0.85rem;
   border: 1px solid var(--muted);
   border-radius: 0.5rem;
