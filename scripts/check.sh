@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # R17: one command, from a clean clone, builds every package in both languages
-# and runs every test (FORMA-113; v2 R17, G6). `npm run check` runs it; CI's
-# `check` job runs it on every push and pull request and the target is under
+# and runs every test (FORMA-113; v2 R17, G6). `npm run check` runs it; CI
+# runs it on every push and pull request, in two jobs, and the target is under
 # ten minutes there. It is the per-merge gate of the four repositories this one
 # replaced, in one place:
 #
@@ -27,6 +27,12 @@
 #           parser and renderBoth end to end, then the full step-1 corpus at
 #           100 generated states where a declared schema exists, with no exceptions
 #
+# With the name of a part (`npm run check -- framework`, `-- agent-ui`) it runs
+# that part's stages alone. CI does so in two jobs side by side, `check` and
+# `check-agent-ui`. Both parts are taken from the list of the one command
+# (scripts/check-scheduler-workload.json), and scripts/check-parts.test.mjs holds
+# that together they are the whole of it.
+#
 # Needs: Node 24 with npm (`.node-version`; the parity harness's TypeScript runs
 # by Node's type stripping), a stable Rust toolchain with rustfmt, clippy and
 # Playwright's Chromium
@@ -40,20 +46,29 @@ set -euo pipefail
 export FORMA_SIZE_POLICY=framework
 cd "$(dirname "$0")/.."
 node -e 'if (!process.features.typescript) { console.error(`::error::scripts/check.sh needs a Node that strips types (.node-version: 24) for the parity harness; this is ${process.version}`); process.exit(1); }'
+[ "$#" -le 1 ] || { echo "usage: scripts/check.sh [framework|agent-ui]" >&2; exit 2; }
+part="${1:-}"
 started=$(date +%s)
 step() { echo; echo "### $* ($(( $(date +%s) - started ))s)"; }
 source scripts/check-stages.sh
+# Call it bare, as the stages: Bash suppresses errexit inside of a condition.
+run_plan() {
+  local stage_id from
+  for stage_id in $1; do
+    from=$(date +%s)
+    forma_check_stage "$stage_id"
+    echo "check: $stage_id took $(( $(date +%s) - from ))s"
+  done
+}
 # Admission may choose the full serial plan only before any work starts.
 # Any later input drift or command/owner failure fails this one invocation.
-scheduler_evidence="$(node scripts/check-scheduler-admission.mjs --admit)"
+scheduler_evidence="$(node scripts/check-scheduler-admission.mjs --admit "$part")"
 check_mode="$(node scripts/check-scheduler-admission.mjs --mode "$scheduler_evidence")"
 echo "R17 schedule: $check_mode; evidence: $scheduler_evidence"
 node scripts/check-scheduler-admission.mjs --explain "$scheduler_evidence"
 if [ "$check_mode" = serial ]; then
-  plan="$(node scripts/check-scheduler-admission.mjs --plan serial)"
-  for stage_id in $plan; do
-    forma_check_stage "$stage_id"
-  done
+  plan="$(node scripts/check-scheduler-admission.mjs --plan "${part:-serial}")"
+  run_plan "$plan"
 else
   step "compile Rust and npm in owned lanes, then verify their complete join"
   node scripts/check-compile-phase.mjs "$scheduler_evidence/compile" "$started" &
@@ -66,9 +81,7 @@ else
   source scripts/check-builds.sh
   forma_check_import_compile "$scheduler_evidence/compile"
   plan="$(node scripts/check-scheduler-admission.mjs --plan beforeFork)"
-  for stage_id in $plan; do
-    forma_check_stage "$stage_id"
-  done
+  run_plan "$plan"
   step "overlap sealed R17 lanes and join all owned processes"
   node scripts/check-scheduler-pair.mjs "$scheduler_evidence/overlap" "$started" &
   scheduler_pid=$!
@@ -78,10 +91,13 @@ else
   trap - INT TERM
   test "$scheduler_status" -eq 0
   plan="$(node scripts/check-scheduler-admission.mjs --plan afterJoin)"
-  for stage_id in $plan; do
-    forma_check_stage "$stage_id"
-  done
+  run_plan "$plan"
 fi
 node scripts/check-scheduler-admission.mjs --complete "$scheduler_evidence"
 echo
-echo "check: every gate passed in $(( $(date +%s) - started ))s"
+if [ -n "$part" ]; then
+  node scripts/check-scheduler-admission.mjs --rest "$part"
+  echo "check: every gate of the part $part passed in $(( $(date +%s) - started ))s"
+else
+  echo "check: every gate passed in $(( $(date +%s) - started ))s"
+fi

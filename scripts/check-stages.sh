@@ -40,8 +40,16 @@ forma_check_stage() {
       cargo test --locked --workspace
       ;;
     s08)
-      step "cargo test --locked -p forma-server --all-features, and the agent UI crates"
+      # Its two pieces run in two jobs in CI (check-scheduler-workload.json).
+      forma_check_stage s08-framework
+      forma_check_stage s08-agent-ui
+      ;;
+    s08-framework)
+      step "cargo test --locked -p forma-server --all-features"
       cargo test --locked -p forma-server --all-features
+      ;;
+    s08-agent-ui)
+      step "cargo test --locked -p forma-ag-ui -p forma-a2ui --all-features"
       # The bridge, the model kit and both example servers are behind features.
       cargo test --locked -p forma-ag-ui -p forma-a2ui --all-features
       ;;
@@ -68,7 +76,17 @@ forma_check_stage() {
       ;;
     s12)
       step "npm test --workspaces"
+      # Every workspace. The two pieces below are the same workspaces, for two
+      # jobs in CI; scripts/check-parts.test.mjs compares them.
       npm test --workspaces
+      ;;
+    s12-framework)
+      step "npm test: core, router, compiler, build, create-app"
+      npm test -w packages/core -w packages/router -w packages/compiler -w packages/build -w packages/create-app
+      ;;
+    s12-agent-ui)
+      step "npm test: ag-ui, a2ui"
+      npm test -w packages/ag-ui -w packages/a2ui
       ;;
     s13)
       step "declared props: compiler bytes match the native typed-handler fixtures"
@@ -128,7 +146,7 @@ forma_check_stage() {
       ;;
     s23)
       step "e2e lanes: fixtures, the SSR site, the preview frame, the fixture applications"
-      node --test scripts/check-builds.test.mjs
+      node --test scripts/check-builds.test.mjs scripts/check-parts.test.mjs
       node --test e2e/performance/build/measurement.test.mjs
       node --test scripts/sync-fixtures.test.mjs
       # Subshells inherit the private build state and isolate fixture cwd/variables.
