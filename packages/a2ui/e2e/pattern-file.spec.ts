@@ -94,7 +94,7 @@ test.describe('what reads a pattern', () => {
    * Opens the page with `surfaces` in its document, as a server writes them. The file with the matcher comes after
    * `coming` ms, or is not there. Gives the files that the page asked for after its own script, by the start of their names.
    */
-  async function open(page: Page, coming: Coming, surfaces = ''): Promise<string[]> {
+  async function open(page: Page, coming: Coming, surfaces = '', policy = SERVER_POLICY, nonce = ''): Promise<string[]> {
     files ??= build({
       stdin: { contents: SCRIPT, resolveDir: resolve(import.meta.dirname, '..') }, bundle: true, splitting: true, write: false, outdir: '/app', entryNames: 'main', format: 'esm', target: 'es2022',
       conditions: ['production'], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent',
@@ -103,7 +103,7 @@ test.describe('what reads a pattern', () => {
     const asked: string[] = [];
     await page.route(`${HERE}/app/**`, async route => {
       const name = new URL(route.request().url()).pathname.replace('/app/', '');
-      if (name === '') return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'content-security-policy': SERVER_POLICY }, body: `<!doctype html><html lang="en"><title>A2UI</title><body><main>${surfaces}</main><script type="module" src="/app/main.js"></script>` });
+      if (name === '') return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'content-security-policy': policy }, body: `<!doctype html><html lang="en"><title>A2UI</title><body><main>${surfaces}</main><script type="module"${nonce && ` nonce="${nonce}"`} src="/app/main.js"></script>` });
       if (name !== 'main.js') asked.push(name.split('-')[0]!);
       if (name.startsWith('regex')) {
         if (coming === 'never') return route.fulfill({ status: 404, body: '' });
@@ -137,6 +137,16 @@ test.describe('what reads a pattern', () => {
     await expect.poll(() => page.evaluate(() => app.actions)).toEqual(['go']);
     await expect(page.locator('svg path').last()).toHaveAttribute('d', /^M/);
     expect(asked).toEqual(['icons']);
+  });
+
+  test('is let in by the policy of a forma-server page, whose scripts carry a nonce', async ({ page, problems }) => {
+    const nonce = 'test-nonce-value-0123456789';
+    // `build_csp_header` of crates/forma-server/src/csp.rs.
+    const policy = `default-src 'none'; script-src 'nonce-${nonce}' 'strict-dynamic' 'self'; style-src 'nonce-${nonce}' 'self'; style-src-attr 'unsafe-inline'; worker-src 'self'; object-src 'none'; connect-src 'self'; img-src 'self' data:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; require-trusted-types-for 'script'; trusted-types forma forma-runtime`;
+    const asked = await open(page, 10, '', policy, nonce);
+    await page.evaluate(messages => app.mount(messages), form('1234'));
+    await expect.poll(() => state(page)).toMatchObject({ disabled: 'true', why: 'Five digits.', problem: 'Five digits.' });
+    expect([asked, problems, await page.evaluate(() => app.reports)]).toEqual([['regex'], [], []]);
   });
 
   for (const coming of [10, 3_000] as const) {
