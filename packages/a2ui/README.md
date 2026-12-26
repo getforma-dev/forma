@@ -59,9 +59,10 @@ routes: { '/list': { js: ['list', 'assistant'], css: ['app'] } },
 ```
 
 With `codeSplitting` what few pages need is a file of its own, which a page asks for when it needs it: what reads the
-pattern of a rule, the icons, the document of a catalog. The route then has about 62,500 bytes of agent UI code, gzip, where
-a route may have 68,500 by default, and about 67,000 with the forms of `@getforma/a2ui/approvals`. Without it all of that
-is in the page's script, about 71,500 bytes, and `@getforma/build` stops with `BUILD-819`.
+pattern of a rule, what writes a date, the icons, the document of a catalog. The route then has about 63,900 bytes of
+agent UI code, gzip, where a route may have 68,500 by default, and about 66,500 with the forms of
+`@getforma/a2ui/approvals`. Without it all of that is in the page's script, about 73,800 bytes, and `@getforma/build`
+stops with `BUILD-819`.
 
 | Option | |
 |---|---|
@@ -138,8 +139,8 @@ ChoicePicker, Slider and DateTimeInput.
 An agent writes Markdown in a Text, because the catalog has no other way to say that a line is a heading: `## Orders`.
 `basicCatalog` draws it: headings, lists, emphasis and code are elements, HTML in the text stays text, a link is its
 words and a picture its description. In a Button the words of a heading or a list stand without the block, which HTML
-does not take there. A text of words alone is drawn as it always was. To show every text as it is written, with its
-`#` and `*`, name `plainText`:
+does not take there. A text that is one paragraph of words alone has no element of its own: it is one text. To show
+every text as it is written, with its `#` and `*`, name `plainText`:
 
 ```ts
 import { createBasicCatalog, plainText } from '@getforma/a2ui/basic';
@@ -510,6 +511,9 @@ not enough, it does not do the thing, and says so. It checks each payload too, b
 - If the server does not know the question any more, as after a restart, the form says that the answer did not count. It then has
   no button, and leaves with the next run.
 - All forms together hold 10,000 inputs and options. A question that finds no room is one without fields.
+- What makes a form of a schema is a file of its own, which a page asks for with its first question that has one. The
+  questions come when it is there. If it does not come in ten seconds, the question stands like one with any other schema.
+  A test of your page waits for the form: `await vi.waitFor(() => { ... })`.
 - No form takes a press for half a second after one of them came or changed, so the second click of a double click never
   answers a question. The buttons look as always meanwhile.
 
@@ -861,7 +865,7 @@ open before the page was loaded: [draw it](#when-the-agent-asks) as on any page.
 | | |
 |---|---|
 | The page needs its script | An entry of its own with `ssr: false`, named after the page's in the build: `js: ['reports', 'assistant']`. The page needs no island. A script that only the page's entry imports is not sent, and the surface is then shown and never becomes live. The build warns of a page that has a place for a surface and no script |
-| Its size | With `codeSplitting: true` in its build a page with this script fits, and with `renderInterrupts` too: about 59,400 and 64,700 bytes gzip of agent UI code, where a page may have 68,500. Without it all of that is in one script, about 68,800 and 73,800 bytes, and `@getforma/build` stops with `BUILD-819` |
+| Its size | With `codeSplitting: true` in its build a page with this script fits, and with `renderInterrupts` too: about 60,800 and 64,400 bytes gzip of agent UI code, where a page may have 68,500. Without it all of that is in one script, about 71,100 and 76,300 bytes, and `@getforma/build` stops with `BUILD-819` |
 | An island beside the surface | Allowed. The page's own entry is then sent too, and with `codeSplitting: true` the two share one copy of `@getforma/core`: about 28,600 bytes gzip, of the 31,000 that a page with an agent may have. Without it each has a copy of its own, about 52,300 together, and the build stops |
 | `threadId` | One of each person's own, never a constant. A page that stays open while somebody else signs in sends its state under the new cookie. The server refuses a thread that is not theirs |
 | Where to call it | In the page's script, or in a `ref` or an effect of an island. Never in the body of a component, and not for an element that is an island itself |
