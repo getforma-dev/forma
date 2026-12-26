@@ -71,6 +71,7 @@ is in the page's script, about 72,000 bytes, and the build stops with the same c
 | `tell` | Called with the `Outcome` of everything that was to go to the agent, also of what was not sent, and first after `conversation` has returned. `tellPerson(element)` writes a sentence for each, or write your own. It is required, so no page is silent by oversight. One that is missing all the same, or that throws, is reported to the developer and stops nothing |
 | `hydrate` | `hydrateWhenReady` of `@getforma/a2ui/adopt`, for [a page that arrives drawn](#a-page-that-arrives-drawn). A page without server drawing leaves it out, and does not carry the takeover. If a surface has a pattern, the takeover waits for the file that reads it: until `talk.opened` has settled `talk.surfaces` has none, and what is said gives `busy` |
 | `onOpenUrl` | Asked before a button of a surface opens an address, an e-mail or a call, with what will be opened: `url => new URL(url).host === location.host`. Only `true` opens it. An agent that somebody steers can put what is on the screen into an address, so set it where that matters |
+| `mediaOrigins`, `timeZone` | Where pictures, sound and films may come from, in place of the page's own origin alone, and the time zone of dates: `['https://app.example', 'https://pictures.example']`, `'Europe/Berlin'`. **A server that draws the page says the same two**, as `Setup::media_origins` and `Setup::time_zone`. With other ones the page refuses what the server drew, and draws it again |
 | `threadId`, `label` | Only for a page into whose place no server wrote them. The id is the server's, and the server has to have named the thread: `talk.open(&owner, "name").await` gives it. The label is one for all surfaces of the conversation |
 | `placeOf` | `surfaceId => element` for a surface that stands in another place: `id => (id === 'plan' ? side : undefined)` |
 | `tools` | `pageTools(registry)`, for [tools that the page runs](../ag-ui/README.md#tools-the-page-runs). Their results go back by themselves. While a person is asked for consent nothing else goes out, and an agent that calls without end is stopped after eight rounds |
@@ -81,12 +82,12 @@ while the agent waits for an answer to its question. Each gives an `Outcome`, an
 
 | `outcome.kind` | What became of it |
 |---|---|
-| `done` | The agent has it, and answered |
+| `done` | The agent has it, and answered. With the code `NOT_FINISHED` a surface that an earlier answer began to write was taken away, because that answer never came to its end |
 | `busy`, `asked` | Nothing was sent: another request is under way, or the agent waits for an answer to its question |
 | `refused` | The agent got it and did not do it. `outcome.code` says why: `PRESS_REFUSED` for a button that the page should not have shown any more, or a code of your agent's own, such as `LIST_FULL` |
 | `cut` | The answer broke off, or the page ended it with `talk.client.stop()`. The agent may have done it all the same |
 | `failed` | The agent did not get it: `outcome.code` and `outcome.status` say why, where the server did, as `status === 401` when a sign-in has ended. Or it began and stopped with an error, and may have done a part: then `outcome.result.status` is `failed`, with a code such as `REPLY_FAILED`, `STATE_NOT_SHOWN` or `THREAD_NOT_SAVED` |
-| `waiting`, `behind` | While the conversation opens: a run of another page is open and this one asks again; the thread did not come, so the page may not show everything. With the code `NOT_FINISHED`: the page was loaded again while a model wrote a surface, and what there was of it is gone |
+| `waiting`, `behind` | While the conversation opens: a run of another page is open and this one asks again; the thread did not come, so the page may not show everything. |
 | `missing` | Something of the page is not there: a surface that the server drew is not live, or the page names no thread. Also later, when the file that reads the pattern of a rule does not come: a right value is then marked as wrong until the page is loaded again |
 
 `TOO_LARGE` and `STATE_NOT_KEPT` come as `failed` when the agent's code passed the error of `turn.show()` on, which is the usual
@@ -94,21 +95,19 @@ while the agent waits for an answer to its question. Each gives an `Outcome`, an
 
 `outcome.result` is what the client gave, when a request went out. `talk.opened` settles when the page has what its
 document did not bring. What a person typed is never lost to any of it: a field keeps its words through a refused
-press, a request that failed and an answer that emptied it meanwhile.
-
-While a request is on its way the place has the attribute `data-forma-busy`, for your stylesheet:
-`[data-forma-busy] { opacity: 0.7; transition: opacity 0.2s 0.3s; }`.
+press, a request that failed and an answer that emptied it meanwhile. In a surface that a model wrote every field does, until a
+model draws that surface anew. In one that your own `screen` makes, build it with `send_data_model()`: then `screen` has what
+was typed.
 
 | | |
 |---|---|
-| `tellPerson(element, words?)` | One sentence in `element` for each outcome, and nothing after `done`. Each code of the two crates has a sentence, and only what may work the next time says "try again". After an error in the middle of a run it says to look at the page first. The same sentence twice changes nothing, so a screen reader says it once. The sentence is scrolled into view, because the surface may be longer than the window. Replace any of them: `{ missing: 'The list cannot be used right now.', codes: { LIST_FULL: 'The list is full.' } }`. A page that says everything itself leaves it out, and does not carry it |
-| `askYesOrNo(talk, element, words?)` | Draws what the agent stopped to ask, with two buttons, scrolls it into view and has it read out. It takes no press for half a second after the question came, so a double click never answers the next one. When the time of a question is over it says so and leaves only the no. For any other question: `renderInterrupts(mirror(talk.client.store, selectAnswerable), element, { catalog, answer: async entries => (await talk.answer(entries)).result })`, [below](#when-the-agent-asks) |
+| `tellPerson(element, words?)` | One sentence in `element` for each outcome, and nothing after `done` but that an earlier answer was not finished. Each code of the two crates has a sentence, and only what may work the next time says "try again". After an error in the middle of a run it says to look at the page first. The same sentence twice changes nothing, so a screen reader says it once. The sentence is scrolled into view, because the surface may be longer than the window. Replace any of them: `{ missing: 'The list cannot be used right now.', codes: { LIST_FULL: 'The list is full.' } }`. A page that says everything itself leaves it out, and does not carry it |
+| `askYesOrNo(talk, element, words?)` | Draws what the agent stopped to ask, with two buttons, scrolls it into view and has it read out. The focus goes to it from a button of a surface, from the question before it and from nowhere, and never out of a field. It takes no press for half a second after the question came, so a double click never answers the next one. When the time of a question is over it says so and leaves only the no. For any other question: `renderInterrupts(mirror(talk.client.store, selectAnswerable), element, { catalog, answer: async entries => (await talk.answer(entries)).result })`, [below](#when-the-agent-asks) |
 | Words beside the surface | `talk.client.store.subscribe(() => draw(selectMessages(talk.client.store)))`, with `selectMessages` of `@getforma/ag-ui`. They come back with the thread when the page is loaded again |
 | What the document did not bring | The place says when the thread has more than the document shows: a run that is open, a question, words, a surface that a model wrote. The page then asks for its thread before anything else goes out |
 | An application that has outgrown it | `talk.client`, `talk.processor`, `talk.bridge` and `talk.surfaces` are the parts that the conversation uses, and the rest of this file is about them. `talk.send({ paint: true })` asks for the screen as it is |
-| Media from another origin, a time zone | Not here yet. The server draws for its own origin and without a time zone, and a page with other settings would refuse what it drew. A page that needs one takes the parts by hand: `mediaOrigins` of `hydrateWhenReady` and `Page::media_origins` of `forma-a2ui` have to be the same list |
 | `talk.dispose()` | Lets go of everything: the open run, a wait, the surfaces. Nothing is sent after it |
-| Bytes | 1,770 gzip for `conversation` on a page that has the same parts by hand, 960 for `tellPerson`, 390 for `askYesOrNo`, and 1,538 for `pageTools` on a page that calls it. A page that does not import the entry pays nothing |
+| Bytes | 1,840 gzip for `conversation` on a page that has the same parts by hand, 950 for `tellPerson`, 560 for `askYesOrNo`, and 1,538 for `pageTools` on a page that calls it. A page that does not import the entry pays nothing |
 
 The rest of this file is the parts, for a page that needs only some of them or wants one in its own hands.
 

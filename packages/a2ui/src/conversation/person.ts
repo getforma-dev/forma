@@ -2,6 +2,7 @@
 // text nodes and buttons into an element of the page's own, and every word of them can be replaced. A page that says
 // everything itself imports neither.
 import { selectAnswerable } from '@getforma/ag-ui';
+import { rest } from '../renderer/focus.js';
 import type { Conversation, Outcome } from './index.js';
 
 const WORDS = {
@@ -58,7 +59,7 @@ const WITH_BUTTON: readonly Word[] = ['cut', 'stopped', 'failed', 'broken', 'beh
 
 /**
  * Gives the `tell` of `conversation`: one sentence in `element` for what became of the last thing, and nothing after
- * `done`. Give it an element with `role="status"`, so that a screen reader says the sentence, and says it once: the
+ * `done`, unless that has a code: `NOT_FINISHED`. Give it an element with `role="status"`, so that a screen reader says the sentence, and says it once: the
  * same sentence a second time changes nothing in the element. What became of a press or of words is scrolled into view.
  *
  * Each code of the two crates has a sentence, and only what may work the next time says "try again". The page never
@@ -70,7 +71,7 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     const own = Object.hasOwn(all.codes ?? {}, code) ? all.codes?.[code] : undefined;
     // The server has understood such a request and will not take it: every 4xx but a wait (408, 409, 429).
     const isRefusal = kind === 'failed' && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
-    const word: Word | undefined = kind === 'done' ? undefined : Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : isRefusal ? 'broken' : kind === 'refused' ? 'failed' : kind === 'failed' && result?.status === 'failed' ? 'stopped' : kind;
+    const word: Word | undefined = Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : kind === 'done' ? undefined : isRefusal ? 'broken' : kind === 'refused' ? 'failed' : kind === 'failed' && result?.status === 'failed' ? 'stopped' : kind;
     const sentence = own ?? (word && all[word]);
     const hasButton = own === undefined && word !== undefined && WITH_BUTTON.includes(word);
     if (sentence === undefined) return element.replaceChildren();
@@ -112,7 +113,8 @@ export interface YesOrNoWords {
  * question needs a form: `renderInterrupts` of `@getforma/a2ui/approvals`.
  *
  * A question takes no press for half a second after it came, and only a no when its time is over. It is scrolled into
- * view and read out, and the focus stays where the person is.
+ * view and read out. The focus goes to it from a button of a surface, from the question before it, and from nowhere. It
+ * stays in a field, and on everything else of the page.
  *
  * Give it an element with `role="group"` and a label. It gives the way to stop.
  */
@@ -132,6 +134,9 @@ export function askYesOrNo(talk: Pick<Conversation, 'client' | 'answer'>, elemen
     if (open === undefined) return element.replaceChildren();
     const { id, message = '', expiresAt = '' } = open;
     const came = performance.now();
+    // Before the buttons go: whoever pressed one, or one on a surface, was sent here by it.
+    const { activeElement } = document;
+    const isFree = !activeElement || activeElement === document.body || element.contains(activeElement) || activeElement.matches('section[data-a2ui-surface] button');
     const answer = (text: string, status: 'resolved' | 'cancelled'): HTMLButtonElement => button(text, () => {
       // Its time may have gone by without the timer, as on a computer that slept.
       draw();
@@ -139,6 +144,7 @@ export function askYesOrNo(talk: Pick<Conversation, 'client' | 'answer'>, elemen
     });
     element.replaceChildren(READABLE.test(message) ? message : question, ...(isOver ? [` ${expired}`] : [answer(yes, 'resolved')]), answer(no, 'cancelled'));
     show(element);
+    if (isFree && element instanceof HTMLElement) rest(element, { preventScroll: true });
     // Text that is no date never ends, as in the client. A little later than its end, because a timer may be early.
     const left = Date.parse(expiresAt) - Date.now();
     if (left > 0) ends = setTimeout(draw, left + 50);

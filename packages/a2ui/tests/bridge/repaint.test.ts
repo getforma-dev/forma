@@ -35,6 +35,30 @@ describe('a full paint of a live surface', () => {
     expect(reports).toEqual([]);
   });
 
+  it('leaves what a person typed when the thread only says the surface again, also after a run that broke off', async () => {
+    const restated = { metadata: { forma: { restated: { version: 1 } } } };
+    for (const [more, next, note] of [
+      [restated, FORM, 'typed'],
+      // Another version of the mark, no mark, and content that this page has never drawn: as the thread has it.
+      [{ metadata: { forma: { restated: { version: 2 } } } }, FORM, ''],
+      [{}, FORM, ''],
+      [restated, [...FORM.slice(0, 2), data('/', { note: 'x', total: 2 })], 'x'],
+    ] as const) {
+      const { run, processor, reports, bridge } = page();
+      await run([snapshot(FORM)]);
+      const live = processor.surface('s')!;
+      live.dataModel.set('/note', 'typed');
+      await run({ end: null });
+      expect(bridge.trusted()).toBe(false);
+      await run([snapshot(next, 'a', more)]);
+      expect(processor.surface('s')!.dataModel.get('/note')).toBe(note);
+      expect(processor.surface('s') === live).toBe(note === 'typed');
+      // It is as good as a full paint: the page may ask for changes from here on.
+      expect(bridge.trusted()).toBe(true);
+      expect(reports).toEqual([]);
+    }
+  });
+
   const rebuilt: [string, unknown[]][] = [
     ['another catalog setting', [message('createSurface', { surfaceId: 's', sendDataModel: true, metadata: { extensions: { a: 1 } } })]],
     ['data that is not to be returned', [create('s', { metadata: { extensions: { a: 1 } } }), ...FORM.slice(1)]],

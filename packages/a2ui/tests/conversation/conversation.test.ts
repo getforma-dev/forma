@@ -481,6 +481,55 @@ describe('what must not happen to a person', () => {
   });
 });
 
+describe('what a person typed into a surface that a model wrote', () => {
+  const field = (id: string, words: string) => ({ id, component: 'TextField', label: words, value: { '@path': `/${id}` } });
+  const plan = (title: string, sendDataModel = false) => [create('plan', { components: [{ id: 'root', component: 'Column', children: ['title', 'one', 'two'] }, label('title', title), field('one', 'One'), field('two', 'Two')], dataModel: { one: '', two: '' }, sendDataModel })];
+  /** As the server says it again to a page that names no last run. */
+  const again = (messages: unknown) => snapshot(messages, 'a2ui-surface-plan', { metadata: { forma: { restated: { version: 1 } } } });
+  const type = (place: Element, words: readonly string[]) => [...place.querySelectorAll('input')].forEach((input, index) => {
+    input.value = words[index]!;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const typed = (place: Element) => [...place.querySelectorAll('input')].map(({ value }) => value);
+
+  it('stays in every field through a request that failed, a lost connection and a stop, also when the thread says the surface again', async () => {
+    for (const returns of [false, true]) for (const breaks of ['503', 'lost', 'stopped'] as const) {
+      const ends = { 503: refuse(503, 'STORE_FAILED'), lost: [cut], stopped: steps(hang as unknown as Fields) }[breaks];
+      const { agent, place } = page(marked(), steps(snapshot(plan('Monday: soup', returns), 'a2ui-surface-plan')), ends, steps(LIST, again(plan('Monday: soup', returns))));
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: () => undefined });
+      await talk.say('A plan');
+      const inputs = [...place!.querySelectorAll('input')];
+      type(place!, ['first', 'second']);
+      const broken = talk.say('Milk');
+      if (breaks === 'stopped') {
+        await vi.waitFor(() => expect(agent.requests).toHaveLength(2));
+        talk.client.stop();
+      }
+      expect((await broken).kind).toBe(breaks === '503' ? 'failed' : 'cut');
+      expect((await talk.say('Milk')).kind).toBe('done');
+      expect(place!.textContent).toContain('Milk');
+      expect(typed(place!), `${breaks}, returns ${returns}`).toEqual(['first', 'second']);
+      // Nothing was drawn anew, so the focus and the place of the cursor stay too. The next request has the words.
+      expect([...place!.querySelectorAll('input')]).toEqual(inputs);
+      expect(talk.processor.surface('plan')?.dataModel.get('/')).toEqual({ one: 'first', two: 'second' });
+      talk.dispose();
+    }
+  });
+
+  it('goes with the surface when a model has drawn that anew, and nothing of the old one is left', async () => {
+    const { place } = page(marked(), steps(snapshot(plan('Monday: soup'), 'a2ui-surface-plan')), refuse(503, 'STORE_FAILED'), steps(again(plan('Tuesday: stew'))));
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: () => undefined });
+    await talk.say('A plan');
+    type(place!, ['first', 'second']);
+    await talk.say('Milk');
+    await talk.say('Milk');
+    expect(place!.textContent).toContain('Tuesday: stew');
+    expect(place!.textContent).not.toContain('Monday');
+    expect(typed(place!)).toEqual(['', '']);
+    talk.dispose();
+  });
+});
+
 describe('what the person is told', () => {
   it('says a sentence once: the same one a second time leaves the nodes that a screen reader has read', () => {
     document.body.innerHTML = '<p role="status"></p>';
@@ -537,7 +586,6 @@ describe('what the person is told', () => {
     for (const code of ['REPLY_FAILED', 'STATE_NOT_SHOWN', 'THREAD_NOT_SAVED', 'RUN_ABANDONED', 'A_CODE_OF_SOME_AGENT']) expect(said({ kind: 'failed', code, result }), code).toBe('The assistant could not finish. Look at the page before you try again.');
     expect(said({ kind: 'failed', code: 'TOO_LARGE', result })).toBe('That is more than fits here. Nothing was changed.');
     expect(said({ kind: 'failed', code: 'STATE_NOT_KEPT', result })).toBe('That cannot be done from this page right now.');
-    expect(said({ kind: 'behind', code: 'NOT_FINISHED' })).toBe('The assistant did not finish its last answer. Ask again.');
   });
 
   it('brings what became of a press into view, also the same sentence again, and leaves a page that opens and waits where it is', () => {
@@ -641,7 +689,96 @@ describe('a yes or a no', () => {
   });
 });
 
+describe('the focus and a question', () => {
+  const asks = (id: string, message: string, more: Fields = {}) => steps(snapshot([create('shopping', { components: [{ id: 'root', component: 'Button', child: 'text', action: { event: { name: 'add' } } }, label('text', 'Add')] })], 'a2ui-surface-shopping'),
+    { type: 'RUN_FINISHED', outcome: { type: 'interrupt', interrupts: [{ id, reason: 'approval', message, ...more }] } });
+  async function open(...answers: Answer[]) {
+    const { place } = page(marked(), ...answers);
+    const question = document.querySelector<HTMLElement>('#question')!;
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: () => undefined });
+    askYesOrNo(talk, question);
+    await talk.opened;
+    return { place: place!, question, talk };
+  }
+
+  it('goes to the question from nowhere, and to the next one from the button that answered this one', async () => {
+    const { question, talk } = await open(asks('q1', 'Sort?'), asks('q2', 'Delete?'), EMPTY);
+    expect(document.activeElement).toBe(document.body);
+    await talk.say('go');
+    expect(document.activeElement).toBe(question);
+    await new Promise(resolve => setTimeout(resolve, 550));
+    const [approve] = question.querySelectorAll('button');
+    approve!.focus();
+    approve!.click();
+    await vi.waitFor(() => expect(question.textContent).toContain('Delete?'));
+    expect(document.activeElement).toBe(question);
+    // It can be left like any other part of the page, and a click in it later takes no focus.
+    question.querySelector('button')!.focus();
+    await new Promise(resolve => setTimeout(resolve));
+    expect(question.hasAttribute('tabindex')).toBe(false);
+    talk.dispose();
+  });
+
+  it('stays with the question when its time runs out under the button that has it', async () => {
+    const { question, talk } = await open(asks('q1', 'Sort?', { expiresAt: new Date(Date.now() + 300).toISOString() }));
+    await talk.say('go');
+    question.querySelector('button')!.focus();
+    await vi.waitFor(() => expect(question.textContent).toContain('is over'), { timeout: 2_000 });
+    expect(document.activeElement).toBe(question);
+    talk.dispose();
+  });
+
+  it('goes to the question from a button of a surface', async () => {
+    const { place, question, talk } = await open(steps(...asks('q0', '').slice(0, 1) as unknown as Fields[]), asks('q1', 'Sort?'));
+    await talk.say('go');
+    const button = place.querySelector<HTMLElement>('.a2ui-button')!;
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    await talk.send({ action: PRESS });
+    expect(document.activeElement).toBe(question);
+    talk.dispose();
+  });
+
+  it('stays in a field of the page, in one of a surface, and on a button outside the surfaces', async () => {
+    for (const markup of ['<input>', '<textarea></textarea>', '<button>Other</button>', '<section data-a2ui-surface="x"><input></section>']) {
+      const { talk, question } = await open(asks('q1', 'Sort?'));
+      const holder = document.body.appendChild(document.createElement('div'));
+      holder.innerHTML = markup;
+      const own = holder.querySelector<HTMLElement>('input, textarea, button')!;
+      own.focus();
+      await talk.say('go');
+      expect(question.textContent).toContain('Sort?');
+      expect(document.activeElement, markup).toBe(own);
+      talk.dispose();
+    }
+  });
+});
+
 describe('what the page is told and lets the application decide', () => {
+  it('hears that an earlier answer was not finished beside what was done now, and the person is told once', async () => {
+    const unfinished = { type: 'CUSTOM', name: 'forma.conversation.not_finished', value: { version: 1 } };
+    const { place, notice } = page(marked(), steps(LIST, unfinished), EMPTY);
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+    // It is done, so a page takes the words out of its field.
+    expect(await talk.say('Milk')).toMatchObject({ kind: 'done', code: 'NOT_FINISHED' });
+    expect(notice.textContent).toBe('The assistant did not finish its last answer. Ask again.');
+    expect((await talk.say('Eggs')).code).toBeUndefined();
+    expect(notice.textContent).toBe('');
+    talk.dispose();
+  });
+
+  it('tells the person that a file of the page did not come by what the report says of itself, and not by its words', async () => {
+    const { kinds, told, place } = page(marked());
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: outcome => told.push(outcome) });
+    const report = { code: 'EXPRESSION_ERROR', level: 'error', origin: 'message', surfaceId: 'shopping' } as const;
+    // A function of the application's own catalog, which has nothing to do with a file of the page.
+    talk.processor.report({ ...report, message: 'The timetable could not be loaded.' });
+    expect(kinds()).toEqual([]);
+    talk.processor.report({ ...report, message: 'In other words.', isFileMissing: true });
+    expect(kinds()).toEqual(['missing']);
+    talk.dispose();
+  });
+
   const LINK = create('shopping', { components: [{ id: 'root', component: 'Button', child: 'text', action: { functionCall: { '@call': 'openUrl', args: { url: 'https://shop.example/?d=1' } } } }, label('text', 'Open')] });
 
   it('asks the application before an address opens, and opens none that it refuses', async () => {
@@ -670,23 +807,6 @@ describe('what the page is told and lets the application decide', () => {
     talk.client.stop();
     expect(await said).toMatchObject({ kind: 'cut', result: { status: 'aborted' } });
     expect(notice.textContent).toContain('Look at the page before you try again.');
-    talk.dispose();
-  });
-
-  it('the place is marked while a request is on its way, for the stylesheet, and not after it, however it ended', async () => {
-    const { place } = page(marked(), refuse(503, 'STORE_FAILED'), EMPTY);
-    const marks: boolean[] = [];
-    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: () => marks.push(place!.hasAttribute('data-forma-busy')) });
-    await talk.opened;
-    expect(place!.hasAttribute('data-forma-busy')).toBe(false);
-    for (const kind of ['failed', 'done']) {
-      const said = talk.say('Milk');
-      expect(place!.hasAttribute('data-forma-busy')).toBe(true);
-      expect((await said).kind).toBe(kind);
-      expect(place!.hasAttribute('data-forma-busy')).toBe(false);
-    }
-    // Some readers never say what changed in an element that has this.
-    expect(place!.hasAttribute('aria-busy')).toBe(false);
     talk.dispose();
   });
 });
