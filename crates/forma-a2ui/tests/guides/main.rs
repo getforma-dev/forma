@@ -87,6 +87,44 @@ fn a_guide_leaves_no_line_out_of_the_middle_of_a_function() {
     assert!(left_out(&guide("if a > 1 {\n    return;\n}\n"), module).is_empty());
 }
 
+/// The blocks that would not be reached if they were pasted in below the ones before them: a block with a `return` stood
+/// earlier in the guide, this one stands above it in the module, and the paragraph before it does not say "above".
+fn out_of_order<'a>(guide: &'a str, module: &str) -> Vec<&'a str> {
+    let here = lines(module);
+    let mut lowest = 0;
+    let mut found = Vec::new();
+    let mut before = guide.split("\n```rust\n").next().unwrap_or_default();
+    for rest in guide.split("\n```rust\n").skip(1) {
+        let (block, after) = rest.split_once("\n```\n").expect("a block");
+        // A part of a function, and no whole one: those stand beside each other in any order.
+        let is_part = !block.contains("fn ");
+        let wanted = lines(block);
+        let at = here.windows(wanted.len()).position(|window| window == wanted).unwrap_or(0);
+        let says = before.trim_end().rsplit("\n\n").next().unwrap_or_default();
+        if is_part && at < lowest && !says.contains("above") {
+            found.push(block);
+        }
+        if is_part && block.contains("return ") {
+            lowest = lowest.max(at);
+        }
+        before = after;
+    }
+    found
+}
+
+#[test]
+fn a_block_that_stands_above_an_earlier_one_says_so() {
+    for (name, guide, module) in GUIDES {
+        assert_eq!(out_of_order(guide, module), Vec::<&str>::new(), "{name}: pasted in this order it is not reached");
+    }
+    let module = "fn one() {\n    first();\n    if no() {\n        return none();\n    }\n}\n";
+    let guide = |says: &str| {
+        format!("a\n```rust\nif no() {{\n    return none();\n}}\n```\nb\n\n{says}\n\n```rust\nfirst();\n```\n")
+    };
+    assert_eq!(out_of_order(&guide("Then:"), module), ["first();"]);
+    assert!(out_of_order(&guide("This stands above it:"), module).is_empty());
+}
+
 #[test]
 fn a_block_that_is_not_in_the_module_is_found() {
     let module = "fn one() {\n    two();\n}\n";

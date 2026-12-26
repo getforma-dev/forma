@@ -250,8 +250,25 @@ let draft = showing.entered.text("packing", "draft");
 Ok(list(showing.state, draft, showing.catalogs)?.into())
 ```
 
-The page needs no line for any of it: a press on a surface goes to the agent by itself. `turn.pressed("add")` is
-the press, if the request brings one of that name, with its values:
+The page needs no line for any of it: a press on a surface goes to the agent by itself. `turn.pressed("take_off")` is
+the press, if the request brings one of that name, with its values. So `reply` begins with the button of a row:
+
+```rust
+if let Some(press) = turn.pressed("take_off") {
+    // The name is what the page sent. One that is not on the list, or not any more, takes nothing off it.
+    let name = press.context.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
+    if let Some(at) = turn.state.things.iter().position(|thing| *thing == name) {
+        turn.state.things.remove(at);
+    }
+    return turn.show().await;
+}
+```
+
+What a context holds is what the page sent, so treat it as you treat any form: bound it, and decide whether this
+person may do what it asks. That goes for the name in a row too. The conversation knows that the thread offers such a
+button, and not for which rows, and an older page can send the name of a row that is gone. So look it up in the state.
+
+Then comes one more thing:
 
 ```rust
 // One more thing: typed into the field and sent with the button, or said in words.
@@ -267,23 +284,8 @@ if thing.is_empty() {
 Keep the last three lines. Add can be pressed with nothing in the field, and `reply` is also called for a press that
 the conversation has refused, because the thread does not offer that button any more. For such a press `turn.said()`
 and `turn.pressed(..)` give nothing, and `turn.refused()` says why. So whatever `reply` does without asking one of
-them is done for a refused press too.
-
-What a context holds is what the page sent, so treat it as you treat any form: bound it, and decide whether this
-person may do what it asks. That goes for the name that the button of a row brings. The conversation knows that the
-thread offers such a button, and not for which rows, and an older page can send the name of a row that is gone. So look
-it up in the state:
-
-```rust
-if let Some(press) = turn.pressed("take_off") {
-    // The name is what the page sent. One that is not on the list, or not any more, takes nothing off it.
-    let name = press.context.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
-    if let Some(at) = turn.state.things.iter().position(|thing| *thing == name) {
-        turn.state.things.remove(at);
-    }
-    return turn.show().await;
-}
-```
+them is done for a refused press too. The three lines also end `reply` for every other button, so what answers one
+stands above them.
 
 When the agent will not do what was asked, it says so with a code, and changes nothing:
 
@@ -339,7 +341,7 @@ it opens, is answered with `screen`, and `reply` is not called.
 ## A question before something is done
 
 What cannot be undone is asked first. `turn.ask` ends the run with the question, and the next request brings the
-answer:
+answer. Both stand above all the rest of `reply`:
 
 ```rust
 // The answer to the question below. Only a yes empties the list.
@@ -422,7 +424,7 @@ async fn forgotten(turn: &mut Turn<'_, Packer>) -> Result<(), Failed> {
 ```
 
 `USUAL` is `["Passport", "Charger", "Toothbrush"]`, and `basic` is `forma_a2ui::basic`. `reply` calls the
-function for one sentence, and takes the surface away for its button:
+function for one sentence, and takes the surface away for its button. Both stand above the lines for one more thing:
 
 ```rust
 if turn.said() == Some("what did I forget") {
