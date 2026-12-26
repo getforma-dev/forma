@@ -459,12 +459,15 @@ fn a_kit_of_one_catalog_tells_a_model_what_it_told_before_and_a_second_catalog_o
     // Everything else of the second catalog's text stands as it was generated.
     let own = DATA_TEXT.find("type Dataset = {").expect("its own type");
     let head = DATA_TEXT.find("## Types\n").expect("its types") + "## Types\n".len();
+    // Behind it stands the one sentence that the kit adds for this pair of catalogs.
+    let lacks =
+        "Unlike the components of the first catalog above, Figure and Table take no `weight`.\n";
     assert_eq!(
         added,
-        format!("{}{}", &DATA_TEXT[..head], &DATA_TEXT[own..])
+        format!("{}{}{lacks}", &DATA_TEXT[..head], &DATA_TEXT[own..])
     );
     assert!(
-        added.len() + 1_500 < DATA_TEXT.len(),
+        added.len() + 1_400 < DATA_TEXT.len(),
         "{} of {}",
         added.len(),
         DATA_TEXT.len()
@@ -488,6 +491,90 @@ fn a_kit_of_one_catalog_tells_a_model_what_it_told_before_and_a_second_catalog_o
             .map(Vec::len),
         Some(18)
     );
+}
+
+/// Every component of the Basic Catalog takes `weight`. Two of the three models wrote it for a `Figure` in a row
+/// too, in most of their answers, until the kit said that it is no setting of a figure.
+#[test]
+fn a_model_is_told_which_setting_of_every_component_of_the_first_catalog_the_second_lacks() {
+    let system = |kit: &ModelKit| {
+        let drawn = draw_with(kit, &mut page(kit), &ask("Draw."), Vec::new());
+        drawn.asked[0].system.clone()
+    };
+    let text = json!({ "$ref": "common_types.json#/$defs/DynamicString" });
+    let catalog = |id: &str, components: &[(&str, &[&str])]| -> (Value, &'static str) {
+        let component = |(name, settings): &(&str, &[&str])| {
+            let mut properties = json!({ "component": { "const": name } });
+            for setting in *settings {
+                properties[*setting] = text.clone();
+            }
+            (
+                (*name).to_owned(),
+                json!({ "type": "object", "properties": properties, "unevaluatedProperties": false }),
+            )
+        };
+        let components: serde_json::Map<String, Value> = components.iter().map(component).collect();
+        let document =
+            json!({ "protocolVersion": "1.0", "catalogId": id, "components": components });
+        (
+            document,
+            Box::leak(format!("Its \"catalogId\" is {}.\n", json!(id)).into_boxed_str()),
+        )
+    };
+    let kit_of = |first: &(Value, &'static str), second: &(Value, &'static str)| {
+        let kit =
+            ModelKit::new(&first.0, first.1).and_then(|kit| kit.with_catalog(&second.0, second.1));
+        kit.expect("two catalogs")
+    };
+    let first = catalog(
+        "urn:first",
+        &[
+            ("Box", &["text", "tone", "size"]),
+            ("Line", &["tone", "size"]),
+        ],
+    );
+    let second = catalog(
+        "urn:second",
+        &[
+            ("Badge", &["text", "tone"]),
+            ("Chip", &["size"]),
+            ("Dot", &[]),
+        ],
+    );
+    let told = system(&kit_of(&first, &second));
+    assert!(
+        told.ends_with(
+            "Its \"catalogId\" is \"urn:second\".\n\
+             Unlike the components of the first catalog above, Badge and Dot take no `size`.\n\
+             Unlike the components of the first catalog above, Chip and Dot take no `tone`.\n"
+        ),
+        "{told}"
+    );
+    assert!(
+        !told.contains("no `text`"),
+        "one component of the first catalog has no text either"
+    );
+    // One component is named alone, and a catalog that takes every such setting is told nothing.
+    let third = catalog(
+        "urn:third",
+        &[("Tag", &["tone"]), ("Pill", &["tone", "size"])],
+    );
+    assert!(system(&kit_of(&first, &third))
+        .ends_with("Unlike the components of the first catalog above, Tag takes no `size`.\n"));
+    let fourth = catalog("urn:fourth", &[("Pill", &["tone", "size", "more"])]);
+    assert!(system(&kit_of(&first, &fourth)).ends_with("Its \"catalogId\" is \"urn:fourth\".\n"));
+    // The settings of a catalog's only component are not those of every component, and nothing is said.
+    let alone = catalog("urn:alone", &[("Only", &["tone", "size"])]);
+    assert!(!system(&kit_of(&alone, &second)).contains("Unlike"));
+    // The other way round nothing is lacking: no setting is on every component of Forma Data.
+    let other_way =
+        ModelKit::new(&data(), DATA_TEXT).and_then(|kit| kit.with_catalog(&basic(), BASIC_TEXT));
+    assert!(!system(&other_way.expect("two catalogs")).contains("Unlike"));
+    // And the workshop's components have nothing in common that a figure lacks.
+    let workshop = ModelKit::new(&workshop(), WORKSHOP_TEXT)
+        .and_then(|kit| kit.with_catalog(&data(), DATA_TEXT));
+    assert!(!system(&workshop.expect("two catalogs")).contains("Unlike"));
+    assert_eq!(system(&kit()).matches("Unlike the components").count(), 1);
 }
 
 #[test]

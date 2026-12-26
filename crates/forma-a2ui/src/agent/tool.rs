@@ -181,6 +181,26 @@ fn definitions(sources: &[Source]) -> BTreeMap<String, Value> {
     all
 }
 
+/// The settings that each component of a catalog takes, by the component's name. `None` for a component that
+/// takes any setting.
+pub(super) fn settings(source: &Source) -> BTreeMap<&str, Option<BTreeSet<String>>> {
+    let mut schemas = Schemas {
+        document: &source.document,
+        functions: &BTreeSet::new(),
+        definitions: BTreeMap::new(),
+        waiting: Vec::new(),
+    };
+    let mut all = BTreeMap::new();
+    for name in source.catalog.components().keys() {
+        let component = schemas.component(name);
+        let closed = component["additionalProperties"] == json!(false);
+        let settings = component["properties"].as_object();
+        let settings = settings.map(|settings| settings.keys().cloned().collect());
+        all.insert(name.as_str(), settings.filter(|_| closed));
+    }
+    all
+}
+
 /// The name under `$defs` that a reference leads to.
 fn referred(reference: &Value) -> Option<&str> {
     reference.as_str()?.strip_prefix("#/$defs/")

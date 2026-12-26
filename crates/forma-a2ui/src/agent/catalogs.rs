@@ -4,11 +4,12 @@
 //! A model names a component and a function, and never a catalog. So no two catalogs of a kit may give one name to
 //! two things, and the kit knows from a name which catalog to write.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
 
+use super::tool::settings;
 use crate::pointer::join;
 use crate::{Catalog, CatalogError};
 
@@ -94,8 +95,54 @@ pub(super) fn told(sources: &[Source]) -> String {
             rest = after;
         }
         text.push_str(rest);
+        text.push_str(&not_taken(first, source));
     }
     text
+}
+
+/// One sentence for a further catalog whose components lack a setting that every component of the surface's
+/// catalog takes, such as the `weight` of the Basic Catalog. A model that has read it eighteen times writes it for
+/// the nineteenth component too.
+fn not_taken(surface: &Source, further: &Source) -> String {
+    let own =
+        |name: &&String| !name.starts_with('@') && !["id", "component"].contains(&name.as_str());
+    let of_surface = settings(surface);
+    let mut every: Option<BTreeSet<&String>> = None;
+    for taken in of_surface.values() {
+        // A component that takes anything has no setting that marks its catalog.
+        let Some(taken) = taken else {
+            return String::new();
+        };
+        let taken: BTreeSet<&String> = taken.iter().filter(own).collect();
+        every = Some(match every {
+            Some(every) => every.intersection(&taken).copied().collect(),
+            None => taken,
+        });
+    }
+    // The settings of one component alone are no settings of every one.
+    let every = every.filter(|_| of_surface.len() > 1).unwrap_or_default();
+    let of_further = settings(further);
+    let mut sentences = String::new();
+    for setting in every {
+        let lacks = |taken: &Option<BTreeSet<String>>| {
+            taken.as_ref().is_some_and(|taken| !taken.contains(setting))
+        };
+        let names = of_further.iter().filter(|(_, taken)| lacks(taken));
+        let names: Vec<&str> = names.map(|(name, _)| *name).collect();
+        let Some((last, before)) = names.split_last() else {
+            continue;
+        };
+        let names = if before.is_empty() {
+            (*last).to_owned()
+        } else {
+            format!("{} and {last}", before.join(", "))
+        };
+        let takes = if before.is_empty() { "takes" } else { "take" };
+        sentences.push_str(&format!(
+            "Unlike the components of the first catalog above, {names} {takes} no `{setting}`.\n"
+        ));
+    }
+    sentences
 }
 
 /// The types of a generated `instructions.md`, each with its lines: `type Name = ...`, and what is indented or
