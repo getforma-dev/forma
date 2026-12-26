@@ -2,6 +2,7 @@
 // that made it and the data it holds. What it shows is gallery.json. Nothing here is in the published package.
 import type { Interrupt } from '@getforma/ag-ui';
 import { renderInterrupts } from '../src/approvals.js';
+import { loadFormReader } from '../src/approvals/forms.js';
 import { basicCatalog, createBasicCatalog, plainText } from '../src/basic.js';
 import { MessageProcessor, renderStatuses, renderSurfaces, type A2uiReport, type UserAction } from '../src/index.js';
 
@@ -190,6 +191,8 @@ async function main(): Promise<void> {
   const current = query.get('page') ?? pageId(entries[0]!.page);
   const here = entries.filter(entry => pageId(entry.page) === current);
   const shown = new Map<string, Shown>();
+  // A form stands from the first paint on, so that two pictures of it are the same.
+  if (here.some(({ questions }) => questions)) await loadFormReader();
 
   const main = el('main', { class: 'g-main' }, el('h2', {}, here[0]?.page ?? 'No such page'), el('p', { class: 'g-count' }, `${here.length} ${here.length === 1 ? 'entry' : 'entries'}`));
   document.body.append(

@@ -2,6 +2,7 @@
 // text nodes and buttons into an element of the page's own, and every word of them can be replaced. A page that says
 // everything itself imports neither.
 import { selectAnswerable } from '@getforma/ag-ui';
+import { own } from '../engine/json.js';
 import type { Conversation, Outcome } from './index.js';
 
 const WORDS = {
@@ -65,12 +66,12 @@ const WITH_BUTTON: readonly Word[] = ['busy', 'cut', 'stopped', 'failed', 'broke
 export function tellPerson(element: Element, words: Partial<PersonWords> = {}): (outcome: Outcome) => void {
   const all = { ...WORDS, ...words };
   return ({ kind, code = '', status = 0, result }) => {
-    const own = Object.hasOwn(all.codes ?? {}, code) ? all.codes?.[code] : undefined;
+    const theirs = own(all.codes ?? {}, code);
     // The server has understood such a request and will not take it: every 4xx but a wait (408, 409, 429).
     const isRefusal = kind === 'failed' && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
-    const word: Word | undefined = kind === 'done' ? undefined : Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : isRefusal ? 'broken' : kind === 'refused' ? 'failed' : kind === 'failed' && result?.status === 'failed' ? 'stopped' : kind;
-    const sentence = own ?? (word && all[word]);
-    const hasButton = own === undefined && word !== undefined && WITH_BUTTON.includes(word);
+    const word: Word | undefined = kind === 'done' ? undefined : own(BY_CODE, code) ?? (isRefusal ? 'broken' : kind === 'refused' ? 'failed' : kind === 'failed' && result?.status === 'failed' ? 'stopped' : kind);
+    const sentence = theirs ?? (word && all[word]);
+    const hasButton = theirs === undefined && word !== undefined && WITH_BUTTON.includes(word);
     if (element.firstChild?.nodeValue === (sentence ?? null) && (element.childNodes.length > 1) === hasButton) return;
     if (sentence === undefined) return element.replaceChildren();
     const again = Object.assign(document.createElement('button'), { type: 'button', textContent: all.reload });

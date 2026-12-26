@@ -1,7 +1,10 @@
 // The part of JSON Schema that a form can ask for. docs/design/agent-ui/ARCHITECTURE.md, D38, has the table. A schema is
 // the agent's data: it is read to a fixed depth, and one with anything else in it gives no form.
-import { isObject, isPrototypeKey, jsonEquals, type Json } from '../engine/json.js';
-import { questionWords, type MessageKey, type Messages, type Values } from '../renderer/messages.js';
+//
+// A page loads this file with the first question that has a schema (D60). So it imports nothing but types, and forms.ts
+// hands it what it needs of the page.
+import type { Json } from '../engine/json.js';
+import type { MessageKey, Values } from '../renderer/messages.js';
 
 /** Properties of a schema, and options of one property. */
 const MAX_ENTRIES = 50;
@@ -9,6 +12,15 @@ const MAX_ENTRIES = 50;
 const MAX_LENGTH = 1_000;
 
 type Schema = Readonly<Record<string, unknown>>;
+/** What the page has already. */
+export interface Page {
+  /** What the package says to a person. */
+  say(key: MessageKey, values?: Values): string;
+  /** What a person can tell two texts apart by. */
+  seen(text: string): string;
+  /** Whether a name could reach an object's prototype. */
+  isPrototypeKey(name: string): boolean;
+}
 /** What came of an entry: a value for the answer, no value, or a sentence for the person. */
 export interface Entry { readonly value?: Json; readonly problem?: string }
 
@@ -45,30 +57,24 @@ const EMAIL = /^[^\s@.]+(?:\.[^\s@.]+)*@(?:[\p{L}\p{N}-]+\.)+[\p{L}\p{N}-]{2,}$/
 /** From the year 1000: a browser's control for a date may show an earlier one in another way, or not at all. */
 const DATE = /^([1-9]\d{3}-\d\d-\d\d)(T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d))?$/;
 
+const isObject = (value: unknown): value is Schema => value !== null && typeof value === 'object' && !Array.isArray(value);
+
 class Outside extends Error {}
 function need(isInside: unknown): asserts isInside {
   if (!isInside) throw new Outside();
 }
 
-/**
- * What a person can tell two texts apart by: without what shows nothing, and without the ways to write one letter. The
- * empty pattern of Braille is a sign to Unicode. Letters of two scripts that look alike, as the Latin and the Cyrillic a,
- * are still two. Of a longer text only the start counts: to normalize a run of marks takes the square of its length, and a
- * message may have a million of them.
- */
-export const seen = (text: string): string => text.slice(0, MAX_LENGTH).normalize('NFKC').toLowerCase().replace(/[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu, '');
-
 /** Whether two texts have the same letters and digits, as `delete_it` and "Delete It" have. */
-const isAgain = (text: string, name: string): boolean => {
+const isAgain = (text: string, name: string, { seen }: Page): boolean => {
   const [one, other] = [text, name].map(each => seen(each).replace(/[^\p{L}\p{M}\p{N}]/gu, ''));
   return one === other;
 };
 
-function textOf(value: unknown): string {
+function textOf(value: unknown, { seen }: Page): string {
   need(typeof value === 'string' && value.length <= MAX_LENGTH && seen(value) !== '');
   return value;
 }
-const noteOf = (value: unknown): string | undefined => (value === undefined ? undefined : textOf(value));
+const noteOf = (value: unknown, page: Page): string | undefined => (value === undefined ? undefined : textOf(value, page));
 
 function limitOf(value: unknown, isLength = false): number | undefined {
   need(value === undefined || (typeof value === 'number' && Number.isFinite(value) && (!isLength || (Number.isInteger(value) && value >= 0))));
@@ -85,7 +91,7 @@ const fits = (value: unknown, type: unknown): value is string | number | boolean
 type Option = readonly [label: string, value: Json | undefined];
 
 /** The options that `enum` or `oneOf` lists. No two look alike, or a person could not know which one they pick. */
-function optionsOf(schema: unknown): Option[] {
+function optionsOf(schema: unknown, page: Page): Option[] {
   keep(schema, '', ['enum', 'oneOf']);
   const { type, enum: values, oneOf } = schema;
   const list = oneOf ?? values;
@@ -93,10 +99,10 @@ function optionsOf(schema: unknown): Option[] {
   return list.map((each: unknown): Option => {
     if (oneOf === undefined) {
       need(fits(each, type));
-      return [textOf(String(each)), each];
+      return [textOf(String(each), page), each];
     }
     need(isObject(each) && Object.keys(each).every(key => key === 'const' || key === 'title') && fits(each.const, type));
-    return [textOf(each.title), each.const];
+    return [textOf(each.title, page), each.const];
   });
 }
 
@@ -106,25 +112,24 @@ const isDay = (day: string): boolean => {
   return !Number.isNaN(at) && new Date(at).toISOString().startsWith(day);
 };
 
-type Say = (key: MessageKey, values?: Values) => string;
-
 /** One type or null, as many generators write what may be left out. Where the property has to be there, what is left empty goes out as null. */
-function nullable(name: string, { anyOf, ...notes }: Schema, isRequired: boolean, say: Say): Field {
+function nullable(name: string, { anyOf, ...notes }: Schema, isRequired: boolean, page: Page): Field {
   need(Array.isArray(anyOf) && !Object.hasOwn(notes, 'type'));
-  const [one, ...others] = anyOf.filter(each => !jsonEquals(each, { type: 'null' })) as unknown[];
+  const [one, ...others] = anyOf.filter(each => !(isObject(each) && each.type === 'null' && Object.keys(each).length === 1)) as unknown[];
   need(isObject(one) && others.length === 0 && anyOf.length === 2 && !Object.hasOwn(one, 'anyOf'));
-  const field = fieldOf(name, { ...one, ...notes }, false, say);
+  const field = fieldOf(name, { ...one, ...notes }, false, page);
   return { ...field, read: entered => ({ ...(isRequired && { value: null }), ...field.read(entered) }) };
 }
 
 const areDistinct = (items: readonly unknown[]): boolean => new Set(items).size === items.length;
 
-function fieldOf(name: string, schema: unknown, isRequired: boolean, say: Say): Field {
-  need(isObject(schema) && !isPrototypeKey(textOf(name)));
-  if (Object.hasOwn(schema, 'anyOf')) return nullable(name, schema, isRequired, say);
+function fieldOf(name: string, schema: unknown, isRequired: boolean, page: Page): Field {
+  const { say, seen } = page;
+  need(isObject(schema) && !page.isPrototypeKey(textOf(name, page)));
+  if (Object.hasOwn(schema, 'anyOf')) return nullable(name, schema, isRequired, page);
   const { type, title = name, default: given } = schema;
-  const words = textOf(title);
-  const about = { name, title: words, description: noteOf(schema.description) };
+  const words = textOf(title, page);
+  const about = { name, title: words, description: noteOf(schema.description, page) };
   const label = isRequired ? words : say('optional', { label: words });
 
   const isList = type === 'array';
@@ -133,7 +138,7 @@ function fieldOf(name: string, schema: unknown, isRequired: boolean, say: Say): 
     if (!isListed) keep(schema, type as string);
     need(!isList || schema.uniqueItems === undefined || typeof schema.uniqueItems === 'boolean');
     // Yes and no, and not one box to tick: a box that nobody touched looks like an answer.
-    const options: Option[] = isList ? optionsOf(schema.items) : isListed ? optionsOf(schema) : [[say('yes'), true], [say('no'), false]];
+    const options: Option[] = isList ? optionsOf(schema.items, page) : isListed ? optionsOf(schema, page) : [[say('yes'), true], [say('no'), false]];
     if (!isList && !isRequired) options.push([say('none'), undefined]);
     need(areDistinct(options.map(([label]) => seen(label))) && areDistinct(options.map(([, value]) => value)));
     const keysOf = (values: readonly unknown[]): string[] => options.flatMap(([, value], index) => (values.includes(value) ? [String(index)] : []));
@@ -194,7 +199,7 @@ function fieldOf(name: string, schema: unknown, isRequired: boolean, say: Say): 
 }
 
 /** The form for a response schema, or undefined when something in it is outside of the subset. */
-export function formOf(schema: unknown, messages: Messages | undefined): Form | undefined {
+export function formOf(schema: unknown, page: Page): Form | undefined {
   try {
     keep(schema, 'object');
     const { type, title, description, properties = {}, required = [], additionalProperties = true } = schema;
@@ -202,10 +207,10 @@ export function formOf(schema: unknown, messages: Messages | undefined): Form | 
     const names = Object.keys(properties);
     const needed = new Set<unknown>(required);
     need(names.length <= MAX_ENTRIES && [...needed].every(name => typeof name === 'string' && Object.hasOwn(properties, name)));
-    const fields = names.map(name => fieldOf(name, properties[name], needed.has(name), (key, values) => questionWords(key, messages, values).text));
-    need(areDistinct(fields.map(field => seen(field.title))));
-    const notes = [noteOf(title), noteOf(description)].filter(note => note !== undefined);
-    return { fields, notes, isNamed: notes.length > 0 || fields.some(({ name, title, description = name }) => !isAgain(title, name) || !isAgain(description, name)) };
+    const fields = names.map(name => fieldOf(name, properties[name], needed.has(name), page));
+    need(areDistinct(fields.map(field => page.seen(field.title))));
+    const notes = [noteOf(title, page), noteOf(description, page)].filter(note => note !== undefined);
+    return { fields, notes, isNamed: notes.length > 0 || fields.some(({ name, title, description = name }) => !isAgain(title, name, page) || !isAgain(description, name, page)) };
   } catch (error) {
     if (error instanceof Outside) return undefined;
     throw error;

@@ -22,7 +22,8 @@ async function start(file: 'held' | 'gone' = 'held') {
     read();
     return actual;
   });
-  const { functions, MATCHER_PATIENCE } = await import('../../src/basic/functions.js');
+  const { functions } = await import('../../src/basic/functions.js');
+  const { FILE_PATIENCE } = await import('../../src/renderer/late-file.js');
   const engine: Engine = await import('../../src/engine.js');
   const { LATE } = await import('../../src/engine/dynamic.js');
   const support: Support = await import('../engine/support.js');
@@ -30,7 +31,7 @@ async function start(file: 'held' | 'gone' = 'held') {
   const page = (dataModel: Record<string, unknown> = {}) => support.startSurface({ dataModel }, { catalogs: [catalog], locale: 'en-US' });
   /** Until every turn that the file's arrival takes is over. The test runner brings a module in several of them. */
   const settled = async (): Promise<void> => { for (let turn = 0; turn < 10; turn += 1) await new Promise(resolve => setImmediate(resolve)); };
-  return { functions, MATCHER_PATIENCE, engine, LATE, support, page, asked, arrive: async () => { arrive(); await wasRead; await settled(); }, settled };
+  return { functions, FILE_PATIENCE, engine, LATE, support, page, asked, arrive: async () => { arrive(); await wasRead; await settled(); }, settled };
 }
 
 const zip = (path = '/zip'): object => ({ '@call': 'regex', args: { value: { '@path': path }, pattern: '^[0-9]{5}$' } });
@@ -203,14 +204,14 @@ describe('the file that reads a pattern', () => {
 
   it('that does not come in ten seconds is given up, and one that comes after that is still taken', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { engine: { evaluateChecks, resolveDynamic }, support: { evaluationOf, bind }, functions, MATCHER_PATIENCE, LATE, page, arrive, settled } = await start();
-    expect(MATCHER_PATIENCE).toBe(10_000);
+    const { engine: { evaluateChecks, resolveDynamic }, support: { evaluationOf, bind }, functions, FILE_PATIENCE, LATE, page, arrive, settled } = await start();
+    expect(FILE_PATIENCE).toBe(10_000);
     const { surface, model } = page({ zip: '1234' });
     const binding = bind(model, read => evaluateChecks([{ condition: zip(), message: 'Five digits.' }, { condition: zip('/other') }], evaluationOf(surface, { read, failed() {} })));
     const coming = functions.regex!.load!();
     let done = false;
     void coming!.then(() => { done = true; });
-    await vi.advanceTimersByTimeAsync(MATCHER_PATIENCE - 1);
+    await vi.advanceTimersByTimeAsync(FILE_PATIENCE - 1);
     expect([done, codeOf(() => resolveDynamic(zip(), evaluationOf(surface))), binding.value!.validationResults]).toEqual([false, LATE, [{ valid: false }, { valid: false }]]);
     await vi.advanceTimersByTimeAsync(1);
     expect(done).toBe(true);

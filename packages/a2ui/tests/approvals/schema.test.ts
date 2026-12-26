@@ -3,11 +3,15 @@ import Ajv from 'ajv/dist/2020.js';
 import formats from 'ajv-formats';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { worked } from '../../../ag-ui/tests/processor-time.js';
-import type { Json } from '../../src/engine/json.js';
-import { formOf, type Form } from '../../src/approvals/response-schema.js';
+import { seen } from '../../src/approvals/forms.js';
+import { formOf, type Form, type Page } from '../../src/approvals/response-schema.js';
+import { isPrototypeKey, type Json } from '../../src/engine/json.js';
+import { questionWords } from '../../src/renderer/messages.js';
 import { DONE, object, openPage } from './support.js';
 
 afterEach(() => { document.body.replaceChildren(); });
+/** What forms.ts hands over. */
+const PAGE: Page = { say: (key, values) => questionWords(key, undefined, values).text, seen, isPrototypeKey };
 const ajv = new Ajv({ strict: false });
 formats.default(ajv);
 
@@ -18,7 +22,7 @@ function answered(form: Form, entered: readonly (Json | undefined)[] = form.fiel
   return problems.length > 0 ? { problems } : { payload: Object.fromEntries(form.fields.flatMap(({ name }, index) => (read[index]!.value === undefined ? [] : [[name, read[index]!.value!]]))) };
 }
 const formFor = (schema: unknown): Form => {
-  const form = formOf(schema, undefined);
+  const form = formOf(schema, PAGE);
   if (!form) throw new Error(`no form for ${JSON.stringify(schema).slice(0, 200)}`);
   return form;
 };
@@ -157,7 +161,7 @@ const OUTSIDE: [string, unknown][] = [
 describe('outside of the subset', () => {
   it.each(OUTSIDE)('%s gives no form', (_name, schema) => {
     const begun = worked();
-    expect(formOf(schema, undefined)).toBeUndefined();
+    expect(formOf(schema, PAGE)).toBeUndefined();
     expect(worked() - begun).toBeLessThan(500);
     expect(({} as Record<string, unknown>).title).toBeUndefined();
   });
