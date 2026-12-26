@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createAgUiClient, selectSteps, steps } from '../../src/index.js';
-import { replayFetch } from '../../src/testing.js';
-import { FINISHED, REQUEST, STARTED, frame, respond } from '../support.js';
+import { scriptAgent } from '../../src/testing.js';
+import { FINISHED, REQUEST, STARTED, frame, respond, wire } from '../support.js';
 
 const start = (stepName: string, more = {}) => ({ type: 'STEP_STARTED', stepName, ...more });
 const finish = (stepName: string, more = {}) => ({ type: 'STEP_FINISHED', stepName, ...more });
 
 async function stepsAfter(...responses: unknown[][]) {
-  const client = createAgUiClient({ url: '/run', families: [steps()], fetch: replayFetch(...responses).fetch });
+  const client = createAgUiClient({ url: '/run', families: [steps()], fetch: scriptAgent(...responses).fetch });
   for (const [index] of responses.entries()) await client.run({ ...REQUEST, runId: `r${index}` });
   return selectSteps(client.store);
 }
@@ -38,6 +38,6 @@ describe('steps', () => {
     const failed = [STARTED, start('a'), { type: 'RUN_ERROR', message: 'x' }];
     expect(await stepsAfter(failed)).toEqual([{ name: 'a', open: false }]);
     expect(await stepsAfter([...failed, STARTED, start('b')])).toEqual([{ name: 'b', open: true }]);
-    expect(await stepsAfter([STARTED, start('a'), finish('a'), FINISHED], [])).toEqual([]);
+    expect(await stepsAfter([STARTED, start('a'), finish('a'), FINISHED], wire())).toEqual([]);
   });
 });

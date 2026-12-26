@@ -18,22 +18,33 @@ publish = false
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json.workspace = true
+# `float_roundtrip`: a number that a page sends back is the one that was sent. Without it one sum in twelve is its neighbour.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 # Only behind the `axum` feature, and only what a response body needs.
 axum = { version = "0.8", default-features = false, optional = true }
 futures-core = { version = "0.3", default-features = false, optional = true }
 tokio = { version = "1.37", default-features = false, features = ["rt", "sync", "time"], optional = true }
+# Only behind the `testing` feature: the trait that a router is called by. Axum has it already.
+tower-service = { version = "0.3", optional = true }
 
 [features]
 default = []
 # A run as an Axum response, through a bounded channel.
 axum = ["dep:axum", "dep:futures-core", "dep:tokio"]
+# A page for the tests of a handler. Not for a release build.
+testing = ["axum", "dep:tower-service"]
 
 [dev-dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 tokio = { version = "1.37", features = ["macros", "net", "rt-multi-thread", "test-util"] }
 futures-core = { version = "0.3", default-features = false }
 tower = { version = "0.5", features = ["util"] }
+# The README hands audit records to it.
+tracing.workspace = true
+
+[[test]]
+name = "audit"
+required-features = ["axum"]
 
 [[test]]
 name = "backpressure"
@@ -52,6 +63,10 @@ name = "cross_site"
 required-features = ["axum"]
 
 [[test]]
+name = "fuzz"
+required-features = ["axum"]
+
+[[test]]
 name = "input"
 required-features = ["axum"]
 
@@ -65,7 +80,11 @@ required-features = ["axum"]
 
 [[test]]
 name = "readme"
-required-features = ["axum"]
+required-features = ["testing"]
+
+[[test]]
+name = "testing"
+required-features = ["testing"]
 
 [[test]]
 name = "replay"

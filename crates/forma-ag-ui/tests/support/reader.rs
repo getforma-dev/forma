@@ -27,6 +27,8 @@ pub(crate) struct Reader {
     results: BTreeSet<String>,
     state: Value,
     activities: BTreeMap<String, (Value, Value)>,
+    /// The text of each message and the arguments of each call, by `text/id` and `call/id`.
+    texts: BTreeMap<String, String>,
 }
 
 fn text<'a>(event: &'a Value, name: &str) -> &'a str {
@@ -47,11 +49,49 @@ impl Reader {
             results: BTreeSet::new(),
             state,
             activities: BTreeMap::new(),
+            texts: BTreeMap::new(),
         }
     }
 
     pub(crate) fn is_over(&self) -> bool {
         matches!(self.phase, "finished" | "failed")
+    }
+
+    /// The state the page has now.
+    #[allow(dead_code)] // not every test asks
+    pub(crate) fn state(&self) -> &Value {
+        &self.state
+    }
+
+    /// The text of a message (`text/id`) or the arguments of a call (`call/id`) that the page has been sent.
+    #[allow(dead_code)]
+    pub(crate) fn shown(&self, key: &str) -> Option<&str> {
+        self.texts.get(key).map(String::as_str)
+    }
+
+    /// Every text that [`Reader::shown`] gives, by its key.
+    #[allow(dead_code)]
+    pub(crate) fn texts(&self) -> &BTreeMap<String, String> {
+        &self.texts
+    }
+
+    /// The content of each activity the page has now, by its id.
+    #[allow(dead_code)]
+    pub(crate) fn activities(&self) -> BTreeMap<&str, &Value> {
+        let activities = self.activities.iter();
+        activities
+            .map(|(id, (_, content))| (id.as_str(), content))
+            .collect()
+    }
+
+    /// The page has this message or activity from before the stream.
+    #[allow(dead_code)]
+    pub(crate) fn has(&mut self, message: &Value) {
+        if text(message, "role") == "activity" {
+            self.place(message);
+        } else {
+            self.write_down(message);
+        }
     }
 
     /// Reads one event off the wire. After an `Err` the stream is broken.
@@ -311,15 +351,21 @@ impl Reader {
                 return Err(format!("{key} reopened as something else"));
             }
         }
+        if !key.starts_with("step/") {
+            self.texts.entry(key.clone()).or_default();
+        }
         self.open.insert(key.clone(), event.clone());
         self.seen.insert(key, event.clone());
         Ok(())
     }
 
-    fn continued(&self, key: &str, event: &Value) -> Result<(), String> {
+    fn continued(&mut self, key: &str, event: &Value) -> Result<(), String> {
         let start = self.open.get(key).ok_or(format!("{key} is not open"))?;
         if !event["subagentRunId"].is_null() && event["subagentRunId"] != start["subagentRunId"] {
             return Err(format!("{key} has another owner"));
+        }
+        if let Some(shown) = self.texts.get_mut(key) {
+            shown.push_str(text(event, "delta"));
         }
         Ok(())
     }
@@ -334,13 +380,25 @@ impl Reader {
         if messages.iter().any(|message| message["role"] == "activity") {
             self.activities.clear();
         }
+        self.texts.clear();
+        // Of two with one id a page keeps the last, in the place of the first.
+        let mut once: Vec<&Value> = Vec::new();
+        for message in messages {
+            match once.iter_mut().find(|known| known["id"] == message["id"]) {
+                Some(known) => *known = message,
+                None => once.push(message),
+            }
+        }
+        for message in once {
+            if message["role"] != "activity" {
+                self.write_down(message);
+            }
+        }
         for message in messages {
             let id = text(message, "id").to_owned();
             let role = text(message, "role");
             if role == "activity" {
-                let owner = message["subagentRunId"].clone();
-                self.activities
-                    .insert(id, (owner, message["content"].clone()));
+                self.place(message);
                 continue;
             }
             self.activities.remove(&id);
@@ -365,36 +423,138 @@ impl Reader {
         }
         Ok(())
     }
+
+    fn place(&mut self, activity: &Value) {
+        let owner = activity["subagentRunId"].clone();
+        let content = activity["content"].clone();
+        let id = text(activity, "id").to_owned();
+        self.activities.insert(id, (owner, content));
+    }
+
+    /// No conversation keeps a result without a call before it.
+    fn write_down(&mut self, message: &Value) {
+        let call = format!("call/{}", text(message, "toolCallId"));
+        if message["role"] == "tool" && !self.texts.contains_key(&call) {
+            return;
+        }
+        self.texts.extend(texts_of(message));
+    }
 }
 
-/// The part of JSON Patch the tests send: members, whole values, and `-`.
-fn patched(document: &Value, patch: &Value) -> Result<Value, String> {
+/// The texts of a message, by the keys of [`Reader::shown`].
+pub(crate) fn texts_of(message: &Value) -> Vec<(String, String)> {
+    let own = format!("text/{}", text(message, "id"));
+    let mut texts = vec![(own, text(message, "content").to_owned())];
+    for call in message["toolCalls"].as_array().into_iter().flatten() {
+        let arguments = text(&call["function"], "arguments").to_owned();
+        texts.push((format!("call/{}", text(call, "id")), arguments));
+    }
+    texts
+}
+
+/// What RFC 6902 makes of a document, written from its text: the plainest way, on a copy. No path may go
+/// through a prototype key (docs/design/agent-ui/SECURITY.md, AS-18).
+pub(crate) fn patched(document: &Value, patch: &Value) -> Result<Value, String> {
     let mut next = document.clone();
     for operation in patch.as_array().unwrap() {
-        let path = text(operation, "path");
-        let value = operation["value"].clone();
-        if path.is_empty() {
-            match text(operation, "op") {
-                "add" | "replace" => next = value,
-                op => return Err(format!("{op} at the root")),
-            }
-            continue;
+        let (path, from) = (text(operation, "path"), text(operation, "from"));
+        let mut names = path.split('/').chain(from.split('/'));
+        if names.any(|name| ["__proto__", "constructor", "prototype"].contains(&name)) {
+            return Err("a prototype key".into());
         }
-        let (parent, name) = path.rsplit_once('/').unwrap();
-        let parent = next.pointer_mut(parent).ok_or("no such parent")?;
-        if let (Some(list), "-") = (parent.as_array_mut(), name) {
-            list.push(value);
-            continue;
-        }
-        let object = parent.as_object_mut().ok_or("no such parent")?;
-        let known = object.contains_key(name);
+        let there = |document: &Value, path: &str| {
+            let is_index = |name: &str| name == "0" || !name.starts_with(['0', '+']);
+            let (parent, name) = path.rsplit_once('/').unwrap_or_default();
+            let in_list = document.pointer(parent).is_some_and(Value::is_array);
+            let found = document
+                .pointer(path)
+                .filter(|_| !in_list || is_index(name));
+            found.cloned().ok_or_else(|| format!("nothing at {path}"))
+        };
         match text(operation, "op") {
-            "add" => drop(object.insert(name.to_owned(), value)),
-            "replace" if known => drop(object.insert(name.to_owned(), value)),
-            "remove" if known => drop(object.remove(name)),
-            "test" if known && object[name] == value => {}
+            "add" => add(&mut next, path, operation["value"].clone())?,
+            "remove" => remove(&mut next, path)?,
+            "replace" if path.is_empty() => next = operation["value"].clone(),
+            "replace" => {
+                there(&next, path)?;
+                *next.pointer_mut(path).unwrap() = operation["value"].clone();
+            }
+            "move" => {
+                let value = there(&next, from)?;
+                if path.starts_with(&format!("{from}/")) {
+                    return Err("a value moves into itself".into());
+                }
+                if path != from {
+                    remove(&mut next, from)?;
+                    add(&mut next, path, value)?;
+                }
+            }
+            "copy" => {
+                let value = there(&next, from)?;
+                add(&mut next, path, value)?;
+            }
+            "test" if equal(&there(&next, path)?, &operation["value"]) => {}
             op => return Err(format!("{op} does not apply")),
         }
     }
     Ok(next)
+}
+
+fn add(document: &mut Value, path: &str, value: Value) -> Result<(), String> {
+    let Some((parent, name)) = path.rsplit_once('/') else {
+        *document = value;
+        return Ok(());
+    };
+    match document.pointer_mut(parent) {
+        Some(Value::Object(object)) => {
+            object.insert(name.replace("~1", "/").replace("~0", "~"), value);
+        }
+        Some(Value::Array(list)) if name == "-" => list.push(value),
+        Some(Value::Array(list)) => {
+            let at = name
+                .parse()
+                .ok()
+                .filter(|at: &usize| at.to_string() == name);
+            let at = at.filter(|at| *at <= list.len()).ok_or("no such place")?;
+            list.insert(at, value);
+        }
+        _ => return Err("no such parent".into()),
+    }
+    Ok(())
+}
+
+fn remove(document: &mut Value, path: &str) -> Result<(), String> {
+    let (parent, name) = path.rsplit_once('/').ok_or("the whole cannot go")?;
+    match document.pointer_mut(parent) {
+        Some(Value::Object(object)) => object
+            .remove(&name.replace("~1", "/").replace("~0", "~"))
+            .map(drop),
+        Some(Value::Array(list)) => {
+            let at = name
+                .parse()
+                .ok()
+                .filter(|at: &usize| at.to_string() == name);
+            at.filter(|at| *at < list.len())
+                .map(|at| drop(list.remove(at)))
+        }
+        _ => None,
+    }
+    .ok_or_else(|| format!("nothing at {path}"))
+}
+
+/// Numbers are equal by value.
+fn equal(one: &Value, other: &Value) -> bool {
+    match (one, other) {
+        (Value::Number(one), Value::Number(other)) => {
+            one == other || one.as_f64() == other.as_f64()
+        }
+        (Value::Array(one), Value::Array(other)) => {
+            one.len() == other.len() && one.iter().zip(other).all(|(one, other)| equal(one, other))
+        }
+        (Value::Object(one), Value::Object(other)) => {
+            let same = |(name, value)| other.get(name).is_some_and(|other| equal(value, other));
+            one.len() == other.len() && one.iter().all(same)
+        }
+        _ => one == other,
+    }
 }

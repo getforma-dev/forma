@@ -1,0 +1,33 @@
+{
+  "other": "https://example.com/catalogs/other",
+  "components": [
+    {"id": "root", "component": "Column", "children": ["bare", "nothing", "said", "unsaid", "null", "empty", "foreign", "same"]},
+    {"id": "bare", "component": "Button", "child": "bare_word", "action": {"event": {"name": "leave"}}},
+    {"id": "bare_word", "component": "Text", "text": "Press"},
+    {"id": "nothing", "component": "Button", "child": "nothing_word", "action": {"event": {"name": "hold", "context": {"seat": {"@path": "/seat"}, "why": {"@path": "/why"}, "note": {"@path": "/note"}, "more": {"why": {"@path": "/why"}, "seat": {"@path": "/seat"}}, "list": [{"@path": "/why"}, {"@path": "/seat"}]}}}},
+    {"id": "nothing_word", "component": "Text", "text": "Press"},
+    {"id": "said", "component": "Button", "child": "said_word", "action": {"event": {"name": "hold", "context": {}, "userMessage": {"@path": "/words"}}}},
+    {"id": "said_word", "component": "Text", "text": "Press"},
+    {"id": "unsaid", "component": "Button", "child": "unsaid_word", "action": {"event": {"name": "hold", "context": {}, "userMessage": {"@path": "/why"}}}},
+    {"id": "unsaid_word", "component": "Text", "text": "Press"},
+    {"id": "null", "component": "Button", "child": "null_word", "action": {"event": {"name": "hold", "context": {}, "userMessage": {"@path": "/note"}}}},
+    {"id": "null_word", "component": "Text", "text": "Press"},
+    {"id": "empty", "component": "Button", "child": "empty_word", "action": {"event": {"name": "hold", "context": {}, "userMessage": {"@path": "/empty"}}}},
+    {"id": "empty_word", "component": "Text", "text": "Press"},
+    {"id": "foreign", "component": "Button", "child": "foreign_word", "@catalogId": "https://example.com/catalogs/other", "action": {"event": {"name": "hold", "context": {"seat": {"@path": "/seat"}}}}},
+    {"id": "foreign_word", "component": "Text", "text": "Press"},
+    {"id": "same", "component": "Button", "child": "same_word", "@catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json", "action": {"event": {"name": "hold", "context": {"seat": {"@path": "/seat"}}}}},
+    {"id": "same_word", "component": "Text", "text": "Press"}
+  ],
+  "dataModel": {"seat": "A1", "note": null, "empty": "", "words": "Hold it."},
+  "actions": [
+    {"name": "leave", "surfaceId": "surface", "sourceComponentId": "bare", "context": {}},
+    {"name": "hold", "surfaceId": "surface", "sourceComponentId": "nothing", "context": {"seat": "A1", "note": null, "more": {"seat": "A1"}, "list": [null, "A1"]}},
+    {"name": "hold", "surfaceId": "surface", "sourceComponentId": "said", "userMessage": "Hold it.", "context": {}},
+    {"name": "hold", "surfaceId": "surface", "sourceComponentId": "unsaid", "context": {}},
+    {"name": "hold", "surfaceId": "surface", "sourceComponentId": "null", "context": {}},
+    {"name": "hold", "surfaceId": "surface", "sourceComponentId": "empty", "context": {}},
+    {"name": "hold", "surfaceId": "surface", "sourceComponentId": "foreign", "catalogId": "https://example.com/catalogs/other", "context": {"seat": "A1"}},
+    {"name": "hold", "surfaceId": "surface", "sourceComponentId": "same", "context": {"seat": "A1"}}
+  ]
+}

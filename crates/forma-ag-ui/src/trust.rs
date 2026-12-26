@@ -9,6 +9,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
+use crate::audit::RunAudit;
 use crate::input::MAX_ID;
 use crate::interrupt::Answer;
 use crate::patch;
@@ -452,7 +453,8 @@ fn free_id(
         return Err(Rejection::TooComplex);
     }
     let has_id = |message| id_of(message) == Some(id);
-    if thread.message(id).is_some() || new.iter().any(has_id) || words.contains(id) {
+    let is_taken = thread.message(id).is_some() || thread.has_activity(id);
+    if is_taken || new.iter().any(has_id) || words.contains(id) {
         return Err(Rejection::MessageIdUsed);
     }
     Ok(())
@@ -594,6 +596,8 @@ pub struct TrustedInput {
     pub(crate) last_state: Option<Value>,
     /// Whether the page has all that was said, by a run that came to its end.
     pub(crate) page_is_current: bool,
+    /// Where its run is on record, if the endpoint has an audit log.
+    pub(crate) audit: Option<RunAudit>,
 }
 
 /// What stands for the result of a call that has none, in

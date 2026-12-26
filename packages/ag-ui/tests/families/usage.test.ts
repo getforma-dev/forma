@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createAgUiClient, selectUsage, usage, type TokenUsage } from '../../src/index.js';
-import { replayFetch } from '../../src/testing.js';
+import { scriptAgent } from '../../src/testing.js';
+import { worked } from '../processor-time.js';
 import { FINISHED, REQUEST, STARTED, frame, respond } from '../support.js';
 
 const finished = (...entries: TokenUsage[]) => ({ ...FINISHED, usage: entries });
@@ -40,9 +41,9 @@ describe('token usage', () => {
   });
 
   it('50,000 entries of one model in one event take well under a second', async () => {
-    const began = performance.now();
+    const began = worked();
     const counted = await read(finished(...Array.from({ length: 50_000 }, () => ({ totalTokens: 1 }))));
-    const took = performance.now() - began;
+    const took = worked() - began;
     expect(counted).toEqual({ entries: [{ totalTokens: 50_000 }], total: { totalTokens: 50_000 } });
     // The whole run takes about 100 ms, and 400 on a slow machine. Copying the group for each entry takes 5 seconds on a fast one.
     expect(took).toBeLessThan(2_000);
@@ -58,7 +59,7 @@ describe('token usage', () => {
 
   it('is that of the last run, and starts anew with each request', async () => {
     const second = [STARTED, finished(LARGE), { ...STARTED, runId: 'r2' }, { ...finished(SMALL), runId: 'r2' }];
-    const client = createAgUiClient({ url: '/run', families: [usage()], fetch: replayFetch([STARTED, finished(LARGE)], second, [STARTED]).fetch });
+    const client = createAgUiClient({ url: '/run', families: [usage()], fetch: scriptAgent([STARTED, finished(LARGE)], second, [STARTED]).fetch });
     const totals: (number | undefined)[] = [];
     for (const runId of ['r1', 'r2', 'r3']) {
       await client.run({ ...REQUEST, runId });

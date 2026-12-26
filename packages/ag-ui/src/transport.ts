@@ -1,5 +1,6 @@
 import { ReaderError, messageOf } from './failure.js';
 import type { Message, RunAgentInput } from './generated/types.js';
+import { isContainer } from './json.js';
 import type { Limits } from './limits.js';
 import { placeMissing } from './messages.js';
 import type { RunFailure } from './store.js';
@@ -11,15 +12,25 @@ export type RunRequest = Omit<RunAgentInput, 'protocolVersion'>;
 // The standard forbids sending an activity: it is what the page draws, not what was said.
 const isSent = (message: Message | null | undefined): boolean => message?.role !== 'activity';
 
+/** Where Forma's own members of a request are. */
+interface Additions { readonly forma?: object }
+
 /**
- * The request with what the families offer. What the caller set wins, except that messages add up.
+ * The request with what the families offer. What the caller set wins, except that messages add up, and so do the
+ * members of `forwardedProps.forma`.
  * `enforce` holds the caller's part to the standard before anything reads it, and then the whole.
  */
 export function buildInput(request: RunRequest, offers: readonly Partial<RunAgentInput>[], enforce: (input: unknown) => RunAgentInput): RunAgentInput {
   const { messages: own } = request;
   let input = enforce({ ...request, messages: Array.isArray(own) ? own.filter(isSent) : own, protocolVersion: AG_UI_PROTOCOL_VERSION });
-  for (const { messages = [], ...offer } of offers) {
+  for (const { messages = [], forwardedProps: ours, ...offer } of offers) {
+    const own = input.forwardedProps ?? {};
     input = { ...offer, ...input, messages: placeMissing(input.messages, messages.filter(isSent)) };
+    // Both may have something to say under `forma`. What is no object is the caller's alone.
+    if (ours && isContainer(own) && !Array.isArray(own)) {
+      const { forma = {} } = own as Additions;
+      if (isContainer(forma)) input.forwardedProps = { ...own, forma: { ...(ours as Additions).forma, ...forma } };
+    }
   }
   return enforce(input);
 }

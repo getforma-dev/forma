@@ -46,15 +46,18 @@ function refuse([extra]: ReadonlySet<Element>): void {
 function describe(positions: readonly Position[], inside: Element, inDialogs: Set<Element>): ViewNode[] {
   const elements = new Set(elementsIn(inside));
   const found = positions.map(position => {
-    const { start } = position;
+    let { start } = position;
     // A position that its component took down keeps its last instances. They have left the page, and one that failed never was on it.
     const instances = position().filter(({ released, state }) => !released || state === 'failed');
     let last = start;
     const nodes = instances.map(({ componentId: id, type, state, scope, positions }): ViewNode => {
       const node: ViewNode = { id, state, ...(scope.index !== undefined && { index: scope.index }), ...(type !== undefined && { type }) };
       if (state !== 'resolved') return node;
+      // A tree that took over a server's nodes knows no comment to start from, because core hands none out. Its first
+      // component is then the first one of that id that no position has claimed yet.
+      if (start == null) last = start = [...elements, ...inDialogs].find(element => element.getAttribute(ID) === id);
       // Over comments, and what stands in for the others.
-      do last = last?.nextSibling; while (last && !(last instanceof Element && last.hasAttribute(ID)));
+      else do last = last?.nextSibling; while (last && !(last instanceof Element && last.hasAttribute(ID)));
       if (!(last instanceof Element) || last.getAttribute(ID) !== id) throw new Error(`"${id}" is not on the page where it should be`);
       if (!elements.delete(last) && !inDialogs.delete(last)) throw new Error(`"${id}" is on the page in another component`);
       if (positions.size === 0) return { ...node, element: last, text: last.textContent };

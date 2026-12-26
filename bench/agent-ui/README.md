@@ -15,7 +15,7 @@ npm run bench:agent-ui -- --dry --rounds=1 --runs=5 --out=/tmp/result.json   # a
 npm run bench:agent-ui -- --check   # only whether all show the same picture
 ```
 
-The first run installs the other renderers into `contestants/node_modules`, which git ignores, exactly as `contestants/package-lock.json` has them and with install scripts off. No `package.json` of a published package names them. None of their code runs in Node: esbuild reads it, and headless Chrome runs it in a page that can reach nothing but the small server of the benchmark. CI tests the rule and the trace, and never runs the benchmark.
+The first run installs the other renderers into `contestants/node_modules`, which git ignores, exactly as `contestants/package-lock.json` has them and with install scripts off. No `package.json` of a published package names them, and they are development dependencies here. Their versions are the ones that were measured, so a security alert for one of them is not answered with an update: it can concern whoever runs this benchmark, and nobody else. None of their code runs in Node: esbuild reads it, and headless Chrome runs it in a page that can reach nothing but the small server of the benchmark. CI tests the rule and the trace, and never runs the benchmark.
 
 ## Who is compared
 

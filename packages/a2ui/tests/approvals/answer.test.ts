@@ -5,7 +5,8 @@ import { h } from '@getforma/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createBasicCatalog } from '../../src/basic.js';
 import type { ComponentImplementation } from '../../src/index.js';
-import { APPROVED, BROKEN, DONE, ask, object, openPage, told, type Asked } from './support.js';
+import { cut, refuse } from '../../../ag-ui/src/testing.js';
+import { APPROVED, BROKEN, DONE, ask, held, object, openPage, told, type Asked } from './support.js';
 
 afterEach(() => { document.body.replaceChildren(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
@@ -14,7 +15,7 @@ it('a yes to a question without a schema is resolved without a payload, and a no
     const page = openPage();
     await page.asks({ id: 'i', message: 'Delete the spring report?' });
     expect(page.host.textContent).toContain('Delete the spring report?');
-    page.replies.push([DONE]);
+    page.answer([DONE]);
     page.press(press);
     await vi.waitFor(() => expect(page.sent()).toEqual([entry]));
     await vi.waitFor(() => expect(page.sentence()).toBe('Your answer was sent.'));
@@ -33,7 +34,7 @@ it('the entries go out as the schema has them, and the form is gone once the run
   page.pick(3, 'fish');
   page.pick(4, 'Tuesday');
   let finish!: (events: object[]) => void;
-  page.replies.push({ hold: new Promise(resolve => { finish = resolve; }) });
+  page.answer(held(new Promise(resolve => { finish = resolve; })));
   page.press('Send');
   expect(page.sentence()).toBe('Your answer is being sent.');
   await vi.waitFor(() => expect(page.sentence()).toBe('Your answer was sent.'));
@@ -61,7 +62,7 @@ it('an entry that does not fit is not sent, and the field says why until it is r
   page.press('Send');
   expect(page.requests).toHaveLength(1);
   page.type(1, '4');
-  page.replies.push([DONE]);
+  page.answer([DONE]);
   page.press('Send');
   await vi.waitFor(() => expect(page.sent()).toEqual([{ interruptId: 'i', status: 'resolved', payload: { mail: 'ada@example.com', seats: 4, meal: 'fish' } }]));
 });
@@ -89,7 +90,7 @@ it('no button looks as if it did nothing when a form comes or changes, only whil
   page.press('Approve');
   expect([page.presses(), states()]).toEqual([['Change'], [null, null, null]]);
   await page.settle();
-  page.replies.push({ hold: Promise.resolve([DONE]), before: new Promise(resolve => setTimeout(resolve, 50)) });
+  page.answer(async () => { await new Promise(resolve => setTimeout(resolve, 50)); return [DONE]; });
   page.press('Approve', 1);
   expect(states()).toEqual(['true', 'true', 'true']);
   await vi.waitFor(() => expect(page.sentence()).toBe('Your answer was sent.'));
@@ -136,31 +137,31 @@ it('a button of the application that looks at no check cannot send twice either,
 it('the second click of a double click does not answer the question that comes next', async () => {
   const page = openPage();
   await page.asks({ id: 'i', message: 'Rename it?' });
-  page.replies.push([ask({ id: 'j', message: 'Delete everything?' })]);
+  page.answer([ask({ id: 'j', message: 'Delete everything?' })]);
   page.press('Approve');
   await vi.waitFor(() => expect(page.host.textContent).toContain('Delete everything?'));
   page.press('Approve');
   await Promise.resolve();
   expect(page.requests).toHaveLength(2);
   await page.settle();
-  page.replies.push([DONE]);
+  page.answer([DONE]);
   page.press('Approve');
   await vi.waitFor(() => expect(page.sent()).toEqual([{ interruptId: 'j', status: 'resolved' }]));
 });
 
 it('when the run fails the form stands again with what was entered, before and after the run has begun', async () => {
-  for (const reply of [undefined, { status: 503, code: 'BUSY' }, [BROKEN]] as const) {
+  for (const reply of [undefined, () => refuse(503, 'BUSY'), [BROKEN]] as const) {
     const page = openPage();
     await page.asks({ id: 'i', message: 'Book it?', responseSchema: object({ name: { type: 'string' }, window: { type: 'boolean' } }, ['name', 'window']) });
     page.type(0, 'Ada');
     page.pick(1, 'Yes');
-    if (reply) page.replies.push(reply);
+    if (reply) page.answer(reply);
     page.press('Send');
     await vi.waitFor(() => expect(page.sentence()).toBe('This did not work. You can send your answer again.'));
     expect(page.frames()).toHaveLength(1);
     expect(page.field(0).querySelector('input')?.value).toBe('Ada');
     const first = page.sent();
-    page.replies.push([DONE]);
+    page.answer([DONE]);
     await page.settle();
     page.press('Send');
     await vi.waitFor(() => expect(page.requests).toHaveLength(3));
@@ -187,7 +188,7 @@ it('several questions are sent together, each with its own answer, and one that 
   // The first one is open again, so nothing has left.
   expect(page.requests).toHaveLength(1);
   await page.settle();
-  page.replies.push([BROKEN], [DONE]);
+  page.answer([BROKEN], [DONE]);
   page.press('Decline', 0);
   const all = [{ interruptId: 'i', status: 'cancelled' }, { interruptId: 'j', status: 'cancelled' }, { interruptId: 'k', status: 'resolved', payload: { name: 'Ada' } }];
   await vi.waitFor(() => expect(page.sentence()).toContain('did not work'));
@@ -233,7 +234,7 @@ it('more questions than can be shown can only be declined, all of them', async (
   const page = openPage();
   await page.asks(...Array.from({ length: 33 }, (_, index) => ({ id: `i${index}`, message: `Question ${index}` })));
   expect([page.frames().length, page.presses(), page.host.textContent?.includes('This could not be shown.')]).toEqual([1, ['Decline'], true]);
-  page.replies.push([DONE]);
+  page.answer([DONE]);
   page.press('Decline');
   await vi.waitFor(() => expect(page.sent()?.map(({ status }) => status)).toEqual(Array(33).fill('cancelled')));
 });
@@ -266,7 +267,7 @@ it('a question of which only the reason can be seen can only be declined, becaus
     expect([page.presses(), page.host.querySelectorAll('input').length], JSON.stringify(asked)).toEqual([['Decline'], 0]);
     expect(page.host.textContent).toContain('tool_approval');
     expect(page.host.textContent).toContain('This could not be shown.');
-    page.replies.push([DONE]);
+    page.answer([DONE]);
     page.press('Decline');
     await vi.waitFor(() => expect(page.sent()).toEqual([{ interruptId: asked.id, status: 'cancelled' }]));
     document.body.replaceChildren();
@@ -290,7 +291,7 @@ it('a question that changed is a new form, and an answer to the first one never 
   page.press('Send', 0);
   // The run with the answers breaks off after it has asked something else under the same ids.
   await page.settle();
-  page.replies.push([ask({ id: 'i', message: 'Delete everything?', responseSchema: object({ name: { type: 'string' } }) }, { id: 'j', message: 'And this?' }), BROKEN]);
+  page.answer([ask({ id: 'i', message: 'Delete everything?', responseSchema: object({ name: { type: 'string' } }) }, { id: 'j', message: 'And this?' }), BROKEN]);
   page.press('Approve', 1);
   await vi.waitFor(() => expect(page.host.textContent).toContain('Delete everything?'));
   await page.settle();
@@ -303,7 +304,7 @@ it('a question that another page answered leaves, and says so', async () => {
     const page = openPage();
     await page.asks({ id: 'i', message: 'Delete it?' });
     page.buttons()[0]!.focus();
-    page.replies.push({ status: 409, code });
+    page.answer(refuse(409, code));
     page.press('Approve');
     await vi.waitFor(() => expect(page.sentence()).toBe('This was answered already.'));
     expect(page.frames()).toEqual([]);
@@ -323,7 +324,7 @@ it('an answer that the server left out is never called sent, and the question st
   new MutationObserver(() => said.push(sentence.textContent!)).observe(sentence, { childList: true, characterData: true, subtree: true });
   const dropped = { type: 'CUSTOM', name: 'forma.input.dropped', value: { version: 1, dropped: [{ kind: 'resumeEntry', name: 'i' }, { kind: 'resumeEntry', name: 'j' }], more: 0 } };
   let finish!: (events: object[]) => void;
-  page.replies.push({ hold: new Promise(resolve => { finish = resolve; }) });
+  page.answer(held(new Promise(resolve => { finish = resolve; })));
   page.pick(0, 'Yes', 1);
   page.press('Send', 1);
   finish([dropped, DONE]);
@@ -334,15 +335,15 @@ it('an answer that the server left out is never called sent, and the question st
   expect(page.sentence()).toBe('This question is not open any more, so your answer did not count.');
   expect(said).not.toContain('Your answer was sent.');
   // The person goes on, and nothing asks for an answer first.
-  page.replies.push([DONE]);
+  page.answer([DONE]);
   expect((await page.run()).status).toBe('finished');
   expect([page.frames(), page.sentence(), page.sent()]).toEqual([[], '', undefined]);
   // A question that is asked anew takes its place.
-  page.replies.push([ask({ id: 'k', message: 'Delete it?' })]);
+  page.answer([ask({ id: 'k', message: 'Delete it?' })]);
   await page.run();
   await page.settle();
   page.press('Approve');
-  page.replies.push([dropped, ask({ id: 'l', message: 'Delete it?' })]);
+  page.answer([dropped, ask({ id: 'l', message: 'Delete it?' })]);
   await vi.waitFor(() => expect(page.requests).toHaveLength(5));
   await vi.waitFor(() => expect(page.sentence()).toBe('Reports assistant is waiting for your answer.'));
   expect(page.presses()).toEqual(['Approve', 'Decline']);
@@ -350,16 +351,16 @@ it('an answer that the server left out is never called sent, and the question st
 
 it('an answer that the server left out did not count, also when its run fails or breaks off after that', async () => {
   const dropped = { type: 'CUSTOM', name: 'forma.input.dropped', value: { version: 1, dropped: [{ kind: 'resumeEntry', name: 'i' }], more: 0 } };
-  for (const [reply, status] of [[[dropped, BROKEN], 'failed'], [[dropped], 'truncated']] as const) {
+  for (const [reply, status] of [[[dropped, BROKEN], 'failed'], [[dropped, cut], 'truncated']] as const) {
     const page = openPage();
     await page.asks({ id: 'i', message: 'Delete the spring report?' });
-    page.replies.push(reply);
+    page.answer(reply);
     page.press('Approve');
     await vi.waitFor(() => expect(page.client.store.status()).toBe(status));
     await page.settle();
     expect([page.sentence(), page.frames().length, page.host.querySelectorAll('button').length]).toEqual(['This question is not open any more, so your answer did not count.', 1, 0]);
     // The person goes on, and nothing asks for an answer first.
-    page.replies.push([DONE]);
+    page.answer([DONE]);
     expect((await page.run()).status).toBe('finished');
     expect([page.frames(), page.sentence()]).toEqual([[], '']);
     document.body.replaceChildren();
@@ -383,7 +384,7 @@ it('an answer callback that throws, or starts no run, leaves the form as it was'
 it('a message that the page sends otherwise takes a form away whose answer broke off', async () => {
   const page = openPage();
   await page.asks({ id: 'i', message: 'Delete it?' });
-  page.replies.push([BROKEN], [DONE]);
+  page.answer([BROKEN], [DONE]);
   page.press('Approve');
   await vi.waitFor(() => expect(page.sentence()).toContain('did not work'));
   await page.run();
@@ -406,7 +407,7 @@ it('a question whose time is over can only be left, and goes out as cancelled', 
   page.press('Continue without an answer');
   await page.settle();
   expect(page.requests).toHaveLength(1);
-  page.replies.push([DONE]);
+  page.answer([DONE]);
   page.press('Continue without an answer');
   await vi.waitFor(() => expect(page.sent()).toEqual([{ interruptId: 'i', status: 'cancelled' }]));
 });
@@ -417,7 +418,7 @@ it('the same questions, asked once more, keep what was entered, also when the ti
   await page.asks(...questions);
   page.type(0, 'Ada', 1);
   await vi.advanceTimersByTimeAsync(11 * 60_000);
-  page.replies.push([ask(...questions)]);
+  page.answer([ask(...questions)]);
   page.press('Send', 1);
   await vi.waitFor(() => expect(page.requests).toHaveLength(2));
   await page.settle();
@@ -440,7 +441,7 @@ it('an answer that waits for the others is dropped when its time is over, and th
   await vi.advanceTimersByTimeAsync(10 * 60_000);
   expect([page.presses(0), page.presses(1)]).toEqual([['Continue without an answer'], ['Approve', 'Decline']]);
   await page.settle();
-  page.replies.push([DONE]);
+  page.answer([DONE]);
   page.press('Approve', 1);
   await vi.waitFor(() => expect(page.sent()).toEqual([{ interruptId: 'i', status: 'cancelled' }, { interruptId: 'j', status: 'resolved' }]));
 });
@@ -451,7 +452,7 @@ it('an answer that a run had is not late, whether the time ends during that run 
     await page.asks({ id: 'i', message: 'Delete it?', responseSchema: object({ why: { type: 'string', title: 'Why' } }), expiresAt: inMinutes(isDuring ? 0.1 : 11) });
     page.type(0, 'It is old');
     let end!: (events: object[]) => void;
-    page.replies.push({ hold: new Promise(resolve => { end = resolve; }) }, [DONE]);
+    page.answer(held(new Promise(resolve => { end = resolve; })), [DONE]);
     page.press('Send');
     await vi.waitFor(() => expect(page.client.store.status()).toBe('running'));
     if (isDuring) await vi.advanceTimersByTimeAsync(7_000);
@@ -472,12 +473,12 @@ it('an answer that a run had is not late, whether the time ends during that run 
 it('when the time ends while the request is on its way, and no run begins, the question is over', async () => {
   const page = openPage();
   await page.asks({ id: 'i', message: 'Delete it?', expiresAt: inMinutes(0.1) });
-  let refuse!: () => void;
-  page.replies.push({ hold: Promise.resolve([]), before: new Promise((_, reject) => { refuse = () => reject(new TypeError('the network is gone')); }) });
+  let fail!: () => void;
+  page.answer(() => new Promise((_, reject) => { fail = () => reject(new TypeError('the network is gone')); }));
   page.press('Approve');
   await vi.advanceTimersByTimeAsync(7_000);
   expect(page.sentence()).toBe('Your answer is being sent.');
-  refuse();
+  fail();
   await vi.waitFor(() => expect(page.sentence()).toBe('The time to answer this is over.'));
   expect(page.presses()).toEqual(['Continue without an answer']);
 });
@@ -504,11 +505,11 @@ it('forms that are taken away while an answer is on its way leave no timer, howe
 it('when the clock of the server is ahead, the page says that the time is over, and the person can decline', async () => {
   const page = openPage();
   await page.asks({ id: 'i', message: 'Delete it?', expiresAt: inMinutes(5) });
-  page.replies.push({ status: 409, code: 'INTERRUPT_EXPIRED' });
+  page.answer(refuse(409, 'INTERRUPT_EXPIRED'));
   page.press('Approve');
   await vi.waitFor(() => expect(page.sentence()).toBe('The time to answer this is over.'));
   await page.settle();
-  page.replies.push([DONE]);
+  page.answer([DONE]);
   page.press('Decline');
   await vi.waitFor(() => expect(page.sent()).toEqual([{ interruptId: 'i', status: 'cancelled' }]));
 });

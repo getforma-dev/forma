@@ -50,8 +50,8 @@ export interface RouteMapping {
    * Declare the route a canvas (N2, FORMA-190): a page that hosts many modules
    * and is JavaScript-heavy by design. The size report holds all of its
    * JavaScript to 365 KiB gzip -9 instead of the 75 KiB of other pages; Forma's
-   * own code stays under N2's 28,420 B either way (the agent UI packages have
-   * their own 68,500 B, canvas or not). It raises nothing for a
+   * own code stays under N2's 28,420 B either way (31,000 B beside an agent UI
+   * package, which has its own 68,500 B, canvas or not). It raises nothing for a
    * route without JavaScript. A heavy page that is not a canvas can use an
    * explicit measured sizeBudgets policy after bounded optimization.
    */
@@ -147,6 +147,18 @@ export interface BuildConfig {
    * `catalogs/reports/v1/catalog.json`, listed in the manifest's `assets`. So does
    * each released document kept in `published/`. A catalog that is refused fails a
    * production build before anything is bundled, and is printed in watch mode.
+   *
+   * With `ssr`, each view is compiled to a module of its own too, listed in the
+   * manifest's `catalogs` with those of the Basic Catalog, which `@getforma/a2ui`
+   * brings compiled. A view that cannot be drawn on a server fails the build with
+   * the compiler's diagnostic, unless its component is marked `browserOnly`.
+   *
+   * An application with no catalog of its own, whose page draws with
+   * `@getforma/a2ui/basic`, names that here in place of a file:
+   * `catalogs: ['@getforma/a2ui/basic']`. With `ssr` the manifest then lists the
+   * Basic Catalog's views for its server. No file is written and no document is
+   * served. Beside a `catalog.ts` the name changes nothing, and without `ssr` it
+   * does nothing, which the build says.
    */
   catalogs?: readonly string[];
   /** Directory containing .woff2 font files to copy */
@@ -234,6 +246,17 @@ export interface AssetMetadata {
   retained?: boolean;
 }
 
+/** What a server draws the components of one A2UI catalog with (`catalogs`, FORMA-570). */
+export interface CatalogManifest {
+  /** The compiled module of each view, by the component's name: a file of `assets`, which has its digest. */
+  views: Record<string, string>;
+  /**
+   * The catalog's `server.json`, by the component's name: list keys, first values and derived values. A component with
+   * `browserOnly` has no module, and the server leaves it to the page.
+   */
+  server: Record<string, Record<string, unknown>>;
+}
+
 export interface AssetManifest {
   version: 2;
   writer: string;
@@ -251,6 +274,11 @@ export interface AssetManifest {
   aliases: Record<string, string>;
   assets: Record<string, AssetMetadata>;
   routes: Record<string, RouteManifest>;
+  /**
+   * By the catalog's id. Only with `ssr` and `catalogs`. A server that does not know this member ignores it, as it does
+   * any other.
+   */
+  catalogs?: Record<string, CatalogManifest>;
 }
 
 /** One link of a composition chain, from the page down (BUILD-403). */
@@ -308,7 +336,7 @@ export interface BuildResult {
    * Forma's code over N2's `FORMA_CODE_CEILING_GZIP` (28,420 B under the 3.1
    * performance decision; authenticated navigation groups use 40,708 B), all of its JavaScript over its class's (64 KiB for a group, none for a
    * route without an interactive region, 75 KiB, 365 KiB for a canvas). A route that bundles `@getforma/ag-ui` or
-   * `@getforma/a2ui` reports that code as `agentUi`, against 68,500 B of its own;
+   * `@getforma/a2ui` reports that code as `agentUi`, against 68,500 B of its own, and has 31,000 B for Forma's code;
    * its JavaScript ceiling grows by the bytes measured, up to that. Empty in watch mode,
    * whose unminified bytes are not what a route ships. The same objects as
    * `sizeReport.routes`.

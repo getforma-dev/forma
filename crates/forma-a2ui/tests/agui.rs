@@ -17,8 +17,9 @@ use forma_a2ui::{
 use forma_ag_ui::sse::frame;
 use forma_ag_ui::types::Event;
 use forma_ag_ui::{
-    count_values, DefaultTrustPolicy, Limits, MemoryThreadStore, Owner, Rejection, Run,
-    RunEndpoint, RunError, RunIds, RunRequest, RunStream, SequenceError, TrustedInput,
+    count_values, Audit, AuditRecord, AuditSink, DefaultTrustPolicy, Limits, MemoryThreadStore,
+    Owner, Rejection, Run, RunEndpoint, RunError, RunIds, RunRequest, RunStream, SequenceError,
+    TrustedInput,
 };
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -26,6 +27,10 @@ use tower::ServiceExt;
 #[path = "support/pairs.rs"]
 #[allow(unreachable_pub, dead_code)] // the example uses the rest of it
 mod pairs;
+#[cfg(feature = "ssr")]
+#[path = "ssr/support.rs"]
+#[allow(dead_code)]
+mod support;
 
 /// The eight JSON objects of section 7, by their number.
 fn examples() -> Vec<Value> {
@@ -96,11 +101,24 @@ async fn sent(
     surfaces: &PageSurfaces,
     served: ServedCatalogs,
 ) -> Result<PageRequest, (u16, Value)> {
+    sent_to(
+        RunEndpoint::new(MemoryThreadStore::new()),
+        request,
+        surfaces,
+        served,
+    )
+    .await
+}
+
+async fn sent_to(
+    endpoint: RunEndpoint,
+    request: &Value,
+    surfaces: &PageSurfaces,
+    served: ServedCatalogs,
+) -> Result<PageRequest, (u16, Value)> {
     let policy = allow_surfaces(DefaultTrustPolicy::new().allow_state(|_| true));
     let app = App {
-        endpoint: RunEndpoint::new(MemoryThreadStore::new())
-            .policy(policy)
-            .allow_requests_without_origin(),
+        endpoint: endpoint.policy(policy).allow_requests_without_origin(),
         served: Arc::new(served),
         surfaces: surfaces.clone(),
         read: Arc::default(),
@@ -513,6 +531,62 @@ async fn a_removal_is_sent_again_until_a_page_says_that_it_has_all_of_its_last_r
         .map(|index| PageSurfaces::default().remove(&format!("s{index}")))
         .collect();
     assert_eq!(again, expected);
+}
+
+/// What an audit log is given.
+struct Records(Arc<Mutex<Vec<Value>>>);
+
+impl AuditSink for Records {
+    fn record(&mut self, record: &AuditRecord) -> std::io::Result<()> {
+        let mut records = self.0.lock().expect("the lock");
+        records.push(serde_json::to_value(record)?);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_press_is_on_record_as_taken_or_refused_without_what_the_page_wrote() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let audit = Audit::new(Records(Arc::clone(&records))).names(&["send_order"]);
+    let mut pressed = Vec::new();
+    let mut press = examples()[3].clone();
+    let context = json!({ "note": "Leave at the desk" });
+    for name in ["send_order", "Ada Lovelace"] {
+        press["forwardedProps"]["a2uiAction"]["userAction"]["name"] = json!(name);
+        let endpoint = RunEndpoint::new(MemoryThreadStore::new()).audit(audit.clone());
+        let page = sent_to(endpoint, &press, &painted(), served()).await;
+        page.expect("it is read");
+        assert!(audit.flush(std::time::Duration::from_secs(20)));
+        let all = std::mem::take(&mut *records.lock().expect("the lock"));
+        assert!(!json!(all).to_string().contains("Lovelace"));
+        assert!(!json!(all).to_string().contains("desk"));
+        let events: Vec<_> = all.iter().map(|it| it["event"].clone()).collect();
+        // Read before the run began, and on record after it did.
+        assert_eq!((&events[0], events.len()), (&json!("run.began"), 3));
+        pressed.push(all[1].clone());
+    }
+    let [taken, refused] = &pressed[..] else {
+        panic!("two presses")
+    };
+    assert_eq!(
+        [
+            &taken["event"],
+            &taken["name"],
+            &taken["surface"],
+            &taken["component"],
+            &taken["owner"]
+        ],
+        ["action.taken", "send_order", "orders", "send", "ada"]
+    );
+    assert_eq!(
+        taken["context"],
+        json!({ "bytes": context.to_string().len() })
+    );
+    assert_eq!(taken["pressed"], "2026-12-23T10:00:00Z");
+    assert_eq!(
+        [&refused["event"], &refused["code"]],
+        ["action.refused", "ACTION_NOT_ISSUED"]
+    );
 }
 
 #[tokio::test]
@@ -1119,14 +1193,14 @@ mod kept {
             .await
     }
 
-    struct Server {
+    pub(super) struct Server {
         router: Router,
         seen: Seen,
-        store: Arc<MemoryThreadStore>,
+        pub(super) store: Arc<MemoryThreadStore>,
     }
 
     impl Server {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             let store = Arc::new(MemoryThreadStore::new());
             let policy = allow_surfaces(DefaultTrustPolicy::new().allow_state(|_| true));
             let limits = Limits {
@@ -1149,7 +1223,7 @@ mod kept {
             }
         }
 
-        async fn run(&self, run_id: &str, members: Value) -> Vec<Value> {
+        pub(super) async fn run(&self, run_id: &str, members: Value) -> Vec<Value> {
             let mut input = json!({ "threadId": "t", "runId": run_id, "messages": [] });
             for (name, value) in members.as_object().expect("members") {
                 input[name] = value.clone();
@@ -1170,13 +1244,13 @@ mod kept {
                 .collect()
         }
 
-        fn last(&self) -> (PageRequest, PageSurfaces) {
+        pub(super) fn last(&self) -> (PageRequest, PageSurfaces) {
             let seen = self.seen.lock().expect("no panic");
             seen.last().expect("a run").clone()
         }
     }
 
-    fn says(id: &str, words: &str) -> Value {
+    pub(super) fn says(id: &str, words: &str) -> Value {
         json!([{ "id": id, "role": "user", "content": words }])
     }
     fn shows(state: Value) -> Value {
@@ -1522,5 +1596,520 @@ mod kept {
         let (run, request) = press("r3");
         server.run(&run, request).await;
         assert_eq!(server.last().0.asks, Asks::Refused(ActionError::NotIssued));
+    }
+}
+
+/// A surface that is written message by message while its run is open, as a model's is (`agent::Stream`).
+mod written {
+    use super::*;
+
+    fn message(kind: &str, body: Value) -> Value {
+        json!({ "version": "1.0", kind: body })
+    }
+
+    /// The first example as a writer of its own gives it: the surface, then each component, then its data.
+    fn orders_in_parts() -> Vec<Value> {
+        let whole = json!(orders("3 orders").paint().expect("it is whole"));
+        let whole = &whole["createSurface"];
+        let settings = json!({ "surfaceId": "orders", "catalogId": whole["catalogId"], "sendDataModel": true });
+        let mut parts = vec![message("createSurface", settings)];
+        for component in whole["components"].as_array().expect("components") {
+            let body = json!({ "surfaceId": "orders", "components": [component] });
+            parts.push(message("updateComponents", body));
+        }
+        for (name, value) in whole["dataModel"].as_object().expect("data") {
+            let body = json!({ "surfaceId": "orders", "path": format!("/{name}"), "value": value });
+            parts.push(message("updateDataModel", body));
+        }
+        parts
+    }
+
+    fn label(text: &str) -> Value {
+        let label = json!({ "id": "send_label", "component": "Text", "text": text });
+        message(
+            "updateComponents",
+            json!({ "surfaceId": "orders", "components": [label] }),
+        )
+    }
+
+    /// What the page still lacks when the drawing is over.
+    fn left(surfaces: &mut PageSurfaces, page: &Validator) -> Option<Event> {
+        let left = surfaces.written(page, "orders").expect("it fits");
+        left.event().cloned()
+    }
+
+    fn held(page: &Validator) -> Value {
+        let Some(surface) = page.surface("orders") else {
+            return Value::Null;
+        };
+        let mut ids: Vec<&str> = surface.component_ids().collect();
+        ids.sort_unstable();
+        let components: Vec<_> = ids.iter().map(|id| surface.component(id)).collect();
+        json!({ "returns": surface.sends_data_model(), "components": components, "data": surface.data() })
+    }
+
+    /// A client that reads the events as the standard has them: a snapshot is all there is, a change adds to it.
+    #[derive(Default)]
+    struct Client(Vec<Value>);
+
+    impl Client {
+        fn hear(&mut self, update: &SurfaceUpdate) -> &'static str {
+            let Some(event) = update.event() else {
+                return "nothing";
+            };
+            let event = json!(event);
+            if event["type"] == "ACTIVITY_SNAPSHOT" {
+                self.0 = event["content"]["a2ui_operations"]
+                    .as_array()
+                    .expect("messages")
+                    .clone();
+                return "ACTIVITY_SNAPSHOT";
+            }
+            for operation in event["patch"].as_array().expect("a patch") {
+                assert_eq!(
+                    (&operation["op"], &operation["path"]),
+                    (&json!("add"), &json!("/a2ui_operations/-"))
+                );
+                self.0.push(operation["value"].clone());
+            }
+            "ACTIVITY_DELTA"
+        }
+
+        /// What a page draws of all that it heard, which never had anything else.
+        fn page(&self) -> Validator {
+            let mut page = Validator::new(vec![pairs::basic()], ValidationConfig::forma());
+            for message in &self.0 {
+                assert_eq!(page.check(message), Ok(()), "{message}");
+            }
+            page
+        }
+    }
+
+    #[tokio::test]
+    async fn a_surface_that_is_written_message_by_message_goes_out_in_full_once_and_then_as_changes(
+    ) {
+        let mut surfaces = PageSurfaces::default();
+        let request = read(&asking(&json!({})), &surfaces).await;
+        let mut page = surfaces.page(&request.catalogs);
+        let (mut client, mut heard) = (Client::default(), Vec::new());
+        for part in orders_in_parts() {
+            assert_eq!(page.check(&part), Ok(()));
+            let update = surfaces.add(&request, &page, "orders", &[part]);
+            heard.push(client.hear(&update.expect("it fits")));
+            // After every message the client holds what the writer's page holds, and it could have begun here.
+            assert_eq!(held(&client.page()), held(&page));
+        }
+        assert_eq!(heard[0], "ACTIVITY_SNAPSHOT");
+        assert_eq!(heard.len(), 1 + 5 + 2);
+        assert!(
+            heard[1..].iter().all(|kind| *kind == "ACTIVITY_DELTA"),
+            "{heard:?}"
+        );
+        let mut painted = Validator::new(vec![pairs::basic()], ValidationConfig::outgoing());
+        let whole = json!(orders("3 orders").paint().expect("it is whole"));
+        assert_eq!(painted.check(&whole), Ok(()));
+        assert_eq!(held(&page), held(&painted));
+        // The copy that the thread keeps took the same, so a later change is checked against it.
+        assert_eq!(held(&surfaces.page(&request.catalogs)), held(&page));
+
+        assert_eq!(left(&mut surfaces, &page), None);
+
+        // The next run. A page that asks for the changes of this surface gets the first message as a change.
+        let wants_changes = read(&examples()[3], &surfaces).await;
+        assert!(wants_changes.shown("orders").is_some());
+        assert_eq!(page.check(&label("Order")), Ok(()));
+        let update = surfaces.add(&wants_changes, &page, "orders", &[label("Order")]);
+        assert_eq!(event(&update.expect("it fits"))["type"], "ACTIVITY_DELTA");
+        // Every other page gets all of it first, as `page` holds it, and what follows as changes.
+        let mut later: PageSurfaces = serde_json::from_value(json!(surfaces)).expect("it reads");
+        let mut client = Client::default();
+        for (text, kind) in [("Buy", "ACTIVITY_SNAPSHOT"), ("Pay", "ACTIVITY_DELTA")] {
+            assert_eq!(page.check(&label(text)), Ok(()));
+            let update = later.add(&request, &page, "orders", &[label(text)]);
+            assert_eq!(client.hear(&update.expect("it fits")), kind);
+            assert_eq!(held(&client.page()), held(&page));
+        }
+        // A server that was started again knows nothing of the page, and its writer creates the surface. The page
+        // may still have one, so it gets a full paint, which takes the place of whatever it has.
+        let mut forgot = PageSurfaces::default();
+        let mut empty = forgot.page(&wants_changes.catalogs);
+        let create = &orders_in_parts()[0];
+        assert_eq!(empty.check(create), Ok(()));
+        let update = forgot.add(
+            &wants_changes,
+            &empty,
+            "orders",
+            std::slice::from_ref(create),
+        );
+        assert_eq!(
+            event(&update.expect("it fits"))["type"],
+            "ACTIVITY_SNAPSHOT"
+        );
+        let all = json!(client.0);
+        assert_eq!(
+            all[0]["createSurface"]["sendDataModel"],
+            json!(true),
+            "as the thread created it: {all}"
+        );
+    }
+
+    #[tokio::test]
+    async fn nothing_on_a_surface_can_be_used_while_it_is_written_or_after_its_run_was_dropped() {
+        let mut surfaces = painted();
+        let press = &examples()[3];
+        assert!(matches!(read(press, &surfaces).await.asks, Asks::Action(_)));
+
+        // A writer changes what the button says. Its action is the old one until the writer gets to it, or for ever.
+        let request = read(press, &surfaces).await;
+        let mut page = surfaces.page(&request.catalogs);
+        assert_eq!(page.check(&label("Keep my order")), Ok(()));
+        let update = surfaces.add(&request, &page, "orders", &[label("Keep my order")]);
+        assert_eq!(event(&update.expect("it fits"))["type"], "ACTIVITY_DELTA");
+        assert_eq!(surfaces.unwritten(), ["orders"]);
+
+        // The run is dropped here. The thread kept this, and the next request reads it.
+        let kept: PageSurfaces = serde_json::from_value(json!(surfaces)).expect("it reads");
+        assert_eq!(kept.unwritten(), ["orders"]);
+        let pressed = read(press, &kept).await;
+        assert_eq!(pressed.asks, Asks::Refused(ActionError::NotIssued));
+        // What a person typed there still comes back: the surface is on the page.
+        assert!(pressed.data.is_some());
+
+        // The writer came to its end instead.
+        assert_eq!(left(&mut surfaces, &page), None);
+        assert_eq!(surfaces.unwritten(), Vec::<String>::new());
+        assert!(matches!(read(press, &surfaces).await.asks, Asks::Action(_)));
+        let kept: PageSurfaces = serde_json::from_value(json!(surfaces)).expect("it reads");
+        assert_eq!(kept.unwritten(), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn messages_that_delete_a_written_surface_take_it_off_the_page_and_are_repeated_if_they_are_lost(
+    ) {
+        let mut surfaces = painted();
+        let request = read(&asking(&json!({})), &surfaces).await;
+        let mut page = surfaces.page(&request.catalogs);
+        let parts = [
+            label("Gone soon"),
+            message("deleteSurface", json!({ "surfaceId": "orders" })),
+        ];
+        let mut client = Client::default();
+        for part in parts {
+            assert_eq!(page.check(&part), Ok(()));
+            let update = surfaces.add(&request, &page, "orders", &[part]);
+            client.hear(&update.expect("it fits"));
+        }
+        assert!(client.page().surface("orders").is_none());
+        assert_eq!(surfaces.unwritten(), Vec::<String>::new());
+        assert_eq!(
+            read(&examples()[3], &surfaces).await.asks,
+            Asks::Refused(ActionError::NotIssued)
+        );
+        // A page that lost that run is told once more.
+        assert_eq!(
+            surfaces.remove_again(&request),
+            [PageSurfaces::default().remove("orders")]
+        );
+    }
+
+    /// The page lacks what did not go out, so a change would have nothing to add to: also on a page that had the
+    /// surface before the run, and asked for its changes.
+    #[tokio::test]
+    async fn after_messages_that_did_not_fit_the_page_gets_the_surface_in_full() {
+        let text = |bytes: usize| json!("x".repeat(bytes));
+        let write = |name: &str, value: Value| {
+            let body = json!({ "surfaceId": "orders", "path": name, "value": value });
+            message("updateDataModel", body)
+        };
+        let press = &examples()[3];
+        for had_it in [false, true] {
+            let mut surfaces = painted();
+            let asks = if had_it {
+                press.clone()
+            } else {
+                asking(&json!({}))
+            };
+            let request = read(&asks, &surfaces).await;
+            assert_eq!(request.shown("orders").is_some(), had_it);
+            let mut page = surfaces.page(&request.catalogs);
+            let mut add = |surfaces: &mut PageSurfaces, messages: &[Value]| {
+                for message in messages {
+                    assert_eq!(page.check(message), Ok(()));
+                }
+                (
+                    surfaces.add(&request, &page, "orders", messages),
+                    page.clone(),
+                )
+            };
+
+            let large = [write("/a", text(700_000)), write("/b", text(700_000))];
+            let (refused, page) = add(&mut surfaces, &large);
+            assert!(refused.is_err());
+            // Nothing on it can be used, whatever the application says of it.
+            assert!(surfaces.written(&page, "orders").is_err());
+            assert_eq!(surfaces.unwritten(), ["orders"]);
+            assert!(matches!(
+                read(press, &surfaces).await.asks,
+                Asks::Refused(_)
+            ));
+
+            let mut client = Client::default();
+            let (update, page) = add(&mut surfaces, &[write("/a", text(7))]);
+            let kind = client.hear(&update.expect("it fits now"));
+            assert_eq!(kind, "ACTIVITY_SNAPSHOT", "had it: {had_it}");
+            assert_eq!(held(&client.page()), held(&page));
+            let (update, page) = add(&mut surfaces, &[write("/b", text(7))]);
+            assert_eq!(client.hear(&update.expect("it fits")), "ACTIVITY_DELTA");
+            assert_eq!(held(&client.page()), held(&page));
+            assert_eq!(left(&mut surfaces, &page), None);
+            assert_eq!(surfaces.unwritten(), Vec::<String>::new());
+            assert!(matches!(read(press, &surfaces).await.asks, Asks::Action(_)));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_surface_that_is_written_never_fills_an_activity_past_what_a_page_takes() {
+        let mut surfaces = PageSurfaces::default();
+        let request = read(&asking(&json!({})), &surfaces).await;
+        let mut page = surfaces.page(&request.catalogs);
+        let mut client = Client::default();
+        let parts = orders_in_parts();
+        // Six hundred small changes, and now and then one of 20,000 values.
+        let small = (0..600).map(|turn| label(&format!("Send {turn}")));
+        let rows = |turn: usize| json!((0..20_000).map(|row| row + turn).collect::<Vec<_>>());
+        let write = |turn| {
+            message(
+                "updateDataModel",
+                json!({ "surfaceId": "orders", "path": "/rows", "value": rows(turn) }),
+            )
+        };
+        let (mut most, mut since, mut paints) = (0, 0, 0);
+        for (turn, part) in parts.into_iter().chain(small).enumerate() {
+            let large = (turn % 97 == 96).then(|| write(turn));
+            for part in [Some(part), large].into_iter().flatten() {
+                assert_eq!(page.check(&part), Ok(()));
+                let update = surfaces.add(&request, &page, "orders", &[part]);
+                since = match client.hear(&update.expect("it fits")) {
+                    "ACTIVITY_SNAPSHOT" => {
+                        paints += 1;
+                        0
+                    }
+                    _ => since + 1,
+                };
+                most = most.max(count_values(&json!({ "a2ui_operations": client.0 })));
+                assert!(since <= 256, "{since} changes since the last full paint");
+            }
+        }
+        assert_eq!(held(&client.page()), held(&page));
+        // A page takes 100,000 values in an activity.
+        assert!(most <= 100_000 && most > 50_000, "{most}");
+        assert!((3..20).contains(&paints), "{paints} full paints");
+    }
+    fn rows(numbers: usize) -> Value {
+        let rows = json!({ "surfaceId": "orders", "path": "/rows", "value": vec![0; numbers] });
+        message("updateDataModel", rows)
+    }
+
+    /// A page takes no change of such a surface, so each one would be a full paint: half a gigabyte for this answer.
+    #[tokio::test]
+    async fn small_messages_to_a_surface_with_very_much_data_do_not_send_all_of_it_each_time() {
+        let mut surfaces = PageSurfaces::default();
+        let request = read(&asking(&json!({})), &surfaces).await;
+        let mut page = surfaces.page(&request.catalogs);
+        let mut client = Client::default();
+        let small = (0..2_000).map(|turn| label(&format!("Send {turn}")));
+        let (mut paints, mut waited) = (0, 0);
+        for part in orders_in_parts()
+            .into_iter()
+            .chain([rows(120_000)])
+            .chain(small)
+        {
+            assert_eq!(page.check(&part), Ok(()));
+            let update = surfaces.add(&request, &page, "orders", &[part]);
+            match client.hear(&update.expect("it fits")) {
+                "ACTIVITY_SNAPSHOT" => {
+                    paints += 1;
+                    // The first one, the one with the data, and then after 256, 512 and 1,024 messages.
+                    assert!(paints <= 6, "one more full paint");
+                    assert_eq!(held(&client.page()), held(&page));
+                }
+                "nothing" => waited += 1,
+                _ => {}
+            }
+        }
+        assert!(paints >= 3, "{paints} full paints");
+        assert!(waited > 1_900, "{waited} messages waited");
+        // The page lacks the last of them until the drawing is over.
+        assert_ne!(held(&client.page()), held(&page));
+        // A surface that the handler shows then is no change of what the page has.
+        let (mut shown, small) = (surfaces.clone(), orders("5 orders"));
+        let update = shown.show(Some(&small), &small).expect("it fits");
+        assert_eq!(event(&update)["type"], "ACTIVITY_SNAPSHOT");
+        let rest = surfaces.written(&page, "orders").expect("it fits");
+        assert_eq!(client.hear(&rest), "ACTIVITY_SNAPSHOT");
+        assert_eq!(held(&client.page()), held(&page));
+        assert_eq!(left(&mut surfaces, &page), None);
+        assert!(matches!(
+            read(&examples()[3], &surfaces).await.asks,
+            Asks::Action(_)
+        ));
+    }
+
+    /// Large messages are no such case: what is sent stays in proportion to what came.
+    #[tokio::test]
+    async fn a_surface_whose_data_comes_in_large_messages_goes_on_arriving() {
+        let mut surfaces = PageSurfaces::default();
+        let request = read(&asking(&json!({})), &surfaces).await;
+        let mut page = surfaces.page(&request.catalogs);
+        let mut client = Client::default();
+        let mut waited = 0;
+        for part in orders_in_parts()
+            .into_iter()
+            .chain((0..20).map(|turn| rows(60_000 + turn)))
+        {
+            assert_eq!(page.check(&part), Ok(()));
+            let update = surfaces.add(&request, &page, "orders", &[part]);
+            match client.hear(&update.expect("it fits")) {
+                "nothing" => waited += 1,
+                _ => {
+                    waited = 0;
+                    assert_eq!(held(&client.page()), held(&page));
+                }
+            }
+            assert!(waited <= 1, "{waited} large messages waited");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_surface_that_does_not_fit_is_tried_again_less_and_less_often() {
+        let mut surfaces = PageSurfaces::default();
+        let request = read(&asking(&json!({})), &surfaces).await;
+        let mut page = surfaces.page(&request.catalogs);
+        let write = |name: &str, bytes: usize| {
+            let text = "x".repeat(bytes);
+            let body = json!({ "surfaceId": "orders", "path": name, "value": text });
+            message("updateDataModel", body)
+        };
+        let mut add = |parts: &[Value]| {
+            for part in parts {
+                assert_eq!(page.check(part), Ok(()));
+            }
+            let update = surfaces.add(&request, &page, "orders", parts);
+            update.map(|update| Client::default().hear(&update))
+        };
+        assert!(add(&orders_in_parts()).is_ok());
+        assert!(add(&[write("/a", 700_000), write("/b", 700_000)]).is_err());
+        // The next message is tried, the one after it is not, although it would fit now, and the third is.
+        assert!(add(&[label("Send 1")]).is_err());
+        assert!(add(&[write("/a", 1)]).is_err());
+        assert_eq!(add(&[label("Send 2")]), Ok("ACTIVITY_SNAPSHOT"));
+        assert_eq!(add(&[label("Send 3")]), Ok("ACTIVITY_DELTA"));
+
+        // Refused again, twice. Then the handler shows a small surface in its place, and the model goes on from that.
+        assert!(add(&[write("/a", 700_000), write("/b", 700_000)]).is_err());
+        assert!(add(&[label("Send 4")]).is_err());
+        assert!(surfaces.written(&page, "orders").is_err());
+        let small = orders("5 orders");
+        for old in [None, Some(&small)] {
+            let mut surfaces = surfaces.clone();
+            let mut client = Client::default();
+            // The page has nothing that a change could be added to, whatever the handler takes it to show.
+            let update = surfaces.show(old, &small).expect("it fits");
+            assert_eq!(client.hear(&update), "ACTIVITY_SNAPSHOT");
+            assert_eq!(surfaces.unwritten(), Vec::<String>::new());
+            let mut page = surfaces.page(&request.catalogs);
+            for turn in 0..6 {
+                let part = label(&format!("Go {turn}"));
+                assert_eq!(page.check(&part), Ok(()));
+                let update = surfaces.add(&request, &page, "orders", &[part]);
+                assert_eq!(client.hear(&update.expect("it fits")), "ACTIVITY_DELTA");
+                assert_eq!(held(&client.page()), held(&page));
+            }
+            let rest = surfaces.written(&page, "orders").expect("it fits");
+            assert_eq!(client.hear(&rest), "nothing");
+            // One that grows too large after that is refused as the first one was, and tried at the next message.
+            let large = [write("/a", 700_000), write("/b", 700_000)];
+            large.iter().for_each(|part| drop(page.check(part)));
+            assert!(surfaces.add(&request, &page, "orders", &large).is_err());
+            let less = [write("/a", 1)];
+            assert_eq!(page.check(&less[0]), Ok(()));
+            let update = surfaces.add(&request, &page, "orders", &less);
+            assert_eq!(client.hear(&update.expect("it fits")), "ACTIVITY_SNAPSHOT");
+        }
+    }
+}
+
+/// A surface that a page handler wrote into a document, and a run that goes on from it.
+#[cfg(feature = "ssr")]
+mod served_in_a_document {
+    use super::kept::{says, Server};
+    use super::*;
+    use forma_ag_ui::ThreadStore;
+
+    /// The total and the label of the button, as a page has them.
+    fn shown(messages: &Value) -> (Value, Value) {
+        let mut page = Validator::new(vec![pairs::basic()], ValidationConfig::forma());
+        for message in messages.as_array().expect("messages") {
+            assert_eq!(page.check(message), Ok(()));
+        }
+        read_from(&page)
+    }
+
+    fn read_from(page: &Validator) -> (Value, Value) {
+        let surface = page.surface("orders").expect("the surface");
+        let label = surface.component("send_label").expect("the label");
+        (surface.data()["total"].clone(), label["text"].clone())
+    }
+
+    #[tokio::test]
+    async fn a_model_changes_a_served_surface_only_when_the_run_has_sent_it_first() {
+        let server = Server::new();
+        // A run painted three orders. Then somebody loads the page, and there are five.
+        server
+            .run("r1", json!({ "messages": says("m1", "3 orders") }))
+            .await;
+        let stage = support::Stage::new();
+        let stored = server.store.load("ada", "t").await.expect("it works");
+        let stored = stored.expect("the thread");
+        let mut thread = stored.thread;
+        let mut surfaces = PageSurfaces::of_thread(&thread);
+        let five = orders("5 orders");
+        surfaces
+            .serve(&five, None, &stage.views, &support::page())
+            .expect("html");
+        surfaces.keep_in(&mut thread);
+        let saved = server
+            .store
+            .save("ada", "t", Some(stored.revision), &thread);
+        saved.await.expect("saved");
+
+        server
+            .run("r2", json!({ "messages": says("m2", "5 orders") }))
+            .await;
+        let (request, at_the_start) = server.last();
+        let words = json!({ "id": "send_label", "component": "Text", "text": "Order now" });
+        let change = json!({ "version": "1.0", "updateComponents": { "surfaceId": "orders", "components": [words] } });
+        let sent = |mut surfaces: PageSurfaces| {
+            let mut page = surfaces.page(&request.catalogs);
+            assert_eq!(page.check(&change), Ok(()));
+            let messages = std::slice::from_ref(&change);
+            let update = surfaces.add(&request, &page, "orders", messages);
+            let event = event(&update.expect("it fits"));
+            (
+                read_from(&page),
+                shown(&event["content"]["a2ui_operations"]),
+            )
+        };
+
+        // Taken at once, the page is the one that the first run left, and the person sees the older orders again.
+        let old = (json!("3 orders"), json!("Order now"));
+        assert_eq!(sent(at_the_start.clone()), (old.clone(), old));
+
+        // Shown first, it is the one that the person was served.
+        let mut in_order = at_the_start;
+        let update = in_order.show(None, &five).expect("it fits");
+        assert_eq!(event(&update)["type"], "ACTIVITY_SNAPSHOT");
+        let new = (json!("5 orders"), json!("Order now"));
+        assert_eq!(sent(in_order), (new.clone(), new));
     }
 }

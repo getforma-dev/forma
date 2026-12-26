@@ -42,13 +42,15 @@ export function keepPressable(element: Element): void {
   if (mark === null) return;
   const look = (): void => {
     const isButton = mark.querySelector(`:scope > [${ID}]`) !== null && [...mark.querySelectorAll<HTMLElement>('*')].every(({ tabIndex }) => tabIndex < 0);
+    if (isButton === mark.hasAttribute('tabindex')) return;
     for (const [name, value] of [['role', 'button'], ['tabindex', '0']] as const) {
       if (isButton) mark.setAttribute(name, value);
       else mark.removeAttribute(name);
     }
   };
   look();
-  new MutationObserver(look).observe(mark, { childList: true, subtree: true });
+  // Another mark in this one may become a button after it: which of the two is looked at first is not for this one to say.
+  new MutationObserver(look).observe(mark, { childList: true, subtree: true, attributeFilter: ['tabindex'] });
   mark.addEventListener('keydown', event => {
     if (event.target !== mark || (event.key !== 'Enter' && event.key !== ' ')) return;
     event.preventDefault();

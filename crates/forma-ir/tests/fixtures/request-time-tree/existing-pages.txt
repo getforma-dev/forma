@@ -1,0 +1,114 @@
+## barrel-exports, defaults
+<main id="app"><h1><!--f:t0-->Fleet<!--/f:t0--></h1><span class="tag">stable</span><!--f:i0--><em class="chip" data-forma-island="0" data-forma-component="StatusChip" data-forma-status="pending" data-forma-hydrate="load" data-forma-state="0" data-forma-h="bd31cdb22dcb8a2a"><!--f:t1-->degraded<!--/f:t1--></em><!--/f:i0--></main>
+state {"v":1,"s":[],"i":[{"h":"bd31cdb22dcb8a2a","p":{}}]}
+nodes 7 bytes 329 rows 0
+## barrel-exports, filled
+<main id="app"><h1><!--f:t0-->Fleet<!--/f:t0--></h1><span class="tag">stable</span><!--f:i0--><em class="chip" data-forma-island="0" data-forma-component="StatusChip" data-forma-status="pending" data-forma-hydrate="load" data-forma-state="0" data-forma-h="bd31cdb22dcb8a2a"><!--f:t1-->degraded<!--/f:t1--></em><!--/f:i0--></main>
+state {"v":1,"s":[],"i":[{"h":"bd31cdb22dcb8a2a","p":{}}]}
+nodes 7 bytes 329 rows 0
+## create-show, defaults
+<section id="app"><!--f:s2--><p class="on">shown</p><!--/f:s2--><!--f:s3--><b>and again</b><!--/f:s3--><!--f:s4--><em>waiting</em><!--/f:s4--></section>
+state {"v":1,"s":[],"i":[]}
+nodes 7 bytes 152 rows 0
+## create-show, filled
+<section id="app"><!--f:s2--><p class="on">shown</p><!--/f:s2--><!--f:s3--><b>and again</b><!--/f:s3--><!--f:s4--><em>waiting</em><!--/f:s4--></section>
+state {"v":1,"s":[],"i":[]}
+nodes 7 bytes 152 rows 0
+## dynamic-attrs, defaults
+<section id="app"><div data-role="primary" class="row">first</div><div class="calm row">second</div><input type="search" placeholder="Filter" value><a title="Docs" href="/docs">Docs</a><button type="submit" disabled>Apply</button><p class="note">Both polarities, one page.</p></section>
+state {"v":1,"s":[],"i":[]}
+nodes 12 bytes 286 rows 0
+## dynamic-attrs, filled
+<section id="app"><div data-role="primary" class="row">first</div><div class="calm row">second</div><input type="search" placeholder="Filter" value><a title="Docs" href="/docs">Docs</a><button type="submit" disabled>Apply</button><p class="note">Both polarities, one page.</p></section>
+state {"v":1,"s":[],"i":[]}
+nodes 12 bytes 286 rows 0
+## dynamic-text, defaults
+<section id="app"><h1><!--f:t0-->Today<!--/f:t0--></h1><h2><!--f:t1-->in review<!--/f:t1--></h2><p>open issues: <!--f:t2-->0<!--/f:t2--></p><span><!--f:t3-->new<!--/f:t3--> items</span></section>
+state {"v":1,"s":[],"i":[]}
+nodes 11 bytes 195 rows 0
+## dynamic-text, filled
+<section id="app"><h1><!--f:t0-->Today<!--/f:t0--></h1><h2><!--f:t1-->in review<!--/f:t1--></h2><p>open issues: <!--f:t2-->0<!--/f:t2--></p><span><!--f:t3-->new<!--/f:t3--> items</span></section>
+state {"v":1,"s":[],"i":[]}
+nodes 11 bytes 195 rows 0
+## eager-concat, defaults
+<section id="app"><span><!--f:t0-->Player Xbox<!--/f:t0--></span><button type="button" title="Enable Xbox">Enable</button><b title="Slot 3 ready">ok</b><p><!--f:t1-->Slot 3 of 8<!--/f:t1--></p><em>before <!--f:t2-->Player Xbox<!--/f:t2--> after</em></section>
+state {"v":1,"s":[],"i":[]}
+nodes 13 bytes 259 rows 0
+## eager-concat, filled
+<section id="app"><span><!--f:t0-->Player Xbox<!--/f:t0--></span><button type="button" title="Enable Xbox">Enable</button><b title="Slot 3 ready">ok</b><p><!--f:t1-->Slot 3 of 8<!--/f:t1--></p><em>before <!--f:t2-->Player Xbox<!--/f:t2--> after</em></section>
+state {"v":1,"s":[],"i":[]}
+nodes 13 bytes 259 rows 0
+## imported-const-table, defaults
+<main id="app"><h1><!--f:t0-->Bindings<!--/f:t0--></h1><ul class="zones"><li data-zone="left" data-span="2">Left stick</li><li data-zone="right" data-span="1">Right stick</li></ul><!--f:i0--><form class="picker" method="post" data-forma-island="0" data-forma-component="KeyPicker" data-forma-status="pending" data-forma-hydrate="load" data-forma-state="0" data-forma-h="0d1dee002717636d"><select name="key" data-selected="A"><optgroup label="Keys"><option>A</option><option>B</option><option>&lt;F1&gt;</option></optgroup><optgroup label="Modifiers"><option value="shift">Shift</option><option value="ctrl">Ctrl</option></optgroup></select><button type="submit">Bind</button></form><!--/f:i0--></main>
+state {"v":1,"s":[],"i":[{"h":"0d1dee002717636d","p":{}}]}
+nodes 24 bytes 701 rows 0
+## imported-const-table, filled
+<main id="app"><h1><!--f:t0-->Bindings<!--/f:t0--></h1><ul class="zones"><li data-zone="left" data-span="2">Left stick</li><li data-zone="right" data-span="1">Right stick</li></ul><!--f:i0--><form class="picker" method="post" data-forma-island="0" data-forma-component="KeyPicker" data-forma-status="pending" data-forma-hydrate="load" data-forma-state="0" data-forma-h="0d1dee002717636d"><select name="key" data-selected="A"><optgroup label="Keys"><option>A</option><option>B</option><option>&lt;F1&gt;</option></optgroup><optgroup label="Modifiers"><option value="shift">Shift</option><option value="ctrl">Ctrl</option></optgroup></select><button type="submit">Bind</button></form><!--/f:i0--></main>
+state {"v":1,"s":[],"i":[{"h":"0d1dee002717636d","p":{}}]}
+nodes 24 bytes 701 rows 0
+## imported-signal-defaults, defaults
+<main id="app"><a href="/platform/onboarding">Start onboarding</a><b class="page-status"><!--f:t0-->idle<!--/f:t0--></b><!--f:i0--><i class="badge" data-forma-island="0" data-forma-component="StatusBadge" data-forma-status="pending" data-forma-hydrate="load" data-forma-state="0" data-forma-h="84b9054afcfb3ddb"><!--f:t1-->idle<!--/f:t1--></i><!--/f:i0--></main>
+state {"v":1,"s":[],"i":[{"h":"84b9054afcfb3ddb","p":{}}]}
+nodes 7 bytes 362 rows 0
+## imported-signal-defaults, filled
+<main id="app"><a href="/platform/onboarding">Start onboarding</a><b class="page-status"><!--f:t0-->idle<!--/f:t0--></b><!--f:i0--><i class="badge" data-forma-island="0" data-forma-component="StatusBadge" data-forma-status="pending" data-forma-hydrate="load" data-forma-state="0" data-forma-h="84b9054afcfb3ddb"><!--f:t1-->idle<!--/f:t1--></i><!--/f:i0--></main>
+state {"v":1,"s":[],"i":[{"h":"84b9054afcfb3ddb","p":{}}]}
+nodes 7 bytes 362 rows 0
+## jsx-page, defaults
+<main id="app"><h1><!--f:t0-->Live<!--/f:t0--></h1><article class="card"><h2>Requests</h2><p>Steady since noon.</p></article><!--f:i0--><span class="badge" data-forma-island="0" data-forma-component="CounterBadge" data-forma-status="pending" data-forma-hydrate="load" data-forma-state="0" data-forma-h="859e6e8653c9e88b" data-live="true"><!--f:t1-->42<!--/f:t1--></span><!--/f:i0--></main>
+state {"v":1,"s":[],"i":[{"h":"859e6e8653c9e88b","p":{}}]}
+nodes 10 bytes 389 rows 0
+## jsx-page, filled
+<main id="app"><h1><!--f:t0-->Live<!--/f:t0--></h1><article class="card"><h2>Requests</h2><p>Steady since noon.</p></article><!--f:i0--><span class="badge" data-forma-island="0" data-forma-component="CounterBadge" data-forma-status="pending" data-forma-hydrate="load" data-forma-state="0" data-forma-h="859e6e8653c9e88b" data-live="true"><!--f:t1-->42<!--/f:t1--></span><!--/f:i0--></main>
+state {"v":1,"s":[],"i":[{"h":"859e6e8653c9e88b","p":{}}]}
+nodes 10 bytes 389 rows 0
+## list-same-source, defaults
+<section id="app"><ul class="todos"><!--f:l0--><li class="todo" data-forma-key="1"><!--f:t0-->Write the corpus<!--/f:t0--></li><li class="todo" data-forma-key="2"><!--f:t0-->Feed it to Rust<!--/f:t0--></li><!--/f:l0--></ul><ol class="recap"><!--f:l0--><li data-forma-key="1"><!--f:t1-->ada<!--/f:t1--> - <!--f:t2-->Write the corpus<!--/f:t2--></li><li data-forma-key="2"><!--f:t1-->grace<!--/f:t1--> - <!--f:t2-->Feed it to Rust<!--/f:t2--></li><!--/f:l0--></ol></section>
+state {"v":1,"s":[],"i":[]}
+nodes 15 bytes 472 rows 4
+## list-same-source, filled
+<section id="app"><ul class="todos"><!--f:l0--><li class="todo" data-forma-key="1"><!--f:t0-->Write the corpus<!--/f:t0--></li><li class="todo" data-forma-key="2"><!--f:t0-->Feed it to Rust<!--/f:t0--></li><!--/f:l0--></ul><ol class="recap"><!--f:l0--><li data-forma-key="1"><!--f:t1-->ada<!--/f:t1--> - <!--f:t2-->Write the corpus<!--/f:t2--></li><li data-forma-key="2"><!--f:t1-->grace<!--/f:t1--> - <!--f:t2-->Feed it to Rust<!--/f:t2--></li><!--/f:l0--></ol></section>
+state {"v":1,"s":[],"i":[]}
+nodes 15 bytes 472 rows 4
+## nested-islands, defaults
+refused: RENDER-501: island 0 $["panelClass"]: missing or invalid declared value (in OuterPanel)
+## nested-islands, filled
+<main id="app"><!--f:i0--><div data-forma-island="0" data-forma-component="OuterPanel" data-forma-status="pending" data-forma-hydrate="load" data-forma-state="0" data-forma-h="ad58eaa81b724860" class="&lt;slot 0&gt; &amp; &quot;text&quot;"><h3><!--f:t0-->Panel<!--/f:t0--></h3><!--f:i1--><span class="badge" data-forma-island="1" data-forma-component="InnerBadge" data-forma-status="pending" data-forma-hydrate="load" data-forma-state="1" data-forma-h="b601bd7955f69501" title="&lt;slot 1&gt; &amp; &quot;text&quot;"><!--f:t1-->beta<!--/f:t1--></span><!--/f:i1--></div><!--/f:i0--><hr><!--f:i2--><span class="badge" data-forma-island="2" data-forma-component="InnerBadge" data-forma-status="pending" data-forma-hydrate="load" data-forma-state="2" data-forma-h="b601bd7955f69501" title="&lt;slot 1&gt; &amp; &quot;text&quot;"><!--f:t2-->beta<!--/f:t2--></span><!--/f:i2--></main>
+state {"v":1,"s":[],"i":[{"h":"ad58eaa81b724860","p":{"panelClass":"\u003cslot 0> & \"text\"","badgeTitle":"\u003cslot 1> & \"text\""}},{"h":"b601bd7955f69501","p":{"title":"\u003cslot 1> & \"text\""}},{"h":"b601bd7955f69501","p":{"title":"\u003cslot 1> & \"text\""}}]}
+nodes 9 bytes 878 rows 0
+## static-page, defaults
+<main id="app" class="shell"><h1>Forma</h1><p class="lede">Rendered entirely from static opcodes.</p><img src="/logo.svg" alt="Forma logo" width="64"><ul class="links"><li><a href="/docs">Docs</a></li><li><a href="/blog">Blog</a></li></ul><hr></main>
+state {"v":1,"s":[],"i":[]}
+nodes 14 bytes 250 rows 0
+## static-page, filled
+<main id="app" class="shell"><h1>Forma</h1><p class="lede">Rendered entirely from static opcodes.</p><img src="/logo.svg" alt="Forma logo" width="64"><ul class="links"><li><a href="/docs">Docs</a></li><li><a href="/blog">Blog</a></li></ul><hr></main>
+state {"v":1,"s":[],"i":[]}
+nodes 14 bytes 250 rows 0
+## sub-component-scopes, defaults
+<main id="app"><h1><!--f:t0-->Scopes<!--/f:t0--></h1><h2><!--f:t1-->four ways to declare<!--/f:t1--></h2><article class="card" data-ready="true"><span><!--f:t2-->0<!--/f:t2--></span></article><section class="panel is-open"><!--f:s7--><p class="on">THEN</p><!--/f:s7--><b><!--f:t3-->7<!--/f:t3--></b></section><p class="note"><!--f:t4-->from a nested block<!--/f:t4--></p></main>
+state {"v":1,"s":[],"i":[]}
+nodes 15 bytes 378 rows 0
+## sub-component-scopes, filled
+<main id="app"><h1><!--f:t0-->Scopes<!--/f:t0--></h1><h2><!--f:t1-->four ways to declare<!--/f:t1--></h2><article class="card" data-ready="true"><span><!--f:t2-->0<!--/f:t2--></span></article><section class="panel is-open"><!--f:s7--><p class="on">THEN</p><!--/f:s7--><b><!--f:t3-->7<!--/f:t3--></b></section><p class="note"><!--f:t4-->from a nested block<!--/f:t4--></p></main>
+state {"v":1,"s":[],"i":[]}
+nodes 15 bytes 378 rows 0
+## ternary-asymmetric, defaults
+<section id="app"><div class="detail"><!--f:s2-->collapsed<!--/f:s2--></div><div class="mode"><!--f:s3-->compact<!--/f:s3--></div></section>
+state {"v":1,"s":[],"i":[]}
+nodes 5 bytes 140 rows 0
+## ternary-asymmetric, filled
+<section id="app"><div class="detail"><!--f:s2-->collapsed<!--/f:s2--></div><div class="mode"><!--f:s3-->compact<!--/f:s3--></div></section>
+state {"v":1,"s":[],"i":[]}
+nodes 5 bytes 140 rows 0
+## unicode-emoji, defaults
+<section id="app" data-note="naïve — déjà vu"><h1>Formaß — 日本語 — 🚀</h1><p class="lede" title="Ω ≈ ç √ ∫">Emoji: 👩‍💻 👨‍👩‍👧‍👦 🇯🇵</p><p class="mixed">Tom &amp; Jerry ☕ &lt;café&gt; "über"</p><span><!--f:t0-->héllo 🌍<!--/f:t0--></span></section>
+state {"v":1,"s":[],"i":[]}
+nodes 9 bytes 308 rows 0
+## unicode-emoji, filled
+<section id="app" data-note="naïve — déjà vu"><h1>Formaß — 日本語 — 🚀</h1><p class="lede" title="Ω ≈ ç √ ∫">Emoji: 👩‍💻 👨‍👩‍👧‍👦 🇯🇵</p><p class="mixed">Tom &amp; Jerry ☕ &lt;café&gt; "über"</p><span><!--f:t0-->héllo 🌍<!--/f:t0--></span></section>
+state {"v":1,"s":[],"i":[]}
+nodes 9 bytes 308 rows 0
+## the dashboard, 25 rows
+<main class="dash"><h1>Dashboard</h1><section class="cards"><div class="card"><span>Rows</span><b><!--f:t0-->25<!--/f:t0--></b></div><div class="card"><span>Open</span><b><!--f:t1-->17<!--/f:t1--></b></div><div class="card"><span>Total</span><b><!--f:t2-->$12,736.75<!--/f:t2--></b></div><div class="card"><span>Average</span><b><!--f:t3-->$509.47<!--/f:t3--></b></div></section><table class="grid"><thead><tr><th>ID</th><th>Label</th><th>Owner</th><th>Amount</th><th>Status</th><th>Updated</th></tr></thead><tbody><!--f:l4--><tr data-forma-key="1" data-id="1"><td><!--f:t4-->1<!--/f:t4--></td><td><!--f:t5-->handsome red table<!--/f:t5--></td><td><!--f:t6-->sarah<!--/f:t6--></td><td class="num"><!--f:t7-->$79.19<!--/f:t7--></td><td><span class="badge open"><!--f:t8-->open<!--/f:t8--></span></td><td><!--f:t9-->2026-10-02<!--/f:t9--></td></tr><tr data-forma-key="2" data-id="2"><td><!--f:t4-->2<!--/f:t4--></td><td><!--f:t5-->crazy red table<!--/f:t5--></td><td><!--f:t6-->jordan<!--/f:t6--></td><td class="num"><!--f:t7-->$158.38<!--/f:t7--></td><td><span class="badge open"><!--f:t8-->open<!--/f:t8--></span></td><td><!--f:t9-->2026-10-03<!--/f:t9--></td></tr><tr data-forma-key="3" data-id="3"><td><!--f:t4-->3<!--/f:t4--></td><td><!--f:t5-->inexpensive red table<!--/f:t5--></td><td><!--f:t6-->ops<!--/f:t6--></td><td class="num"><!--f:t7-->$237.57<!--/f:t7--></td><td><span class="badge closed"><!--f:t8-->closed<!--/f:t8--></span></td><td><!--f:t9-->2026-10-04<!--/f:t9--></td></tr><tr data-forma-key="4" data-id="4"><td><!--f:t4-->4<!--/f:t4--></td><td><!--f:t5-->small red table<!--/f:t5--></td><td><!--f:t6-->finance<!--/f:t6--></td><td class="num"><!--f:t7-->$316.76<!--/f:t7--></td><td><span class="badge open"><!--f:t8-->open<!--/f:t8--></span></td><td><!--f:t9-->2026-10-05<!--/f:t9--></td></tr><tr data-forma-key="5" data-id="5"><td><!--f:t4-->5<!--/f:t4--></td><td><!--f:t5-->clean red table<!--/f:t5--></td><td><!--f:t6-->maya<!--/f:t6--></td><td class="num"><!--f:t7-->$395.95<!--/f:t7--></td><td><span class="badge open"><!--f:t8-->open<!--/f:t8--></span></td><td><!--f:t9-->2026-10-06<!--/f:t9--></td></tr><tr data-forma-key="6" data-id="6"><td><!--f:t4-->6<!--/f:t4--></td><td><!--f:t5-->odd red table<!--/f:t5--></td><td><!--f:t6-->sarah<!--/f:t6--></td><td class="num"><!--f:t7-->$475.14<!--/f:t7--></td><td><span class="badge closed"><!--f:t8-->closed<!--/f:t8--></span></td><td><!--f:t9-->2026-10-07<!--/f:t9--></td></tr><tr data-forma-key="7" data-id="7"><td><!--f:t4-->7<!--/f:t4--></td><td><!--f:t5-->fancy red table<!--/f:t5--></td><td><!--f:t6-->jordan<!--/f:t6--></td><td class="num"><!--f:t7-->$554.33<!--/f:t7--></td><td><span class="badge open"><!--f:t8-->open<!--/f:t8--></span></td><td><!--f:t9-->2026-10-08<!--/f:t9--></td></tr><tr data-forma-key="8" data-id="8"><td><!--f:t4-->8<!--/f:t4--></td><td><!--f:t5-->long red table<!--/f:t5--></td><td><!--f:t6-->ops<!--/f:t6--></td><td class="num"><!--f:t7-->$633.52<!--/f:t7--></td><td><span class="badge open"><!--f:t8-->open<!--/f:t8--></span></td><td><!--f:t9-->2026-10-09<!--/f:t9--></td></tr><tr data-forma-key="9" data-id="9"><td><!--f:t4-->9<!--/f:t4--></td><td><!--f:t5-->angry red table<!--/f:t5--></td><td><!--f:t6-->finance<!--/f:t6--></td><td class="num"><!--f:t7-->$712.71<!--/f:t7--></td><td><span class="badge closed"><!--f:t8-->closed<!--/f:t8--></span></td><td><!--f:t9-->2026-10-10<!--/f:t9--></td></tr><tr data-forma-key="10" data-id="10"><td><!--f:t4-->10<!--/f:t4--></td><td><!--f:t5-->important red table<!--/f:t5--></td><td><!--f:t6-->maya<!--/f:t6--></td><td class="num"><!--f:t7-->$791.90<!--/f:t7--></td><td><span class="badge open"><!--f:t8-->open<!--/f:t8--></span></td><td><!--f:t9-->2026-10-11<!--/f:t9--></td></tr><tr data-forma-key="11" data-id="11"><td><!--f:t4-->11<!--/f:t4--></td><td><!--f:t5-->big red table<!--/f:t5--></td><td><!--f:t6-->sarah<!--/f:t6--></td><td class="num"><!--f:t7-->$871.09<!--/f:t7--></td><td><span class="badge open"><!--f:t8-->open<!--/f:t8--></span></td><td><!--f:t9-->2026-10-12<!--/f:t9--></td></tr><tr data-forma-key="12" data-id="12"><td><!--f:t4-->12<!--/f:t4--></td><td><!--f:t5-->quaint red table<!--/f:t5--></td><td><!--f:t6-->jordan<!--/f:t6--></td><td class="num"><!--f:t7-->$950.28<!--/f:t7--></td><td><span class="badge closed"><!--f:t8-->closed<!--/f:t8--></span></td><td><!--f:t9-->2026-10-13<!--/f:t9--></td></tr><tr data-forma-key="13" data-id="13"><td><!--f:t4-->13<!--/f:t4--></td><td><!--f:t5-->mushy red table<!--/f:t5--></td><td><!--f:t6-->ops<!--/f:t6--></td><td class="num"><!--f:t7-->$29.47<!--/f:t7--></td><td><span class="badge open"><!--f:t8-->open<!--/f:t8--></span></td><td><!--f:t9-->2026-10-14<!--/f:t9--></td></tr><tr data-forma-key="14" data-id="14"><td><!--f:t4-->14<!--/f:t4--></td><td><!--f:t5-->expensive red table<!--/f:t5--></td><td><!--f:t6-->finance<!--/f:t6--></td><td class="num"><!--f:t7-->$108.66<!--/f:t7--></td><td><span class="badge open"><!--f:t8-->open<!--/f:t8--></span></td><td><!--f:t9-->2026-10-15<!--/f:t9--></td></tr><tr data-forma-key="15" data-id="15"><td><!--f:t4-->15<!--/f:t4--></td><td><!--f:t5-->short red table<!--/f:t5--></td><td><!--f:t6-->maya<!--/f:t6--></td><td class="num"><!--f:t7-->$187.85<!--/f:t7--></td><td><span class="badge closed"><!--f:t8-->closed<!--/f:t8--></span></td><td><!--f:t9-->2026-10-16<!--/f:t9--></td></tr><tr data-forma-key="16" data-id="16"><td><!--f:t4-->16<!--/f:t4--></td><td><!--f:t5-->easy red table<!--/f:t5--></td><td><!--f:t6-->sarah<!--/f:t6--></td><td class="num"><!--f:t7-->$267.04<!--/f:t7--></td><td><span class="badge open"><!--f:t8-->open<!--/f:t8--></span></td><td><!--f:t9-->2026-10-17<!--/f:t9--></td></tr><tr data-forma-key="17" data-id="17"><td><!--f:t4-->17<!--/f:t4--></td><td><!--f:t5-->adorable red table<!--/f:t5--></td><td><!--f:t6-->jordan<!--/f:t6--></td><td class="num"><!--f:t7-->$346.23<!--/f:t7--></td><td><span class="badge open"><!--f:t8-->open<!--/f:t8--></span></td><td><!--f:t9-->2026-10-18<!--/f:t9--></td></tr><tr data-forma-key="18" data-id="18"><td><!--f:t4-->18<!--/f:t4--></td><td><!--f:t5-->large red table<!--/f:t5--></td><td><!--f:t6-->ops<!--/f:t6--></td><td class="num"><!--f:t7-->$425.42<!--/f:t7--></td><td><span class="badge closed"><!--f:t8-->closed<!--/f:t8--></span></td><td><!--f:t9-->2026-10-19<!--/f:t9--></td></tr><tr data-forma-key="19" data-id="19"><td><!--f:t4-->19<!--/f:t4--></td><td><!--f:t5-->plain red table<!--/f:t5--></td><td><!--f:t6-->finance<!--/f:t6--></td><td class="num"><!--f:t7-->$504.61<!--/f:t7--></td><td><span class="badge open"><!--f:t8-->open<!--/f:t8--></span></td><td><!--f:t9-->2026-10-20<!--/f:t9--></td></tr><tr data-forma-key="20" data-id="20"><td><!--f:t4-->20<!--/f:t4--></td><td><!--f:t5-->helpful red table<!--/f:t5--></td><td><!--f:t6-->maya<!--/f:t6--></td><td class="num"><!--f:t7-->$583.80<!--/f:t7--></td><td><span class="badge open"><!--f:t8-->open<!--/f:t8--></span></td><td><!--f:t9-->2026-10-21<!--/f:t9--></td></tr><tr data-forma-key="21" data-id="21"><td><!--f:t4-->21<!--/f:t4--></td><td><!--f:t5-->cheap red table<!--/f:t5--></td><td><!--f:t6-->sarah<!--/f:t6--></td><td class="num"><!--f:t7-->$662.99<!--/f:t7--></td><td><span class="badge closed"><!--f:t8-->closed<!--/f:t8--></span></td><td><!--f:t9-->2026-10-22<!--/f:t9--></td></tr><tr data-forma-key="22" data-id="22"><td><!--f:t4-->22<!--/f:t4--></td><td><!--f:t5-->tall red table<!--/f:t5--></td><td><!--f:t6-->jordan<!--/f:t6--></td><td class="num"><!--f:t7-->$742.18<!--/f:t7--></td><td><span class="badge open"><!--f:t8-->open<!--/f:t8--></span></td><td><!--f:t9-->2026-10-23<!--/f:t9--></td></tr><tr data-forma-key="23" data-id="23"><td><!--f:t4-->23<!--/f:t4--></td><td><!--f:t5-->elegant red table<!--/f:t5--></td><td><!--f:t6-->ops<!--/f:t6--></td><td class="num"><!--f:t7-->$821.37<!--/f:t7--></td><td><span class="badge open"><!--f:t8-->open<!--/f:t8--></span></td><td><!--f:t9-->2026-10-24<!--/f:t9--></td></tr><tr data-forma-key="24" data-id="24"><td><!--f:t4-->24<!--/f:t4--></td><td><!--f:t5-->unsightly red table<!--/f:t5--></td><td><!--f:t6-->finance<!--/f:t6--></td><td class="num"><!--f:t7-->$900.56<!--/f:t7--></td><td><span class="badge closed"><!--f:t8-->closed<!--/f:t8--></span></td><td><!--f:t9-->2026-10-25<!--/f:t9--></td></tr><tr data-forma-key="25" data-id="25"><td><!--f:t4-->25<!--/f:t4--></td><td><!--f:t5-->pretty red table<!--/f:t5--></td><td><!--f:t6-->maya<!--/f:t6--></td><td class="num"><!--f:t7-->$979.75<!--/f:t7--></td><td><span class="badge open"><!--f:t8-->open<!--/f:t8--></span></td><td><!--f:t9-->2026-10-26<!--/f:t9--></td></tr><!--/f:l4--></tbody></table></main>
+state {"v":1,"s":[],"i":[]}
+nodes 390 bytes 8612 rows 25

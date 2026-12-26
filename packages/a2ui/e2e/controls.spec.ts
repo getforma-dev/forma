@@ -18,6 +18,9 @@ const data = (page: Page, path: string, value: unknown): Promise<void> => page.e
 const send = (page: Page, ...components: Body[]): Promise<void> => page.evaluate(components => globalThis.stage.send(rig.messages.components(components)), components);
 /** The data, and that the page shows what the renderer holds. */
 const model = (page: Page): Promise<unknown> => page.evaluate(() => { rig.describeView(globalThis.stage.view); return globalThis.stage.surface.dataModel.get('/'); });
+/** Something to press. By a script, the press leaves the focus where it is, as one on a touch screen does. */
+const GO = { id: 'go', component: 'Button', child: 'word', action: { event: { name: 'go' } } };
+const press = (page: Page): Promise<void> => page.evaluate(() => globalThis.stage.find('[data-a2ui-id=go]').click());
 const reports = (page: Page): Promise<string[]> => page.evaluate(() => globalThis.stage.codes());
 const field = (page: Page): Promise<unknown> => page.evaluate(() => { const { value, selectionStart } = document.activeElement as HTMLInputElement; return [value, selectionStart]; });
 
@@ -86,7 +89,7 @@ test.describe('a field that a person is typing in', () => {
     await page.keyboard.type('X');
   };
 
-  test('keeps its text and its caret while updates arrive, and shows the last one when they leave', async ({ page }) => {
+  test('keeps its text and its caret while updates arrive, and what they typed is in the data when they leave', async ({ page }) => {
     await start(page);
     await data(page, '/one', 'from the agent');
     expect(await field(page)).toEqual(['woXrd', 3]);
@@ -100,8 +103,9 @@ test.describe('a field that a person is typing in', () => {
     await data(page, '/one', 'last');
     expect(await field(page)).toEqual(['woXYrd', 4]);
     await page.getByLabel('Two').click();
-    await expect(page.getByLabel('First')).toHaveValue('last');
-    expect(await model(page)).toEqual({ one: 'last', two: 'other' });
+    await expect(page.getByLabel('First')).toHaveValue('woXYrd');
+    await expect(page.locator('.a2ui-text')).toHaveText('woXYrd');
+    expect(await model(page)).toEqual({ one: 'woXYrd', two: 'other' });
     // And it listens again, also after a second round.
     await data(page, '/one', 'again');
     await expect(page.getByLabel('First')).toHaveValue('again');
@@ -109,7 +113,11 @@ test.describe('a field that a person is typing in', () => {
     await data(page, '/one', 'theirs');
     await expect(page.getByLabel('First')).toHaveValue('mine');
     await page.getByLabel('Two').click();
+    await expect(page.getByLabel('First')).toHaveValue('mine');
+    // They have left with it, so it is data like any other.
+    await data(page, '/one', 'theirs');
     await expect(page.getByLabel('First')).toHaveValue('theirs');
+    expect(await model(page)).toEqual({ one: 'theirs', two: 'other' });
   });
 
   test('shows an update at once before the first key, and when a script writes and nobody types', async ({ page }) => {
@@ -142,7 +150,8 @@ test.describe('a field that a person is typing in', () => {
     // The same instance shows it in another element, and the one that was typed in is gone.
     await page.evaluate(() => globalThis.stage.find('input').remove());
     await page.getByLabel('Two').focus();
-    expect(await page.evaluate(() => globalThis.stage.findAll('output')[0]!.textContent)).toBe(String('one,two,copy'.length));
+    expect(await page.evaluate(() => globalThis.stage.findAll('output')[0]!.textContent)).toBe(String('woXrd'.length));
+    expect(await model(page)).toEqual({ one: 'woXrd', two: 'other' });
   });
 
   test('keeps a word that an input method is still composing', async ({ page }) => {
@@ -170,16 +179,18 @@ test.describe('a field that a person is typing in', () => {
     await data(page, '/n', 3);
     await expect(input).toHaveValue('-01.05e2');
     await input.blur();
-    await expect(input).toHaveValue('3');
+    await expect(input).toHaveValue('-105');
+    expect(await model(page)).toEqual({ n: -105 });
   });
 
   for (const type of ['text', 'number']) test(`shows what the data holds once they leave, also when that is the number from before they typed: type="${type}"`, async ({ page }) => {
-    await draw(page, [{ id: 'root', component: 'Column', children: ['n', 'other'] }, { id: 'n', component: 'Amount', label: 'N', value: at('/n') }, { id: 'other', component: 'Entry', label: 'Other', value: at('/other') }], { n: 2 });
+    await draw(page, [{ id: 'root', component: 'Column', children: ['n', 'other', 'go'] }, { id: 'n', component: 'Amount', label: 'N', value: at('/n') }, { id: 'other', component: 'Entry', label: 'Other', value: at('/other') }, GO, text('word', 'Go')], { n: 2 });
     const input = page.locator('.amount input');
     await input.evaluate((element, type) => { (element as HTMLInputElement).type = type; }, type);
     const shown = async (): Promise<unknown> => [await input.inputValue(), await page.locator('.amount output').textContent(), await model(page)];
-    // The person clears it, and the agent puts the same number back.
+    // The person clears it and presses, and the agent puts the same number back.
     await input.fill('');
+    await press(page);
     await data(page, '/n', 2);
     expect(await input.inputValue()).toBe('');
     await page.getByLabel('Other').click();
@@ -189,6 +200,7 @@ test.describe('a field that a person is typing in', () => {
     await input.press('End');
     await page.keyboard.type('e3');
     expect(await model(page)).toEqual({ n: 1000 });
+    await press(page);
     await data(page, '/n', 1);
     expect(await input.inputValue()).toBe('1e3');
     await page.getByLabel('Other').click();
@@ -271,6 +283,13 @@ test.describe('a field that a person is typing in', () => {
     await data(page, '/n', 9);
     await expect(input).toHaveValue('2.');
     await input.blur();
+    await expect(input).toHaveValue('2');
+    expect(await model(page)).toEqual({ n: 2 });
+    // What the component wrote itself is no words of theirs, so there the agent has the last one.
+    await input.fill('3');
+    await input.press('Enter');
+    await data(page, '/n', 9);
+    await input.blur();
     await expect(input).toHaveValue('9');
   });
 
@@ -312,6 +331,63 @@ test.describe('a field that a person is typing in', () => {
     await page.keyboard.type('Y');
     await expect(page.getByLabel('Cell').nth(1)).toHaveValue('from the agent');
     expect(await model(page)).toEqual({ rows: [{ text: 'oneXY', note: 'kept' }, { text: 'from the agent' }] });
+  });
+
+  test('has the later of two things that a person did to the same data without leaving it', async ({ page }) => {
+    await draw(page, [{ id: 'root', component: 'Column', children: ['n', 'level'] }, { id: 'n', component: 'Amount', label: 'N', value: at('/n') }, { id: 'level', component: 'Level', label: 'L', value: at('/n') }], { n: 1 });
+    const input = page.getByRole('textbox', { name: 'N' });
+    await input.fill('20');
+    // On a touch screen a slider moves and the focus stays in the field.
+    await page.evaluate(() => {
+      const slider = globalThis.stage.find('.level input') as HTMLInputElement;
+      slider.value = '70';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(await model(page)).toEqual({ n: 70 });
+    await input.blur();
+    await expect(input).toHaveValue('70');
+    expect(await model(page)).toEqual({ n: 70 });
+  });
+
+  test('gives way to what a function of the page writes in its place, and keeps its words where one writes elsewhere', async ({ page }) => {
+    const put = (path: string, value: unknown): Body => ({ ...GO, action: { functionCall: { '@call': 'put', args: { path, value } } } });
+    for (const [path, value, one, two] of [['/one', '', '', 'other'], ['/one', 'filled in', 'filled in', 'other'], ['/two', 'filled in', 'mine', 'filled in']] as const) {
+      await draw(page, [{ id: 'root', component: 'Column', children: ['one', 'two', 'go'] }, FIELDS[1]!, FIELDS[2]!, put(path, value), text('word', 'Go')], { one: 'word', two: 'other' });
+      await page.getByLabel('One').fill('mine');
+      await data(page, '/one', 'theirs');
+      await press(page);
+      await page.getByLabel('Two').click();
+      await expect(page.getByLabel('One'), `${path} = ${value}`).toHaveValue(one);
+      expect(await model(page)).toEqual({ one, two });
+      await page.evaluate(() => { globalThis.stage.view.dispose(); globalThis.stage.host.remove(); });
+    }
+  });
+
+  test('takes its words along when its row moves, and leaves them where they were when the agent binds it to something else', async ({ page }) => {
+    const LIST = [{ id: 'root', component: 'Column', children: { path: '/rows', componentId: 'cell' }, '@metadata': { extensions: { dev_getforma_key: { version: 1, path: 'id' } } } }, { id: 'cell', component: 'Entry', label: at('id'), value: at('text') }];
+    await draw(page, LIST, { rows: [{ id: 'a', text: '' }, { id: 'b', text: '' }] });
+    await page.getByLabel('b').click();
+    await page.keyboard.type('mine');
+    await data(page, '/rows', [{ id: 'b', text: 'theirs' }, { id: 'new', text: '' }, { id: 'a', text: '' }]);
+    await page.getByLabel('new').click();
+    await expect(page.getByLabel('b')).toHaveValue('mine');
+    expect(await model(page)).toEqual({ rows: [{ id: 'b', text: 'mine' }, { id: 'new', text: '' }, { id: 'a', text: '' }] });
+
+    await start(page);
+    await send(page, { ...FIELDS[1]!, value: at('/other') });
+    await data(page, '/other', 'something else');
+    await page.getByLabel('Two').click();
+    await expect(page.getByLabel('One')).toHaveValue('something else');
+    expect(await model(page)).toEqual({ one: 'woXrd', two: 'other', other: 'something else' });
+  });
+
+  test('says once that its words have no place any more', async ({ page }) => {
+    await draw(page, [{ id: 'root', component: 'Column', children: ['in', 'two', 'go'] }, { id: 'in', component: 'Entry', label: 'In', value: at('/form/name') }, FIELDS[2]!, GO, text('word', 'Go')], { form: {} });
+    await page.getByLabel('In').fill('mine');
+    await data(page, '/form', 'closed');
+    await press(page);
+    await page.getByLabel('Two').click();
+    expect([await model(page), await reports(page)]).toEqual([{ form: 'closed' }, ['DATA_ERROR in']]);
   });
 
   test('leaves nothing behind when its component goes while it is typed in', async ({ page }) => {

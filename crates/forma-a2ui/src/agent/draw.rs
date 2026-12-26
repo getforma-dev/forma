@@ -24,14 +24,19 @@ pub const MAX_REPAIRS: usize = 2;
 /// What holds for every catalog. The catalog's own part is written by its generator.
 const RULES: &str = include_str!("rules.md");
 
+/// What a model is told only when its screen is drawn while it writes: the order that shows something early.
+const ORDER: &str = include_str!("rules-streaming.md");
+
 /// All that the requests about one catalog have in common. Make it once, when the server starts.
 #[derive(Clone)]
 pub struct ModelKit {
     catalog: Arc<Catalog>,
-    tool: ToolDefinition,
-    system: String,
+    pub(super) tool: ToolDefinition,
+    pub(super) system: String,
     /// Where the catalog's instructions stand in `system`.
-    instructions: &'static str,
+    pub(super) instructions: &'static str,
+    /// What the application added, each on a line of its own.
+    words: String,
 }
 
 impl fmt::Debug for ModelKit {
@@ -70,6 +75,7 @@ impl ModelKit {
             catalog: Arc::new(catalog),
             system: format!("{RULES}\n{instructions}"),
             instructions,
+            words: String::new(),
         })
     }
 
@@ -79,6 +85,17 @@ impl ModelKit {
     pub fn with(mut self, words: &'static str) -> Self {
         self.system.push('\n');
         self.system.push_str(words);
+        self.words.push('\n');
+        self.words.push_str(words);
+        self
+    }
+
+    /// Tells the model that its screen is drawn while it writes, and in which order to write then. For a kit
+    /// whose drawings go through [`stream`](Self::stream). The text of every other kit stays as it is.
+    #[must_use]
+    pub fn streaming(mut self) -> Self {
+        let (instructions, words) = (self.instructions, &self.words);
+        self.system = format!("{RULES}{ORDER}\n{instructions}{words}");
         self
     }
 
@@ -164,7 +181,7 @@ impl ModelKit {
 }
 
 /// The answer as the model wrote it. One that was cut off or is too large would only be paid for again.
-fn quote(reply: &Reply) -> Option<String> {
+pub(super) fn quote(reply: &Reply) -> Option<String> {
     let worth_it = !reply.calls.is_empty() && !reply.cut_off && size(reply) <= MAX_ANSWER;
     let calls = reply.calls.iter().map(|call| call.arguments.as_str());
     worth_it.then(|| calls.collect::<Vec<_>>().join("\n"))
@@ -173,8 +190,8 @@ fn quote(reply: &Reply) -> Option<String> {
 /// One thing to draw: a new surface, or a change to one the page has.
 #[derive(Clone)]
 pub struct Drawing {
-    surface_id: String,
-    conversation: Vec<Message>,
+    pub(super) surface_id: String,
+    pub(super) conversation: Vec<Message>,
     data: Option<Value>,
     send_data_model: bool,
 }
@@ -232,12 +249,12 @@ impl Drawing {
 }
 
 /// The page before the model draws.
-struct Start<'a> {
+pub(super) struct Start<'a> {
     drawing: &'a Drawing,
     /// The page's surfaces, with the application's data in the surface when that is there.
     page: Validator,
     /// The message that put it there.
-    first: Option<Value>,
+    pub(super) first: Option<Value>,
     /// The application's data: the new one, or what the surface has.
     app: Option<Value>,
 }
@@ -245,7 +262,7 @@ struct Start<'a> {
 impl<'a> Start<'a> {
     /// Sends what the application gave through the validator first. A mistake in it is not the model's,
     /// and no call is made.
-    fn new(
+    pub(super) fn new(
         catalog: &Catalog,
         page: &Validator,
         drawing: &'a Drawing,
@@ -295,7 +312,7 @@ impl<'a> Start<'a> {
 
     /// What the model is told about the surface. It comes from a page and from data, so it is a message
     /// of the conversation.
-    fn describe(&self) -> String {
+    pub(super) fn describe(&self) -> String {
         let id = &self.drawing.surface_id;
         let mut text = match self.page.surface(id) {
             None => format!("The surface {id:?} is not there yet. Create it with `createSurface`."),
@@ -323,39 +340,55 @@ impl<'a> Start<'a> {
         text
     }
 
+    /// Holds one message to what a model may send, and then `page` to it. What the application adds to a
+    /// `createSurface` is in the message afterwards.
+    ///
+    /// `page` has taken the message only when this is `Ok`: a page cannot give back what it took.
+    pub(super) fn take(
+        &self,
+        page: &mut Validator,
+        message: &mut Value,
+    ) -> Result<(), Vec<Problem>> {
+        let id = self.drawing.surface_id.as_str();
+        let found = |problems: Vec<Problem>| {
+            if problems.is_empty() {
+                Ok(())
+            } else {
+                Err(problems)
+            }
+        };
+        found(not_a_models(message, id, self.app.as_ref()))?;
+        if let Some(create) = message.get_mut("createSurface") {
+            self.drawing.complete_create(create);
+        }
+        let says = ". What the application adds to it counts. Send less in it, and the rest in a message after it.";
+        found(too_large(message, id, says))?;
+        // What a validator takes and a model still may not send.
+        let mut unseen = made_up_bindings(message, id, self.app.as_ref());
+        unseen.extend(refused_patterns(message, id));
+        if unseen.is_empty() {
+            return page.check(message);
+        }
+        // What is wrong with the message itself is said first, as before.
+        page.clone().check(message)?;
+        Err(unseen)
+    }
+
     /// The messages to send and the page after them, or why the answer is refused.
-    fn judge(&self, reply: &Reply) -> Result<(Vec<Value>, Validator), Refusal> {
+    pub(super) fn judge(&self, reply: &Reply) -> Result<(Vec<Value>, Validator), Refusal> {
         let id = self.drawing.surface_id.as_str();
         let mut page = self.page.clone();
         let mut sent: Vec<Value> = self.first.iter().cloned().collect();
         let messages = messages(reply).map_err(Refusal::Unreadable)?;
         for (index, mut message) in messages.into_iter().enumerate() {
-            let refused = |message: &Value, problems| Refusal::Refused {
+            let taken = self.take(&mut page, &mut message);
+            taken.map_err(|problems| Refusal::Refused {
                 message: Some((
                     index,
-                    operation(message).map_or(Value::Null, |(_, body)| body.clone()),
+                    operation(&message).map_or(Value::Null, |(_, body)| body.clone()),
                 )),
                 problems,
-            };
-            let problems = not_a_models(&message, id, self.app.as_ref());
-            if !problems.is_empty() {
-                return Err(refused(&message, problems));
-            }
-            if let Some(create) = message.get_mut("createSurface") {
-                self.drawing.complete_create(create);
-            }
-            let says = ". What the application adds to it counts. Send less in it, and the rest in a message after it.";
-            let problems = too_large(&message, id, says);
-            if !problems.is_empty() {
-                return Err(refused(&message, problems));
-            }
-            let checked = page.check(&message);
-            checked.map_err(|problems| refused(&message, problems))?;
-            let mut problems = made_up_bindings(&message, id, self.app.as_ref());
-            problems.extend(refused_patterns(&message, id));
-            if !problems.is_empty() {
-                return Err(refused(&message, problems));
-            }
+            })?;
             sent.push(message);
         }
         let whole = |problems| Refusal::Refused {
@@ -432,10 +465,13 @@ pub enum Outcome {
     Refused(Vec<ErrorCode>),
     /// The provider failed.
     NoAnswer,
+    /// It was not over when the drawing was dropped, because the person left or the run was stopped.
+    /// Only [`ModelKit::stream`] leaves this. The usage is what the provider had said until then.
+    Unfinished,
 }
 
 impl Outcome {
-    fn of(refusal: &Refusal) -> Self {
+    pub(super) fn of(refusal: &Refusal) -> Self {
         let Refusal::Refused { problems, .. } = refusal else {
             return Self::Unreadable;
         };
@@ -450,7 +486,7 @@ impl Outcome {
 }
 
 impl Attempt {
-    fn new(usage: Usage, outcome: Outcome) -> Self {
+    pub(super) fn new(usage: Usage, outcome: Outcome) -> Self {
         Self { usage, outcome }
     }
 }
@@ -461,6 +497,7 @@ impl fmt::Display for Attempt {
             Outcome::Valid => "valid".to_owned(),
             Outcome::Unreadable => "unreadable".to_owned(),
             Outcome::NoAnswer => "no answer".to_owned(),
+            Outcome::Unfinished => "unfinished".to_owned(),
             Outcome::Refused(codes) => format!("refused {}", json!(codes)),
         };
         write!(formatter, "{outcome}, {}", self.usage)
@@ -481,6 +518,9 @@ pub enum DrawError<E> {
     /// No answer was valid, repairs included. What was wrong with the last one. Empty when it could not
     /// be read.
     Refused(Vec<Problem>),
+    /// A call of [`Stream::next`](super::Stream::next) was dropped while it waited, which ended the request to
+    /// the model. Only [`ModelKit::stream`] gives this.
+    Unfinished,
 }
 
 impl<E> fmt::Debug for DrawError<E> {
@@ -489,6 +529,7 @@ impl<E> fmt::Debug for DrawError<E> {
             Self::Application(problems) => ("Application", problems),
             Self::Provider(_) => return formatter.write_str("Provider(..)"),
             Self::Refused(problems) => ("Refused", problems),
+            Self::Unfinished => return formatter.write_str("Unfinished"),
         };
         let codes: Vec<&ErrorCode> = problems.iter().map(|problem| &problem.code).collect();
         formatter.debug_tuple(name).field(&codes).finish()
@@ -501,6 +542,7 @@ impl<E> fmt::Display for DrawError<E> {
             Self::Application(_) => "the application's part of the screen is not valid",
             Self::Provider(_) => "the model did not answer",
             Self::Refused(_) => "the model gave no valid screen",
+            Self::Unfinished => "the drawing was dropped before the model was done",
         })
     }
 }

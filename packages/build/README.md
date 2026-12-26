@@ -355,11 +355,14 @@ remain the class ceilings below.
 
 A route that bundles `@getforma/ag-ui` or `@getforma/a2ui` has one more figure. Their
 code is Forma's too, but it is held to its own 68,500 B, reported as `agentUi`. Such a
-route still has its class's allowance for core and the router, and its ceiling for all
-JavaScript is higher by the agent UI bytes it measures, up to 68,500 B: an `islands`
-route with 20,000 B of agent UI code is held to 96,800 B. The application's own code
-gains no room. A route that bundles neither is measured and reported as if the
-allowance did not exist.
+route has 31,000 B for core and the router, or its class's allowance where that is more:
+an island and the renderer of the agent's surfaces each use parts of core that the other
+does not. Its ceiling for all JavaScript is higher by the agent UI bytes it measures, up
+to 68,500 B: an `islands` route with 20,000 B of agent UI code is held to 96,800 B. The
+application's own code gains no room. A route that bundles neither is measured and reported as if the
+allowance did not exist. `@getforma/a2ui/inspector` is a panel for development: watch
+mode has it, and in a production build it does nothing and the build says so. The build
+also says so when a page has `@getforma/a2ui/testing` or `@getforma/ag-ui/testing` in it.
 
 The [3.1 performance decision](../../docs/release/3.1-PERFORMANCE-TRADEOFFS.md)
 raises the Forma-code ceiling by 320 bytes from 28,100 B to 28,420 B for the
@@ -438,8 +441,8 @@ metric replaces that entire metric's application rule; its omitted fields use
 class defaults as above. There are no wildcard routes. Class defaults retain
 28,420 B ordinary Forma, 75 KiB page and 365 KiB canvas error limits; the verified
 navigation group retains its separate 40,708 B / 64 KiB defaults. A route that
-bundles an agent UI package adds 68,500 B for that code, and the bytes measured of it
-to its JavaScript limit; a threshold for `javascript` alone is checked against the
+bundles an agent UI package has 31,000 B for Forma, 68,500 B for that code, and the bytes
+measured of it are added to its JavaScript limit; a threshold for `javascript` alone is checked against the
 lower limit first, so state its `error` when `warning` is above it. No-JavaScript
 routes always enforce zero, whatever the configuration.
 
@@ -579,7 +582,8 @@ await build({
 |---|---|
 | Before anything is bundled | The catalog's `generated/` folder is written beside the file: its document, types, page, server notes and text for a model. A file that is right is left alone |
 | In the output | The document is at the path its id names. `https://example.com/catalogs/reports/v1/catalog.json` is `dist/catalogs/reports/v1/catalog.json`, and is in the manifest's `assets` with its digest. So is each released document kept in `published/` beside the file |
-| On a save, in watch mode | The same again. A save that is refused is printed, and the files written last stay in use |
+| In the output, with `ssr: true` | Each view is compiled to a module of its own, `SummaryTable.aa0aef99.ir`, for a server that draws surfaces. The manifest names it under the catalog's id |
+| On a save, in watch mode | The same again. The files in the catalog's folder are watched, so a view that takes markup from a file elsewhere is compiled again on the next save in the folder. A save that is refused is printed, and the files written last stay in use. A view that a server cannot draw holds back the modules of its own catalog and no other |
 | When a catalog is refused | The build fails with `file:line:column  what is wrong`, and the previous output stays |
 
 The files are written by the application's own `@getforma/a2ui`, which this
@@ -589,9 +593,49 @@ package does not depend on. Without one the build stops with `BUILD-809`.
 says where it stands.
 A build without `catalogs` writes what it always did.
 
+With `ssr: true`, the manifest has a member `catalogs`:
+
+```json
+"catalogs": {
+  "https://example.com/catalogs/reports/v1/catalog.json": {
+    "views": { "SummaryTable": "SummaryTable.aa0aef99.ir" },
+    "server": { "SummaryTable": { "keys": { "rows": "id" } }, "Trend": { "browserOnly": true } }
+  }
+}
+```
+
+`views` has a file of `assets` for each component, and `server` is the catalog's
+`generated/server.json`. The 18 views of the Basic Catalog stand there too, under its
+own id: `@getforma/a2ui` brings them compiled. A view that a server cannot draw fails
+the build with the compiler's diagnostic. Change the view, or mark its component
+`browserOnly` in `catalog.ts`: its file then exports a component that draws itself, and
+the server leaves its place to the page. A `forma-server` that does not know the member
+ignores it.
+
+**An application with no catalog of its own** draws with the Basic Catalog alone: its
+page imports `@getforma/a2ui/basic`. It names the same in place of a file, and with
+`ssr: true` its manifest lists the views of the Basic Catalog for its server:
+
+```ts
+await build({
+  // ...
+  ssr: true,
+  catalogs: ["@getforma/a2ui/basic"],
+});
+```
+
+| | With `'@getforma/a2ui/basic'` in `catalogs` |
+|---|---|
+| With `ssr: true` | `catalogs` in the manifest has the Basic Catalog: its 18 views, each a file of `assets`, and its notes. They are the ones the `@getforma/a2ui` brings that is installed where the build runs |
+| Written | No `generated/` folder, and no document in the output: the page has the catalog in its script |
+| Beside a `catalog.ts` | Nothing changes. An application with a catalog has the Basic Catalog already |
+| Without `ssr` | Nothing, and the build says so. An empty `catalogs` stays what it was |
+| Without `@getforma/a2ui` | `BUILD-809`, as for a `catalog.ts` |
+
 `forma catalog build` writes the same files without a build, and `forma catalog check`
 finds what is out of date or changed after its release. Both call
-`runCatalogs(files, { check })` of `@getforma/build/catalogs`.
+`runCatalogs(files, { check })` of `@getforma/build/catalogs`, which passes over
+`'@getforma/a2ui/basic'` (`BASIC_CATALOG`): it has no files.
 
 With forma-server, one route serves the documents:
 
@@ -657,13 +701,14 @@ dist/
 ├── home.m3n4o5p6.ir          # FMIR binary (if ssr: true)
 ├── forma-runtime.y5z6a7b8.js # Core's preview-frame runtime, minified and uncompressed (if previewFrame: true)
 ├── inter.woff2                # Copied fonts (never hashed)
+├── SummaryTable.aa0aef99.ir  # A view of an A2UI catalog, for the server (if catalogs is set and ssr: true)
 ├── catalogs/reports/v1/catalog.json # An A2UI catalog, at the path of its id (if catalogs is set)
 ├── sw.js                      # Service worker (generated last, never hashed)
 └── manifest.json              # Asset manifest (generated last, never compressed)
 ```
 
 Nothing else is written. In particular an SSR build emits **only** `<page>.ir`
-per entry: no island registry, no island metadata sidecar. (Through 0.1.9 it
+per entry, and one `.ir` for each view of a catalog: no island registry, no island metadata sidecar. (Through 0.1.9 it
 also wrote `<page>.islands.js` and `<page>.islands.json`, which every consumer
 had to delete by hand — see the CHANGELOG.)
 

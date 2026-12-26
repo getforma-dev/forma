@@ -1,5 +1,6 @@
 //! JSON Pointers (RFC 6901): the paths of problems, and the paths into a surface's data.
 
+use std::borrow::Cow;
 use std::fmt;
 
 use serde_json::Value;
@@ -83,21 +84,30 @@ impl DataPath {
 }
 
 fn segments(text: &str) -> Result<Vec<String>, PointerError> {
+    names(text)?.map(|name| Ok(name?.into_owned())).collect()
+}
+
+/// The segments one after the other. What is not escaped is not copied.
+pub(crate) fn names(
+    text: &str,
+) -> Result<impl Iterator<Item = Result<Cow<'_, str>, PointerError>>, PointerError> {
     // The syntax of the whole path comes first: it counts also where a prototype key does not.
     let mut after_tilde = text.split('~').skip(1);
     if !after_tilde.all(|rest| rest.starts_with(['0', '1'])) {
         return Err(PointerError::Syntax);
     }
-    text.split('/')
-        .filter(|segment| !segment.is_empty())
-        .map(|segment| {
-            let name = segment.replace("~1", "/").replace("~0", "~");
-            if is_prototype_key(&name) {
-                return Err(PointerError::PrototypeKey);
-            }
-            Ok(name)
-        })
-        .collect()
+    let segments = text.split('/').filter(|segment| !segment.is_empty());
+    Ok(segments.map(|segment| {
+        let name = if segment.contains('~') {
+            Cow::Owned(segment.replace("~1", "/").replace("~0", "~"))
+        } else {
+            Cow::Borrowed(segment)
+        };
+        if is_prototype_key(&name) {
+            return Err(PointerError::PrototypeKey);
+        }
+        Ok(name)
+    }))
 }
 
 /// The longest path to a value, in bytes. Every problem, call and reference holds a copy of its path.

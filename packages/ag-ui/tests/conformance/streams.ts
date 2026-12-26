@@ -3,7 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { expect } from 'vitest';
 import { answerFor, suitesFor, type Outcome } from '../../../../scripts/agent-ui-profile.mjs';
 import { activities, createAgUiClient, interrupts, metadata, selectState, snapshots, state, steps, text, tools, usage, type Event as AgUiEvent, type EventFamily, type Message, type RunFailure, type RunStore } from '../../src/index.js';
-import { replayFetch } from '../../src/testing.js';
+import { scriptAgent } from '../../src/testing.js';
+import { wire } from '../support.js';
 
 // Upstream's event streams, replayed through the whole reader. docs/design/agent-ui/CONFORMANCE.md has the rules.
 export const SUITE = 'spec/1.0/conformance/streams';
@@ -112,7 +113,7 @@ export interface Reading {
 /** Reads the events with our reader and every family it has, or with fewer. */
 export async function read({ input }: Fixture, stream: readonly unknown[], families: readonly EventFamily[] = FAMILIES): Promise<Reading & { store: RunStore }> {
   const events: AgUiEvent[] = [];
-  const replay = replayFetch(stream);
+  const replay = scriptAgent(wire(...stream));
   const client = createAgUiClient({ url: '/run', families, fetch: replay.fetch });
   const { store } = client;
   const { status, failure } = await client.run({ threadId: 't', runId: 'r', messages: [], ...input }, { onEvent: event => events.push(event) });

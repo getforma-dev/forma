@@ -30,7 +30,7 @@ export function install() {
     const found = lock(join(MODULES, '.package-lock.json'));
     return Object.entries(wanted).every(([path, { version, integrity }]) => path === '' || (found[path]?.version === version && found[path].integrity === integrity));
   };
-  if (!isThere()) execFileSync('npm', ['ci', '--prefix', FOLDER, '--ignore-scripts', '--no-audit', '--no-fund'], { stdio: 'inherit' });
+  if (!isThere()) execFileSync('npm', ['ci', '--prefix', FOLDER, '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund'], { stdio: 'inherit' });
   if (!isThere()) throw new Error(`${MODULES} is not what its lock file says`);
 }
 

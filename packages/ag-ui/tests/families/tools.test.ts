@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createAgUiClient, metadata, selectMessages, selectPendingToolCalls, selectToolCalls, snapshots, text, tools, type Message } from '../../src/index.js';
-import { replayFetch } from '../../src/testing.js';
+import { scriptAgent } from '../../src/testing.js';
 import { FINISHED, REQUEST, STARTED, frame, message, respond } from '../support.js';
 
 const start = (id: string, more: object = {}) => ({ type: 'TOOL_CALL_START', toolCallId: id, toolCallName: 'f', ...more });
@@ -25,7 +25,7 @@ describe('where a call is kept', () => {
 
   it('never on a message that somebody else wrote', async () => {
     const USER: Message = { id: 'u', role: 'user', content: 'mine' };
-    const client = createAgUiClient({ url: '/run', families: [tools()], fetch: replayFetch([STARTED, ...call('c', '1', { parentMessageId: 'u' }), ...call('u', '2'), FINISHED]).fetch });
+    const client = createAgUiClient({ url: '/run', families: [tools()], fetch: scriptAgent([STARTED, ...call('c', '1', { parentMessageId: 'u' }), ...call('u', '2'), FINISHED]).fetch });
     expect((await client.run({ ...REQUEST, messages: [USER] })).status).toBe('finished');
     expect(client.store.conversation()).toEqual([USER, { id: 'c', role: 'assistant', toolCalls: [made('c', '1')] }]);
     // The second call has no message that could hold it, so there is nothing to answer.
@@ -76,7 +76,7 @@ describe('where a call is kept', () => {
 
 describe('the arguments', () => {
   it('are a value once the call has ended, and only text before that', async () => {
-    const client = createAgUiClient({ url: '/run', families: [tools()], fetch: replayFetch([STARTED, start('c'), args('c', '{"a":'), args('c', '1}'), end('c'), result('c'), FINISHED]).fetch });
+    const client = createAgUiClient({ url: '/run', families: [tools()], fetch: scriptAgent([STARTED, start('c'), args('c', '{"a":'), args('c', '1}'), end('c'), result('c'), FINISHED]).fetch });
     const seen = new Set<unknown>();
     client.store.subscribe(() => { for (const each of selectToolCalls(client.store)) seen.add(each); });
     await client.run(REQUEST);
@@ -121,7 +121,7 @@ describe('the arguments', () => {
     expect(failed).toMatchObject(cut);
     expect(failed[0]).not.toHaveProperty('args');
     // A cut stream leaves it open, until the next request.
-    const client = createAgUiClient({ url: '/run', families: [tools()], fetch: replayFetch([STARTED, start('c'), args('c', '1')], [STARTED, start('c'), args('c', '2'), end('c'), FINISHED]).fetch });
+    const client = createAgUiClient({ url: '/run', families: [tools()], fetch: scriptAgent([STARTED, start('c'), args('c', '1')], [STARTED, start('c'), args('c', '2'), end('c'), FINISHED]).fetch });
     await client.run(REQUEST);
     expect(selectToolCalls(client.store)).toMatchObject([{ open: true }]);
     const next = client.run({ ...REQUEST, runId: 'r2' });
@@ -167,7 +167,7 @@ it('a result whose parts nest deeper than a request can carry becomes text, so t
   // The list and the part are two levels. Around them stand the request, its messages and the message.
   for (const [levels, warnings] of [[59, []], [60, ['content-too-deep:c']], [61, ['content-too-deep:c']]] as const) {
     const content = [{ type: 'text', text: 'x', metadata: nested(levels) }];
-    const replay = replayFetch([STARTED, ...call('c', '1'), result('c', { content }), FINISHED], [STARTED, FINISHED]);
+    const replay = scriptAgent([STARTED, ...call('c', '1'), result('c', { content }), FINISHED], [STARTED, FINISHED]);
     const client = createAgUiClient({ url: '/run', families: [tools()], fetch: replay.fetch });
     await client.run(REQUEST);
     expect(client.store.warnings(), String(levels)).toEqual(warnings);
@@ -196,7 +196,7 @@ describe('a message snapshot between the events of a call', () => {
   });
 
   it('may leave out the result, and then the call shows none', async () => {
-    const client = createAgUiClient({ url: '/run', families: FAMILIES, fetch: replayFetch([STARTED, ...call('c', '1'), result('c'), restated({ ...holding('1'), id: 'c' }), FINISHED]).fetch });
+    const client = createAgUiClient({ url: '/run', families: FAMILIES, fetch: scriptAgent([STARTED, ...call('c', '1'), result('c'), restated({ ...holding('1'), id: 'c' }), FINISHED]).fetch });
     const seen: boolean[] = [];
     client.store.subscribe(() => { for (const { result: answer } of selectToolCalls(client.store)) seen.push(answer !== undefined); });
     await client.run(REQUEST);

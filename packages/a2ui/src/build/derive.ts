@@ -70,7 +70,7 @@ export function evaluate(target: string, rule: Rule, props: Sources, row: RowsOf
     // Every value has a case, so the last one needs no question, unless the setting can be absent.
     open ||= absent;
     const last = absent ? 'undefined' : branches.pop()?.text ?? 'undefined';
-    return branches.map(({ value, text }) => `${type.kind === 'boolean' ? subject : `${subject} === ${literal(value)}`} ? ${text} : `).join('') + last;
+    return branches.map(({ value, text }) => `${type.kind === 'boolean' && !absent ? subject : `${subject} === ${literal(value)}`} ? ${text} : `).join('') + last;
   };
   const expression = walk(rule);
   const [kind = 'string', ...others] = new Set(results.map(kindOf));

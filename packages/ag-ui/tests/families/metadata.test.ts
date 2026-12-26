@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { activities, createAgUiClient, metadata, snapshots, text, tools, type EventFamily, type Message } from '../../src/index.js';
-import { replayFetch } from '../../src/testing.js';
+import { scriptAgent } from '../../src/testing.js';
 import { FINISHED, REQUEST, STARTED, frame, message, respond } from '../support.js';
 
 const run = async (events: unknown[], families: EventFamily[] = [text(), activities(), snapshots(), metadata()]) => {
@@ -68,7 +68,7 @@ describe('metadata', () => {
       [(levels: number) => [deep({ type: 'TOOL_CALL_START', ...toolCall }, levels), { type: 'TOOL_CALL_END', toolCallId: 'c' }], 59, 'metadata-too-deep:TOOL_CALL_START'],
       [(levels: number) => [deep({ type: 'TOOL_CALL_RESULT', messageId: 'r', toolCallId: 'c', content: '' }, levels)], 61, 'metadata-too-deep:TOOL_CALL_RESULT'],
     ] as const) for (const [levels, warnings] of [[deepest, []], [deepest + 1, [warning]], [63, [warning]]] as const) {
-      const replay = replayFetch([STARTED, ...(warning.endsWith('RESULT') ? [{ type: 'TOOL_CALL_START', ...toolCall }, { type: 'TOOL_CALL_END', toolCallId: 'c' }] : []), ...events(levels), FINISHED], [STARTED, FINISHED]);
+      const replay = scriptAgent([STARTED, ...(warning.endsWith('RESULT') ? [{ type: 'TOOL_CALL_START', ...toolCall }, { type: 'TOOL_CALL_END', toolCallId: 'c' }] : []), ...events(levels), FINISHED], [STARTED, FINISHED]);
       const client = createAgUiClient({ url: '/run', families: [text(), tools(), metadata()], fetch: replay.fetch });
       expect((await client.run(REQUEST)).status).toBe('finished');
       expect(client.store.warnings(), `${warning} ${levels}`).toEqual(warnings);

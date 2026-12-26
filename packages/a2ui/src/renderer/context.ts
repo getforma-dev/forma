@@ -1,11 +1,11 @@
 // What one instance draws with.
 import { createEffect, createSignal, on, untrack } from '@getforma/core';
 import { resolveAction } from '../engine/action.js';
-import { newBudget, resolveDynamic, type Budget, type Evaluation, type Read, type Scope } from '../engine/dynamic.js';
+import { LATE, newBudget, resolveDynamic, type Budget, type Evaluation, type Read, type Scope } from '../engine/dynamic.js';
 import { A2uiError, reportOf } from '../engine/errors.js';
 import { evaluateChecks, spend } from '../engine/functions.js';
 import { readAt } from '../engine/data-model.js';
-import { copyJson, isObject, type Json } from '../engine/json.js';
+import { copyJson, isObject, jsonEquals, type Json } from '../engine/json.js';
 import { isLong, resolvePath } from '../engine/pointer.js';
 import type { ComponentModel } from '../engine/surface.js';
 import type { ValidationResult } from '../generated/types.js';
@@ -75,7 +75,8 @@ export class Context implements RenderContext {
   }
 
   bind<T>(name: string, as: (value: unknown, count: Count) => T = asItIs): WritableBinding<T> {
-    const { view: { surface }, instance, model } = this;
+    const { view, instance, model } = this;
+    const { surface } = view;
     const [held, hold] = createSignal<{ readonly value: unknown } | undefined>(undefined);
     /** Whether something was written that `held` does not show. */
     let behind = false;
@@ -83,9 +84,28 @@ export class Context implements RenderContext {
     const inData = (): unknown => untrack(() => this.resolve(model.property(name), path => surface.dataModel.get(path), newBudget(), () => {}));
     /** What the view gets for a value of the data. */
     const shown = (value: unknown): unknown => untrack(() => as(value, () => {}));
+    /** Where a path of this component is in the data. A row may have moved. */
+    const placeOf = (path: string): string => resolvePath(path, this.scope.path);
+    /** What `set` wrote last. */
+    let written: Words | undefined;
+    const typing: Typing = {
+      words: undefined,
+      place: () => untrack(() => typing.words && placeOf(typing.words.path)),
+      keep: () => untrack(() => {
+        const { words } = typing;
+        if (words === undefined || instance.released) return;
+        try {
+          surface.dataModel.set(placeOf(words.path), words.value);
+        } catch (error) {
+          this.view.report(error, instance);
+        }
+      }),
+      stands: () => typing.words !== undefined && jsonEquals(surface.dataModel.get(placeOf(typing.words.path)) ?? null, typing.words.value),
+    };
     return {
       value: this.property(name, as, held),
       set: value => untrack(() => {
+        written = typing.words = undefined;
         const property = model.property(name);
         if (instance.released) return false;
         if (!isObject(property) || typeof property['@path'] !== 'string') {
@@ -94,7 +114,12 @@ export class Context implements RenderContext {
         }
         try {
           // Data is JSON, which has no NaN. That is what an empty or a half typed number field gives.
-          surface.dataModel.set(resolvePath(property['@path'], this.scope.path), typeof value === 'number' && !Number.isFinite(value) ? null : value as Json);
+          const words = { path: property['@path'], value: typeof value === 'number' && !Number.isFinite(value) ? null : value as Json };
+          const place = placeOf(words.path);
+          surface.dataModel.set(place, words.value);
+          written = words;
+          // The person changed the same data elsewhere, on a touch screen without leaving the field. The later one counts.
+          for (const other of view.typing) if (other.place() === place) other.words = undefined;
           behind = true;
           return true;
         } catch (error) {
@@ -103,6 +128,14 @@ export class Context implements RenderContext {
         }
       }),
       editing(on, text) {
+        if (on) {
+          view.typing.add(typing);
+          typing.words = text === undefined ? undefined : written;
+        } else {
+          typing.keep();
+          typing.words = undefined;
+          view.typing.delete(typing);
+        }
         const value = inData();
         if (text !== undefined && !reads(shown(value), text)) return false;
         const late = behind && text === undefined;
@@ -162,7 +195,7 @@ export class Context implements RenderContext {
   }
 
   action(name: string): (event?: Event, how?: 'once') => void {
-    const { view: { surface }, instance, model, componentId, scope } = this;
+    const { view: { surface, typing }, instance, model, componentId, scope } = this;
     // Resolved and dispatched before it returns, so that whatever it opens still counts as the person's own doing.
     return (event, how) => untrack(() => {
       try {
@@ -170,8 +203,12 @@ export class Context implements RenderContext {
         if (instance.released || property === undefined) return;
         const isOnce = how === 'once' && happensElsewhere(property, surface);
         if (isOnce && this.clicks.repeats(event, property)) return;
+        // A key, and a press on a touch screen, leave the person in the field. The words there go with it.
+        for (const each of typing) each.keep();
         const isUserActivated = event?.isTrusted === true;
         const action = resolveAction(property, componentId, { surface, scope, read: path => surface.dataModel.get(path), isUserActivated, inAction: true, budget: newBudget() });
+        // They are sent now, so what the agent answers counts. So does what a function of the page wrote in their place.
+        for (const each of typing) if (action !== undefined || !each.stands()) each.words = undefined;
         if (action !== undefined) surface.dispatch(action);
         if (isOnce) this.clicks.ran(event, property);
       } catch (error) {
@@ -289,8 +326,10 @@ export class Context implements RenderContext {
   private evaluation(read: Read, budget: Budget): Evaluation {
     const { view, instance, scope } = this;
     return {
-      surface: view.surface, scope, read, isUserActivated: false, inAction: false, budget,
+      surface: view.surface, scope, read, isUserActivated: false, inAction: false, budget, computed: view.computed,
       failed(error) {
+        // A function that waits for the page. Whoever asked for it reads this, and so computes again when the page has taken over.
+        if (error === LATE) return void view.adopting();
         // One binding that fails stands for nothing, and the others go on. But when the surface is full, or this drawing
         // has done all the work that it may, the setting is left out as a whole: half of it would say something else.
         if (error instanceof FullError || budget.input < 0 || budget.values < 0) throw error;
@@ -301,6 +340,24 @@ export class Context implements RenderContext {
 }
 
 declare const process: { readonly env: { readonly NODE_ENV?: string } };
+
+/** What a person entered, and the path that it was written to, as the agent wrote that. */
+interface Words {
+  readonly path: string;
+  readonly value: Json;
+}
+
+/** A setting that a person is typing in. */
+export interface Typing {
+  /** What they typed since their last action on the surface. */
+  words: Words | undefined;
+  /** Where in the data they belong now. */
+  place(): string | undefined;
+  /** Writes it once more. Where no update has come since, that changes nothing. */
+  keep(): void;
+  /** Whether the data still says it. */
+  stands(): boolean;
+}
 
 /** Whether a field that shows this says `text`. A field never shows a yes or no as a text, so that one is no matter. */
 const reads = (shown: unknown, text: string): boolean => typeof shown === 'boolean' || ((typeof shown === 'string' || typeof shown === 'number') && String(shown) === text);

@@ -15,7 +15,12 @@ import { createRequire, SourceMap, type SourceMapPayload } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { CompilerDiagnostic } from './diagnostics.js';
+import type { CatalogManifest } from './types.js';
+import { compileViews, type ServerCatalog, serverViews, type ServerViews, type ViewCompiler } from './views.js';
 import { watchSourceRecovery } from './watch-source-recovery.js';
+
+export { compileViews, type CompiledViews, type ViewCompiler } from './views.js';
 
 type WriteCatalog = (declared: unknown, folder: string, options: { readonly check: boolean }) => string[];
 
@@ -47,19 +52,42 @@ export interface CatalogRun {
   readonly findings: readonly CatalogFinding[];
 }
 
+/** What the compiler says about the views of one catalog, which is named as build.ts names it. */
+export interface ViewReport {
+  readonly catalog: string;
+  readonly diagnostics: readonly CompilerDiagnostic[];
+  /** Whether the server has views of it. When these were refused, they are the ones that were compiled last. */
+  readonly isServed: boolean;
+}
+
 export interface Catalogs {
   /** The documents as they are on disk: each file's path under `outputDir`, which is the path of its catalog's id. */
   documents(): Map<string, Buffer>;
+  /**
+   * Compiles the views as they are on disk, for a server. The Basic Catalog's come with `@getforma/a2ui`, because a
+   * surface may hold components of both. A catalog with a refused view keeps the modules and notes of its last call
+   * without one, and holds back no other. `near`: see `compileViews`.
+   */
+  views(compiler: ViewCompiler, near: string): ServerViews & { readonly reports: readonly ViewReport[] };
   /** Called in watch mode after a save was written. */
   onWritten?: () => void;
 }
 
+/**
+ * How an application with no catalog of its own asks for what a server draws the standard one with: by the words that
+ * its page imports. It names no file. Beside a `catalog.ts` it changes nothing, because the Basic Catalog comes with any.
+ */
+export const BASIC_CATALOG = '@getforma/a2ui/basic';
+
+/** The entries that name a `catalog.ts`. */
+const declared = (names: readonly string[]): string[] => names.filter(name => name !== BASIC_CATALOG);
+
 /** What is wrong with the `catalogs` of a configuration, before anything is loaded or written. */
 export function catalogProblems(catalogs: unknown, isInOutput: (file: string) => boolean): string[] {
   if (catalogs === undefined) return [];
-  if (!Array.isArray(catalogs) || catalogs.some(file => typeof file !== 'string')) return ['catalogs must be a list of paths, one for each catalog.ts'];
+  if (!Array.isArray(catalogs) || catalogs.some(file => typeof file !== 'string')) return [`catalogs must be a list of paths, one for each catalog.ts, or '${BASIC_CATALOG}' for the standard catalog alone`];
   const folders = new Set<string>();
-  return (catalogs as string[]).flatMap(name => {
+  return declared(catalogs as string[]).flatMap(name => {
     if (!existsSync(name) || !statSync(name).isFile()) return [`catalogs names '${name}', which is not a file`];
     if (isInOutput(name)) return [`catalogs names '${name}', which is inside outputDir: the build replaces outputDir whole, and would delete the declaration`];
     const folder = realpathSync(dirname(resolve(name)));
@@ -71,8 +99,12 @@ export function catalogProblems(catalogs: unknown, isInOutput: (file: string) =>
 
 /** Writes every catalog. In watch mode a refused one is printed instead of thrown, and each is written again when it is saved. */
 export async function writeCatalogs(names: readonly string[], watch: boolean): Promise<Catalogs> {
-  const sources = await Promise.all(names.map(load));
-  const catalogs: Catalogs = { documents: () => documentsOf(sources) };
+  const sources = await Promise.all(declared(names).map(load));
+  const lastGood = new Map<Source, ServerCatalog>();
+  // With no catalog of the application's own, its `@getforma/a2ui` is the one installed where the build runs.
+  const [first] = sources;
+  const basic = (): ServerCatalog => (first ? basicOf(first.name, first.file) : basicOf(BASIC_CATALOG, join(process.cwd(), 'package.json')));
+  const catalogs: Catalogs = { documents: () => documentsOf(sources), views: (compiler, near) => viewsOf(sources, lastGood, compiler, near, basic) };
   for (const source of sources) {
     if (watch) await watchSource(source, catalogs);
     else report(source, await declare(source, await bundled(source)));
@@ -82,11 +114,12 @@ export async function writeCatalogs(names: readonly string[], watch: boolean): P
 
 /**
  * For a tool that wants the results and not a build (`forma catalog`): writes each catalog, or with `check` says what
- * writing it would change. One that is refused keeps no other from its turn.
+ * writing it would change. One that is refused keeps no other from its turn. `BASIC_CATALOG` is passed over: it has
+ * no files to write, so there is a run for each `catalog.ts` and none for it.
  */
 export async function runCatalogs(names: readonly string[], { check = false }: { readonly check?: boolean } = {}): Promise<CatalogRun[]> {
   const runs: CatalogRun[] = [];
-  for (const source of await Promise.all(names.map(load))) {
+  for (const source of await Promise.all(declared(names).map(load))) {
     try {
       runs.push({ file: source.file, changed: await declare(source, await bundled(source), check), findings: [] });
     } catch (error) {
@@ -97,17 +130,22 @@ export async function runCatalogs(names: readonly string[], { check = false }: {
   return runs;
 }
 
+/** An entry of the `@getforma/a2ui` that the application installed. `use` says what it is for. */
+function entryOf(name: string, file: string, entry: string, use: string): string {
+  try {
+    return createRequire(file).resolve(`@getforma/a2ui/${entry}`);
+  } catch (error) {
+    if (!['MODULE_NOT_FOUND', 'ERR_PACKAGE_PATH_NOT_EXPORTED'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+    const [from, entry] = name === BASIC_CATALOG ? ['the folder of the build', `'${name}'`] : [name, 'the catalog'];
+    throw new Error(`BUILD-809 catalogs needs @getforma/a2ui, and none that can ${use} is found from ${from}. Install @getforma/a2ui in the application that has the catalog, or take ${entry} out of catalogs`);
+  }
+}
+
 /** Finds the generator that the application installed. */
 async function load(name: string): Promise<Source> {
   const file = realpathSync(resolve(name));
   const folder = dirname(file);
-  let generator: string;
-  try {
-    generator = createRequire(file).resolve('@getforma/a2ui/build');
-  } catch (error) {
-    if (!['MODULE_NOT_FOUND', 'ERR_PACKAGE_PATH_NOT_EXPORTED'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
-    throw new Error(`BUILD-809 catalogs needs @getforma/a2ui, and none that can write a catalog is found from ${name}. Install @getforma/a2ui in the application that has the catalog, or take the catalog out of catalogs`);
-  }
+  const generator = entryOf(name, file, 'build', 'write a catalog');
   const { writeCatalog } = await import(pathToFileURL(generator).href) as { writeCatalog: WriteCatalog };
   return { name, file, folder, write: writeCatalog };
 }
@@ -257,6 +295,46 @@ function documentsOf(sources: readonly Source[]): Map<string, Buffer> {
     }
   }
   return found;
+}
+
+function viewsOf(sources: readonly Source[], lastGood: Map<Source, ServerCatalog>, compiler: ViewCompiler, near: string, basicCatalog: () => ServerCatalog): ReturnType<Catalogs['views']> {
+  const reports: ViewReport[] = [];
+  const own = new Set<string>();
+  for (const source of sources) {
+    const { name, folder } = source;
+    // Refused in watch mode before it was ever written. That was printed, and the next save comes here again.
+    if (!existsSync(join(folder, 'generated/catalog.json'))) continue;
+    const generated = (file: string): unknown => JSON.parse(readFileSync(join(folder, 'generated', file), 'utf8'));
+    const { catalogId: id, components } = generated('catalog.json') as { catalogId: string; components: object };
+    const server = generated('server.json') as CatalogManifest['server'];
+    const beside = readdirSync(folder);
+    // A component without a file is pending: the generator refuses any other.
+    const views = Object.keys(components).filter(component => server[component]?.browserOnly !== true)
+      .flatMap(component => [`${component}.tsx`, `${component}.ts`].find(file => beside.includes(file)) ?? []);
+    const { modules, diagnostics } = compileViews(compiler, views.map(file => join(folder, file)), near);
+    own.add(id);
+    if (!diagnostics.some(({ strict }) => strict)) lastGood.set(source, { id, server, modules });
+    reports.push({ catalog: name, diagnostics: diagnostics.map(each => (each.strict ? { ...each, fix: fixOf(each, name) } : each)), isServed: lastGood.has(source) });
+  }
+  const served = sources.flatMap(source => lastGood.get(source) ?? []);
+  const basic = basicCatalog();
+  // An application may declare the Basic Catalog itself. Then its own views are the ones its page draws, and the
+  // package's do not stand in for them while they are refused.
+  const isOwn = own.has(basic.id) || served.some(({ id }) => id === basic.id);
+  return { ...serverViews([...served, ...(isOwn ? [] : [basic])]), reports };
+}
+
+/** What the author of a view can do. The compiler's own words for BUILD-602 are about the entry of a page, which a view has none of. */
+function fixOf({ code, fix }: CompilerDiagnostic, catalog: string): string {
+  if (code === 'BUILD-602') return `Correct the file if it cannot be parsed, and export the component from it as a function. A ComponentImplementation is no function: it needs browserOnly in ${catalog}.`;
+  return `${fix} Or mark the component browserOnly in ${catalog}, and let its file export a ComponentImplementation: the server then leaves it to the page.`;
+}
+
+/** The Basic Catalog with the modules that `@getforma/a2ui` was released with. */
+function basicOf(name: string, file: string): ServerCatalog {
+  const list = entryOf(name, file, 'views.json', 'give a server the views of the Basic Catalog');
+  const { id, server, views } = JSON.parse(readFileSync(list, 'utf8')) as { id: string; server: CatalogManifest['server']; views: Record<string, string> };
+  return { id, server, modules: new Map(Object.entries(views).map(([component, path]) => [component, readFileSync(join(dirname(list), path))])) };
 }
 
 function idIn(document: Buffer): string {

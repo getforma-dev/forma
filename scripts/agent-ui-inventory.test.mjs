@@ -55,10 +55,16 @@ test('the coordinated release packs its eight packages and leaves the experiment
       assert.deepEqual(lock[path].peerDependencies, after.peerDependencies);
     }
     for (const name of EXPERIMENTAL_CRATES) {
-      assert(!files.has(`crates/${name}/Cargo.toml`));
+      const path = `crates/${name}/Cargo.toml`, before = readFileSync(resolve(ROOT, path), 'utf8'), after = files.get(path) ?? before;
+      // The one change is what it asks of the coordinated crates, without which Cargo refuses the prepared workspace.
+      const asks = text => [...text.matchAll(/^(forma-(?:ir|ir-derive|server)) = \{[^\n]*version = "([^"]+)"/gm)].map(([, crate, wanted]) => [crate, wanted]);
+      assert.deepEqual(asks(after), asks(before).map(([crate]) => [crate, `=${version}`]), name);
+      const rest = text => text.replace(/^(forma-(?:ir|ir-derive|server) = \{[^\n]*version = ")[^"]+/gm, '$1');
+      assert.equal(rest(after), rest(before));
       const block = text => text.split('[[package]]').find(each => each.includes(`name = "${name}"\n`));
       assert.equal(block(files.get('Cargo.lock')), block(readFileSync(resolve(ROOT, 'Cargo.lock'), 'utf8')));
     }
+    assert.match(files.get('crates/forma-a2ui/Cargo.toml'), new RegExp(`^forma-server = .*"=${version.replaceAll('.', '\\.')}"`, 'm'));
   }
 });
 

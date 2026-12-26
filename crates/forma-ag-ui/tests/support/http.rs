@@ -87,6 +87,11 @@ impl Server {
         Self { router, inputs }
     }
 
+    /// The routes alone, for a page of the testing kit.
+    pub(crate) fn into_router(self) -> Router {
+        self.router
+    }
+
     /// An agent that answers every request with one message.
     pub(crate) fn answering(endpoint: RunEndpoint) -> Self {
         Self::new(endpoint, |input, mut run| async move {

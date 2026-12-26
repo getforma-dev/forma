@@ -19,7 +19,7 @@ const ANY: &str = "[^\n\r\u{2028}\u{2029}]";
 
 /// A compiled pattern.
 #[derive(Debug, Clone)]
-pub(super) struct Pattern {
+pub(crate) struct Pattern {
     regex: Regex,
     /// The memory it may take, in bytes.
     pub(super) size: usize,
@@ -29,7 +29,7 @@ pub(super) struct Pattern {
 
 impl Pattern {
     /// `None` when ECMA-262 or the engine refuses the pattern, or it is too large.
-    pub(super) fn new(source: &str) -> Option<Self> {
+    pub(crate) fn new(source: &str) -> Option<Self> {
         let read = translate(source)?;
         // The engine does not say how large a pattern became, only whether it is within a limit.
         let mut sizes =
@@ -55,7 +55,7 @@ impl Pattern {
         (text.len() + 1).saturating_mul(self.size / SMALL)
     }
 
-    pub(super) fn matches(&self, text: &str) -> bool {
+    pub(crate) fn matches(&self, text: &str) -> bool {
         self.regex.is_match(text)
     }
 }

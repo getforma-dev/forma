@@ -1068,7 +1068,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   }
 
   // FORMA-504: what the build refuses of the catalogs. What each declares is forma catalog check's, which runs catalog.ts.
-  const catalogs = catalogSources(config) ?? [];
+  const catalogs = catalogSources(config, project.npmDir) ?? [];
   const problems = catalogListProblems(config, catalogs);
   for (const problem of problems) add(problem);
   if (catalogs.length > 0 && problems.length === 0) {

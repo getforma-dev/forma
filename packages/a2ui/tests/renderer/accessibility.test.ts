@@ -1,26 +1,25 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { h } from '@getforma/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { basicCatalog } from '../../src/basic.js';
-import { MessageProcessor, renderSurfaces, type A2uiReport, type ComponentImplementation } from '../../src/index.js';
+import { basicCatalog, createBasicCatalog } from '../../src/basic.js';
+import { toText } from '../../src/engine/coerce.js';
 import { attributesOf, nameOf, settingsOf, wordsIn, type Attributes, type Settings } from '../../src/renderer/accessibility.js';
+import { openScreen } from '../../src/testing.js';
 import { optionsFor } from './options.js';
 
 type Body = Record<string, unknown>;
 interface Row { name: string; tag: string; role: string | null; alt: string | null; settings: Settings; control: Attributes; element: Attributes }
 interface Sent extends Omit<Row, 'settings'> { frame: string; sent: Body }
-const { rows, sent } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../fixtures/accessibility.json'), 'utf8')) as { rows: Row[]; sent: Sent[] };
+const { rows, nameless, sent } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../fixtures/accessibility.json'), 'utf8')) as { rows: Row[]; nameless: string[]; sent: Sent[] };
 
-function draw(components: Body[], dataModel: Body = {}, label?: string) {
-  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [basicCatalog], ...optionsFor('permissive') });
-  const host = document.body.appendChild(document.createElement('main'));
-  const reports: A2uiReport[] = [];
-  processor.onReport(report => reports.push(report));
-  const drawn = renderSurfaces(processor, host, label === undefined ? {} : { label });
+function draw(components: Body[], dataModel: Body = {}, label?: string, catalog = basicCatalog) {
+  const { processor, host, reports, dispose } = openScreen(catalog, { ...optionsFor('permissive'), ...(label !== undefined && { label }) });
+  // In one turn, and not as the kit sends: what a reader hears has to be there when the call is over.
   const send = (operation: string, body: Body): void => processor.processMessages({ version: '1.0', [operation]: { surfaceId: 's', ...body } });
   send('createSurface', { catalogId: basicCatalog.id, dataModel, components });
   return {
-    send, reports, dispose: drawn.dispose,
+    send, reports, dispose,
     data: (path: string, value: unknown) => send('updateDataModel', { path, value }),
     find: (selector: string) => host.querySelector<HTMLElement>(selector)!,
   };
@@ -39,6 +38,12 @@ describe('the one table', () => {
   it('has a row for each setting, and gives what the fixture says that a server reads too', () => {
     expect(new Set(rows.flatMap(({ settings }) => Object.keys(settings)))).toEqual(new Set(['label', 'description', 'live', 'hidden']));
     for (const { name, tag, role, alt, settings, control, element } of rows) expect(attributesOf(settings, tag, role, alt), name).toEqual({ control, element });
+  });
+
+  it('makes a group of each element that takes no name, and of no other', () => {
+    const roleOf = (tag: string): unknown => attributesOf({ label: 'A' }, tag, null, null).control['role'];
+    expect(nameless.filter(tag => roleOf(tag) !== 'group')).toEqual([]);
+    expect(['a', 'article', 'button', 'figure', 'h1', 'input', 'label', 'li', 'section', 'ul', 'video'].filter(tag => roleOf(tag) !== undefined)).toEqual([]);
   });
 
   it('takes what an agent may send as the fixture says, on the page too', () => {
@@ -176,6 +181,67 @@ describe('what an agent cannot do with it', () => {
     expect(described()).toEqual([null, notes]);
   });
 
+  it('a button hears of each name in it that comes late, or goes', async () => {
+    // What a view of the application writes on its own elements counts as the description of a picture does.
+    const own = createBasicCatalog({ components: {
+      AudioPlayer: { impl: { render: context => h('i', { role: 'img', 'aria-label': context.prop('description', toText) }) as HTMLElement } },
+      Icon: { impl: { render: context => h('i', { 'aria-hidden': context.prop('name', name => String(name === 'lock')) }, 'fresh') as HTMLElement } },
+    } });
+    for (const [part, settings, off, on, words] of [
+      [{ component: 'Image', url: '/a.png', description: at('/v') }, {}, '', 'fresh', 'Buy milk. Free.'],
+      [{ component: 'AudioPlayer', url: '/a.wav', description: at('/v') }, {}, '', 'fresh', 'Buy milk. Free.'],
+      [{ component: 'Icon', name: at('/v') }, { label: 'Buy milk' }, 'lock', 'home', 'Buy fresh milk. Free.'],
+    ] as const) {
+      const { find, data } = draw([
+        { id: 'root', component: 'Button', child: 'row', action: { event: { name: 'go' } }, ...said({ description: 'Free.', ...settings }) },
+        { id: 'row', component: 'Row', children: ['one', 'part', 'two'] }, text('one', 'Buy'), { id: 'part', ...part }, text('two', 'milk'),
+      ], { v: off }, undefined, own);
+      const described = (): string | null => find('button').getAttribute('aria-description');
+      for (const [value, expected] of [[off, 'Free.'], [on, words], [off, 'Free.']]) {
+        data('/v', value);
+        await settled();
+        expect(described(), `${part.component}: ${value}`).toBe(expected);
+      }
+      document.body.replaceChildren();
+    }
+  });
+
+  it('a name that somebody else on the page writes over that of the agent is not fought over', async () => {
+    const { find, data } = draw([{ id: 'root', component: 'Button', child: 'w', action: { event: { name: 'go' } }, ...said({ label: 'Go there' }) }, text('w', at('/w'))], { w: 'Go' });
+    find('button').setAttribute('aria-label', 'Hingehen');
+    await settled();
+    expect(find('button').getAttribute('aria-label')).toBe('Hingehen');
+    // It still hears of the words on it.
+    data('/w', 'Pay');
+    await settled();
+    expect(['aria-label', 'aria-description'].map(name => find('button').getAttribute(name))).toEqual(['Go there', 'Pay']);
+  });
+
+  it('what a view makes a button later says the words on it after its name, as any button does', async () => {
+    const own = createBasicCatalog({ components: { Icon: { impl: { render: context => {
+      const name = context.prop('name', toText);
+      return h('div', null, h('span', { 'data-control': '', role: () => name() || null }, 'Delete everything')) as HTMLElement;
+    } } } } });
+    const { find, data } = draw([{ id: 'root', component: 'Icon', name: at('/v'), ...said({ label: 'Save' }) }], { v: '' }, undefined, own);
+    const told = (): (string | null)[] => ['role', 'aria-label', 'aria-description'].map(name => find('[data-control]').getAttribute(name));
+    await settled();
+    expect(told()).toEqual(['group', 'Save', null]);
+    data('/v', 'button');
+    await settled();
+    expect(told()).toEqual(['button', 'Save', 'Delete everything']);
+  });
+
+  it('settings without a name and a description leave a button as it is without settings', async () => {
+    const fresh = { id: 'part', component: 'Image', url: '/a.png', description: 'fresh' };
+    const row = [{ id: 'row', component: 'Row', children: ['one', 'part', 'two'] }, text('one', 'Buy'), fresh, text('two', 'milk')];
+    for (const settings of [undefined, {}, { label: ' ', description: '' }, { live: 'polite' }]) {
+      const { find } = draw([{ id: 'root', component: 'Button', child: 'row', action: { event: { name: 'go' } }, ...(settings && said(settings)) }, ...row]);
+      await settled();
+      expect(['aria-description', 'aria-describedby'].map(name => find('button').getAttribute(name)), JSON.stringify(settings)).toEqual([null, find('.a2ui-notes').id]);
+      document.body.replaceChildren();
+    }
+  });
+
   it('thousands of names in one button are looked at together', async () => {
     const looks = vi.spyOn(Intl.Segmenter.prototype, 'segment');
     const ids = Array.from({ length: 2_000 }, (_, index) => `t${index}`);
@@ -309,7 +375,7 @@ it('a control that ends up without a name is a warning in development, and one t
     { id: 'late', component: 'Slider', max: 3, value: 1, label: at('/late') }, { id: 'named', component: 'Slider', max: 3, value: 1, ...said({ label: 'Level' }) }, { id: 'image', component: 'Image', url: '/a.png' },
   ]);
   data('/late', 'It came');
-  expect(reports).toEqual([]);
+  expect(reports()).toEqual([]);
   await vi.advanceTimersByTimeAsync(1_100);
-  expect(reports.map(({ componentId, level, path }) => [componentId, level, path])).toEqual(['picker', 'slider', 'film', 'button'].map(id => [id, 'warning', '/@accessibility/label']));
+  expect(reports().map(({ componentId, level, path }) => [componentId, level, path])).toEqual(['picker', 'slider', 'film', 'button'].map(id => [id, 'warning', '/@accessibility/label']));
 });

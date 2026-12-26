@@ -2,23 +2,25 @@
 //! word, so a change on one side needs the same change on the other.
 #![allow(dead_code, clippy::print_stderr)]
 
+use std::fs::OpenOptions;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
+use std::{io, thread};
 
-use axum::body::{to_bytes, Body};
 use axum::extract::{FromRef, FromRequestParts, State};
-use axum::http::{request::Parts, Request, StatusCode};
+use axum::http::{request::Parts, StatusCode};
 use axum::routing::post;
 use axum::Router;
-use forma_ag_ui::types::{Interrupt, ResumeEntryStatus, Tool, UserMessageContent};
+use forma_ag_ui::testing::TestPage;
+use forma_ag_ui::types::{Event, Interrupt, ResumeEntryStatus, Tool, UserMessageContent};
 use forma_ag_ui::{
-    result_reads_as, rfc3339, Answer, ChannelError, ChannelSink, DefaultTrustPolicy,
-    MemoryThreadStore, Owner, Rejection, Run, RunEndpoint, RunError, RunIds, RunRequest, RunStream,
-    ThreadSink, ThreadSinkError, TrustedInput,
+    result_reads_as, rfc3339, Answer, Audit, AuditRecord, AuditSink, ChannelError, ChannelSink,
+    DefaultTrustPolicy, JsonLines, MemoryThreadStore, Owner, Rejection, Run, RunEndpoint, RunError,
+    RunIds, RunRequest, RunStream, ThreadSink, ThreadSinkError, TrustedInput,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tower::ServiceExt;
+use tokio::runtime::Handle;
 
 #[derive(Clone, Default)]
 struct Database(Arc<Mutex<Vec<String>>>);
@@ -26,6 +28,27 @@ struct Database(Arc<Mutex<Vec<String>>>);
 impl Database {
     async fn delete_report(&self, _approval: &str, report: &str) {
         self.0.lock().unwrap().push(report.to_owned());
+    }
+
+    fn deleted(&self) -> Vec<String> {
+        self.0.lock().unwrap().clone()
+    }
+
+    async fn try_delete(&self, approval: &str, report: &str) -> io::Result<()> {
+        self.delete_report(approval, report).await;
+        Ok(())
+    }
+
+    /// The first try fails, as when the connection was closed meanwhile.
+    async fn insert(&self, log: &str, n: u64, json: &str) -> io::Result<()> {
+        let row = format!("{log} {n} {json}");
+        let mut rows = self.0.lock().unwrap();
+        if rows.is_empty() {
+            rows.push(String::new());
+            return Err(io::Error::other("closed"));
+        }
+        rows.push(row);
+        Ok(())
     }
 }
 
@@ -199,6 +222,65 @@ async fn your_model(input: &TrustedInput, settled: &[String]) -> Next {
     }
 }
 
+fn audit_log() -> io::Result<Audit> {
+    let file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("audit.jsonl")?;
+    Ok(Audit::new(JsonLines::new(file)).names(&["approval", "find_report"]))
+}
+
+fn endpoint_with_a_log() -> io::Result<RunEndpoint> {
+    let audit = audit_log()?;
+    let endpoint = RunEndpoint::new(MemoryThreadStore::new()).audit(audit.clone());
+    Ok(endpoint)
+}
+
+async fn delete_on_record(
+    input: &TrustedInput,
+    answer: &Answer,
+    report: &str,
+    database: &Database,
+) -> io::Result<()> {
+    let deletion = database.try_delete(&answer.interrupt.id, report);
+    input
+        .tool("delete_report")
+        .under(answer)
+        .run(deletion)
+        .await?;
+    Ok(())
+}
+
+struct Traced;
+
+impl AuditSink for Traced {
+    fn record(&mut self, record: &AuditRecord) -> io::Result<()> {
+        let json = serde_json::to_string(record)?;
+        tracing::info!(target: "audit", %json);
+        Ok(())
+    }
+}
+
+struct Table {
+    database: Database,
+    runtime: Handle, // Handle::current() where you make it
+}
+
+impl AuditSink for Table {
+    fn record(&mut self, record: &AuditRecord) -> io::Result<()> {
+        let json = serde_json::to_string(record)?;
+        // The key is `log` and `n`, so a second try makes no second row.
+        let insert = || {
+            let row = self.database.insert(&record.log, record.n, &json);
+            self.runtime.block_on(row)
+        };
+        insert().or_else(|_| {
+            thread::sleep(Duration::from_secs(1));
+            insert()
+        })
+    }
+}
+
 async fn plain() -> RunStream {
     RunStream::spawn(|sink| async move {
         if let Err(error) = greet(sink).await {
@@ -214,66 +296,89 @@ async fn greet(sink: ChannelSink) -> Result<(), RunError<ChannelError>> {
     Ok(())
 }
 
-/// What the agent of the README ends a request with.
-async fn outcome(app: &Router, run_id: &str, messages: &[&str], resume: Value) -> Value {
-    let messages = messages
-        .iter()
-        .map(|text| json!({"id": text, "role": "user", "content": text}));
-    let input = json!({
-        "threadId": "t", "runId": run_id, "messages": messages.collect::<Vec<_>>(),
-        "tools": [{"name": "book", "description": ""}], "resume": resume,
-    });
-    let request = Request::post("/agent")
-        .header("host", "app.example")
-        .header("origin", "https://app.example")
-        .header("content-type", "application/json")
-        .body(Body::from(input.to_string()))
+#[rustfmt::skip] // as the README has it
+mod testing {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_report_is_deleted_only_after_a_yes() {
+        let database = Database::default();
+        let mut page = TestPage::new(router(database.clone()), "/agent").header("cookie", "session=ada");
+
+        page.run(page.saying("delete spring")).await.unwrap();
+        assert_eq!(page.questions()[0].message.as_deref(), Some("Delete the spring report?"));
+        assert!(database.deleted().is_empty());
+
+        page.run(page.answering(&ResumeEntryStatus::Resolved, None)).await.unwrap();
+        assert_eq!(database.deleted(), ["spring"]);
+        assert_eq!(page.last_words(), "The spring report is deleted.");
+    }
+
+    #[tokio::test]
+    async fn the_page_books_the_seats() {
+        let mut page = TestPage::new(router(Database::default()), "/agent").tool("book");
+        let events = page.run(page.saying("book 1")).await.unwrap();
+        assert!(events.iter().any(|event| matches!(event, Event::ToolCallStart(_))));
+
+        page.run(page.returning(|call| {
+            assert_eq!(call.function.arguments, r#"{"seats":1}"#);
+            Ok(json!({"seat": "12A"}))
+        }))
+        .await
         .unwrap();
-    let response = app.clone().oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    let last = std::str::from_utf8(&body).unwrap().trim_end();
-    let last = last.rsplit("data: ").next().unwrap();
-    serde_json::from_str::<Value>(last).unwrap()["outcome"].take()
+        assert_eq!(page.last_words(), "The seats are booked.");
+    }
+
+    #[tokio::test]
+    async fn a_recorded_run_ends_as_it_did() {
+        let database = Database::default();
+        let mut page = TestPage::new(router(database.clone()), "/agent");
+        page.replay(include_str!("fixtures/deleted-report.json")).await;
+        assert_eq!(database.deleted(), ["spring"]);
+    }
 }
 
 #[tokio::test]
 async fn the_agent_of_the_readme_acts_on_a_message_that_came_with_the_answers() {
     let database = Database::default();
-    let app = router(database.clone());
-    outcome(&app, "r1", &["delete spring"], json!([])).await;
-    let asked = outcome(&app, "r2", &["delete spring", "book 1"], json!([])).await;
-    let id = &asked["interrupts"][0]["id"];
-    let yes = json!([{"interruptId": id, "status": "resolved", "payload": {"approved": true}}]);
-    let end = outcome(&app, "r3", &["delete spring", "book 1"], yes).await;
-    assert_eq!(*database.0.lock().unwrap(), ["spring"]);
+    let mut page = TestPage::new(router(database.clone()), "/agent").tool("book");
+    page.run(page.saying("delete spring")).await.unwrap();
+    // The question comes again, and the message waits behind it.
+    let waiting = page.saying("book 1");
+    page.run(waiting.clone()).await.unwrap();
+    let mut yes = page.answering(
+        &ResumeEntryStatus::Resolved,
+        Some(&json!({"approved": true})),
+    );
+    yes.messages = waiting.messages;
+    let call = format!("{}/book", yes.run_id);
+    let events = page.run(yes).await.unwrap();
+    assert_eq!(database.deleted(), ["spring"]);
+    let end = serde_json::to_value(events.last()).unwrap();
     assert_eq!(
-        end,
-        json!({"type": "success", "pendingToolCallIds": ["r3/book"]})
+        end["outcome"],
+        json!({"type": "success", "pendingToolCallIds": [call]})
     );
 }
 
 /// What the forms of `@getforma/a2ui` send for the question of the README.
 #[tokio::test]
 async fn the_agent_of_the_readme_takes_the_plain_yes_that_a_form_sends() {
-    for (entry, deleted) in [
-        (json!({"status": "resolved"}), &["spring"][..]),
-        (json!({"status": "cancelled"}), &[]),
-        (
-            json!({"status": "resolved", "payload": {"approved": false}}),
-            &[],
-        ),
-        (json!({"status": "resolved", "payload": true}), &[]),
+    use ResumeEntryStatus::{Cancelled, Resolved};
+    for (status, payload, deleted) in [
+        (Resolved, None, &["spring"][..]),
+        (Cancelled, None, &[]),
+        (Resolved, Some(json!({"approved": false})), &[]),
+        (Resolved, Some(json!(true)), &[]),
     ] {
         let database = Database::default();
-        let app = router(database.clone());
-        let asked = outcome(&app, "r1", &["delete spring"], json!([])).await;
-        let interrupt = &asked["interrupts"][0];
-        assert_eq!(interrupt["responseSchema"], Value::Null);
-        let mut answer = entry.clone();
-        answer["interruptId"] = interrupt["id"].clone();
-        outcome(&app, "r2", &["delete spring"], json!([answer])).await;
-        assert_eq!(*database.0.lock().unwrap(), deleted, "{entry}");
+        let mut page = TestPage::new(router(database.clone()), "/agent");
+        page.run(page.saying("delete spring")).await.unwrap();
+        assert_eq!(page.questions()[0].response_schema, None);
+        page.run(page.answering(&status, payload.as_ref()))
+            .await
+            .unwrap();
+        assert_eq!(database.deleted(), deleted, "{status:?} {payload:?}");
     }
     // Beside a schema it is no answer to what was asked.
     let mut interrupt = question("i".into(), "spring");
@@ -281,6 +386,30 @@ async fn the_agent_of_the_readme_takes_the_plain_yes_that_a_form_sends() {
     let entry = json!({"interruptId": "i", "status": "resolved"});
     let entry = serde_json::from_value(entry).unwrap();
     assert_eq!(approved(&Answer { interrupt, entry }), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_table_of_the_readme_has_each_record_once_also_after_a_second_try() {
+    let database = Database::default();
+    let audit = Audit::new(Table {
+        database: database.clone(),
+        runtime: Handle::current(),
+    });
+    let endpoint = RunEndpoint::new(MemoryThreadStore::new()).audit(audit.clone());
+    let app = Router::new().route("/agent", post(agent)).with_state(App {
+        agent: endpoint,
+        database: Database::default(),
+    });
+    let mut page = TestPage::new(app, "/agent");
+    page.run(page.saying("hello")).await.unwrap();
+    assert!(audit.flush(Duration::from_secs(20)));
+    assert_eq!(audit.lost(), 0);
+    let rows = database.0.lock().unwrap().split_off(1);
+    let events = rows.iter().map(|row| {
+        let json = row.splitn(3, ' ').nth(2).unwrap();
+        serde_json::from_str::<Value>(json).unwrap()["event"].take()
+    });
+    assert_eq!(events.collect::<Vec<_>>(), ["run.began", "run.ended"]);
 }
 
 /// The code of a text without its indentation, comments of a test's own and empty lines.
