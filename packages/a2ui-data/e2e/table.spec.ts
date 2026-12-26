@@ -119,6 +119,118 @@ test('the period of a figure keeps its place in the sentence, also in another sc
   expect(before!.left).toBeGreaterThanOrEqual(period!.right);
 });
 
+/** What stands on each line of these elements as the browser breaks it, in the order of the text. Marks of direction are left out, because nobody sees them. */
+const linesOf = (page: Page, selector: string): Promise<string[][]> => page.locator(selector).evaluateAll(all => all.map(element => {
+  const lines: [top: number, text: string][] = [];
+  const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+    for (const [at, letter] of [...node.nodeValue!].entries()) {
+      if (/[\u061c\u200b\u200e\u200f\u2066-\u2069]/.test(letter)) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + 1);
+      const box = [...range.getClientRects()].find(({ width }) => width > 0);
+      if (!box) continue;
+      const last = lines.at(-1);
+      if (last && Math.abs(last[0] - box.bottom) < box.height / 2) last[1] += letter;
+      else lines.push([box.bottom, letter]);
+    }
+  }
+  return lines.map(([, text]) => text.trim());
+}));
+const figureOf = (id: string, figure: object): (typeof ENTRIES)[number] => ({ id, page: 'Below 0', state: 'below', messages: [{ version: '1.0', createSurface: { surfaceId: id, catalogId: 'https://getforma.dev/a2ui/catalogs/data/v1/catalog.json', components: [{ id: 'root', component: 'Figure', label: 'Profit', figure: { '@path': '/app/figure' } }], dataModel: { app: { figure } } } }] });
+/** Amounts below 0: in a short sentence and in a long one, with a unit before the number and behind it, and one that is longer than a line of a telephone. */
+const BELOW = [
+  ...['week 49', 'the week before last', 'the twelve months before that', 'November'].map((period, at) => figureOf(`euro-${at}`, { value: -11484.5, unit: 'EUR', previous: -10920, period })),
+  figureOf('dollar', { value: -11484.5, unit: 'USD', previous: -10920.25, period: 'week 49' }),
+  figureOf('kilos', { value: -12, unit: 'kg', previous: -10920.5, period: 'week 49' }),
+  figureOf('alone', { value: 5, previous: -4 }),
+  figureOf('longest', { value: -1, unit: 'EUR', previous: -123456789012345.67, period: 'week 49' }),
+];
+
+for (const [language, sign] of [['en-US', '-'], ['de-DE', '-'], ['ar-EG', '-'], ['de-CH', '-'], ['fa', '\u2212']] as const) {
+  test(`no line of a figure ends with the sign of an amount, on a telephone in ${language}, and nothing pushes the page wider`, async ({ page, problems }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    const isRtl = /^(?:ar|fa)/.test(language);
+    let broken = 0;
+    for (const text of ['100', '200']) for (const entries of [undefined, BELOW]) {
+      await page.unrouteAll();
+      await openGallery(page, problems, `lang=${language}&text=${text}${isRtl ? '&dir=rtl' : ''}`, entries ?? ENTRIES.filter(({ page }) => /figure|shares/i.test(page)));
+      for (const font of ['', 'Verdana, "DejaVu Sans", sans-serif']) for (const width of [360, 340, 320]) {
+        await page.setViewportSize({ width, height: 740 });
+        await page.evaluate(font => { document.body.style.fontFamily = font; }, font);
+        const sentences = await linesOf(page, '.a2ui-figure-change');
+        const numbers = await linesOf(page, '.a2ui-figure-number > .a2ui-said');
+        const at = `${text} % ${font} ${width}`;
+        expect([...sentences, ...numbers].flat().filter(line => /[-\u2212]\P{Nd}*$|\($/u.test(line)), at).toEqual([]);
+        // The amounts are there, each with its sign on its own line, and only the one that is longer than a line goes on.
+        const signed = sentences.filter(lines => lines.join('').includes(sign));
+        expect(signed.length, at).toBeGreaterThanOrEqual(entries ? BELOW.length : 2);
+        broken += sentences.filter(lines => lines.length > 1).length;
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), at).toBe(0);
+        // An amount is in two pieces only where a whole line does not hold it.
+        const torn = await page.locator('.a2ui-amount').evaluateAll(all => all.flatMap(amount => {
+          const { top, bottom } = amount.getBoundingClientRect();
+          const line = Number.parseFloat(getComputedStyle(amount).lineHeight);
+          if (!amount.textContent || bottom - top < 1.5 * line) return [];
+          const room = amount.parentElement!.parentElement!.getBoundingClientRect().width;
+          (amount as HTMLElement).style.whiteSpace = 'nowrap';
+          (amount as HTMLElement).style.maxInlineSize = 'none';
+          const { width } = amount.getBoundingClientRect();
+          amount.removeAttribute('style');
+          return [{ text: amount.textContent, isLonger: width > room - 17 }];
+        }));
+        expect(torn.filter(({ isLonger }) => !isLonger), at).toEqual([]);
+        if (width === 360) expect(torn.filter(({ text }) => !/\p{Nd}{3}(?:.\p{Nd}{3}){3}/u.test(text)), `${at}: every amount but the longest is whole`).toEqual([]);
+      }
+    }
+    expect(broken, 'some sentence has to break, or this shows nothing').toBeGreaterThan(10);
+  });
+}
+
+test('an amount below 0 is copied as it was written, and each of its signs stands where it does in a sentence of one piece', async ({ page, problems }) => {
+  for (const settings of ['lang=en-US', 'lang=en-US&dir=rtl', 'lang=de-DE&dir=rtl', 'lang=ar-EG', 'lang=ar-EG&dir=rtl', 'lang=fa&dir=rtl', 'lang=he&dir=rtl']) {
+    await page.unrouteAll();
+    await openGallery(page, problems, settings, BELOW.slice(0, 7));
+    const all = await page.locator('.a2ui-figure-change').evaluateAll(all => all.map(change => {
+      /** From left to right, as the eye has them. */
+      const seen = (element: Element): string => {
+        const letters: [left: number, letter: string][] = [];
+        const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        for (let node = texts.nextNode(); node; node = texts.nextNode()) for (const [at, letter] of [...node.nodeValue!].entries()) {
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + 1);
+          const { left, width } = range.getBoundingClientRect();
+          if (width > 0 && letter.trim()) letters.push([left, letter]);
+        }
+        return letters.sort(([one], [other]) => one - other).map(([, letter]) => letter).join('');
+      };
+      const selection = getSelection()!;
+      selection.selectAllChildren(change);
+      const copied = String(selection);
+      selection.removeAllRanges();
+      const text = change.textContent!;
+      const split = seen(change);
+      const parts = change.childElementCount;
+      const kept = [...change.childNodes];
+      change.replaceChildren(text);
+      const whole = seen(change);
+      change.replaceChildren(...kept);
+      return { text, copied, split, whole, parts };
+    }));
+    expect(all).toHaveLength(7);
+    for (const { text, copied, split, whole, parts } of all) {
+      expect(parts).toBe(1);
+      // Firefox copies a space that does not break as an ordinary one, wherever it stands.
+      expect(copied.trim().replace(/\u00a0/g, ' '), settings).toBe(text.trim().replace(/\u00a0/g, ' '));
+      expect(split, `${settings}: ${text}`).toBe(whole);
+    }
+    const written = await page.evaluate(lang => new Intl.NumberFormat(lang, { style: 'currency', currency: 'EUR' }).format(-10920), settings.slice(5).split('&')[0]!);
+    expect(all[0]!.text, settings).toContain(`(${written})`);
+  }
+});
+
 test('a table without rows, and one without headings, ends in one line', async ({ page, problems }) => {
   await openGallery(page, problems, 'page=Table states');
   const lines = (selector: string): Promise<string[]> => page.locator(selector).evaluateAll(all => all.map(each => getComputedStyle(each).borderBlockEndWidth));

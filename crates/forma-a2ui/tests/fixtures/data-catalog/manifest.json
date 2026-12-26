@@ -2,8 +2,8 @@
   "catalogs": {
     "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json": {
       "views": {
-        "Figure": "Figure.62140d6f.ir",
-        "Table": "Table.21a7e8a6.ir"
+        "Figure": "Figure.2c0c080a.ir",
+        "Table": "Table.7d152069.ir"
       },
       "server": {
         "Figure": {
@@ -12,6 +12,12 @@
               "inPage": ""
             },
             "change": {
+              "inPage": ""
+            },
+            "below": {
+              "inPage": ""
+            },
+            "rest": {
               "inPage": ""
             },
             "direction": {

@@ -1,6 +1,6 @@
 // The Figure of the catalog "Forma Data": one number, and its change worked out from the two numbers.
 import { afterEach, describe, expect, it } from 'vitest';
-import { createDataCatalog } from '../src/index.js';
+import { createDataCatalog, type Words } from '../src/index.js';
 import { at, draw, type Body } from './support.js';
 
 afterEach(() => document.body.replaceChildren());
@@ -34,6 +34,28 @@ describe('a figure', () => {
     // Which way is good news chooses the colour, and never the word.
     expect([shown({ value: 2, previous: 1, good: 'up' }).tone, shown({ value: 2, previous: 1, good: 'down' }).tone, shown({ value: 1, previous: 2, good: 'down' }).tone, shown({ value: 1, previous: 1, good: 'up' }).tone, shown({ value: 2, previous: 1 }).tone])
       .toEqual(['good', 'bad', 'good', 'plain', 'plain']);
+  });
+
+  it('an amount below 0 is a part of its own with its brackets, wherever the words put it, and any other sentence is in one piece', () => {
+    const parts = (words: Words, more: Body = {}): (string | null)[] => {
+      shown({ value: -5, previous: -4, unit: 'EUR', period: '{previous}', ...more }, { catalog: createDataCatalog({ words }) });
+      const change = document.querySelector('.a2ui-figure-change')!, amount = change.querySelector('.a2ui-amount')!;
+      const before = document.createRange(), after = document.createRange();
+      before.setStart(change, 0);
+      before.setEndBefore(amount);
+      after.setStartAfter(amount);
+      after.setEnd(change, change.childNodes.length);
+      return [before.toString(), amount.textContent, after.toString()];
+    };
+    // The period of an application is its text, whatever it looks like.
+    const period = apart('{previous}');
+    expect(parts({})).toEqual([`down 25% from ${period} `, '(-€4.00)', '']);
+    expect(parts({ since: '({previous}) {period}: {change}' })).toEqual(['', '(-€4.00)', ` ${period}: down 25%`]);
+    expect(parts({ since: '{period}（{previous}）から{change}' })).toEqual([period, '（-€4.00）', 'からdown 25%']);
+    expect(parts({}, { period: undefined })).toEqual(['down 25% from ', '-€4.00', '']);
+    // Without a sign there is nothing to keep together, and neither beside the application's own words.
+    expect(parts({}, { previous: 4 })).toEqual([`down 225% from ${period} (€4.00)`, '', '']);
+    expect(parts({}, { text: 'five less' })).toEqual([`down 25% from ${period}`, '', '']);
   });
 
   it('a small number and a small change are written, and never as 0', () => {

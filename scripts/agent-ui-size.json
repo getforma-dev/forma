@@ -14,6 +14,6 @@
   "@getforma/a2ui/build": {"raw": 101863, "gzip": 32830, "brotli": 28588},
   "@getforma/a2ui/inspector": {"raw": 259, "gzip": 202, "brotli": 151},
   "@getforma/a2ui/testing": {"raw": 93781, "gzip": 36117, "brotli": 32393},
-  "@getforma/a2ui-data": {"raw": 20000, "gzip": 8311, "brotli": 7541},
-  "@getforma/a2ui-data/data.css": {"raw": 10585, "gzip": 2646, "brotli": 2302}
+  "@getforma/a2ui-data": {"raw": 20375, "gzip": 8504, "brotli": 7723},
+  "@getforma/a2ui-data/data.css": {"raw": 10816, "gzip": 2702, "brotli": 2353}
 }

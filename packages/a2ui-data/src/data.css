@@ -411,20 +411,20 @@
     > p { margin: 0; max-inline-size: 100%; overflow-wrap: break-word; }
     > .a2ui-figure-label { color: var(--_data-muted); }
     > .a2ui-figure-number {
-      font-size: var(--_data-largest);
       font-weight: 600;
       line-height: 1.15;
       letter-spacing: -0.01em;
 
       > .a2ui-unit { color: var(--_data-muted); font-size: 0.5em; font-weight: 400; letter-spacing: 0; }
       /*
-       * A part of a number reads as another number. So in a row it stays whole, and where the text is large and the screen
-       * narrow it is smaller, in a card more so: the padding around it grows with the text. With text at 200 % a telephone
-       * of 360 pixels then holds eleven characters, as in "-€11,484.50", also in a wide font. The row scrolls to the end of
-       * a longer one.
+       * A part of a number reads as another number, and "€11,484.50" below its sign as an amount above 0. So where the text is
+       * large and the screen narrow it is smaller, in a card more so: the padding around it grows with the text. With text
+       * at 200 % a telephone of 360 pixels then holds eleven characters, as in "-€11,484.50", also in a wide font. A longer
+       * one fills its lines, so none ends with the sign. In a row it stays whole, and the row scrolls to its end.
        */
-      .a2ui-row & { font-size: clamp(0.5em, 14.5vi - 0.6rem, var(--_data-largest)); }
-      .a2ui-row .a2ui-card & { font-size: clamp(0.5em, 14.5vi - 0.9rem, var(--_data-largest)); }
+      font-size: clamp(0.5em, 14.5vi - 0.6rem, var(--_data-largest));
+      .a2ui-card & { font-size: clamp(0.5em, 14.5vi - 0.9rem, var(--_data-largest)); }
+      > :is(.a2ui-number, .a2ui-said) { word-break: break-all; }
       .a2ui-row & > :is(.a2ui-number, .a2ui-said) { white-space: nowrap; }
     }
     /* An arrow and the word. Which way is good news adds a colour, and never the only sign. */
@@ -433,11 +433,25 @@
       font-size: var(--_data-small);
       /* The catalog's words, or the application's: in their own direction. */
       unicode-bidi: plaintext;
-      &:empty { display: none; }
+      &:is([lang=""], [data-direction="none"]) { display: none; }
       &::before { margin-inline-end: var(--_data-xs); }
       &[data-direction="up"]::before { content: "\2191"; content: "\2191" / ""; }
       &[data-direction="down"]::before { content: "\2193"; content: "\2193" / ""; }
       &[data-direction="same"]::before { content: "\2192"; content: "\2192" / ""; }
+
+      /*
+       * An amount below 0 goes to the next line whole: behind its sign a browser may break the line, and the rest reads as an
+       * amount above 0. It is smaller where the number is. One that is still longer than a line fills it to the end, as the
+       * number does, and in a row it stays whole too. It has the direction of the sentence, by the `dir` of that.
+       */
+      > .a2ui-amount {
+        display: inline-block;
+        max-inline-size: 100%;
+        font-size: clamp(0.5em, 14.5vi - 0.7rem, 1em);
+        word-break: break-all;
+        .a2ui-card & { font-size: clamp(0.5em, 14.5vi - 1rem, 1em); }
+        .a2ui-row & { white-space: nowrap; }
+      }
     }
     /* The change has its line from the start, as what stands under a table that is cut. */
     @media not (scripting: none) {
