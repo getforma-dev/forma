@@ -42,8 +42,8 @@ pub(super) fn describe(app: &Value, placed: &[Placed], by_form: bool) -> String 
     for (name, value) in members.into_iter().flatten() {
         let sentence = placed.iter().find(|placed| placed.name == *name);
         let sentence = sentence.map(|placed| placed.sentence.as_str());
-        let line = Some(value)
-            .filter(|_| sentence.is_some() || by_form && is_identifier(name))
+        let line = (sentence.is_some() || by_form && is_identifier(name))
+            .then_some(value)
             .and_then(|value| table(value).or_else(|| figure(value)))
             .map(|(kind, says)| {
                 let told = sentence.filter(|sentence| !sentence.is_empty());
