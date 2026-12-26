@@ -150,8 +150,11 @@ impl Api {
             .header("anthropic-version", "2026-10-21")
             .header("content-type", "application/json")
             .body(body.to_owned());
-        // An error of the client can name the address, and never holds the key.
-        request.send().await.map_err(|error| format!("the model's API was not reached: {error}"))
+        request.send().await.map_err(|error| match error.is_timeout() && !error.is_connect() {
+            true => "the model's API fell silent".to_owned(),
+            // An error of the client can name the address, and never holds the key.
+            false => format!("the model's API was not reached: {error}"),
+        })
     }
 }
 

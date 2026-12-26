@@ -17,27 +17,30 @@ const talk = conversation({
   tell: tellPerson(main.querySelector('#notice')!),
 });
 
-// What was said, beside the screen. Every word is a text node: nothing of an agent is read as HTML.
+// What was said, beside the screen, and that the agent works, after a press too. Every word is a text node: nothing of an agent is read as HTML.
 const said = main.querySelector('#said')!;
+const working = main.querySelector('#working')!;
+const write = (element: Element, words: string) => { if (element.textContent !== words) element.textContent = words; };
+let isOpen = false; // what the page asks for while it opens is for itself, and nobody waits for an answer
+void talk.opened.then(() => { isOpen = true; });
 talk.client.store.subscribe(() => {
   const messages = selectMessages(talk.client.store);
   messages.forEach(({ role, content }, at) => {
     const line = said.children[at] ?? said.appendChild(document.createElement('li'));
-    const words = typeof content === 'string' ? content : '';
-    if (line.textContent !== words) line.textContent = words;
+    write(line, typeof content === 'string' ? content : '');
     line.className = role;
   });
   while (said.children.length > messages.length) said.lastElementChild?.remove();
+  write(working, isOpen && talk.client.store.status() === 'running' ? 'The assistant is working on it.' : '');
 });
 
 // The panel that shows what the agent sent. Only `npm run dev` builds it in.
 inspect({ processor: talk.processor, views: talk.surfaces, client: talk.client });
 
-/** The field to talk to the agent, and the line that says that it works: a model can take long. An island, as every part of a page that listens. */
+/** The field to talk to the agent. An island, as every part of a page that listens. */
 function Say() {
   // The button is sent disabled and works when the island does, so the browser never sends the form by itself.
   const [isLive, setLive] = createSignal(false);
-  const [isWorking, setWorking] = createSignal(false);
   return (
     <form
       ref={() => { setLive(true); }}
@@ -45,13 +48,9 @@ function Say() {
         event.preventDefault();
         const field = (event.currentTarget as HTMLFormElement).elements.namedItem('words') as HTMLInputElement;
         const words = field.value.trim();
-        if (!words) return;
-        setWorking(true);
-        const { kind } = await talk.say(words).finally(() => setWorking(false));
-        if (kind === 'done' && field.value.trim() === words) field.value = ''; // they stay until the agent has them
+        if (words && (await talk.say(words)).kind === 'done' && field.value.trim() === words) field.value = ''; // they stay until the agent has them
       }}
     >
-      <p id="working" role="status">{() => (isWorking() ? 'The assistant is working on it.' : '')}</p>
       <label for="words">Say it in words</label>
       <input id="words" name="words" autocomplete="off" placeholder="94 for 3 with 20% tip" />
       <button disabled={() => !isLive()}>Send</button>
@@ -69,6 +68,7 @@ function Home() {
         <p>Tell it about the bill: what you paid, the tip, and how many of you there were.</p>
         <ol id="said" role="log" aria-label="What was said"></ol>
         <p id="notice" role="status"></p>
+        <p id="working" role="status"></p>
         <Say />
       </section>
     </main>

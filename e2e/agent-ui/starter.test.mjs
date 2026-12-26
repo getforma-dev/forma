@@ -406,7 +406,11 @@ test('while the model works the page says so, and an API that falls silent is gi
   writeFileSync(file, source.replace(minute, minute.replace('60', '3')));
   let withModel;
   try { withModel = buildServer(app, NAME, ['model']); } finally { writeFileSync(file, source); }
-  const quiet = await startModel({ key: KEY, answer: body => (/never answer/.test(latest(body)) ? { silent: true } : { input: drawn('half'), failWith: 'silence' }) });
+  const quiet = await startModel({ key: KEY, answer(body) {
+    const words = latest(body);
+    if (/never answer|pressed "round_up"/.test(words)) return { silent: true };
+    return /in the middle/.test(words) ? { input: drawn('half'), failWith: 'silence' } : { input: drawn('whole') };
+  } });
   after(() => quiet.stop());
   const server = await serve(withModel, { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: quiet.origin });
   const person = await visit(server);
@@ -422,10 +426,35 @@ test('while the model works the page says so, and an API that falls silent is gi
     assert.equal(await page.locator('[data-a2ui-surface="answer"]').count(), 0, 'no half of a screen stays');
     assert.equal(quiet.requests.length, at + 1);
   }
-  assert.match(server.output(), /the model's API was not reached/);
-  assert.match(server.output(), /the model's API fell silent/);
+  // A press on what the model drew asks the model too. A sentence meanwhile is not sent, and the line stays with the run.
+  await person.say('draw it whole');
+  await page.waitForFunction(() => document.querySelector('[data-a2ui-id="title"]')?.textContent === 'whole' && document.querySelector('#working').textContent === '');
+  await page.getByRole('button', { name: 'Round up' }).click();
+  await page.waitForFunction(() => document.querySelector('#working').textContent === 'The assistant is working on it.');
+  await person.say('and one more thing');
+  await page.waitForFunction(() => document.querySelector('#notice').textContent.startsWith('The assistant is still answering.') && document.querySelector('#working').textContent === 'The assistant is working on it.');
+  await page.waitForFunction(() => document.querySelector('#notice').textContent.startsWith('The assistant could not finish.'));
+  await page.waitForFunction(() => document.querySelector('#working').textContent === '');
+  assert.equal(await page.locator('[data-a2ui-id="title"]').textContent(), 'whole');
+  assert.equal(quiet.requests.length, 4);
+  // The log says which it was: an API that has the request and is silent was reached.
+  assert.equal(server.output().match(/the model's API fell silent/g)?.length, 3);
+  assert.doesNotMatch(server.output(), /was not reached/);
   await person.context.close();
   await server.stop();
+
+  // And one that is not there was not.
+  const gone = await startModel({ key: KEY, answer: () => ({ silent: true }) });
+  await gone.stop();
+  const alone = await serve(withModel, { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: gone.origin });
+  const caller = await visit(alone);
+  await caller.page.waitForSelector('.talk button:enabled');
+  await caller.say('is anybody there');
+  await caller.page.waitForFunction(() => document.querySelector('#notice').textContent.startsWith('The assistant could not finish.'));
+  assert.match(alone.output(), /the model's API was not reached/);
+  assert.doesNotMatch(alone.output(), /fell silent/);
+  await caller.context.close();
+  await alone.stop();
 });
 
 test('without a key the build with the feature says so in one sentence and works by its rules, and the build without it says what to run when a key is set', { timeout: 900_000 }, async () => {

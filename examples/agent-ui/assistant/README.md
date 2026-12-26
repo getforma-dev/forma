@@ -12,7 +12,7 @@ cargo run --manifest-path examples/agent-ui/assistant/server/Cargo.toml
 |---|---|---|
 | Press **Cancel**, or say `cancel the gym` | The agent asks before what cannot be undone. The run ends with the question, and the next request brings the answer | `reply` in [`agent.rs`](server/src/agent.rs), and `askYesOrNo` in [`page.tsx`](src/page.tsx) |
 | Say `what does a year cost` | A second screen that is written piece by piece while the first one stays | `year` and `parts` in `agent.rs` |
-| Say `check the prices` | An agent that takes long, and what the page says meanwhile | `Say` in `page.tsx` |
+| Say `check the prices` | An agent that takes long, and what the page says meanwhile | `working` in `page.tsx` |
 
 The question is asked like this. It is remembered before it is asked, so the answer acts on what the thread has:
 

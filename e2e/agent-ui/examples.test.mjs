@@ -247,6 +247,15 @@ test('the assistant: while the agent takes long the page that asked says that it
   await second.says('#notice', STILL);
   await second.say('hello');
   assert.equal(await second.page.locator('#words').inputValue(), 'hello');
+  // The run is of the other tab: this one asks for the thread again and again, and never says that it is at work itself.
+  await second.page.evaluate(() => {
+    globalThis.shown = [];
+    const working = document.querySelector('#working');
+    new MutationObserver(() => globalThis.shown.push(working.textContent)).observe(working, { childList: true, characterData: true, subtree: true });
+  });
+  // A second Enter is not sent and the person is told, and the line stays with the run that goes on.
+  await first.page.locator('#words').press('Enter');
+  await first.says('#notice', 'The assistant is still answering. Try again in a moment.Load the page again');
   server.step(11);
   assert.equal(await first.working(), 'The assistant is working on it.', 'eleven steps of twelve');
   server.step();
@@ -254,6 +263,8 @@ test('the assistant: while the agent takes long the page that asked says that it
   for (const tab of [first, second]) assert.deepEqual(await tab.said(), ['check the prices', 'No price has changed this month.']);
   assert.deepEqual([await first.working(), await first.page.locator('#words').inputValue()], ['', '']);
   await second.says('#notice', '');
+  assert.deepEqual(await second.page.evaluate(() => globalThis.shown), []);
+  assert.equal(await first.notice(), '');
   await person.context.close();
 
   // The page that asked is loaded again while the agent works: the run ends with it, and the sentence stands alone.
