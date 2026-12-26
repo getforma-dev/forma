@@ -104,9 +104,11 @@ const MAX_ROUNDS = 8;
  */
 export function conversation(options: ConversationOptions): Conversation {
   const { place, tools } = options;
+  /** What is wrong with the page, for the developer. */
+  const report = (what: string): void => globalThis.reportError?.(new Error(`conversation: ${what}`));
   // A build does not check types, so a page can come without it. It then talks, and the developer hears why nobody is told.
   const hears = typeof options.tell === 'function';
-  if (!hears) globalThis.reportError?.(new Error('conversation: `tell` is no function, so nobody hears what became of anything'));
+  if (!hears) report('`tell` is no function');
   const mark = [...place?.children ?? []].find(child => child.matches(MARK));
   const threadId = mark?.getAttribute('data-forma-thread') ?? options.threadId ?? '';
   /** Why the page cannot hold a conversation at all, for the developer. The README says more about each. */
@@ -114,7 +116,7 @@ export function conversation(options: ConversationOptions): Conversation {
     : threadId === '' ? 'the place names no thread: Conversations::serve writes it, or pass `threadId`'
       : mark && options.threadId !== undefined && options.threadId !== threadId ? '`threadId` is not the thread of the place'
         : !options.hydrate && place.querySelector(FRAME) ? 'the place arrives drawn: pass `hydrate: hydrateSurfaces`' : '';
-  if (dead) globalThis.reportError?.(new Error(`conversation: ${dead}`));
+  if (dead) report(dead);
 
   const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [...options.catalogs] });
   const client = createAgUiClient({ url: options.url, families: [text(), activities(), snapshots(), interrupts(), ...(tools ? [tools.family] : [])], ...(options.fetch && { fetch: options.fetch }) });

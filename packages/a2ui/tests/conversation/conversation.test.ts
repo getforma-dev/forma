@@ -263,7 +263,7 @@ describe('what must not happen to a person', () => {
     agent.answer(EMPTY, EMPTY);
     expect((await mute.say('Milk')).kind).toBe('done');
     expect((await mute.say('Eggs')).kind).toBe('done');
-    expect(errors).toEqual(['Error: conversation: `tell` is no function, so nobody hears what became of anything']);
+    expect(errors).toEqual(['Error: conversation: `tell` is no function']);
     mute.dispose();
   });
 

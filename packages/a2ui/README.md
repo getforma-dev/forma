@@ -93,7 +93,7 @@ press, a request that failed and an answer that emptied it meanwhile.
 | What the document did not bring | The place says when the thread has more than the document shows: a run that is open, a question, words, a surface that a model wrote. The page then asks for its thread before anything else goes out |
 | An application that has outgrown it | `talk.client`, `talk.processor`, `talk.bridge` and `talk.surfaces` are the parts that the conversation uses, and the rest of this file is about them. `talk.send({ paint: true })` asks for the screen as it is |
 | `talk.dispose()` | Lets go of everything: the open run, a wait, the surfaces. Nothing is sent after it |
-| Bytes | 1,617 gzip for `conversation` on a page that has the same parts by hand, 867 for `tellPerson`, 196 for `askYesOrNo`, and 1,538 for `pageTools` on a page that calls it. A page that does not import the entry pays nothing |
+| Bytes | 1,680 gzip for `conversation` on a page that has the same parts by hand, 910 for `tellPerson`, 180 for `askYesOrNo`, and 1,538 for `pageTools` on a page that calls it. A page that does not import the entry pays nothing |
 
 The rest of this file is the parts, for a page that needs only some of them or wants one in its own hands.
 
