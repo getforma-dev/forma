@@ -159,6 +159,23 @@ describe('a person without a network', () => {
     talk.dispose();
   });
 
+  it('is offered no button that would load the page after anything else either, and is again when the network is back', () => {
+    const notice = document.body.appendChild(document.createElement('p'));
+    const say = tellPerson(notice);
+    const offered = (): number => ([
+      { kind: 'cut' }, { kind: 'behind' }, { kind: 'missing' }, { kind: 'failed', status: 503 }, { kind: 'failed', status: 403 },
+      { kind: 'failed', code: 'THREAD_NOT_YOURS' }, { kind: 'failed', code: 'REPLY_FAILED', result: { status: 'failed' } },
+    ] as Outcome[]).filter(outcome => {
+      say(outcome);
+      expect(notice.textContent).not.toBe('');
+      return notice.querySelector('button') !== null;
+    }).length;
+    online(false);
+    expect(offered()).toBe(0);
+    online(true);
+    expect(offered()).toBe(7);
+  });
+
   it('is told of nothing else by that word: an answer of the server, a run that stopped, and a code of the agent keep their sentences', async () => {
     const say = tellPerson(document.body.appendChild(document.createElement('p')));
     const notice = document.body.lastElementChild!;

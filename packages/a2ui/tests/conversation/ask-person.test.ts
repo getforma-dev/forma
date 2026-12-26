@@ -10,6 +10,8 @@ import { create, label, snapshot, type Fields } from '../bridge/support.js';
 type Basic = typeof import('../../src/basic.js');
 
 const FORMS = '../../src/approvals/forms.js';
+/** How long the forms' own sentence stands empty before it says something: `LIVE` of src/conversation/person.ts. */
+const LIVE = 150;
 const steps = (...events: Fields[]): ScriptStep[] => events as unknown as ScriptStep[];
 const EMPTY: ScriptStep[] = [];
 const asks = (...interrupts: Fields[]): ScriptStep[] => steps({ type: 'RUN_FINISHED', outcome: { type: 'interrupt', interrupts: interrupts.map(each => ({ reason: 'input', ...each })) } });
@@ -62,10 +64,15 @@ async function open(file: 'there' | 'held' | 'gone', answers: Answer[], options?
   const stop = askPerson(talk, question, options);
   /** Until every turn that the file's arrival takes is over. The test runner brings a module in several of them. */
   const settled = async (): Promise<void> => { for (let turn = 0; turn < 10; turn += 1) await new Promise(resolve => setImmediate(resolve)); };
-  /** Until the file has come, or has failed to, if it was asked for. */
-  const came = async (): Promise<void> => {
+  /** Until the file has come, or has failed to, if it was asked for, and `bare` leaves out the moment that the forms' sentence stands empty. */
+  const came = async (bare = false): Promise<void> => {
     await settled();
-    if (requested.mock.calls.length > 0 && (file !== 'held' || isArriving)) await wasRead;
+    const comes = requested.mock.calls.length > 0 && (file !== 'held' || isArriving);
+    if (comes) await wasRead;
+    await settled();
+    if (bare || !comes) return;
+    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(LIVE);
+    else await new Promise(resolve => setTimeout(resolve, LIVE + 20));
     await settled();
   };
   let isArriving = false;
@@ -73,7 +80,7 @@ async function open(file: 'there' | 'held' | 'gone', answers: Answer[], options?
   const buttons = (): HTMLButtonElement[] => [...question.querySelectorAll<HTMLButtonElement>('.a2ui-button')];
   const page = {
     agent, talk, question, shown, told, stop, requested, settled, came, frames, basic, askPerson,
-    arrive: async (): Promise<void> => { isArriving = true; arrive(); await came(); },
+    arrive: async (bare = false): Promise<void> => { isArriving = true; arrive(); await came(bare); },
     /** What the page says in the place of the forms, and the form's own sentence. */
     sentence: (): string => question.querySelector(':scope > [role=status]')?.textContent ?? '',
     asked: (): string => question.querySelector('.a2ui-questions-text')?.textContent ?? '',
@@ -107,6 +114,7 @@ afterEach(() => {
   vi.doUnmock(FORMS);
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   document.body.innerHTML = '';
   expect(reported.splice(0)).toEqual([]);
 });
@@ -246,6 +254,59 @@ describe('the file of the forms', () => {
     await page.talk.say('sort it');
     expect([page.sentence(), page.frames()[0]?.textContent.includes('Sort the list?'), page.requested.mock.calls.length]).toEqual(['', true, 1]);
     expect(page.answers()).toHaveLength(1);
+    page.talk.dispose();
+  });
+
+  it('that comes fast: the sentence that is read out is on the page empty for a moment, and then says what is asked now', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const page = await open('held', [asks(YES), EMPTY, asks({ id: 'q2', message: 'Sort the list?' })]);
+    // Near the half second, whose sentence would stand there for the rest of that moment and be cut off.
+    await vi.advanceTimersByTimeAsync(400);
+    await page.arrive(true);
+    const live = page.question.querySelector('.a2ui-questions-text')!;
+    expect([live.getAttribute('role'), live.isConnected, live.textContent, page.frames().length]).toEqual(['status', true, '', 0]);
+    // The question may change in that moment.
+    await page.talk.answer([{ interruptId: 'q1', status: 'cancelled' }]);
+    await page.talk.say('sort it');
+    await vi.advanceTimersByTimeAsync(LIVE - 10);
+    expect(page.question.textContent).toBe('');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(page.question.querySelector('.a2ui-questions-text')).toBe(live);
+    expect([live.textContent, page.frames().length, page.frames()[0]?.textContent.includes('Sort the list?')]).toEqual(['Assistant is waiting for your answer.', 1, true]);
+    page.talk.dispose();
+  });
+
+  it('that cannot come without a network: the person is offered no button that would load the page until the network is back', async () => {
+    const network = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const page = await open('gone', [asks(YES)]);
+    reported.splice(0);
+    expect([page.sentence(), page.question.querySelector('button')]).toEqual(['The question cannot be shown right now.', null]);
+    network.mockReturnValue(true);
+    window.dispatchEvent(new Event('online'));
+    expect(page.sentence()).toBe('The question cannot be shown right now.Load the page again');
+    expect(page.question.querySelectorAll('button')).toHaveLength(1);
+    page.stop();
+    window.dispatchEvent(new Event('online'));
+    expect(page.question.childNodes).toHaveLength(0);
+    page.talk.dispose();
+  });
+
+  it('is let go of with the way to stop, also in the moment before the form and while one is there', async () => {
+    const before = await open('held', [asks(YES)]);
+    await before.arrive(true);
+    expect(before.question.querySelector('.a2ui-questions-text')).not.toBeNull();
+    before.stop();
+    expect(before.question.childNodes).toHaveLength(0);
+    await before.came();
+    expect([before.question.childNodes.length, before.shown.mock.calls.length]).toEqual([0, 1]);
+    before.talk.dispose();
+    vi.doUnmock(FORMS);
+
+    const page = await open('there', [asks(SEATS)]);
+    expect(page.frames()).toHaveLength(1);
+    page.stop();
+    expect(page.question.childNodes).toHaveLength(0);
+    expect(page.answers()).toEqual([]);
     page.talk.dispose();
   });
 

@@ -98,7 +98,7 @@ export interface Conversation {
   readonly bridge: SurfaceBridge;
   /** On a page that arrived drawn they are there when `opened` has settled. Before, there are none. */
   readonly surfaces: Drawn;
-  /** Lets go of everything: the run that is open, a wait, the surfaces, the listeners. Nothing is sent after it. */
+  /** Lets go of everything: the run that is open, a wait, the surfaces, the listeners. Nothing is sent after it. A question is taken away by what `askPerson` or `askYesOrNo` gave. */
   dispose(): void;
 }
 

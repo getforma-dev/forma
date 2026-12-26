@@ -310,7 +310,9 @@ const PARTS = ['Column', 'Row', 'Text', 'Button', 'TextField', 'ChoicePicker', '
 /**
  * The forms as `askPerson` of `./conversation` opens them, when this file has come: drawn with `catalog`, or else with
  * the first of `catalogs` that has every component of a form with what draws it. The catalog is asked, and no name is
- * compared: one of an application that has these parts does. `show` takes what is open now, and `end` takes the forms away.
+ * compared: one of an application that has these parts does. The sentence of the forms is on the page at once, and empty
+ * until `show` has something: a reader may miss what comes with its element. `show` takes what is open now, and `end`
+ * takes the forms away.
  */
 export function openForms(
   kit: Kit, catalogs: readonly Catalog<ComponentImplementation>[], host: Element,

@@ -9,7 +9,7 @@
   "@getforma/a2ui/ag-ui": {"raw": 8205, "gzip": 3702, "brotli": 3309},
   "@getforma/a2ui/approvals": {"raw": 90970, "gzip": 35679, "brotli": 32139},
   "@getforma/a2ui/adopt": {"raw": 60596, "gzip": 23936, "brotli": 21542},
-  "@getforma/a2ui/conversation": {"raw": 130689, "gzip": 50044, "brotli": 43637},
+  "@getforma/a2ui/conversation": {"raw": 130882, "gzip": 50139, "brotli": 43693},
   "@getforma/a2ui/define": {"raw": 7318, "gzip": 3223, "brotli": 2867},
   "@getforma/a2ui/build": {"raw": 101863, "gzip": 32830, "brotli": 28588},
   "@getforma/a2ui/inspector": {"raw": 259, "gzip": 202, "brotli": 151},

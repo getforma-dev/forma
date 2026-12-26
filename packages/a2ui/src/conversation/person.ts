@@ -82,13 +82,12 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     const own = Object.hasOwn(all.codes ?? {}, code) ? all.codes?.[code] : undefined;
     // The server has understood such a request and will not take it: every 4xx but a wait (408, 409, 429).
     const isRefusal = kind === 'failed' && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
-    // A browser can say that it has a network when it has none, so nothing else rests on its word.
-    const isOffline = kind === 'failed' && !status && !code && navigator.onLine === false;
+    const isOffline = kind === 'failed' && !status && !code && isCutOff();
     const word: Word | undefined = Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : kind === 'done' ? undefined : isRefusal ? 'broken' : kind === 'refused' ? 'failed' : kind === 'failed' && result?.status === 'failed' ? 'stopped' : isOffline ? 'offline' : kind;
     // An outcome of `busy` without a result was never sent, and has no such time.
     const seconds = code !== 'TOO_MANY_RUNS' && (kind === 'failed' || kind === 'busy') && result?.failure?.retryAfter;
     const sentence = own ?? (seconds ? all.wait(seconds) : word && all[word]);
-    const hasButton = own === undefined && word !== undefined && !seconds && WITH_BUTTON.includes(word);
+    const hasButton = own === undefined && word !== undefined && !seconds && WITH_BUTTON.includes(word) && !isCutOff();
     if (sentence === undefined) return element.replaceChildren();
     if (element.firstChild?.nodeValue !== sentence || (element.childNodes.length > 1) !== hasButton) {
       element.replaceChildren(sentence, ...(hasButton ? [button(all.reload, () => location.reload())] : []));
@@ -97,6 +96,12 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     if (word !== 'waiting') show(element);
   };
 }
+
+/**
+ * Whether the browser says that it has no network. To load the page would then give its error page, and lose what was
+ * typed. A browser can say that it has a network when it has none, so nothing but that offer and one sentence rests on it.
+ */
+const isCutOff = (): boolean => navigator.onLine === false;
 
 function button(textContent: string, press: () => void): HTMLButtonElement {
   return Object.assign(document.createElement('button'), { type: 'button', textContent, onclick: press });
@@ -112,6 +117,8 @@ const SETTLES = 500;
 /** How long the forms may take before the person is told that they are on their way, and before they are given up, in milliseconds. */
 const SOON = 500;
 const PATIENCE = 10_000;
+/** How long the forms' own sentence stands on the page empty, in milliseconds. A reader hears what comes into an element that is live already, and may miss what came with it. */
+const LIVE = 150;
 
 /**
  * What a question does to the page around it, in one place for both ways of asking. Call `change` before a question is
@@ -209,7 +216,7 @@ export interface AskWords {
   coming: string;
   /** Stands there when the forms did not come. The question stays open, and nothing is answered. */
   missing: string;
-  /** The button beside `missing`, which loads the page again. */
+  /** The button beside `missing`, which loads the page again. Not there while the browser says that it has no network. */
   reload: string;
 }
 
@@ -228,12 +235,13 @@ export interface AskOptions extends Pick<MountOptions, 'label' | 'messages'> {
  * The forms are drawn with `catalog`, or else with the first catalog of the conversation that has every component of a
  * form. While the file is on its way for more than half a second, `element` says that the assistant has a question.
  * When it does not come, or no catalog can draw a form, it says that the question cannot be shown, with a button that
- * loads the page again: a browser may keep a failed import, so nothing asks a second time. Nothing is answered for the
- * person, the question stays open, and a file that comes late is still used.
+ * loads the page again: a browser may keep a failed import, so nothing asks a second time. Without a network the button
+ * comes when the network is back. Nothing is answered for the person, the question stays open, and a file that comes
+ * late is still used.
  *
- * The question is scrolled into view, and the focus goes to it and back as for `askYesOrNo`. Between two questions the
- * forms keep it where the last one stood. No form takes a press for half a second after it came, and one whose time is
- * over can only be left without an answer.
+ * The question is scrolled into view, and a screen reader says that the assistant waits for an answer. The focus goes
+ * to it and back as for `askYesOrNo`. Between two questions the forms keep it where the last one stood. No form takes a
+ * press for half a second after it came, and one whose time is over can only be left without an answer.
  *
  * Give it an element with `role="group"` and a label. It gives the way to stop.
  */
@@ -249,17 +257,22 @@ export function askPerson(talk: Pick<Conversation, 'client' | 'answer' | 'proces
   let forms: { show(now: readonly PendingInterrupt[]): void; end(): void } | undefined;
   /** What runs while the file is on its way. There from the first question on. */
   let timers: ReturnType<typeof setTimeout>[] | undefined;
-  /** What stands in the place of the forms while something is asked: 1 that they are on their way, 2 that they did not come. */
+  /** Whether the forms show what is asked. A moment after they are here: `LIVE`. */
+  let isDrawn = false;
+  /** What stands in the place of the forms while something is asked: 1 that they are on their way, 2 that they did not come. `shown` is 3 for that without a network, and so without the button. */
   let says = 0;
   let shown = 0;
   let isOver = false;
   const tell = (now = says): void => {
     says = now;
     const before = shown;
-    shown = forms || asked.length === 0 ? 0 : now;
+    shown = isDrawn || asked.length === 0 ? 0 : now === 2 && isCutOff() ? 3 : now;
     // The same sentence again would be read out again.
-    if (shown !== before) sentence.replaceChildren(...(shown === 1 ? [coming] : shown === 2 ? [missing, button(reload, () => location.reload())] : []));
+    if (shown === before) return;
+    sentence.replaceChildren(...(shown === 0 ? [] : [shown === 1 ? coming : missing]));
+    if (shown === 2) sentence.append(button(reload, () => location.reload()));
   };
+  const online = (): void => tell();
   const answer = async (entries: ResumeEntry[]): Promise<Outcome['result']> => {
     const { result } = await talk.answer(entries);
     // Not before the agent is done: it may ask again, and the screen may change under the focus.
@@ -268,19 +281,22 @@ export function askPerson(talk: Pick<Conversation, 'client' | 'answer' | 'proces
   };
   const load = (): void => {
     timers = [setTimeout(tell, SOON, 1), setTimeout(tell, PATIENCE, 2)];
-    void import('../approvals/forms.js').then(({ openForms }) => {
+    void import('../approvals/forms.js').finally(() => timers?.forEach(clearTimeout)).then(async ({ openForms }) => {
       if (isOver) return;
-      const after = change(asked.length > 0);
       // Throws when no catalog has what a form is made of.
       forms = openForms(KIT, talk.processor.catalogs, element, { ...options, answer });
+      await new Promise(done => setTimeout(done, LIVE));
+      if (isOver) return;
+      const after = change(asked.length > 0);
       forms.show(asked);
+      isDrawn = true;
       tell();
       after();
     }).catch((error: unknown) => {
       // The developer hears why. The person can do nothing here but load the page again.
       globalThis.reportError?.(error);
       tell(2);
-    }).finally(() => timers?.forEach(clearTimeout));
+    });
   };
   const draw = (): void => {
     const now = selectAnswerable(store);
@@ -288,17 +304,19 @@ export function askPerson(talk: Pick<Conversation, 'client' | 'answer' | 'proces
     if (now.length === asked.length && now.every((each, at) => each === asked[at])) return;
     const after = change(now.length > 0);
     asked = now;
-    if (forms) forms.show(now);
+    if (isDrawn) forms?.show(now);
     else if (!timers) load();
     tell();
     after();
   };
   draw();
   const stop = store.subscribe(draw);
+  addEventListener('online', online);
   return () => {
     isOver = true;
     timers?.forEach(clearTimeout);
     stop();
+    removeEventListener('online', online);
     forms?.end();
     sentence.remove();
   };

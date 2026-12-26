@@ -65,9 +65,9 @@ interface Visit {
 
 /**
  * Goes to the page. `forms` says how the file of the forms comes, and `asks` whether the thread has a question: `again`
- * is an agent that answers a no with its next question.
+ * is an agent that answers a no with its next question, and `said` one that asks after a sentence and not before.
  */
-async function visit(page: Page, forms: number | 'never', asks: boolean | 'again' = true): Promise<Visit> {
+async function visit(page: Page, forms: number | 'never', asks: boolean | 'again' | 'said' = true): Promise<Visit> {
   const own = await built();
   const requests: Visit['requests'] = [];
   const asked: string[] = [];
@@ -77,7 +77,9 @@ async function visit(page: Page, forms: number | 'never', asks: boolean | 'again
     requests.push(body);
     const { threadId, runId } = body;
     // The thread as the server has it: a question that waits. Every other request finds none, but for the agent that asks again.
-    const open = asks && body.forwardedProps?.forma?.replay !== undefined ? SEATS : asks === 'again' && body.resume ? { id: 'q2', reason: 'approval', message: 'A table outside, then?' } : undefined;
+    const { replay, paint } = body.forwardedProps?.forma ?? {};
+    const isAsked = asks === 'said' ? !replay && !paint && !body.resume : asks && replay !== undefined;
+    const open = isAsked ? SEATS : asks === 'again' && body.resume ? { id: 'q2', reason: 'approval', message: 'A table outside, then?' } : undefined;
     const end = { type: 'RUN_FINISHED', threadId, runId, ...(open && { outcome: { type: 'interrupt', interrupts: [open] } }) };
     return route.fulfill({ contentType: 'text/event-stream', body: [{ type: 'RUN_STARTED', threadId, runId }, end].map(event => `data: ${JSON.stringify(event)}\n\n`).join('') });
   });
@@ -177,6 +179,35 @@ test.describe('a question that is open when the page is loaded', () => {
     await expect.poll(() => visited.loads()).toBe(2);
     await expect(form).toHaveText('The question cannot be shown right now.Load the page again');
     problems.length = 0;
+  });
+});
+
+test.describe('a question that comes while a person is in a field', () => {
+  test.beforeAll(assertBuilt);
+
+  test('is told in a sentence that was live on the page before it had words, with the file there at once', async ({ page, problems }) => {
+    await page.addInitScript(() => {
+      // Each time that the sentence of the forms comes or changes, what it says and for how long it has been there.
+      const seen: [string, number][] = [];
+      let since: number | undefined;
+      new MutationObserver(() => {
+        const live = document.querySelector('.a2ui-questions-text[role=status]');
+        if (!live) return;
+        since ??= performance.now();
+        if (seen.at(-1)?.[0] !== live.textContent) seen.push([live.textContent ?? '', performance.now() - since]);
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+      Object.assign(globalThis, { seen });
+    });
+    await visit(page, 0, 'said');
+    await page.locator('#words').fill('a table for four');
+    expect(await page.evaluate(() => app.say('a table for four'))).toBe('done');
+    await expect(question(page).getByRole('button', { name: 'Send' })).toBeVisible();
+    await expect(page.locator('#words')).toBeFocused();
+    const seen = await page.evaluate(() => (globalThis as unknown as { seen: [string, number][] }).seen);
+    expect(seen.map(([words]) => words)).toEqual(['', 'Assistant is waiting for your answer.']);
+    expect(seen[1]![1]).toBeGreaterThanOrEqual(100);
+    expect(await page.evaluate(() => app.said)).toEqual([]);
+    expect(problems).toEqual([]);
   });
 });
 
