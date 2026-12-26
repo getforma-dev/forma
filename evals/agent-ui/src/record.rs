@@ -4,6 +4,7 @@
 //! ```text
 //! cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- record --out <file.jsonl> [--open | --held]
 //!     [--only b01,w03] [--plan claude-haiku-5-5:2+1,claude-sonnet-5-6:2+1,claude-opus-5-6:1+0] [--calls 300] [--ledger <file>]
+//!     [--at-once 2]
 //! cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- report <file.jsonl>... [--each]
 //! cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- told <file.jsonl>...
 //! ```
@@ -19,7 +20,9 @@
 //! what the command line would do about a wrong one is never waited for.
 //!
 //! `--plan` names each model with how many runs of a request go through `ModelKit::draw` and how many
-//! through `ModelKit::stream`. A run that is in the file already is not made again.
+//! through `ModelKit::stream`. A run that is in the file already is not made again. `--at-once` is how many
+//! calls run side by side, four at most and by default: two recordings that are compared for their seconds
+//! run at the same hour, each with two.
 //!
 //! `record` and `report` take requests of your own with `--requests <file.json>`, and a catalog for them with
 //! `--catalog <name>=<catalog.json>,<instructions.md>`. Without compiled views of that catalog a report
@@ -416,6 +419,8 @@ fn record(arguments: &[String]) -> Result<(), String> {
     let has = |name: &str| arguments.iter().any(|argument| argument == name);
     let plan = option(arguments, "--plan").unwrap_or_else(|| PLAN.to_owned());
     let limit = option(arguments, "--calls").map_or(Ok(300), |calls| calls.parse::<usize>());
+    let at_once = option(arguments, "--at-once").map_or(Ok(4), |count| count.parse::<usize>());
+    let at_once = at_once.map_err(|error| error.to_string())?.clamp(1, 4);
     let recorded = std::fs::read_to_string(&out).unwrap_or_default();
     let done: HashSet<String> = runs_of(&recorded)
         .iter()
@@ -482,7 +487,7 @@ fn record(arguments: &[String]) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     let (queue, file) = (Mutex::new(queue), Mutex::new(file));
     std::thread::scope(|scope| {
-        for _ in 0..4 {
+        for _ in 0..at_once {
             scope.spawn(|| loop {
                 let next = queue
                     .lock()
