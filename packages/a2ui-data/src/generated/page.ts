@@ -31,7 +31,7 @@ export const parts: CatalogParts = {
       at: 60,
       draw: Figure,
       defaults: { 'figure.good': 'neither' },
-      first: { said: '', change: '', below: '', rest: '', direction: 'none', tone: 'plain', read: '', lang: '' },
+      first: { said: '', change: '', below: '', rest: '', dir: '', unit: '', direction: 'none', tone: 'plain', read: '', lang: '' },
       later: figureDerive,
     }),
     Table: /* @__PURE__ */ componentParts<TableProps>({

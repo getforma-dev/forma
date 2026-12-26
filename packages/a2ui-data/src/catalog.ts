@@ -45,8 +45,8 @@ const Figure = defineComponent({
     })), 'Bind it to a figure under /app. Never write the number yourself.'],
     weight: optional(Weight),
   },
-  // The number, its change in words (with an amount below 0 as a part of its own), which way it went, what that means, when it was read, and the language of the page's own words.
-  derive: { said: later, change: later, below: later, rest: later, direction: inPage('none'), tone: inPage('plain'), read: later, lang: later },
+  // The number, its change in words (with an amount below 0 as a part of its own) and the direction of those, whether its unit has several words, which way it went, what that means, when it was read, and the language of the page's own words.
+  derive: { said: later, change: later, below: later, rest: later, dir: later, unit: later, direction: inPage('none'), tone: inPage('plain'), read: later, lang: later },
 });
 
 const Table = defineComponent({

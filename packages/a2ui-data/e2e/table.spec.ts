@@ -139,12 +139,14 @@ const linesOf = (page: Page, selector: string): Promise<string[][]> => page.loca
   return lines.map(([, text]) => text.trim());
 }));
 const figureOf = (id: string, figure: object): (typeof ENTRIES)[number] => ({ id, page: 'Below 0', state: 'below', messages: [{ version: '1.0', createSurface: { surfaceId: id, catalogId: 'https://getforma.dev/a2ui/catalogs/data/v1/catalog.json', components: [{ id: 'root', component: 'Figure', label: 'Profit', figure: { '@path': '/app/figure' } }], dataModel: { app: { figure } } } }] });
-/** Amounts below 0: in a short sentence and in a long one, with a unit before the number and behind it, and one that is longer than a line of a telephone. */
+/** Amounts below 0: in a short sentence and in a long one, with a unit before the number and behind it, with a period in another script, with a unit of several words, and one that is longer than a line of a telephone. */
 const BELOW = [
   ...['week 49', 'the week before last', 'the twelve months before that', 'November'].map((period, at) => figureOf(`euro-${at}`, { value: -11484.5, unit: 'EUR', previous: -10920, period })),
   figureOf('dollar', { value: -11484.5, unit: 'USD', previous: -10920.25, period: 'week 49' }),
   figureOf('kilos', { value: -12, unit: 'kg', previous: -10920.5, period: 'week 49' }),
   figureOf('alone', { value: 5, previous: -4 }),
+  figureOf('script', { value: -11484.5, unit: 'EUR', previous: -10920, period: 'الأسبوع 49' }),
+  figureOf('words', { value: -48210, unit: 'runs per working day', previous: -45310, period: 'week 49' }),
   figureOf('longest', { value: -1, unit: 'EUR', previous: -123456789012345.67, period: 'week 49' }),
 ];
 
@@ -181,17 +183,45 @@ for (const [language, sign] of [['en-US', '-'], ['de-DE', '-'], ['ar-EG', '-'], 
           return [{ text: amount.textContent, isLonger: width > room - 17 }];
         }));
         expect(torn.filter(({ isLonger }) => !isLonger), at).toEqual([]);
-        if (width === 360) expect(torn.filter(({ text }) => !/\p{Nd}{3}(?:.\p{Nd}{3}){3}/u.test(text)), `${at}: every amount but the longest is whole`).toEqual([]);
+        if (width === 360) expect(torn.filter(({ text }) => !/\p{Nd}{3}(?:.\p{Nd}{3}){3}|runs per working day/u.test(text)), `${at}: every amount but the longest and the one with a unit of several words is whole`).toEqual([]);
       }
     }
     expect(broken, 'some sentence has to break, or this shows nothing').toBeGreaterThan(10);
   });
 }
 
-test('an amount below 0 is copied as it was written, and each of its signs stands where it does in a sentence of one piece', async ({ page, problems }) => {
-  for (const settings of ['lang=en-US', 'lang=en-US&dir=rtl', 'lang=de-DE&dir=rtl', 'lang=ar-EG', 'lang=ar-EG&dir=rtl', 'lang=fa&dir=rtl', 'lang=he&dir=rtl']) {
+test('a figure breaks its lines between words, in its unit and in the words of the application, on a telephone', async ({ page, problems, browserName }) => {
+  const figures = [
+    figureOf('above', { value: 48210, unit: 'runs per working day', previous: 45310, period: 'week 49' }),
+    figureOf('below', { value: -4821, unit: 'runs per working day', previous: -4531, period: 'week 49' }),
+    figureOf('hyphen', { value: -4, unit: 'van-hours', previous: -5, period: 'week 49' }),
+    // The other two do not end a line with a slash, and take the word apart where the line is full.
+    ...(browserName === 'firefox' ? [figureOf('slash', { value: -4, unit: 'parcels/day', previous: -5, period: 'week 49' })] : []),
+    figureOf('own', { value: -12840, text: 'twelve thousand below the plan', previous: -5, period: 'week 49' }),
+  ];
+  const wordsOf = (text: string): string[] => text.split(/\s+|(?<=[-/])/);
+  let broken = 0;
+  for (const text of ['100', '200']) for (const width of [360, 320]) for (const font of ['', 'Verdana, "DejaVu Sans", sans-serif']) {
+    // The number and the first word of its unit are one piece, and with text at 200 % only 360 pixels hold it in every font.
+    if (text === '200' && width === 320) continue;
     await page.unrouteAll();
-    await openGallery(page, problems, settings, BELOW.slice(0, 7));
+    await page.setViewportSize({ width, height: 740 });
+    await openGallery(page, problems, `text=${text}`, figures);
+    await page.evaluate(font => { document.body.style.fontFamily = font; }, font);
+    const selector = '.a2ui-figure-number > :is(.a2ui-plain, .a2ui-said), .a2ui-figure-change';
+    const texts = (await page.locator(selector).allTextContents()).map(text => wordsOf(text.replace(/[\u2068\u2069]/g, '')));
+    const lines = await linesOf(page, selector);
+    expect(lines).toHaveLength(3 * figures.length);
+    expect(lines.flatMap((lines, at) => lines.flatMap(wordsOf).filter(word => !texts[at]!.includes(word))), `${text} % ${font} ${width}`).toEqual([]);
+    broken += lines.filter(lines => lines.length > 1).length;
+  }
+  expect(broken, 'some of them have to break, or this shows nothing').toBeGreaterThan(10);
+});
+
+test('an amount below 0 is copied as it was written, and each of its signs stands where it does in a sentence of one piece', async ({ page, problems }) => {
+  for (const settings of ['lang=en-US', 'lang=en-US&dir=rtl', 'lang=de-DE&dir=rtl', 'lang=ar-EG', 'lang=ar-EG&dir=rtl', 'lang=fa&dir=rtl', 'lang=he&dir=rtl', 'lang=tr', 'lang=tr&dir=rtl']) {
+    await page.unrouteAll();
+    await openGallery(page, problems, settings, BELOW.slice(0, 8));
     const all = await page.locator('.a2ui-figure-change').evaluateAll(all => all.map(change => {
       /** From left to right, as the eye has them. */
       const seen = (element: Element): string => {
@@ -217,10 +247,12 @@ test('an amount below 0 is copied as it was written, and each of its signs stand
       change.replaceChildren(text);
       const whole = seen(change);
       change.replaceChildren(...kept);
-      return { text, copied, split, whole, parts };
+      return { text, copied, split, whole, parts, direction: getComputedStyle(change).direction };
     }));
-    expect(all).toHaveLength(7);
-    for (const { text, copied, split, whole, parts } of all) {
+    expect(all).toHaveLength(8);
+    for (const { text, copied, split, whole, parts, direction } of all) {
+      // It is that of the words. One period is in Arabic, and in Turkish the period is what the sentence begins with.
+      expect(direction, `${settings}: ${text}`).toBe(settings.startsWith('lang=ar') ? 'rtl' : 'ltr');
       expect(parts).toBe(1);
       // Firefox copies a space that does not break as an ordinary one, wherever it stands.
       expect(copied.trim().replace(/\u00a0/g, ' '), settings).toBe(text.trim().replace(/\u00a0/g, ' '));
@@ -228,6 +260,7 @@ test('an amount below 0 is copied as it was written, and each of its signs stand
     }
     const written = await page.evaluate(lang => new Intl.NumberFormat(lang, { style: 'currency', currency: 'EUR' }).format(-10920), settings.slice(5).split('&')[0]!);
     expect(all[0]!.text, settings).toContain(`(${written})`);
+    if (settings.startsWith('lang=tr')) for (const at of [0, 7]) expect(all[at]!.split, settings).toContain(`(${written})`);
   }
 });
 

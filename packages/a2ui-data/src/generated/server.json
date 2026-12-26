@@ -13,6 +13,12 @@
       "rest": {
         "inPage": ""
       },
+      "dir": {
+        "inPage": ""
+      },
+      "unit": {
+        "inPage": ""
+      },
       "direction": {
         "inPage": "none"
       },

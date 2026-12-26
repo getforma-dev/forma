@@ -424,15 +424,13 @@
        */
       font-size: clamp(0.5em, 14.5vi - 0.6rem, var(--_data-largest));
       .a2ui-card & { font-size: clamp(0.5em, 14.5vi - 0.9rem, var(--_data-largest)); }
-      > :is(.a2ui-number, .a2ui-said) { word-break: break-all; }
+      > .a2ui-number { word-break: break-all; }
       .a2ui-row & > :is(.a2ui-number, .a2ui-said) { white-space: nowrap; }
     }
     /* An arrow and the word. Which way is good news adds a colour, and never the only sign. */
     > .a2ui-figure-change {
       color: var(--_data-muted);
       font-size: var(--_data-small);
-      /* The catalog's words, or the application's: in their own direction. */
-      unicode-bidi: plaintext;
       &:is([lang=""], [data-direction="none"]) { display: none; }
       &::before { margin-inline-end: var(--_data-xs); }
       &[data-direction="up"]::before { content: "\2191"; content: "\2191" / ""; }
@@ -448,11 +446,15 @@
         display: inline-block;
         max-inline-size: 100%;
         font-size: clamp(0.5em, 14.5vi - 0.7rem, 1em);
-        word-break: break-all;
         .a2ui-card & { font-size: clamp(0.5em, 14.5vi - 1rem, 1em); }
         .a2ui-row & { white-space: nowrap; }
       }
     }
+    /*
+     * Only a sign before a currency or a percent sign comes off, and those are no words. A unit of several words breaks
+     * between them, and nothing breaks between a sign and a digit.
+     */
+    &:not([data-unit="words"]) :is(.a2ui-figure-number > .a2ui-said, .a2ui-amount) { word-break: break-all; }
     /* The change has its line from the start, as what stands under a table that is cut. */
     @media not (scripting: none) {
       > .a2ui-figure-number:has(> .a2ui-number:not(:empty)) + .a2ui-figure-change[data-previous][lang=""] {

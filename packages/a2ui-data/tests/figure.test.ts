@@ -58,6 +58,20 @@ describe('a figure', () => {
     expect(parts({}, { text: 'five less' })).toEqual([`down 25% from ${period}`, '', '']);
   });
 
+  it('the direction of the sentence is that of its first letter, and the period has no part in it', () => {
+    const dir = (since: string, more: Body = {}): string => {
+      shown({ value: -5, previous: -4, unit: 'EUR', period: 'الأسبوع', ...more }, { catalog: createDataCatalog({ words: { since, before: since, up: '{amount}', down: '{amount}' } }) });
+      return document.querySelector<HTMLElement>('.a2ui-figure-change')!.dir;
+    };
+    expect(['{period} göre {change} ({previous})', '{change} from {period} ({previous})', '({previous}) {period}: {change}'].map(since => dir(since))).toEqual(['ltr', 'ltr', 'ltr']);
+    expect(['{period}: {change} منذ', 'ירד {change}', '\u200f{change} from {period}', '\u{1e900}{change}'].map(since => dir(since, { period: 'week 49' }))).toEqual(['rtl', 'rtl', 'rtl', 'rtl']);
+    // An Arabic digit and an Arabic comma are no letters, and a mark of direction counts as one.
+    expect(['\u0665\u060c {change} from', '\u200e{change} منذ'].map(since => dir(since))).toEqual(['ltr', 'ltr']);
+    // The unit is a part of the sentence. Beside the application's own words only the period stands there.
+    expect(dir('({previous}) {change}', { unit: 'طرد' })).toBe('rtl');
+    expect(dir('{previous} göre', { text: 'five less' })).toBe('ltr');
+  });
+
   it('a small number and a small change are written, and never as 0', () => {
     expect(shown({ value: 0.0004, unit: 'kg', previous: 0.0003 })).toMatchObject({ number: '0.0004', said: '0.0004\u00a0kg', change: 'up 33.3% from 0.0003\u00a0kg' });
     expect(shown({ value: 0.004, unit: 'percent' })).toMatchObject({ said: '0.004%' });

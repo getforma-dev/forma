@@ -3,7 +3,7 @@
 //   ?theme=dark|light    the colour scheme of the surfaces, or the browser's without it
 //   ?dir=rtl             the whole page from right to left
 //   ?text=200            the text of the page at 200 %
-//   ?lang=de|ar          numbers, days and the catalog's own words in that language
+//   ?lang=de|tr|ar        numbers, days and the catalog's own words in that language
 import { MessageProcessor, renderSurfaces, type ComponentImplementation } from '@getforma/a2ui';
 import { basicCatalog } from '@getforma/a2ui/basic';
 import { createDataCatalog, dataCatalog, type Words } from '../src/index.js';
@@ -12,6 +12,8 @@ interface Entry { readonly id: string; readonly page: string; readonly name: str
 
 const WORDS: Readonly<Record<string, Words>> = {
   de: { lang: 'de', none: 'Keine Zeilen.', count: '{shown} von {total} Zeilen', more: 'Mehr Zeilen zeigen', empty: 'kein Wert', sortable: 'Ein Druck auf eine Überschrift sortiert danach.', up: '{amount} mehr', down: '{amount} weniger', same: 'unverändert', points: '{amount} Punkte', since: '{change} als {period} ({previous})', before: '{change} als {previous}' },
+  // The period stands first here, so what direction it has must not become that of the sentence.
+  tr: { lang: 'tr', none: 'Satır yok.', count: '{total} satırdan {shown} tanesi', more: 'Daha fazla satır göster', empty: 'değer yok', sortable: 'Sütun başlığına basınca ona göre sıralanır.', up: '{amount} artış', down: '{amount} düşüş', same: 'değişiklik yok', points: '{amount} puan', since: '{period} göre {change} ({previous})', before: '{previous} göre {change}' },
   ar: { lang: 'ar', none: 'لا توجد صفوف.', count: '{shown} من {total} صفوف', more: 'عرض المزيد', empty: 'لا قيمة', sortable: 'اضغط على عنوان عمود للترتيب حسبه.', up: 'ارتفاع {amount}', down: 'انخفاض {amount}', same: 'دون تغيير', points: '{amount} نقطة', since: '{change} منذ {period} ({previous})', before: '{change} من {previous}' },
 };
 

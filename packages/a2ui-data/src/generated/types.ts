@@ -76,6 +76,10 @@ export interface FigureProps {
   /** Worked out from the others. */
   rest: string;
   /** Worked out from the others. */
+  dir: string;
+  /** Worked out from the others. */
+  unit: string;
+  /** Worked out from the others. */
   direction: string;
   /** Worked out from the others. */
   tone: string;
@@ -91,6 +95,8 @@ export interface FigureDerive {
   change: (props: FigureProps, row: undefined, page: PageLocale) => string;
   below: (props: FigureProps, row: undefined, page: PageLocale) => string;
   rest: (props: FigureProps, row: undefined, page: PageLocale) => string;
+  dir: (props: FigureProps, row: undefined, page: PageLocale) => string;
+  unit: (props: FigureProps, row: undefined, page: PageLocale) => string;
   direction: (props: FigureProps, row: undefined, page: PageLocale) => string;
   tone: (props: FigureProps, row: undefined, page: PageLocale) => string;
   read: (props: FigureProps, row: undefined, page: PageLocale) => string;

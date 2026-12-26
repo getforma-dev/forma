@@ -36,7 +36,7 @@ const IN_PAGE: Readonly<Record<string, RegExp>> = {
   Level: /^input\.@step$/,
   Sheet: /^li\.@hidden$/,
   // Of `@getforma/a2ui-data`: a number or a day in the person's language, and the catalog's own words with their language.
-  Figure: /^span\.a2ui-(?:said|amount)@#text$|^p\.a2ui-figure-change@(?:#text|lang|data-direction)$|^div\.a2ui-figure@data-tone$/,
+  Figure: /^span\.a2ui-(?:said|amount)@#text$|^p\.a2ui-figure-change@(?:#text|lang|dir|data-direction)$|^div\.a2ui-figure@data-(?:tone|unit)$/,
   Table: /^span\.a2ui-(?:said|table-hint)@(?:#text|lang)$|^p\.a2ui-table-count@(?:#text|lang)$|^button\.a2ui-table-more@(?:#text|lang|hidden)$/,
 };
 /** What the first value of an `inPage` value looks like where it is not nothing. */
