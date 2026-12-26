@@ -130,6 +130,11 @@ required-features = ["server", "agui"]
 name = "conversation"
 required-features = ["conversation", "testing", "agent"]
 
+# The Rust of the guides in docs/agent-ui, word for word.
+[[test]]
+name = "guides"
+required-features = ["basic", "conversation", "testing"]
+
 [[example]]
 name = "served_surface"
 required-features = ["ssr"]

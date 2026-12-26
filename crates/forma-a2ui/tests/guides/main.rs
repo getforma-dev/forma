@@ -1,0 +1,59 @@
+//! The guides of `docs/agent-ui`. Every Rust block of a guide stands in the module of that guide, word for word,
+//! where it is compiled and where the tests of the module run it. So a guide cannot show what does not work.
+//!
+//! For a new guide: a file here, a `mod` line for it, and a line in `GUIDES`. `kit` has what the modules share: a
+//! page that was built, a person, and a server.
+// A guide logs with `eprintln!`, where an application has a logger of its own.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
+
+mod conversation;
+mod kit;
+
+/// A guide with its module, both as text.
+macro_rules! guide {
+    ($guide:literal, $module:literal) => {
+        ($guide, include_str!(concat!("../../../../docs/agent-ui/", $guide)), include_str!($module))
+    };
+}
+
+/// Every guide that shows Rust. `scripts/agent-ui-guides.test.mjs` holds that none is missing here.
+const GUIDES: &[(&str, &str, &str)] = &[guide!("conversation.md", "conversation.rs")];
+
+/// The code of a text, line by line, without its indentation and its empty lines.
+fn lines(text: &str) -> Vec<&str> {
+    text.lines().map(str::trim).filter(|line| !line.is_empty()).collect()
+}
+
+/// The blocks of a guide that are fenced as Rust and that a test can run.
+fn blocks(guide: &str) -> Vec<&str> {
+    let after = guide.split("\n```rust\n").skip(1);
+    after.map(|rest| rest.split("\n```\n").next().expect("a block")).collect()
+}
+
+#[test]
+fn every_rust_block_of_a_guide_stands_in_its_module_word_for_word() {
+    for (name, guide, module) in GUIDES {
+        let here = lines(module);
+        let blocks = blocks(guide);
+        assert!(!blocks.is_empty(), "{name} has no Rust: take it off the list");
+        for block in blocks {
+            let wanted = lines(block);
+            assert!(
+                here.windows(wanted.len()).any(|window| window == wanted),
+                "this block of {name} is not in its module:\n{block}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_block_that_is_not_in_the_module_is_found() {
+    let module = "fn one() {\n    two();\n}\n";
+    let has = |block: &str| lines(module).windows(lines(block).len()).any(|window| window == lines(block));
+    assert!(has("    two();\n}"));
+    assert!(!has("two();\nthree();"));
+    assert_eq!(
+        blocks("a\n```rust\nlet a = 1;\n```\nb\n```ts\nlet b;\n```\n\n```rust\nlet c;\n\nlet d;\n```\n"),
+        ["let a = 1;", "let c;\n\nlet d;"]
+    );
+}
