@@ -63,6 +63,27 @@ test('without steps the numbers are short, and both ends are reached', async ({ 
   expect(numbers.slice(0, -1).filter(each => each !== 0.12345 && String(each).length > 6)).toEqual([]);
 });
 
+test('without steps an arrow key moves it by a hundredth of the range, however short that is, and from right to left the other way', async ({ page }) => {
+  // By itself Firefox moves such a slider by a whole number: between zero and one there are the two ends, and nothing else.
+  await start(page, { min: 0, max: 1 }, 0.35);
+  await watch(page, '/level');
+  await page.getByRole('slider').focus();
+  for (const key of ['ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowDown']) await page.keyboard.press(key);
+  expect([await written(page), await shown(page)]).toEqual([[0.36, 0.37, 0.36, 0.35, 0.34], [0.34, '0.34']]);
+  // It stops at the ends, and the keys that go to them are the browser's own.
+  await data(page, '/level', 0.995);
+  await written(page);
+  for (const key of ['ArrowRight', 'ArrowRight', 'Home', 'ArrowLeft', 'End']) await page.keyboard.press(key);
+  expect(await written(page)).toEqual([1, 0, 1]);
+  // A range of another size, where the page runs from right to left: the slider is turned, and so are the two keys along it.
+  await page.evaluate(() => { globalThis.stage.host.dir = 'rtl'; });
+  await send(page, slider({ min: -5, max: 5 }));
+  await data(page, '/level', 0);
+  await written(page);
+  for (const key of ['ArrowLeft', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) await page.keyboard.press(key);
+  expect(await written(page)).toEqual([0.1, 0.2, 0.1, 0.2, 0.1]);
+});
+
 test('steps that no decimal number has: the arrow keys reach each of them, the end too, and the reader hears the number beside it', async ({ page }) => {
   for (const [scale, numbers] of [
     [{ max: 100, steps: 3 }, [33.3333333333333, 66.6666666666667, 100]], [{ max: 10, steps: 3 }, [3.33333333333333, 6.66666666666667, 10]],

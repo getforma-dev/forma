@@ -410,8 +410,11 @@ test.describe('a slider', () => {
   test('follows the data also while it has the focus, because nobody types in it', async ({ page }) => {
     await draw(page, [level({ steps: 100 })], { v: 40 });
     await pressAndStay(page.getByLabel('L'));
+    // Where a press in the middle puts it hangs on how wide the browser draws the handle: on a wide one it moves nothing.
+    const pressed = Number(await page.getByLabel('L').inputValue());
+    expect([40, 49, 50]).toContain(pressed);
     await page.keyboard.press('ArrowRight');
-    expect([await shown(page), await model(page)]).toEqual([['51', '51'], { v: 51 }]);
+    expect([await shown(page), await model(page)]).toEqual([[String(pressed + 1), String(pressed + 1)], { v: pressed + 1 }]);
     await data(page, '/v', 90);
     expect(await shown(page)).toEqual(['90', '90']);
     await page.keyboard.press('ArrowLeft');
@@ -591,7 +594,8 @@ test('a picture is loaded only from where the page allows, and nothing else is a
   await data(page, '/others/0/source', 'd.png');
   expect(await sources()).toEqual([null, 'd.png', null, 'c.png']);
   // The policy of this page allows no picture at all, so the browser names each one that it was asked for.
-  await expect.poll(() => problems.map(each => /Loading the image '([^']*)'/.exec(each)?.[1])).toEqual(['a', 'c', 'd'].map(name => `https://page.test/${name}.png`));
+  // The sentence is the browser's own, and each has the address in it.
+  await expect.poll(() => problems.map(each => /https:\/\/page\.test\/\w\.png/.exec(each)?.[0])).toEqual(['a', 'c', 'd'].map(name => `https://page.test/${name}.png`));
   problems.length = 0;
 });
 
