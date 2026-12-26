@@ -27,8 +27,6 @@ body {
 
 main {
   display: grid;
-  /* No column is wider than the page, whatever a word in it needs. */
-  grid-template-columns: minmax(0, 1fr);
   gap: 1.5rem;
   max-width: 56rem;
   margin: 0 auto;
