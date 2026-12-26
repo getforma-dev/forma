@@ -220,11 +220,11 @@ export class Context implements RenderContext {
     });
   }
 
-  openDialog(dialog: HTMLDialogElement | null): void {
+  openDialog(dialog: HTMLDialogElement | null, pressed?: Element): void {
     if (dialog === null) return;
     // It leaves the component's element, and is still the component's.
     this.view.owners.set(dialog, this.instance);
-    openDialog(this.instance, dialog);
+    openDialog(this.instance, dialog, pressed);
   }
 
   media(address: unknown): string | undefined {

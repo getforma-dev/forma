@@ -21,6 +21,7 @@ import { Bounds, noHolds, Room, type Holds } from './bounds.js';
 import { Context, type Place, type Typing } from './context.js';
 import { dress, ID } from './element.js';
 import { standIn, type Fallbacks } from './fallbacks.js';
+import { select } from './focus.js';
 import { mediaFrom } from './media.js';
 import type { Messages } from './messages.js';
 import { isOwn } from './tracked.js';
@@ -531,10 +532,11 @@ function focusIn(parent: Node): (() => void) | undefined {
   const field = root.activeElement;
   if (!(field instanceof HTMLElement) || !parent.contains(field)) return undefined;
   const { selectionStart, selectionEnd, selectionDirection } = field as Partial<HTMLInputElement>;
+  const selected = { selectionStart, selectionEnd, selectionDirection };
   return () => {
     // Whatever has the focus now was given it on purpose.
     if (!field.isConnected || (root.activeElement !== null && root.activeElement !== document.body)) return;
     field.focus({ preventScroll: true });
-    if (typeof selectionStart === 'number') (field as HTMLInputElement).setSelectionRange(selectionStart, selectionEnd ?? selectionStart, selectionDirection ?? undefined);
+    select(field, selected);
   };
 }

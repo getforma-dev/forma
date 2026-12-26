@@ -67,7 +67,7 @@ Since FORMA-534 the browser tests run in WebKit and Firefox too. They read no sc
 | 4.2, 4.4 | Tab goes round in the dialog, and Escape goes back to what opened it | `packages/a2ui/e2e/modal.spec.ts` > "a person with only a keyboard opens it, goes round in it, closes it, and is where they were" |
 
 - At 2.5 Safari takes the digits of a date in its own way: after two digits it stays in the part, and the right arrow goes on to the next.
-- At 4.4 a dialog that was opened with the mouse goes back to its button too. Safari gives a button that is pressed no focus, so where two buttons open one dialog the person is at the first of them.
+- At 4.4 a dialog that was opened with the mouse goes back to its button too. Safari gives a button that is pressed no focus, so the dialog remembers which one was pressed.
 
 ## On an iPhone
 

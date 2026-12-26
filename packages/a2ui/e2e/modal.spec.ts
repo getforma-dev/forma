@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import type { Page } from '@playwright/test';
 import type { Counts, Rig } from './pages/rig.js';
 import { expect, test } from './support/page.js';
-import { boxStyle, chromeSession, pressGivesFocus } from './support/engine.js';
+import { boxStyle, chromeSession } from './support/engine.js';
 declare const rig: Rig;
 declare global { var stage: ReturnType<Rig['draw']>; var gone: WeakRef<Element>[] }
 
@@ -118,7 +118,7 @@ test('the rest of the surface cannot be reached, what arrives meanwhile included
   expect(await focused(page)).toBe('Late');
 });
 
-test('an update while a person types in the dialog leaves them there, and one that takes the dialog away puts them in a sensible place', async ({ page, browserName }) => {
+test('an update while a person types in the dialog leaves them there, and one that takes the dialog away puts them in a sensible place', async ({ page }) => {
   await draw(page);
   await openByMouse(page);
   await page.getByLabel('first').click();
@@ -145,9 +145,8 @@ test('an update while a person types in the dialog leaves them there, and one th
   await send(page, modal('modal', 'both', 'inside'), column('both', 'open', 'other'), ...button('open', 'Open details'));
   await openByMouse(page, 'Another');
   await page.keyboard.press('Escape');
-  // Safari on macOS gives a button that is pressed no focus, so nothing says which of the two it was. Both open the same
-  // dialog, and the person is at the first of them.
-  await expect.poll(() => focused(page)).toBe(pressGivesFocus(browserName) ? 'Another' : 'Open details');
+  // Also where a button that is pressed gets no focus, as in Safari on macOS, and when a word on it was pressed.
+  await expect.poll(() => focused(page)).toBe('Another');
 
   // The whole component goes, and the dialog with it.
   await openByMouse(page, 'Another');

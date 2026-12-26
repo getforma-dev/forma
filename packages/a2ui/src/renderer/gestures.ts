@@ -49,7 +49,7 @@ export function listen(on: Handlers<never, never, never>, { context, props, bind
       raise: (name, how) => context.action(name)(event, how),
       openDialog(dialog) {
         if (dialog !== null) hear(dialog);
-        context.openDialog(dialog);
+        context.openDialog(dialog, event.target as Element);
       },
     })));
   }] as const);

@@ -125,14 +125,15 @@
       border-radius: var(--_data-radius);
       /*
        * A shade at the end of the box while there is more to the side: it stays with the box, and a cover of the same
-       * fill goes with the table and lies on it at the end. The fill is the box's own, because the first column stays in
-       * front of the others.
+       * fill goes with the table and lies on it at the end, behind the words. The fill is the box's own, because the first
+       * column stays in front of the others. The cover is no background that scrolls (`local`): from right to left Safari
+       * holds one to the wrong end.
        */
+      isolation: isolate;
       --_data-end: right;
       &:dir(rtl) { --_data-end: left; }
       background:
-        linear-gradient(to var(--_data-end), transparent, var(--_data-bg) 50%) var(--_data-end) / calc(var(--_data-l) * 2) 100% no-repeat local,
-        linear-gradient(to var(--_data-end), transparent, color-mix(in oklab, var(--_data-fg) 16%, transparent)) var(--_data-end) / var(--_data-l) 100% no-repeat scroll,
+        linear-gradient(to var(--_data-end), transparent, color-mix(in oklab, var(--_data-fg) 16%, transparent)) var(--_data-end) / var(--_data-l) 100% no-repeat,
         var(--_data-bg);
       color: var(--_data-fg);
 
@@ -143,11 +144,22 @@
     }
 
     table {
+      position: relative;
       inline-size: 100%;
       /* Apart, so that a line stays with the cell that stays. */
       border-collapse: separate;
       border-spacing: 0;
       text-align: start;
+    }
+
+    table::after {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      inset-inline-end: 0;
+      z-index: -1;
+      inline-size: calc(var(--_data-l) * 2);
+      background: linear-gradient(to var(--_data-end), transparent, var(--_data-bg) 50%);
     }
 
     /* As wide as the box and not as the table, and it stays while the table scrolls: a long title wraps, and is never out of sight. */
@@ -352,7 +364,7 @@
      */
     @media print {
       > .a2ui-table-box { overflow: visible; background: none; }
-      > .a2ui-table-more, thead th > button::before, thead th > button::after { display: none; }
+      > .a2ui-table-more, table::after, thead th > button::before, thead th > button::after { display: none; }
       caption, tbody th, thead th:first-child { position: static; }
       table { font-size: 0.8em; }
       :is(th, td), thead th > button { padding-inline: calc(var(--_data-m) * 0.75); }

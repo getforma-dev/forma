@@ -14,12 +14,13 @@ export const LAYER = 'a2ui-surface-layer';
 /** How much of the top of the window the page covers itself, with a header that stays there. Only the application knows. */
 const TOP = 'var(--a2ui-top, 0px)';
 
-export function openDialog(instance: Held, dialog: HTMLDialogElement): void {
+/** `pressed` is what the person pressed for it. Safari gives a button that is pressed with the mouse no focus. */
+export function openDialog(instance: Held, dialog: HTMLDialogElement, pressed?: Element): void {
   const owner = dialog.parentElement;
   const box = owner?.closest<HTMLElement>(`.${CONTENT}`);
   if (instance.released || dialog.open || !owner || !box) return;
   const root = box.getRootNode() as Document | ShadowRoot;
-  const { activeElement: before } = root;
+  const before = pressed ?? root.activeElement;
 
   /** Where the dialog was. Whoever drew it takes this away in its place. */
   const place = document.createComment('');
@@ -60,7 +61,8 @@ export function openDialog(instance: Held, dialog: HTMLDialogElement): void {
     queueMicrotask(() => {
       const { activeElement: now } = root;
       if (!inside || (now !== null && !around(box).includes(now))) return;
-      if (owner.contains(before) && focusOn(before)) return;
+      // What was pressed may be a word on the button.
+      for (let at = before; at !== null && owner.contains(at); at = at.parentElement) if (focusOn(at)) return;
       if (focusAmong(owner)) return;
       const next = box.querySelector<HTMLElement>(`:scope > .${LAYER}:last-child > dialog`) ?? box.parentElement;
       if (next !== null) rest(next);

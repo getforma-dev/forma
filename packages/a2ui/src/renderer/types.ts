@@ -124,8 +124,11 @@ export interface RenderContext {
    *
    * While it is open the dialog stands at the end of the surface, so an event in it does not reach the component's
    * element. Listen on the dialog itself. Null, for a component that has left, does nothing.
+   *
+   * `pressed` is where the person is again when it closes: the `target` of their press. Without it that is what has the
+   * focus now, and Safari gives a button that is pressed with the mouse none.
    */
-  openDialog(dialog: HTMLDialogElement | null): void;
+  openDialog(dialog: HTMLDialogElement | null, pressed?: Element): void;
   /**
    * The address, if the page may load a picture, a sound or a film from it: see `MountOptions.mediaOrigins`. An address
    * goes into an attribute only through here.

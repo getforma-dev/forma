@@ -173,9 +173,6 @@ test.describe('at 320 pixels with text at 200 %', () => {
           return Math.max(...[...box.querySelectorAll('tbody th > span')].map(name => name.getBoundingClientRect()).map(name => (rtl ? left - name.left : name.right - right)));
         }, direction === 'rtl');
         expect(out, `${entry} ${direction}`).toBeLessThanOrEqual(0);
-        // From right to left WebKit holds a background that scrolls with what is in a box to the wrong end of it, so there
-        // the shade stands where nothing more is, and is gone where there is more: docs/design/agent-ui/CONFORMANCE.md.
-        if (browserName === 'webkit' && direction === 'rtl') continue;
         // A pixel of the last row at the end of the box: darker than the fill while there is more, and the fill at the end.
         const shade = async (): Promise<number> => page.evaluate(async ([bytes, rtl]) => {
           const picture = await createImageBitmap(new Blob([new Uint8Array(bytes)]));

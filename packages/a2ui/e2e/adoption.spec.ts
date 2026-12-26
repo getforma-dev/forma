@@ -905,7 +905,7 @@ test('a full paint of a surface that was taken over stands where the frame stood
   expect(await standing(page)).toEqual(['above', 'below', 's']);
 });
 
-test('where a person was before the scripts load is known afterwards: the field that they are in and how far each box is scrolled', async ({ page, browserName }) => {
+test('where a person was before the scripts load is known afterwards: the field that they are in and how far each box is scrolled', async ({ page }) => {
   const lines = Array.from({ length: 60 }, (_, index) => `line ${index}`).join('\n');
   const rows = Array.from({ length: 60 }, (_, index) => ({ name: `Row ${index}` }));
   const form = (dataModel: object): Record<string, unknown> => paint({ dataModel: { rows, ...dataModel }, components: [
@@ -921,9 +921,12 @@ test('where a person was before the scripts load is known afterwards: the field 
   await style();
   await page.getByLabel('Story').fill(lines);
   await page.evaluate(async () => {
+    const frames = (): Promise<unknown> => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
     document.querySelector('textarea')!.setSelectionRange(3, 5);
+    // Firefox brings the selection into view with the next frame. The person scrolls away from it after that.
+    await frames();
     for (const [index, box] of document.querySelectorAll('.a2ui-list, textarea').entries()) box.scrollTop = 150 + index;
-    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    await frames();
   });
   await start(page);
   // A component that the page makes may measure what is around it, while the field has the server's text.
@@ -935,9 +938,9 @@ test('where a person was before the scripts load is known afterwards: the field 
     const [story] = document.querySelectorAll('textarea');
     return [document.activeElement === story, story!.selectionStart, story!.selectionEnd, ...[...document.querySelectorAll('.a2ui-list, textarea')].map(({ scrollTop }) => scrollTop)];
   });
-  // When a selection is set again, Firefox brings it into view: the text area is back at the caret, near its top, where
-  // Chromium and WebKit leave it scrolled. Here the caret is far from where the person scrolled to.
-  const there = [true, 3, 5, 150, browserName === 'firefox' ? 2 : 151, 152];
+  // When a selection is set again, Firefox brings it into view a moment later. Here the caret is far from where the
+  // person scrolled to, and they stay there.
+  const there = [true, 3, 5, 150, 151, 152];
   expect(await where()).toEqual(there);
   await page.evaluate(paint => {
     globalThis.served = document.querySelector('section')!;
