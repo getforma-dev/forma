@@ -303,10 +303,10 @@ A server may keep the state of a thread to itself (`RunEndpoint::state_from_thre
 | Whether the page has what the thread sent last | It says so with `forma.follows`: the id of the last run of this thread that it has all of. The standard's `parentRunId` is not used for it: that names the run that spawned this one. The claim of 4.1 holds when that is the thread's last run, and the page has all that was said. A page that names an older run, or none, is painted in full. A replay is no run of the thread, so a page still names the run that it had before one |
 | `forma.surface.shows` | Not needed, and not read against a state of the page |
 | The old surface, for the difference | Not built from a state: it is what the runs of the thread sent of it, with the data that the page returned in place of what was sent (`PageSurfaces::shown`). So what a person typed since is in it, and the difference is right where the screen shows data that the thread does not hold |
-| `STATE_SNAPSHOT` | Sent when the state changed, and to a page that does not have the thread's last run. An application without a state sends none |
+| `STATE_SNAPSHOT`, `STATE_DELTA` | Never sent, not in a run and not with a replay: a run that sends one is refused. The run saves the state before it sends what shows it (`Run::save_state`). What a page has to know comes as a surface, or in an event of the application's own |
 | `forma.paint` | The screen of the state that the thread has. Undo is the application's own action, on its own data |
 
-A standard client reads all of it: it sends its state, which is not read, names no run, and is painted in full each time. It has to be given the id of its thread, which the server makes.
+A standard client reads all of it: it sends its state, which is not read and stays as empty as it was, names no run, and is painted in full each time. It has to be given the id of its thread, which the server makes.
 
 ## 5. Every A2UI message and its carriage
 
