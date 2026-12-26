@@ -31,7 +31,9 @@ export const derive: ChoicePickerDerive = {
     const keys = new Set(options.map(option => option.value));
     return value.find(key => keys.has(key)) ?? '';
   },
-  'options.spare': (props, option) => props.variant === 'mutuallyExclusive' && option.value !== props.picked,
+  // In a group of radio buttons the Tab key of Safari goes to the one that is checked and to no other. One that the filter
+  // hides is no place to go, so until it is back none of the group is checked, and the key finds the first that is there.
+  'options.spare': (props, option) => props.variant === 'mutuallyExclusive' && (option.value !== props.picked || option.hidden),
   // Without the field nobody could take the filter away again.
   'options.hidden': (props, option) => props.filterable && !(option.label ?? '').toLowerCase().includes(props.filter.toLowerCase()),
 };

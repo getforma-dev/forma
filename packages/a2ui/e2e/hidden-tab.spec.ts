@@ -11,14 +11,16 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
-import { chromium, expect, test } from '@playwright/test';
+import { chromium } from '@playwright/test';
+import { expect, test } from './support/engine.js';
 import { build } from 'esbuild';
 
 const EVENTS = 15;
 interface Read { status: string; events: number; endedLate: number }
 interface Report { seen: string; timer: number; light: Read; heavy: Read }
 
-test('in a hidden tab the end of an answer is read within a second, also when the page has more to do than it can', async ({ channel }) => {
+test('in a hidden tab the end of an answer is read within a second, also when the page has more to do than it can', async ({ channel, browserName }) => {
+  test.skip(browserName !== 'chromium', "only Chrome's own protocol opens a tab behind another one, and this test starts a Chrome for it");
   // Chrome may wait for ten seconds before it holds the timers of a tab back.
   test.setTimeout(120_000);
   const { outputFiles } = await build({ entryPoints: [resolve(import.meta.dirname, 'pages/hidden-tab.ts')], bundle: true, write: false, format: 'esm', target: 'es2022', logLevel: 'silent' });
@@ -38,7 +40,7 @@ test('in a hidden tab the end of an answer is read within a second, also when th
       }
       send({ type: 'RUN_FINISHED', threadId: 't', runId: 'r' });
       response.end();
-    } else response.setHeader('Content-Type', 'text/html').end('<!doctype html><html lang="en"><title>Reader</title><script type="module" src="/page.js"></script>');
+    } else response.setHeader('Content-Type', 'text/html').end('<!doctype html><html lang="en"><meta charset="utf-8"><title>Reader</title><script type="module" src="/page.js"></script>');
   });
   await once(server.listen(0, '127.0.0.1'), 'listening');
   const browser = await chromium.launch({ channel: channel ?? 'chromium', ignoreDefaultArgs: ['--disable-background-timer-throttling'] });

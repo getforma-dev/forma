@@ -3,6 +3,7 @@
 import type { Page } from '@playwright/test';
 import type { Counts, Rig } from './pages/rig.js';
 import { expect, test } from './support/page.js';
+import { chromeSession, pressAndStay } from './support/engine.js';
 declare const rig: Rig;
 declare global { var stage: ReturnType<Rig['draw']>; var gone: WeakRef<Element>[] }
 
@@ -156,7 +157,7 @@ test.describe('a field that a person is typing in', () => {
 
   test('keeps a word that an input method is still composing', async ({ page }) => {
     await start(page);
-    const session = await page.context().newCDPSession(page);
+    const session = await chromeSession(page);
     await session.send('Input.imeSetComposition', { text: 'に', selectionStart: 1, selectionEnd: 1 });
     await data(page, '/one', 'from the agent');
     await session.send('Input.imeSetComposition', { text: 'にほ', selectionStart: 2, selectionEnd: 2 });
@@ -219,7 +220,7 @@ test.describe('a field that a person is typing in', () => {
     const [name, link] = [page.getByLabel('Name'), page.getByLabel('Link')];
     await name.click();
     await page.evaluate(() => (document.activeElement as HTMLInputElement).setSelectionRange(0, 0));
-    const session = await page.context().newCDPSession(page);
+    const session = await chromeSession(page);
     await session.send('Input.imeSetComposition', { text: ' に', selectionStart: 2, selectionEnd: 2 });
     await session.send('Input.imeSetComposition', { text: ' にほ', selectionStart: 3, selectionEnd: 3 });
     await session.send('Input.insertText', { text: ' 日本' });
@@ -408,9 +409,12 @@ test.describe('a slider', () => {
 
   test('follows the data also while it has the focus, because nobody types in it', async ({ page }) => {
     await draw(page, [level({ steps: 100 })], { v: 40 });
-    await page.getByLabel('L').click();
+    await pressAndStay(page.getByLabel('L'));
+    // Where a press in the middle puts it hangs on how wide the browser draws the handle: on a wide one it moves nothing.
+    const pressed = Number(await page.getByLabel('L').inputValue());
+    expect([40, 49, 50]).toContain(pressed);
     await page.keyboard.press('ArrowRight');
-    expect([await shown(page), await model(page)]).toEqual([['51', '51'], { v: 51 }]);
+    expect([await shown(page), await model(page)]).toEqual([[String(pressed + 1), String(pressed + 1)], { v: pressed + 1 }]);
     await data(page, '/v', 90);
     expect(await shown(page)).toEqual(['90', '90']);
     await page.keyboard.press('ArrowLeft');
@@ -527,7 +531,7 @@ test.describe('children in the rows of a list', () => {
     });
     // The one that is there, its label's list of notes, and the footer.
     expect(seen).toEqual([1, 3, 1]);
-    const session = await page.context().newCDPSession(page);
+    const session = await chromeSession(page);
     await session.send('HeapProfiler.collectGarbage');
     expect(await page.evaluate(() => globalThis.gone.filter(each => each.deref()).length)).toBe(1);
   });
@@ -575,7 +579,7 @@ test('a dialog says that it closed only to the component it is in', async ({ pag
   await model(page);
   // What it held has left the page, and nothing remembers it. A key pressed since then lets the browser forget it too.
   await page.keyboard.press('Tab');
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   await expect.poll(async () => {
     await session.send('HeapProfiler.collectGarbage');
     return page.evaluate(() => globalThis.gone.filter(each => each.deref()).length);
@@ -590,7 +594,8 @@ test('a picture is loaded only from where the page allows, and nothing else is a
   await data(page, '/others/0/source', 'd.png');
   expect(await sources()).toEqual([null, 'd.png', null, 'c.png']);
   // The policy of this page allows no picture at all, so the browser names each one that it was asked for.
-  await expect.poll(() => problems.map(each => /Loading the image '([^']*)'/.exec(each)?.[1])).toEqual(['a', 'c', 'd'].map(name => `https://page.test/${name}.png`));
+  // The sentence is the browser's own, and each has the address in it.
+  await expect.poll(() => problems.map(each => /https:\/\/page\.test\/\w\.png/.exec(each)?.[0])).toEqual(['a', 'c', 'd'].map(name => `https://page.test/${name}.png`));
   problems.length = 0;
 });
 

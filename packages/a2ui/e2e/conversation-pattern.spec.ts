@@ -55,7 +55,7 @@ test.describe('a conversation on a page that arrived drawn with a pattern', () =
       });
       await page.route(`${HERE}/app/**`, async route => {
         const name = new URL(route.request().url()).pathname.replace('/app/', '');
-        if (name === '') return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'content-security-policy': `${SERVER_POLICY}; connect-src 'self'` }, body: `<!doctype html><html lang="en"><title>A2UI</title><body><main><div data-forma-place="form"><template data-forma-thread="form.1f"></template>${html}</div></main><script type="module" src="/app/main.js"></script>` });
+        if (name === '') return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'content-security-policy': `${SERVER_POLICY}; connect-src 'self'` }, body: `<!doctype html><html lang="en"><meta charset="utf-8"><title>A2UI</title><body><main><div data-forma-place="form"><template data-forma-thread="form.1f"></template>${html}</div></main><script type="module" src="/app/main.js"></script>` });
         if (name !== 'main.js') asked.push(name.split('-')[0]!);
         if (name.startsWith('regex')) await new Promise(done => setTimeout(done, coming));
         return route.fulfill({ contentType: 'text/javascript', body: built.get(name) ?? '' }).catch(() => {});

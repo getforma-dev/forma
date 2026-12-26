@@ -25,12 +25,29 @@ export const derive: SliderDerive = {
   said: ({ value }) => String(value ?? '\u2013'),
 };
 export const on: SliderHandlers = {
+  // At an arrow key Firefox moves a slider without steps by a whole number, which in a short range is from one end to the
+  // other. So the page moves it: by a hundredth of the range as Chromium does, and from right to left the other way. Every
+  // other key is the browser's own: the larger step of Page Up, and an arrow with Alt or Command, which goes back a page.
+  keydown({ event, props, set }) {
+    const { key, target, altKey, ctrlKey, metaKey } = event as KeyboardEvent;
+    const field = target as HTMLInputElement;
+    const { min, max } = props;
+    const way = /^Arrow(Up|Right)$/.test(key) ? 1 : /^Arrow(Down|Left)$/.test(key) ? -1 : 0;
+    // A range without a length has nowhere to go, and at an end nothing is written, as when the browser moves it.
+    if (way === 0 || altKey || ctrlKey || metaKey || props.step !== 'any' || !(max > min)) return;
+    event.preventDefault();
+    const to = Math.min(Math.max(field.valueAsNumber + (way * (/t$/.test(key) && field.matches(':dir(rtl)') ? -1 : 1) * (max - min)) / 100, min), max);
+    if (to !== field.valueAsNumber) set('value', numberAt(props, to));
+  },
   // At every step and not at the end: what else shows the number follows the hand, and no agent hears of it before an action.
   input({ event, props, set }) { set('value', numberAt(props, (event.target as HTMLInputElement).valueAsNumber)); },
   // Without a number it stands in the middle, and a press there moves nothing. A press on its label is none on the slider.
+  // It comes as a press on the slider too, and WebKit gives it no place within the slider, so the place on the page says which it is.
   click({ event, props, set }) {
-    const { target, offsetX, offsetY } = event as MouseEvent;
-    const { type, offsetWidth, offsetHeight, valueAsNumber } = target as HTMLInputElement;
-    if (props.empty && type === 'range' && offsetX >= 0 && offsetX <= offsetWidth && offsetY >= 0 && offsetY <= offsetHeight) set('value', numberAt(props, valueAsNumber));
+    const { target, clientX, clientY } = event as MouseEvent;
+    const field = target as HTMLInputElement;
+    if (!props.empty || field.type !== 'range') return;
+    const { left, right, top, bottom } = field.getBoundingClientRect();
+    if (clientX >= left && clientX <= right && clientY >= top && clientY <= bottom) set('value', numberAt(props, field.valueAsNumber));
   },
 };

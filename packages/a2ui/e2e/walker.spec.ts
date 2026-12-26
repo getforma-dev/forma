@@ -94,7 +94,7 @@ test('core adopts what the walker drew for a nested surface with a list, and no 
   // The surface arrives in the document. The frame around it is FORMA-510's to write: here it is the content element alone.
   await page.route(`${HERE}/served`, route => route.fulfill({
     contentType: 'text/html; charset=utf-8',
-    body: `<!doctype html><html lang="en"><title>A2UI</title><body><main id="served"><div class="a2ui-surface-content">${html}</div></main><script type="module" src="/page.js"></script>`,
+    body: `<!doctype html><html lang="en"><meta charset="utf-8"><title>A2UI</title><body><main id="served"><div class="a2ui-surface-content">${html}</div></main><script type="module" src="/page.js"></script>`,
   }));
   await page.goto(`${HERE}/served`);
 

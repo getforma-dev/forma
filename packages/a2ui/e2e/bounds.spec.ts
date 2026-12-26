@@ -4,10 +4,14 @@
 import type { Json } from '../src/index.js';
 import type { Rig } from './pages/rig.js';
 import { expect, test } from './support/page.js';
+import { chromeSession } from './support/engine.js';
 declare const rig: Rig;
 
 /** Rows of the outer list. With the root they nearly fill the 10,000 nodes of a surface. */
 const ROWS = 9998;
+
+// A bound is a count and no time. Firefox and WebKit draw the largest of these more slowly than the half minute of a test.
+test.beforeEach(({ browserName }) => { test.slow(browserName !== 'chromium'); });
 
 test.describe('what every row of a template asks for again has a bound on the sum', () => {
   test('the rows of a list in a setting: beside a choice of 9,000 options, one of 9,996 with 1,000 each is drawn whole, and nine more when the large one has left', async ({ page }) => {
@@ -916,7 +920,7 @@ test.describe('what the name, the stand-in and the voice of a row ask for again 
       }
       Object.assign(globalThis, { leftRows: () => [set.findAll('.a2ui-text').length, left.filter(each => each.deref()).length] });
     });
-    const session = await page.context().newCDPSession(page);
+    const session = await chromeSession(page);
     await session.send('HeapProfiler.collectGarbage');
     const seen = await page.evaluate(() => (globalThis as unknown as { leftRows(): number[] }).leftRows());
     // Nothing was said yet: a second has not passed. Without the bound all thirty are held until it is quiet. The last

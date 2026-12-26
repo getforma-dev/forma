@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test';
 import type { Rig } from './pages/rig.js';
 import { expect, test } from './support/page.js';
+import { chromeSession, LINE_END } from './support/engine.js';
 declare const rig: Rig;
 declare global { var stage: ReturnType<Rig['draw']>; var heard: string[] }
 
@@ -99,7 +100,7 @@ for (const variant of ['shortText', 'longText', 'number', 'obscured']) test.desc
     await expect(one).toHaveValue('9');
     // Typed, answered, and left with no press at all.
     await one.click();
-    await page.keyboard.press('End');
+    await page.keyboard.press(LINE_END);
     await page.keyboard.type('0');
     await data(page, '/one', '');
     await page.keyboard.press('Tab');
@@ -107,7 +108,7 @@ for (const variant of ['shortText', 'longText', 'number', 'obscured']) test.desc
     expect([await sent(page), await model(page)]).toEqual([['12', '34', '56'], { one: '90', two: '' }]);
   });
 
-  test('after a paste and an undo too, and the undo still knows the way back', async ({ page }) => {
+  test('after a paste and an undo too, and the undo still knows the way back', async ({ page, browserName }) => {
     await start(page);
     await page.keyboard.insertText('999');
     await data(page, '/one', '77');
@@ -118,15 +119,17 @@ for (const variant of ['shortText', 'longText', 'number', 'obscured']) test.desc
     expect([await focused(page), await model(page)]).toEqual([['1934', 1, 1], { one: '78', two: '' }]);
     await page.keyboard.press('ControlOrMeta+z');
     await data(page, '/one', '79');
-    expect((await focused(page) as unknown[])[0]).toBe('1299934');
+    // One step back in Chromium and Firefox. WebKit takes what was pasted and what was taken out for one step, in any field.
+    expect((await focused(page) as unknown[])[0]).toBe(browserName === 'webkit' ? '1234' : '1299934');
     await page.keyboard.press('ControlOrMeta+z');
-    expect([(await focused(page) as unknown[])[0], await model(page)]).toEqual(['1234', { one: '1234', two: '' }]);
+    // WebKit has nothing more to take back, so nothing was typed since the agent's last value, and that is in the data.
+    expect([(await focused(page) as unknown[])[0], await model(page)]).toEqual(['1234', { one: browserName === 'webkit' ? '79' : '1234', two: '' }]);
   });
 
   // An input method does not compose in a password.
   if (variant !== 'obscured') test('in the middle of a composition', async ({ page }) => {
     await start(page);
-    const session = await page.context().newCDPSession(page);
+    const session = await chromeSession(page);
     await session.send('Input.imeSetComposition', { text: 'に', selectionStart: 1, selectionEnd: 1 });
     await data(page, '/one', '77');
     await session.send('Input.imeSetComposition', { text: 'にほ', selectionStart: 2, selectionEnd: 2 });
@@ -135,6 +138,20 @@ for (const variant of ['shortText', 'longText', 'number', 'obscured']) test.desc
     await session.send('Input.insertText', { text: '日本' });
     expect([await focused(page), await model(page)]).toEqual([['12日本34', 4, 4], { one: '12日本34', two: '' }]);
   });
+});
+
+test('a page that puts the surface elsewhere takes a person out of a field without a word of it, and they have left it when they are in a date', async ({ page }) => {
+  await draw(page, { one: '', day: '' }, field(), { id: 'day', component: 'DateTimeInput', label: 'Day', enableDate: true, value: at('/day') });
+  await page.getByLabel('One').click();
+  await page.keyboard.type('half');
+  await data(page, '/one', 'from the agent');
+  // Firefox and WebKit send no event for a field with the focus that is taken off the page.
+  await page.evaluate(() => { const { host } = globalThis.stage; host.remove(); document.body.append(host); });
+  await page.getByLabel('Day').focus();
+  // Their words are in the data, and what the agent sends from here on shows at once.
+  await expect.poll(() => model(page)).toEqual({ one: 'half', day: '' });
+  await data(page, '/one', 'and once more');
+  await expect(page.getByLabel('One')).toHaveValue('and once more');
 });
 
 test('several lines keep their breaks, and Enter in one line sends nothing', async ({ page }) => {
@@ -181,7 +198,7 @@ test('a secret is in the data and nowhere in the markup, while it is typed, chan
   await draw(page, { one: 'hunter2', two: '' }, field({ variant: 'obscured' }), OTHER, ...ADD);
   const markup = (): Promise<string> => page.evaluate(() => globalThis.stage.host.innerHTML);
   await page.getByLabel('One').click();
-  await page.keyboard.press('End');
+  await page.keyboard.press(LINE_END);
   for (const key of 'XYZ') {
     await page.keyboard.type(key);
     expect(await markup()).not.toContain('hunter2');
@@ -193,7 +210,7 @@ test('a secret is in the data and nowhere in the markup, while it is typed, chan
   await expect(page.getByLabel('One')).toHaveValue('hunter2XYZ');
   expect(await markup()).not.toContain('hunter2');
   await page.getByLabel('One').click();
-  await page.keyboard.press('End');
+  await page.keyboard.press(LINE_END);
   await page.keyboard.type('!');
   await press(page);
   await data(page, '/one', '');
@@ -246,7 +263,7 @@ test.describe('a rule that failed', () => {
     expect([await invalid(page), await lines(page), await heard(page)]).toEqual(['true', ['That is no address.', '', ''], ['That is no address.']]);
     // Back in it, it stays until it is right, goes at that key, and is not said again for the next wrong one.
     await page.getByLabel('One').click();
-    await page.keyboard.press('End');
+    await page.keyboard.press(LINE_END);
     await page.keyboard.type('b.c');
     expect(await invalid(page)).toBe('true');
     await page.keyboard.type('o');
@@ -266,7 +283,7 @@ test.describe('a rule that failed', () => {
     await page.getByLabel('Two').click();
     expect(await heard(page)).toEqual(['Too short.']);
     await page.getByLabel('One').click();
-    await page.keyboard.press('End');
+    await page.keyboard.press(LINE_END);
     await page.keyboard.type('defg');
     expect([await invalid(page), await lines(page)]).toEqual(['true', ['', '', 'Too short.']]);
     await page.keyboard.type('h');

@@ -139,10 +139,11 @@ export function keepFocus(view: View, frame: HTMLElement, kept?: Kept): { seen(c
     }
   };
 
-  frame.addEventListener('focusin', event => {
+  // On its way down, and not `focusin`: WebKit sends none for a date or a time that the Tab key or a script goes to.
+  frame.addEventListener('focus', event => {
     const target = event.target as Element;
     if (target !== at?.place) at = { mark: markOf(target), field: target, place: target, dialog: target.closest(DIALOG) };
-  });
+  }, true);
   frame.addEventListener('focusout', ({ target }) => queueMicrotask(() => {
     // Taken off the page it has not been left. Neither has it when the window loses the focus.
     if (target === at?.place && !isGone(target as Element) && active() !== target) at = undefined;

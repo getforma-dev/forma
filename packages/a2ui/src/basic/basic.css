@@ -91,6 +91,17 @@
     }
 
     /*
+     * A sentence of the page reads in its own direction. The words of a flex container stand in a box of their own,
+     * which takes its direction from the page and not from the `plaintext` of the container: so CSS has it, and so
+     * Firefox does it. Where the language of a sentence runs the other way than the page, the container runs that way
+     * too, with its parts in the other order, which is where they stood.
+     */
+    :where(.a2ui-media-notice > span, .a2ui-surface-notice, .a2ui-status-text, .a2ui-count, .a2ui-questions-text) {
+      &:lang(en):dir(rtl) { direction: ltr; flex-direction: row-reverse; }
+      &:is(:lang(ar), :lang(fa), :lang(he), :lang(ur)):dir(ltr) { direction: rtl; flex-direction: row-reverse; }
+    }
+
+    /*
      * A sentence of the page about what is not there: in a player, under a surface, and where a surface would be. Each
      * stays on the page for a screen reader, and only its words come and go. It weighs nothing, so each place can set it.
      * It is the application's, or English: it reads in its own direction, whatever that of the page is.
@@ -420,6 +431,8 @@
        * in percent: that is nothing when a box asks how narrow it can be.
        */
       :is(.a2ui-text-field, .a2ui-video, .a2ui-audio-player, .a2ui-slider) { min-inline-size: 8rem; }
+      /* The control of a date is as wide as its parts at the least in Chromium and Firefox. In WebKit it would be nothing. */
+      .a2ui-date-time-input input { min-inline-size: 8rem; }
       .a2ui-image:not([data-variant="icon"], [data-variant="avatar"], [data-variant="smallFeature"]) { min-inline-size: 8rem; }
       .a2ui-tabs-list { contain-intrinsic-inline-size: 8rem; }
     }

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- The browser tests run in Chromium, Firefox and WebKit: `npm run test:engines`. A Table and a Figure are the same in the three. One look is not: from right to left in Safari the shade that shows that a table has more to the side stands at the wrong end, because Safari holds such a background to the wrong end of a box that runs from right to left. `docs/design/agent-ui/CONFORMANCE.md` has it under "Three engines".
 - Start the package: the catalog "Forma Data" for A2UI 1.0, on the experimental 0.x line beside `@getforma/a2ui`. Its id is `https://getforma.dev/a2ui/catalogs/data/v1/catalog.json`.
 - `Table`: rows and columns of data that the application placed, as a `<table>` with a caption and a heading for each column and row. Numbers and days are written in the person's language, a number with its unit and with every decimal that it was given. An empty cell is a dash, read out as "no value". The table scrolls sideways when it must, and its first column stays.
 - Sorting by a press on a heading, as an action: the application sends the rows in the new order, and the mark on a heading is how the rows stand. A button for more rows while the data says that there are more.

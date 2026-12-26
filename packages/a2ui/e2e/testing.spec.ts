@@ -3,7 +3,8 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { compileFunction } from 'node:vm';
-import { test as base, expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { test as base, expect } from './support/engine.js';
 import { formaClientPlugin } from '@getforma/compiler';
 import { message, refuse, scriptAgent, type ScriptedAgent } from '@getforma/ag-ui/testing';
 import { build } from 'esbuild';
@@ -31,7 +32,7 @@ function run<T>(name: string, code: string, modules: Record<string, unknown>): T
 const serve = async (page: Page, script: string): Promise<void> => void await page.route('**/*', route => {
   const { pathname } = new URL(route.request().url());
   if (pathname === '/stage.js') return route.fulfill({ contentType: 'text/javascript', body: script });
-  return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en"><title>Stage</title><body><script type="module" src="/stage.js"></script>' });
+  return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en"><meta charset="utf-8"><title>Stage</title><body><script type="module" src="/stage.js"></script>' });
 });
 
 const { folder, remove } = await writeExamples();

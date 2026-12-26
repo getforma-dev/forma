@@ -70,8 +70,9 @@ export function openDialog(instance: Held, dialog: HTMLDialogElement): void {
   // The page hears of each focus first, but not of one that moves within a shadow root. A click on the label, or on what is
   // inert, gives the focus to whatever around it takes one, such as a <main> that a skip link leads to.
   const move = ({ target }: Event): void => { if (!around(dialog).some(each => each === target && takesFocus(each, dialog))) inside = false; };
-  for (const each of around(dialog)) if (each.parentNode === null) each.addEventListener('focusin', move, { signal, capture: true });
-  dialog.addEventListener('focusin', () => { inside = true; }, { signal });
+  // `focus` on its way down, and not `focusin`, which WebKit does not send for a date or a time that the Tab key goes to.
+  for (const each of around(dialog)) if (each.parentNode === null) each.addEventListener('focus', move, { signal, capture: true });
+  dialog.addEventListener('focus', () => { inside = true; }, { signal, capture: true });
   const press = (event: Event): void => {
     const { key, isComposing, defaultPrevented } = event as KeyboardEvent;
     if (key !== 'Escape' || isComposing || defaultPrevented || !inside || !dialog.open) return;

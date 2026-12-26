@@ -28,7 +28,7 @@ const held = new WeakMap<Page, () => void>();
 export async function arrive(page: Page, surfaces: string, { body = '<main>{surfaces}</main>', script = true, policy = SERVER_POLICY, lang = 'en' }: Arrival = {}): Promise<void> {
   await page.route(`${HERE}/served`, route => route.fulfill({
     contentType: 'text/html; charset=utf-8', headers: { 'content-security-policy': policy },
-    body: `<!doctype html><html lang="${lang}"><title>A2UI</title><body>${body.replace('{surfaces}', () => surfaces)}<script type="module" src="/served.js"></script>`,
+    body: `<!doctype html><html lang="${lang}"><meta charset="utf-8"><title>A2UI</title><body>${body.replace('{surfaces}', () => surfaces)}<script type="module" src="/served.js"></script>`,
   }));
   // The script of the page that every test starts with, when the test lets it through.
   await page.route(`${HERE}/served.js`, async route => {

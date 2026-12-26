@@ -3,7 +3,8 @@
 import { AssertionError } from 'node:assert';
 import { mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './support/engine.js';
 import { answerFor, suitesFor, type Rules } from '../../../scripts/agent-ui-profile.mjs';
 import { spoilEach } from '../tests/conformance/spoil.js';
 import { isFields, parseSuite, readUpstream, type Case, type Fields } from '../tests/conformance/suites.js';
@@ -37,12 +38,14 @@ const NOT_SHOWN = /\/validationResults\/(?:code|severity)$|\/axeCore\//;
 
 test.describe('fails when one value that it expects is another', () => {
   // One value of each kind in a case, such as the text of a component after its second step.
-  for (const { path, testCase, rules } of running) test(`${path} ${testCase.name}`, async ({ page }) => {
+  for (const { path, testCase, rules } of running) test(`${path} ${testCase.name}`, async ({ page, browserName }) => {
     const kinds = new Map([...spoilEach(testCase)].map(({ place, changed }) => [place.replaceAll(/\/(children|validationResults)\/\d+(?=\/)/g, '/$1'), changed]));
     for (const kind of kinds.keys()) if (NOT_SHOWN.test(kind)) kinds.delete(kind);
     expect(kinds.size).toBeGreaterThan(0);
     for (const [kind, changed] of kinds) {
       const failure = await run(page, changed, rules).then(() => undefined, (error: unknown) => error);
+      // In Firefox and WebKit a case that asks what a screen reader is told ends where it asks (support/engine.ts), and so does this test.
+      if (browserName !== 'chromium' && failure instanceof Error && !(failure instanceof AssertionError)) throw failure;
       expect(failure, `${kind} is compared`).toBeInstanceOf(AssertionError);
     }
   });

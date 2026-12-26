@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import type { Page } from '@playwright/test';
 import type { Counts, Rig } from './pages/rig.js';
 import { expect, test } from './support/page.js';
+import { boxStyle, chromeSession, pressGivesFocus } from './support/engine.js';
 declare const rig: Rig;
 declare global { var stage: ReturnType<Rig['draw']>; var gone: WeakRef<Element>[] }
 
@@ -43,7 +44,7 @@ const tab = async (page: Page, times: number, key = 'Tab'): Promise<string[]> =>
 };
 /** What Chrome tells a screen reader, as role and name. */
 const heard = async (page: Page): Promise<string[]> => {
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   const { nodes } = await session.send('Accessibility.getFullAXTree');
   await session.detach();
   return nodes.filter(({ ignored }) => !ignored).map(({ role, name }) => `${String(role?.value)} ${String(name?.value ?? '')}`.trim());
@@ -72,7 +73,7 @@ test('a person with only a keyboard opens it, goes round in it, closes it, and i
   expect(await focused(page)).toBe('Open details');
   expect(await tab(page, 2)).toEqual(['after', 'Below']);
   expect(await page.evaluate(() => [globalThis.stage.actions.map(({ name }) => name), globalThis.stage.codes(), document.querySelectorAll('[inert]').length, globalThis.stage.find('.a2ui-surface-content').getAttribute('style'), globalThis.stage.find('.a2ui-surface-label').getAttribute('style')]))
-    .toEqual([['open', 'open'], [], 0, 'contain: layout; overflow: clip; overflow-clip-margin: 4px;', '']);
+    .toEqual([['open', 'open'], [], 0, await boxStyle(page), '']);
 });
 
 test('a press that is held down opens it once and does not close it', async ({ page }) => {
@@ -117,7 +118,7 @@ test('the rest of the surface cannot be reached, what arrives meanwhile included
   expect(await focused(page)).toBe('Late');
 });
 
-test('an update while a person types in the dialog leaves them there, and one that takes the dialog away puts them in a sensible place', async ({ page }) => {
+test('an update while a person types in the dialog leaves them there, and one that takes the dialog away puts them in a sensible place', async ({ page, browserName }) => {
   await draw(page);
   await openByMouse(page);
   await page.getByLabel('first').click();
@@ -144,7 +145,9 @@ test('an update while a person types in the dialog leaves them there, and one th
   await send(page, modal('modal', 'both', 'inside'), column('both', 'open', 'other'), ...button('open', 'Open details'));
   await openByMouse(page, 'Another');
   await page.keyboard.press('Escape');
-  await expect.poll(() => focused(page)).toBe('Another');
+  // Safari on macOS gives a button that is pressed no focus, so nothing says which of the two it was. Both open the same
+  // dialog, and the person is at the first of them.
+  await expect.poll(() => focused(page)).toBe(pressGivesFocus(browserName) ? 'Another' : 'Open details');
 
   // The whole component goes, and the dialog with it.
   await openByMouse(page, 'Another');
@@ -258,6 +261,34 @@ test('Escape closes it after a click on the label or on the dimmed surface, what
   // Where a skip link leads.
   await page.evaluate(() => { document.querySelector('main')!.tabIndex = -1; });
   await steps('<main>');
+});
+
+test('Escape is the dialog\'s for a person who went to a date in it, and the page\'s for one who went to a date of the page', async ({ page }) => {
+  // WebKit sends `focus` for a date that a script or the Tab key goes to, and no `focusin`.
+  await draw(page, [{ id: 'root', component: 'Modal', trigger: 'open', content: 'day' }, ...button('open', 'Open details'), { id: 'day', component: 'DateTimeInput', label: 'Day', enableDate: true, value: at('/day') }]);
+  await page.evaluate(() => {
+    const label = Object.assign(document.createElement('label'), { textContent: 'Day of the page' });
+    label.append(Object.assign(document.createElement('input'), { type: 'date' }));
+    document.body.append(label);
+  });
+  const [inside, outside] = [page.getByLabel('Day', { exact: true }), page.getByLabel('Day of the page')];
+  await openByMouse(page);
+  await outside.focus();
+  await inside.focus();
+  await page.keyboard.press('Escape');
+  await expect(dialogs(page)).toHaveCount(0);
+  await openByMouse(page);
+  await inside.focus();
+  await outside.focus();
+  await page.keyboard.press('Escape');
+  // Longer than the event that would have closed it.
+  await page.evaluate(() => new Promise(done => setTimeout(done, 50)));
+  await expect(dialogs(page)).toHaveCount(1);
+  // And in again, with the Tab key.
+  await page.getByRole('button', { name: 'Below' }).focus();
+  expect(await tab(page, 1, 'Shift+Tab')).toEqual(['Day']);
+  await page.keyboard.press('Escape');
+  await expect(dialogs(page)).toHaveCount(0);
 });
 
 test('Escape in a field of the page is the page\'s, also in the shadow root that the surface is in', async ({ page }) => {
@@ -442,14 +473,14 @@ test('a surface that is deleted while a dialog in a dialog is open leaves nothin
   });
   expect(seen).toEqual([0, 0, 0, [], []]);
   await page.keyboard.press('Tab');
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   await expect.poll(async () => {
     await session.send('HeapProfiler.collectGarbage');
     return page.evaluate(() => globalThis.gone.filter(each => each.deref()).length);
   }).toBe(0);
 });
 
-test('Tab goes round where the ends are a group of radio buttons, a closed part or a player with controls of its own', async ({ page }) => {
+test('Tab goes round where the ends are a group of radio buttons, a closed part or a player with controls of its own', async ({ page, browserName }) => {
   await draw(page);
   await openByMouse(page);
   // An application's own components may have any of these.
@@ -464,6 +495,8 @@ test('Tab goes round where the ends are a group of radio buttons, a closed part 
   }, kind);
   const value = (): Promise<unknown> => page.evaluate(() => (document.activeElement as HTMLInputElement).value || document.activeElement!.textContent || document.activeElement!.localName);
   for (const [kind, last] of [['radios', 'two'], ['details', 'More'], ['audio', 'audio']] as const) {
+    // WebKit gives a player that has no sound no stop for the Tab key, so there it is no end of the round.
+    if (kind === 'audio' && browserName === 'webkit') continue;
     await end(kind);
     await page.getByRole('button', { name: 'Close' }).focus();
     await page.keyboard.press('Shift+Tab');
@@ -546,7 +579,7 @@ test('no audit rule is broken while a dialog is open', async ({ page }) => {
   await draw(page, [column('root', 'modal', 'tabs'), modal('modal', 'open', 'body'), ...button('open', 'Open'), field('body'), { id: 'tabs', component: 'Tabs', tabs: [{ title: 'A', child: 'a' }, { title: 'B', child: 'a' }] }, text('a', 'a')]);
   await openByMouse(page, 'Open');
   await page.evaluate(() => { document.querySelector('main')!.setAttribute('aria-label', 'Page'); });
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   await session.send('Runtime.evaluate', { expression: readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8') });
   const audit = (): Promise<unknown> => page.evaluate(async () => {
     const { violations } = await (globalThis as unknown as { axe: { run(where: Element): Promise<{ violations: { id: string; impact: string; nodes: { html: string }[] }[] }> } }).axe.run(document.querySelector('.a2ui-surface')!);

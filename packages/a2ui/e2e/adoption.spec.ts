@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test';
 import type { Counts, Rig } from './pages/rig.js';
 import { CDN, HERE, POLICY, expect, test } from './support/page.js';
 import { arrive, start, write } from './support/served.js';
+import { chromeSession, pressGivesFocus } from './support/engine.js';
 declare const rig: Rig;
 declare global { var taken: ReturnType<Rig['take']>; var served: Element }
 
@@ -221,7 +222,7 @@ for (const [name, press] of Object.entries({
   await expect(note).toHaveValue('from the agent');
 });
 
-test('what a person chose before the scripts load is chosen again: a check box, a slider, a text area, check boxes of a group, a select and a date', async ({ page }) => {
+test('what a person chose before the scripts load is chosen again: a check box, a slider, a text area, check boxes of a group, a select and a date', async ({ page, browserName }) => {
   const form = paint({
     dataModel: { agree: false, level: 3, story: 'Once', many: ['x'], drink: 'tea', day: '' },
     components: [
@@ -251,14 +252,17 @@ test('what a person chose before the scripts load is chosen again: a check box, 
     fields: [...document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, textarea, select')].map(field => ((field as HTMLInputElement).type === 'checkbox' ? (field as HTMLInputElement).checked : field.value)),
   }));
   // The date is written in the form that the page works out for it, which it knows only when it has taken over.
-  expect(seen.data).toEqual({ agree: true, level: 3.2, story: 'Once upon a time', many: ['y'], drink: 'cake', day: '2026-03-05' });
-  expect(seen.fields).toEqual([true, '3.2', 'Once upon a time', false, true, 'cake', '2026-03-05']);
+  // Two presses of an arrow key before the page ran: a hundredth of the range each, and in Firefox a whole number each,
+  // which is its own way with a slider without steps until the page moves it (Slider.tsx).
+  const level = browserName === 'firefox' ? 5 : 3.2;
+  expect(seen.data).toEqual({ agree: true, level, story: 'Once upon a time', many: ['y'], drink: 'cake', day: '2026-03-05' });
+  expect(seen.fields).toEqual([true, String(level), 'Once upon a time', false, true, 'cake', '2026-03-05']);
   // Each field is the one that the person used. Only the text of the text area is another node: core writes that anew.
   expect(seen.left).toEqual(['#text Once']);
   expect(over.first).toMatchObject({ created: 1, removed: 1, moved: 0 });
 });
 
-test('the radio button that a person chose before the scripts load is the one that is checked', async ({ page }) => {
+test('the radio button that a person chose before the scripts load is the one that is checked', async ({ page, browserName }) => {
   const pick = paint({
     dataModel: { pick: ['a'] },
     components: [{ id: 'root', component: 'ChoicePicker', label: 'Pick', variant: 'mutuallyExclusive', options: [{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }, { label: 'C', value: 'c' }], value: at('/pick') }],
@@ -274,9 +278,11 @@ test('the radio button that a person chose before the scripts load is the one th
   // Only the button that the person chose is chosen again. The one that they left would write an empty choice first.
   expect(written).toMatchObject({ written: ['["b"]'], first: { created: 0, removed: 0, moved: 0, texts: 0 }, kept: true, served: [{ surfaceId: 's' }], errors: [] });
   const seen = (): Promise<unknown> => page.evaluate(() => [[...document.querySelectorAll<HTMLInputElement>('input')].map(({ checked }) => checked), taken.processor.surface('s')!.dataModel.get('/pick'), document.activeElement?.getAttribute('data-key')]);
-  expect(await seen()).toEqual([[false, true, false], ['b'], 'b']);
+  // Where the person is: on the button that they pressed, but in Safari on macOS, where a press gives a button no focus.
+  const on = (key: string): string | null => (pressGivesFocus(browserName) ? key : null);
+  expect(await seen()).toEqual([[false, true, false], ['b'], on('b')]);
   await page.getByLabel('C', { exact: true }).check();
-  expect(await seen()).toEqual([[false, false, true], ['c'], 'c']);
+  expect(await seen()).toEqual([[false, false, true], ['c'], on('c')]);
 });
 
 test('a field that nobody touched is no answer, also where the browser shows another value than the agent sent', async ({ page }) => {
@@ -340,7 +346,7 @@ test('an edit is entered again when the page has taken over: the component knows
 
 test('an input method that is under way is cut when the page takes over: what it had composed stays as text, and the next key starts anew', async ({ page }) => {
   await arrive(page, await write(page, [[ORDERS]]), { script: false });
-  const keys = await page.context().newCDPSession(page);
+  const keys = await chromeSession(page);
   await page.getByLabel('Note').click();
   await page.keyboard.type('ab');
   await keys.send('Input.imeSetComposition', { text: 'にほ', selectionStart: 2, selectionEnd: 2 });
@@ -843,7 +849,7 @@ test('a full paint of a surface that was taken over stands where the frame stood
   expect(await standing(page)).toEqual(['above', 'below', 's']);
 });
 
-test('where a person was before the scripts load is known afterwards: the field that they are in and how far each box is scrolled', async ({ page }) => {
+test('where a person was before the scripts load is known afterwards: the field that they are in and how far each box is scrolled', async ({ page, browserName }) => {
   const lines = Array.from({ length: 60 }, (_, index) => `line ${index}`).join('\n');
   const rows = Array.from({ length: 60 }, (_, index) => ({ name: `Row ${index}` }));
   const form = (dataModel: object): Record<string, unknown> => paint({ dataModel: { rows, ...dataModel }, components: [
@@ -873,7 +879,9 @@ test('where a person was before the scripts load is known afterwards: the field 
     const [story] = document.querySelectorAll('textarea');
     return [document.activeElement === story, story!.selectionStart, story!.selectionEnd, ...[...document.querySelectorAll('.a2ui-list, textarea')].map(({ scrollTop }) => scrollTop)];
   });
-  const there = [true, 3, 5, 150, 151, 152];
+  // When a selection is set again, Firefox brings it into view: the text area is back at the caret, near its top, where
+  // Chromium and WebKit leave it scrolled. Here the caret is far from where the person scrolled to.
+  const there = [true, 3, 5, 150, browserName === 'firefox' ? 2 : 151, 152];
   expect(await where()).toEqual(there);
   await page.evaluate(paint => {
     globalThis.served = document.querySelector('section')!;
