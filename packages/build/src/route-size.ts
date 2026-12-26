@@ -37,6 +37,9 @@
  *   at most 28,420 B; all of its JavaScript at most 75 KiB, the "other
  *   server-rendered pages" ceiling of N2, or 365 KiB if the route is declared a
  *   canvas (`canvas: true` on the route).
+ * - `page-script`: a server-rendered page without an island, with scripts of its
+ *   own that the application names after the page's entry (FORMA-617): the same
+ *   ceilings as islands, and all of their bytes count.
  * - `whole-page-mount`: a route whose page the browser mounts whole (a declared
  *   `ssr: false` entry, or any route of an application built without `ssr`),
  *   one island spanning the page: the same ceilings as islands.
@@ -116,11 +119,12 @@ export const FORMA_PACKAGES: ReadonlySet<string> = new Set(['@getforma/core', '@
 export const WORKER_FILE = 'sw.js';
 
 /** How a route is classified (DR-35). */
-export type RouteClass = 'no-interactive-region' | 'islands' | 'whole-page-mount' | 'navigation-group';
+export type RouteClass = 'no-interactive-region' | 'islands' | 'page-script' | 'whole-page-mount' | 'navigation-group';
 
 const CLASS_LABEL: Readonly<Record<RouteClass, string>> = {
   'no-interactive-region': 'no interactive region',
   islands: 'islands',
+  'page-script': 'page script',
   'whole-page-mount': 'whole-page mount',
   'navigation-group': 'navigation group',
 };

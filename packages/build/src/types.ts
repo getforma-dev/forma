@@ -40,7 +40,8 @@ export interface CssEntry {
 
 export interface RouteMapping {
   /** Configured entry base names. The first selects the native owner before
-   * static SSR removes its browser output; additional entries must be Browser. */
+   * static SSR removes its browser output; additional entries must be Browser
+   * (`ssr: false`). They are the scripts of the page, with or without an island. */
   js: string[];
   /** Base names (without extension) of CSS files for this route */
   css: string[];

@@ -433,3 +433,36 @@ it('the page with a place that the Rust tests render is the one that this build 
   expect(holds(dist).routes.map(({ route, js }) => ({ route, js }))).toEqual([{ route: '/orders', js: [] }]);
   expect(holds(dist).catalogs.map(({ id }) => id)).toEqual([BASIC]);
 });
+
+it('says once that a page with a place for a surface has no script, and is silent when it has one', async () => {
+  const { root, dist, write, config } = plainApplication();
+  write('src/orders.ts', "import { mount } from '@getforma/core';\nimport { OrdersPage } from './OrdersPage';\nmount(() => OrdersPage(), '#app');\n");
+  write('src/OrdersPage.ts', "import { h } from '@getforma/core';\nexport function OrdersPage() { return h('main', null, h('div', { 'data-forma-place': 'orders' })); }\n");
+  // A page that writes about the attribute has no place.
+  write('src/HomePage.ts', "import { h } from '@getforma/core';\nexport function HomePage() { return h('main', { title: 'data-forma-place' }, h('code', null, 'data-forma-place')); }\n");
+  write('src/assistant.ts', "document.title = 'live';\n");
+  const entry = (name: string, ssr = true) => ({ entry: join(root, `src/${name}.ts`), outfile: `${name}.js`, ...(ssr ? {} : { ssr }) });
+  const orders = (...js: string[]): BuildConfig => ({ ...config, app: 'shop',
+    entryPoints: [entry('home'), entry('orders'), entry('assistant', false)],
+    routes: { '/': { js: ['home'], css: [] }, '/orders': { js: ['orders', ...js], css: [] } } });
+  const said = "/orders has a place for a surface (data-forma-place) and no script, so a surface there is shown and never becomes live. Name the page's script after its entry, js: ['orders', 'its-script'], as an entry with ssr: false";
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const about = (lines: unknown[]) => lines.filter(line => String(line).includes('data-forma-place'));
+  try {
+    const { warnings, manifest } = await from(root, () => build(orders()));
+    expect(about(warnings)).toEqual([said]);
+    expect(about(warn.mock.calls.flat())).toEqual([`   Warning: ${said}`]);
+    expect(manifest.routes['/orders'].js).toEqual([]);
+    warn.mockClear();
+    const live = await from(root, () => build(orders('assistant')));
+    expect([about(live.warnings), about(warn.mock.calls.flat())]).toEqual([[], []]);
+    expect(live.manifest.routes['/orders'].js).toEqual([live.manifest.aliases['assistant.js']]);
+    // A build without the views of a catalog has no server that draws a surface.
+    expect(about((await from(root, () => build({ ...orders(), catalogs: undefined }))).warnings)).toEqual([]);
+  } finally { warn.mockRestore(); }
+  await watching(orders(), async watcher => {
+    await watcher.ready();
+    await vi.waitFor(() => expect(watcher.output().split(said)).toHaveLength(2));
+  }, root);
+  expect(existsSync(dist)).toBe(true);
+}, 60_000);

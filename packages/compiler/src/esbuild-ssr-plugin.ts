@@ -96,6 +96,7 @@ export interface IrResult {
   binary: Uint8Array;
   islands: ReturnType<IrEmitContext['getIslands']>;
   navigationOutlet?: string | null;
+  hasPlace?: boolean;
 }
 
 /**
@@ -416,7 +417,7 @@ function emitRealIr(entryPointPath: string, registry?: IslandRegistry, navigatio
     const binary = ctx.toBinary();
     const islands = ctx.getIslands();
 
-    return { binary, islands, ...(navigationOwner ? { navigationOutlet: ctx.navigationOutlet } : {}) };
+    return { binary, islands, hasPlace: ctx.hasPlace, ...(navigationOwner ? { navigationOutlet: ctx.navigationOutlet } : {}) };
   }
 
   // ── Original code continues for Pattern 1 & 2 (named component) ──
@@ -553,6 +554,7 @@ function emitRealIr(entryPointPath: string, registry?: IslandRegistry, navigatio
   return {
     binary: ctx.toBinary(),
     islands: ctx.getIslands(),
+    hasPlace: ctx.hasPlace,
     ...(navigationOwner ? { navigationOutlet: ctx.navigationOutlet } : {}),
   };
 }
@@ -640,6 +642,7 @@ export function formaSsrPlugin(options: SsrPluginOptions): Plugin {
         const output:OutputFile={path:resolve(options.outDir,`${options.page}.ir`),contents,hash:createHash('sha256').update(contents).digest('hex'),get text(){return Buffer.from(contents).toString('utf8');}};
         result.outputFiles.push(output);
         recordSsrEntryProduct(result,output,{page:options.page,sourceEntry:entry,browserEntry:client,
+          ...(product.hasPlace ? { hasPlace: true } : {}),
           ...(options.navigationOwner ? { navigationOutlet: product.navigationOutlet ?? null } : {}),
           islands:product.islands.map(island=>({name:island.name,mode:island.contract!.mode,
             ...(options.navigationOwner ? { declaration: registry!.entries().find(item=>item.island.name===island.name)!.island.identity,
