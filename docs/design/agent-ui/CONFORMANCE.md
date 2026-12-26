@@ -185,14 +185,14 @@ Each must find no difference:
 | Amount | 2 | 1 | an element |
 | AudioPlayer | 12 | 0 | `aria-labelledby`, `data-state`, `hidden`, `lang`, `src`, a text |
 | Button | 97 | 90 | `aria-describedby`, `aria-description`, a text |
-| Card | 117 | 117 | Nothing |
+| Card | 119 | 119 | Nothing |
 | CheckBox | 17 | 16 | `aria-describedby`, `aria-description` |
 | ChoicePicker | 27 | 0 | `aria-describedby`, `aria-description`, `aria-label`, `aria-labelledby`, `checked`, `id` |
-| Column | 171 | 171 | Nothing |
+| Column | 172 | 172 | Nothing |
 | DateTimeInput | 16 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `max`, `min`, `value`, a text |
 | Divider | 26 | 26 | Nothing |
 | Entry | 2 | 1 | a text |
-| Figure | 19 | 0 | `data-direction`, `data-tone`, `lang`, a text |
+| Figure | 22 | 0 | `data-direction`, `data-tone`, `lang`, a text |
 | Icon | 131 | 129 | `aria-hidden`, `d` |
 | Image | 57 | 1 | `alt`, `data-state`, `src` |
 | Level | 1 | 0 | `step` |
@@ -204,7 +204,7 @@ Each must find no difference:
 | Player | 1 | 1 | Nothing |
 | Popup | 1 | 1 | Nothing |
 | Reference | 1 | 1 | Nothing |
-| Row | 174 | 174 | Nothing |
+| Row | 175 | 175 | Nothing |
 | Sections | 1 | 1 | Nothing |
 | Sheet | 2 | 1 | `hidden` |
 | Slider | 13 | 0 | `aria-describedby`, `aria-description`, `aria-valuetext`, `data-empty`, `step` |
