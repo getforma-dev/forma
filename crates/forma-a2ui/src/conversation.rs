@@ -393,7 +393,7 @@ pub struct Turn<'a, C: Conversation> {
     app: &'a C,
     /// The state that this turn saved last. Before that the thread has the one of the request.
     saved: Option<Value>,
-    /// The state as it was when the turn began, or when it was shown last: what `reply` has not changed.
+    /// The state as it was when the turn began, or when it was shown or put back last: what `reply` has not changed.
     settled: Value,
     /// What this run has sent of each surface, which the page has then.
     sent: BTreeMap<String, Surface>,
@@ -567,6 +567,8 @@ impl<C: Conversation> Turn<'_, C> {
             Some(saved) => C::State::deserialize(saved).unwrap_or_default(),
             None => self.input.state_as().unwrap_or_default(),
         };
+        // From the value and not from the JSON it was read from: a `HashSet` is written in another order now.
+        self.settled = serde_json::to_value(&self.state).unwrap_or_default();
     }
 
     /// The state goes back to what the thread has, and the log and the person hear of it.

@@ -5,6 +5,7 @@
 //! `fixtures/served-page` is what `@getforma/build` writes for an application whose page has the place `orders`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -1968,6 +1969,71 @@ async fn a_state_that_does_not_read_back_is_refused_and_the_thread_keeps_the_one
     say(&mut tab, "Eggs").await;
     assert_eq!(rows(&tab), ["Milk 2.5", "Eggs 2.5"]);
     assert!(server.talk.app().log.lock().unwrap().is_empty());
+}
+
+/// A set has no order of its own: the same one, read again from the store, is written in another order.
+#[derive(Default)]
+struct Names(Mutex<Vec<String>>);
+
+impl Conversation for Names {
+    type Owner = Visitor;
+    type State = HashSet<String>;
+
+    async fn screen(
+        &self,
+        _: &Visitor,
+        names: &HashSet<String>,
+        _: &Entered,
+        catalogs: &[Arc<Catalog>],
+    ) -> Result<Screen, Failed> {
+        let count = format!("{} names", names.len());
+        Ok(list_surface(&[count], "", catalogs)?.into())
+    }
+
+    async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
+        let words = turn.said().unwrap_or_default().to_owned();
+        if words != "huge" {
+            turn.state
+                .extend((0..20).map(|nth| format!("{words} {nth}")));
+            turn.show().await?;
+        }
+        if words == "fill" {
+            return Ok(());
+        }
+        turn.state.insert("x".repeat(1_500_000));
+        assert!(matches!(turn.show().await, Err(Failed::TooLarge)));
+        if words == "change after it" {
+            turn.state.insert("one more".to_owned());
+        }
+        turn.say("That is too much.").await
+    }
+
+    fn failed(&self, failure: &Failure<'_>) {
+        self.0.lock().unwrap().push(failure.code.to_owned());
+    }
+}
+
+#[tokio::test]
+async fn a_set_that_was_put_back_after_a_refusal_is_not_taken_for_a_change_and_a_change_still_is() {
+    let server = Server::start(Names::default(), Arc::new(MemoryThreadStore::new()));
+    let mut tab = server.tab("ann", "names").await;
+    say(&mut tab, "fill").await;
+    // Put back to the state of the request, and to the one that the same reply had shown before.
+    for (words, shown) in [("huge", "20 names"), ("show first", "40 names")] {
+        let events = say(&mut tab, words).await;
+        assert_eq!(run_error(&events), None, "{words}");
+        assert_eq!(refused(&events), ["TOO_LARGE"], "{words}");
+        let log = std::mem::take(&mut *server.talk.app().0.lock().unwrap());
+        assert_eq!(log, ["TOO_LARGE"], "{words}");
+        assert_eq!(rows(&tab), [shown], "{words}");
+    }
+    // What the reply changes after the refusal is not saved, and that is still said.
+    let events = say(&mut tab, "change after it").await;
+    assert_eq!(run_error(&events).as_deref(), Some("STATE_NOT_SHOWN"));
+    let log = server.talk.app().0.lock().unwrap().clone();
+    assert_eq!(log, ["TOO_LARGE", "STATE_NOT_SHOWN"]);
+    let kept = server.state("ann", "names").await;
+    assert_eq!(kept.as_array().unwrap().len(), 60);
 }
 
 #[tokio::test]
