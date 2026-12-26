@@ -10,6 +10,10 @@ declare const rig: Rig;
 /** Rows of the outer list. With the root they nearly fill the 10,000 nodes of a surface. */
 const ROWS = 9998;
 
+// A bound is a count and no time. Firefox draws ten thousand rows in one to three seconds, and some of these draw them
+// fifteen times over: more than the half minute of a test. Chromium and WebKit have the time of every other test.
+test.beforeEach(({ browserName }) => { test.slow(browserName === 'firefox'); });
+
 test.describe('what every row of a template asks for again has a bound on the sum', () => {
   test('the rows of a list in a setting: beside a choice of 9,000 options, one of 9,996 with 1,000 each is drawn whole, and nine more when the large one has left', async ({ page }) => {
     const seen = await page.evaluate(async rows => {
