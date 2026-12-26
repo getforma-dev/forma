@@ -9,6 +9,9 @@
 # e2e/frame/build.sh builds (`#[folder = "../out/dist-on/"]`), which does not
 # exist on a clean clone, so `cargo test --workspace` at the root must not try
 # to compile it. The root Cargo.toml excludes `e2e`.
+#
+# The two examples of the agent UI (../examples/agent-ui) are members for the same reason: each embeds a page that
+# its own build writes.
 [workspace]
-members = ["ssr/render", "frame/server", "fixtures/apps", "skew/server", "performance/build/app", "performance/build/dependencies", "agent-ui/served-page/server"]
+members = ["ssr/render", "frame/server", "fixtures/apps", "skew/server", "performance/build/app", "performance/build/dependencies", "agent-ui/served-page/server", "../examples/agent-ui/assistant/server", "../examples/agent-ui/board/server"]
 resolver = "2"

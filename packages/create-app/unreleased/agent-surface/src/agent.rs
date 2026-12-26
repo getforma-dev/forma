@@ -31,7 +31,7 @@ pub struct Bill {
 /// The most that the sliders and the rules take.
 const MOST_TIP: u64 = 30;
 const MOST_PEOPLE: u64 = 12;
-const MOST_CENTS: u64 = 1_000_000_00;
+const MOST_CENTS: u64 = 100_000_000;
 
 impl Default for Bill {
     fn default() -> Self {

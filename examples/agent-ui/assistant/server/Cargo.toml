@@ -1,0 +1,30 @@
+# An assistant that holds a whole conversation: words and screens, a question before what cannot be undone, a second
+# screen that is written piece by piece, and an agent that takes long.
+#
+# A member of the workspace of the e2e lanes (../../../../e2e/Cargo.toml), which holds the one lock, because the folder
+# it embeds does not exist on a clean clone. It depends on this repository's crates by path.
+[package]
+name = "forma-example-assistant"
+version = "0.0.0"
+edition = "2021"
+publish = false
+workspace = "../../../../e2e"
+
+[features]
+# A model in place of the rules for the second screen, as in the starter: `ANTHROPIC_API_KEY=... cargo run --features model`.
+model = ["dep:reqwest", "forma-a2ui/agent"]
+
+[dependencies]
+forma-a2ui = { path = "../../../../crates/forma-a2ui", features = ["basic", "conversation"] }
+forma-ag-ui = { path = "../../../../crates/forma-ag-ui", features = ["axum"] }
+forma-ir = { path = "../../../../crates/forma-ir" }
+forma-server = { path = "../../../../crates/forma-server" }
+axum = "0.8"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync", "time"] }
+# `debug-embed`: the debug build embeds the output at compile time, as an application's release binary does.
+rust-embed = { version = "8", features = ["debug-embed"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"], optional = true }

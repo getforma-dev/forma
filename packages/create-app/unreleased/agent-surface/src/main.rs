@@ -167,6 +167,7 @@ async fn main() {
     let routes = Router::new()
         .route("/", get(home))
         .route("/agent", talk.agent())
+        .route("/favicon.ico", get(|| async { StatusCode::NO_CONTENT }))
         .route("/sw.js", get(sw::serve_sw::<Assets>))
         .route("/_assets/{*filename}", get(assets::serve_asset::<Assets>))
         .with_state(App { talk, page: page.clone() });

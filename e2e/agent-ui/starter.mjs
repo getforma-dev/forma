@@ -90,13 +90,14 @@ const started = new Set();
 export const stopServers = () => Promise.all([...started].map(stop => stop()));
 
 /**
- * Starts the server on a free port. `output()` is everything that it has printed so far, on both streams.
- * @returns {Promise<{ origin: string, output(): string, stop(): Promise<void> }>}
+ * Starts the server on a free port. `output()` is everything that it has printed so far, on both streams. `stepped`:
+ * an agent that has a pace takes its next step when `step()` is called, so a test is its clock.
+ * @returns {Promise<{ origin: string, output(): string, stop(): Promise<void>, step(steps?: number): void }>}
  */
-export async function serve(binary, env = {}) {
+export async function serve(binary, env = {}, { stepped = false } = {}) {
   // Without the variables of whoever runs the tests: a key of theirs is none of this server's.
   const { ANTHROPIC_API_KEY: _key, ANTHROPIC_BASE_URL: _url, ANTHROPIC_MODEL: _model, ...own } = process.env;
-  const child = spawn(binary, { env: { ...own, FORMA_PORT: '0', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(binary, { env: { ...own, FORMA_PORT: '0', ...(stepped && { STEP: '1' }), ...env }, stdio: [stepped ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
   let printed = '';
   const exited = once(child, 'exit').catch(() => undefined);
   const stop = async () => { started.delete(stop); child.kill(); await exited; };
@@ -111,7 +112,7 @@ export async function serve(binary, env = {}) {
     setTimeout(() => reject(new Error(`the server did not listen in time: ${printed}`)), 60_000).unref();
   });
   try {
-    return { origin: await listening, output: () => printed, stop };
+    return { origin: await listening, output: () => printed, stop, step: (steps = 1) => { child.stdin.write('\n'.repeat(steps)); } };
   } catch (error) {
     await stop();
     throw error;

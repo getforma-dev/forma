@@ -1,0 +1,120 @@
+/* The look of both examples, which is the starter's. What an agent draws takes its colours from these five names. */
+:root {
+  color-scheme: light dark;
+  --bg: #f7f6f2;
+  --fg: #1d1c1a;
+  --muted: #625e57;
+  --accent: #1b6b58;
+  --border: #d9d5cb;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171a;
+    --fg: #ecebe7;
+    --muted: #a5a29b;
+    --accent: #74d6b6;
+    --border: #30343a;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+main {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 2.5rem 1.25rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.75rem;
+}
+
+/* The screen and the conversation side by side, where there is room for both. */
+@media (min-width: 46rem) {
+  main {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  h1 {
+    grid-column: 1 / -1;
+  }
+
+  /* A table needs more room than a conversation does. */
+  main.wide {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+}
+
+/* The question of the agent, with the page's two buttons. */
+#question {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.75rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.75rem;
+}
+
+.talk,
+.talk ol {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.talk li {
+  max-width: 85%;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.talk li.user {
+  justify-self: end;
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.talk p,
+.talk label {
+  margin: 0;
+  color: var(--muted);
+}
+
+.talk :empty:not(input) {
+  display: none;
+}
+
+.talk form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+}
+
+.talk label {
+  grid-column: 1 / -1;
+}
+
+.talk input,
+.talk button {
+  padding: 0.55rem 0.85rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}

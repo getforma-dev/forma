@@ -8,7 +8,7 @@ import { after, before, test } from 'node:test';
 import { chromium } from '@playwright/test';
 import { TEMPLATES } from '../../packages/create-app/src/scaffold.ts';
 import { startModel } from './model-server.mjs';
-import { ROOT, STARTER, buildServer, run, serve, stopServers, takeStarter } from './starter.mjs';
+import { ROOT, STARTER, buildServer, run, serve, stopServers, takeStarter, targetDir } from './starter.mjs';
 
 const NAME = 'bill-split';
 /** A key for the stand-in. It opens nothing anywhere. */
@@ -140,8 +140,9 @@ test('a person changes a field and presses the button, then says a sentence, all
   await server.stop();
 });
 
-test('one edit changes the screen and one the rules, as the README says, and the files are as `cargo fmt` leaves them', { timeout: 300_000 }, async () => {
+test('one edit changes the screen and one the rules, as the README says, and the files are as `cargo fmt` leaves them and give `cargo clippy` nothing to say', { timeout: 600_000 }, async () => {
   run('cargo', ['fmt', '--check'], app);
+  timed('clippy', () => run('cargo', ['clippy', '--all-features', '--all-targets', '--', '-D', 'warnings'], app, { CARGO_TARGET_DIR: targetDir() }));
   const file = join(app, 'src/agent.rs');
   const source = readFileSync(file, 'utf8');
   const edits = [['Text::new().text("Split it")', 'Text::new().text("Share it")'], ['["for", "between", "among"]', '["for", "between", "among", "by"]']];
