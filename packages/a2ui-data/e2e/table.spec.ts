@@ -188,10 +188,10 @@ test.describe('at 320 pixels with text at 200 %', () => {
 });
 
 for (const [name, width, settings] of [['a wide screen', 1280, ''], ['a telephone', 360, ''], ['a telephone with text at 200 %', 360, '&text=200']] as const) {
-  test(`three figures side by side keep each number in one piece and in sight on ${name}, and what does not fit is on the next line`, async ({ page, problems }) => {
+  for (const [kind, entry] of [['three figures side by side', 'Figures in a row'], ['figures in cards and in a column side by side', 'Figures in cards']] as const) test(`${kind} keep each number in one piece and in sight on ${name}, and what does not fit is on the next line`, async ({ page, problems }) => {
     await page.setViewportSize({ width, height: 740 });
-    await openGallery(page, problems, `page=Figures in a row${settings}`);
-    const row = page.locator('#figures-in-a-row .a2ui-row');
+    await openGallery(page, problems, `page=${entry}${settings}`);
+    const row = page.locator('main .a2ui-row');
     const { lines, wide, words, hidden, rows } = await row.evaluate(row => {
       const linesOf = (element: Element): number => {
         const range = document.createRange();
@@ -213,7 +213,7 @@ for (const [name, width, settings] of [['a wide screen', 1280, ''], ['a telephon
         words: figures.map(figure => figure.querySelector('.a2ui-figure-label')!).every(label => linesOf(label) <= label.textContent!.split(' ').length),
         wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         hidden: [numbers.filter(number => !isIn(number)).length, row.scrollWidth - row.clientWidth],
-        rows: new Set(figures.map(figure => Math.round(figure.getBoundingClientRect().top))).size,
+        rows: new Set([...row.children].map(child => Math.round(child.getBoundingClientRect().top))).size,
       };
     });
     expect({ lines, wide, words, hidden }).toEqual({ lines: [1, 1, 1], wide: 0, words: true, hidden: [0, 0] });
