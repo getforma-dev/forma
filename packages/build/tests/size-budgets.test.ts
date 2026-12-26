@@ -97,6 +97,23 @@ describe('versioned application size budgets', () => {
     expect(surface.budget!.metrics.agentUi).toMatchObject({ source: 'framework', effective: { error: 68_500 }, severity: 'ok' });
     expect(() => validateSizeBudgets({ version: 1, defaults: { agentUI: { error: 10 } } }, ['/'])).toThrow('BUILD-826');
   });
+  it("has no early warning for Forma's code on a route with agent UI code, which is near its ceiling from the start, and every other one", () => {
+    const page = (forma: number, agentUi: number) => {
+      const size = assembleRoute('/chat', 'islands', false, [{ file: 'chat.hash.js', ...bytes(forma + agentUi), forma: bytes(forma), agentUi: bytes(agentUi) }]);
+      applySizeBudgets([size], undefined, 'application');
+      return size;
+    };
+    expect(page(30_900, 60_000).budget!.severity).toBe('ok');
+    expect(page(31_000, 60_000).budget!.metrics.forma).toMatchObject({ effective: { warning: 31_000, error: 31_000 }, severity: 'ok' });
+    expect(page(31_001, 60_000).budget!.metrics.forma.severity).toBe('error');
+    expect(page(30_900, 62_000).budget!.metrics.agentUi!.severity).toBe('warning');
+    // A route without that code still hears in time that it grows, and so does one with a limit of its own.
+    const plain = route(27_000, 27_000), own = page(30_900, 60_000);
+    applySizeBudgets([plain], undefined, 'application');
+    expect(plain.budget!.metrics.forma.severity).toBe('warning');
+    applySizeBudgets([own], { version: 1, defaults: { forma: { error: 33_000 } } }, 'application');
+    expect(own.budget!.metrics.forma).toMatchObject({ effective: { warning: 29_700, error: 33_000 }, severity: 'warning' });
+  });
   it('requires an explicit valid qualification selector', () => {
     expect(sizePolicyFromEnvironment(undefined)).toBe('application');
     expect(sizePolicyFromEnvironment('framework')).toBe('framework');
