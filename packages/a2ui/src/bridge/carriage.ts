@@ -25,6 +25,15 @@ export const paintOf = (messageId: string, messages: readonly unknown[]) => ({ t
 export const activityOf = (event: AgUiEvent): string | undefined =>
   ((event.type === 'ACTIVITY_SNAPSHOT' || event.type === 'ACTIVITY_DELTA') && event.activityType === ACTIVITY ? event.messageId : undefined);
 
+/**
+ * 2.3: whether a full paint only says again what the thread has, because the page did not say that it has it. The agent
+ * has not touched the surface in this run, so what a person typed there is still theirs.
+ */
+export function isRestated(event: AgUiEvent): boolean {
+  const forma = event.type === 'ACTIVITY_SNAPSHOT' ? event.metadata?.forma : undefined;
+  return isObject(forma) && isObject(forma.restated) && forma.restated.version === 1;
+}
+
 /** The A2UI messages in an activity's content. Undefined when it has none, which a status has not. */
 export function messagesIn(content: Content): readonly unknown[] | undefined {
   const messages = content[OPERATIONS];

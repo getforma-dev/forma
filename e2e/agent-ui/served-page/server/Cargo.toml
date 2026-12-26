@@ -10,7 +10,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-forma-a2ui = { path = "../../../../crates/forma-a2ui", features = ["server", "agui"] }
+forma-a2ui = { path = "../../../../crates/forma-a2ui", features = ["conversation"] }
 forma-ag-ui = { path = "../../../../crates/forma-ag-ui", features = ["axum"] }
 forma-ir = { path = "../../../../crates/forma-ir" }
 forma-server = { path = "../../../../crates/forma-server" }

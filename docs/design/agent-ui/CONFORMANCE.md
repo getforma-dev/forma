@@ -100,6 +100,31 @@ The adapter gate is `npx playwright test conformance.spec.ts` in `packages/a2ui`
 | A count that differs from the table | |
 | A pass that checks little and is not in `weak-renderer.json`, or an entry there that is no such pass | For a renderer a pass checks little when the case only sends, and expects to see nothing but values that stand in the components as they were sent. There is one: `multi_catalog_mixed_surface_rendering` |
 
+## Gate G6
+
+G6 (FORMA-515, FORMA-602) is no suite of upstream either. It asks whether the screens that a model draws with the kit are valid and show what was asked for, and it is answered on recorded answers: [`evals/agent-ui`](../../../evals/agent-ui/README.md) has the forty requests, what each is owed, the method and every count.
+
+```
+cargo test -p forma-a2ui --features agent,ssr --test agent_evals
+```
+
+It runs with the crate's tests, with no model, no key and no network, in about three seconds.
+
+| Rule | Bar | The recording of 2026-12-25, 200 runs |
+|---|---|---|
+| An answer that the checks refuse reaches a page | Never | None |
+| The first answer is valid | At least 95 % | 197 (98.5 %) |
+| An answer is valid after at most two repairs | At least 98 % | 200 (100 %) |
+| A person finds everything that the request is owed | At least 90 % | 199 (99.5 %) |
+| A request that no run serves | None | None |
+| The mean time until a valid screen, for each model | Not longer than before the change by more than a tenth | 6 %, 19 % and 25 % shorter over 30 pairs of runs for each model. 3 %, 14 % and 21 % over the 10 of them that ran side by side. For the smallest model that is no gain: it is not slower |
+
+The gate was passed on 2026-12-25 with the kit of FORMA-602, which is the one that ships and in which a model writes the components and the data of a surface and the kit writes the messages around them ([ARCHITECTURE.md](ARCHITECTURE.md), D58). A press counts when a page opens its address, and [`addresses.json`](../../../evals/agent-ui/addresses.json) holds the evaluation and the page to the same answer.
+
+The test also fails when what a model is told has changed since the recording, and says how to record again. It sends the same answers through `ModelKit::stream` in random pieces, which have to end in the same surface.
+
+**Two catalogs in one screen (FORMA-605)** have a round of their own beside the gate: ten more requests for the Basic Catalog with Forma Data, and the first five rules of the bar on 100 runs. All 100 first answers are valid, and 92 show what their request is owed, or 89 by a stricter reading of one request ([ARCHITECTURE.md](ARCHITECTURE.md), D59). `cargo test -p forma-a2ui --features agent,ssr --test agent_evals_data` plays it. The recording of the gate stays as it is.
+
 ## Gate G5
 
 G5 (FORMA-513) is no suite of upstream. It asks whether a surface is the same from the server and from the browser, and runs `packages/a2ui/e2e/server-parity.spec.ts`:
@@ -124,10 +149,12 @@ Each must find no difference:
 | Upstream's examples | 43 | 42 | 42 | 42 | 42 |
 | Upstream's cases for a renderer, after each step | 37 | 24 | 24 | 24 | 24 |
 | The catalogs of an application | 16 | 16 | 16 | 16 | 16 |
+| The gallery of Forma Data | 29 | 29 | 29 | 29 | 29 |
 | What random surfaces found, made small | 15 | 15 | 15 | 15 | 15 |
 | Random surfaces | 240 | 240 | 240 | 240 | 240 |
-| All | 505 | 488 | 488 | 488 | 488 |
+| All | 534 | 517 | 517 | 517 | 517 |
 
+- The page of the gate starts with what reads a pattern loaded, as a page does that asks for it before it takes over ([SSR.md](SSR.md) section 4.2). The gate is about what the two sides draw, and `packages/a2ui/e2e/pattern-file.spec.ts` holds a page that waits for the file.
 - The server writes only a surface that is whole. The others are surfaces that are still arriving, that hold components nobody refers to, or that need a catalog, a component or a function that is not there.
 - **Random surfaces** are made from the documents of three catalogs, with bindings, templates with and without keys, checks, calls in calls, states, choices, and texts in several scripts and with markup in them. The number of one is its seed. Each run takes the first 240. `FORMA_PARITY=1000` takes a thousand, or any other number. A surface with a difference is made as small as it goes before it is reported.
 - **The comparisons can fail.** A test puts faults into the HTML and into the page: an attribute more, less or other, a text, a marker, an order, a key, a node, or what stands in a field. The first comparison finds 710, the second 762 and the third 222, and none is missed. Each judges as it does for the gate. Core keeps three kinds by its contract, so the second cannot find them: an attribute that the page does not describe and rows in another order are found by the third, and rows without a key by the first.
@@ -158,13 +185,14 @@ Each must find no difference:
 | Amount | 2 | 1 | an element |
 | AudioPlayer | 12 | 0 | `aria-labelledby`, `data-state`, `hidden`, `lang`, `src`, a text |
 | Button | 97 | 90 | `aria-describedby`, `aria-description`, a text |
-| Card | 116 | 116 | Nothing |
+| Card | 119 | 119 | Nothing |
 | CheckBox | 17 | 16 | `aria-describedby`, `aria-description` |
 | ChoicePicker | 27 | 0 | `aria-describedby`, `aria-description`, `aria-label`, `aria-labelledby`, `checked`, `id` |
-| Column | 170 | 170 | Nothing |
+| Column | 172 | 172 | Nothing |
 | DateTimeInput | 16 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `max`, `min`, `value`, a text |
 | Divider | 26 | 26 | Nothing |
 | Entry | 2 | 1 | a text |
+| Figure | 22 | 0 | `data-direction`, `data-tone`, `lang`, a text |
 | Icon | 131 | 129 | `aria-hidden`, `d` |
 | Image | 57 | 1 | `alt`, `data-state`, `src` |
 | Level | 1 | 0 | `step` |
@@ -176,13 +204,14 @@ Each must find no difference:
 | Player | 1 | 1 | Nothing |
 | Popup | 1 | 1 | Nothing |
 | Reference | 1 | 1 | Nothing |
-| Row | 172 | 172 | Nothing |
+| Row | 175 | 175 | Nothing |
 | Sections | 1 | 1 | Nothing |
 | Sheet | 2 | 1 | `hidden` |
 | Slider | 13 | 0 | `aria-describedby`, `aria-description`, `aria-valuetext`, `data-empty`, `step` |
 | SummaryTable | 1 | 1 | Nothing |
+| Table | 13 | 0 | `hidden`, `lang`, a text |
 | Tabs | 10 | 0 | `aria-controls`, `aria-labelledby`, `id` |
-| Text | 577 | 541 | a text |
+| Text | 579 | 543 | a text |
 | TextField | 35 | 24 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
 | Trend | 1 | 0 | an element |
 | Video | 11 | 1 | `data-state`, `hidden`, `lang`, `poster`, `src`, a text |
@@ -334,6 +363,7 @@ How the renderer harness (`packages/a2ui/e2e/conformance.spec.ts`, `npm run test
 - The data of a deleted surface counts no subscriptions, whatever its view did. So `expectActiveSubscriptions` is also checked at the moment the surface tells its listeners that it ends.
 - A `validate` case that expects an error is about a binding, which the renderer reports when it draws it. Its code is `EXPRESSION_ERROR`, and the message says that it is the failure the case means.
 - A step that names no error and no action must cause none, and nothing may reach the page's `onError` or its console.
+- A step is read right after it. A page judges a rule with a pattern a moment later, when it has loaded what reads a pattern (D57 in [ARCHITECTURE.md](ARCHITECTURE.md)). So the page of the cases starts with that file there.
 - A person's input is the keyboard and the pointer. For a slider and for a date the harness sets the control and fires its events, because their keys differ between systems. Nothing writes to the data from outside.
 - The components of a catalog that a case brings are drawn as an application would: one line for each setting. The case compares each line with the setting.
 - `label` of a control is the text of the `<label>` that the browser ties to it.

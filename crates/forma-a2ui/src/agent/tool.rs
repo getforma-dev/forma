@@ -1,9 +1,14 @@
 //! The one tool a model is offered, with a JSON Schema made from the catalog's document.
 //!
-//! The schema says which messages, components and settings there are, and leaves the sentences about
-//! them to the catalog's instructions. It is a guide for the model and never the judge: wherever JSON
-//! Schema has a rule that providers read differently, the schema takes more than the catalog does, and
-//! [`Validator`](crate::Validator) refuses the rest.
+//! The tool is flat: the components and the data of one surface, and nothing around them. The application
+//! writes the messages of the standard, so a model has no place to name a surface or a catalog. A request
+//! offers one of two forms, for a surface that is not there yet and for one that is up.
+//!
+//! By default the schema names each component and leaves its settings to the catalog's instructions,
+//! which say the same. [`ModelKit::whole_schema`](super::ModelKit::whole_schema) writes every setting out.
+//! Either is a guide for the model and never the judge: wherever JSON Schema has a rule that providers
+//! read differently, the schema takes more than the catalog does, and [`Validator`](crate::Validator)
+//! refuses the rest.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -11,17 +16,19 @@ use std::fmt;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
-use crate::catalog::Catalog;
+use super::answer::{COMPONENTS, DATA_MODEL, UPDATES};
+use super::catalogs::Source;
 use crate::evaluator::{COMMON_TYPES, REFERENCES};
 use crate::generated::check::{JsonType, Node, Property};
 use crate::generated::schema::{place, FUNCTION_CALL, SCHEMA};
 use crate::types::FunctionDefinitionAllowedCallers;
-use crate::PROTOCOL_VERSION;
 
 /// The tool a model draws with.
 pub(super) const TOOL: &str = "draw_surface";
 
-const DESCRIPTION: &str = "Draws or changes one screen. The messages are checked, and either all of them are drawn or none.";
+const NEW: &str = "Draws a new screen. It is checked, and either all of it is drawn or nothing.";
+const CHANGE: &str =
+    "Changes the screen that is up. It is checked, and either all of it is drawn or nothing.";
 
 /// The keywords that are copied. Of the rest, `oneOf` becomes `anyOf`, `allOf` is folded into the
 /// schema it stands in, and `not`, `if`, `then` and `else` are left to the check.
@@ -56,7 +63,9 @@ pub struct ToolDefinition {
     pub name: &'static str,
     /// What the tool does, for the model.
     pub description: &'static str,
-    /// The JSON Schema (2020-12) of the arguments: `{"messages": [...]}`. Its references lead to its own `$defs`.
+    /// The JSON Schema (2020-12) of the arguments: `{"components": [...], "dataModel": {...}}` for a new
+    /// surface, `{"components": [...], "updateDataModel": [...]}` for one that is up. Its references lead
+    /// to its own `$defs`.
     pub parameters: Value,
 }
 
@@ -66,55 +75,169 @@ impl fmt::Debug for ToolDefinition {
     }
 }
 
-impl ToolDefinition {
-    /// The document is the one `catalog` was read from.
-    pub(super) fn new(document: &Value, catalog: &Catalog) -> Self {
+/// The tool for a surface that is not there yet, and the one for a surface that is up, for the catalogs of a
+/// kit. `whole` writes out every setting of every component.
+pub(super) fn tools(sources: &[Source], whole: bool) -> [ToolDefinition; 2] {
+    let definitions = if whole {
+        definitions(sources)
+    } else {
+        // Each component by its name. Its settings are in the instructions.
+        let names = sources.iter().flat_map(|it| it.catalog.components().keys());
+        let mut names: Vec<&String> = names.collect();
+        names.sort_unstable();
+        let named = json!({ "id": { "type": "string" }, "component": { "enum": names } });
+        let component =
+            json!({ "type": "object", "properties": named, "required": ["id", "component"] });
+        BTreeMap::from([("Component".to_owned(), component)])
+    };
+    let list = json!({ "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Component" } });
+    let write = object(
+        json!({ "path": { "type": "string" }, "value": {} }),
+        &["path", "value"],
+    );
+    let writes = json!({ "type": "array", "minItems": 1, "items": write });
+    let form = |description, properties: Value, required: &[&str]| {
+        let mut parameters = object(properties, required);
+        if required.is_empty() {
+            parameters
+                .as_object_mut()
+                .map(|schema| schema.remove("required"));
+        }
+        parameters["$defs"] = json!(definitions);
+        ToolDefinition {
+            name: TOOL,
+            description,
+            parameters,
+        }
+    };
+    [
+        form(
+            NEW,
+            json!({ COMPONENTS: list, DATA_MODEL: { "type": "object" } }),
+            &[COMPONENTS],
+        ),
+        form(CHANGE, json!({ COMPONENTS: list, UPDATES: writes }), &[]),
+    ]
+}
+
+/// Every component with its settings, and the types they refer to, by the names they have under `$defs`.
+fn definitions(sources: &[Source]) -> BTreeMap<String, Value> {
+    // A call may stand in a component of any catalog, so each catalog's schema offers the functions of all.
+    let functions = sources.iter().flat_map(|source| {
+        let functions = source.catalog.functions().iter();
+        let callable = functions.filter(|(_, function)| {
+            function.allowed_callers != FunctionDefinitionAllowedCallers::AgentOnly
+        });
+        callable.map(|(name, _)| name.as_str())
+    });
+    let functions: BTreeSet<&str> = functions.collect();
+    let mut all = BTreeMap::new();
+    let mut components = Vec::new();
+    for (index, source) in sources.iter().enumerate() {
         let mut schemas = Schemas {
-            document,
-            catalog,
+            document: &source.document,
+            functions: &functions,
             definitions: BTreeMap::new(),
             waiting: Vec::new(),
         };
-        let components = catalog.components().keys();
-        let components: Vec<Value> = components.map(|name| schemas.component(name)).collect();
-        schemas
-            .definitions
-            .insert("Component".to_owned(), json!({ "anyOf": components }));
+        let names = source.catalog.components().keys();
+        let components_of: Vec<Value> = names.map(|name| schemas.component(name)).collect();
         while let Some((key, reference)) = schemas.waiting.pop() {
             let schema = schemas.definition(&reference);
             schemas.definitions.insert(key, schema);
         }
-
-        let list =
-            json!({ "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Component" } });
-        let text = json!({ "type": "string" });
-        let messages = [
-            message(
-                "createSurface",
-                json!({ "surfaceId": text, "catalogId": { "const": catalog.id() }, "components": list, "dataModel": { "type": "object" } }),
-                &["surfaceId", "catalogId"],
-            ),
-            message(
-                "updateComponents",
-                json!({ "surfaceId": text, "components": list }),
-                &["surfaceId", "components"],
-            ),
-            message(
-                "updateDataModel",
-                json!({ "surfaceId": text, "path": text, "value": {} }),
-                &["surfaceId", "value"],
-            ),
-        ];
-        let mut parameters = object(
-            json!({ "messages": { "type": "array", "minItems": 1, "items": { "anyOf": messages } } }),
-            &["messages"],
-        );
-        parameters["$defs"] = json!(schemas.definitions);
-        Self {
-            name: TOOL,
-            description: DESCRIPTION,
-            parameters,
+        // Two catalogs may give one name to two types. A type of a further catalog that says something else than
+        // the one of that name before it gets a name of its own, and so does every type that refers to such a
+        // one. No name in a catalog has a hyphen.
+        let mut own = BTreeSet::new();
+        loop {
+            let known = own.len();
+            for (key, schema) in &schemas.definitions {
+                let other = all.get(key).is_some_and(|before| before != schema);
+                if all.contains_key(key) && (other || refers_to(schema, &own)) {
+                    own.insert(key.clone());
+                }
+            }
+            if own.len() == known {
+                break;
+            }
         }
+        let ending = format!("-{}", index + 1);
+        for mut component in components_of {
+            refer_with(&mut component, &own, &ending);
+            components.push(component);
+        }
+        for (key, mut schema) in schemas.definitions {
+            refer_with(&mut schema, &own, &ending);
+            let key = if own.contains(&key) {
+                format!("{key}{ending}")
+            } else {
+                key
+            };
+            all.insert(key, schema);
+        }
+    }
+    all.insert("Component".to_owned(), json!({ "anyOf": components }));
+    all
+}
+
+/// The settings that each component of a catalog takes, by the component's name. `None` for a component that
+/// takes any setting.
+pub(super) fn settings(source: &Source) -> BTreeMap<&str, Option<BTreeSet<String>>> {
+    let mut schemas = Schemas {
+        document: &source.document,
+        functions: &BTreeSet::new(),
+        definitions: BTreeMap::new(),
+        waiting: Vec::new(),
+    };
+    let mut all = BTreeMap::new();
+    for name in source.catalog.components().keys() {
+        let component = schemas.component(name);
+        let closed = component["additionalProperties"] == json!(false);
+        let settings = component["properties"].as_object();
+        let settings = settings.map(|settings| settings.keys().cloned().collect());
+        all.insert(name.as_str(), settings.filter(|_| closed));
+    }
+    all
+}
+
+/// The name under `$defs` that a reference leads to.
+fn referred(reference: &Value) -> Option<&str> {
+    reference.as_str()?.strip_prefix("#/$defs/")
+}
+
+/// Whether a schema refers to one of these definitions.
+fn refers_to(schema: &Value, names: &BTreeSet<String>) -> bool {
+    match schema {
+        Value::Array(items) => items.iter().any(|item| refers_to(item, names)),
+        Value::Object(members) => members.iter().any(|(name, inner)| {
+            let named = referred(inner).filter(|_| name == "$ref");
+            named.map_or_else(|| refers_to(inner, names), |named| names.contains(named))
+        }),
+        _ => false,
+    }
+}
+
+/// Ends every reference to one of these definitions with `ending`.
+fn refer_with(schema: &mut Value, names: &BTreeSet<String>, ending: &str) {
+    match schema {
+        Value::Array(items) => {
+            for item in items {
+                refer_with(item, names, ending);
+            }
+        }
+        Value::Object(members) => {
+            for (name, inner) in members.iter_mut() {
+                let renamed = referred(inner).is_some_and(|named| names.contains(named));
+                match inner {
+                    Value::String(reference) if name == "$ref" && renamed => {
+                        reference.push_str(ending);
+                    }
+                    inner => refer_with(inner, names, ending),
+                }
+            }
+        }
+        _ => {}
     }
 }
 
@@ -122,15 +245,10 @@ fn object(properties: Value, required: &[&str]) -> Value {
     json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false })
 }
 
-fn message(kind: &str, body: Value, required: &[&str]) -> Value {
-    let properties =
-        json!({ "version": { "const": PROTOCOL_VERSION }, kind: object(body, required) });
-    object(properties, &["version", kind])
-}
-
 struct Schemas<'a> {
     document: &'a Value,
-    catalog: &'a Catalog,
+    /// The functions that a page may call, of every catalog of the kit.
+    functions: &'a BTreeSet<&'a str>,
     /// What stands under `$defs`, by name.
     definitions: BTreeMap<String, Value>,
     /// The definitions that are referred to and not written yet: their name there, and the reference. A
@@ -374,14 +492,10 @@ impl<'a> Schemas<'a> {
         }
     }
 
-    /// The functions this catalog lets a page call. Their arguments are in the instructions: written
-    /// out here, they would be there for every setting that takes a call.
+    /// The functions a page may call. Their arguments are in the instructions: written out here, they
+    /// would be there for every setting that takes a call.
     fn function_call(&self) -> Value {
-        let functions = self.catalog.functions().iter();
-        let functions = functions.filter(|(_, function)| {
-            function.allowed_callers != FunctionDefinitionAllowedCallers::AgentOnly
-        });
-        let names = functions.map(|(name, _)| name.as_str()).chain(["@index"]);
+        let names = self.functions.iter().copied().chain(["@index"]);
         let names: Vec<&str> = names.collect();
         object(
             json!({ "@call": { "enum": names }, "args": { "type": "object" } }),

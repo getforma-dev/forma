@@ -5,25 +5,29 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { emitCatalog, writeCatalog } from '../../src/build/index.ts';
 import {
-  action, bound, choice, date, dateTime, defineCatalog, defineComponent, keyIn, listOf, media, named, number, object, optional, rows, string, when, type DeclaredComponent,
+  action, bound, choice, date, dateTime, defineCatalog, defineComponent, inPage, keyIn, listOf, media, named, number, object, optional, rows, string, when, type DeclaredComponent,
 } from '../../src/define.ts';
 import { A2UI_SCHEMA, A2UI_SCHEMA_ID } from '../../src/generated/schema.js';
 import { extendSchema, type CatalogParts, type ComponentParts } from '../../src/index.js';
 import type { Has } from '../../src/renderer/parts.js';
 import controls from '../fixtures/controls/catalog.ts';
 import reports from '../fixtures/reports/catalog.ts';
+import workshop from '../fixtures/workshop/catalog.ts';
 import { bundlePage, GENERATED, loadPage } from './page.ts';
 import { CONTROLS, declare, REPORTS, type Edit } from './support.ts';
 
 const FILES = ['catalog.json', 'types.ts', 'page.ts', 'server.json', 'instructions.md'];
+/** The catalog that models draw with in evals/agent-ui. */
+const WORKSHOP = join(import.meta.dirname, '../fixtures/workshop');
 
 it('the committed example is what the generator writes, twice the same bytes, and a refused catalog leaves it alone', () => {
-  // When this fails after a change that is meant: node tests/build/declare.mjs tests/fixtures/reports tests/fixtures/controls
+  // When this fails after a change that is meant: node tests/build/declare.mjs tests/fixtures/reports tests/fixtures/controls tests/fixtures/workshop
   const files = emitCatalog(reports, REPORTS);
   expect([...files.keys()]).toEqual(FILES.map(file => `generated/${file}`));
   for (const [path, text] of files) expect(readFileSync(join(REPORTS, path), 'utf8'), path).toBe(text);
   expect([...emitCatalog(reports, REPORTS)]).toEqual([...files]);
   for (const [path, text] of emitCatalog(controls, CONTROLS)) expect(readFileSync(join(CONTROLS, path), 'utf8'), path).toBe(text);
+  for (const [path, text] of emitCatalog(workshop, WORKSHOP)) expect(readFileSync(join(WORKSHOP, path), 'utf8'), path).toBe(text);
 });
 
 it('one change to the declaration changes exactly the files it should', () => {
@@ -146,10 +150,10 @@ it('what a model gets wrong when it is not told is told, however deep it stands'
 });
 
 /** The files and the page of a catalog with one component, Sample. */
-async function sample(component: DeclaredComponent): Promise<{ text: (file: string) => string; page: CatalogParts }> {
+async function sample(component: DeclaredComponent, more = ''): Promise<{ text: (file: string) => string; page: CatalogParts }> {
   const folder = mkdtempSync(join(tmpdir(), 'forma-a2ui-sample-'));
   try {
-    writeFileSync(join(folder, 'Sample.ts'), 'export const Sample = () => null;\n');
+    writeFileSync(join(folder, 'Sample.ts'), `export const Sample = () => null;\n${more}`);
     writeCatalog(defineCatalog({ catalogId: 'https://example.com/v1', title: 'Sample', description: 'One.', components: { Sample: component } }), folder);
     const files = new Map(FILES.map(file => [file, readFileSync(join(folder, 'generated', file), 'utf8')]));
     return { text: file => files.get(file) ?? '', page: (await loadPage(folder)).parts };
@@ -224,4 +228,43 @@ it('a state that names no row counts as its first value, and a rule over what ca
   expect([rules.width?.({ size: 'small' }), rules.width?.({ size: 'large' }), rules.width?.({})]).toEqual([1, 2, undefined]);
   expect(text('types.ts')).toContain('  width?: number;\n');
   expect(text('types.ts')).toContain('  height: number;\n');
+});
+
+it('a rule may stand on the rows of a list in an object, and on a list in each of those rows', async () => {
+  const sheet = (state = {}, more = {}) => defineComponent({
+    description: 'One.',
+    props: {
+      data: [bound(object({
+        rows: [rows('id', { id: [string, 'A name.'], cells: [rows('@index', { kind: [choice('text', 'number'), 'What it holds.'] }), 'Its cells.'] }), 'The rows.'],
+      })), 'The table.'],
+      picked: [optional(bound(listOf(string))), 'The chosen rows.'],
+    },
+    state,
+    derive: { 'data.rows.chosen': keyIn('picked'), 'data.rows.mark': when('data.rows.chosen', { true: 'on', false: 'off' }), 'data.rows.cells.side': when('data.rows.cells.kind', { text: 'start', number: 'end' }), 'data.rows.cells.said': inPage(''), ...more },
+  });
+  const { page, text } = await sample(sheet(), 'export const derive = {};\n');
+  const { derive, keys, first } = page.components.Sample as ComponentParts<never>;
+  const rules = derive as Rules;
+  expect([rules['data.rows.chosen']?.({ picked: ['b'] }, { id: 'b' }, has), rules['data.rows.chosen']?.({ picked: ['b'] }, { id: 'a' }, has)]).toEqual([true, false]);
+  expect([rules['data.rows.mark']?.({}, { chosen: true }), rules['data.rows.cells.side']?.({}, { kind: 'number' }), rules['data.rows.cells.side']?.({}, {})]).toEqual(['on', 'end', undefined]);
+  expect({ keys, first }).toEqual({ keys: { 'data.rows': 'id', 'data.rows.cells': '@index' }, first: { 'data.rows.cells.said': '' } });
+  // A row has its own values and no other list's, and the function of a cell is given a cell.
+  expect(text('types.ts')).toContain("  data: { rows: { id: string; cells: { key: string; kind?: 'text' | 'number'; side?: 'start' | 'end'; said: string }[]; chosen: boolean; mark: 'on' | 'off' }[] };\n");
+  expect(text('types.ts')).toContain("  'data.rows.cells.said': (props: SampleProps, row: SampleProps['data']['rows'][number]['cells'][number], page: PageLocale) => string;\n");
+  expect(text('page.ts')).toContain("'data.rows.cells.side': (props, row: SampleProps['data']['rows'][number]['cells'][number]) => row.kind === 'text' ? 'start' : row.kind === 'number' ? 'end' : undefined,");
+  expect(JSON.parse(text('server.json'))).toEqual({ Sample: {
+    keys: { 'data.rows': 'id', 'data.rows.cells': '@index' },
+    derive: { 'data.rows.chosen': { keyIn: 'picked' }, 'data.rows.mark': { when: 'data.rows.chosen', cases: { true: 'on', false: 'off' } }, 'data.rows.cells.side': { when: 'data.rows.cells.kind', cases: { text: 'start', number: 'end' } }, 'data.rows.cells.said': { inPage: '' } },
+  } });
+
+  // A state that names no row counts as its first value: the list is found through the object.
+  const stated = await sample(sheet({ open: 'a' }, { 'data.rows.current': keyIn('open') }), 'export const derive = {};\n');
+  const current = ((stated.page.components.Sample as ComponentParts<never>).derive as Rules)['data.rows.current'];
+  const data = { rows: [{ id: 'a' }, { id: 'b' }] };
+  expect(['a', 'b', 'gone'].map(open => data.rows.map(row => current?.({ open, data }, row, has)))).toEqual([[true, false], [false, true], [true, false]]);
+
+  await expect(sample(sheet({}, { 'data.cells.side': inPage('') }))).rejects.toThrow('Sample: derive["data.cells.side"]: "data.cells" is not a list of objects. There is data.rows, data.rows.cells');
+  await expect(sample(sheet({}, { 'data.side': inPage('') }))).rejects.toThrow('Sample: derive["data.side"]: "data" is not a list of objects. There is data.rows, data.rows.cells');
+  await expect(sample(sheet({}, { 'data.rows.cells.side': when('data.rows.chosen', { true: 'start', false: 'end' }) }))).rejects.toThrow('Sample: derive["data.rows.cells.side"] names "data.rows.chosen", which is not in the same list');
+  await expect(sample(sheet({ open: '0' }, { 'data.rows.cells.current': keyIn('open') }))).rejects.toThrow('Sample: derive["data.rows.cells.current"]: "open" is a state, and "data.rows.cells" is a list in each row of another. A state that names no row counts as its first value, and here nobody could say of which list. Bind a setting instead');
 });

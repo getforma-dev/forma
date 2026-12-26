@@ -2,9 +2,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { patterns, REFUSALS } from '../../../../scripts/a2ui-regex-patterns.mjs';
-import { parsePattern } from '../../src/basic/regex.js';
 import { newBudget } from '../../src/engine.js';
-import { call, failureOf, page } from './support.js';
+import { call, failureOf, page, parsePattern } from './support.js';
 
 const read = (path: string): unknown => JSON.parse(readFileSync(resolve(__dirname, '../../../..', path), 'utf8'));
 /** Also read by crates/forma-a2ui/tests/regex.rs. */

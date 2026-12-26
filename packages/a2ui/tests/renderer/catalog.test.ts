@@ -8,7 +8,7 @@ import { componentParts, createCatalog, MessageProcessor, mountSurface, type A2u
 import { parts as controls } from '../fixtures/controls/generated/page.js';
 import type { SheetProps } from '../fixtures/controls/generated/types.js';
 import { catalog as reports, parts } from '../fixtures/reports/generated/page.js';
-import type { SummaryTableProps } from '../fixtures/reports/generated/types.js';
+import type { PeriodPickerProps, SummaryTableProps } from '../fixtures/reports/generated/types.js';
 import { optionsFor } from './options.js';
 
 afterEach(() => document.body.replaceChildren());
@@ -55,6 +55,19 @@ describe('createCatalog', () => {
     expect(props!.select).toBe(false);
     send({ ...table, select: { event: { name: 'select_row' } } });
     expect(props!.select).toBe(true);
+  });
+
+  it('a function for an inPage value is given the row, and the language and the time zone of the page', () => {
+    let props: PeriodPickerProps | undefined;
+    const seen: unknown[][] = [];
+    const later = { 'periods.hidden': (...given: unknown[]): boolean => { seen.push(given.slice(1)); return true; } };
+    const PeriodPicker = { ...parts.components.PeriodPicker as ComponentParts<never> as ComponentParts<PeriodPickerProps>, draw: (given: PeriodPickerProps) => { props = given; return h('p', null); }, later };
+    const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [createCatalog({ ...parts, components: { PeriodPicker } })], ...optionsFor('permissive'), locale: 'de-CH', timeZone: 'Europe/Zurich' });
+    processor.processMessages({ version: '1.0', createSurface: { surfaceId: 's', catalogId: parts.id, components: [{ id: 'root', component: 'PeriodPicker', periods: [{ name: 'May', from: '2026-05-01' }], chosen: [], tone: 'plain', apply: { event: { name: 'compare' } } }] } });
+    mountSurface(processor.surface('s')!, document.body);
+    const [row] = props!.periods;
+    expect(row!.hidden).toBe(true);
+    expect(seen).toEqual([[row, expect.objectContaining({ locale: 'de-CH', timeZone: 'Europe/Zurich' })]]);
   });
 
   it('a setting with an object form gives a view its fields by name, and is then absent itself', async () => {

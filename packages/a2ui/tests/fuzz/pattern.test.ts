@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { campaign, TIME_LIMIT, type Json } from '../../../shared/fuzz.js';
-import { parsePattern } from '../../src/basic/regex.js';
 import { A2uiError } from '../../src/engine.js';
+import { parsePattern } from '../functions/support.js';
 import { read, isRecord } from './support.js';
 
 const patternsIn = (value: Json): string[] => {

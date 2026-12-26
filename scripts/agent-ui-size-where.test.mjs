@@ -15,8 +15,8 @@ test('every module of the page is in a row of the byte plan, and the rows hold t
   const rows = leftOut(parts, rowOf);
   assert.equal(rows.reduce((sum, row) => sum + row.raw, 0), raw);
   assert(rows.every(row => row.gzip > 0 && row.gzip < total.gzip));
-  // What tsup writes around the chunks is no place for code.
-  assert(rows.find(row => row.key === 'what joins the chunks of a package').raw < raw / 100);
+  // What tsup writes around the chunks is no place for code. Most of it is the list of names that the gate's page exports.
+  assert(rows.find(row => row.key === 'what joins the chunks of a package').raw < raw / 50);
 });
 
 test('a row names its modules one by one, and a module that no row names has none', () => {
@@ -50,6 +50,10 @@ test('the report has a line for each group, measured as a whole, with its rows b
 test('a page that loads a part later does not count it, and a module without a row is shown', async () => {
   const parts = await pageParts();
   assert(!parts.some(part => part.text.includes('https://json-schema.org/')), 'the document of a catalog is loaded only when a page asks for it');
+  // What reads a pattern, by the standard's word for one that it refuses (FORMA-616), and the default icons, by one of their drawings.
+  assert(!parts.some(part => part.text.includes('NESTED_QUANTIFIER')), 'what reads a pattern is loaded with the first pattern');
+  assert(!parts.some(part => part.text.includes('M5 12.5l4.5 4.5L19 7.5')), 'the default icons are loaded with the first icon');
+  assert(!parts.some(part => part.module === 'a2ui:src/basic/regex.ts'));
   const lines = report([...parts, { module: 'a2ui:src/renderer/new.ts', text: 'export const later="a module that nobody gave a row";' }]);
   assert(lines.some(line => line.includes('NO ROW: a2ui:src/renderer/new.ts')));
 });

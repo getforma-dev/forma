@@ -8,6 +8,7 @@ import type { ComponentImplementation } from '../../src/renderer/types.js';
 import { describeView, type ViewNode } from '../../src/testing.js';
 import { catalog as controlsCatalog } from '../../tests/fixtures/controls/generated/page.js';
 import { catalog as reportsCatalog } from '../../tests/fixtures/reports/generated/page.js';
+import { dataCatalog } from '../../../a2ui-data/src/index.js';
 import { optionsFor } from '../../tests/renderer/options.js';
 import { hook, OWN_CATALOG_ID, ownCatalog, runs } from './components.js';
 import { hydrateSurfaces } from '../../src/adopt.js';
@@ -68,6 +69,11 @@ const replaced = {
   ...createBasicCatalog({ components: { Text: { impl: richText }, Icon: { later: { path: ({ name }: { name?: string }) => (name === 'home' ? 'M4 4h16v16H4z' : '') } } } }),
   id: 'https://example.com/catalogs/replaced/v1/catalog.json',
 };
+
+// A page loads what reads a pattern with its first pattern. These tests ask what a component does, so the page
+// starts with it there: it is part of this one script, and arrives before the first test looks. A page that waits
+// for it has its own tests in e2e/pattern-file.spec.ts.
+void basicCatalog.functions.regex?.load?.();
 
 const catalogs = [ownCatalog, basicCatalog, replaced, controls, figures];
 /** A page that arrives with its surfaces drawn by a server: what the server sends, and what `hydrateSurfaces` makes of it. */
@@ -165,7 +171,7 @@ const violations: string[] = [];
 document.addEventListener('securitypolicyviolation', event => violations.push(event.violatedDirective));
 
 /** The catalogs of an application, each as it is: what a server is given too. */
-const g5 = parity([basicCatalog, controlsCatalog, reportsCatalog], counter);
+const g5 = parity([basicCatalog, controlsCatalog, reportsCatalog, dataCatalog], counter);
 
 export const rig = { core, stage, draw, show, counter, messages, outline, describeView, mountSurface, renderStatuses, renderSurfaces, hydrateSurfaces, serve, adopt, write, take, g5, renderInterrupts, errors, violations, runs, hook, basicCatalog, ownCatalog, OWN_CATALOG_ID, replaced, controls, figures, STRICT_VALIDATION };
 export type Rig = typeof rig;

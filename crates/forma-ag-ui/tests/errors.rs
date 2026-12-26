@@ -7,6 +7,32 @@ use serde_json::json;
 use support::{event, run};
 
 #[tokio::test]
+async fn an_error_and_a_step_carry_what_the_application_says_of_them_in_numbers() {
+    let (mut run, page) = run().await;
+    let parts = [
+        ("reports.parts", 3.into()),
+        ("reports.isLong", true.into()),
+        ("reports.kind", "yearly".into()),
+    ];
+    run.step_start_with("writing", parts).await.unwrap();
+    run.step_finish_with("writing", [("reports.done", 2.into())])
+        .await
+        .unwrap();
+    let wait = [("reports.retryAfter", 300.into())];
+    run.fail_with("That was the last one for today.", "REPORT_LIMIT", wait)
+        .await
+        .unwrap();
+    assert_eq!(
+        page.events()[1..],
+        [
+            json!({"type": "STEP_STARTED", "stepName": "writing", "metadata": {"reports.parts": 3, "reports.isLong": true, "reports.kind": "yearly"}}),
+            json!({"type": "STEP_FINISHED", "stepName": "writing", "metadata": {"reports.done": 2}}),
+            json!({"type": "RUN_ERROR", "message": "That was the last one for today.", "code": "REPORT_LIMIT", "metadata": {"reports.retryAfter": 300}}),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn run_error_carries_a_code_and_a_fixed_sentence_never_the_source_error() {
     const SECRET: &str = "401 from api.provider.example: invalid key sk-live-0123";
     async fn ask_the_model() -> Result<String, String> {

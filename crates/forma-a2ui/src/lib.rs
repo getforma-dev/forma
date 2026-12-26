@@ -4,6 +4,9 @@
 //! of a surface with such catalogs, every reason a page would refuse it. A [`Validator`] holds the
 //! surfaces of a page, and also sees what takes more than one message to see.
 //! [`ServedCatalogs::agree`] chooses the catalogs from what a page says it can draw.
+//! With the `conversation` feature, the `conversation` module holds a whole conversation: one trait, the route of the agent
+//! and one call for the page's handler. Start there, if an agent talks with your page.
+//! The [`dataset`] module makes a table and a figure from an application's records, for the components that are bound to them.
 //! With the `agent` feature, the `agent` module has a model draw, and checks what it wrote.
 //! With the `eval` feature, the `eval` module works out what a binding stands for, as a page does.
 //! With the `ssr` feature, the `ssr` module writes a surface as HTML for the first response of a page.
@@ -57,7 +60,10 @@ pub mod build;
 mod capabilities;
 mod catalog;
 mod check;
+#[cfg(feature = "conversation")]
+pub mod conversation;
 mod data;
+pub mod dataset;
 mod diff;
 #[cfg(feature = "eval")]
 pub mod eval;

@@ -63,6 +63,8 @@ A2UI forbids creating a surface that is already live (S, `a2ui/json/agent_to_ren
 - **Keep** the live surface when all of these hold: nothing is in doubt (2.7); the new content is right, message for message; `createSurface` is the same apart from `components` and `dataModel`; and the new content names every component id the live surface has. Focus and typing position survive.
 - **Rebuild** otherwise: delete the surface, then apply the content from the start.
 
+**A full paint can say that it only restates (F).** A server that keeps the state of a thread sends every surface to a page that does not have the thread's last run (4.6). One that the agent did not touch in this run, such as a plan that a model wrote earlier, has `metadata: {"forma": {"restated": {"version": 1}}}`. If the page has drawn these very messages for this activity, it keeps the surface, also when that is in doubt, and leaves out the data: what a person typed there is still theirs, and no agent has seen it. Every component is written again, so the paint settles the doubt. If the content is another one, or the mark is missing, the two rules above hold. A client that does not know the mark paints in full.
+
 **A full paint can arrive in the document (F).** A page that was drawn on the server holds, beside the HTML, the content of the snapshot that would have drawn it ([SSR.md](SSR.md) section 4). When the page has taken it over, it hands that content to the bridge. The bridge records it as a full paint in a run that finished: the surface is sure, and its activity has the `messageId` that the server named. The page's store has no such activity yet, and a request cannot bring one (S: an activity is never sent). So the first request names no surface, the first run paints in full, and the keep rule above leaves the surface as it is (D45 in [ARCHITECTURE.md](ARCHITECTURE.md)). The state it was drawn from goes to the page's requests and not to the bridge (4.1). The server records the same when it writes the HTML.
 
 Both paths must end in the state a fresh renderer would reach. So the bridge first applies the content to an empty engine with the same catalogs. To keep the surface it then writes what that one holds: all of the data, and every component in one message. The messages of the content themselves would not do, because each would be judged against what the old surface still has. Upstream's comment says its own client skips the repeated creation (`mw/src/index.ts:1074`). A2UI's MCP binding has a similar rule (`a2ui/extensions/mcp/docs/a2ui_extension_specification.md:438`).
@@ -230,6 +232,8 @@ interface FormaProps {
   paint?: { version: 1 };
   /** "Give me the thread as you have it. This is not a run of the agent." */
   replay?: { version: 1 };
+  /** "I have all of this thread up to the run with this id." For a server that keeps the state of the thread (4.6). */
+  follows?: { version: 1; runId: string };
   /** "Why each tool of mine ran, or did not, whose call this request answers", also one that still runs and is answered as unfinished. By the id of the call. For the server's record only. */
   consent?: { version: 1; calls: Record<string, 'allowed' | 'scope' | 'readOnly' | 'refused' | 'unanswered' | 'failed' | 'notRun'> };
   /** A2UI's messages and metadata from page to agent. */
@@ -249,6 +253,7 @@ A standard peer passes `forwardedProps` on untouched and gives it no meaning (S,
 | `forma.surface` | Ignores it, paints in full | Bytes, nothing else |
 | `forma.paint` | Ignores it, may answer the last message again | Undo needs a Forma server |
 | `forma.replay` | Ignores it, and may answer the last message again | A page that is loaded again starts empty |
+| `forma.follows` | Ignores it | Nothing: it is for a server that keeps the state of a thread, which sends such a page changes |
 | `forma.consent` | Ignores it | The server's record does not say why a tool of the page ran |
 | `forma.a2ui` | Ignores it | Error reports, function messages, the data model, all catalogs but the preferred one |
 
@@ -276,6 +281,8 @@ Undo is done on the page: it sends the earlier state as `state`, the current one
 
 - A `CUSTOM` event named `forma.a2ui`, with the value `{"version": 1, "messages": [...]}`, is reserved for `callRendererFunction` and `agentFunctionResponse` (section 5). A client that does not know the name ignores the event (S, `agui/docs/spec/1.0/events/passthrough.mdx:54-57`).
 - Step details use `metadata.forma`, and input the server dropped is named in a `CUSTOM` event `forma.input.dropped`. Neither carries A2UI.
+- A `CUSTOM` event named `forma.conversation.refused`, with the value `{"version": 1, "code": "..."}`, says that something was not done in a run that came to its end all the same ([ARCHITECTURE.md](ARCHITECTURE.md) D55): `PRESS_REFUSED` for a press that the thread does not offer (3.2), `TOO_LARGE` for a state or a surface that is larger than a page reads, or a code of the application's own agent. The page tells the person, and keeps what they typed. A client that does not know the name sees a run that finished.
+- A `CUSTOM` event named `forma.conversation.not_finished`, with the value `{"version": 1, "surfaces": ["..."]}`, says that this run took away a surface that an earlier run began to write and never ended, and did not write it to its end itself, as it does when the person has asked for the same again. It comes once, at the end of the run. What this run was asked for is done all the same. The page tells the person once, when what they asked for is done, no question waits, and one of these surfaces is still not there: a run may call a tool of the page, and the one after it write the surface. A refusal in the same run goes first, but for a press on such a surface, which is not told as a refusal: it has gone, so nobody can press there once more.
 
 ### 4.5 `replay`
 
@@ -288,6 +295,21 @@ A page that was just opened knows its thread's id and nothing else. It asks for 
 While another run is open the answer is `THREAD_BUSY`. The page asks again and waits longer each time, up to 5 seconds, because each request counts against the limit of its owner ([SECURITY.md](SECURITY.md) section 6).
 
 **Back and Forward in the browser are two halves.** The page's own: one history entry for each state it showed, with `history.pushState(state, '')`, and what to do on `popstate`. Ours: `paint` with the state of the entry, and `shows` with the present one. The answer is the difference. The thread then has the surface that the person went back to, so a reload shows it too. The conversation does not go back: what was said was said.
+
+### 4.6 A thread whose state is the server's
+
+A server may keep the state of a thread to itself (`RunEndpoint::state_from_thread`, and every `Conversation` of `forma-a2ui`: [ARCHITECTURE.md](ARCHITECTURE.md) D55). Then:
+
+| | |
+|---|---|
+| `state` in a request | Not read: not checked, not compared, not kept. The run starts from the state of the thread. A page of `conversation` sends none |
+| Whether the page has what the thread sent last | It says so with `forma.follows`: the id of the last run of this thread that it has all of. The standard's `parentRunId` is not used for it: that names the run that spawned this one. The claim of 4.1 holds when that is the thread's last run, and the page has all that was said. A page that names an older run, or none, is painted in full. A replay is no run of the thread, so a page still names the run that it had before one |
+| `forma.surface.shows` | Not needed, and not read against a state of the page |
+| The old surface, for the difference | Not built from a state: it is what the runs of the thread sent of it, with the data that the page returned in place of what was sent (`PageSurfaces::shown`). So what a person typed since is in it, and the difference is right where the screen shows data that the thread does not hold |
+| `STATE_SNAPSHOT`, `STATE_DELTA` | Never sent, not in a run and not with a replay: a run that sends one is refused. The run saves the state before it sends what shows it (`Run::save_state`). What a page has to know comes as a surface, or in an event of the application's own |
+| `forma.paint` | The screen of the state that the thread has. Undo is the application's own action, on its own data |
+
+A standard client reads all of it: it sends its state, which is not read and stays as empty as it was, names no run, and is painted in full each time. It has to be given the id of its thread, which the server makes.
 
 ## 5. Every A2UI message and its carriage
 

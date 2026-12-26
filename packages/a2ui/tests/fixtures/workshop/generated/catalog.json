@@ -1,0 +1,424 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/catalogs/workshop/v1/catalog.json",
+  "protocolVersion": "1.0",
+  "catalogId": "https://example.com/catalogs/workshop/v1/catalog.json",
+  "title": "Workshop desk",
+  "description": "What the desk of a bicycle workshop can draw.",
+  "instructions": "The root is one Page. Put at most one JobTable on a screen. Money is in euros.",
+  "components": {
+    "Page": {
+      "type": "object",
+      "description": "The whole screen: a heading and what stands under it. It is the root.",
+      "allowedParents": [
+        "Surface"
+      ],
+      "properties": {
+        "component": {
+          "const": "Page"
+        },
+        "title": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "The heading of the screen."
+        },
+        "children": {
+          "$ref": "common_types.json#/$defs/ChildList",
+          "description": "What stands under the heading, from the top down."
+        }
+      },
+      "required": [
+        "component",
+        "title",
+        "children"
+      ]
+    },
+    "Group": {
+      "type": "object",
+      "description": "A part of the screen with a heading of its own.",
+      "allowedParents": [
+        "Page",
+        "Group"
+      ],
+      "properties": {
+        "component": {
+          "const": "Group"
+        },
+        "title": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "The heading of the part."
+        },
+        "children": {
+          "$ref": "common_types.json#/$defs/ChildList",
+          "description": "What is in it."
+        },
+        "across": {
+          "type": "boolean",
+          "description": "Puts what is in it side by side. Without it, one stands under the other."
+        }
+      },
+      "required": [
+        "component",
+        "children"
+      ]
+    },
+    "Note": {
+      "type": "object",
+      "description": "A sentence for the reader.",
+      "properties": {
+        "component": {
+          "const": "Note"
+        },
+        "text": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "The sentence."
+        },
+        "tone": {
+          "$ref": "#/$defs/Tone",
+          "default": "plain"
+        }
+      },
+      "required": [
+        "component",
+        "text"
+      ]
+    },
+    "Fact": {
+      "type": "object",
+      "description": "One figure or word with its name, such as \"Waiting\" and \"4\".",
+      "properties": {
+        "component": {
+          "const": "Fact"
+        },
+        "label": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "What it is."
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "The figure or the word. A number is shown as it is."
+        },
+        "tone": {
+          "$ref": "#/$defs/Tone",
+          "default": "plain"
+        }
+      },
+      "required": [
+        "component",
+        "label",
+        "value"
+      ]
+    },
+    "JobTable": {
+      "type": "object",
+      "description": "The repair jobs, one in a row. A person can open one.",
+      "allowedParents": [
+        "Page",
+        "Group"
+      ],
+      "metadata": {
+        "extensions": {
+          "dev_getforma_actions": {
+            "version": 1,
+            "actions": {
+              "open": {
+                "event": "open_job",
+                "context": {
+                  "job": {
+                    "setting": "selected"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "properties": {
+        "component": {
+          "const": "JobTable"
+        },
+        "jobs": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "The number of the job, such as \"J-104\". No two rows share it."
+                  },
+                  "bike": {
+                    "type": "string",
+                    "description": "Which bicycle."
+                  },
+                  "owner": {
+                    "type": "string",
+                    "description": "Whose it is."
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "waiting",
+                      "in_work",
+                      "ready",
+                      "collected"
+                    ],
+                    "description": "How far the repair is."
+                  },
+                  "due": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "The day it is promised for."
+                  },
+                  "price": {
+                    "type": "number",
+                    "description": "What it costs, in euros."
+                  }
+                },
+                "required": [
+                  "id",
+                  "bike",
+                  "owner",
+                  "status"
+                ],
+                "additionalProperties": false
+              }
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ],
+          "description": "The jobs, in the order to show them."
+        },
+        "selected": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "The id of the job that is open. Bind it: pressing a row writes it."
+        },
+        "open": {
+          "$ref": "common_types.json#/$defs/Action",
+          "description": "Raised when a person presses a row, after `selected` is written."
+        }
+      },
+      "required": [
+        "component",
+        "jobs"
+      ]
+    },
+    "Field": {
+      "type": "object",
+      "description": "A line that a person types.",
+      "properties": {
+        "component": {
+          "const": "Field"
+        },
+        "label": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "What to type."
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "What was typed. Bind it: typing writes it."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "line",
+            "phone",
+            "email"
+          ],
+          "default": "line",
+          "description": "What is typed there."
+        }
+      },
+      "required": [
+        "component",
+        "label",
+        "value"
+      ]
+    },
+    "Choice": {
+      "type": "object",
+      "description": "Lets a person choose one of a few.",
+      "properties": {
+        "component": {
+          "const": "Choice"
+        },
+        "label": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "The question."
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string",
+                "description": "What is written when it is chosen. No two rows share it."
+              },
+              "label": {
+                "type": "string",
+                "description": "What a person reads."
+              }
+            },
+            "required": [
+              "value",
+              "label"
+            ],
+            "additionalProperties": false
+          },
+          "description": "What there is to choose from."
+        },
+        "chosen": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "The value of the chosen one. Bind it: choosing writes it."
+        }
+      },
+      "required": [
+        "component",
+        "label",
+        "options",
+        "chosen"
+      ]
+    },
+    "Switch": {
+      "type": "object",
+      "description": "Something that is on or off.",
+      "properties": {
+        "component": {
+          "const": "Switch"
+        },
+        "label": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "What it turns on."
+        },
+        "on": {
+          "$ref": "common_types.json#/$defs/DynamicBoolean",
+          "description": "Whether it is on. Bind it: pressing writes it."
+        }
+      },
+      "required": [
+        "component",
+        "label",
+        "on"
+      ]
+    },
+    "Command": {
+      "type": "object",
+      "description": "A button for one of the things the workshop does.",
+      "metadata": {
+        "extensions": {
+          "dev_getforma_actions": {
+            "version": 1,
+            "actions": {
+              "run": {
+                "event": "run",
+                "context": {
+                  "does": {
+                    "setting": "does"
+                  },
+                  "job": {
+                    "type": "string",
+                    "description": "The id of the job it is about, such as \"J-104\". For `book_repair` there is none yet: write \"\"."
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "properties": {
+        "component": {
+          "const": "Command"
+        },
+        "label": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "What the button says."
+        },
+        "does": {
+          "type": "string",
+          "enum": [
+            "book_repair",
+            "mark_ready",
+            "call_owner",
+            "print_ticket",
+            "add_part"
+          ],
+          "description": "What the workshop does when it is pressed."
+        },
+        "look": {
+          "type": "string",
+          "enum": [
+            "main",
+            "plain",
+            "danger"
+          ],
+          "default": "plain",
+          "description": "How much it stands out. One button on a screen is `main`."
+        },
+        "run": {
+          "$ref": "common_types.json#/$defs/Action",
+          "description": "Raised when a person presses the button."
+        }
+      },
+      "required": [
+        "component",
+        "label",
+        "does",
+        "run"
+      ]
+    }
+  },
+  "$defs": {
+    "Tone": {
+      "type": "string",
+      "enum": [
+        "plain",
+        "good",
+        "warn",
+        "bad"
+      ],
+      "description": "What it means for the reader. It chooses a colour."
+    },
+    "anyComponent": {
+      "oneOf": [
+        {
+          "$ref": "#/components/Page"
+        },
+        {
+          "$ref": "#/components/Group"
+        },
+        {
+          "$ref": "#/components/Note"
+        },
+        {
+          "$ref": "#/components/Fact"
+        },
+        {
+          "$ref": "#/components/JobTable"
+        },
+        {
+          "$ref": "#/components/Field"
+        },
+        {
+          "$ref": "#/components/Choice"
+        },
+        {
+          "$ref": "#/components/Switch"
+        },
+        {
+          "$ref": "#/components/Command"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "component"
+      }
+    },
+    "anyFunction": {
+      "not": {}
+    }
+  }
+}

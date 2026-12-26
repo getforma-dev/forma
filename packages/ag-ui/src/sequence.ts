@@ -40,7 +40,7 @@ export function createRunSequence(families: readonly EventFamily[], store: RunSt
     } else if (!last) {
       // A run can fail before it begins.
       if (type !== 'RUN_ERROR') throw new ProtocolViolation('first-event', `${type}: no run is open`);
-    } else if (last !== 'RUN_STARTED' && !(last === 'RUN_FINISHED' && type === 'RUN_ERROR')) {
+    } else if (last === 'RUN_ERROR' || (last === 'RUN_FINISHED' && type !== 'RUN_ERROR')) {
       throw new ProtocolViolation('event-after-close', `${type}: the run was closed by ${last}`);
     }
     for (const family of families) if (lists(family, type)) family.check?.(event, store.state(family));

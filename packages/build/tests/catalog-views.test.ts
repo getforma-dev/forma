@@ -41,7 +41,25 @@ beforeAll(async () => {
   const server = JSON.parse(readFileSync(join(A2UI, 'src/generated/basic-server.json'), 'utf8')) as object;
   writeFileSync(join(installed, 'dist/views.json'), JSON.stringify({ id: BASIC, server, views: Object.fromEntries([...modules.keys()].map(view => [view, `views/${view}.ir`])) }));
 }, 60_000);
-afterAll(() => remove([installed]));
+afterAll(() => remove([installed, installedData]));
+
+const DATA = resolve(__dirname, '../../a2ui-data');
+/** `@getforma/a2ui-data` as it is installed, made from source as `installed` is: a package that brings a catalog, with its views, its notes and its document. */
+let installedData = '';
+beforeAll(() => {
+  installedData = folder();
+  temporary.length = 0;
+  const { name, version, type, exports } = JSON.parse(readFileSync(join(DATA, 'package.json'), 'utf8')) as Record<string, unknown>;
+  const { catalogId: id, components } = JSON.parse(readFileSync(join(DATA, 'src/generated/catalog.json'), 'utf8')) as { catalogId: string; components: object };
+  const { modules, diagnostics } = compileViews(compiler, Object.keys(components).map(component => join(DATA, `src/${component}.tsx`)), join(__dirname, '../node_modules'));
+  expect(diagnostics).toEqual([]);
+  mkdirSync(join(installedData, 'dist/views'), { recursive: true });
+  writeFileSync(join(installedData, 'package.json'), JSON.stringify({ name, version, type, exports }));
+  for (const [view, bytes] of modules) writeFileSync(join(installedData, `dist/views/${view}.ir`), bytes);
+  cpSync(join(DATA, 'src/generated/catalog.json'), join(installedData, 'dist/catalog.json'));
+  const server = JSON.parse(readFileSync(join(DATA, 'src/generated/server.json'), 'utf8')) as object;
+  writeFileSync(join(installedData, 'dist/views.json'), JSON.stringify({ id, server, views: Object.fromEntries([...modules.keys()].map(view => [view, `views/${view}.ir`])), document: 'catalog.json' }));
+}, 60_000);
 afterEach(() => remove(temporary.splice(0)));
 
 const ID = 'https://example.com/catalogs/notes/v1/catalog.json';
@@ -124,6 +142,74 @@ describe('the compiled views of a catalog', () => {
     expect(Object.keys(manifest.aliases).sort()).toEqual(['home.ir']);
     expect(readdirSync(dist).filter(file => file.startsWith('.'))).toEqual([]);
     expect(readdirSync(join(root, 'catalogs/notes')).sort()).toEqual(['Note.ts', 'Pile.ts', 'catalog.ts', 'generated']);
+  });
+
+  it('come out of a package that brings a catalog: its views and notes under its id, and its document at the path of its id', async () => {
+    const { root, dist, write, read, config } = application();
+    const id = 'https://packages.example/catalogs/charts/v1/catalog.json';
+    const notes = { Bars: { keys: { bars: 'name' } } };
+    const document = JSON.stringify({ catalogId: id, components: {} });
+    const install = (): void => {
+      write('node_modules/@acme/charts/package.json', JSON.stringify({ name: '@acme/charts', version: '1.0.0', type: 'module', exports: { './views.json': './dist/views.json' } }));
+      write('node_modules/@acme/charts/dist/views.json', JSON.stringify({ id, server: notes, views: { Bars: 'views/Bars.ir' }, document: 'catalog.json' }));
+      write('node_modules/@acme/charts/dist/views/Bars.ir', 'as it was released');
+      write('node_modules/@acme/charts/dist/catalog.json', document);
+    };
+    const named = { ...config, catalogs: [...config.catalogs!, '@acme/charts'] };
+    // In an application of its own: Node remembers where it found no package.
+    const without = application();
+    await expect(build({ ...without.config, catalogs: [...without.config.catalogs!, '@acme/charts'] })).rejects.toThrow("BUILD-809 catalogs names '@acme/charts', and no @acme/charts that can give a server the views of its catalog is installed where the build looks for it. Install one that has ./views.json in the application, or take '@acme/charts' out of catalogs");
+    expect(existsSync(without.dist)).toBe(false);
+
+    install();
+    const { manifest } = await build(named);
+    expect(Object.keys(manifest.catalogs!)).toEqual([ID, id, BASIC]);
+    const { views, server } = manifest.catalogs![id]!;
+    expect(server).toEqual(notes);
+    const bytes = readFileSync(join(dist, views.Bars!));
+    expect(bytes.toString()).toBe('as it was released');
+    expect(views).toEqual({ Bars: `Bars.${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.ir` });
+    expect(manifest.assets[views.Bars!]).toEqual({ immutable: true, integrity: digest(bytes) });
+    expect(read('dist/catalogs/charts/v1/catalog.json')).toBe(document);
+    expect(manifest.assets['catalogs/charts/v1/catalog.json']).toMatchObject({ integrity: digest(Buffer.from(document)) });
+    // Nothing is written into the package or beside the application's own catalog for it.
+    expect(readdirSync(join(root, 'node_modules/@acme/charts/dist')).sort()).toEqual(['catalog.json', 'views', 'views.json']);
+
+    // Without a server, the document alone. And the application's own catalog of that id goes before the package's.
+    const plain = await build({ ...named, ssr: false });
+    expect(plain.manifest.catalogs).toBeUndefined();
+    expect(read('dist/catalogs/charts/v1/catalog.json')).toBe(document);
+    write('catalogs/notes/catalog.ts', CATALOG.replace(ID, id));
+    const both = await build(named);
+    expect(Object.keys(both.manifest.catalogs!)).toEqual([id, BASIC]);
+    expect(Object.keys(both.manifest.catalogs![id]!.views)).toEqual(['Note', 'Pile']);
+    expect(JSON.parse(read('dist/catalogs/charts/v1/catalog.json'))).toMatchObject({ title: 'Notes' });
+  });
+
+  it('a document of a package that another catalog has the address of fails the build, also between two packages, and names both', async () => {
+    const at = (host: string): string => `https://${host}/catalogs/charts/v1/catalog.json`;
+    const installed = (host: string, ...names: string[]) => {
+      const made = application();
+      for (const name of names) {
+        const id = at(`${name}.example`);
+        made.write(`node_modules/@acme/${name}/package.json`, JSON.stringify({ name: `@acme/${name}`, version: '1.0.0', type: 'module', exports: { './views.json': './dist/views.json' } }));
+        made.write(`node_modules/@acme/${name}/dist/views.json`, JSON.stringify({ id, server: {}, views: {}, document: 'catalog.json' }));
+        made.write(`node_modules/@acme/${name}/dist/catalog.json`, JSON.stringify({ catalogId: id, components: {} }));
+      }
+      made.write('catalogs/notes/catalog.ts', CATALOG.replace(ID, at(host)));
+      return { dist: made.dist, built: build({ ...made.config, catalogs: [...made.config.catalogs!, ...names.map(name => `@acme/${name}`)] }) };
+    };
+    // One path on two hosts is one file in the output, and one of the two ids would lead to the other's document.
+    const own = installed('own.example', 'charts');
+    await expect(own.built).rejects.toThrow(`${join('catalogs', 'notes', 'catalog.ts')} and @acme/charts would both be served at /catalogs/charts/v1/catalog.json. Give one of them another id`);
+    expect(existsSync(own.dist)).toBe(false);
+    const two = installed('own.example/own', 'charts', 'plots');
+    await expect(two.built).rejects.toThrow('@acme/charts and @acme/plots would both be served at /catalogs/charts/v1/catalog.json. Give one of them another id');
+    expect(existsSync(two.dist)).toBe(false);
+    // The same id is the same catalog, and the application's own goes before the package's.
+    const same = installed('charts.example', 'charts');
+    expect(Object.keys((await same.built).manifest.catalogs!)).toEqual([at('charts.example'), BASIC]);
+    expect(JSON.parse(readFileSync(join(same.dist, 'catalogs/charts/v1/catalog.json'), 'utf8'))).toMatchObject({ title: 'Notes' });
   });
 
   it('have the same bytes in another folder, and a change in one view changes one module', async () => {
@@ -406,6 +492,34 @@ it('the output that the Rust tests load is the one that this build writes', asyn
 });
 
 /**
+ * The catalog "Forma Data" as the Rust tests of the first HTML load it (crates/forma-a2ui/tests/ssr/data.rs): what this
+ * build writes for an application that names the package `@getforma/a2ui-data` and has no catalog of its own.
+ */
+it('the views and the document of Forma Data that the Rust tests load are the ones that this build writes for the package', async () => {
+  const committed = resolve(__dirname, '../../../crates/forma-a2ui/tests/fixtures/data-catalog');
+  const { root, dist, config } = plainApplication();
+  cpSync(installedData, join(root, 'node_modules/@getforma/a2ui-data'), { recursive: true });
+  const { manifest } = await from(root, () => build({ ...config, catalogs: ['@getforma/a2ui-data'] }));
+  const { catalogId: id } = JSON.parse(readFileSync(join(DATA, 'src/generated/catalog.json'), 'utf8')) as { catalogId: string };
+  expect(Object.keys(manifest.catalogs!)).toEqual([id, BASIC]);
+  const { views, server } = manifest.catalogs![id]!;
+  expect(Object.keys(views)).toEqual(['Figure', 'Table']);
+  const document = 'a2ui/catalogs/data/v1/catalog.json';
+  expect(readFileSync(join(dist, document), 'utf8')).toBe(readFileSync(join(DATA, 'src/generated/catalog.json'), 'utf8'));
+  if (process.env.FORMA_WRITE_FIXTURE === '1') {
+    rmSync(committed, { recursive: true, force: true });
+    mkdirSync(committed, { recursive: true });
+    for (const file of Object.values(views)) cpSync(join(dist, file), join(committed, file));
+    writeFileSync(join(committed, 'manifest.json'), `${JSON.stringify({ catalogs: { [id]: { views, server } } }, null, 2)}\n`);
+  }
+  const holds = (listed: { views: Record<string, string>; server: unknown }, from_: string) =>
+    ({ server: listed.server, views: Object.entries(listed.views).map(([name, file]) => [name, compiler.dumpFmir(readFileSync(join(from_, file))).split('\n').slice(1)]) });
+  const kept = (JSON.parse(readFileSync(join(committed, 'manifest.json'), 'utf8')) as AssetManifest).catalogs![id]!;
+  expect(holds(kept, committed), 'write it again with FORMA_WRITE_FIXTURE=1').toEqual(holds({ views, server }, dist));
+  expect(readdirSync(committed).sort()).toEqual([...Object.values(kept.views), 'manifest.json'].sort());
+});
+
+/**
  * The page that the Rust tests of `forma-a2ui`'s helper render (crates/forma-a2ui/tests/server.rs): a page with a place
  * for a surface, in an application with no catalog of its own. Held to this build as the fixture above is.
  */
@@ -433,3 +547,36 @@ it('the page with a place that the Rust tests render is the one that this build 
   expect(holds(dist).routes.map(({ route, js }) => ({ route, js }))).toEqual([{ route: '/orders', js: [] }]);
   expect(holds(dist).catalogs.map(({ id }) => id)).toEqual([BASIC]);
 });
+
+it('says once that a page with a place for a surface has no script, and is silent when it has one', async () => {
+  const { root, dist, write, config } = plainApplication();
+  write('src/orders.ts', "import { mount } from '@getforma/core';\nimport { OrdersPage } from './OrdersPage';\nmount(() => OrdersPage(), '#app');\n");
+  write('src/OrdersPage.ts', "import { h } from '@getforma/core';\nexport function OrdersPage() { return h('main', null, h('div', { 'data-forma-place': 'orders' })); }\n");
+  // A page that writes about the attribute has no place.
+  write('src/HomePage.ts', "import { h } from '@getforma/core';\nexport function HomePage() { return h('main', { title: 'data-forma-place' }, h('code', null, 'data-forma-place')); }\n");
+  write('src/assistant.ts', "document.title = 'live';\n");
+  const entry = (name: string, ssr = true) => ({ entry: join(root, `src/${name}.ts`), outfile: `${name}.js`, ...(ssr ? {} : { ssr }) });
+  const orders = (...js: string[]): BuildConfig => ({ ...config, app: 'shop',
+    entryPoints: [entry('home'), entry('orders'), entry('assistant', false)],
+    routes: { '/': { js: ['home'], css: [] }, '/orders': { js: ['orders', ...js], css: [] } } });
+  const said = "/orders has a place for a surface (data-forma-place) and no script, so a surface there is shown and never becomes live. Name the page's script after its entry, js: ['orders', 'its-script'], as an entry with ssr: false";
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const about = (lines: unknown[]) => lines.filter(line => String(line).includes('data-forma-place'));
+  try {
+    const { warnings, manifest } = await from(root, () => build(orders()));
+    expect(about(warnings)).toEqual([said]);
+    expect(about(warn.mock.calls.flat())).toEqual([`   Warning: ${said}`]);
+    expect(manifest.routes['/orders'].js).toEqual([]);
+    warn.mockClear();
+    const live = await from(root, () => build(orders('assistant')));
+    expect([about(live.warnings), about(warn.mock.calls.flat())]).toEqual([[], []]);
+    expect(live.manifest.routes['/orders'].js).toEqual([live.manifest.aliases['assistant.js']]);
+    // A build without the views of a catalog has no server that draws a surface.
+    expect(about((await from(root, () => build({ ...orders(), catalogs: undefined }))).warnings)).toEqual([]);
+  } finally { warn.mockRestore(); }
+  await watching(orders(), async watcher => {
+    await watcher.ready();
+    await vi.waitFor(() => expect(watcher.output().split(said)).toHaveLength(2));
+  }, root);
+  expect(existsSync(dist)).toBe(true);
+}, 60_000);

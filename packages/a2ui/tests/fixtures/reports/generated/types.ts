@@ -1,6 +1,6 @@
 // Generated from catalog.ts by @getforma/a2ui/build. Do not edit.
 
-import type { Handlers } from '@getforma/a2ui';
+import type { Handlers, PageLocale } from '@getforma/a2ui';
 import type { AccessibilityAttributes, Action, Checks, ComponentId, DataBinding, DynamicString, DynamicStringList, DynamicValue, FunctionCall, Metadata } from '@getforma/a2ui';
 
 /** What a figure means for the reader. */
@@ -113,5 +113,5 @@ export interface PeriodPickerProps {
 }
 export type PeriodPickerHandlers = Handlers<PeriodPickerProps, { label: string; chosen: string[]; search: string }, 'apply'>;
 export interface PeriodPickerDerive {
-  'periods.hidden': (props: PeriodPickerProps, row: PeriodPickerProps['periods'][number]) => boolean;
+  'periods.hidden': (props: PeriodPickerProps, row: PeriodPickerProps['periods'][number], page: PageLocale) => boolean;
 }

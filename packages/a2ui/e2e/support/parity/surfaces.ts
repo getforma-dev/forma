@@ -50,6 +50,11 @@ export const gallery = (): Surface[] =>
   (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../gallery/gallery.json'), 'utf8')) as { entries: { id: string; messages?: Fields[] }[] }).entries
     .flatMap(({ id, messages = [] }) => [...madeBy(messages).values()].map(made => named(id, made)));
 
+/** Every entry of the gallery of `@getforma/a2ui-data`: a figure and a table in each of their states, alone and beside the Basic Catalog's components. */
+export const dataGallery = (): Surface[] =>
+  (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../a2ui-data/gallery/gallery.json'), 'utf8')) as { entries: { id: string; messages: Fields[] }[] }).entries
+    .flatMap(({ id, messages }) => [...madeBy(messages).values()].map(made => named(`data-${id}`, made)));
+
 /** The examples of the Basic Catalog, as upstream wrote them. */
 export const examples = (): Surface[] => readExamples().flatMap(({ file, messages }) => [...madeBy(messages).values()].map((made, at) => named(`example-${file.replace('.json', '')}${at > 0 ? `-${at}` : ''}`, made)));
 

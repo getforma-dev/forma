@@ -34,8 +34,7 @@ function place(messages: Message[], message: Message): void {
 export function placeMissing(messages: readonly Message[], added: readonly Message[]): Message[] {
   const placed = [...messages];
   for (const message of added) {
-    const isSame = (each: Message) => each.id === message.id || (message.role === 'tool' && isAnswerTo(each, message.toolCallId));
-    if (!placed.some(isSame)) place(placed, message);
+    if (!placed.some(each => each.id === message.id || (message.role === 'tool' && isAnswerTo(each, message.toolCallId)))) place(placed, message);
   }
   return placed;
 }

@@ -10,11 +10,13 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use forma_ag_ui::testing::{Refused, TestPage};
-use forma_ag_ui::types::{ActivityMessage, Event, JsonPatchOperation, Message, RunAgentInput};
+use forma_ag_ui::types::{
+    ActivityMessage, ActivitySnapshotEvent, Event, JsonPatchOperation, Message, RunAgentInput,
+};
 use forma_ag_ui::{rfc3339, types::RunFinishedOutcome};
 use serde_json::{json, Map, Value};
 
-use crate::agui::{ACTION, ACTIVITY, FORMA, OPERATIONS, VERSION};
+use crate::agui::{ACTION, ACTIVITY, FORMA, OPERATIONS, RESTATED, VERSION};
 use crate::capabilities::RENDERER_CAPABILITIES;
 use crate::eval::{evaluate_checks, try_resolve_dynamic, Budget, Evaluation, Resolved};
 use crate::{Catalog, Problem, Scope, SurfaceState, ValidationConfig, Validator};
@@ -43,6 +45,8 @@ pub struct SurfacePage {
     shown: Validator,
     /// The surfaces of each activity.
     owned: BTreeMap<String, Vec<String>>,
+    /// The messages of each activity, as far as they arrived.
+    drawn: BTreeMap<String, Vec<Value>>,
     /// The surface that was painted or used last, while the page knows that it is what the server has.
     sure: Option<String>,
 }
@@ -64,6 +68,7 @@ impl SurfacePage {
             shown: empty(&catalogs),
             catalogs,
             owned: BTreeMap::new(),
+            drawn: BTreeMap::new(),
             sure: None,
         }
     }
@@ -98,6 +103,7 @@ impl SurfacePage {
     pub async fn reload(&mut self) -> Result<Vec<Event>, Refused> {
         self.shown = empty(&self.catalogs);
         self.owned.clear();
+        self.drawn.clear();
         self.sure = None;
         let events = self.page.reload().await?;
         self.show(&events);
@@ -225,7 +231,10 @@ impl SurfacePage {
             }
         }
         let mut input = self.page.request();
-        input.forwarded_props = Some(json!({ACTION: {"userAction": action}}));
+        // Beside what the page says of itself already, such as the run that it has.
+        let mut props = input.forwarded_props.take().unwrap_or_else(|| json!({}));
+        props[ACTION] = json!({"userAction": action});
+        input.forwarded_props = Some(props);
         input
     }
 
@@ -277,7 +286,11 @@ impl SurfacePage {
                 Event::ActivitySnapshot(event) if event.activity_type == ACTIVITY => {
                     let messages = event.content.get(OPERATIONS).and_then(Value::as_array);
                     if let Some(messages) = messages {
-                        self.paint(&event.message_id, messages);
+                        // What a person typed into a surface that nobody has touched stays (2.3).
+                        let has_it = self.drawn.get(&event.message_id) == Some(messages);
+                        if !(has_it && is_restated(event)) {
+                            self.paint(&event.message_id, messages);
+                        }
                         painted = Some(event.message_id.clone());
                     }
                 }
@@ -305,6 +318,7 @@ impl SurfacePage {
                     }
                     self.shown = empty(&self.catalogs);
                     self.owned.clear();
+                    self.drawn.clear();
                     for activity in surfaces {
                         let messages = activity.content.get(OPERATIONS).and_then(Value::as_array);
                         self.paint(&activity.id, messages.map_or(&[][..], Vec::as_slice));
@@ -332,6 +346,7 @@ impl SurfacePage {
     /// A full paint takes the place of what the activity had.
     fn paint(&mut self, activity: &str, messages: &[Value]) {
         let mut old = self.owned.remove(activity).unwrap_or_default();
+        self.drawn.remove(activity);
         let created = messages
             .iter()
             .filter_map(|message| surface_of(message, "createSurface"));
@@ -356,6 +371,8 @@ impl SurfacePage {
                 list(&problems)
             );
         }
+        let drawn = self.drawn.entry(activity.to_owned()).or_default();
+        drawn.push(message.clone());
         let owned = self.owned.entry(activity.to_owned()).or_default();
         owned.extend(surface_of(message, "createSurface"));
         if let Some(gone) = surface_of(message, "deleteSurface") {
@@ -366,6 +383,13 @@ impl SurfacePage {
 
 fn empty(catalogs: &[Arc<Catalog>]) -> Validator {
     Validator::new(catalogs.to_vec(), ValidationConfig::forma())
+}
+
+/// Whether a full paint only says again what the thread has.
+fn is_restated(event: &ActivitySnapshotEvent) -> bool {
+    let forma = event.metadata.as_ref().and_then(|it| it.get(FORMA));
+    let version = forma.and_then(|forma| forma.get(RESTATED)?.get("version")?.as_u64());
+    version == Some(VERSION)
 }
 
 fn message(kind: &str, body: &Value) -> Value {

@@ -23,7 +23,7 @@ function removeAt(root: unknown, path: string, lists: Set<unknown[]>): void {
   if (Array.isArray(holder)) {
     lists.add(holder);
     holder[Number(last)] = undefined;
-  } else if (holder) delete holder[last];
+  } else delete holder?.[last];
 }
 
 /**
@@ -37,7 +37,7 @@ function conform(place: number, name: string, value: unknown, maxDepth: number, 
   let kept: unknown;
   const removed = new Set<string>();
   const lists = new Set<unknown[]>();
-  while (issues.length > 0) {
+  for (;;) {
     const removals = issues.flatMap(({ path, kind, expected }) => {
       const wasRemoved = removed.has(path);
       if (kind === 'variant' || (kind === 'missing' && wasRemoved)) return [parentOf(path)];

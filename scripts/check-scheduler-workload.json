@@ -83,7 +83,7 @@
         },
         {
           "id": "s12-agent-ui",
-          "label": "npm test: ag-ui, a2ui",
+          "label": "npm test: ag-ui, a2ui, a2ui-data",
           "parts": ["agent-ui"]
         }
       ]

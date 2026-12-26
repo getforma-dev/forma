@@ -35,9 +35,12 @@ const IN_PAGE: Readonly<Record<string, RegExp>> = {
   Amount: /^button\.@button$/,
   Level: /^input\.@step$/,
   Sheet: /^li\.@hidden$/,
+  // Of `@getforma/a2ui-data`: a number or a day in the person's language, and the catalog's own words with their language.
+  Figure: /^span\.a2ui-said@#text$|^p\.a2ui-figure-change@(?:#text|lang|data-direction)$|^div\.a2ui-figure@data-tone$/,
+  Table: /^span\.a2ui-(?:said|table-hint)@(?:#text|lang)$|^p\.a2ui-table-count@(?:#text|lang)$|^button\.a2ui-table-more@(?:#text|lang|hidden)$/,
 };
 /** What the first value of an `inPage` value looks like where it is not nothing. */
-const FIRST = new Set(['any', '0']);
+const FIRST = new Set(['any', '0', 'none', 'plain']);
 
 /** What a `ref` of a view writes: whether the browser has the picture, the film or the sound, and the package's own words, whose places are hidden or closed at first. */
 const BY_REF: Readonly<Record<string, RegExp>> = {
@@ -46,6 +49,8 @@ const BY_REF: Readonly<Record<string, RegExp>> = {
   AudioPlayer: /^div\.a2ui-audio-player@data-state$|^span\.@(?:hidden|lang|#text)$/,
   Modal: /^div\.a2ui-modal-trigger@(?:role|tabindex)$/,
   ChoicePicker: /^input\.@aria-label$/,
+  // The box of a table takes the focus while it scrolls, which only a browser knows.
+  Table: /^div\.a2ui-table-box@(?:tabindex|role|aria-labelledby)$/,
 };
 const spot = ({ tag, class: name, name: what }: Write): string => `${tag}.${name}@${what}`;
 const typeOf = (component: Fields | undefined): string => String(component?.component ?? '');

@@ -2,8 +2,10 @@
 //
 // The browser's own RegExp is asked only about single characters. A match is worked out for every starting place at once,
 // as sets of places in the value, in one pass over it. That says only whether the value matches, which is all `regex` asks.
-import { A2uiError } from '../engine/errors.js';
-import { MAX_REGEX_PATTERN, MAX_REGEX_VALUE } from '../engine/limits.js';
+//
+// A page loads this file with its first pattern (functions.ts). So it imports nothing: what it shared with the page
+// would be a second file that every page loads. The engine's error and its two caps are handed in.
+import type { A2uiError as EngineError } from '../engine/errors.js';
 
 /** A set of whole numbers: bit n says whether n is in it. */
 type Bits = bigint;
@@ -78,7 +80,6 @@ const MAX_SPAN = 64;
 const ENDLESS_CHOICES = 16;
 /** Plain steps are counted in runs of this length. */
 const PLAIN_RUN = 16;
-const MAX_WORK = 4 * MAX_REGEX_VALUE ** 2;
 
 const NESTED = 'NESTED_QUANTIFIER';
 const OVERLAPPING = 'OVERLAPPING_ALTERNATION';
@@ -127,9 +128,13 @@ function members(list: readonly string[], work?: (amount: number) => void): (one
   };
 }
 
-/** Throws EXPRESSION_ERROR, with the standard's word for the reason, before anything is matched. */
-export function parsePattern(pattern: string): Pattern {
-  const refuse = (reason: string): A2uiError => new A2uiError('EXPRESSION_ERROR', `Function "regex" refuses its pattern: ${reason}.`);
+/**
+ * Throws EXPRESSION_ERROR, with the standard's word for the reason, before anything is matched. What follows the
+ * pattern is the engine's own: its error, and MAX_REGEX_PATTERN and MAX_REGEX_VALUE of engine/limits.ts.
+ */
+export function parsePattern(pattern: string, A2uiError: typeof EngineError, MAX_REGEX_PATTERN: number, MAX_REGEX_VALUE: number): Pattern {
+  const MAX_WORK = 4 * MAX_REGEX_VALUE ** 2;
+  const refuse = (reason: string): EngineError => new A2uiError('EXPRESSION_ERROR', `Function "regex" refuses its pattern: ${reason}.`);
   if (pattern.length > 2 * MAX_REGEX_PATTERN || [...pattern].length > MAX_REGEX_PATTERN) throw refuse('PATTERN_TOO_LONG');
   const unsupported = refuse('UNSUPPORTED_SYNTAX');
   try {

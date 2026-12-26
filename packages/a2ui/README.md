@@ -6,6 +6,111 @@ the component catalogs it was built with. It draws all 18 components of the stan
 **Experimental and unpublished.** This package is being built in the open on its
 own 0.x line. It is not part of the coordinated Forma release.
 
+## A conversation, in one call
+
+Start here, if an agent talks with your page. Such a page needs more than a renderer: a client, the bridge between the
+two, what the server drew, a second tab, a reload in the middle of an answer, a question that waits. `conversation`
+holds all of it. The server's half is one trait,
+[`Conversation` of `forma-a2ui`](../../crates/forma-a2ui/README.md#a-conversation-in-one-trait). The whole application
+that these lines are from is [`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page).
+
+```ts
+import { hydrateWhenReady } from '@getforma/a2ui/adopt';
+import { basicCatalog } from '@getforma/a2ui/basic';
+import { askYesOrNo, conversation, tellPerson } from '@getforma/a2ui/conversation';
+
+const main = document.querySelector('main')!;
+export const talk = conversation({
+  url: '/agent',                                            // the agent's route
+  catalogs: [basicCatalog],                                 // what the page was built with
+  place: main.querySelector('[data-forma-place="list"]'),   // the element that the server filled
+  hydrate: hydrateWhenReady,                                // only for a page that arrives drawn
+  tell: tellPerson(main.querySelector('#notice')!),         // hears what became of everything
+});
+askYesOrNo(talk, main.querySelector('#question')!);         // for an agent that asks for a yes or a no
+
+// What a person says in words. The words stay in the field until the agent has them.
+const form = main.querySelector('form')!;
+const field = form.querySelector('input')!;
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  const words = field.value;
+  if ((await talk.say(words)).kind === 'done' && field.value === words) field.value = '';
+});
+```
+
+The markup of the page has three elements for it: `<div data-forma-place="list"></div>`, which is empty and outside every
+island, `<p id="notice" role="status"></p>`, and `<div id="question" role="group" aria-label="The assistant asks"></div>`.
+A press on a surface goes to the agent by itself.
+
+**The state is the server's.** The page sends none and gets none: it has the surfaces, and what the agent says. So a tab
+that is older than its thread cannot save what it shows over what another tab did: its press acts on the thread as it is,
+and the page is sent everything again.
+
+**The build of the page** names this script after the page's own entry, and needs `codeSplitting: true`:
+
+```js
+codeSplitting: true,
+entryPoints: [
+  { entry: 'src/list.tsx', outfile: 'list.js' },                      // the page, which the server draws
+  { entry: 'src/assistant.ts', outfile: 'assistant.js', ssr: false }, // the lines above
+],
+routes: { '/list': { js: ['list', 'assistant'], css: ['app'] } },
+```
+
+With `codeSplitting` what few pages need is a file of its own, which a page asks for when it needs it: what reads the
+pattern of a rule, the icons, the document of a catalog. The route then has about 63,000 bytes of agent UI code, gzip, where
+a route may have 68,500 by default, and about 67,500 with the forms of `@getforma/a2ui/approvals`. The build warns from
+61,650 on (`BUILD-819`), so it warns of this page. That is expected, and nothing is wrong. Without `codeSplitting` all of it
+is in the page's script, about 72,000 bytes, and the build stops with the same code.
+
+| Option | |
+|---|---|
+| `url`, `catalogs` | The agent's route on the page's own origin, and the catalogs that the page was built with, in any order: the server draws with its own first one |
+| `place` | The element that the server filled. It names the thread and the label, so the page does not. Give what `querySelector` gave: without an element the person is told, and nothing throws |
+| `tell` | Called with the `Outcome` of everything that was to go to the agent, also of what was not sent, and first after `conversation` has returned. `tellPerson(element)` writes a sentence for each, or write your own. It is required, so no page is silent by oversight. One that is missing all the same, or that throws, is reported to the developer and stops nothing |
+| `hydrate` | `hydrateWhenReady` of `@getforma/a2ui/adopt`, for [a page that arrives drawn](#a-page-that-arrives-drawn). A page without server drawing leaves it out, and does not carry the takeover. If a surface has a pattern, the takeover waits for the file that reads it: until `talk.opened` has settled `talk.surfaces` has none, and what is said gives `busy` |
+| `onOpenUrl` | Asked before a button of a surface opens an address, an e-mail or a call, with what will be opened: `url => new URL(url).host === location.host`. Only `true` opens it. An agent that somebody steers can put what is on the screen into an address, so set it where that matters |
+| `mediaOrigins`, `timeZone` | Where pictures, sound and films may come from, in place of the page's own origin alone, and the time zone of dates: `['https://app.example', 'https://pictures.example']`, `'Europe/Berlin'`. **A server that draws the page says the same two**, as `Setup::media_origins` and `Setup::time_zone`. With other ones the page refuses what the server drew, and draws it again |
+| `threadId`, `label` | Only for a page into whose place no server wrote them. The id is the server's, and the server has to have named the thread: `talk.open(&owner, "name").await` gives it. The label is one for all surfaces of the conversation |
+| `placeOf` | `surfaceId => element` for a surface that stands in another place: `id => (id === 'plan' ? side : undefined)` |
+| `tools` | `pageTools(registry)`, for [tools that the page runs](../ag-ui/README.md#tools-the-page-runs). Their results go back by themselves. While a person is asked for consent nothing else goes out, and an agent that calls without end is stopped after eight rounds |
+| `fetch` | A `fetch` of your own, as for a header: `(url, init) => fetch(url, { ...init, headers: { ...init?.headers, 'X-CSRF-Token': token } })` |
+
+`talk.say(words)`, `talk.answer(entries)` and `talk.send(asks, more)` are one door: one request at a time, and nothing
+while the agent waits for an answer to its question. Each gives an `Outcome`, and `tell` gets the same one.
+
+| `outcome.kind` | What became of it |
+|---|---|
+| `done` | The agent has it, and answered. With the code `NOT_FINISHED` a surface that an earlier answer began to write was taken away, because that answer never came to its end, and was not written anew. The code is there also when the agent called a tool of the page in between |
+| `busy`, `asked` | Nothing was sent: another request is under way, or the agent waits for an answer to its question |
+| `refused` | The agent got it and did not do it. `outcome.code` says why: `PRESS_REFUSED` for a button that the page should not have shown any more, or a code of your agent's own, such as `LIST_FULL` |
+| `cut` | The answer broke off, or the page ended it with `talk.client.stop()`. The agent may have done it all the same |
+| `failed` | The agent did not get it: `outcome.code` and `outcome.status` say why, where the server did, as `status === 401` when a sign-in has ended. Or it began and stopped with an error, and may have done a part: then `outcome.result.status` is `failed`, with a code such as `REPLY_FAILED`, `STATE_NOT_SHOWN` or `THREAD_NOT_SAVED` |
+| `waiting`, `behind` | While the conversation opens: a run of another page is open and this one asks again; the thread did not come, so the page may not show everything. |
+| `missing` | Something of the page is not there: a surface that the server drew is not live, or the page names no thread. Also later, when the file that reads the pattern of a rule does not come: a right value is then marked as wrong until the page is loaded again |
+
+`TOO_LARGE` and `STATE_NOT_KEPT` come as `failed` when the agent's code passed the error of `turn.show()` on, which is the usual
+`turn.show().await?`, and as `refused` when it went on after it. Nothing was changed either way.
+
+`outcome.result` is what the client gave, when a request went out. `talk.opened` settles when the page has what its
+document did not bring. What a person typed is never lost to any of it: a field keeps its words through a refused
+press, a request that failed and an answer that emptied it meanwhile. In a surface that a model wrote every field does, until a
+model draws that surface anew. In one that your own `screen` makes, build it with `send_data_model()`: then `screen` has what
+was typed.
+
+| | |
+|---|---|
+| `tellPerson(element, words?)` | One sentence in `element` for each outcome, and nothing after `done` but that an earlier answer was not finished. Each code of the two crates has a sentence, and only what may work the next time says "try again". After an error in the middle of a run it says to look at the page first. The same sentence twice changes nothing, so a screen reader says it once. The sentence is scrolled into view, because the surface may be longer than the window. Replace any of them: `{ missing: 'The list cannot be used right now.', codes: { LIST_FULL: 'The list is full.' } }`. A page that says everything itself leaves it out, and does not carry it |
+| `askYesOrNo(talk, element, words?)` | Draws what the agent stopped to ask, with two buttons, scrolls it into view and has it read out. The focus goes to it from a button of a surface, from the question before it and from nowhere, and never out of a field. When the agent is done and asks nothing more, it goes back to where the person was, or stays with `element` where that is gone. It takes no press for half a second after the question came, so a double click never answers the next one. When the time of a question is over it says so and leaves only the no. For any other question: `renderInterrupts(mirror(talk.client.store, selectAnswerable), element, { catalog, answer: async entries => (await talk.answer(entries)).result })`, [below](#when-the-agent-asks) |
+| Words beside the surface | `talk.client.store.subscribe(() => draw(selectMessages(talk.client.store)))`, with `selectMessages` of `@getforma/ag-ui`. They come back with the thread when the page is loaded again |
+| What the document did not bring | The place says when the thread has more than the document shows: a run that is open, a question, words, a surface that a model wrote. The page then asks for its thread before anything else goes out |
+| An application that has outgrown it | `talk.client`, `talk.processor`, `talk.bridge` and `talk.surfaces` are the parts that the conversation uses, and the rest of this file is about them. `talk.send({ paint: true })` asks for the screen as it is |
+| `talk.dispose()` | Lets go of everything: the open run, a wait, the surfaces. Nothing is sent after it |
+| Bytes | 1,840 gzip for `conversation` on a page that has the same parts by hand, 940 for `tellPerson`, 580 for `askYesOrNo`, and 1,538 for `pageTools` on a page that calls it. A page that does not import the entry pays nothing |
+
+The rest of this file is the parts, for a page that needs only some of them or wants one in its own hands.
+
 | Entry | What it is | Today |
 |---|---|---|
 | `@getforma/a2ui` | The engine and the renderer | Works |
@@ -15,7 +120,8 @@ own 0.x line. It is not part of the coordinated Forma release.
 | `@getforma/a2ui/views.json` | The compiled views of those components, for a server. The Forma build copies them, and no page loads them | Works |
 | `@getforma/a2ui/ag-ui` | A2UI carried by an AG-UI run | Works |
 | `@getforma/a2ui/approvals` | The questions of an agent that stops to ask, as forms | Works |
-| `@getforma/a2ui/adopt` | `hydrateSurfaces`, for a page whose surfaces a server drew into the first HTML | Works. [The server's half](../../crates/forma-a2ui/README.md#write-a-surface-into-the-first-response) is in `forma-a2ui` |
+| `@getforma/a2ui/adopt` | `hydrateWhenReady`, for a page whose surfaces a server drew into the first HTML | Works. [The server's half](../../crates/forma-a2ui/README.md#write-a-surface-into-the-first-response) is in `forma-a2ui` |
+| `@getforma/a2ui/conversation` | [`conversation`](#a-conversation-in-one-call), with `tellPerson`, `askYesOrNo` and `pageTools`. The only entry that loads `@getforma/ag-ui` | Works |
 | `@getforma/a2ui/define` | The words a catalog of your own components is declared in. For a build, in Node | Works |
 | `@getforma/a2ui/build` | `writeCatalog`: the document, types, page, server notes and model instructions of a declared catalog. For a build, in Node | Works |
 | `@getforma/a2ui/inspector` | A panel for development, beside your page: events, messages, surfaces, problems, and a replay of each run. Not in a production build | Works |
@@ -100,6 +206,24 @@ renderSurfaces(processor, main, { mediaOrigins: [location.origin, 'https://media
 
 A page from `forma-server` allows pictures of its own origin, and no sound or film: a route names their sources with
 `PolicyExtensions::media_src`.
+
+A button of the agent may open a complete `http` or `https` address, an e-mail with `mailto:` or a phone number with `tel:`,
+when a person presses it. An e-mail may name recipients, a subject and a text, and nothing else. The page reads the subject
+and the text and encodes them anew, because [some mail programs](https://nvd.nist.gov/vuln/detail/CVE-2022-4055) would read
+a comma or a quote as the start of another field, such as a file to add. In both, a percent sign is written `%25` and an `&`
+is written `%26`. To see each address before it opens, or to refuse it, pass `onOpenUrl`. Only `true` opens it:
+
+```ts
+new MessageProcessor({ catalogs: [basicCatalog], onOpenUrl: url => !/^tel:/i.test(url) });
+```
+
+`conversation` takes the same option.
+
+The hook gets the address that will be opened, letter for letter. The scheme is as the agent wrote it, so it may come in
+capitals.
+
+Every address opens in a new window, so your page is never left. For an e-mail or a call some browsers leave that window
+behind as an empty tab.
 
 ## How it looks
 
@@ -492,7 +616,7 @@ it('the agent hears what was typed when the button is pressed', async () => {
 | `drawSurface(catalogs, surface, options)` | One whole surface, from the members of a `createSurface`. The first catalog is the one that a component means when it names none |
 | `openScreen(catalogs, options)` | A page without a surface, for messages that you `send` yourself, as they came or piece by piece |
 | `options` | Those of `MessageProcessor` and `renderSurfaces`, such as `locale`, `now` and `mediaOrigins`, and `host`, the element to draw in |
-| `screen.send(...messages)`, `write(path, value)` | The agent speaks again, or changes the data |
+| `screen.send(...messages)`, `write(path, value)` | The agent speaks again, or changes the data. A page loads what reads a pattern with its first pattern, and judges such a rule a moment after it has drawn. These wait for that file, as `drawSurface` does, so a test reads what a person finds when the page is ready |
 | `screen.element(id)`, `data(path)`, `tree()` | What a person sees, what the page holds, and every component with what became of it. Of several with one id, say which: `element('row', { index: 1 })`, `{ surfaceId: 'orders' }` |
 | `screen.actions()` | What the page would tell the agent, the oldest first |
 
@@ -568,7 +692,9 @@ inspector. To give the same run to your whole page, with its client, take
 
 **Your whole page** is tested with an agent that you write down, `scriptAgent` of the same entry. `paint(messages)` makes the
 event that carries a surface. The page here is the one of [the section above](#carry-it-on-ag-ui), which exports its `views`
-so that the test can take them away:
+so that the test can take them away. Such a page draws as a real one does, and nothing in it waits for a file. If a
+surface has a rule or a value with a pattern, load what reads one before the page: `await basicCatalog.functions.regex?.load?.()`.
+Without that line a button with such a rule is still held back when the test presses it:
 
 ```ts
 // page.test.ts, beside page.ts
@@ -641,15 +767,19 @@ The conversation stays as it is. A reload after Back shows the surface that the 
 
 A server can write a surface into the first HTML: its frame, the elements of its components, and beside them one block
 of JSON with the messages that paint it ([the design](../../docs/design/agent-ui/SSR.md)). A person then sees the surface
-before any script has run. `hydrateSurfaces` takes those nodes over. It makes none of them again, so the focus, the
+before any script has run. `hydrateWhenReady` takes those nodes over. It makes none of them again, so the focus, the
 cursor and a film that plays stay as they are, and what a person typed meanwhile is typed again.
 
-Call it once, in place of `renderSurfaces`, before the first run. This is the whole page:
+[`conversation`](#a-conversation-in-one-call) does this with one option, `hydrate: hydrateWhenReady`, and with a state
+that the server keeps. What follows is the same page written with the parts, for an application that holds its state in
+the page and sends it with each request.
+
+Call it once, in place of `renderSurfaces`, before the first run. This is the whole script of the page:
 
 ```ts
 import { activities, createAgUiClient, interrupts, selectInterrupts, selectState, snapshots, state, text, type RunRequest } from '@getforma/ag-ui';
 import { MessageProcessor } from '@getforma/a2ui';
-import { hydrateSurfaces } from '@getforma/a2ui/adopt';
+import { hydrateWhenReady } from '@getforma/a2ui/adopt';
 import { createSurfaceBridge, type BridgeRequest } from '@getforma/a2ui/ag-ui';
 import { basicCatalog } from '@getforma/a2ui/basic';
 
@@ -659,8 +789,9 @@ const processor = new MessageProcessor({ catalogs: [basicCatalog] });
 const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state(), interrupts()] });
 const bridge = createSurfaceBridge(processor);
 
-// Takes over each surface that the server drew into <main>, and draws the ones that arrive later.
-const surfaces = hydrateSurfaces(processor, main, { label: 'Reports assistant' });
+// Takes over each surface that the server drew into <main>, and draws the ones that arrive later. The server worked out
+// each pattern, and the page loads what reads one. So a surface with a pattern waits for that file, and no other does.
+const surfaces = await hydrateWhenReady(processor, main, { label: 'Reports assistant' });
 // The bridge learns what the server painted, so the first run keeps these nodes.
 for (const { paint } of surfaces.served) if (paint) bridge.served(paint);
 // One thread has one state, so any of its surfaces names the state they were drawn from.
@@ -710,7 +841,7 @@ async function recover() {
   if (selectInterrupts(client.store).length === 0 && (isMissing() || !bridge.trusted())) await run({ paint: true });
   isBehind = false;
 }
-void recover(); // not awaited: an open run may take minutes, and the islands of the page start meanwhile
+void recover(); // not awaited: an open run may take minutes
 ```
 
 [`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page) is a whole application with this page: its build, the server
@@ -722,7 +853,7 @@ open before the page was loaded: [draw it](#when-the-agent-asks) as on any page.
 | `refusal` | What happened | On the page |
 |---|---|---|
 | none | Every node of the server was kept | The server's nodes, now live |
-| `html` | The page would have drawn something else: another value, key or element. Core says which rule on the console | The page's own drawing, in the frame's place, in the same turn |
+| `html` | The page would have drawn something else: another value, key or element. Core says which rule on the console. `hydrateSurfaces`, the same without the wait, gives this for a surface with a pattern | The page's own drawing, in the frame's place, in the same turn |
 | `settings` | The server drew with another language, time zone or list of `mediaOrigins` than the page has | The same |
 | `messages` | The engine refused the paint, as it refuses one in a stream: a catalog the page was not built with, or a surface that events brought first | What the engine holds, in the frame's place. If it holds nothing, the frame stays and is `inert` |
 | `block`, `version` | The block is missing, is no JSON, has more than 1,048,576 bytes, or is of another version | The frame stays and is `inert`: it can be read and not used |
@@ -730,10 +861,11 @@ open before the page was loaded: [draw it](#when-the-agent-asks) as on any page.
 
 | | |
 |---|---|
-| The page needs an island | Whatever it does. The build gives a page without one no script, and says no more than `no interactive region`: the surface is then shown and never becomes live |
-| Its size | A page with an island and a surface fits. With `renderInterrupts` it has about 72,700 bytes gzip of agent UI code, where a page may have 68,500, and `@getforma/build` stops with `BUILD-819`. Allow it for the route: `sizeBudgets: { version: 1, routes: { '/reports': { agentUi: { error: 74_000 } } } }` |
+| The page needs its script | An entry of its own with `ssr: false`, named after the page's in the build: `js: ['reports', 'assistant']`. The page needs no island. A script that only the page's entry imports is not sent, and the surface is then shown and never becomes live. The build warns of a page that has a place for a surface and no script |
+| Its size | With `codeSplitting: true` in its build a page with this script fits, and with `renderInterrupts` too: about 59,400 and 64,700 bytes gzip of agent UI code, where a page may have 68,500. Without it all of that is in one script, about 68,800 and 73,800 bytes, and `@getforma/build` stops with `BUILD-819` |
+| An island beside the surface | Allowed. The page's own entry is then sent too, and with `codeSplitting: true` the two share one copy of `@getforma/core`: about 28,600 bytes gzip, of the 31,000 that a page with an agent may have. Without it each has a copy of its own, about 52,300 together, and the build stops |
 | `threadId` | One of each person's own, never a constant. A page that stays open while somebody else signs in sends its state under the new cookie. The server refuses a thread that is not theirs |
-| Where to call it | In the page's entry, or in a `ref` or an effect. Never in the body of a component, and not for an element that is an island itself |
+| Where to call it | In the page's script, or in a `ref` or an effect of an island. Never in the body of a component, and not for an element that is an island itself |
 | `host` | The element whose children the frames are, or a function that gives that element for a surface id. A frame anywhere else is not looked at |
 | How many | An engine holds 32 surfaces, so a document brings no more. The engine refuses the 33rd as it would in a stream |
 | What a person did before | A text, a choice, a check box and a slider are entered again, and each component hears it as it hears a person. A press is lost: nothing listened yet. A word that an input method was still composing stays as the letters it had |
@@ -772,6 +904,8 @@ npm pack --pack-destination <application>/vendor -w packages/ag-ui -w packages/a
 cd <application>
 npm install @getforma/core ./vendor/getforma-ag-ui-0.1.0.tgz ./vendor/getforma-a2ui-0.1.0.tgz
 ```
+
+For tables and figures [`@getforma/a2ui-data`](../a2ui-data/README.md#use-it-before-the-first-release) is a third archive.
 
 [A page that arrives drawn](#a-page-that-arrives-drawn), and a catalog of your own, need `catalogs` in your build, which the released
 `@getforma/build` does not have. Pack the build and the compiler of the same commit too:

@@ -9,6 +9,8 @@ export interface Step {
   /** The subagent whose step it is. The agent's own steps have none. */
   readonly subagentRunId?: string;
   readonly open: boolean;
+  /** The run failed before this step had finished. Every step that was open then has it, also one that did not cause the failure. */
+  readonly unfinished?: true;
   readonly metadata?: Metadata;
 }
 
@@ -29,10 +31,11 @@ const STEPS: EventFamily<readonly Step[]> = {
     if (event.type === 'STEP_STARTED') {
       const { stepName: name, subagentRunId, metadata } = event;
       draft.state = [...draft.state, present({ name, subagentRunId, open: true, metadata })];
-    } else if (event.type === 'STEP_FINISHED' || event.type === 'RUN_ERROR') {
+    } else if (event.type === 'STEP_FINISHED') {
+      draft.state = draft.state.map(step => (step.open && isOf(step, event) ? { ...step, open: false } : step));
+    } else if (event.type === 'RUN_ERROR') {
       // The end of a run that failed closes every step.
-      const closes = (step: Step) => step.open && (event.type === 'RUN_ERROR' || isOf(step, event));
-      draft.state = draft.state.map(step => (closes(step) ? { ...step, open: false } : step));
+      draft.state = draft.state.map(step => (step.open ? { ...step, open: false, unfinished: true } : step));
     }
   },
   reset(draft) {

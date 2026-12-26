@@ -2,7 +2,7 @@
 import type { Schema } from '../../../shared/check.js';
 import { parseRecording } from '../../../shared/recording.js';
 import { PERMISSIVE_VALIDATION } from '../engine/validation.js';
-import { drawn, openScreen, type TestScreen, type ScreenOptions } from './screen.js';
+import { drawn, loading, openScreen, type TestScreen, type ScreenOptions } from './screen.js';
 
 /** One change of the page. What it means is in inspector/engine.ts. */
 interface Action { readonly message?: unknown; readonly end?: string; readonly surfaceId?: string; readonly refused?: boolean }
@@ -35,6 +35,7 @@ export async function drawRecording(text: string, catalogs: Parameters<typeof op
     onOpenUrl: () => false, ...options, validation: PERMISSIVE_VALIDATION, now: () => new Date(clock), ...(locale !== undefined && { locale }), ...(timeZone !== undefined && { timeZone }),
   });
   const { processor } = screen;
+  await loading(processor);
   const act = (actions: readonly Action[]): void => {
     let messages: unknown[] = [];
     // The messages between two ends reached the page at once.
