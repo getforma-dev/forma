@@ -193,20 +193,16 @@ Everything is made once, before the server listens:
         catalogs: &[CATALOG],
         manifest: &assets::asset::<Assets>("manifest.json").map_err(io::Error::other)?,
         file: &|file| assets::asset_bytes::<Assets>(file).map(|bytes| bytes.to_vec()),
-        page: &|ctx| list.render(&List {}, ctx),
+        page: &|ctx| Ok(list.render(&List {}, ctx)?),
         places: &["list"],
         origin,
         path: "/list",
-        // Pictures from this origin alone, and days as they are written. The page says neither, which is the same.
-        media_origins: None,
-        time_zone: None,
         label: "Assistant",
-        label_of: None,
         locale: "en",
         // Here anybody may load the page, and each new visitor is a thread in memory. Sign people in, or keep
         // the threads where they expire.
         endpoint: RunEndpoint::new(MemoryThreadStore::new()),
-        policy: DefaultTrustPolicy::new(),
+        options: Options::default(),
     };
     let talk = Conversations::new(Shop::default(), setup).map_err(io::Error::other)?;
 ```
@@ -222,11 +218,12 @@ Everything is made once, before the server listens:
 | `catalogs`, `manifest`, `file` | The catalog documents, the one of the surfaces first, and the build's manifest and files, in which the compiled views are found and held to their digests. [The build](#in-a-page-of-forma-server) writes them with `ssr: true` and `catalogs: ['@getforma/a2ui/basic']` |
 | `page`, `places` | The page is rendered once with every place filled, so a place that its markup does not have stops the server before it listens. The first place is the conversation's own |
 | `origin`, `path` | Your public origin and the path of the page, from your configuration and never from a request |
-| `media_origins`, `time_zone` | Where pictures, sound and films may come from, and the time zone in which dates are shown. `None` is your `origin` alone, and dates as they are written. **The page says the same two** to `conversation`, as `mediaOrigins: ['https://app.example', 'https://pictures.example']` and `timeZone: 'Europe/Berlin'`. With other ones it refuses what the server drew, and draws it again itself. Your content security policy has to allow such an origin too |
 | `label`, `locale` | What the page calls the frame around a surface, and its language. The page's script reads the label from the document |
-| `label_of` | The label of one surface, by its id, for surfaces that stand beside each other: `Some(\|id\| (id == "plan").then(\|\| "Your plan".to_owned()))`. Where it gives `None`, `label` holds. **The page says the same** to `conversation`, as `labelOf`. A page that does not writes the one label over yours when its script runs, and keeps the rest of the frame |
 | `endpoint` | `RunEndpoint::new(store)` of `forma-ag-ui`, with its budget, its audit log and its limits. The threads are in its store |
-| `policy` | What else a page may send, such as the result of a tool that it runs: `DefaultTrustPolicy::new()` for nothing |
+| `options` | What few applications set: `Options::default()`, or `Options { time_zone: Some("Europe/Berlin"), ..Options::default() }`. It has the four below. **The page says the same of the first three** to `conversation`, as `mediaOrigins`, `timeZone` and `labelOf`. By default neither says anything of them, which is the same |
+| `options.media_origins`, `options.time_zone` | Where pictures, sound and films may come from, and the time zone in which dates are shown. The default is your `origin` alone, and dates as they are written. A list names your own origin too: `Some(&["https://app.example", "https://pictures.example"])`. A page that says other ones refuses what the server drew, and draws it again itself. Your content security policy has to allow such an origin too |
+| `options.label_of` | The label of one surface, by its id, for surfaces that stand beside each other: `Some(\|id\| (id == "plan").then(\|\| "Your plan".to_owned()))`. Where it gives `None`, `label` holds. A page that does not say the same writes the one label over yours when its script runs, and keeps the rest of the frame |
+| `options.policy` | What else a page may send, such as the result of a tool that it runs: `DefaultTrustPolicy::new().allow_page_tool(..)`. The default is nothing |
 
 The build names the script of the page after the page's own entry, `js: ['list', 'assistant']`, and needs
 `codeSplitting: true`. A page then loads what few pages need when it needs it, such as what reads the pattern of a rule.

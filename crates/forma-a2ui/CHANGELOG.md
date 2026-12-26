@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-- `Setup::label_of`: the label of one surface, by its id, as `labelOf` of the page has it. Each `Setup` has to name it, `None` for one label (FORMA-629).
+- **What few applications set is in `Setup::options`** (FORMA-634): `media_origins`, `time_zone`, `label_of` and `policy`. Write `options: Options::default()`, or `Options { time_zone: Some("Europe/Berlin"), ..Options::default() }`.
+- **`Setup::page` gives `Result<PageResponse, Box<RenderError>>`** (FORMA-634): `page: &|ctx| Ok(page.render(&Home {}, ctx)?)`. Clippy of Rust 1.97 called the error of the closure too large, and so whoever copied the line was told of a mistake.
+- `Options::label_of`: the label of one surface, by its id, as `labelOf` of the page has it (FORMA-629).
 - The first HTML has the `weight` of a `Table` and a `Figure` of Forma Data, as it has that of a component of the Basic Catalog. The model kit no longer tells a model that the two take none (FORMA-620).
 - A drawing that places less than the screen still shows says so to the developer: `valid, without data: Table.data "/app/parcels"`. `Attempt::without_data` names each component, its setting and the name under `/app`. Nothing is refused, and the model is not told (FORMA-621). A path in a text of `formatString`, as `${/app/total}`, counts like a binding. So a model that writes one to data that is not there is refused, as it was for a binding. The feature `agent` turns on `eval` for it, which reads such a text.
 - The log line of a refused answer says where its first problem is: `refused ["VALIDATION_FAILED"] in Button.action`. `Attempt::place` has it. It holds names of the catalogs alone, and never an id, a key, a value or a name that the model made up (FORMA-627).

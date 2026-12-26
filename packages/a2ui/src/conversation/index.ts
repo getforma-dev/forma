@@ -65,9 +65,9 @@ export interface ConversationOptions {
   hydrate?: Draw;
   /** Asked before a button of a surface opens an address, an e-mail or a call. Only `true` opens it. As for `MessageProcessor`. */
   onOpenUrl?(url: string): boolean;
-  /** Where pictures, sound and films may come from, in place of the page's own origin alone. As `Setup::media_origins` of the server that drew the page: it refuses what was drawn with another list, and draws it again. */
+  /** Where pictures, sound and films may come from, in place of the page's own origin alone. As `Options::media_origins` of the server that drew the page: it refuses what was drawn with another list, and draws it again. */
   mediaOrigins?: readonly string[];
-  /** The time zone of dates, such as `Europe/Berlin`. As `Setup::time_zone` of the server that drew the page. */
+  /** The time zone of dates, such as `Europe/Berlin`. As `Options::time_zone` of the server that drew the page. */
   timeZone?: string;
   /** For a surface that stands elsewhere than in `place`: its element. */
   placeOf?(surfaceId: string): Element | undefined;
@@ -75,7 +75,7 @@ export interface ConversationOptions {
   threadId?: string;
   /** What the application calls the frame around each surface: one name for all. A served place brings the one that its server drew with. */
   label?: string;
-  /** The label of one surface, by its id. Where it gives nothing, `label` holds. As `Setup::label_of` of the server that drew the page: the page writes its own over another. */
+  /** The label of one surface, by its id. Where it gives nothing, `label` holds. As `Options::label_of` of the server that drew the page: the page writes its own over another. */
   labelOf?(surfaceId: string): string | undefined;
   /** The tools that the page runs: `pageTools(registry)`. */
   tools?: PageTools;

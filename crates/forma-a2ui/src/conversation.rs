@@ -964,37 +964,49 @@ pub struct Setup<'a> {
     pub file: &'a dyn Fn(&str) -> Option<Vec<u8>>,
     /// Renders the page once with the context that it is given, as the page's handler does. It is called before
     /// the server listens, with every place filled: a place that the page's markup does not have stops the server
-    /// here, and no request.
-    pub page: &'a dyn Fn(&RenderCtx) -> Result<PageResponse, RenderError>,
+    /// here, and no request. For a [`PageHandle`](forma_server::PageHandle): `&|ctx| Ok(page.render(&Home {}, ctx)?)`.
+    pub page: &'a dyn Fn(&RenderCtx) -> Result<PageResponse, Box<RenderError>>,
     /// The names of the places in the page's markup that surfaces stand in:
     /// `<div data-forma-place="NAME"></div>`, outside every island. The first one is the conversation's own.
     pub places: &'a [&'static str],
     /// Your public origin, from your configuration and never from a request.
     pub origin: &'a str,
-    /// Where pictures, sound and films may come from. `None` is `origin` alone, as on a page that says nothing. A list
-    /// stands in its place, so it names `origin` too if media come from there. **The page has to say the same list**, as
-    /// `mediaOrigins` of `conversation`: with another one it draws the surfaces again itself. The browser also asks the
-    /// `img-src` and `media-src` of your content security policy.
-    pub media_origins: Option<&'a [&'a str]>,
     /// The path of the page. A relative address of media continues it.
     pub path: &'a str,
     /// What the application calls the frame around a surface. The page reads it from the document.
     pub label: &'a str,
-    /// The label of one surface, by its id, for surfaces that stand beside each other: a person who does not see the page
-    /// tells one from the other by it. Where it gives `None`, `label` holds. **The page has to say the same**, as
-    /// `labelOf` of `conversation`: it writes its own label over another.
-    pub label_of: Option<fn(&str) -> Option<String>>,
     /// The language of the page.
     pub locale: &'a str,
-    /// The time zone in which a date with a time is shown, such as `Europe/Berlin`. `None` shows it as it is written.
-    /// **The page has to say the same**, as `timeZone` of `conversation`.
-    pub time_zone: Option<&'a str>,
     /// The endpoint of the agent's route, with the store of the threads: `RunEndpoint::new(store)`, and its
     /// budget, its audit log, its limits. Each visitor is a thread: keep them where they expire, or sign people in.
-    /// Its policy is set here, from `policy`.
+    /// Its policy is set here, from [`Options::policy`].
     pub endpoint: RunEndpoint,
-    /// What else a page may send, such as the results of the tools that it runs: `DefaultTrustPolicy::new()` for
-    /// nothing. The surfaces are let in already, and the state of a page is never read.
+    /// What few applications set: `Options::default()` for none of it.
+    pub options: Options<'a>,
+}
+
+/// What few applications set, for [`Setup::options`]. Name what you set, and leave the rest:
+/// `Options { time_zone: Some("Europe/Berlin"), ..Options::default() }`.
+///
+/// **The page has to say the same as the first three**, in the options of `conversation` of
+/// `@getforma/a2ui/conversation`. Neither says anything of them by default, which is the same.
+#[derive(Default)]
+#[allow(missing_debug_implementations, clippy::exhaustive_structs)]
+pub struct Options<'a> {
+    /// Where pictures, sound and films may come from. `None` is [`Setup::origin`] alone. A list stands in its place, so
+    /// it names your own origin too if media come from there. The page has it as `mediaOrigins`: with another list it
+    /// draws the surfaces again itself. The browser also asks the `img-src` and `media-src` of your content security
+    /// policy.
+    pub media_origins: Option<&'a [&'a str]>,
+    /// The time zone in which a date with a time is shown, such as `Europe/Berlin`. `None` shows it as it is written.
+    /// The page has it as `timeZone`.
+    pub time_zone: Option<&'a str>,
+    /// The label of one surface, by its id, for surfaces that stand beside each other: a person who does not see the page
+    /// tells one from the other by it. Where it gives `None`, and where there is none, [`Setup::label`] holds. The page
+    /// has it as `labelOf`: it writes its own label over another.
+    pub label_of: Option<fn(&str) -> Option<String>>,
+    /// What else a page may send, such as the results of the tools that it runs. The default is nothing.
+    /// The surfaces are let in already, and the state of a page is never read.
     pub policy: DefaultTrustPolicy,
 }
 
@@ -1107,9 +1119,10 @@ impl<C: Conversation> Conversations<C> {
         let filled = setup.places.iter().fold(RenderCtx::new(), |ctx, place| {
             ctx.with_place(*place, RawHtml::trusted(String::new()))
         });
-        (setup.page)(&filled).map_err(|error| StartError::Page(Box::new(error)))?;
+        (setup.page)(&filled).map_err(StartError::Page)?;
         let own = [setup.origin];
-        let media_origins = setup.media_origins.unwrap_or(&own);
+        let options = setup.options;
+        let media_origins = options.media_origins.unwrap_or(&own);
         let app = Arc::new(app);
         let store = Watched {
             app: Arc::clone(&app),
@@ -1117,7 +1130,7 @@ impl<C: Conversation> Conversations<C> {
         };
         let endpoint = setup.endpoint.with_store(store);
         let endpoint = endpoint
-            .policy(allow_surfaces(setup.policy))
+            .policy(allow_surfaces(options.policy))
             .state_from_thread();
         Ok(Self {
             app,
@@ -1127,12 +1140,12 @@ impl<C: Conversation> Conversations<C> {
             views: drawn_with.into(),
             drawn_for: Arc::new(Page {
                 locale: setup.locale.to_owned(),
-                time_zone: setup.time_zone.map(str::to_owned),
+                time_zone: options.time_zone.map(str::to_owned),
                 media_origins: media_origins.iter().map(|&it| it.to_owned()).collect(),
                 label: setup.label.to_owned(),
                 address: Some(format!("{}{}", setup.origin, setup.path)),
             }),
-            label_of: setup.label_of,
+            label_of: options.label_of,
             places: setup.places.into(),
             drawing: Arc::new(Semaphore::new(DRAWN_AT_ONCE)),
         })

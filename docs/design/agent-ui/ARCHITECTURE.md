@@ -2045,7 +2045,8 @@ impl<C: Conversation> Conversations<C> {
     pub async fn run(&self, request: RunRequest<C::Owner>) -> Result<RunStream, Rejection>;
     pub fn endpoint(&self) -> &RunEndpoint;   pub fn app(&self) -> &C;   pub fn catalogs(&self) -> &[Arc<Catalog>];
 }
-pub struct Setup<'a> { pub catalogs, pub manifest, pub file, pub page, pub places, pub origin, pub media_origins, pub path, pub label, pub label_of, pub locale, pub time_zone, pub endpoint, pub policy }
+pub struct Setup<'a> { pub catalogs, pub manifest, pub file, pub page, pub places, pub origin, pub path, pub label, pub locale, pub endpoint, pub options }
+pub struct Options<'a> { pub media_origins, pub time_zone, pub label_of, pub policy }   // Default. The page has to say the same as the first three
 impl<C: Conversation> Turn<'_, C> {   // pub: owner, state, entered, input, page, run, surfaces
     pub fn thread(&self) -> &str;   pub fn said(&self) -> Option<&str>;   pub fn pressed(&self, name: &str) -> Option<&DecodedAction>;   pub fn refused(&self) -> Option<&ActionError>;
     pub async fn show(&mut self) -> Result<(), Failed>;   pub async fn say(&mut self, words: impl Into<String>) -> Result<(), Failed>;
