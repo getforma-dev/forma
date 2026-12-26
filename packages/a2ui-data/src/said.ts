@@ -37,8 +37,9 @@ export function decimals(value: number): number {
   const [, places = '', power = 0] = /\.(\d*?)0*e(.+)$/.exec(value.toExponential(14)) ?? [];
   return Math.max(0, places.length - Number(power));
 }
-/** Whether two numbers are written alike. Every whole number is written in full. */
-export const alike = (one: number, other: number): boolean => one === other || (!Number.isInteger(one) && one.toPrecision(15) === other.toPrecision(15));
+/** Whether two numbers are alike in 15 digits. Two whole numbers have to be equal, because each is written in full. */
+export const alike = (one: number, other: number): boolean =>
+  one === other || (![one, other].every(Number.isInteger) && one.toPrecision(15) === other.toPrecision(15));
 
 /**
  * Makes one. In `kept` it keeps the formats it has made, because a table asks for the same one in every cell and

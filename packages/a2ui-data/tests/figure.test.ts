@@ -44,8 +44,14 @@ describe('a figure', () => {
     expect(shown({ value: 10_004, previous: 10_000, period: 'week 49', good: 'up' })).toMatchObject({ change: `up 0.04% from ${apart('week 49')} (10,000)`, tone: 'good' });
     expect(shown({ value: 48_210, previous: 48_209 })).toMatchObject({ change: 'up 0.002% from 48,209' });
     expect(shown({ value: 96.24, unit: 'percent', previous: 96.2 })).toMatchObject({ change: 'up 0.04 points from 96.2%' });
-    // Two numbers that differ only by what a computer adds are written alike, and are the same.
+    // Two numbers that differ only by what a computer adds are the same, whichever of them is whole.
     expect(shown({ value: 0.3, previous: 0.1 + 0.2, good: 'up' })).toMatchObject({ change: 'no change from 0.3', direction: 'same', tone: 'plain' });
+    for (const [value, previous] of [[100, 99.99999999999999], [99.99999999999999, 100]]) {
+      expect(shown({ value, previous, good: 'up' })).toMatchObject({ said: '100', change: 'no change from 100', direction: 'same', tone: 'plain' });
+    }
+    // The last of 15 digits still counts, on either side of a whole number.
+    expect(shown({ value: 100, previous: 99.9999999999999 }).direction).toBe('up');
+    expect(shown({ value: 99.9999999999999, previous: 100 }).direction).toBe('down');
     expect(shown({ value: 9_007_199_254_740_991, previous: 9_007_199_254_740_990 })).toMatchObject({ said: '9,007,199,254,740,991', direction: 'up' });
     // A change without an end is a direction.
     expect(shown({ value: 1e308, previous: -1e308 }).change).toMatch(/^up from -1/);

@@ -15,7 +15,7 @@ export function Figure(props: FigureProps) {
 }
 
 type Direction = 'up' | 'down' | 'same' | 'none';
-/** Which way the number went. It comes from the two numbers and from nothing else, so it cannot disagree with them. Two that are written alike are the same. */
+/** Which way the number went. It comes from the two numbers and from nothing else, so it cannot disagree with them. Two that are alike in 15 digits are the same, and two whole ones only when they are equal. */
 const directionOf = ({ figure: { value, previous } }: FigureProps): Direction =>
   (value === undefined || previous === undefined ? 'none' : alike(value, previous) ? 'same' : value > previous ? 'up' : 'down');
 
