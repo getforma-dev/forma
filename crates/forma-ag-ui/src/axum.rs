@@ -205,10 +205,15 @@ impl RunEndpoint {
     }
 
     /// Makes the state the server's. Each run starts from the state that the thread
-    /// has, and only a run changes it. **What a request carries as `state` is not
-    /// read**: not checked, not compared, not kept. So a page that is older than its
-    /// thread, such as a second tab, cannot save its state over a newer one, and
-    /// there is no bound to set for what a page may send.
+    /// has, and only a run changes it, with [`Run::save_state`]. **What a request
+    /// carries as `state` is not read**: not checked, not compared, not kept. So a page
+    /// that is older than its thread, such as a second tab, cannot save its state over a
+    /// newer one, and there is no bound to set for what a page may send.
+    ///
+    /// **No page gets the state either**, not from a run and not with a replay. A run
+    /// that sends a `STATE_SNAPSHOT` or a `STATE_DELTA` all the same is refused with
+    /// [`ThreadSinkError::WhoseState`](crate::ThreadSinkError::WhoseState). What a page
+    /// has to know, send it in an event of your own.
     ///
     /// Without the state, the page has another way to say that it has what the
     /// thread's last run left: it names that run in
@@ -218,6 +223,14 @@ impl RunEndpoint {
     #[must_use]
     pub fn state_from_thread(mut self) -> Self {
         self.state_from_thread = true;
+        self
+    }
+
+    /// Sets the store, in place of the one that it was made with: for one that stands
+    /// around it ([`store`](Self::store)), such as one that says each failure in a log.
+    #[must_use]
+    pub fn with_store(mut self, store: impl ThreadStore + 'static) -> Self {
+        self.store = Arc::new(store);
         self
     }
 
@@ -570,7 +583,8 @@ impl<O: Owner> RunRequest<O> {
             admitted.state = state.clone();
         }
         let last_state = thread.state().cloned();
-        let is_stale = endpoint.state_from_thread && !follows_last;
+        let state_is_servers = endpoint.state_from_thread;
+        let is_stale = state_is_servers && !follows_last;
         let page_is_current = !is_behind && !thread.is_cut() && !is_stale;
         let input = |thread: &Thread, admitted: Admitted| TrustedInput {
             thread_id: ids.thread_id.clone(),
@@ -588,7 +602,7 @@ impl<O: Owner> RunRequest<O> {
             kept: thread.all_kept().clone(),
             last_state,
             page_is_current,
-            page_has_state: !is_stale,
+            state_is_servers,
             audit: None,
         };
         if is_replay {
@@ -597,7 +611,7 @@ impl<O: Owner> RunRequest<O> {
                 input: input(&thread, admitted),
                 ids,
                 dropped: None,
-                head: replay::snapshots(&thread, own, &[], &named),
+                head: replay::snapshots(&thread, own, &[], &named, state_is_servers),
                 thread,
                 revision,
                 ignored: Vec::new(),
@@ -636,7 +650,7 @@ impl<O: Owner> RunRequest<O> {
         thread.begin(&ids.run_id, messages)?;
         let own = if asks_again { own } else { Vec::new() };
         let head = if is_behind {
-            replay::snapshots(&thread, own, &brought, &named)
+            replay::snapshots(&thread, own, &brought, &named, state_is_servers)
         } else {
             Vec::new()
         };
@@ -908,7 +922,8 @@ impl<O> RunRequest<O> {
             if let Some(audit) = &input.audit {
                 audit.began(&input, ids.parent_run_id.as_deref(), &thread, &consents);
             }
-            if asks_again.is_empty() {
+            // The server's state is the thread's already, and only `Run::save_state` changes it.
+            if asks_again.is_empty() && !input.state_is_servers {
                 thread.set_state(input.state.clone());
             }
             let page_tools: Vec<String> = input
@@ -926,13 +941,13 @@ impl<O> RunRequest<O> {
                 },
                 lease,
                 audit: input.audit.clone(),
+                state_is_servers: input.state_is_servers,
+                is_unsaved: false,
             };
             Ok(RunStream::spawn(move |page| {
                 // Now, and not when the work is first polled: if the page has left by then it
                 // never is, and the run still has to end.
-                // A page that is older than its thread has another state, so no change of it is
-                // sent before a snapshot.
-                let state = input.page_has_state.then(|| input.state.clone());
+                let state = (!input.state_is_servers).then(|| input.state.clone());
                 let run = Run::open(ThreadSink::new(page, open), ids, &page_tools, state);
                 async move {
                     // On an error the run is dropped, which ends the stream.

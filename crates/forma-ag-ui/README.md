@@ -424,11 +424,17 @@ a new thread id.
 **The state is the server's.** With `state_from_thread`, each run starts from the state that the thread has, and only a
 run changes it. What a request carries as `state` is not read: not checked, not compared, not kept. So the two warnings
 above about an older state do not apply: a tab that is older than its thread cannot save over it, and there is no bound
-to set for what a page may send.
+to set for what a page may send. **No page gets the state either**, not from a run and not with a replay. A run that sends
+a `STATE_SNAPSHOT` or a `STATE_DELTA` all the same is refused. What a page has to know, send it as an event of your own, such
+as an activity or a custom event.
 
 ```rust
     let endpoint = RunEndpoint::new(MemoryThreadStore::new()).state_from_thread();
 ```
+
+`run.save_state(state).await?` saves it now, in the middle of the run, with all that the run has kept and said so far. Call it
+before you send what shows the state: then no page shows what the store does not have. If the store fails there, the run takes
+nothing more and ends with `THREAD_NOT_SAVED`.
 
 Such a page says in another way that it has what the thread's last run left: it names that run in
 `forwardedProps.forma.follows` of its request. `input.page_shows(..)` is true only then, so a page that names an older run, or none, is sent everything

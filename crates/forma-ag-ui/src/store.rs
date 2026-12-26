@@ -733,18 +733,7 @@ impl Thread {
     /// A state or an activity that a page refuses cannot be shown again. The page then has
     /// to hear that this is not all, as after a run that was cut.
     fn drop_what_no_page_reads(&mut self) {
-        let is_too_large = |state: &mut Value| {
-            if patch::count_values(state) > MAX_STATE {
-                return true;
-            }
-            let event = replay::state_event(state.take());
-            let size = replay::size_of(&event);
-            if let Event::StateSnapshot(event) = event {
-                *state = event.snapshot;
-            }
-            size.is_none()
-        };
-        if self.state.as_mut().is_some_and(is_too_large) {
+        if self.state.as_mut().is_some_and(|state| !keeps(state)) {
             self.state = None;
             self.cut = true;
         }
@@ -911,6 +900,19 @@ pub(crate) fn unanswered(entries: &[Entry]) -> impl Iterator<Item = &ToolCall> {
 }
 
 /// The id of a message. One of an unknown role has none.
+/// Whether a thread keeps a state: one that a page would read in one event. It is as it was afterwards.
+pub(crate) fn keeps(state: &mut Value) -> bool {
+    if patch::count_values(state) > MAX_STATE {
+        return false;
+    }
+    let event = replay::state_event(state.take());
+    let size = replay::size_of(&event);
+    if let Event::StateSnapshot(event) = event {
+        *state = event.snapshot;
+    }
+    size.is_some()
+}
+
 pub(crate) fn id_of(message: &Message) -> Option<&str> {
     Some(match message {
         Message::Developer(message) => &message.id,

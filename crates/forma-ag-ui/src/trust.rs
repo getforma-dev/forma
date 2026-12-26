@@ -631,9 +631,8 @@ pub struct TrustedInput {
     pub(crate) last_state: Option<Value>,
     /// Whether the page has all that was said, by a run that came to its end.
     pub(crate) page_is_current: bool,
-    /// Whether the page holds the state that the run starts from. Not a page that is older
-    /// than a thread whose state is the server's.
-    pub(crate) page_has_state: bool,
+    /// Whether the state is the server's, which no page has.
+    pub(crate) state_is_servers: bool,
     /// Where its run is on record, if the endpoint has an audit log.
     pub(crate) audit: Option<RunAudit>,
 }
@@ -761,10 +760,13 @@ impl TrustedInput {
     /// Not when it missed a run, or another tab had one, or the last run stopped
     /// before its end. A server that does not know the thread, as after a restart,
     /// takes the page at its word.
+    ///
+    /// Where the state is the server's, no page has it, and `shown` is not looked at: the page names the last run.
     #[must_use]
     pub fn page_shows(&self, shown: &Value) -> bool {
         let last = self.last_state.as_ref();
-        self.page_is_current && last.is_none_or(|last| patch::same(last, shown))
+        let is_same = || last.is_none_or(|last| patch::same(last, shown));
+        self.page_is_current && (self.state_is_servers || is_same())
     }
 
     /// The page tools this run may call, as the application described them.

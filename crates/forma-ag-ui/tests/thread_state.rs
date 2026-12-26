@@ -2,14 +2,18 @@
 
 mod support;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
+use axum::body::to_bytes;
 use axum::extract::{FromRef, State};
 use axum::routing::post;
 use axum::Router;
 use forma_ag_ui::{
-    DefaultTrustPolicy, MemoryThreadStore, NoThreadStore, Rejection, RunEndpoint, RunRequest,
-    RunStream, Thread, ThreadStore, Unreadable,
+    BoxFuture, DefaultTrustPolicy, MemoryThreadStore, NoThreadStore, Rejection, RunEndpoint,
+    RunError, RunRequest, RunStream, SequenceError, StoreError, Stored, Thread, ThreadSinkError,
+    ThreadStore, Unreadable,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -32,7 +36,7 @@ fn listing(store: Arc<MemoryThreadStore>) -> Server {
         }
         let said = input.question().map(|question| json!(question.content));
         list["items"].as_array_mut().unwrap().extend(said);
-        run.state_snapshot(list).await.unwrap();
+        run.save_state(list).await.unwrap();
         run.complete().await.unwrap();
     })
 }
@@ -289,4 +293,255 @@ async fn a_job_that_fails_before_its_first_event_is_an_http_error_and_no_stream(
     refused(send("nothing.csv").await, 422, "NO_FILE").await;
     let events = events(send("orders.csv").await).await;
     assert_eq!(events.last().unwrap()["type"], "RUN_FINISHED");
+}
+
+/// A store that counts its saves, takes its time for each, and fails from one of them on.
+struct Counting {
+    threads: MemoryThreadStore,
+    saves: AtomicUsize,
+    fails_from: usize,
+    time: Duration,
+}
+
+impl Counting {
+    fn new(fails_from: usize, time: Duration) -> Arc<Self> {
+        Arc::new(Self {
+            threads: MemoryThreadStore::new(),
+            saves: AtomicUsize::new(0),
+            fails_from,
+            time,
+        })
+    }
+
+    async fn thread(&self) -> Thread {
+        self.load("ada", "t").await.unwrap().unwrap().thread
+    }
+}
+
+impl ThreadStore for Counting {
+    fn load<'a>(
+        &'a self,
+        owner: &'a str,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Stored>, StoreError>> {
+        self.threads.load(owner, id)
+    }
+    fn save<'a>(
+        &'a self,
+        owner: &'a str,
+        id: &'a str,
+        over: Option<u64>,
+        thread: &'a Thread,
+    ) -> BoxFuture<'a, Result<u64, StoreError>> {
+        Box::pin(async move {
+            let nth = self.saves.fetch_add(1, Ordering::SeqCst) + 1;
+            tokio::time::sleep(self.time).await;
+            if nth >= self.fails_from {
+                return Err(StoreError::Failed("the disk is full".into()));
+            }
+            self.threads.save(owner, id, over, thread).await
+        })
+    }
+    fn delete<'a>(&'a self, owner: &'a str, id: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.threads.delete(owner, id)
+    }
+    fn delete_owner<'a>(&'a self, owner: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.threads.delete_owner(owner)
+    }
+}
+
+/// Every byte of a response, as the browser gets it.
+async fn bytes(response: axum::response::Response) -> String {
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    String::from_utf8(body.to_vec()).unwrap()
+}
+
+#[tokio::test]
+async fn a_state_that_is_the_servers_is_in_the_store_before_the_page_sees_anything_and_goes_to_no_page(
+) {
+    let store = Counting::new(usize::MAX, Duration::ZERO);
+    let in_agent = Arc::clone(&store);
+    let endpoint = RunEndpoint::new(Arc::clone(&store)).state_from_thread();
+    let server = Server::new(endpoint, move |input, mut run| {
+        let store = Arc::clone(&in_agent);
+        async move {
+            let state = json!({ "secret": "hazelnut", "run": input.run_id() });
+            let before = store.saves.load(Ordering::SeqCst);
+            run.keep("notes", json!("kept"));
+            run.save_state(state.clone()).await.unwrap();
+            // It is there now, with what the run kept. The thread says that a run may be open.
+            let thread = store.thread().await;
+            assert_eq!(thread.state(), Some(&state));
+            assert_eq!(thread.kept("notes"), Some(&json!("kept")));
+            assert!(thread.is_cut());
+            // The same once more is no write.
+            run.keep("notes", json!("kept"));
+            run.save_state(state).await.unwrap();
+            assert_eq!(store.saves.load(Ordering::SeqCst), before + 1);
+            let id = format!("answer-to-{}", input.run_id());
+            run.text(id, "Done.").await.unwrap();
+            run.complete().await.unwrap();
+        }
+    });
+    // A run, one of a page that has nothing of the thread, one of a page that has the last run, and a replay.
+    let first = ask("t", "one");
+    let follows = json!({ "forwardedProps": { "forma": { "follows": { "version": 1, "runId": first["runId"] } } } });
+    for request in [
+        first,
+        with(ask("t", "two"), follows),
+        ask("t", "three"),
+        replay("t"),
+    ] {
+        let sent = bytes(server.post("ada", &request).await).await;
+        assert!(sent.contains("Done.") && sent.contains("RUN_FINISHED"));
+        assert!(
+            !sent.contains("hazelnut") && !sent.contains("STATE_"),
+            "{sent}"
+        );
+    }
+    let thread = store.thread().await;
+    assert_eq!(thread.state().unwrap()["secret"], "hazelnut");
+    assert!(!thread.is_cut());
+}
+
+#[tokio::test]
+async fn a_state_that_is_the_servers_is_no_event_and_one_of_a_page_is_nothing_else() {
+    let send = |mut run: forma_ag_ui::Run<forma_ag_ui::ThreadSink>| async move {
+        let refused = run.state_snapshot(json!({ "secret": 1 })).await;
+        let is_servers = matches!(
+            refused,
+            Err(RunError::Sink(ThreadSinkError::WhoseState {
+                is_servers: true
+            }))
+        );
+        assert!(is_servers, "{refused:?}");
+    };
+    let store = Arc::new(MemoryThreadStore::new());
+    let endpoint = RunEndpoint::new(Arc::clone(&store)).state_from_thread();
+    let server = Server::new(endpoint, move |_, run| send(run));
+    let sent = bytes(server.post("ada", &ask("t", "hello")).await).await;
+    assert!(
+        sent.contains("RUN_ABANDONED") && !sent.contains("secret"),
+        "{sent}"
+    );
+    let stored = store.load("ada", "t").await.unwrap().unwrap();
+    assert_eq!(stored.thread.state(), None);
+
+    let classic = Server::new(
+        RunEndpoint::new(MemoryThreadStore::new()),
+        |_, mut run| async move {
+            let refused = run.save_state(json!({ "n": 1 })).await;
+            let is_pages = matches!(
+                refused,
+                Err(RunError::Sink(ThreadSinkError::WhoseState {
+                    is_servers: false
+                }))
+            );
+            assert!(is_pages, "{refused:?}");
+            // Nothing has changed, and the run goes on.
+            run.complete().await.unwrap();
+        },
+    );
+    let events = classic.run("ada", &ask("t", "hello")).await;
+    assert_eq!(events.last().unwrap()["type"], "RUN_FINISHED");
+}
+
+#[tokio::test]
+async fn a_save_in_the_middle_of_a_run_that_fails_ends_the_run_and_nothing_after_it_is_sent() {
+    // The save with which the run begins works, and the next one does not.
+    let store = Counting::new(2, Duration::ZERO);
+    let endpoint = RunEndpoint::new(Arc::clone(&store)).state_from_thread();
+    let server = Server::new(endpoint, |_, mut run| async move {
+        let refused = run.save_state(json!({ "n": 1 })).await;
+        assert!(
+            matches!(refused, Err(RunError::Sink(ThreadSinkError::NotSaved(_)))),
+            "{refused:?}"
+        );
+        // An agent that goes on all the same shows nothing.
+        assert!(run.text("late", "It is on the list.").await.is_err());
+        assert!(run.save_state(json!({ "n": 2 })).await.is_err());
+        assert!(run.complete().await.is_err());
+    });
+    let events = server.run("ada", &ask("t", "hello")).await;
+    let kinds: Vec<_> = events.iter().map(|event| &event["type"]).collect();
+    assert_eq!(kinds, ["RUN_STARTED", "RUN_ERROR"]);
+    assert_eq!(events[1]["code"], "THREAD_NOT_SAVED");
+    // The store was asked once for it, and the thread is a cut one with the state that it had.
+    assert_eq!(store.saves.load(Ordering::SeqCst), 2);
+    let thread = store.thread().await;
+    assert_eq!((thread.state(), thread.is_cut()), (None, true));
+
+    // A state that a thread does not keep changes nothing, and the run goes on.
+    let store = Counting::new(usize::MAX, Duration::ZERO);
+    let endpoint = RunEndpoint::new(Arc::clone(&store)).state_from_thread();
+    let server = Server::new(endpoint, |_, mut run| async move {
+        run.save_state(json!({ "n": 1 })).await.unwrap();
+        for large in [json!("x".repeat(1_100_000)), json!(vec![1; 100_001])] {
+            let refused = run.save_state(large).await;
+            assert_eq!(
+                refused.map_err(|error| matches!(
+                    error,
+                    RunError::Sequence(SequenceError::StateTooLarge)
+                )),
+                Err(true)
+            );
+        }
+        run.complete().await.unwrap();
+    });
+    let events = server.run("ada", &ask("t", "hello")).await;
+    assert_eq!(events.last().unwrap()["type"], "RUN_FINISHED");
+    let thread = store.thread().await;
+    assert_eq!(
+        (thread.state(), thread.is_cut()),
+        (Some(&json!({ "n": 1 })), false)
+    );
+}
+
+#[tokio::test]
+async fn a_save_that_nobody_waits_for_any_more_is_followed_by_the_next_one_and_not_crossed() {
+    for ends_at_once in [false, true] {
+        let store = Counting::new(usize::MAX, Duration::from_millis(40));
+        let endpoint = RunEndpoint::new(Arc::clone(&store)).state_from_thread();
+        let server = Server::new(endpoint, move |_, mut run| async move {
+            let save = run.save_state(json!({ "n": 1 }));
+            let late = tokio::time::timeout(Duration::from_millis(5), save).await;
+            assert!(late.is_err(), "the store was faster than the test");
+            if !ends_at_once {
+                run.save_state(json!({ "n": 2 })).await.unwrap();
+            }
+            run.complete().await.unwrap();
+        });
+        let events = server.run("ada", &ask("t", "hello")).await;
+        assert_eq!(events.last().unwrap()["type"], "RUN_FINISHED", "{events:?}");
+        let thread = store.thread().await;
+        let n = if ends_at_once { 1 } else { 2 };
+        assert_eq!(thread.state(), Some(&json!({ "n": n })));
+        assert!(!thread.is_cut());
+    }
+}
+
+#[tokio::test]
+async fn a_thread_that_is_deleted_while_a_run_is_open_is_not_made_again_by_a_save_in_its_middle() {
+    let store = Arc::new(MemoryThreadStore::new());
+    let in_agent = Arc::clone(&store);
+    let endpoint = RunEndpoint::new(Arc::clone(&store)).state_from_thread();
+    let server = Server::new(endpoint, move |_, mut run| {
+        let store = Arc::clone(&in_agent);
+        async move {
+            store.delete("ada", "t").await.unwrap();
+            let refused = run.save_state(json!({ "n": 1 })).await;
+            assert!(
+                matches!(
+                    refused,
+                    Err(RunError::Sink(ThreadSinkError::NotSaved(
+                        StoreError::Conflict
+                    )))
+                ),
+                "{refused:?}"
+            );
+        }
+    });
+    let events = server.run("ada", &ask("t", "hello")).await;
+    assert_eq!(events.last().unwrap()["code"], "THREAD_NOT_SAVED");
+    assert!(store.load("ada", "t").await.unwrap().is_none());
 }

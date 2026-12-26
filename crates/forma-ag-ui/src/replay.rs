@@ -87,7 +87,8 @@ pub(crate) fn only_on_the_page(sent: &[Message], thread: &Thread) -> Vec<Message
 /// places, and each activity that does not fit in with the messages.
 ///
 /// The state comes first. The messages of a page say whether it is behind, so one
-/// that lost the rest of the response must not have them without the state.
+/// that lost the rest of the response must not have them without the state. Where it
+/// `is_servers`, no page gets it.
 ///
 /// The messages go in one event, because each such event is the whole conversation.
 /// When there is no room for all, the oldest stay out, and `metadata.forma.leftOut`
@@ -104,9 +105,11 @@ pub(crate) fn snapshots(
     own: Vec<Message>,
     brought: &[String],
     named: &BTreeSet<String>,
+    is_servers: bool,
 ) -> Vec<Event> {
     let mut events: Vec<Event> = thread
         .state()
+        .filter(|_| !is_servers)
         .cloned()
         .map(state_event)
         .into_iter()
