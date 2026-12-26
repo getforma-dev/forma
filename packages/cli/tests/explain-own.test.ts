@@ -121,6 +121,12 @@ describe('explain: the CLI\'s own codes (D50)', () => {
     expect(JSON.parse(r.out)).toMatchObject({ ok: false, code: null, next: [TS_CODE_NEXT] });
   });
 
+  it('gives CLI-015 the line for a TypeScript-only app beside the launch line, which is no use there (#317)', () => {
+    const { fix } = explainOwnCode(bundle, 'CLI-015')!;
+    expect(fix).toContain('For a TypeScript-only app, run npx --offline --no-install @getforma/cli check in your shell');
+    expect(fix.endsWith(`The refusal's next line: ${CODES['CLI-015'].next}`)).toBe(true);
+  });
+
   it('answers CLI-019 with D62(c)\'s meaning: permission denied on a read or a write, exit 3', async () => {
     const data = explainOwnCode(bundle, 'CLI-019')!;
     expect(data).toMatchObject({ code: 'CLI-019', family: 'CLI', title: 'Permission denied (cannot read or write here)' });

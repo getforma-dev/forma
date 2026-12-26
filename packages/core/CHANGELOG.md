@@ -15,6 +15,18 @@ All notable changes to this project will be documented in this file.
   aborts, leaving `data()` and `error()` both null.
 - `createFetch` no longer lets a superseded or aborted request write its late
   response or failure over the request that replaced it.
+- A `browserOnly()` component type-checks in JSX
+  ([#319](https://github.com/getforma-dev/forma/issues/319)). Its result was typed
+  `unknown`, so TypeScript refused the documented `<Chart title="Sales" />` with
+  `TS2786`. TypeScript now accepts the tag, and checks its props, when the type of
+  the component you wrapped says it returns an HTML element, a fragment or `null`.
+  A component typed to return anything else is still refused. The cast that 3.2.0
+  needed, `browserOnly(Impl) as (props: Props) => HTMLElement`, still compiles.
+  Only the type declarations change, but they can refuse code that 3.2.0 accepted.
+  Some casts of such a component, or of what it returns, now have to go through
+  `unknown`: `Chart(props) as unknown as SVGSVGElement`. And `browserOnly` passed
+  to another function no longer infers the props, so call it there:
+  `pipe(Impl, (component) => browserOnly(component))`.
 
 ## [3.2.0] - 2026-10-27
 

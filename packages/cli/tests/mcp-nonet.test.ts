@@ -240,6 +240,15 @@ describe('mcp-nonet: only the SDK’s stdio server path is bundled', () => {
     }
   });
 
+  // tsup.config.ts puts a stand-in in its place. If the SDK moves the file or uses it elsewhere, Ajv is back in here.
+  it('leaves out the JSON Schema validator, which only a server that asks a person something needs', () => {
+    expect(sdk).toContain('validation/ajv-provider.js');
+    expect(modules.filter((m) => /^(?:ajv|ajv-formats|fast-uri)\//.test(m))).toEqual([]);
+    expect(text).toContain('forma mcp is built without a JSON Schema validator');
+    // The one method that reads it. Ours never calls it.
+    for (const file of files) expect(readFileSync(path.join(dist, file), 'utf8').match(/\.elicitInput\(/g), file).toBeNull();
+  });
+
   // forma verify (#242) starts the app's server and probes it on loopback, so
   // its serve probe (src/core/serve-probe.ts) imports `connect` from net. That
   // one import is allowed, in the chunk that holds the probe and nowhere else:

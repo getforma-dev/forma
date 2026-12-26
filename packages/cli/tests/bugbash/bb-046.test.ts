@@ -107,7 +107,10 @@ describe('BB-046: CLI-015 quotes the path of the bin', () => {
     expect(text).not.toMatch(/\$\(|`/);
     expect(text).toContain('\\u0024(id) \\u0060id\\u0060');
     expect(outsideQuotes(text.split('\n')[0])).not.toMatch(/rm -rf/);
-    expect(text.split('\n').filter((l) => l.startsWith('next:'))).toEqual(['next: node admin/node_modules/@getforma/cli/bin/forma.js mcp']);
+    expect(text.split('\n').filter((l) => l.startsWith('next:'))).toEqual([
+      'next: node admin/node_modules/@getforma/cli/bin/forma.js mcp',
+      'next: For a TypeScript-only app, run this in the folder that holds its package.json: npx --offline --no-install @getforma/cli check',
+    ]);
     // The sentence that says what to do is whole: the path comes last.
     expect(String(refusalJson(refusal).message)).toContain("install @getforma/cli in the app's admin/ and launch it from the app root");
   });

@@ -59,6 +59,9 @@ Avoid `npx forma`. The unscoped npm package belongs to a different project.
 In a TypeScript-only app, install beside its `package.json`. The Rust
 steps, page and island generators, and project MCP setup require the full
 stack layout with `Cargo.toml` at the app root and `package.json` in `admin/`.
+`forma mcp` serves that layout only. For a TypeScript-only app, even one in a
+folder named `admin/`, run `info`, `check` and `catalog diff` from your shell in
+the folder that holds its `package.json`.
 
 ## Adding a page or an island
 
@@ -257,9 +260,13 @@ frontend build and the app's `main()`.
 
 | Command | What it checks |
 | --- | --- |
-| `forma check` | Static findings, useful after each edit |
+| `forma check` | Static findings and, with TypeScript 5 or 6, your app's type errors, useful after each edit |
 | `forma verify build` | The real frontend build, including its generated output |
 | `forma verify full` | The frontend build, `cargo build --locked`, server startup and one GET per route without a parameter in build.ts |
+
+Neither `verify` command runs TypeScript. An app with a type error can still
+build and start, so `forma verify full` can exit 0 for it. Keep `forma check`
+clean too, or run `npx tsc --noEmit` next to your `tsconfig.json`.
 
 Allow time for the first Rust build. TypeScript-only apps stop after the
 frontend checks. Test parameterized paths such as `/blog/:slug` with real
@@ -378,7 +385,7 @@ for example with `omit=optional`, the command ends with `--include=optional`.
 | --- | --- | --- | --- |
 | `CLI-001` | 3 | Version mismatch | `npm i -D -E @getforma/cli@<version> --include=dev` |
 | `CLI-002` | 2 | Path outside the root or not resolvable | Check the path and use a file in the app |
-| `CLI-003` | 3 | No app or missing dependencies | Check the working directory and restore the app dependencies |
+| `CLI-003` | 3 | No app, a TypeScript-only app where a full stack one is needed, or missing dependencies | Check the working directory and restore the app dependencies |
 | `CLI-004` | 2 | Ambiguous edit target | Check the named file and place the snippet by hand if supplied |
 | `CLI-005` | 2 | Command disabled by `FORMA_CLI_NO_EXEC=1` or `--docs-only` | Review the allowed commands for this session |
 | `CLI-006` | 3 | Timeout (`verify` defaults to 540 s, `new` allows 60 s) | Inspect the stalled step or adjust `verify full --timeout <seconds>` |
@@ -390,7 +397,7 @@ for example with `omit=optional`, the command ends with `--include=optional`.
 | `CLI-012` | 2 | Unsupported browser page or layout operation | `forma docs recipes/browser-page` or `forma docs recipes/add-layout` |
 | `CLI-013` | 3 | Another verification may be using the app or its Cargo target directory | Check the reported process and wait for it to finish |
 | `CLI-014` | 3 | A build step was stopped by a signal verify did not send (out of memory or killed) | Free memory or stop other builds, then run forma verify full again |
-| `CLI-015` | 3 | The client launched a CLI outside the app’s `admin/node_modules` | `node admin/node_modules/@getforma/cli/bin/forma.js mcp` |
+| `CLI-015` | 3 | The client launched a CLI outside a full stack app’s `admin/node_modules` | `node admin/node_modules/@getforma/cli/bin/forma.js mcp`, or your shell in a TypeScript-only app |
 | `CLI-016` | 2 | Unknown docs slug or anchor | `forma docs` |
 | `CLI-017` | 2 | Unsafe write target (symlink or hard link) | Check the named file: replace the link with a plain file, then re-run |
 | `CLI-018` | 2 | Target directory already exists | Pick another name |

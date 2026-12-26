@@ -51,7 +51,7 @@ mount(() => About(), '#app');
 - An island's inputs are literals, the page's own props (`<Counter count={props.count} />` in the home page) or a list row's fields (section 4). Give each island its own props type; reusing the page's type makes every page field a required island input (BUILD-610 "missing declared island input").
 - build.ts and `src/main.rs` do not change: the page is already in `entryPoints`, `routes` and `ssrEntryPoints`, and the page's Rust props are unchanged.
 
-An npm widget that touches the DOM cannot render on the server (BUILD-401): wrap it in `browserOnly` and register it as an island, see [islands](islands#browser-only-components-browseronly). Never use `browserOnly` just to silence a BUILD code.
+An npm widget that touches the DOM cannot render on the server (BUILD-401): wrap it, `browserOnly(Impl) as (props: Props) => HTMLElement` (3.2.0's types need the cast, TS2786 without it), and register it as an island, see [islands](islands#browser-only-components-browseronly), whose example leaves the cast out. Never use `browserOnly` just to silence a BUILD code.
 
 ## 3. Check, then done
 

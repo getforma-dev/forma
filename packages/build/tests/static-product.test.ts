@@ -1,9 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from './helpers/named-build';
 import { watching } from './helpers/watch';
+import { renameWithRetry } from '../src/output';
 import type { BuildConfig } from '../src/types';
 
 const roots: string[] = [];
@@ -72,7 +73,7 @@ for (const codeSplitting of [false, true]) {
     // to the child watcher before it writes the replacement contents.
     const replacePage = (source: string) => {
       const page = join(src, 'home-page.ts'), pending = `${page}.next`;
-      writeFileSync(pending, source); renameSync(pending, page);
+      writeFileSync(pending, source); renameWithRetry(pending, page);
     };
     await watching(config, async watcher => {
       await watcher.ready();
@@ -124,7 +125,7 @@ for (const codeSplitting of [false, true]) {
   it(`rebuilds the script of a page without an island in watch mode, and keeps it when the page gets one and loses it (split=${codeSplitting})`, async () => {
     const { src, dist, config } = fixture(codeSplitting);
     config.routes['/'].js.push('browser');
-    const replace = (name: string, source: string) => { const file = join(src, name); writeFileSync(`${file}.next`, source); renameSync(`${file}.next`, file); };
+    const replace = (name: string, source: string) => { const file = join(src, name); writeFileSync(`${file}.next`, source); renameWithRetry(`${file}.next`, file); };
     await watching(config, async watcher => {
       await watcher.ready();
       const own = () => watcher.manifest().routes['/'].js.map((file: string) => readFileSync(join(dist, file), 'utf8')) as string[];

@@ -124,6 +124,9 @@ const CLI_FIX: Partial<Record<CliCode, string>> = {
   'CLI-012':
     'Follow the refusal\'s message and its next line. For a page that the browser renders: forma docs recipes/browser-page. For a router layout: forma docs recipes/add-layout.',
   'CLI-002': 'Pass a path inside the app root: no .. out of it, and no link or junction that points out of it.',
+  // #317: the default next line alone sends a TypeScript-only app to an admin/ it does not have.
+  'CLI-015':
+    'forma mcp serves only a Forma Stack app: install @getforma/cli in its admin/ and launch that copy from the app root. For a TypeScript-only app, run npx --offline --no-install @getforma/cli check in your shell in its folder instead.',
   'CLI-005': 'Unset FORMA_CLI_NO_EXEC, or call the tool from a forma mcp started without --docs-only; the refusal names the shell line to run instead.',
   'CLI-019': 'Check who owns the named file or folder and its mode (ls -ld), give your user read or write permission there, or run the command in a folder you can write to; then re-run it.',
 };

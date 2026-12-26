@@ -66,7 +66,9 @@ describe("BB-259: CLI-015's launch line in an app that has the CLI", () => {
     expect(await refused(linked('my shop; echo', 'admin'))).toEqual([CODES['CLI-015'].next]);
   });
 
-  it("guard: a folder in no Stack app gets the code's own line", async () => {
-    for (const cwd of [tempDir(), makeTsOnly(tempDir())]) expect(await refused(cwd)).toEqual([CODES['CLI-015'].next]);
+  it("guard: a folder in no Stack app gets the code's own line, and the one for a TypeScript-only app", async () => {
+    for (const cwd of [tempDir(), makeTsOnly(tempDir())]) {
+      expect(await refused(cwd)).toEqual([CODES['CLI-015'].next, expect.stringMatching(/^For a TypeScript-only app, .* check$/)]);
+    }
   });
 });

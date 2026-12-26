@@ -386,16 +386,21 @@ marker for a subtree that renders in the browser alone (one name, so a search
 finds every use):
 
 ```tsx
-import { activateIslands, browserOnly, h } from "@getforma/core";
+import { activateIslands, browserOnly, h, mount } from "@getforma/core";
 
 // chart.tsx: declared once, at the top level of a module.
 export const Chart = browserOnly((props: { title: string }) =>
   <canvas aria-label={props.title} />,
 );
 
-// The page renders it like any component: <Chart title="Sales" />.
-// The entry registers it under that name:
+// The page renders it like any component.
+export function Report() {
+  return <main><Chart title="Sales" /></main>;
+}
+
+// The entry registers it under the name the page renders it with.
 activateIslands({ Chart });
+mount(() => Report(), "#app");
 ```
 
 The compiler records mode `browserOnly`, the declared schema and ordered inputs.
@@ -412,6 +417,35 @@ diagnostics; they are not silently omitted from the state. A Browser-shell route
 
 Verified by `src/dom/__tests__/browser-only.test.ts` > "registered in activateIslands, renders the component in its empty host, from the server props"
 Verified by `src/dom/__tests__/browser-only.test.ts` > "called as a component, renders it as any component in a client-rendered tree"
+
+### Type checking a `browserOnly()` component
+
+TypeScript accepts the component as a JSX tag when the type of the one you
+wrapped says it returns an HTML element, a fragment or `null`. It checks the same
+props, unless the component is generic: TypeScript cannot infer those. A component
+typed to return anything else, such as a string, nothing, a portal or an SVG
+element that a chart library made, can be registered, but rendering it as a tag
+reports `TS2786`. Put such a result in a `<div>`, or return `null` for nothing.
+
+**Availability.** These types are new on `main`. The published 3.2.0 package
+builds and runs the example above, but TypeScript reports `TS2786` at
+`<Chart title="Sales" />`. On 3.2.0, give the component its type where you
+declare it. The cast still compiles after you upgrade:
+
+```tsx
+export const Chart = browserOnly((props: { title: string }) =>
+  <canvas aria-label={props.title} />,
+) as (props: { title: string }) => HTMLElement;
+```
+
+Verified by `src/dom/__tests__/browser-only.typecheck.tsx`, which `npm run typecheck` compiles
+Verified by `scripts/core-raw-package.test.mjs` at the repository root, which compiles the example above against the packed package
+
+A passing build is not a type check. The build reads TSX without running
+TypeScript, so `npm run build:ssr` and `forma verify full` can succeed on a page
+with a type error. Run `npx tsc --noEmit` next to your `tsconfig.json`. With
+TypeScript 5 or 6, [`forma check`](../../cli/README.md#verify-the-change) reports
+the same errors.
 
 ---
 

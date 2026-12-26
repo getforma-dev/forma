@@ -8,7 +8,7 @@ Seconds; runs nothing. The compiler, lint and TypeScript layers report findings 
 
 ## 2. Real: `forma verify full`
 
-The done command. It runs the frontend build (`npm run build:ssr` where the app has that script, as minimal and native-router do; `npm run build` where it has none, as dashboard), `cargo build --locked`, starts the server at the app root, as `cargo run` does (also when you run verify in `admin/`), checks that every page's props bind, and sends one GET per route without a parameter in build.ts (open `/blog/:slug` yourself). An API or form route of main.rs is not requested: try it yourself with `curl`, or in a test. Exit 0 is done. The first run compiles Rust: allow 10 minutes, or run it in the background and read its result.
+The done command. It runs the frontend build (`npm run build:ssr` where the app has that script, as minimal and native-router do; `npm run build` where it has none, as dashboard), `cargo build --locked`, starts the server at the app root, as `cargo run` does (also when you run verify in `admin/`), checks that every page's props bind, and sends one GET per route without a parameter in build.ts (open `/blog/:slug` yourself). An API or form route of main.rs is not requested: try it yourself with `curl`, or in a test. Exit 0 is done if `forma check` is clean too: verify does not run TypeScript, so a type error can pass it. The first run compiles Rust: allow 10 minutes, or run it in the background and read its result.
 
 A route of a navigation group (native-router) gets two requests from verify full: a plain GET and a GET with `Accept: application/vnd.forma.navigation+json`, and both answer 200. For one it did not request, send both yourself, with the server running:
 

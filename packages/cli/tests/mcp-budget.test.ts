@@ -31,6 +31,8 @@ describe('mcp-budget', () => {
     for (const tool of (await client.listTools()).tools) expect(instructions).toContain(tool.name);
     expect(instructions).toContain('npx --offline --no-install @getforma/cli verify full');
     expect(instructions).toMatch(/clean check is not done/);
+    // verify full exits 0 on a page with a type error (#319).
+    expect(instructions).toContain('Verify does not run TypeScript, so done needs both.');
   });
 
   it('a check with many findings stays within 12,000 chars of structuredContent JSON', async () => {

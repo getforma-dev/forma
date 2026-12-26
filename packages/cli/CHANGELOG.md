@@ -6,6 +6,28 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 
 ## [Unreleased]
 
+- `forma mcp` says that it serves only full stack apps when it finds a
+  TypeScript-only one ([#317](https://github.com/getforma-dev/forma/issues/317)).
+  With the app in `admin/` and no `Cargo.toml` beside it, `info` and `check`
+  used to answer "No Forma app found" and suggest creating one. They and
+  `catalog_diff` now give the shell command to run in `admin/`, while `explain`
+  and `docs` keep answering. A CLI installed anywhere else (`CLI-015`) says the
+  same, and gives the launch command for a full stack app and the shell command
+  for a TypeScript-only one.
+- With no Forma app further up, the shell commands started in the folder above
+  such an `admin/` point into it. `forma agents` and `forma add` say there that
+  they need a full stack app. An `admin/package.json` that is not valid JSON is
+  named, with the place, before a new app is suggested.
+- The `TS2786` advice for `browserOnly()` names Forma 3.2.0, whose types need the
+  cast, and says what to fix with a later `@getforma/core`
+  ([#319](https://github.com/getforma-dev/forma/issues/319)). The add-island
+  recipe shows the cast.
+- Document that the `verify` commands do not run TypeScript, so a type error can
+  pass `forma verify full`. `forma check` reports it with TypeScript 5 or 6, so
+  the done rule in the `AGENTS.md` block, the skill and the MCP instructions now
+  asks for both.
+- The package no longer holds a JSON Schema validator (Ajv) that `forma mcp`
+  never used. It took more than 52,000 bytes of the download.
 - `forma check` and `forma catalog` pass over the name of a package that brings
   an A2UI catalog in the `catalogs` list of build.ts (experimental), such as
   `@getforma/a2ui-data`, where the app's `@getforma/build` knows such a name.

@@ -6,7 +6,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import ts from 'typescript';
@@ -23,10 +23,11 @@ const positive = imports + [
   'mountMarkup(el, html, { tier: "reviewed" });',
   'function Counter(props: { initial: number }) { const [count] = createSignal(props.initial); return <span>{() => count()}</span>; }',
   'const Chart = browserOnly((props: { title: string }) => <canvas aria-label={props.title} />);',
+  'const Title = browserOnly((props: { title: string }) => { document.title = props.title; });',
   // Existing callable declarations remain assignable. Runtime preflight
   // still requires compiler metadata; a type does not mint that brand.
   'const inherited: IslandHydrateFn = (element, props) => { element.dataset.value = String(props?.value ?? ""); };',
-  'activateIslands({ Counter, Chart, inherited });',
+  'activateIslands({ Counter, Chart, Title, inherited });',
 ].join('\n');
 const negativeLines = [
   'h("div", { dangerouslySetInnerHTML: { __html: "raw" } });',
@@ -43,6 +44,13 @@ const noncallable = ['42', 'null', 'undefined', '"Counter"', '{ render: Counter 
 const islandNegative = imports +
   'function Counter(props: { initial: number }) { return h("span", null, props.initial); }\n' +
   noncallable.map(value => '// @ts-expect-error a registry entry must be callable\nactivateIslands({ Bad: ' + value + ' });').join('\n');
+// The browserOnly() example of the islands guide, as the guide prints it (#319).
+// It must render the component with its props and register it: the fixture above
+// only declared one, so a component no page could render still passed.
+const guide = readFileSync(join(ROOT, 'packages/core/docs/ISLANDS.md'), 'utf8');
+const guideSection = guide.split(/^(?=## )/m).find(section => section.startsWith('## Browser-only components: `browserOnly()`\n'));
+const documented = /^```tsx\n([\s\S]*?)^```$/m.exec(guideSection ?? '')?.[1] ?? '';
+const chart = imports + 'const Chart = browserOnly((props: { title: string }) => <canvas aria-label={props.title} />);\n';
 // Deliberately wrong consumers WITHOUT @ts-expect-error. Each must fail with the
 // named diagnostic, so a mode that resolves nothing or checks nothing cannot pass.
 const controls = [
@@ -51,6 +59,9 @@ const controls = [
   { name: 'plain string to raw boundary', code: 'TS2', source: imports + negativeLines[0] },
   { name: 'noncallable island entry', code: 'TS2', source: imports + 'activateIslands({ Bad: 42 });' },
   { name: 'unresolvable package', code: 'TS2307', source: 'import { h } from "@getforma/not-a-package"; h("div", null);' },
+  { name: 'browser-only component without its prop', code: 'TS2769', source: chart + 'const page = <Chart />;' },
+  { name: 'browser-only component with a wrong prop type', code: 'TS2769', source: chart + 'const page = <Chart title={42} />;' },
+  { name: 'browser-only component that renders nothing JSX accepts', code: 'TS2786', source: imports + 'const Chart = browserOnly((props: { title: string }) => props.title);\nconst page = <Chart title="Sales" />;' },
 ];
 
 // All options keep strict:true and skipLibCheck:false. module/moduleResolution
@@ -141,10 +152,29 @@ before(() => {
   isolatedFixture('positive.tsx', positive);
   isolatedFixture('negative.tsx', negative);
   isolatedFixture('island-negative.tsx', islandNegative);
+  isolatedFixture('documented-browser-only.tsx', documented);
   isolatedFixture('cjs-consumer.cts', cjsConsumer);
   controls.forEach((c, i) => isolatedFixture(`control-${i}.tsx`, c.source));
 });
 after(() => { if (root) rmSync(root, { recursive: true, force: true }); });
+
+test('the islands guide shows a browser-only component rendered with its props and registered', () => {
+  const parsed = ts.createSourceFile('documented.tsx', documented, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const uses = [];
+  const visit = node => {
+    if (ts.isVariableDeclaration(node) && node.initializer && ts.isCallExpression(node.initializer) && node.initializer.expression.getText() === 'browserOnly') uses.push(`declares ${node.name.getText()}`);
+    if (ts.isJsxSelfClosingElement(node) && node.attributes.properties.length > 0 && /^[A-Z]/.test(node.tagName.getText())) uses.push(`renders ${node.tagName.getText()}`);
+    if (ts.isCallExpression(node) && node.expression.getText() === 'activateIslands') uses.push(`registers ${node.arguments[0].properties.map(property => property.name.getText()).join(', ')}`);
+    ts.forEachChild(node, visit);
+  };
+  visit(parsed);
+  assert.deepEqual(uses, ['declares Chart', 'renders Chart', 'registers Chart']);
+});
+
+test('a project without strict can register a browser-only component that returns nothing', () => {
+  const loose = compile(modes[1], ['positive.tsx'], ['--strict', 'false']);
+  assert.equal(loose.status, 0, `the positive consumer must compile without strict too\n${loose.output}`);
+});
 
 for (const mode of modes) {
   test(`packed core declarations enforce raw markup and callable island boundaries in a strict JSX consumer (${mode.name}: module ${mode.module}, moduleResolution ${mode.moduleResolution})`, { timeout: 120_000 }, () => {
@@ -156,7 +186,8 @@ for (const mode of modes) {
     // Every original success/expect-error fixture is still checked. Group only
     // the ESM fixtures: a .cts root must not supply ambient JSX declarations if
     // the ESM entry point ever loses its own reference to the shipped jsx.d.ts.
-    const positive = compile(mode, ['positive.tsx', 'negative.tsx', 'island-negative.tsx'], ['--traceResolution']);
+    // --declaration also asks whether a consumer can write out the types of what it exports (#319).
+    const positive = compile(mode, ['positive.tsx', 'negative.tsx', 'island-negative.tsx', 'documented-browser-only.tsx'], ['--traceResolution', '--declaration']);
     assert.equal(positive.status, 0, `the positive consumer must compile without library errors\n${positive.output}`);
     const trace = positive.output;
     for (const [specifier, file] of [['@getforma/core', 'dist/index.d.ts'], ['@getforma/core/runtime', 'dist/runtime.d.ts']]) {

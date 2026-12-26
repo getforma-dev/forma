@@ -95,9 +95,10 @@ describe('BB-241: CLI-015 in an app without the CLI', () => {
     });
   });
 
-  it('guard: one line, as before, in an app that has the CLI, in a TypeScript-only app and in none', async () => {
+  it('guard: no install line in an app that has the CLI, in a TypeScript-only app and in none', async () => {
     const root = makeStack(tempDir());
     installCli(root);
-    for (const cwd of [root, makeTsOnly(tempDir()), tempDir()]) expect(await refused(cwd)).toEqual([LAUNCH]);
+    expect(await refused(root)).toEqual([LAUNCH]);
+    for (const cwd of [makeTsOnly(tempDir()), tempDir()]) expect(await refused(cwd)).toEqual([LAUNCH, expect.stringMatching(/^For a TypeScript-only app, .* check$/)]);
   });
 });

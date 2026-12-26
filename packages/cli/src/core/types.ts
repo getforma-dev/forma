@@ -86,7 +86,8 @@ const FORMA_TYPE_FIXES: readonly { codes: readonly string[]; message: string | (
   {
     codes: ['TS2786'],
     message: "Its return type 'unknown' is not a valid JSX element",
-    fix: "Type the browserOnly component: browserOnly(Impl) as (props: Props) => HTMLElement (Forma 3.2's types need it)",
+    // Later types say 'unknown' only of an Impl whose result JSX does not take, such as a string or an SVG element (#319).
+    fix: "Type the browserOnly component: browserOnly(Impl) as (props: Props) => HTMLElement (Forma 3.2.0's types need it). If @getforma/core is newer than 3.2.0, make Impl return an HTML element, a fragment or null instead, with any other result in a <div>",
   },
   {
     // A camelCase SVG name (vectorEffect): in an <svg> the compiler refuses it (BUILD-610), so the line names SVG's spelling.

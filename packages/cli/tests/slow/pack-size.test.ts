@@ -25,6 +25,9 @@ import { tempDir } from '../fixtures.js';
  * Measured on the package as published since 3.2.5 (FORMA-398). A plain
  * `npm pack` also holds the lock's development entries, about 24,000 bytes,
  * which are not published from 3.2.4 on (FORMA-550).
+ *
+ * 600,240 bytes on 2026-12-25, and 547,480 without the JSON Schema validator
+ * that forma mcp never runs (tsup.config.ts).
  */
 const PACKED_BUDGET = 600_000;
 

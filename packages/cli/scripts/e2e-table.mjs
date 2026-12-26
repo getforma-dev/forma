@@ -1288,7 +1288,10 @@ main.push(
   {
     id: 'ts-only/mcp/CLI-015',
     app: 'ts-only', door: 'cli-text', launch: 'node', command: 'mcp', args: [],
-    expect: { exit: 3, codes: ['CLI-015'], text: ['next: node admin/node_modules/@getforma/cli/bin/forma.js mcp'] },
+    expect: {
+      exit: 3, codes: ['CLI-015'],
+      text: ['serves only a Forma Stack app', 'next: node admin/node_modules/@getforma/cli/bin/forma.js mcp', 'npx --offline --no-install @getforma/cli check'],
+    },
   },
 );
 
