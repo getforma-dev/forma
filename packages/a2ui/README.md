@@ -12,7 +12,8 @@ Start here, if an agent talks with your page. Such a page needs more than a rend
 two, what the server drew, a second tab, a reload in the middle of an answer, a question that waits. `conversation`
 holds all of it. The server's half is one trait,
 [`Conversation` of `forma-a2ui`](../../crates/forma-a2ui/README.md#a-conversation-in-one-trait). The whole application
-that these lines are from is [`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page).
+that these lines are from is [`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page). Two larger ones, an assistant that asks
+before it acts and a board with tables and figures, are in [`examples/agent-ui`](../../examples/README.md).
 
 ```ts
 import { hydrateSurfaces } from '@getforma/a2ui/adopt';

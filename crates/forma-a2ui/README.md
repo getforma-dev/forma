@@ -19,7 +19,8 @@ Start here. An agent that draws into a page has to hold more than a surface: a s
 answer, a question that waits, a person who signs in on a browser where somebody else left a page open. With the feature
 `conversation` the crate holds all of that, and an application writes one trait with what only it knows. The page's
 half is one call, [`conversation` of `@getforma/a2ui/conversation`](../../packages/a2ui/README.md#a-conversation-in-one-call).
-The whole application that these lines are from is [`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page).
+The whole application that these lines are from is [`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page). Two larger ones, an assistant that asks
+before it acts and a board with tables and figures, are in [`examples/agent-ui`](../../examples/README.md).
 
 ```toml
 forma-a2ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>", features = ["conversation"] }
@@ -293,6 +294,17 @@ surface.component("orders", "List", json!({
 ```
 
 ### With builders from the catalog
+
+**The standard's Basic Catalog needs no build script.** With the feature `basic` the crate brings it: `forma_a2ui::basic::CATALOG` is its document as JSON, `basic::INSTRUCTIONS` what a model is told of it, and beside them is a builder for each of its components and functions.
+
+```rust
+use forma_a2ui::basic::{Button, Column, Text, CATALOG};
+
+let document = serde_json::from_str(CATALOG).expect("the document is JSON");
+let catalogs = [Arc::new(Catalog::from_json(&document)?)];
+```
+
+A catalog of your own has builders that your build script writes:
 
 The feature `build` writes a builder for each component and function of a catalog. A misspelled component, setting, choice
 or declared event does not compile then, and neither does a required setting that was forgotten.

@@ -25,6 +25,8 @@ e2e/frame/out/
 e2e/skew/out/
 # The served page of the agent UI lane: its build (e2e/agent-ui/served-page/build.mjs) and what was measured on it.
 e2e/agent-ui/served-page/out/
+# The pages of the two examples of the agent UI, each built by its own build.mjs.
+examples/agent-ui/*/out/
 
 # Seeded differential reports and actual metadata documents.
 e2e/value-rules/out/

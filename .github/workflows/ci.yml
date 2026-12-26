@@ -64,10 +64,15 @@ jobs:
             part: framework
             minutes: 25
           # From the same runs: 10 to 13 minutes and a minute of setup, with two
-          # browser tests at once.
+          # browser tests at once. Since FORMA-527 this part also takes the
+          # starter `agent-surface` out of the repository and builds it there,
+          # and builds the two examples: MEASURED on a ten-core Mac with two
+          # Cargo jobs, 2 minutes 45 with nothing compiled before and 2 minutes
+          # 20 after the lanes before it (e2e/agent-ui/starter.test.mjs prints
+          # where its time goes). 30 bounds that on a cold cache.
           - job: check-agent-ui
             part: agent-ui
-            minutes: 25
+            minutes: 30
     name: ${{ matrix.job }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.minutes }}

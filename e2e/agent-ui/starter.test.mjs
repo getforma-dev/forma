@@ -140,7 +140,7 @@ test('a person changes a field and presses the button, then says a sentence, all
   await server.stop();
 });
 
-test('one edit changes the screen and one the rules, as the README says, and the files are as `cargo fmt` leaves them and give `cargo clippy` nothing to say', { timeout: 600_000 }, async () => {
+test('one edit changes the screen and one the rules, as the README says, and the files are as cargo fmt leaves them and give cargo clippy nothing to say', { timeout: 600_000 }, async () => {
   run('cargo', ['fmt', '--check'], app);
   timed('clippy', () => run('cargo', ['clippy', '--all-features', '--all-targets', '--', '-D', 'warnings'], app, { CARGO_TARGET_DIR: targetDir() }));
   const file = join(app, 'src/agent.rs');
@@ -287,6 +287,8 @@ test('with the feature and a key, a model draws the screen: the request is the o
   await refused.page.waitForFunction(() => document.querySelector('#notice').textContent !== '');
   assert.match(wrong.output(), /the model's API answered 401[^\n]*authentication_error/);
   assert(!wrong.output().includes('another-key-that-opens-nothing'));
+  // The page gets a fixed sentence, and nothing of what the API said.
+  assert.doesNotMatch(await refused.page.content(), /authentication_error|x-api-key|401/);
   assert.equal(model.requests.at(-1).body.model, 'claude-haiku-5-5');
   await refused.context.close();
   await wrong.stop();
