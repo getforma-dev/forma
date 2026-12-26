@@ -149,7 +149,16 @@ impl Surface {
                 }
             }
         }
-        made.ok_or_else(|| refused("", "There is no createSurface."))
+        let mut made = made.ok_or_else(|| refused("", "There is no createSurface."))?;
+        made.excuse_left_behind();
+        Ok(made)
+    }
+
+    /// What the root does not reach now was left behind by an update. So it is no fault of the next change, which
+    /// [`diff`](crate::diff) would then not find.
+    fn excuse_left_behind(&mut self) {
+        // What did not come is still missing when this is asked again.
+        let _ = self.page.complete(&self.id);
     }
 
     /// Adds the components of the body of a message.
@@ -269,7 +278,8 @@ impl Surface {
     /// Every reason a page would refuse it, with every rule of [`ValidationConfig::strict`] held: a missing
     /// root, a child that is not there, a component that nothing names. The last one is let through in a surface that
     /// was made [of messages](Self::from_messages): an update may have left it behind, a page still has it, and a later
-    /// update may name it again. No page draws it until then.
+    /// update may name it again. No page draws it until then. `agui::PageSurfaces` says so beside the paint, and then
+    /// a page does not report it as a mistake.
     pub fn paint(&self) -> Result<AgentToRendererMessage, Vec<Problem>> {
         let mut body = self.creation();
         let components = self.components.iter().filter_map(|id| self.get(id));
@@ -361,14 +371,16 @@ impl Surface {
         page.check(&made).ok()?;
         let mut components: Vec<String> = held.component_ids().map(str::to_owned).collect();
         components.sort_unstable();
-        Some(Self {
+        let mut surface = Self {
             id: id.to_owned(),
             catalogs: ordered,
             send_data_model: held.sends_data_model(),
             components,
             is_of_messages: true,
             page,
-        })
+        };
+        surface.excuse_left_behind();
+        Some(surface)
     }
 }
 

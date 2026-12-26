@@ -468,8 +468,9 @@ impl<C: Conversation> Turn<'_, C> {
     /// - [`Failed::Run`] with a store that failed. The run takes nothing more, and ends with `THREAD_NOT_SAVED`.
     ///
     /// The log has heard of each, and the person is told when the run ends. So a thread never holds what cannot be
-    /// shown or read. Any other error is of [`screen`](Conversation::screen), or the page has gone: what was saved
-    /// is there when it comes back.
+    /// shown or read. Any other error is of [`screen`](Conversation::screen), or the page did not get all of the
+    /// screen: it has gone, or the run has sent as much as a page reads ([`SequenceError::RunTooLarge`]). Then the
+    /// state is saved, and the page gets its screen with the next run.
     pub async fn show(&mut self) -> Result<(), Failed> {
         self.has_tried = true;
         let state = serde_json::to_value(&self.state).map_err(Failed::other)?;
@@ -692,9 +693,24 @@ impl<C: Conversation> Turn<'_, C> {
     ///
     /// When the rest does not fit into one event, or the run cannot be written.
     pub async fn written(&mut self, surface_id: &str, page: &Validator) -> Result<(), Failed> {
+        let before = self.surfaces.clone();
         let rest = self.surfaces.written(page, surface_id)?;
         self.surfaces.keep(&mut self.run);
-        Ok(rest.send(&mut self.run).await?)
+        let sent = rest.send(&mut self.run).await;
+        if matches!(sent, Err(RunError::Sequence(_))) {
+            // The run did not take it, so nobody has the end of the surface, and it is not written.
+            self.surfaces = before;
+            self.surfaces.keep(&mut self.run);
+        }
+        Ok(sent?)
+    }
+
+    /// When the run may send no more, the surfaces that it was writing go back to what they were. The run knows it, and
+    /// not the error: `reply` may have dropped that, or made another one of it.
+    async fn take_back(&mut self) {
+        if self.run.is_full() {
+            self.surfaces.take_back(&mut self.run).await;
+        }
     }
 
     /// Ends the run, however `reply` ended.
@@ -720,6 +736,7 @@ impl<C: Conversation> Turn<'_, C> {
                 "STATE_NOT_SHOWN",
                 &"the state was changed after the last show(), or never shown, so it is not saved",
             );
+            self.take_back().await;
             // On an error the page has gone.
             let _ = self.run.fail(NOT_KEPT, "STATE_NOT_SHOWN").await;
             return;
@@ -729,9 +746,7 @@ impl<C: Conversation> Turn<'_, C> {
         if result.is_ok() && !self.has_tried {
             result = self.show().await;
         }
-        if let Err(Failed::Run(RunError::Sequence(SequenceError::RunTooLarge))) = &result {
-            self.surfaces.take_back(&mut self.run).await;
-        }
+        self.take_back().await;
         let mut is_said = false;
         let ended = match result {
             // The page has gone, which is nobody's fault, or the store failed, which was said when it did.

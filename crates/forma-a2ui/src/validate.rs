@@ -124,6 +124,12 @@ impl SurfaceState {
         self.tree.drawn()
     }
 
+    /// Whether it has a component that its root does not reach. A page does not draw it.
+    #[cfg(feature = "agui")]
+    pub(crate) fn leaves_out(&self) -> bool {
+        self.tree.leaves_out()
+    }
+
     fn store(
         &mut self,
         components: Vec<(String, Placed)>,

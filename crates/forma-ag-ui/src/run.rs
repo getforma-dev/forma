@@ -532,6 +532,14 @@ impl<S: Sink> Run<S> {
         }
     }
 
+    /// Whether an event was refused because a page would not read it any more. For
+    /// `forma-a2ui`, which then takes back a surface that was being written.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn is_full(&self) -> bool {
+        self.is_full
+    }
+
     #[cfg(feature = "axum")]
     pub(crate) fn sink_mut(&mut self) -> Option<&mut S> {
         self.sink.as_mut()

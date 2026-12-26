@@ -34,6 +34,7 @@ Citations are `path:line` in the vendored sources, with these short roots:
 | `activityType` | `a2ui-surface` | U, `mw/src/index.ts:117` |
 | Content key | `a2ui_operations`, an array of A2UI messages | U, `mw/src/schema.ts:827` |
 | Each entry | One agent-to-renderer message, `{"version": "1.0", <one kind>}` | S for the message, U for the place (`mw/src/index.ts:257-259`) |
+| Left behind | `forma.leftBehind`, `true` beside the list, on some full paints of our server (2.3) | F |
 | Version label | `1.0`, never `v1.0` | S, `a2ui/json/agent_to_renderer.json:20`; U, `mw/src/protocol.ts:16` |
 | Other content keys | Producer's notes, such as `inferenceFormat`. The page ignores them | U, `mw/src/activity-snapshots.ts:18` |
 
@@ -57,6 +58,7 @@ So the page has one place to look (F). Reading tool results too would draw surfa
 - **The content must draw the surface on its own, in a fresh renderer** (U, `mw/src/activity-snapshots.ts:6-7`). A producer never sends a snapshot that holds only a change.
 - While a model is still writing, upstream sends one growing snapshot after another. Each repeats the creation and the components and holds more data (`mw/src/index.ts:586-588`).
 - Our server sends one `createSurface` with `components` and `dataModel` inside. A2UI 1.0 allows this (`a2ui/json/agent_to_renderer.json:24`). Upstream sends two or three messages (`mw/src/index.ts:716-730`). Both forms are read.
+- **A full paint says when an update left a component behind in its surface** (F, FORMA-603). No message can delete one, so a surface that was made of messages may have a component that its root does not reach. In one `createSurface` that looks like a mistake of the agent, and a page reports it. The report puts the surface in doubt, so the next run would paint in full, and the page would report it again. So our server puts `"forma.leftBehind": true` beside the list when it paints such a surface, and the page does not report what the root does not reach in that paint. A child that did not come is still reported, and so is what later messages bring. A paint that creates a surface with new content never has the mark. A page that does not know it reports the component, as before.
 
 A2UI forbids creating a surface that is already live (S, `a2ui/json/agent_to_renderer.json:24`). A replacing snapshot does exactly that, so the bridge handles it (F):
 
@@ -65,7 +67,7 @@ A2UI forbids creating a surface that is already live (S, `a2ui/json/agent_to_ren
 
 **A full paint can arrive in the document (F).** A page that was drawn on the server holds, beside the HTML, the content of the snapshot that would have drawn it ([SSR.md](SSR.md) section 4). When the page has taken it over, it hands that content to the bridge. The bridge records it as a full paint in a run that finished: the surface is sure, and its activity has the `messageId` that the server named. The page's store has no such activity yet, and a request cannot bring one (S: an activity is never sent). So the first request names no surface, the first run paints in full, and the keep rule above leaves the surface as it is (D45 in [ARCHITECTURE.md](ARCHITECTURE.md)). The state it was drawn from goes to the page's requests and not to the bridge (4.1). The server records the same when it writes the HTML.
 
-Both paths must end in the state a fresh renderer would reach. So the bridge first applies the content to an empty engine with the same catalogs. To keep the surface it then writes what that one holds: all of the data, and every component in one message. The messages of the content themselves would not do, because each would be judged against what the old surface still has. Upstream's comment says its own client skips the repeated creation (`mw/src/index.ts:1074`). A2UI's MCP binding has a similar rule (`a2ui/extensions/mcp/docs/a2ui_extension_specification.md:438`).
+Both paths must end in the state a fresh renderer would reach. So the bridge first applies the content to an empty engine with the same catalogs. To keep the surface it then writes what that one holds: all of the data, and every component in one message. The messages of the content themselves would not do, because each would be judged against what the old surface still has. That one message cannot show which component a message of the content left behind. So the bridge asks the empty engine: if it finds nothing open at the end, nothing in the kept surface is reported either. Upstream's comment says its own client skips the repeated creation (`mw/src/index.ts:1074`). A2UI's MCP binding has a similar rule (`a2ui/extensions/mcp/docs/a2ui_extension_specification.md:438`).
 
 ### 2.4 Delta: only what changed
 
@@ -449,6 +451,7 @@ Each name is followed by its line in the file.
 | S | `a2ui/json/renderer_data_model.json` | `surfaces` 11 |
 | S | `a2ui/json/catalog_definition.json` | `protocolVersion` 10 |
 | S | `a2ui/docs/a2ui_protocol.md` | `a2uiRendererCapabilities` 1655, `a2uiRendererDataModel` 1667 |
+| F | This document, 2.3 | `forma.leftBehind` |
 | F | This document, section 4 | `forma`, `surface`, `shows`, `paint`, `a2ui` |
 
 ## 9. What this means for the two build tickets

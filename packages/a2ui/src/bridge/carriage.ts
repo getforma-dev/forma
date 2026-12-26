@@ -8,6 +8,8 @@ import type { RendererCapabilities, RendererDataModel, RendererToAgentMessage, U
 /** 2.1 */
 const ACTIVITY = 'a2ui-surface';
 const OPERATIONS = 'a2ui_operations';
+/** 2.3 */
+const LEFT_BEHIND = 'forma.leftBehind';
 /** 3.3: upstream's middleware finds the page's catalog by this sentence. */
 const CATALOG_CONTEXT = 'A2UI Component Schema — available components for generating UI surfaces. Use these component names and properties when creating A2UI operations.';
 /** 2.6 */
@@ -30,6 +32,9 @@ export function messagesIn(content: Content): readonly unknown[] | undefined {
   const messages = content[OPERATIONS];
   return Array.isArray(messages) ? messages : undefined;
 }
+
+/** 2.3: whether the server says that what the root does not reach in its paint was left behind by an update. */
+export const holdsLeftBehind = (content: Content | undefined): boolean => content?.[LEFT_BEHIND] === true;
 
 export const statusIn = (content: Content): Status | undefined => STATUSES.find(status => status === content.status);
 

@@ -2,7 +2,8 @@
 
 ## [Unreleased]
 
-- `tellPerson` says how long to wait when the server does (`Retry-After`). `PersonWords.wait` gets the seconds and gives the sentence, for a page in another language (FORMA-615).
+- The bridge does not report a component that an update left behind when a full paint of the server says so (`forma.leftBehind`), nor when it keeps a surface over a content in which the update stands. Before, each such run was reported to the agent, and the surface was made anew each time (FORMA-603).
+- `tellPerson` says how long to wait when the server does (`Retry-After`), but not after `TOO_MANY_RUNS`, where nobody knows. `PersonWords.wait` gets the seconds and gives the sentence, for a page in another language (FORMA-615).
 - What reads a pattern of `regex` is a file of its own, which a page loads with its first pattern: 2,823 bytes gzip that a page without a pattern no longer has. Until it is there a rule with a pattern is not known: a field is not marked, and a Button is held back. `FunctionEntry.load` asks for such a file. `hydrateWhenReady` in `@getforma/a2ui/adopt` is `hydrateSurfaces` for a page whose surfaces may have a pattern: it finds the functions that the served surfaces call, in templates too, waits for their files, and then takes over. `hydrateSurfaces` alone refuses such a surface (`html`) until the file is there. The helpers of `./testing` wait for it by themselves. An application that builds with `@getforma/build` gets the file apart only with `codeSplitting`.
 - A rule of `derive` may stand on a list inside an object and on a list in each row of another: `'data.rows.said'`, `'data.rows.cells.said'`. The generator finds the list by its path, and writes the types of its rows and of its functions.
 - A function for an `inPage` value is given the page's language and time zone as its third argument, `PageLocale`: `locale` and `timeZone` of the `MessageProcessor`, as the standard's functions write. `RenderContext.page` has the same.

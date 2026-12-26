@@ -141,6 +141,56 @@ describe('a full paint of a live surface', () => {
   });
 });
 
+describe('a component that an update left behind', () => {
+  const whole = (...more: Fields[]): Fields => create('s', { components: [column('a'), label('a', 'x'), label('left', 'y'), ...more] });
+  /** As a server of ours paints it. */
+  const marked = (...messages: unknown[]): Fields => snapshot(messages, 'a', { content: { a2ui_operations: messages, 'forma.leftBehind': true } });
+  const LOST = [['INTEGRITY_ERROR', 's']];
+
+  it('is no mistake in a full paint whose server says so: the agent hears nothing, and the surface stays from run to run', async () => {
+    const { run, processor, reports, bridge, asked } = page();
+    await run([marked(whole())]);
+    const live = processor.surface('s');
+    for (let runs = 0; runs < 2; runs += 1) {
+      await run([marked(whole())]);
+      expect(asked().forma).toMatchObject({ surface: { surfaceId: 's' } });
+      expect(asked().forma.a2ui.messages).toBeUndefined();
+      expect(processor.surface('s')).toBe(live);
+    }
+    expect([reports, bridge.trusted()]).toEqual([[], true]);
+    // It is there for an update that names it again.
+    await run([append([components([column('left')])])]);
+    expect([reports, processor.surface('s')?.componentIds().includes('left')]).toEqual([[], true]);
+  });
+
+  it('is one in a paint that says nothing of it, and so is anything else that is wrong in a paint that does', async () => {
+    const plain = page();
+    await plain.run([snapshot([whole()])]);
+    expect(plain.errors()).toEqual(LOST);
+    // A child that never came, and a component that came after the paint and that nothing names.
+    const missing = page();
+    await missing.run([marked(create('s', { components: [column('gone'), label('left', 'y')] }))]);
+    expect(missing.reports.map(({ componentId }) => componentId)).toEqual(['root']);
+    const later = page();
+    await later.run([marked(whole()), append([components([label('new', 'z')])])]);
+    expect(later.reports.map(({ componentId }) => componentId)).toEqual(['new']);
+  });
+
+  it('is none either when a surface that stays is brought to a log in which the update stands', async () => {
+    const log = [whole(), components([{ id: 'a', component: 'Card', child: 'left' }]), components([label('a', 'x')])];
+    const { run, processor, reports, errors } = page();
+    await run([snapshot(log)]);
+    const live = processor.surface('s');
+    await run([snapshot(log)]);
+    expect(processor.surface('s')).toBe(live);
+    expect(reports).toEqual([]);
+    // What nothing ever named in it is still a mistake.
+    await run([snapshot([...log, components([label('new', 'z')])])]);
+    expect(processor.surface('s')).toBe(live);
+    expect(errors()).toContainEqual(LOST[0]);
+  });
+});
+
 describe('content that is not right', () => {
   const wrong: [string, unknown[], string[]][] = [
     ['one bad component among others', [FORM[0], components([column('total'), { id: 'total', component: 'Text' }]), data('/', { total: 5 })], ['VALIDATION_FAILED']],
