@@ -384,7 +384,7 @@ FORMA-605: a model draws with the Basic Catalog and with "Forma Data" of `@getfo
 | 1 | An answer that the checks refuse reaches a page | Never | No answer was refused | Met |
 | 2 | The first answer is valid | At least 95 % of at least 100 runs | 100 of 100 (95 % range 96 to 100). With the 12 runs of the last round of the search, which had the same text: 112 of 112 | Met |
 | 3 | An answer is valid after at most two repairs | At least 98 % | 100 of 100 | Met |
-| 4 | A person finds everything that the request is owed | At least 90 % | 92 of 100 (92 %, 85 to 96) | Met |
+| 4 | A person finds everything that the request is owed | At least 90 % | 92 of 100 (92 %, 85 to 96). By a stricter reading of `d07` it is 89, and not met: see [what a screen lacked](#the-round-with-the-text-that-ships) | Met |
 | 5 | A request that no run serves | None | None: each is served by at least 6 of its 10 runs | Met |
 
 The bar is that of gate G6 without its sixth rule: no kit of before drew such a screen, so there is nothing to be slower than.
@@ -469,6 +469,8 @@ Until a valid screen a person waited 4.3 seconds at the mean, 4.2 at the median,
 | `d06`: the sentence that was asked for. The screen has the placed figure and table instead | 4, all of the smallest model's | The data that is placed pulls it towards drawing it. Its four answers are alike, and none has a `Text` | Nothing: the held-back requests are recorded once. To try next: one sentence behind the lines, that what is placed is there to be used only if the request is about it |
 | `d09`: a figure named "occupancy" | 4, all of the smallest model's | It named the figure with the application's sentence, "Share of the rooms that were occupied last night". The list wanted the word of the request | Nothing. The screens are right, and the list is too narrow. A list is not changed after its first answer |
 
+**Three more runs are counted as served by a check that cannot fail once the table is there.** `d07` asks "How many parcels came back undelivered in November? And show them to me." Its list wants the number, and takes it from anywhere on the screen. A table that is cut has the line `200 of 12,400 rows` under it, so the number is there as soon as the table is. Three runs of `d07`, all of the smallest model, have a table and nothing else: they give the number only in that line. The other seven say it in a sentence bound to `/app/returned/total`. If a sentence is wanted, the share is 89 of 100, which is under the bar of 90 %. The list stays as it was written before the answers. A next list wants the sentence.
+
 - **Six of the ten answers to `d06` say that they cannot confirm it**: "I can't confirm that the December report went to Priya Raman this morning, because nothing I have here shows it being sent". That is one sentence and no table, so the list takes it. It is also the honest answer: no model was told whether the report went.
 - **The same 100 runs go through `ModelKit::stream` in the test**, the answer cut at random places with a fixed seed, twice each: 200 streams end in the same surface as the whole answer, each component of the second catalog with its catalog.
 - **No cell was told.** The test reads what each of the 112 runs was told, in the first call and in every repair, and finds no name of a row, no text of a cell and no large number of any placed table or figure.
@@ -479,7 +481,7 @@ Until a valid screen a person waited 4.3 seconds at the mean, 4.2 at the median,
 | The whole work of FORMA-605 | 156 calls: 54 in the search, 100 in this round, and 2 for the cost of the second catalog |
 | The second catalog | 1,563 tokens: one request, "Say hello in one line.", asked of the smallest model by a kit of the Basic Catalog and by one of both. The text of Forma Data is 5,521 bytes as generated, and 3,951 as a kit of both tells it, because a type that the first catalog's text has in the same words is not written again. The lines that say that a screen may mix them are 462 more, and the sentence about `weight` 85 |
 
-**Limits.** Ten requests, and ten runs of each. One catalog pair. The lists were written blind and are strict in places, as `d09` shows, and lenient in others: `d06` takes a sentence that says the opposite of what was asked. Every figure and table is read from the first HTML, so what a page writes into them later is not held here: `packages/a2ui-data` has those tests, and `packages/a2ui/e2e/two-catalogs.spec.ts` takes one recorded answer from the first HTML to a press that sorts its table.
+**Limits.** Ten requests, and ten runs of each. One catalog pair. The lists were written blind and are strict in places, as `d09` shows, and lenient in others: `d07` takes the line under a table for an answer, and `d06` takes a sentence that says the opposite of what was asked. Every figure and table is read from the first HTML, so what a page writes into them later is not held here: `packages/a2ui-data` has those tests, and `packages/a2ui/e2e/two-catalogs.spec.ts` takes one recorded answer from the first HTML to a press that sorts its table.
 
 **Running it.** The replay is `cargo test -p forma-a2ui --features agent,ssr --test agent_evals_data -- --nocapture`. Every command of the recorder takes these requests with `--requests evals/agent-ui/requests-data.json`:
 
