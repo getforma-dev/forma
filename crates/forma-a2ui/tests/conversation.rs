@@ -9,8 +9,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::extract::{FromRef, FromRequestParts, State};
+use axum::body::{to_bytes, Body};
+use axum::extract::{FromRef, FromRequestParts, Request, State};
 use axum::http::{request::Parts, StatusCode};
+use axum::middleware::{from_fn_with_state, Next};
+use axum::response::Response;
 use axum::routing::post;
 use axum::Router;
 use forma_a2ui::agent::{Drawing, Message, ModelKit, Recorded, Reply, ToolCall, Usage};
@@ -29,8 +32,10 @@ use forma_ag_ui::{
 use forma_ir::PageProps;
 use forma_server::{assets, load_ir_modules, PageHandle, RenderCtx};
 use rust_embed::Embed;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use tokio::sync::Semaphore;
 
 #[derive(Embed)]
 #[folder = "tests/fixtures/served-page/"]
@@ -133,6 +138,27 @@ struct Shop {
     /// The screen fails, or takes its time.
     no_screen: AtomicBool,
     slow_screen: AtomicBool,
+    /// For `show and wait`: the agent says that it has shown the list, and waits for the test.
+    shown: Gate,
+    go_on: Gate,
+}
+
+/// Shut until somebody opens it, once for each time.
+struct Gate(Semaphore);
+
+impl Default for Gate {
+    fn default() -> Self {
+        Self(Semaphore::new(0))
+    }
+}
+
+impl Gate {
+    fn open(&self) {
+        self.0.add_permits(1);
+    }
+    async fn pass(&self) {
+        self.0.acquire().await.unwrap().forget();
+    }
 }
 
 impl Shop {
@@ -241,6 +267,27 @@ impl Conversation for Shop {
             Some("bulky") => turn.state.notes = "n".repeat(1_100_000),
             // The state fits, and the surface, which holds each name twice, does not.
             Some("wide") => turn.state.items.push("y".repeat(600_000)),
+            Some("show and wait") => {
+                turn.state.items.push("Shown".to_owned());
+                let shown = turn.show().await;
+                self.shown.open();
+                self.go_on.pass().await;
+                return shown;
+            }
+            // The mistake of an agent that shows nothing and does not look at what `show` said.
+            Some("go on anyway") => {
+                turn.state.items.push("Lost".to_owned());
+                self.go_on.pass().await;
+                let _ = turn.show().await;
+                let _ = turn.say("It is on the list.").await;
+                return Ok(());
+            }
+            Some("remember") => {
+                turn.state.items.push("Tea".to_owned());
+                turn.state.notes = "hazelnut".to_owned();
+            }
+            Some("the wrong name") => turn.entered.set("shopping", "draft", json!("")),
+            Some("one id") => return Ok(turn.run.text("always-the-same", "Hello.").await?),
             Some("plan") => {
                 turn.show().await?;
                 let document = serde_json::from_str(CATALOG).unwrap();
@@ -917,6 +964,17 @@ async fn whatever_fails_when_a_page_is_loaded_is_said_in_the_log_and_the_page_as
     assert_eq!(app.codes(), ["STORE_FAILED"]);
     store.no_save.store(false, Ordering::Relaxed);
 
+    // The handler gave the page another language than the surfaces are drawn in.
+    let german = RenderCtx::new().with_lang("de");
+    let ctx = server.talk.serve(&visitor("ann"), "shopping", german).await;
+    let page = server.page.render(&Orders {}, &ctx).expect("a page");
+    let html = page.into_parts_unchecked().html;
+    assert!(
+        html.contains(r#"<html lang="de""#) && html.contains(NO_SURFACE),
+        "{html}"
+    );
+    assert_eq!(app.codes(), ["NOT_DRAWN"]);
+
     // The screen cannot be made.
     app.no_screen.store(true, Ordering::Relaxed);
     assert!(lacks(&server.document("ann", "shopping").await));
@@ -1193,7 +1251,7 @@ fn the_readme_shows_the_application_of_the_example() {
         .skip(1)
         .filter_map(|part| part.split("```").next())
         .collect();
-    assert_eq!(blocks.len(), 5);
+    assert_eq!(blocks.len(), 6);
     for block in blocks {
         assert!(
             example.contains(&words(block)),
@@ -1221,6 +1279,8 @@ fn the_readme_shows_the_application_of_the_example() {
         "talk.agent()",
         "THREAD_NOT_YOURS",
         "`()`",
+        ".send_data_model()",
+        "No page gets it",
     ] {
         assert!(first.contains(name), "{name}");
     }
@@ -1243,31 +1303,40 @@ async fn a_drawing_for_a_document_does_not_hold_up_what_else_the_server_does() {
     assert!(server.document("ann", "long").await.contains("row 2999"));
     let one = started.elapsed();
 
-    // Something else that the server does meanwhile: it is given a turn every few milliseconds, and notes the
-    // longest time that it was kept waiting.
-    let done = Arc::new(AtomicBool::new(false));
-    let is_done = Arc::clone(&done);
-    let beside = tokio::spawn(async move {
-        let mut longest = Duration::ZERO;
-        while !is_done.load(Ordering::Relaxed) {
-            let before = std::time::Instant::now();
-            tokio::time::sleep(Duration::from_millis(2)).await;
-            longest = longest.max(before.elapsed());
-        }
-        longest
-    });
-    for _ in 0..4 {
-        assert!(server.document("ann", "long").await.contains("row 2999"));
-    }
-    done.store(true, Ordering::Relaxed);
-    let longest = beside.await.unwrap();
     assert!(
         one > Duration::from_millis(20),
         "the drawing is too short to tell: {one:?}"
     );
+
+    // Something else that the server does meanwhile: it is given a turn every few milliseconds, and notes the
+    // longest time that it was kept waiting. A busy machine can hold up anything once. A drawing that is in the way
+    // is in the way each time.
+    let mut waits = Vec::new();
+    for _ in 0..5 {
+        let done = Arc::new(AtomicBool::new(false));
+        let is_done = Arc::clone(&done);
+        let beside = tokio::spawn(async move {
+            let mut longest = Duration::ZERO;
+            while !is_done.load(Ordering::Relaxed) {
+                let before = std::time::Instant::now();
+                tokio::time::sleep(Duration::from_millis(2)).await;
+                longest = longest.max(before.elapsed());
+            }
+            longest
+        });
+        for _ in 0..4 {
+            assert!(server.document("ann", "long").await.contains("row 2999"));
+        }
+        done.store(true, Ordering::Relaxed);
+        waits.push(beside.await.unwrap());
+        if waits.last().is_some_and(|longest| *longest < one / 2) {
+            break;
+        }
+    }
+    let least = waits.iter().min().unwrap();
     assert!(
-        longest < one / 2,
-        "something waited {longest:?} for a drawing of {one:?}"
+        *least < one / 2,
+        "something waited {waits:?} for drawings of {one:?}"
     );
     assert!(server.talk.app().log().is_empty());
 }
@@ -1457,4 +1526,550 @@ async fn a_tool_that_the_page_runs_is_called_by_the_agent_and_its_result_comes_w
         .unwrap();
     assert_eq!(page.last_words(), "Your seat is 12A.");
     assert_eq!(server.talk.app().log(), Vec::<String>::new());
+}
+
+/// A form that becomes a receipt once it was sent, or something else each time that it is asked for.
+#[derive(Default)]
+struct Order {
+    log: Mutex<Vec<String>>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Sent {
+    times: usize,
+}
+
+impl Conversation for Order {
+    type Owner = Visitor;
+    type State = Sent;
+
+    async fn screen(
+        &self,
+        _: &Visitor,
+        sent: &Sent,
+        _: &Entered,
+        catalogs: &[Arc<Catalog>],
+    ) -> Result<Screen, Failed> {
+        if sent.times == 0 {
+            return Ok(list_surface(&[], "", catalogs)?.into());
+        }
+        let mut receipt = Surface::new("receipt", catalogs)?;
+        receipt.component("root", "Text", json!({ "text": "Thank you" }))?;
+        Ok(receipt.into())
+    }
+
+    async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
+        if turn.pressed("add").is_some() {
+            turn.state.times += 1;
+        }
+        turn.show().await
+    }
+
+    fn failed(&self, failure: &Failure<'_>) {
+        self.log.lock().unwrap().push(failure.to_string());
+    }
+}
+
+/// The press of a page that has a surface from its document alone, which this kit does not read.
+fn press_on_the_document(page: &SurfacePage) -> forma_ag_ui::types::RunAgentInput {
+    let mut request = page.request();
+    request.forwarded_props = Some(json!({ "a2uiAction": { "userAction": {
+        "name": "add", "surfaceId": "orders", "sourceComponentId": "add", "timestamp": "2026-12-25T10:00:00Z", "context": { "name": "Milk" },
+    } } }));
+    request
+}
+
+/// The surfaces that a run took off the page.
+fn taken_away(events: &[Event]) -> Vec<String> {
+    let all = json!(events);
+    let mut gone = Vec::new();
+    for event in all.as_array().unwrap() {
+        let operations = event["content"]["a2ui_operations"].as_array();
+        let deleted = operations.into_iter().flatten();
+        gone.extend(
+            deleted.filter_map(|it| Some(it["deleteSurface"]["surfaceId"].as_str()?.to_owned())),
+        );
+    }
+    gone
+}
+
+#[tokio::test]
+async fn a_surface_that_only_the_document_showed_leaves_the_page_with_the_first_press_and_cannot_be_pressed_again(
+) {
+    let server = Server::start(Order::default(), Arc::new(MemoryThreadStore::new()));
+    let html = server.document("ann", "order").await;
+    assert!(html.contains(r#"data-a2ui-surface="orders""#), "{html}");
+    // The first press on the page as it was served. No run has shown the form before.
+    let mut tab = server.tab("ann", "order").await;
+    let first = tab.run(press_on_the_document(&tab)).await.unwrap();
+    assert_eq!(taken_away(&first), ["orders"]);
+    assert_eq!(tab.surface_ids().collect::<Vec<_>>(), ["receipt"]);
+    // A page that lost that answer still shows the form. Its button is not offered any more, and the form is
+    // taken away again.
+    let mut lost = server.tab("ann", "order").await;
+    let again = lost.run(press_on_the_document(&lost)).await.unwrap();
+    assert_eq!(refused(&again), ["PRESS_REFUSED"]);
+    assert_eq!(taken_away(&again), ["orders"]);
+    assert_eq!(server.state("ann", "order").await, json!({ "times": 1 }));
+    let log = std::mem::take(&mut *server.talk.app().log.lock().unwrap());
+    assert!(
+        log.len() == 1 && log[0].starts_with("PRESS_REFUSED"),
+        "{log:?}"
+    );
+
+    // Two documents of one thread, one with the form and one with the receipt: each press leaves the receipt alone.
+    server.document("bob", "order").await;
+    let mut before = server.tab("bob", "order").await;
+    paint(&mut before).await;
+    let mut elsewhere = server.tab("bob", "order").await;
+    elsewhere
+        .run(press_on_the_document(&elsewhere))
+        .await
+        .unwrap();
+    assert!(server.document("bob", "order").await.contains("Thank you"));
+    let events = paint(&mut before).await;
+    assert_eq!(taken_away(&events), ["orders"]);
+    assert_eq!(before.surface_ids().collect::<Vec<_>>(), ["receipt"]);
+}
+
+#[tokio::test]
+async fn a_surface_that_a_page_has_whole_and_whose_removal_it_loses_is_taken_away_again() {
+    let server = Server::start(Order::default(), Arc::new(MemoryThreadStore::new()));
+    let mut tab = server.tab("ann", "order").await;
+    paint(&mut tab).await;
+    // The page says that it has all of the last run. It then loses the answer that takes the form away.
+    let mut press = tab.pressing("orders", "add");
+    press.run_id = "lost".to_owned();
+    let forma = &mut press.forwarded_props.as_mut().unwrap()["forma"];
+    assert!(forma["follows"]["runId"].is_string());
+    forma["surface"] = json!({ "version": 1, "surfaceId": "orders" });
+    let router = Router::new().route("/agent", server.talk.agent());
+    let id = ThreadId::of(&visitor("ann"), "order");
+    let other = TestPage::new(router, "/agent").header("x-visitor", "ann");
+    let mut other = other.on_thread(id.as_str());
+    let lost = other.run(press).await.unwrap();
+    assert_eq!(taken_away(&lost), ["orders"]);
+    assert_eq!(tab.surface_ids().collect::<Vec<_>>(), ["orders"]);
+    let events = paint(&mut tab).await;
+    assert_eq!(taken_away(&events), ["orders"]);
+    assert_eq!(tab.surface_ids().collect::<Vec<_>>(), ["receipt"]);
+}
+
+#[tokio::test]
+async fn a_store_that_fails_under_the_agent_is_said_once_and_the_page_is_shown_nothing_that_is_not_kept(
+) {
+    let store = Arc::new(Faulty::default());
+    let server = Server::start(Shop::default(), Arc::clone(&store) as Arc<dyn ThreadStore>);
+    let app = server.talk.app();
+    let mut tab = server.tab("ann", "shopping").await;
+    say(&mut tab, "Milk").await;
+    let kept = json!({ "items": ["Milk"] });
+    let said = || {
+        let log = app.log();
+        assert!(
+            log.len() == 1
+                && log[0].starts_with("STORE_FAILED in the thread shopping.")
+                && log[0].ends_with("the disk is full"),
+            "{log:?}"
+        );
+    };
+
+    // The thread cannot be read, and then it cannot be saved with the word that came: no run begins.
+    for broken in [&store.no_load, &store.no_save] {
+        broken.store(true, Ordering::Relaxed);
+        let refused = tab.run(tab.saying("Eggs")).await.unwrap_err();
+        assert_eq!(
+            (refused.status, refused.code.as_str()),
+            (503, "STORE_FAILED")
+        );
+        said();
+        broken.store(false, Ordering::Relaxed);
+    }
+
+    // It fails in the middle of a run, where `show` saves. Nothing is sent, also when the agent does not look.
+    let breaks = async {
+        // The run has begun when the agent waits.
+        while app.go_on.0.available_permits() > 0 || app.seen.lock().unwrap().len() < 2 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        store.no_save.store(true, Ordering::Relaxed);
+        app.go_on.open();
+    };
+    let request = tab.saying("go on anyway");
+    let (events, ()) = tokio::join!(tab.run(request), breaks);
+    let events = events.unwrap();
+    assert_eq!(run_error(&events).as_deref(), Some("THREAD_NOT_SAVED"));
+    assert_eq!(kinds(&events), ["RUN_STARTED", "RUN_ERROR"]);
+    said();
+    store.no_save.store(false, Ordering::Relaxed);
+    assert_eq!(server.state("ann", "shopping").await, kept);
+
+    // It fails at the end of a run whose state it has. The page shows that state, and hears of the end.
+    let breaks = async {
+        app.shown.pass().await;
+        store.no_save.store(true, Ordering::Relaxed);
+        app.go_on.open();
+    };
+    let request = tab.saying("show and wait");
+    let (events, ()) = tokio::join!(tab.run(request), breaks);
+    assert_eq!(
+        run_error(&events.unwrap()).as_deref(),
+        Some("THREAD_NOT_SAVED")
+    );
+    said();
+    store.no_save.store(false, Ordering::Relaxed);
+    assert_eq!(
+        server.state("ann", "shopping").await,
+        json!({ "items": ["Milk", "Shown"] })
+    );
+
+    // The thread is deleted under an open run. The store has not failed, and the run was not kept.
+    let id = ThreadId::of(&visitor("ann"), "shopping");
+    let deletes = async {
+        app.shown.pass().await;
+        store.delete("ann", id.as_str()).await.unwrap();
+        app.go_on.open();
+    };
+    let request = tab.saying("show and wait");
+    let (events, ()) = tokio::join!(tab.run(request), deletes);
+    assert_eq!(
+        run_error(&events.unwrap()).as_deref(),
+        Some("THREAD_NOT_SAVED")
+    );
+    let log = app.log();
+    assert!(
+        log.len() == 1 && log[0].starts_with("STORE_FAILED") && log[0].contains("deleted"),
+        "{log:?}"
+    );
+
+    // What a page sends as the name of a thread is no word for a log.
+    store.no_load.store(true, Ordering::Relaxed);
+    let router = Router::new().route("/agent", server.talk.agent());
+    let page = TestPage::new(router, "/agent").header("x-visitor", "ann");
+    let mut page = page.on_thread("shopping\nSTORE_FIXED in the thread");
+    page.run(page.saying("hello")).await.unwrap_err();
+    let log = app.log();
+    assert!(
+        log.len() == 1 && log[0].starts_with("STORE_FAILED in the thread ?: "),
+        "{log:?}"
+    );
+}
+
+#[tokio::test]
+async fn show_has_saved_the_state_by_the_time_that_the_page_can_see_it() {
+    let server = shop();
+    let app = server.talk.app();
+    let mut tab = server.tab("ann", "shopping").await;
+    say(&mut tab, "Milk").await;
+    let looks = async {
+        app.shown.pass().await;
+        // The agent still works, as with a model. If the process ended now, the thread would have what the page shows.
+        let state = server.state("ann", "shopping").await;
+        let html = server.document("ann", "shopping").await;
+        app.go_on.open();
+        (state, html)
+    };
+    let request = tab.saying("show and wait");
+    let (events, (state, html)) = tokio::join!(tab.run(request), looks);
+    assert!(run_error(&events.unwrap()).is_none());
+    assert_eq!(state, json!({ "items": ["Milk", "Shown"] }));
+    // A page that is loaded meanwhile shows it too, and asks for the rest.
+    assert!(html.contains("Shown") && html.contains(" data-more></template>"));
+    assert_eq!(rows(&tab), ["Milk", "Shown"]);
+    assert!(app.log().is_empty());
+}
+
+/// Writes down every byte of a response.
+async fn listen(State(sent): State<Arc<Mutex<Vec<u8>>>>, request: Request, next: Next) -> Response {
+    let (parts, body) = next.run(request).await.into_parts();
+    let body = to_bytes(body, usize::MAX).await.unwrap();
+    sent.lock().unwrap().extend_from_slice(&body);
+    Response::from_parts(parts, Body::from(body))
+}
+
+#[tokio::test]
+async fn no_byte_that_a_browser_gets_has_a_word_that_only_the_state_has() {
+    let server = shop();
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let router = Router::new()
+        .route("/agent", server.talk.agent())
+        .layer(from_fn_with_state(Arc::clone(&sent), listen));
+    let id = server.talk.open(&visitor("ann"), "shopping").await;
+    let tab = || {
+        let page = TestPage::new(router.clone(), "/agent").header("x-visitor", "ann");
+        SurfacePage::new(
+            page.on_thread(id.as_str()).naming_runs(),
+            vec![Arc::clone(&server.catalog)],
+        )
+    };
+    let mut first = tab();
+    say(&mut first, "remember").await;
+    let state = server.state("ann", "shopping").await;
+    assert_eq!(state, json!({ "items": ["Tea"], "notes": "hazelnut" }));
+    // A press of a page that has the last run, a page that is behind, a replay, the screen alone, a press that is
+    // not taken, a question and its answer, and two runs that fail.
+    add(&mut first, "Milk").await;
+    let mut second = tab();
+    say(&mut second, "Eggs").await;
+    second.reload().await.unwrap();
+    paint(&mut second).await;
+    let mut old = second.pressing("orders", "add");
+    old.forwarded_props.as_mut().unwrap()["a2uiAction"]["userAction"]["name"] = json!("remove");
+    assert_eq!(refused(&second.run(old).await.unwrap()), ["PRESS_REFUSED"]);
+    for words in ["fail", "forget to show", "huge", "clear the list"] {
+        say(&mut second, words).await;
+    }
+    let mut third = tab();
+    third.reload().await.unwrap();
+    third
+        .run(third.answering(&ResumeEntryStatus::Cancelled, None))
+        .await
+        .unwrap();
+    let mut all = String::from_utf8(sent.lock().unwrap().clone()).unwrap();
+    all.push_str(&server.document("ann", "shopping").await);
+    // The rows are in it many times, and the note of the agent never.
+    assert!(all.matches("Tea").count() > 4 && all.contains("Eggs"));
+    for word in ["hazelnut", "STATE_SNAPSHOT", "STATE_DELTA"] {
+        let at = all
+            .find(word)
+            .map(|at| &all[at.saturating_sub(300)..at + 40]);
+        assert_eq!(at, None, "{word}");
+    }
+    assert_eq!(
+        server.state("ann", "shopping").await["notes"],
+        "hazelnut",
+        "it was there all the time"
+    );
+}
+
+/// A conversation in words over a state of any type.
+struct Small<S> {
+    change: fn(&mut S, &str),
+    rows: fn(&S) -> Vec<String>,
+    log: Mutex<Vec<String>>,
+}
+
+impl<S> Small<S> {
+    fn new(change: fn(&mut S, &str), rows: fn(&S) -> Vec<String>) -> Self {
+        let log = Mutex::default();
+        Self { change, rows, log }
+    }
+}
+
+impl<S> Conversation for Small<S>
+where
+    S: Serialize + DeserializeOwned + Default + Send + Sync + 'static,
+{
+    type Owner = Visitor;
+    type State = S;
+
+    async fn screen(
+        &self,
+        _: &Visitor,
+        state: &S,
+        _: &Entered,
+        catalogs: &[Arc<Catalog>],
+    ) -> Result<Screen, Failed> {
+        Ok(list_surface(&(self.rows)(state), "", catalogs)?.into())
+    }
+
+    async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
+        if let Some(words) = turn.said().map(str::to_owned) {
+            (self.change)(&mut turn.state, &words);
+        }
+        turn.show().await
+    }
+
+    fn failed(&self, failure: &Failure<'_>) {
+        self.log.lock().unwrap().push(failure.to_string());
+    }
+}
+
+#[tokio::test]
+async fn none_is_a_state_like_every_other_and_is_kept() {
+    let app = Small::<Option<String>>::new(
+        |draft, words| *draft = (words != "forget").then(|| words.to_owned()),
+        |draft| draft.iter().cloned().collect(),
+    );
+    let server = Server::start(app, Arc::new(MemoryThreadStore::new()));
+    let mut tab = server.tab("ann", "draft").await;
+    for (words, state, shown) in [
+        ("Milk", json!("Milk"), vec!["Milk"]),
+        ("forget", Value::Null, vec![]),
+        ("Eggs", json!("Eggs"), vec!["Eggs"]),
+        ("forget", Value::Null, vec![]),
+    ] {
+        say(&mut tab, words).await;
+        assert_eq!(
+            (rows(&tab), server.state("ann", "draft").await),
+            (shown.iter().map(|it| (*it).to_owned()).collect(), state)
+        );
+        // Nor does the next request or the next document bring the old one back.
+        paint(&mut tab).await;
+        assert_eq!(rows(&tab), shown);
+        assert_eq!(
+            server.document("ann", "draft").await.contains("Milk"),
+            shown == ["Milk"]
+        );
+    }
+    assert!(server.talk.app().log.lock().unwrap().is_empty());
+}
+
+/// An average that is no number before there is something to divide by, and a list that its author leaves out of the
+/// JSON when it is empty, and forgot to say what it is then.
+#[derive(Default, Serialize, Deserialize)]
+struct Slips {
+    average: f64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    names: Vec<String>,
+}
+
+#[tokio::test]
+async fn a_state_that_does_not_read_back_is_refused_and_the_thread_keeps_the_one_it_has() {
+    let app = Small::<Slips>::new(
+        |state, words| match words {
+            "divide" => state.average = 0.0 / 0.0,
+            "empty" => state.names.clear(),
+            name => {
+                state.names.push(name.to_owned());
+                state.average = 2.5;
+            }
+        },
+        |state| {
+            state
+                .names
+                .iter()
+                .map(|name| format!("{name} {}", state.average))
+                .collect()
+        },
+    );
+    let server = Server::start(app, Arc::new(MemoryThreadStore::new()));
+    let mut tab = server.tab("ann", "notes").await;
+    say(&mut tab, "Milk").await;
+    let kept = json!({ "average": 2.5, "names": ["Milk"] });
+    assert_eq!(server.state("ann", "notes").await, kept);
+    for words in ["divide", "empty"] {
+        let events = say(&mut tab, words).await;
+        assert_eq!(
+            run_error(&events).as_deref(),
+            Some("STATE_NOT_KEPT"),
+            "{words}"
+        );
+        assert_eq!(kinds(&events), ["RUN_STARTED", "RUN_ERROR"], "{words}");
+        let log = std::mem::take(&mut *server.talk.app().log.lock().unwrap());
+        assert!(
+            log.len() == 1 && log[0].starts_with("STATE_NOT_KEPT"),
+            "{log:?}"
+        );
+        assert_eq!(server.state("ann", "notes").await, kept, "{words}");
+    }
+    // The thread is not dead: it is shown, and goes on.
+    assert!(server.document("ann", "notes").await.contains("Milk 2.5"));
+    say(&mut tab, "Eggs").await;
+    assert_eq!(rows(&tab), ["Milk 2.5", "Eggs 2.5"]);
+    assert!(server.talk.app().log.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_reply_that_wrote_a_table_and_forgot_to_show_is_shown_and_one_that_shows_is_shown_once() {
+    /// The team notes, with an agent that forgets the last line.
+    #[derive(Default)]
+    struct Forgets(Notes, std::sync::atomic::AtomicUsize);
+    impl Conversation for Forgets {
+        type Owner = Visitor;
+        type State = ();
+        async fn screen(
+            &self,
+            owner: &Visitor,
+            state: &(),
+            entered: &Entered,
+            catalogs: &[Arc<Catalog>],
+        ) -> Result<Screen, Failed> {
+            self.1.fetch_add(1, Ordering::Relaxed);
+            self.0.screen(owner, state, entered, catalogs).await
+        }
+        async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
+            if let Some(said) = turn.said() {
+                self.0.table.lock().unwrap().push(said.to_owned());
+                return Ok(());
+            }
+            turn.show().await
+        }
+        fn failed(&self, failure: &Failure<'_>) {
+            self.0.failed(failure);
+        }
+    }
+    let server = Server::start(Forgets::default(), Arc::new(MemoryThreadStore::new()));
+    let mut tab = server.tab("ann", "notes").await;
+    paint(&mut tab).await;
+    let events = say(&mut tab, "Order tea").await;
+    assert_eq!(rows(&tab), ["Order tea"]);
+    assert_eq!(kinds(&events).last().unwrap(), "RUN_FINISHED");
+    // The press is answered with `show`, and the screen is made once for it.
+    let before = server.talk.app().1.load(Ordering::Relaxed);
+    tab.run(tab.pressing("orders", "add")).await.unwrap();
+    assert_eq!(server.talk.app().1.load(Ordering::Relaxed), before + 1);
+    assert!(server.talk.app().0.log.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn what_an_agent_sets_in_a_field_for_nothing_and_an_event_that_the_thread_does_not_take_are_in_the_log(
+) {
+    let server = shop();
+    let mut tab = server.tab("ann", "shopping").await;
+    // A name that is copied from an example. The run is as it was, and the log has why the field was not emptied.
+    let events = say(&mut tab, "the wrong name").await;
+    assert_eq!(kinds(&events).last().unwrap(), "RUN_FINISHED");
+    let log = server.talk.app().log();
+    assert!(
+        log.len() == 1 && log[0].starts_with("NOT_ENTERED") && log[0].contains("\"shopping\""),
+        "{log:?}"
+    );
+    // An id that is used twice on a thread ends the run. The page has not gone, so the log has why.
+    say(&mut tab, "one id").await;
+    assert!(server.talk.app().log().is_empty());
+    let events = say(&mut tab, "one id").await;
+    assert!(run_error(&events).is_some());
+    let log = server.talk.app().log();
+    assert!(
+        log.len() == 1 && log[0].starts_with("REPLY_FAILED") && log[0].contains("always-the-same"),
+        "{log:?}"
+    );
+
+    /// A surface that does not return its data.
+    #[derive(Default)]
+    struct Deaf(Mutex<Vec<String>>);
+    impl Conversation for Deaf {
+        type Owner = Visitor;
+        type State = ();
+        async fn screen(
+            &self,
+            _: &Visitor,
+            (): &(),
+            entered: &Entered,
+            catalogs: &[Arc<Catalog>],
+        ) -> Result<Screen, Failed> {
+            let mut surface = Surface::new("orders", catalogs)?;
+            let draft = json!({ "label": "To buy", "value": { "@path": "/draft" } });
+            surface
+                .component("root", "TextField", draft)?
+                .data("/draft", json!(entered.text("orders", "draft")))?;
+            Ok(surface.into())
+        }
+        async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
+            turn.entered.set("orders", "draft", json!(""));
+            turn.show().await
+        }
+        fn failed(&self, failure: &Failure<'_>) {
+            self.0.lock().unwrap().push(failure.to_string());
+        }
+    }
+    let server = Server::start(Deaf::default(), Arc::new(MemoryThreadStore::new()));
+    let mut tab = server.tab("ann", "orders").await;
+    say(&mut tab, "hello").await;
+    let log = server.talk.app().0.lock().unwrap().clone();
+    assert!(
+        log.len() == 1 && log[0].starts_with("NOT_ENTERED") && log[0].contains("send_data_model()"),
+        "{log:?}"
+    );
 }

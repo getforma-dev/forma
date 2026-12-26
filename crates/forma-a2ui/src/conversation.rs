@@ -6,8 +6,9 @@
 //! the route of the agent, and one call for the page's own handler: [`serve`](Conversations::serve).
 //!
 //! **The state is the server's.** It is loaded from the thread, [`reply`](Conversation::reply) changes it, and
-//! [`Turn::show`] saves it and sends its screen. What a page sends as state is not read. So a press in an older tab
-//! acts on the state as it is, and nobody's list is saved for somebody else.
+//! [`Turn::show`] saves it and then sends its screen. What a page sends as state is not read, and no page gets the
+//! state. So a press in an older tab acts on the state as it is, nobody's list is saved for somebody else, and what
+//! no surface shows stays on the server.
 //!
 //! ```
 //! use std::sync::Arc;
@@ -58,7 +59,7 @@
 //! }
 //! ```
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
@@ -67,11 +68,11 @@ use std::time::SystemTime;
 use axum::extract::{FromRequestParts, Request, State};
 use axum::response::IntoResponse;
 use axum::routing::{post, MethodRouter};
-use forma_ag_ui::sse::frame;
-use forma_ag_ui::types::{Event, Interrupt, StateSnapshotEvent, UserMessageContent};
+use forma_ag_ui::types::{Interrupt, UserMessageContent};
 use forma_ag_ui::{
-    DefaultTrustPolicy, Owner, Rejection, Run, RunEndpoint, RunError, RunRequest, RunStream,
-    SequenceError, StoreError, Thread, ThreadSink, ThreadSinkError, TrustedInput,
+    BoxFuture, DefaultTrustPolicy, Owner, Rejection, Run, RunEndpoint, RunError, RunRequest,
+    RunStream, SequenceError, StoreError, Stored, Thread, ThreadSink, ThreadSinkError, ThreadStore,
+    TrustedInput,
 };
 use forma_server::{PageResponse, RawHtml, RenderCtx, RenderError};
 use ring::digest::{digest, SHA256};
@@ -87,7 +88,7 @@ use crate::catalog::Catalog;
 use crate::check::Problem;
 use crate::server::{views, ViewsError};
 use crate::ssr::{Page, SurfaceHtml, Views};
-use crate::surface::{Surface, MAX_EVENT};
+use crate::surface::Surface;
 use crate::validate::Validator;
 
 /// The name of the custom event that says that something was not done, in a run that came to its end all the same:
@@ -95,7 +96,8 @@ use crate::validate::Validator;
 /// [`Turn::refuse`] names. Its value is `{"version": 1, "code": "..."}`. The page tells the person.
 pub const REFUSED: &str = "forma.conversation.refused";
 
-/// The name under which a thread keeps the ids of the surfaces that its screen made last.
+/// The name under which a thread keeps the ids of the surfaces that its screen made last, for a run or for a
+/// document. What the next screen does not make of them leaves the page.
 const SCREEN: &str = "forma.conversation.screen";
 
 /// How many surfaces are written as HTML at the same time. A drawing takes up to some 0.3 s of a processor and does
@@ -110,6 +112,9 @@ pub trait Conversation: Send + Sync + Sized + 'static {
     /// What a thread remembers. It is the server's: loaded from the thread, changed by
     /// [`reply`](Self::reply), and saved by [`Turn::show`]. `Default` is the state of a thread that has had no run.
     /// An application whose database has it all says `()`.
+    ///
+    /// **No page gets it**, not in a run, not with a reload and not in the document. A person sees of it what
+    /// [`screen`](Self::screen) puts on a surface, and what `reply` says.
     ///
     /// A release that changes its shape reads the old one too, in its `Deserialize`. A stored state that does not
     /// read is never taken for an empty one: the page leaves without its surfaces and the agent answers with
@@ -132,14 +137,21 @@ pub trait Conversation: Send + Sync + Sized + 'static {
     /// What the agent does with one request. Change `turn.state`, and [`show`](Turn::show) it. The run ends when
     /// this returns: with the questions of [`Turn::ask`], or else as a success, and with an error for an `Err`.
     ///
+    /// A reply that changed no state and never called `show` is followed by the screen as it is: it may have
+    /// changed a table that the screen reads. A state that was changed and not shown is an error,
+    /// `STATE_NOT_SHOWN`, because it is not saved.
+    ///
     /// A request that asks for the screen alone, as a page that was just opened does, is answered with
     /// [`screen`](Self::screen), and this is not called.
     fn reply(&self, turn: &mut Turn<'_, Self>) -> impl Future<Output = Result<(), Failed>> + Send;
 
     /// Your log. Whatever a conversation cannot do, or refuses, it says here, once: a store that fails, a state of
-    /// another release, a screen that cannot be made or drawn, a state or a surface that is too large, a press that
-    /// was refused, a state that was changed and never shown, a `reply` that gave an error. It holds no state and no
-    /// word of a person.
+    /// another release, a screen that cannot be made or drawn, a state or a surface that is too large, a state that
+    /// does not read back, a press that was refused, a state that was changed and never shown, an `entered` that was
+    /// set for nothing, a `reply` that gave an error. It holds no state and no word of a person.
+    ///
+    /// Two things are not said here. A panic is in the output of the process, and the page hears that the run broke
+    /// off. And a store that never answers has not failed: give it a timeout of its own.
     fn failed(&self, failure: &Failure<'_>);
 }
 
@@ -148,9 +160,10 @@ pub trait Conversation: Send + Sync + Sized + 'static {
 #[non_exhaustive]
 pub struct Failure<'a> {
     /// What it was, in a word that does not change: `STORE_FAILED`, `STATE_UNREADABLE`, `SCREEN_FAILED`,
-    /// `NOT_DRAWN`, `TOO_LARGE`, `PRESS_REFUSED`, `STATE_NOT_SHOWN` or `REPLY_FAILED`.
+    /// `NOT_DRAWN`, `TOO_LARGE`, `STATE_NOT_KEPT`, `PRESS_REFUSED`, `STATE_NOT_SHOWN`, `NOT_ENTERED` or
+    /// `REPLY_FAILED`.
     pub code: &'static str,
-    /// The thread.
+    /// The thread. `?` for a store that failed when a page named a thread that no server of yours did.
     pub thread_id: &'a str,
     /// Why, for a person who reads the log.
     pub detail: &'a dyn fmt::Display,
@@ -231,14 +244,21 @@ fn hex(bytes: &[u8]) -> String {
 
 /// What a person entered into the surfaces that return their data: for each surface, the members of its data.
 /// **It is user input.** An agent changes it to change what stands in a field, such as to empty one.
+///
+/// A surface returns its data when it is built with `Surface::send_data_model`, and is named here by its own id. Of
+/// any other there is nothing here.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Entered(BTreeMap<String, BTreeMap<String, Value>>);
+pub struct Entered {
+    data: BTreeMap<String, BTreeMap<String, Value>>,
+    /// The surfaces of which the agent set something that was not shown yet.
+    set: BTreeSet<String>,
+}
 
 impl Entered {
     /// A member of the data of a surface.
     #[must_use]
     pub fn get(&self, surface_id: &str, name: &str) -> Option<&Value> {
-        self.0.get(surface_id)?.get(name)
+        self.data.get(surface_id)?.get(name)
     }
 
     /// The same as text, and an empty one where there is none.
@@ -248,9 +268,11 @@ impl Entered {
         value.and_then(Value::as_str).unwrap_or_default()
     }
 
-    /// Sets a member of the data of a surface, for the next [`Turn::show`].
+    /// Sets a member of the data of a surface, for the next [`Turn::show`]. For a surface that the screen does not
+    /// make, or that does not return its data, [`Conversation::failed`] hears `NOT_ENTERED`.
     pub fn set(&mut self, surface_id: &str, name: &str, value: Value) {
-        let surface = self.0.entry(surface_id.to_owned()).or_default();
+        self.set.insert(surface_id.to_owned());
+        let surface = self.data.entry(surface_id.to_owned()).or_default();
         surface.insert(name.to_owned(), value);
     }
 }
@@ -294,10 +316,15 @@ impl From<Surface> for Screen {
 pub enum Failed {
     /// A surface cannot be painted: what a builder refused.
     Surface(Vec<Problem>),
-    /// The state, or a surface with all of its data, is larger than a page reads. Nothing was saved and nothing
-    /// sent: the thread and the page are as they were, and `turn.state` is again what the thread has.
+    /// The state is larger than a thread keeps, or a surface with all of its data larger than a page reads: one event
+    /// of 1 MiB. Nothing was saved and nothing sent: the thread and the page are as they were, and `turn.state` is
+    /// again what the thread has.
     TooLarge,
-    /// The run cannot be written: the page has gone, or an event breaks an order rule.
+    /// The state does not read back from the JSON that it was written as, as a number that is not finite or a field
+    /// that is left out when it is empty and has no `default`. Nothing was saved and nothing sent, as above: with
+    /// such a state the thread could not be read again.
+    NotKept,
+    /// The run cannot be written: the page has gone, the store failed, or an event breaks an order rule.
     Run(RunError<ThreadSinkError>),
     /// Something else, in the application's words for its log: its database, or its model.
     Other(String),
@@ -331,7 +358,10 @@ impl fmt::Display for Failed {
                     .iter()
                     .try_for_each(|problem| write!(f, ": {problem}"))
             }
-            Self::TooLarge => f.write_str("the state or a surface is larger than a page reads"),
+            Self::TooLarge => f.write_str("the state or a surface is larger than one event holds"),
+            Self::NotKept => {
+                f.write_str("the state does not read back from the JSON that it was written as")
+            }
             Self::Run(error) => error.fmt(f),
             Self::Other(error) => f.write_str(error),
         }
@@ -361,16 +391,18 @@ pub struct Turn<'a, C: Conversation> {
     /// The surfaces of the thread.
     pub surfaces: PageSurfaces,
     app: &'a C,
-    /// The state as the thread has it now.
-    saved: Value,
+    /// The state that this turn saved last. Before that the thread has the one of the request.
+    saved: Option<Value>,
     /// The state as it was when the turn began, or when it was shown last: what `reply` has not changed.
     settled: Value,
-    /// The state as the page has it: none of a page that is older than its thread.
-    at_page: Option<Value>,
     /// What this run has sent of each surface, which the page has then.
     sent: BTreeMap<String, Surface>,
     /// The surfaces that the screen made when it was shown last.
     screen: Vec<String>,
+    /// The surfaces that an earlier run began to write and never ended, until this one takes them away.
+    unwritten: Vec<String>,
+    /// Whether `show` was called, and whether it worked.
+    has_tried: bool,
     has_shown: bool,
     questions: Vec<Interrupt>,
     /// What was not done, for the person: see [`REFUSED`].
@@ -413,25 +445,38 @@ impl<C: Conversation> Turn<'_, C> {
         }
     }
 
-    /// The one way from the state to the page: saves the state with the thread, and then sends its screen. Each
-    /// surface is kept with the thread before it is sent, so a page that loses the connection cannot press what the
-    /// new surface does not offer. A page that has what the thread sent last gets what changed, and any other page
-    /// gets all of it. A surface that the screen does not make any more leaves the page.
+    /// The one way from the state to the page: saves the state with the thread, and then sends its screen. The save
+    /// is a write to your store in the middle of the run, so a person never sees what is not kept. What each surface
+    /// offers is saved with it, so a page that loses the connection cannot press what the new surface does not
+    /// offer. A page that has what the thread sent last gets what changed, and any other page gets all of it. A
+    /// surface that the screen does not make any more leaves the page.
     ///
     /// # Errors
     ///
-    /// [`Failed::TooLarge`] when the state or a surface is larger than a page reads. Then nothing was saved and
-    /// nothing sent, `turn.state` is again what the thread has, the log has heard of it and the person is told when
-    /// the run ends. So a thread never holds what cannot be shown. Any other error is of
-    /// [`screen`](Conversation::screen), or the run cannot be written.
+    /// In each of these nothing was sent, and `turn.state` is again what the thread has. `?` ends the run with it.
+    ///
+    /// - [`Failed::TooLarge`]: the state is larger than a thread keeps, or a surface than a page reads.
+    /// - [`Failed::NotKept`]: the state does not read back from the JSON that it was written as.
+    /// - [`Failed::Run`] with a store that failed. The run takes nothing more, and ends with `THREAD_NOT_SAVED`.
+    ///
+    /// The log has heard of each, and the person is told when the run ends. So a thread never holds what cannot be
+    /// shown or read. Any other error is of [`screen`](Conversation::screen), or the page has gone: what was saved
+    /// is there when it comes back.
     pub async fn show(&mut self) -> Result<(), Failed> {
+        self.has_tried = true;
         let state = serde_json::to_value(&self.state).map_err(Failed::other)?;
+        if C::State::deserialize(&state).is_err() {
+            // The words of `serde` can hold words of the state.
+            self.put_back("STATE_NOT_KEPT", "the state does not read back from the JSON that it was written as, so it was not saved and nothing was sent: a number that is not finite, or a field that is left out when it is empty and has no `default`");
+            return Err(Failed::NotKept);
+        }
         let catalogs = &self.page.catalogs;
         let screen = self
             .app
             .screen(self.owner, &self.state, &self.entered, catalogs);
         let screen = screen.await?;
-        // All of it is made before any of it is sent: what does not fit leaves the thread and the page as they were.
+        // All of it is made, and saved, before any of it is sent: what does not fit leaves the thread and the page as
+        // they were.
         let before = self.surfaces.clone();
         let mut updates = Vec::new();
         for (_, surface) in &screen.0 {
@@ -450,53 +495,41 @@ impl<C: Conversation> Turn<'_, C> {
                 }
             }
         }
+        // What a run took away that the page lost. Before anything else is taken away: a page that has all of its
+        // last run has lost nothing yet of this one.
+        let lost = if self.has_shown {
+            Vec::new()
+        } else {
+            self.surfaces.remove_again(&self.page)
+        };
         // A surface that the screen made before and does not make now leaves the page. So does one that an earlier
         // run began to write and never ended: nothing on it can be used.
         let made: Vec<String> = screen.0.iter().map(|(_, it)| it.id().to_owned()).collect();
-        let left = self.screen.iter().filter(|id| !made.contains(id)).cloned();
-        let mut gone: Vec<String> = left.collect();
-        if !self.has_shown {
-            gone.extend(self.surfaces.unwritten());
-        }
+        let left = self.screen.iter().filter(|id| !made.contains(id));
+        let gone: Vec<String> = left.chain(&self.unwritten).cloned().collect();
         for id in &gone {
             updates.push(self.surfaces.remove(id));
         }
-        // A state that says nothing is not sent: an application without one has `()`.
-        let is_new = state != self.saved;
-        if !state.is_null() && (is_new || self.at_page.as_ref() != Some(&state)) {
-            let sent = if fits(&state) {
-                self.run.state_snapshot(state.clone()).await
-            } else {
-                Err(SequenceError::StateTooLarge.into())
-            };
-            match sent {
-                Ok(()) => {}
-                Err(RunError::Sequence(SequenceError::StateTooLarge)) => {
-                    self.surfaces = before;
-                    return Err(self.too_large("the state"));
-                }
-                Err(error) => {
-                    self.surfaces = before;
-                    return Err(error.into());
-                }
+        self.surfaces.keep(&mut self.run);
+        self.run.keep(SCREEN, json!(made));
+        if let Err(error) = self.run.save_state(state.clone()).await {
+            self.surfaces = before;
+            self.surfaces.keep(&mut self.run);
+            self.run.keep(SCREEN, json!(self.screen));
+            if matches!(error, RunError::Sequence(SequenceError::StateTooLarge)) {
+                return Err(self.too_large("the state"));
             }
-            self.at_page = Some(state.clone());
-        }
-        self.settled.clone_from(&state);
-        self.saved = state;
-        if !self.has_shown {
-            // What a run took away that the page lost.
-            for gone in self.surfaces.remove_again(&self.page) {
-                gone.send(&mut self.run).await?;
-            }
+            self.restore();
+            unsaved(self.app, self.input.thread_id(), &error);
+            return Err(error.into());
         }
         self.has_shown = true;
-        self.surfaces.keep(&mut self.run);
-        if made != self.screen {
-            self.run.keep(SCREEN, json!(made));
-            self.screen = made;
-        }
-        for update in updates {
+        self.settled.clone_from(&state);
+        self.saved = Some(state);
+        self.unwritten.clear();
+        let had = std::mem::replace(&mut self.screen, made);
+        self.look_at_entered(&screen, &had);
+        for update in lost.into_iter().chain(updates) {
             update.send(&mut self.run).await?;
         }
         for id in gone {
@@ -508,21 +541,49 @@ impl<C: Conversation> Turn<'_, C> {
         Ok(())
     }
 
-    /// The state goes back to what the thread has, and the log and the person hear of it.
-    fn too_large(&mut self, what: &str) -> Failed {
-        // Before its first run a thread has no state, and the run starts from the default.
+    /// Says in the log what the agent set in `entered` for nothing: the field stands on the page as it was, and
+    /// nothing else would say why. A surface that the screen `had` until now may leave with what was set.
+    fn look_at_entered(&mut self, screen: &Screen, had: &[String]) {
+        for id in std::mem::take(&mut self.entered.set) {
+            let mut made = screen.0.iter().map(|(_, surface)| surface);
+            let why = match made.find(|surface| surface.id() == id) {
+                Some(surface) if surface.returns_data() => continue,
+                Some(_) => "which is not built with send_data_model(): so no request says what was typed there, and what was set does not reach the field",
+                None if had.contains(&id) => continue,
+                None => "and the screen makes no surface of that id",
+            };
+            let detail = format!("turn.entered.set named the surface {id:?}, {why}");
+            self.app.failed(&Failure {
+                code: "NOT_ENTERED",
+                thread_id: self.input.thread_id(),
+                detail: &detail,
+            });
+        }
+    }
+
+    /// The state is again what the thread has.
+    fn restore(&mut self) {
         self.state = match &self.saved {
-            Value::Object(none) if none.is_empty() => C::State::default(),
-            saved => C::State::deserialize(saved).unwrap_or_default(),
+            Some(saved) => C::State::deserialize(saved).unwrap_or_default(),
+            None => self.input.state_as().unwrap_or_default(),
         };
-        let detail =
-            format!("{what} is larger than a page reads, so it was not saved and not sent");
+    }
+
+    /// The state goes back to what the thread has, and the log and the person hear of it.
+    fn put_back(&mut self, code: &'static str, detail: &str) {
+        self.restore();
         self.app.failed(&Failure {
-            code: "TOO_LARGE",
+            code,
             thread_id: self.input.thread_id(),
             detail: &detail,
         });
-        self.refuse("TOO_LARGE");
+        self.refuse(code);
+    }
+
+    fn too_large(&mut self, what: &str) -> Failed {
+        let detail =
+            format!("{what} is larger than one event holds, so it was not saved and not sent");
+        self.put_back("TOO_LARGE", &detail);
         Failed::TooLarge
     }
 
@@ -610,6 +671,7 @@ impl<C: Conversation> Turn<'_, C> {
         messages: &[Value],
     ) -> Result<(), Failed> {
         let update = self.surfaces.add(&self.page, page, surface_id, messages)?;
+        self.unwritten.retain(|id| id != surface_id);
         self.surfaces.keep(&mut self.run);
         Ok(update.send(&mut self.run).await?)
     }
@@ -641,9 +703,6 @@ impl<C: Conversation> Turn<'_, C> {
                 format!("a press was not taken ({why}), and the page was sent the screen as it is");
             say("PRESS_REFUSED", &detail);
             self.refuse("PRESS_REFUSED");
-            if !self.has_shown {
-                result = self.show().await;
-            }
         }
         if result.is_ok() && serde_json::to_value(&self.state).ok().as_ref() != Some(&self.settled)
         {
@@ -655,44 +714,133 @@ impl<C: Conversation> Turn<'_, C> {
             let _ = self.run.fail(NOT_KEPT, "STATE_NOT_SHOWN").await;
             return;
         }
-        // On an error below the page has gone.
-        match result {
-            // The page has gone, which is nobody's fault.
-            Err(Failed::Run(RunError::Sink(_))) => {}
-            Err(Failed::TooLarge) => drop(self.run.fail(TOO_LARGE, "TOO_LARGE").await),
+        // What the screen shows can be elsewhere, such as in a table that the agent has just written to. So a page
+        // that was shown nothing is shown the screen.
+        if result.is_ok() && !self.has_tried {
+            result = self.show().await;
+        }
+        let mut is_said = false;
+        let ended = match result {
+            // The page has gone, which is nobody's fault, or the store failed, which was said when it did.
+            Err(Failed::Run(RunError::Sink(
+                ThreadSinkError::Page(_) | ThreadSinkError::NotSaved(_) | ThreadSinkError::Over,
+            ))) => Ok(()),
+            Err(Failed::TooLarge) => self.run.fail(TOO_LARGE, "TOO_LARGE").await.map(drop),
+            Err(Failed::NotKept) => self.run.fail(NOT_KEPT, "STATE_NOT_KEPT").await.map(drop),
             Err(error) => {
                 say("REPLY_FAILED", &error);
-                let _ = self.run.fail(REPLY_FAILED, "REPLY_FAILED").await;
+                is_said = true;
+                self.run.fail(REPLY_FAILED, "REPLY_FAILED").await.map(drop)
             }
-            Ok(()) => {
-                for code in self.refused {
-                    let told = json!({ "version": 1, "code": code });
-                    if self.run.custom(REFUSED, told).await.is_err() {
-                        return;
-                    }
-                }
-                if self.questions.is_empty() {
-                    let _ = self.run.complete().await;
-                } else {
-                    let _ = self.run.interrupt(self.questions).await;
-                }
+            Ok(()) => finish(self.run, self.refused, self.questions).await,
+        };
+        match ended {
+            Ok(()) | Err(RunError::Sink(ThreadSinkError::Page(_) | ThreadSinkError::Over)) => {}
+            Err(error @ RunError::Sink(ThreadSinkError::NotSaved(_))) => {
+                unsaved(app, &thread_id, &error);
             }
+            // The run is dropped, so the page hears that it failed.
+            Err(error) if !is_said => say("REPLY_FAILED", &error),
+            Err(_) => {}
         }
+    }
+}
+
+/// Ends a run in order: with what was not done, for the person, and with the questions.
+async fn finish(
+    mut run: Run<ThreadSink>,
+    refused: Vec<&'static str>,
+    questions: Vec<Interrupt>,
+) -> Result<(), RunError<ThreadSinkError>> {
+    for code in refused {
+        let told = json!({ "version": 1, "code": code });
+        run.custom(REFUSED, told).await?;
+    }
+    if questions.is_empty() {
+        run.complete().await.map(drop)
+    } else {
+        run.interrupt(questions).await.map(drop)
+    }
+}
+
+/// Says that a thread was not saved because it is another one by now. A store that failed is said by [`Watched`].
+fn unsaved<C: Conversation>(app: &C, thread_id: &str, error: &RunError<ThreadSinkError>) {
+    if let RunError::Sink(ThreadSinkError::NotSaved(StoreError::Conflict)) = error {
+        app.failed(&Failure {
+            code: "STORE_FAILED",
+            thread_id,
+            detail:
+                &"the thread was deleted or changed while its run was open, so nothing more of the run was saved",
+        });
+    }
+}
+
+/// The store of the application. Its log hears of each failure where it happens: when a page is loaded, when a run
+/// begins, in its middle and at its end, also of a run whose page has gone.
+struct Watched<C> {
+    app: Arc<C>,
+    store: Arc<dyn ThreadStore>,
+}
+
+impl<C: Conversation> Watched<C> {
+    fn say(&self, thread_id: &str, what: &str, error: &StoreError) {
+        // Another request was faster, which whoever saves answers.
+        if matches!(error, StoreError::Conflict) {
+            return;
+        }
+        // The thread is looked up before anybody knows whose it is, so the id can be anything that a page sent.
+        let is_ours = |byte: u8| byte.is_ascii_alphanumeric() || b"-_~.".contains(&byte);
+        let is_ours = thread_id.len() <= 128 && thread_id.bytes().all(is_ours);
+        self.app.failed(&Failure {
+            code: "STORE_FAILED",
+            thread_id: if is_ours { thread_id } else { "?" },
+            detail: &format!("the thread was not {what}: {error}"),
+        });
+    }
+}
+
+impl<C: Conversation> ThreadStore for Watched<C> {
+    fn load<'a>(
+        &'a self,
+        owner: &'a str,
+        thread_id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Stored>, StoreError>> {
+        Box::pin(async move {
+            let loaded = self.store.load(owner, thread_id).await;
+            loaded.inspect_err(|error| self.say(thread_id, "read", error))
+        })
+    }
+
+    fn save<'a>(
+        &'a self,
+        owner: &'a str,
+        thread_id: &'a str,
+        over: Option<u64>,
+        thread: &'a Thread,
+    ) -> BoxFuture<'a, Result<u64, StoreError>> {
+        Box::pin(async move {
+            let saved = self.store.save(owner, thread_id, over, thread).await;
+            saved.inspect_err(|error| self.say(thread_id, "saved", error))
+        })
+    }
+
+    // Whoever deletes is the application itself, and has the error.
+    fn delete<'a>(
+        &'a self,
+        owner: &'a str,
+        thread_id: &'a str,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.store.delete(owner, thread_id)
+    }
+
+    fn delete_owner<'a>(&'a self, owner: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.store.delete_owner(owner)
     }
 }
 
 const NOT_KEPT: &str = "What was asked was not kept.";
 const TOO_LARGE: &str = "That is more than can be kept here. Nothing was changed.";
 const REPLY_FAILED: &str = "The assistant could not answer.";
-
-/// Whether a page reads a state: as one event, with room for what stands around it in a thread.
-fn fits(state: &Value) -> bool {
-    let event = Event::StateSnapshot(StateSnapshotEvent {
-        snapshot: state.clone(),
-        ..Default::default()
-    });
-    frame(&event).is_ok_and(|frame| frame.len() <= MAX_EVENT - 2_048)
-}
 
 /// What a conversation is made of, once. Each member has to be written.
 #[allow(missing_debug_implementations, clippy::exhaustive_structs)]
@@ -783,6 +931,12 @@ impl<C: Conversation> Clone for Conversations<C> {
     }
 }
 
+/// The surfaces that a thread has as its screen's.
+fn screen_of(kept: Option<&Value>) -> Vec<String> {
+    let ids = kept.and_then(|ids| Vec::deserialize(ids).ok());
+    ids.unwrap_or_default()
+}
+
 /// What a page is sent of its thread.
 #[derive(Default)]
 struct Drawn {
@@ -822,10 +976,18 @@ impl<C: Conversation> Conversations<C> {
             ctx.with_place(*place, RawHtml::trusted(String::new()))
         });
         (setup.page)(&filled).map_err(|error| StartError::Page(Box::new(error)))?;
-        let policy = allow_surfaces(setup.policy);
+        let app = Arc::new(app);
+        let store = Watched {
+            app: Arc::clone(&app),
+            store: setup.endpoint.store(),
+        };
+        let endpoint = setup.endpoint.with_store(store);
+        let endpoint = endpoint
+            .policy(allow_surfaces(setup.policy))
+            .state_from_thread();
         Ok(Self {
-            app: Arc::new(app),
-            endpoint: setup.endpoint.policy(policy).state_from_thread(),
+            app,
+            endpoint,
             served: Arc::new(ServedCatalogs::new(catalogs.clone())),
             catalogs: catalogs.into(),
             views: drawn_with.into(),
@@ -854,7 +1016,8 @@ impl<C: Conversation> Conversations<C> {
     }
 
     /// The endpoint, for a handler of your own that takes a `RunRequest`, and for its store: a route that deletes
-    /// a thread, or a test that reads one.
+    /// a thread, or a test that reads one. The store is the one that you gave, and what fails in it is said to
+    /// [`Conversation::failed`] too.
     #[must_use]
     pub fn endpoint(&self) -> &RunEndpoint {
         &self.endpoint
@@ -902,10 +1065,7 @@ impl<C: Conversation> Conversations<C> {
         let app = Arc::clone(&self.app);
         let respond = request.respond_as(move |owner, input, run| async move {
             let entered = page.data.clone().map(|data| data.surfaces);
-            let screen = input.kept(SCREEN).cloned();
-            let screen = screen.and_then(|ids| serde_json::from_value(ids).ok());
-            let screen: Vec<String> = screen.unwrap_or_default();
-            let saved = input.state().clone();
+            let screen = screen_of(input.kept(SCREEN));
             // Nothing but the screen is asked for, as by a page that was just opened.
             let is_paint = page.asks == Asks::Paint
                 && input.answers().is_empty()
@@ -917,16 +1077,20 @@ impl<C: Conversation> Conversations<C> {
                 owner: &owner,
                 state,
                 settled,
-                entered: Entered(entered.unwrap_or_default()),
-                at_page: input.page_shows(&saved).then(|| saved.clone()),
-                saved,
+                entered: Entered {
+                    data: entered.unwrap_or_default(),
+                    set: BTreeSet::new(),
+                },
+                saved: None,
                 input,
                 page,
                 run,
+                unwritten: surfaces.unwritten(),
                 surfaces,
                 app: &*app,
                 sent: BTreeMap::new(),
                 screen,
+                has_tried: false,
                 has_shown: false,
                 questions: Vec::new(),
                 refused: Vec::new(),
@@ -1010,14 +1174,8 @@ impl<C: Conversation> Conversations<C> {
             match made {
                 Ok(revision) => return Some((Thread::default(), revision)),
                 Err(StoreError::Conflict) => {}
-                Err(error) => {
-                    self.app.failed(&Failure {
-                        code: "STORE_FAILED",
-                        thread_id,
-                        detail: &error,
-                    });
-                    return None;
-                }
+                // The store says it itself: see `Watched`.
+                Err(_) => return None,
             }
         }
         None
@@ -1066,6 +1224,12 @@ impl<C: Conversation> Conversations<C> {
                 let id = id.and_then(|id| id.strip_prefix('-'));
                 id.is_some_and(|id| !made(id) && surfaces.issued().sends_data_model(id).is_some())
             });
+            let mut shown = screen_of(thread.kept(SCREEN));
+            for (_, surface) in &screen.0 {
+                if !shown.iter().any(|id| id == surface.id()) {
+                    shown.push(surface.id().to_owned());
+                }
+            }
             let Some((written, html)) = self.write(surfaces, screen, &say).await else {
                 break;
             };
@@ -1074,6 +1238,10 @@ impl<C: Conversation> Conversations<C> {
             // page that is loaded again offers what it did, and saves nothing.
             let before = thread.clone();
             surfaces.keep_in(&mut thread);
+            // What this document shows is the screen's own, so the next run takes away what its screen does not make.
+            // Beside what was there: an older tab may still show that. One that offers nothing any more is forgotten.
+            shown.retain(|id| surfaces.issued().sends_data_model(id).is_some());
+            thread.keep(SCREEN, json!(shown));
             if thread == before {
                 (drawn.html, is_whole) = (html, true);
                 break;
@@ -1089,10 +1257,7 @@ impl<C: Conversation> Conversations<C> {
                     break;
                 }
                 Err(StoreError::Conflict) => {}
-                Err(error) => {
-                    say("STORE_FAILED", &error);
-                    break;
-                }
+                Err(_) => break,
             }
         }
         drawn.has_more |= !is_whole;
