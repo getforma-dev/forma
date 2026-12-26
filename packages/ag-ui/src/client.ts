@@ -5,7 +5,7 @@ import type { Event as AgUiEvent, RunAgentInput } from './generated/types.js';
 import { present, toJson } from './json.js';
 import { keepWithin, resolveLimits, type Limits } from './limits.js';
 import { createRunSequence } from './sequence.js';
-import { SseDecoder } from './sse.js';
+import { createSseDecoder } from './sse.js';
 import { openRunSignal, type RunSignal } from './stop.js';
 import { createRunStore, safely, writeTo, type EventFamily, type RunFailure, type RunStatus, type RunStore, type Settlement } from './store.js';
 import { startTimeouts, type Timeouts } from './timeout.js';
@@ -68,10 +68,10 @@ const LONGEST_STRETCH_MS = 50;
 type Settled = Settlement & RunResult;
 
 function rejected(error: unknown): Settled {
-  if (error instanceof ReaderError) return { status: 'rejected', failure: error.failure };
+  const isKnown = error instanceof ReaderError;
   // Only a defect in the page needs its stack.
-  globalThis.reportError?.(error);
-  return { status: 'rejected', failure: { kind: 'internal', message: messageOf(error) } };
+  if (!isKnown) globalThis.reportError?.(error);
+  return { status: 'rejected', failure: isKnown ? error.failure : { kind: 'internal', message: messageOf(error) } };
 }
 
 export function createAgUiClient(options: ClientOptions): AgUiClient {
@@ -84,10 +84,11 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
   const sentIds = new Set<string>();
   let active: RunSignal | undefined;
 
-  const read = async (request: RunRequest, hooks: RunHooks, signal: AbortSignal, timeouts: Timeouts): Promise<Settled> => {
+  /** Sends the request and reads the answer. Gives nothing for a stream that was cut before its end. */
+  const read = async (request: RunRequest, hooks: RunHooks, signal: AbortSignal, timeouts: Timeouts): Promise<Settled | undefined> => {
     const offers = families.map(family => family.input?.(store.state(family)) ?? {});
     writer.begin();
-    if (signal.aborted) return { status: 'truncated' };
+    if (signal.aborted) return undefined;
     // As JSON has it: a member set to undefined is absent, and the store's own messages stay out of reach.
     const input = buildInput(request, offers, value => enforceInput(JSON.parse(toJson(value) ?? 'null'), limits.maxJsonDepth, writer.warn));
     const { threadId, runId } = input;
@@ -99,11 +100,11 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
     const body = JSON.stringify(input);
     safely(() => hooks.onRequest?.(input));
     const stream = await openStream(url, body, limits, signal, timeouts.heard, options.fetch);
-    if (!stream) return { status: 'truncated' };
+    if (!stream) return undefined;
 
     const expand = createChunkExpander();
     const checkOrder = createRunSequence(families, store);
-    const decoder = new SseDecoder(limits);
+    const decoder = createSseDecoder(limits);
     // How the last run ended. A response may replay earlier runs before the one that was asked for.
     let ended: Settled | undefined;
     // The request as it was sent, until a run has started.
@@ -111,7 +112,7 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
     let isReplay = false;
     let bytes = 0;
     let events = 0;
-    let lastTurn = performance.now();
+    let turnDue = performance.now() + LONGEST_STRETCH_MS;
 
     const accept = (event: AgUiEvent) => {
       checkOrder(event);
@@ -155,19 +156,26 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
     const giveTurn = async () => {
       // The page was slow, not the server.
       timeouts.heard();
-      await new Promise(resolve => setTimeout(resolve));
-      lastTurn = performance.now();
+      // By a message and not by a timer, because browsers hold back the timers of a hidden tab.
+      const channel = new MessageChannel();
+      await new Promise(resolve => {
+        channel.port1.onmessage = resolve;
+        channel.port2.postMessage(0);
+      });
+      // An open port keeps a process alive.
+      channel.port1.close();
+      turnDue = performance.now() + LONGEST_STRETCH_MS;
     };
+    // Asked before any await: an await lets the page's microtasks run, and the renderer counts its work until they do.
     // The wait for a chunk counts too: the microtasks of the page's subscribers run in it.
-    const isTurnDue = () => performance.now() - lastTurn > LONGEST_STRETCH_MS;
+    const isTurnDue = () => performance.now() > turnDue;
 
     for await (const chunk of readChunks(stream, signal, timeouts.heard)) {
-      bytes += chunk.length;
-      keepWithin(limits, 'maxResponseBytes', bytes);
+      keepWithin(limits, 'maxResponseBytes', bytes += chunk.length);
       safely(() => hooks.onBytes?.(bytes));
       for (const data of decoder.push(chunk)) {
         // Ended with an event left unread, which may have changed how the run ended.
-        if (signal.aborted) return { status: 'truncated' };
+        if (signal.aborted) return undefined;
         keepWithin(limits, 'maxResponseEvents', ++events);
         receive(data);
         if (isTurnDue()) await giveTurn();
@@ -175,7 +183,7 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
       if (isTurnDue()) await giveTurn();
     }
     // A request that was ended after a replayed run never got its own.
-    return ended && !decoder.pending && !(isReplay && signal.aborted) ? ended : { status: 'truncated' };
+    return ended && !decoder.pending && !(isReplay && signal.aborted) ? ended : undefined;
   };
 
   return {
@@ -186,7 +194,7 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
       const timeouts = startTimeouts(limits, current.end);
       // A subscriber that hears the end may call this. The others hear of the end first.
       await undefined;
-      let settled = await read(request, hooks, current.signal, timeouts).catch(rejected);
+      let settled: Settled = await read(request, hooks, current.signal, timeouts).catch(rejected) ?? { status: 'truncated' };
       // Whoever ended the request decides how the run settles, not the error the ending caused. A run that had ended stays as it was.
       if (current.signal.aborted && settled.status !== 'finished' && settled.status !== 'failed') {
         const { reason } = current.signal as { reason: unknown };

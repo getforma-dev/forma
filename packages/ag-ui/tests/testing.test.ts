@@ -56,8 +56,8 @@ describe('scriptAgent', () => {
     const running = run();
     await vi.advanceTimersByTimeAsync(999);
     expect([said(), agent.open]).toEqual([['One.'], 1]);
-    // The reader lets the page have a turn after a wait, so a test moves the clock a little further than the pause.
-    await vi.advanceTimersByTimeAsync(10);
+    // To the millisecond: the turn that the reader gives the page after a wait is no timer.
+    await vi.advanceTimersByTimeAsync(1);
     expect([said(), agent.open, await running]).toEqual([['One.', 'Two.'], 0, { status: 'finished' }]);
   });
 

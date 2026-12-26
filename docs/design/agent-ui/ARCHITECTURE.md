@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D52, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D56, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -82,7 +82,7 @@ All paths are under `packages/ag-ui/src/`.
 | `generated/schema.ts`, `generated/capabilities-schema.ts` | The check tables: events and the run request; an agent's capabilities | `AG_UI_SCHEMA` with the places `EVENT` and `RUN_AGENT_INPUT`; `AG_UI_CAPABILITIES_SCHEMA` | FORMA-465 |
 | `enforce.ts` | Measures the depth of the whole payload against `maxJsonDepth`, because `check` does not look inside an open value such as a state snapshot. Then runs `check(AG_UI_SCHEMA, EVENT, payload)` and decides: strip, drop or fail | `enforce`, `MalformedEventError` | FORMA-469 |
 | `chunks.ts` | Chunk expansion, with one open chunk stream per lane (the main run, and each subagent) | `createChunkExpander` | FORMA-470. FORMA-522 adds reasoning chunks, which pass unexpanded until then |
-| `limits.ts`, `sse.ts` | The caps and their defaults; framing, on bytes | `Limits`, `LimitError`, `resolveLimits`, `keepWithin`; `SseDecoder` | FORMA-469 |
+| `limits.ts`, `sse.ts` | The caps and their defaults; framing, on bytes | `Limits`, `LimitError`, `resolveLimits`, `keepWithin`; `createSseDecoder` | FORMA-469 |
 | `failure.ts` | The error that carries a run's failure. A malformed value, a broken rule and a passed cap each extend it, so the client reports what it catches as it is, and anything else as `internal` | `ReaderError`, `messageOf` | FORMA-470 |
 | `json.ts` | What several modules ask of a JSON value: its depth, whether it is an object or a list, the keys of a pointer, an object without its undefined members, and its text as every parser reads it | `nestsDeeper`, `isContainer`, `keysOf`, `present`, `toJson` | FORMA-470 |
 | `messages.ts` | A list of messages: find a call and its answer, change a call, place what a request brings. The store, `tools()` and `metadata()` use it | `callIn`, `holderOf`, `isAnswerTo`, `withCall`, `placeMissing` | FORMA-470 |
@@ -130,6 +130,7 @@ export interface RunResult { status: Exclude<RunStatus, 'idle' | 'running'>; fai
 export interface RunFailure {
   kind: 'http' | 'network' | 'timeout' | 'limit' | 'malformed' | 'protocol' | 'run-error' | 'internal';
   message: string; status?: number; code?: string; rule?: SequenceRule; limit?: keyof Limits;
+  retryAfter?: number;                      // whole seconds, of an HTTP error, up to 23 days
 }
 
 // limits.ts — one number per reader row of SECURITY.md section 6; an application may change a number, never remove a cap
@@ -242,7 +243,10 @@ export function mirror<T>(store: RunStore, select: (store: RunStore) => T): () =
 | `aborted` | `stop()`, `dispose()`, or the page went away, before the last run ended | none |
 
 - **What ends the request late changes nothing.** Once the last event is there and nothing after it is unread, a timeout or `stop()` leaves the run as it ended. If it was a replayed run that ended, by its `runId`, the request has no answer yet, and the run settles `truncated` or `aborted`. A timeout while the body of an HTTP error is still coming settles as that error.
-- **The page keeps its turns.** Queued chunks arrive without a turn of the event loop, so no press, timer or paint would run between them. So after an event or a chunk the reader waits for one, if more than 50 ms have passed since the stream opened or since the last turn it waited for. That is what lets `stop()` and the timeouts work on a flood, and the time the page spent does not count as silence. The time spent waiting for a chunk counts too, because a subscriber's microtasks run in it. The cost is one timer for each event of a slow stream. A browser slows timers down in a hidden tab, so an event, and the end of the run, can come one timer tick late there. None is lost.
+- **The page keeps its turns.** Queued chunks arrive without a turn of the event loop, so no press, timer or paint would run between them. So after an event or a chunk the reader waits for one, if more than 50 ms have passed since the stream opened or since the last turn it waited for. That is what lets `stop()` and the timeouts work on a flood, and the time the page spent does not count as silence. The time spent waiting for a chunk counts too, because a subscriber's microtasks run in it. The turn is a message on a channel of its own, which is closed right after it (D56). Whether a turn is due is asked before anything is awaited. So not even a microtask runs between two events of one chunk until then, and what the renderer counts until its next microtask ([SECURITY.md](SECURITY.md) section 6) is counted for the chunk and not for each event.
+- **The head of a response ends the silence too.** A server may take almost all of `idleTimeoutMs` to answer, and as long again for its first event. One that sends its head and then nothing is ended as before.
+- **A step that the run left open says so.** `RUN_ERROR` ends what was still open "along with the run" (`events/lifecycle.mdx`), so a step gets `open: false`, and `unfinished: true` because no `STEP_FINISHED` came. It is not called failed: several steps may be open, and the standard does not say which one is to blame. In a stream that was cut nothing ended, so there a step stays `open`.
+- **When to ask again** is `retryAfter` of an HTTP failure, and nothing else of the headers is read. It is a number of seconds, or a date in GMT less the page's clock, and one that is over is 0. More than 23 days is absent, because a timer that is set for longer than 24 goes at once, and so is what cannot be read, two values too.
 - **One client serves one thread.** The state and the conversation in its store belong to a thread, and both go out with the next request. So the first request that is sent settles the thread, and one for another thread is refused as `malformed` (`request/threadId`). A page that opens another conversation makes another client, with a store of its own.
 - **The first request sets the baseline.** `start` gives each family the request when its first run starts. `state()` takes the request's `state` from it, because the agent computes its changes against that value (`basic/run-input.mdx`, "`state`").
 - `run()` begins one microtask after the call. So when a subscriber that hears the end starts the next run, the other subscribers hear of the end first.
@@ -270,6 +274,32 @@ export function mirror<T>(store: RunStore, select: (store: RunStore) => T): () =
 - **To try again is to send the same request with a new run id**, for a question, for tool results and for answers alike. `RunHooks.onRequest` gives the request as it was sent. So `interrupts()` lets the same answers out again until a run with them has finished, also once their run has started and after the time of one is over: the server has them already.
 - A warning is a code and a place, for example `stripped:TEXT_MESSAGE_CONTENT/futureProp`, `dropped-event:FUTURE_EVENT`, `newer-version:1.1` or `patch-not-applied:STATE_DELTA: /a does not resolve`. In a request the place begins with `request`.
 - The request is enforced like an event before it is sent. A run id that this client already sent is refused as `malformed`, because the standard allows each one once (`basic/index.mdx`, "Identifiers"). So a second try needs a new `runId`.
+
+**D56. A turn of the page is a message and not a timer (FORMA-611).** Browsers hold back the timers of a tab that nobody sees. Measured in Chrome 159, on a stream of one event each 100 ms:
+
+| In a hidden tab | With `setTimeout` | With a message |
+|---|---|---|
+| The page keeps up with the stream | 2 to 13 ms late at the end | 2 ms |
+| Each event keeps the page busy for 110 ms, 30 events | 144 seconds late at the end | 0.3 seconds, which is the page's own backlog |
+| The same, 12 events, after five minutes in the background | cut by the limit of the whole response, six minutes late | not measured, and no timer is in it |
+
+- Chrome holds back a timer with a delay, and one without a delay that five timers in a row have led to: to one a second, and after five minutes in the background to one a minute. It also counts the time that such timers work, and lets them work for one hundredth of the time that passes. A timer without a delay that follows an event of the network goes at once. So only a page with a backlog was late, and then by minutes.
+- Firefox and Safari hold timers back too, by rules of their own. That was not measured: the builds of them that tests run in show every tab. `packages/ag-ui/tests/reader/stop.test.ts` has the mechanism, with a `setTimeout` that never takes less than a second.
+- A message is a task like any other: presses, timers and paints run before the next one. The channel is made for one turn and closed after it, because an open port would keep a Node process alive.
+- A tab that the browser froze, or a computer that sleeps, runs nothing at all. Nothing here changes that.
+
+The other timers of the two packages stay timers, because each of them waits for time to pass:
+
+| Timer | In a hidden tab |
+|---|---|
+| `timeout.ts`: silence, and the whole response | A server that is gone is noticed up to a second later. Nothing is ended too early |
+| `renderer/announce.ts`: what a screen reader is told, after 150 ms, 1 s or 5 s | Said later. No reader reads a tab that is not in front |
+| `renderer/accessibility.ts`: the warning of a control without a name, after 1 s | Reported later |
+| `renderer/mount.ts`: a press is over, one task after it | Nobody presses there |
+| `basic/choice-values.ts`: how many options a filter leaves, after 0.7 s or 5 s | Said later |
+| `approvals/forms.ts`: 500 ms before a form takes a press, 200 ms before "sent", and the time of a question | A press waits up to a second longer, for a person who is not there. A question is marked as over later. The answer is judged by the clock when it is given, and by the server |
+| `inspector/`: drawing the panel after 200 ms, counting what a call drew | Drawn and counted later, so what was drawn meanwhile may be counted for that call |
+| `testing/agent.ts`: `pause()` | Tests only |
 
 **D4. The run store is plain data with `subscribe`. Signals are one small file on top.** The base entry stays free of any import, so it works without Forma, and `mirror(store, select)` reads any family's selector without importing the family. What reads the getter runs again only when the selected value changed, and a list of the same items is no change. The subscription ends with the root, effect or component the mirror was made in.
 
@@ -1152,7 +1182,7 @@ Cost if wrong: `Sequencer` also guards `Run`, so a mistake in it would let both 
 | File | One job | Owner |
 |---|---|---|
 | `src/generated/` | The same types and check table as in the browser, with the checker: every event, `RunAgentInput`, messages, tools, interrupts, outcomes, usage | FORMA-465 |
-| `src/run.rs`, `src/sequence.rs` | `Run`, `RunIds`, `Sink`, `RunError`, `RUN_ABANDONED`; `Sequencer`, `SequenceError` | FORMA-466. FORMA-522 adds the order of reasoning and subagents to `sequence.rs`, which refuses both until then |
+| `src/run.rs`, `src/sequence.rs` | `Run`, `RunIds`, `Sink`, `RunError`, `RUN_ABANDONED`, `MetaValue`; `Sequencer`, `SequenceError` | FORMA-466. FORMA-522 adds the order of reasoning and subagents to `sequence.rs`, which refuses both until then |
 | `src/patch.rs` | JSON Patch over the state and the activities the guard tracks, private. `count_values`: how many JSON values a page counts in one, as `countValues` in `packages/shared/json.ts` does | FORMA-466 |
 | `src/sse.rs`, `src/channel.rs` | `frame`, `KEEP_ALIVE`, `RESPONSE_HEADERS` (AS-23); `RunStream`, the SSE response of a run; `ChannelSink`, a bounded channel that is a `Sink`; `Canceller`; `ChannelError`. The channel is behind the `axum` feature | FORMA-466 |
 | `src/input.rs`, `src/limits.rs` | `parse_input`, `Rejection`; `Limits`: body size and time, messages read, rate, open runs; `RunBudget`, asked before a run starts (AS-14) | FORMA-467 |
@@ -1189,11 +1219,14 @@ impl<S: Sink> Run<S> {
     pub async fn cancel(self) -> Result<S, RunError<S::Error>>;
     pub async fn finish(self, outcome: RunFinishedOutcome) -> Result<S, RunError<S::Error>>;
     pub async fn fail(self, message: &'static str, code: &'static str) -> Result<S, RunError<S::Error>>;
+    pub async fn fail_with(self, message: &'static str, code: &'static str, metadata: impl IntoIterator<Item = (&'static str, MetaValue)>) -> Result<S, RunError<S::Error>>;
+    pub async fn step_start_with(&mut self, name: impl Into<String>, metadata: impl IntoIterator<Item = (&'static str, MetaValue)>) -> Result<(), RunError<S::Error>>;   // and step_finish_with
     pub fn continue_activity(&mut self, message_id: impl AsRef<str>, content: BTreeMap<String, Value>);   // the page has it from an earlier run
     pub fn set_usage(&mut self, usage: Vec<TokenUsage>) -> Result<(), SequenceError>;
     pub fn set_result(&mut self, result: Value);
     pub fn keep(&mut self, name: &str, value: Value);                       // with the thread; never sent to the page; `null` forgets it
 }
+pub struct MetaValue(/* private */);                                         // From<u64>, From<bool>, From<&'static str>, and nothing that text of an error fits
 impl Sequencer {
     pub fn new(page_tools: &[String], state: Option<Value>) -> Result<Self, SequenceError>;
     pub fn check(&mut self, event: &Event) -> Result<(), SequenceError>;
@@ -1802,46 +1835,46 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 
 | Group | In the proof | Allowance, gzip | Built |
 |---|---|---|---|
-| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300** | **14,058**, with every family but reasoning and subagents |
-| Transport, stop, timeouts, framing, limits, client | 4,695 | 2,400 | 2,993 |
-| Enforcement, its table for every event type, and the checker | 4,222. The generated table with `check.ts` is 8,576, and 2,470 gzip | 2,600 | 2,684 |
-| Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700 | 1,617 |
-| `chunks.ts` | new | 600 | 643 |
-| `json-patch.ts` | 3,635 | 1,500 | 805 |
-| `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500 | 1,605 |
-| `tools()`, the registry, consent, `parameters.ts` | new | 1,000 | 3,331: `families/tools.ts` 1,384, `tools.ts` 1,322, `parameters.ts` 619 |
-| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800** | **16,381** |
-| JSON, pointer, data model | 4,081 | 1,600 | 1,543 |
-| Surface, component model, processor, catalog, the older keys | 6,702 | 3,000 | 3,062 |
-| `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message table and the checker | new | 3,600 | 7,250: the tree of `topology.ts` 3,017, `check.ts` 2,403, the checker 759, and the table |
-| Dynamic values, expressions, `functions.ts`, actions, `coerce.ts`, `address.ts` | 1,988 | 3,400 | 3,431 |
-| Reports, capabilities, metadata | 304 | 1,200 | 599 |
-| **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** | **18,708** |
-| Kernel, context, `media.ts`, child lists, mount | 5,946 | 4,000 | 9,192, with binding and checks, which are in `context.ts`, the key hint in `children.ts` (890), the bounds (711) and the dialogs (1,196) |
+| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300** | **14,062**, with every family but reasoning and subagents |
+| Transport, stop, timeouts, framing, limits, client | 4,695 | 2,400 | 3,030 |
+| Enforcement, its table for every event type, and the checker | 4,222. The generated table with `check.ts` is 8,576, and 2,470 gzip | 2,600 | 2,660 |
+| Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700 | 1,608 |
+| `chunks.ts` | new | 600 | 631 |
+| `json-patch.ts` | 3,635 | 1,500 | 810 |
+| `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500 | 1,595 |
+| `tools()`, the registry, consent, `parameters.ts` | new | 1,000 | 3,323: `families/tools.ts` 1,377, `tools.ts` 1,314, `parameters.ts` 602 |
+| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800** | **16,401** |
+| JSON, pointer, data model | 4,081 | 1,600 | 1,535 |
+| Surface, component model, processor, catalog, the older keys | 6,702 | 3,000 | 3,056 |
+| `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message table and the checker | new | 3,600 | 7,259: the tree of `topology.ts` 3,014, `check.ts` 2,395, the checker 748, and the table |
+| Dynamic values, expressions, `functions.ts`, actions, `coerce.ts`, `address.ts` | 1,988 | 3,400 | 3,428 |
+| Reports, capabilities, metadata | 304 | 1,200 | 585 |
+| **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** | **18,710** |
+| Kernel, context, `media.ts`, child lists, mount | 5,946 | 4,000 | 9,191, with binding and checks, which are in `context.ts`, the key hint in `children.ts` (879), the bounds (696) and the dialogs (1,182) |
 | `compiled.ts`, `values.ts`, `gestures.ts`, `parts.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600 | 3,048, with the handlers and the editing rule |
-| Accessibility, focus, fallbacks, statuses; and binding, checks and the editing rule | new | 2,500 | 6,205: `accessibility.ts` 2,109, `announce.ts` 1,815, `focus.ts` 1,225, and fallbacks, statuses and the words the rest |
-| **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** | **14,632** |
-| Tables for 18 components and 14 functions, and the catalog | new. 1,861 gzip as generated | 1,900 | 2,982 |
-| Display set | 1 of its 6 is in the proof | 2,200 | 3,153. Most of it is `richText`, with `markdown.ts`, which only a page that names it has: 1,950 by the measurement of FORMA-492. The default icons are 1,860 more, loaded with the first icon |
-| Layout set | 4 of its 6 | 3,100 | 684. What they need of the renderer is in the row of the kernel: `openDialog`, a trigger that is no button, the key hint |
-| Choice inputs | 1 of its 4 | 2,200 | 1,199 |
-| Text inputs | new | 1,700 | 1,576 |
-| The 14 functions | new | 1,200 | 4,616: `regex.ts` 2,652, `functions.ts` 968, `date.ts` 898 |
-| **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** | **3,648**. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |
-| **`@getforma/a2ui/approvals`** | new. Not in the plan, and not in the total | **4,700** of its own | 4,590 added to a page that has everything else. The gate measures that difference |
-| **Reserve** | | **21,000**: 500 of the first plan, and the 20,500 by which the ceiling was raised on 2026-12-24 | 318 are left. The groups above took the rest, each over its line, and FORMA-511 took 191 for the takeover of a server's drawing |
-| **Total** | **38,506 and 13,309** | **68,500** | **68,182** |
+| Accessibility, focus, fallbacks, statuses; and binding, checks and the editing rule | new | 2,500 | 6,199: `accessibility.ts` 2,101, `announce.ts` 1,810, `focus.ts` 1,218, and fallbacks, statuses and the words the rest |
+| **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** | **14,624** |
+| Tables for 18 components and 14 functions, and the catalog | new. 1,861 gzip as generated | 1,900 | 2,975 |
+| Display set | 1 of its 6 is in the proof | 2,200 | 3,139. Most of it is `richText`, with `markdown.ts`, which only a page that names it has: 1,950 by the measurement of FORMA-492. The default icons are 1,860 more, loaded with the first icon |
+| Layout set | 4 of its 6 | 3,100 | 677. What they need of the renderer is in the row of the kernel: `openDialog`, a trigger that is no button, the key hint |
+| Choice inputs | 1 of its 4 | 2,200 | 1,192 |
+| Text inputs | new | 1,700 | 1,571 |
+| The 14 functions | new | 1,200 | 4,606: `regex.ts` 2,644, `functions.ts` 955, `date.ts` 889 |
+| **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** | **3,635**. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |
+| **`@getforma/a2ui/approvals`** | new. Not in the plan, and not in the total | **4,700** of its own | 4,591 added to a page that has everything else. The gate measures that difference |
+| **Reserve** | | **21,000**: 500 of the first plan, and the 20,500 by which the ceiling was raised on 2026-12-24 | 311 are left. The groups above took the rest, each over its line, and FORMA-511 took 191 for the takeover of a server's drawing |
+| **Total** | **38,506 and 13,309** | **68,500** | **68,189** |
 
-- `node scripts/agent-ui-size-where.mjs` prints the "Built" column, groups and rows, and with `--modules` every module. A compressor shares what repeats, so the rows of a group do not add up to the group. The five groups add up to 67,427, about 800 less than the page as the script cuts it, which is 31 bytes larger than the gate's. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
+- `node scripts/agent-ui-size-where.mjs` prints the "Built" column, groups and rows, and with `--modules` every module. A compressor shares what repeats, so the rows of a group do not add up to the group. The five groups add up to 67,432, about 800 less than the page as the script cuts it, which is 34 bytes larger than the gate's. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
 - What a page loads later is not in its size. A catalog's document is a file of its own behind an `import()`.
 - The bounds of FORMA-565 cost 1,831 bytes gzip on the page of the gate, most of them in the renderer.
 - The members of `RenderContext` that FORMA-488 added cost every page that draws, whether it uses them or not. With what only they reach: `checks` 305, `media` 270 with the address rule, `bind` 240.
-- A page that names only `text()`, `steps()` and `activities()` has its own line: 9,800 bytes gzip for `@getforma/ag-ui`, the sum of the five rows it loads. The proof's consumer, which does that much with 14 event types and no chunks, is 6,393. FORMA-470's size test holds the line: `packages/ag-ui/tests/size.test.ts`. Built: 9,707, which leaves 93.
+- A page that names only `text()`, `steps()` and `activities()` has its own line: 9,800 bytes gzip for `@getforma/ag-ui`, the sum of the five rows it loads. The proof's consumer, which does that much with 14 event types and no chunks, is 6,393. FORMA-470's size test holds the line: `packages/ag-ui/tests/size.test.ts`. Built: 9,791, which leaves 9.
 - The gate is the one ceiling, plus a ratchet per entry: growth fails until the pull request accepts it with `--write` (FORMA-459). The lines above are for planning: a module may pass its line while its group holds.
 - A group takes from the reserve only with a note in the pull request that does it.
-- Gate G3 (FORMA-499) passed with this ceiling and left it as it is. A page with everything is less than a third of that of the official renderer for Lit, as the [benchmark](../../../bench/agent-ui/README.md) measures it. What comes next, such as reasoning and subagents, has 318 bytes and what it can take out.
+- Gate G3 (FORMA-499) passed with this ceiling and left it as it is. A page with everything is less than a third of that of the official renderer for Lit, as the [benchmark](../../../bench/agent-ui/README.md) measures it. What comes next, such as reasoning and subagents, has 311 bytes and what it can take out.
 - `./approvals` may add 4,700 bytes gzip to the page that has everything else (its measure moves by about 30 with changes elsewhere, because the two share chunks) (`ADDED_ENTRIES` in `scripts/agent-ui-size.mjs`).
-- `./adopt` may add 2,000 bytes gzip to the page that has everything else, and adds 1,957 (`ADDED_ENTRIES`, [SSR.md](SSR.md) section 8): 1,572 as FORMA-511 built it, and the two things of D50. A page that does not import it pays 191 bytes gzip for what makes the takeover possible, from the reserve. Each part measured alone: the late functions in the engine and in a binding 71, the kernel's second look at what a server left out 68, the frame that `mount.ts` takes in place of making one 44, the bridge's `served` 18, and the mark of a component without a view 12.
+- `./adopt` may add 2,000 bytes gzip to the page that has everything else, and adds 1,975 (`ADDED_ENTRIES`, [SSR.md](SSR.md) section 8): 1,572 as FORMA-511 built it, and the two things of D50. A page that does not import it pays 191 bytes gzip for what makes the takeover possible, from the reserve. Each part measured alone: the late functions in the engine and in a binding 71, the kernel's second look at what a server left out 68, the frame that `mount.ts` takes in place of making one 44, the bridge's `served` 18, and the mark of a component without a view 12.
 
 ### 9.1 What the ceiling of 48,000 left
 

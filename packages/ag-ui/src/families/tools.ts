@@ -59,7 +59,7 @@ function closeAll(draft: Draft<ToolsState>): void {
 
 /** Adds to the arguments of a call. Tells whether there is one to add to. */
 function extend(conversation: Conversation, id: string, delta: string): boolean {
-  const message = withCall(conversation.all(), id, call => ({ ...call, function: { name: call.function.name, arguments: call.function.arguments + delta } }));
+  const message = withCall(conversation.all(), id, call => ({ ...call, function: { ...call.function, arguments: call.function.arguments + delta } }));
   if (message) conversation.put(message);
   return message !== undefined;
 }
@@ -209,7 +209,7 @@ export function selectToolCalls(store: RunStore): ToolCallView[] {
     if (known?.open === open && known.result === result) return known;
     const view = present({
       // What was read once stands.
-      ...(known && !known.open && !open ? known : { ...call, open, ...(!open && readArguments(call.function.arguments)) }),
+      ...(known?.open || !known || open ? { ...call, open, ...(!open && readArguments(call.function.arguments)) } : known),
       result,
     });
     views.set(call, view);

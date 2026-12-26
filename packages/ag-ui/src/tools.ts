@@ -208,8 +208,9 @@ export function createToolRegistry({ consent, askTogether = false }: ToolRegistr
     const [issue] = check(tool.parameters, 0, args);
     // The place and what belongs there, never the value.
     if (issue) return refuse(`the arguments do not fit: ${issue.path || '/'} ${issue.kind} ${issue.expected ?? ''}`.trimEnd());
+    let said: ToolRecord['answer'];
+    let scope: string | undefined;
     if (tool.effect !== 'read-only') {
-      let said: ToolRecord['answer'];
       // Again if the scope that spared the question is gone by now.
       do {
         const asked = askTogether ? ask(own, tool.definition) : turn.then(() => ask(own, tool.definition));
@@ -218,13 +219,13 @@ export function createToolRegistry({ consent, askTogether = false }: ToolRegistr
       } while (said === undefined && undecided.has(own) && scopes.get(name) === undefined);
       if (!undecided.delete(own)) return notAllowed(id);
       // Read now, so that a scope that was withdrawn in the meantime does not count.
-      const scope = said ? undefined : scopes.get(name);
+      scope = said ? undefined : scopes.get(name);
       if (said !== 'allowed' && scope === undefined) {
         decide(own, { answer: said });
         return notAllowed(id);
       }
-      decide(own, { answer: said, scope, ran: true });
-    } else decide(own, { ran: true });
+    }
+    decide(own, { answer: said, scope, ran: true });
     // Nothing else calls a tool.
     try {
       return resultOf(id, contentOf(await tool.run(args)));

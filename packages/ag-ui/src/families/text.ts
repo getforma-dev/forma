@@ -7,7 +7,7 @@ import type { EventFamily, RunStore } from '../store.js';
 export type TextMessage = (DeveloperMessage | SystemMessage | AssistantMessage | UserMessage) & { open: boolean };
 
 export const isText = (message: Message): message is DeveloperMessage | SystemMessage | AssistantMessage | UserMessage =>
-  message.role === 'assistant' || message.role === 'user' || message.role === 'system' || message.role === 'developer';
+  ['assistant', 'user', 'system', 'developer'].includes(message.role);
 
 /** The messages themselves are in the conversation. */
 interface TextState {
@@ -38,8 +38,8 @@ const TEXT: EventFamily<TextState> = {
       }
       case 'TEXT_MESSAGE_CONTENT': {
         const message = conversation.get(event.messageId);
-        const content = message && isText(message) ? message.content ?? '' : undefined;
-        if (message && typeof content === 'string') conversation.put({ ...message, content: content + event.delta } as Message);
+        const { content = '' } = message ?? {};
+        if (message && isText(message) && typeof content === 'string') conversation.put({ ...message, content: content + event.delta } as Message);
         else draft.warn(`not-a-text-message:${event.messageId}`);
         return;
       }

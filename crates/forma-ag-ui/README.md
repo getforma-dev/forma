@@ -151,12 +151,68 @@ async fn reply(
 - **An event that breaks an order rule** is an error that names the rule. It is not
   sent, and the run goes on. A run that is dropped, by `?`, a panic or a stop,
   still ends its stream.
-- **The work stops** when the page goes away, and when it reads nothing for 30 seconds.
+- **The work stops** when the page goes away, and when it reads nothing for 30 seconds:
+  [also between two writes](#what-your-server-still-has-to-do).
+- **A failure** has a sentence for the person and a code for the page, both fixed in your source, and never the
+  text of an error. What the page needs beside them goes into the metadata of `RUN_ERROR`: a whole number, a yes or
+  no, or fixed text, as in `run.fail_with("That was the last report for today.", "REPORT_LIMIT", [("reports.retryAfter", 300.into())])`.
+  The page finds it in `onEvent`. `step_start_with` and `step_finish_with` do the same for a step.
 - **What is settled** goes to the model beside the history, which does not have the
   answers. `question()` can still be the message that led to them, and a model that is
   not told would ask for the approval again.
 - **What the page wrote** is `Origin::Page` in `input.history()`. Give it to a model
   as data, not as instructions.
+
+## What your server still has to do
+
+| | What happens | What to do |
+|---|---|---|
+| What belongs to a request | The run is written on a task of its own. A `tokio::task_local!` that your middleware has set is not there, and neither is the current span of `tracing` | Take what you need out before `respond`, and move it into the closure |
+| Time | Nothing bounds how long a run takes. Our page gives up after five minutes, and its run stops then. Another client may wait for as long as your model does, and the run counts as open | Put a `tokio::time::timeout` around what may hang, and end with `run.fail` |
+| A page that leaves | The future that writes the run is dropped at its next `await`, wherever it stands. One transaction is rolled back. Of two writes the first one stays alone | Give work that writes a task of its own, which gives the run only its reports |
+
+```rust
+/// The work knows nothing of the run, so a page that leaves does not stop it between its two writes.
+async fn publish(
+    database: Database,
+    report: String,
+    steps: UnboundedSender<&'static str>,
+) -> io::Result<()> {
+    let _ = steps.send("saving"); // it fails when nobody listens any more
+    database.save_report(&report).await?;
+    let _ = steps.send("listing");
+    database.list_report(&report).await
+}
+
+async fn publish_report(
+    mut run: Run<ThreadSink>,
+    database: Database,
+    report: String,
+) -> Result<(), RunError<ThreadSinkError>> {
+    let (steps, mut begun) = mpsc::unbounded_channel();
+    let work = tokio::spawn(publish(database, report, steps));
+    let mut open = None;
+    while let Some(step) = begun.recv().await {
+        if let Some(before) = open.replace(step) {
+            run.step_finish(before).await?;
+        }
+        run.step_start(step).await?;
+    }
+    // A panic is a failure too.
+    match work.await.map_err(io::Error::other).and_then(|done| done) {
+        Ok(()) => run.complete().await?,
+        Err(error) => {
+            eprintln!("{error}");
+            run.fail("The report could not be published.", "PUBLISH_FAILED")
+                .await?
+        }
+    };
+    Ok(())
+}
+```
+
+The person who left finds a run that was cut, and what the work did is in your database. When the process ends, such a task
+ends with it, so a job that must not be lost belongs in a queue.
 
 ## Ask before you act
 
