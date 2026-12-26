@@ -80,7 +80,8 @@ export interface RenderContext {
   bind<T = unknown>(name: string, as?: (value: unknown, count: Count) => T): WritableBinding<T>;
   /**
    * A tracked getter for every rule of `@checks` that failed, in order. One of severity `error` makes a control invalid,
-   * and the others are advice. A rule that cannot be resolved has failed.
+   * and the others are advice. A rule that cannot be resolved has failed. One that has no `severity` is not known yet,
+   * because the page still loads what works it out: it marks nothing, and what a person presses waits for it.
    */
   checks(): () => readonly ValidationResult[];
   /**

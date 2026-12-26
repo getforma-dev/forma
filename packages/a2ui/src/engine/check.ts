@@ -118,7 +118,8 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
     if (Array.isArray(value)) return value.forEach((item, index) => checkDynamic(item, `${path}/${index}`));
     if (!isObject(value)) return;
     if (!top && Object.hasOwn(value, '@call')) {
-      checkCall(value, path, { ...judge, say: (at, message, code, rule) => add(at, rule === undefined ? message : `Unrecognized function '${idOf(value['@call'])}'. ${message}`, code, rule) });
+      // What the function loads later is asked for now, so that a press finds it there.
+      void checkCall(value, path, { ...judge, say: (at, message, code, rule) => add(at, rule === undefined ? message : `Unrecognized function '${idOf(value['@call'])}'. ${message}`, code, rule) })?.entry.load?.();
     }
     else if (!top && Object.hasOwn(value, '@path')) {
       run(A2UI_SCHEMA, DATA_BINDING, value, path);

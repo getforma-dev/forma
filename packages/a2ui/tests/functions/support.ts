@@ -1,6 +1,11 @@
 import { functions } from '../../src/basic/functions.js';
-import { resolveDynamic, type Catalog, type Evaluation, type FunctionEntry, type ProcessorOptions } from '../../src/engine.js';
+import { parsePattern as parse, type Pattern } from '../../src/basic/regex.js';
+import { A2uiError, resolveDynamic, type Catalog, type Evaluation, type FunctionEntry, type ProcessorOptions } from '../../src/engine.js';
+import { MAX_REGEX_PATTERN, MAX_REGEX_VALUE } from '../../src/engine/limits.js';
 import { CATALOG, evaluationOf, startSurface } from '../engine/support.js';
+
+/** The matcher as `regex` calls it: with the engine's error and its two caps, which its file does not import. */
+export const parsePattern = (pattern: string): Pattern => parse(pattern, A2uiError, MAX_REGEX_PATTERN, MAX_REGEX_VALUE);
 
 /** A catalog with the standard's functions, whose id is also the default of a surface of `startSurface`. */
 export const BASIC: Catalog = { ...CATALOG, functions };

@@ -106,12 +106,16 @@ function compiled(schema: Schema, parts: ComponentParts<never>): ComponentImplem
   };
 
   const holders = Object.values(inside);
+  /** Whether a person acts with it: it has an action. */
+  let acts = false;
   for (const [name, place] of Object.entries(settings)) {
     if (name === 'component' || name === 'id' || name.startsWith('@')) continue;
     const kind = kindOf(place, name);
     const { child } = kind;
-    if (nodeOf(name)?.r === 'action') give(name, ({ context }) => context.has(name));
-    else if (child !== undefined) give(name, ({ context }) => () => context[child](name));
+    if (nodeOf(name)?.r === 'action') {
+      acts = true;
+      give(name, ({ context }) => context.has(name));
+    } else if (child !== undefined) give(name, ({ context }) => () => context[child](name));
     // The object form of a setting is handed over field by field, and the setting itself is then absent.
     else giveValue(name, name, kind, value => (holders.includes(name) && isObject(value) ? undefined : value));
   }
@@ -124,9 +128,11 @@ function compiled(schema: Schema, parts: ComponentParts<never>): ComponentImplem
   give('domId', ({ context }) => () => context.domId());
   if (Object.hasOwn(settings, '@checks')) {
     give('@checks', ({ context }) => context.checks());
+    const checks = ({ props }: Self) => props['@checks'] as ReturnType<ReturnType<RenderContext['checks']>>;
     /** The first rule that failed, of those that make a control invalid or of the others. */
-    const failed = ({ props }: Self, invalid: boolean) => (props['@checks'] as ReturnType<ReturnType<RenderContext['checks']>>).find(({ severity }) => (severity === 'error') === invalid);
-    give('invalid', self => createComputed(() => failed(self, true) !== undefined));
+    const failed = (self: Self, invalid: boolean) => checks(self).find(({ severity }) => severity && (severity === 'error') === invalid);
+    // A rule that is not known yet marks nothing as wrong. It holds back what a person acts with, such as a Button.
+    give('invalid', self => createComputed(() => failed(self, true) !== undefined || (acts && checks(self).some(({ severity }) => !severity))));
     give('error', self => createComputed(() => failed(self, true)?.message ?? ''));
     give('hint', self => createComputed(() => failed(self, false)?.message ?? ''));
   }

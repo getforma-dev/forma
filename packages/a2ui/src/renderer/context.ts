@@ -212,7 +212,8 @@ export class Context implements RenderContext {
         if (action !== undefined) surface.dispatch(action);
         if (isOnce) this.clicks.ran(event, property);
       } catch (error) {
-        surface.report(reportOf(error, componentId));
+        // A function that still waits for its file. The press is lost, as one is before a page has taken over.
+        if (error !== LATE) surface.report(reportOf(error, componentId));
       }
     });
   }
