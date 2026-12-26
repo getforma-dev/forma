@@ -334,8 +334,8 @@ describe.each(TEMPLATES)('%s template', (template) => {
   });
 
   it('names the crate after the project-name placeholder', () => {
-    const name = cargoField(template, 'name');
-    expect(name === '{{PROJECT_NAME}}' || name === '{{project-name}}').toBe(true);
+    // A name that Cargo takes: it reads this manifest in the repository too.
+    expect(cargoField(template, 'name')).toBe('__PROJECT_NAME__');
   });
 
   it('declares exactly the crates its Rust sources use', () => {

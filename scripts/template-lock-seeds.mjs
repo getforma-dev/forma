@@ -75,7 +75,8 @@ export function validateSeedFiles(files, v, label = 'template') {
       assert(!/^checksum\s*=/m.test(p.raw), `${label}: source seed must not pretend to authenticate ${p.name}`);
     } else if (!p.source) {
       roots++;
-      assert(['{{PROJECT_NAME}}', '{{project-name}}'].includes(p.name) && p.name === scalar(cargo, 'name'), `${label}: unexpected local Cargo package`);
+      // The two with braces are of the releases before FORMA-612, whose sources this reads too.
+      assert(['__PROJECT_NAME__', '{{PROJECT_NAME}}', '{{project-name}}'].includes(p.name) && p.name === scalar(cargo, 'name'), `${label}: unexpected local Cargo package`);
       assert.equal(p.version, scalar(cargo, 'version'), `${label}: Cargo root version differs`);
       assert.equal(p.checksum, undefined, `${label}: local root has a checksum`);
     } else {
