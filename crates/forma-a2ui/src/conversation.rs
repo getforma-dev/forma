@@ -324,7 +324,8 @@ pub enum Failed {
     /// that is left out when it is empty and has no `default`. Nothing was saved and nothing sent, as above: with
     /// such a state the thread could not be read again.
     NotKept,
-    /// The run cannot be written: the page has gone, the store failed, or an event breaks an order rule.
+    /// The run cannot be written: the page has gone, the store failed, an event breaks an order rule, or a page would
+    /// read no more of it. In the last case a surface that was being written goes back to what it was.
     Run(RunError<ThreadSinkError>),
     /// Something else, in the application's words for its log: its database, or its model.
     Other(String),
@@ -727,6 +728,9 @@ impl<C: Conversation> Turn<'_, C> {
         // that was shown nothing is shown the screen.
         if result.is_ok() && !self.has_tried {
             result = self.show().await;
+        }
+        if let Err(Failed::Run(RunError::Sequence(SequenceError::RunTooLarge))) = &result {
+            self.surfaces.take_back(&mut self.run).await;
         }
         let mut is_said = false;
         let ended = match result {

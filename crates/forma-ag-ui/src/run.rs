@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use crate::interrupt::PendingInterrupts;
 use crate::sequence::{described, SequenceError, Sequencer};
+use crate::sse::frame_len;
 use crate::types::{
     ActivityDeltaEvent, ActivitySnapshotEvent, CustomEvent, Event, Interrupt, JsonPatch, Metadata,
     RunErrorEvent, RunFinishedCancelledOutcome, RunFinishedEvent, RunFinishedInterruptOutcome,
@@ -27,6 +28,56 @@ pub(crate) fn abandoned(usage: Option<Vec<TokenUsage>>) -> Event {
     Event::RunError(RunErrorEvent {
         message: "The run ended before it was finished.".to_owned(),
         code: Some(RUN_ABANDONED.to_owned()),
+        usage,
+        ..Default::default()
+    })
+}
+
+/// How much of a response there is, or may be: bytes with the framing, and events.
+#[derive(Debug, Clone, Copy, Default)]
+struct Size {
+    bytes: usize,
+    events: usize,
+}
+
+/// What `@getforma/ag-ui` reads of one response: `maxResponseBytes` and `maxResponseEvents`.
+const PAGE: Size = Size {
+    bytes: 16_777_216,
+    events: 10_000,
+};
+/// What a run leaves of it for its end: a last event as large as a page reads, or a
+/// surface that goes back to what it was, and what is still open.
+const END: Size = Size {
+    bytes: 2_097_152,
+    events: 100,
+};
+/// What nothing but `RUN_ERROR` may use, and the comments of a quiet run.
+const ERROR: Size = Size {
+    bytes: 65_536,
+    events: 1,
+};
+
+impl Size {
+    /// The size with this event too.
+    fn with(self, event: &Event) -> Self {
+        Self {
+            // One that is nested too deep has no frame. The sequencer refuses it.
+            bytes: self.bytes + frame_len(event).unwrap_or(0),
+            events: self.events + 1,
+        }
+    }
+
+    /// Whether a page reads this much and `kept` more.
+    fn leaves(self, kept: Self) -> bool {
+        self.bytes + kept.bytes <= PAGE.bytes && self.events + kept.events <= PAGE.events
+    }
+}
+
+/// The event that ends a run which had more to send than a page reads.
+fn too_large(usage: Option<Vec<TokenUsage>>) -> Event {
+    Event::RunError(RunErrorEvent {
+        message: "The answer was too long and was cut off.".to_owned(),
+        code: Some("RUN_TOO_LARGE".to_owned()),
         usage,
         ..Default::default()
     })
@@ -216,6 +267,18 @@ impl RunIds {
 /// the sink says it was stopped, and with `RUN_ERROR` and the code
 /// [`RUN_ABANDONED`] if not. So a `?` in the middle of a run is safe, and so is
 /// dropping the future that writes it.
+///
+/// # How much a run may send
+///
+/// A page gives up a response of more than 16 MiB or 10,000 events, and shows a broken
+/// connection. So a run takes 14,680,064 bytes and 9,900 events, and the rest is for its end.
+/// The event that would go past it is refused with [`SequenceError::RunTooLarge`]. Nothing
+/// is taken after that but activities, so that a surface which is half on the page can go
+/// back to what it was. However the run then ends, the page is sent `RUN_ERROR` with the code
+/// `RUN_TOO_LARGE`. It has what was sent until then, and so has the thread.
+///
+/// Each run is counted by itself. If you send several in one response, keep their sum under
+/// the numbers of the page.
 #[derive(Debug)]
 pub struct Run<S: Sink> {
     /// `None` once an ending gave it back.
@@ -225,6 +288,10 @@ pub struct Run<S: Sink> {
     /// An event that passed the checks and that the sink has not taken yet.
     /// If the caller drops a write halfway, the next write sends it first.
     unsent: Option<Event>,
+    /// All that was taken so far.
+    size: Size,
+    /// An event was refused because a page would not read it any more.
+    is_full: bool,
     usage: Option<Vec<TokenUsage>>,
     result: Option<Value>,
 }
@@ -271,6 +338,8 @@ impl<S: Sink> Run<S> {
             sequencer: Sequencer::new(page_tools, state)?,
             ids,
             unsent: None,
+            size: Size::default().with(&started),
+            is_full: false,
             usage: None,
             result: None,
         };
@@ -283,8 +352,8 @@ impl<S: Sink> Run<S> {
     ///
     /// # Errors
     ///
-    /// When the event breaks a rule, is one of the three run events, or is not
-    /// taken by the sink.
+    /// When the event breaks a rule, is one of the three run events, is more than
+    /// [a run may send](Self#how-much-a-run-may-send), or is not taken by the sink.
     ///
     /// # Dropping a write
     ///
@@ -362,7 +431,7 @@ impl<S: Sink> Run<S> {
     /// is then dropped, so the stream ends with `RUN_ERROR`.
     pub async fn finish(mut self, outcome: RunFinishedOutcome) -> Result<S, RunError<S::Error>> {
         let event = self.finished(outcome);
-        self.write(event).await?;
+        self.write_with(event, ERROR).await?;
         self.sink.take().ok_or(SequenceError::RunOver.into())
     }
 
@@ -413,13 +482,17 @@ impl<S: Sink> Run<S> {
         code: &'static str,
         metadata: impl IntoIterator<Item = (&'static str, MetaValue)>,
     ) -> Result<S, RunError<S::Error>> {
-        let event = Event::RunError(RunErrorEvent {
-            message: message.to_owned(),
-            code: Some(code.to_owned()),
-            usage: self.usage.clone(),
-            metadata: gathered(metadata),
-            ..Default::default()
-        });
+        let event = if self.is_full {
+            too_large(self.usage.clone())
+        } else {
+            Event::RunError(RunErrorEvent {
+                message: message.to_owned(),
+                code: Some(code.to_owned()),
+                usage: self.usage.clone(),
+                metadata: gathered(metadata),
+                ..Default::default()
+            })
+        };
         self.write(event).await?;
         self.sink.take().ok_or(SequenceError::RunOver.into())
     }
@@ -465,8 +538,26 @@ impl<S: Sink> Run<S> {
     }
 
     async fn write(&mut self, event: Event) -> Result<(), RunError<S::Error>> {
+        self.write_with(event, END).await
+    }
+
+    /// Takes an event when a page still reads `kept` after it.
+    async fn write_with(&mut self, event: Event, kept: Size) -> Result<(), RunError<S::Error>> {
         self.flush().await?;
+        let is_activity = matches!(event, Event::ActivitySnapshot(_) | Event::ActivityDelta(_));
+        let kept = if self.is_full && is_activity {
+            ERROR
+        } else {
+            kept
+        };
+        let size = self.size.with(&event);
+        let is_error = matches!(event, Event::RunError(_));
+        if !is_error && (!size.leaves(kept) || self.is_full && !is_activity) {
+            self.is_full = true;
+            return Err(SequenceError::RunTooLarge.into());
+        }
         self.sequencer.check(&event)?;
+        self.size = size;
         self.unsent = Some(event);
         self.flush().await
     }
@@ -481,7 +572,7 @@ impl<S: Sink> Run<S> {
 
     async fn close_open(&mut self) -> Result<(), RunError<S::Error>> {
         for event in self.sequencer.closings() {
-            self.write(event).await?;
+            self.write_with(event, ERROR).await?;
         }
         Ok(())
     }
@@ -525,6 +616,8 @@ impl<S: Sink> Drop for Run<S> {
             if stopped {
                 last.extend(self.sequencer.closings());
                 last.push(self.finished(cancelled()));
+            } else if self.is_full {
+                last.push(too_large(self.usage.take()));
             } else {
                 last.push(abandoned(self.usage.take()));
             }

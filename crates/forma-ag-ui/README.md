@@ -163,6 +163,9 @@ async fn reply(
   text of an error. What the page needs beside them goes into the metadata of `RUN_ERROR`: a whole number, a yes or
   no, or fixed text, as in `run.fail_with("That was the last report for today.", "REPORT_LIMIT", [("reports.retryAfter", 300.into())])`.
   The page finds it in `onEvent`. `step_start_with` and `step_finish_with` do the same for a step.
+- **A run that sends very much** ends before a page gives its response up: after 14,680,064 bytes or 9,900 events.
+  The write that would go past it is an error, and however the run ends then, the page hears `RUN_TOO_LARGE`. The
+  page and the thread have what came until then.
 - **What is settled** goes to the model beside the history, which does not have the
   answers. `question()` can still be the message that led to them, and a model that is
   not told would ask for the approval again.

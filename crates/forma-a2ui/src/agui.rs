@@ -19,6 +19,8 @@ use forma_ag_ui::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+#[cfg(feature = "conversation")]
+use crate::action::IssuedSurface;
 use crate::action::{decode_action, read_message, ActionError, DecodedAction, IssuedActions};
 use crate::capabilities::{CapabilitiesError, ServedCatalogs, RENDERER_CAPABILITIES};
 use crate::catalog::Catalog;
@@ -320,6 +322,18 @@ pub struct PageSurfaces {
     /// By surface, how many JSON values its activity may hold beyond the half that a page starts a run with.
     #[serde(skip)]
     added: BTreeMap<String, usize>,
+    /// What the surfaces were that this run writes and has not written to their end.
+    #[cfg(feature = "conversation")]
+    #[serde(skip)]
+    before: BTreeMap<String, Before>,
+}
+
+/// A surface before a run began to write it, to go back to. Without a state the page did not have it.
+#[cfg(feature = "conversation")]
+#[derive(Debug, Clone)]
+struct Before {
+    state: Option<SurfaceState>,
+    offers: Option<IssuedSurface>,
 }
 
 /// What this run sent of a surface that is written message by message.
@@ -507,6 +521,8 @@ impl PageSurfaces {
     fn issue(&mut self, new: &Surface) {
         self.issued.issue(new);
         self.writing.remove(new.id());
+        #[cfg(feature = "conversation")]
+        self.before.remove(new.id());
         // What a thread keeps of a surface goes when its offers do.
         let issued = &self.issued;
         let is_kept = |id: &String| issued.sends_data_model(id).is_some();
@@ -606,6 +622,8 @@ impl PageSurfaces {
         let creates = messages
             .iter()
             .any(|message| message.get("createSurface").is_some());
+        #[cfg(feature = "conversation")]
+        self.remember(request, surface_id);
         if let Some(own) = &mut self.page {
             // What `page` took, this copy takes too.
             messages.iter().for_each(|message| drop(own.check(message)));
@@ -694,7 +712,50 @@ impl PageSurfaces {
             self.issued.issue_state(surface_id, surface, returns);
         }
         self.writing.remove(surface_id);
+        #[cfg(feature = "conversation")]
+        self.before.remove(surface_id);
         Ok(last)
+    }
+
+    /// Notes what a surface is, the first time that this run writes to it.
+    #[cfg(feature = "conversation")]
+    fn remember(&mut self, request: &PageRequest, surface_id: &str) {
+        if self.before.contains_key(surface_id) {
+            return;
+        }
+        self.recall(&request.catalogs);
+        let page = self.page.as_ref();
+        let before = Before {
+            state: page.and_then(|page| page.surface(surface_id)).cloned(),
+            offers: self.issued.surface(surface_id).cloned(),
+        };
+        self.before.insert(surface_id.to_owned(), before);
+    }
+
+    /// Takes the page back to what the surfaces were that this run began to write, when it may send no more of them
+    /// ([`SequenceError::RunTooLarge`](forma_ag_ui::SequenceError::RunTooLarge)). What they offered then is offered
+    /// again. One that does not arrive stays among the [`unwritten`](Self::unwritten).
+    #[cfg(feature = "conversation")]
+    pub(crate) async fn take_back<S: Sink>(&mut self, run: &mut Run<S>) {
+        for (surface_id, before) in std::mem::take(&mut self.before) {
+            let mut back = self.clone();
+            let update = match (&before.state, before.offers) {
+                (Some(state), Some(offers)) => {
+                    back.issued.put_back(&surface_id, offers);
+                    back.writing.remove(&surface_id);
+                    back.whole(&surface_id, state)
+                }
+                _ => Ok(back.remove(&surface_id)),
+            };
+            let Ok(update) = update else { continue };
+            // Kept first, as every change is. A thread that is saved here has the end of this run too.
+            back.keep(run);
+            if update.send(run).await.is_ok() {
+                *self = back;
+            } else {
+                self.keep(run);
+            }
+        }
     }
 
     /// The surfaces that were never written to their end: a run was stopped, or lost, in the middle. A page may
@@ -712,6 +773,8 @@ impl PageSurfaces {
         self.issued.withdraw(surface_id);
         self.changes.remove(surface_id);
         self.writing.remove(surface_id);
+        #[cfg(feature = "conversation")]
+        self.before.remove(surface_id);
         self.sent.remove(surface_id);
         self.drawn.remove(surface_id);
         self.added.remove(surface_id);

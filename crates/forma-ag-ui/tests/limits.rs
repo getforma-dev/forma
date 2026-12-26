@@ -7,9 +7,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::body::Body;
-use forma_ag_ui::{BoxFuture, Limits, MemoryThreadStore, RunBudget, RunEndpoint, ThreadStore};
+use forma_ag_ui::sse::frame;
+use forma_ag_ui::types::TokenUsage;
+use forma_ag_ui::{
+    BoxFuture, Limits, MemoryThreadStore, Run, RunBudget, RunEndpoint, RunError, SequenceError,
+    Sink, ThreadStore,
+};
 use serde_json::{json, Value};
-use support::http::{ask, events, history, refused, request, with, Server, Untouched};
+use support::http::{ask, events, history, refused, replay, request, with, Server, Untouched};
+use support::{event, Page};
 use tokio::sync::Semaphore;
 
 fn endpoint() -> RunEndpoint {
@@ -303,4 +309,154 @@ async fn a_budget_hook_that_says_no_stops_the_run_before_any_model_call() {
     // The very same request passes once there is credit.
     let events: Vec<Value> = server.run("ada", &second).await;
     assert_eq!(events.last().unwrap()["type"], "RUN_FINISHED");
+}
+
+/// What a page reads of one response, and what a run keeps of that for its end.
+const PAGE_BYTES: usize = 16_777_216;
+const FOR_THE_END: usize = 2_097_152;
+
+fn is_too_large<E>(taken: &Result<(), RunError<E>>) -> bool {
+    matches!(taken, Err(RunError::Sequence(SequenceError::RunTooLarge)))
+}
+
+/// Opens a message and fills it until exactly `bytes` are sent.
+async fn filled(bytes: usize) -> (Run<Page>, Page) {
+    let (mut run, page) = support::run().await;
+    run.text_start("m").await.unwrap();
+    run.text_content("m", "x").await.unwrap();
+    let one = frame(&event(page.last())).unwrap().len() - 1;
+    let mut left = bytes - page.bytes();
+    while left > 0 {
+        // The last two share what is left, so that none is too short to be an event.
+        let next = match left {
+            0..=1_000_000 => left,
+            1_000_001..=1_500_000 => left / 2,
+            _ => 1_000_000,
+        };
+        run.text_content("m", "x".repeat(next - one)).await.unwrap();
+        left -= next;
+    }
+    assert_eq!(page.bytes(), bytes);
+    (run, page)
+}
+
+#[tokio::test]
+async fn a_run_ends_with_an_error_before_a_page_would_give_it_up() {
+    let bound = PAGE_BYTES - FOR_THE_END;
+    let small = frame(&event(
+        json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m", "delta": "x"}),
+    ))
+    .unwrap()
+    .len();
+
+    // To the last byte. Then the run still ends in order, and with a last event as large as a page reads.
+    let (mut run, page) = filled(bound - small).await;
+    run.text_content("m", "x").await.unwrap();
+    assert_eq!(page.bytes(), bound);
+    run.set_result(json!("r".repeat(1_048_000)));
+    run.complete().await.unwrap();
+    assert_eq!(page.last()["type"], "RUN_FINISHED");
+    assert!(page.bytes() < PAGE_BYTES);
+
+    // One byte over, however the run ends then.
+    for ending in ["complete", "fail", "drop", "ignored"] {
+        let (mut run, page) = filled(bound - small + 1).await;
+        let usage = TokenUsage {
+            input_tokens: Some(7),
+            ..TokenUsage::default()
+        };
+        run.set_usage(vec![usage]).unwrap();
+        let before = page.len();
+        assert!(is_too_large(&run.text_content("m", "x").await));
+        // Nor does anything smaller follow, or the page would show a text with a hole in it.
+        assert!(is_too_large(&run.text_end("m").await));
+        match ending {
+            "complete" => assert!(is_too_large(&run.complete().await.map(drop))),
+            "fail" => drop(run.fail("Something else.", "ELSE").await.unwrap()),
+            "ignored" => {
+                let _ = run.custom("more", json!(1)).await;
+                let _ = run.cancel().await;
+            }
+            _ => drop(run),
+        }
+        assert_eq!(page.len(), before + 1, "{ending}");
+        let last = page.last();
+        assert_eq!(
+            (&last["type"], &last["code"]),
+            (&json!("RUN_ERROR"), &json!("RUN_TOO_LARGE")),
+            "{ending}"
+        );
+        assert_eq!(last["usage"][0]["inputTokens"], 7, "{ending}");
+    }
+}
+
+#[tokio::test]
+async fn a_run_of_many_small_events_ends_before_a_page_would_give_it_up() {
+    let (mut run, page) = support::run().await;
+    while run.custom("tick", json!(1)).await.is_ok() {}
+    assert_eq!(page.len(), 9_900);
+    drop(run);
+    assert_eq!(page.len(), 9_901);
+    assert_eq!(page.last()["code"], "RUN_TOO_LARGE");
+
+    // What is still open has room to be closed. Where it has none, the run ends with the error.
+    for (open, last) in [(98, "RUN_FINISHED"), (99, "RUN_ERROR")] {
+        let (mut run, page) = support::run().await;
+        for step in 0..open {
+            run.step_start(step.to_string()).await.unwrap();
+        }
+        for _ in 0..9_900 - 1 - open {
+            run.custom("tick", json!(1)).await.unwrap();
+        }
+        run.set_result(json!("done"));
+        let _ = run.complete().await;
+        assert_eq!(page.last()["type"], last, "{open}");
+        assert!(page.len() <= 10_000);
+    }
+}
+
+#[tokio::test]
+async fn a_thread_has_what_the_page_has_of_a_run_that_was_too_large_and_goes_on() {
+    async fn flood<S: Sink>(mut run: Run<S>) -> Result<(), RunError<S::Error>> {
+        run.text("said", "The first part.").await?;
+        run.text_start("long").await?;
+        for _ in 0..200 {
+            run.text_content("long", "y".repeat(100_000)).await?;
+        }
+        run.complete().await.map(drop)
+    }
+    let store = Arc::new(MemoryThreadStore::new());
+    let endpoint = RunEndpoint::new(Arc::clone(&store));
+    let server = Server::new(endpoint, |input, mut run| async move {
+        if history(&input).last().unwrap() == "user:much" {
+            assert!(is_too_large(&flood(run).await));
+        } else {
+            run.text(format!("to-{}", input.run_id()), "Here.")
+                .await
+                .unwrap();
+            run.complete().await.unwrap();
+        }
+    });
+    let response = server.post("ada", &ask("t", "much")).await;
+    let body = axum::body::to_bytes(response.into_body(), PAGE_BYTES)
+        .await
+        .expect("no more than a page reads");
+    let body = String::from_utf8(body.to_vec()).unwrap();
+    let deltas = body.matches(&"y".repeat(100_000)).count();
+    assert!(body.trim_end().ends_with('}') && body.contains("RUN_TOO_LARGE"));
+    assert!(deltas > 100 && !body.contains("RUN_FINISHED"));
+
+    let stored = store.load("ada", "t").await.unwrap().unwrap().thread;
+    let texts: Vec<usize> = stored
+        .entries()
+        .iter()
+        .map(|entry| json!(entry.message)["content"].as_str().unwrap().len())
+        .collect();
+    assert_eq!(texts.last(), Some(&(deltas * 100_000)));
+
+    // The person comes back, and goes on.
+    let again = server.run("ada", &replay("t")).await;
+    assert_ne!(again.last().unwrap()["type"], "RUN_ERROR");
+    let next = server.run("ada", &ask("t", "little")).await;
+    assert_eq!(next.last().unwrap()["type"], "RUN_FINISHED");
 }
