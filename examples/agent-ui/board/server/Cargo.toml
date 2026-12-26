@@ -1,14 +1,13 @@
 # A board for an operator who asks about numbers: figures and a table of the catalog Forma Data beside the Basic
 # Catalog, from records in the application's own store.
 #
-# A member of the workspace of the e2e lanes (../../../../e2e/Cargo.toml), which holds the one lock, because the folder
-# it embeds does not exist on a clean clone. It depends on this repository's crates by path.
+# A member of the workspace of the examples (../../Cargo.toml), which holds the lock. It depends on this
+# repository's crates by path.
 [package]
 name = "forma-example-board"
 version = "0.0.0"
 edition = "2021"
 publish = false
-workspace = "../../../../e2e"
 
 [features]
 # A model for what the rules do not know, as in the starter: `ANTHROPIC_API_KEY=... cargo run --features model`.

@@ -18,8 +18,8 @@ const binaries = {};
 /** Builds the servers of both examples, with these features, and gives the path of each binary. */
 function build(features = []) {
   const packages = ['assistant', 'board'].flatMap(name => ['-p', `forma-example-${name}`]);
-  const messages = execFileSync('cargo', ['build', '--locked', '--manifest-path', 'e2e/Cargo.toml', ...packages, ...features.flatMap(feature => ['--features', feature]), '--message-format', 'json-render-diagnostics'],
-    { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 64 * 1024 * 1024 });
+  const messages = execFileSync('cargo', ['build', '--locked', '--manifest-path', 'examples/agent-ui/Cargo.toml', ...packages, ...features.flatMap(feature => ['--features', feature]), '--message-format', 'json-render-diagnostics'],
+    { cwd: ROOT, env: { ...process.env, CARGO_TARGET_DIR: targetDir() }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 64 * 1024 * 1024 });
   const built = messages.split('\n').filter(Boolean).map(line => JSON.parse(line)).filter(({ executable }) => executable);
   return Object.fromEntries(built.map(({ target, executable }) => [target.name.replace('forma-example-', ''), executable]));
 }
@@ -333,7 +333,7 @@ test('the board: figures and a table from the store are in the first response, a
 });
 
 test('the board: its server holds a column that a page names to the columns of the table', { timeout: 900_000 }, () => {
-  const tests = run('cargo', ['test', '--locked', '--manifest-path', 'e2e/Cargo.toml', '-p', 'forma-example-board'], ROOT);
+  const tests = run('cargo', ['test', '--locked', '--manifest-path', 'examples/agent-ui/Cargo.toml', '-p', 'forma-example-board'], ROOT, { CARGO_TARGET_DIR: targetDir() });
   assert.match(tests, /test agent::tests::a_column_is_one_of_the_table_or_none \.\.\. ok/);
   assert.match(tests, /test agent::tests::of_two_changes_at_the_same_moment_none_is_lost \.\.\. ok/);
 });

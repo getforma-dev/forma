@@ -533,10 +533,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install reviewed cargo-deny from its release lockfile
         run: cargo install cargo-deny --version 0.20.2 --locked
-      - name: Fresh advisory data, locked root and e2e graphs
+      - name: Fresh advisory data, locked root, e2e and examples graphs
         run: |
           bash scripts/check-advisories.sh
           bash scripts/check-advisories.sh e2e/Cargo.toml
+          bash scripts/check-advisories.sh examples/agent-ui/Cargo.toml
           cargo deny --locked check
 
   # `[patch.crates-io]` silently falls back to the PUBLISHED forma-ir if the

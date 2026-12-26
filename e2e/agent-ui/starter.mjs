@@ -92,10 +92,10 @@ export function takeStarter(name) {
   replacePlaceholders(app, { '{{PROJECT_NAME}}': name, '{{APP_NAME}}': applicationName(name), '{{project-name}}': name });
 
   // In place of a registry: the crates by a patch, and the packages by their archives. Cargo starts from the lock of
-  // the e2e lanes, and npm from the one of a template, so the application builds with versions that were reviewed.
+  // the two examples, and npm from the one of a template, so the application builds with versions that were reviewed.
   mkdirSync(join(app, '.cargo'));
   writeFileSync(join(app, '.cargo/config.toml'), `[patch.crates-io]\n${Object.entries(crates).map(([crate, path]) => `${crate} = { path = ${JSON.stringify(path)} }`).join('\n')}\n`);
-  copyFileSync(join(ROOT, 'e2e/Cargo.lock'), join(app, 'Cargo.lock'));
+  copyFileSync(join(ROOT, 'examples/agent-ui/Cargo.lock'), join(app, 'Cargo.lock'));
   timed('install', () => installPage(join(app, 'admin'), archives));
   return { app, seconds };
 }
