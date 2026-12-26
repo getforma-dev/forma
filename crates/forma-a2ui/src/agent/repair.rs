@@ -20,7 +20,8 @@ pub(super) enum Refusal {
     },
 }
 
-/// The message to the model. It quotes the answer, because the model has to write all of it again.
+/// The message to the model. It quotes the answer when there is one to quote, because the model has to
+/// write all of it again.
 pub(super) fn report(refusal: &Refusal, answer: Option<&str>, instructions: &str) -> String {
     let mut text = String::new();
     if let Some(answer) = answer {

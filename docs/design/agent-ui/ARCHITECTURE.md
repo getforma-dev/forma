@@ -356,7 +356,7 @@ All paths are under `packages/a2ui/src/`.
 | `engine/expression.ts` | `parseTemplate`: the `${...}` template parser and its limits. Imported by `basic/functions.ts` only | FORMA-556 |
 | `engine/functions.ts` | `callFunction`: resolution, caller rule, user gesture, budget; `evaluateChecks`: the check rules of a component | FORMA-478 |
 | `engine/coerce.ts` | `coerce`: a resolved value in the type its table asks for, for a component's property and for an argument | FORMA-478 |
-| `engine/address.ts` | `checkAddress`: the one address rule of AS-6, for `openUrl` and for media | FORMA-478 |
+| `engine/address.ts` | The one address rule of AS-6: `addressToOpen` for `openUrl`, which writes the fields of an e-mail anew, and `isMediaAddress` | FORMA-478 |
 | `engine/action.ts` | `resolveAction`: an event to send | FORMA-476; FORMA-478 adds a function to run here |
 | `engine/capabilities.ts` | The capabilities report and the returned data model | FORMA-479 |
 | `engine/metadata.ts` | `metadataFor`: what a page attaches to an action. `formaExtension`: one of Forma's `dev_getforma_` extensions, by its version. FORMA-490 and FORMA-497 read their hints with it | FORMA-480 |
@@ -377,7 +377,7 @@ export interface ProcessorOptions<I = unknown> {
   catalogs: readonly Catalog<I>[];          // in order of preference; of two with one id the first counts, and one for another protocol version is left out
   validation?: ValidationConfig;            // default FORMA_VALIDATION
   locale?: string; timeZone?: string; now?(): Date;   // default locale: the document's language
-  onOpenUrl?(url: string): boolean;         // asked before `openUrl` opens a checked address; only true opens it, so a promise refuses
+  onOpenUrl?(url: string): boolean;         // asked before `openUrl` opens an address, with what it will open; only true opens it, so a promise refuses
 }
 export interface ExecutionContext { validationConfig?: Partial<ValidationConfig> }   // one call only; a rule left out is strict
 export class MessageProcessor<I = unknown> {
@@ -683,7 +683,8 @@ export interface CheckResults {              // upstream's names
 export function coerce(table: FunctionTable, value: Readonly<Record<string, unknown>>, read?: (characters: number) => void): Record<string, unknown>;   // `read` hears the length of each text
 
 // engine/address.ts
-export function checkAddress(address: unknown, use: 'navigation' | 'media'): address is string;
+export function addressToOpen(address: unknown): string | undefined;
+export function isMediaAddress(address: unknown): address is string;
 ```
 
 **D10. A call resolves in the same three steps for the standard functions and an application's own.** A name that starts with `@` is a system function and needs no catalog: `@index` is the only one. Otherwise the call runs in the catalog its `catalogId` names, else in the surface default, else it fails. There is no other fallback, so a mistake in a `catalogId` cannot reach a function of the same name elsewhere.
@@ -794,7 +795,7 @@ All paths are under `packages/a2ui/src/renderer/`.
 | `types.ts` | `ComponentImplementation`, `RenderContext`, `MountOptions`, `Fallbacks` | FORMA-486; each member named below with another ticket comes with it |
 | `kernel.ts` | One tree of keyed lists: a list for each child position, an instance for each component in it, rebuild on a change of type, late children, components that throw, the guards against cycles, depth and size | FORMA-486 |
 | `context.ts` | The `RenderContext` of one instance: what it reads, `bind` and `checks` | FORMA-486; FORMA-488 adds `bind`, `checks`, `media`, `adopting`, `report` and a child in a list, for the component tickets to build side by side. FORMA-490 adds `openDialog` |
-| `media.ts` | The rule for an address of a picture, a sound or a film: `checkAddress` and the page's `mediaOrigins` | FORMA-488 |
+| `media.ts` | The rule for an address of a picture, a sound or a film: `isMediaAddress` and the page's `mediaOrigins` | FORMA-488 |
 | `tracked.ts` | `tracked`: the reads of D12. The one way an instance reads its component and the data | FORMA-486 |
 | `bounds.ts` | `Room`: what the surfaces that are drawn together hold, the work that they may still do in this turn, and what waits. `Bounds`: the part of one view in it, of each thing that a row of a template multiplies, the most it may hold, and what was left out and waits for room, or to be reported. `isShort` says whether anything is left out now, for the sentence of D32. `FullError`, which ends a setting as a whole (D36) | FORMA-565 |
 | `children.ts` | Which components stand in a child position: the one a property names, a list of ids, a template | FORMA-486; FORMA-490 adds the key hint |
@@ -1648,6 +1649,29 @@ impl Recorded { pub fn in_pieces_of(self, bytes: usize) -> Self; }          // a
 
 **D27. The application's data has one place, `/app`, and the model gets its shape.** In the study of FORMA-464, retyped data made most of the answers that were no JSON, and answers that only bound to it were all valid and 37% shorter. There the model also read the values. Here it does not. One fixed name needs no record of who wrote what, also when a surface is changed later.
 
+**D53. What a model draws is measured on recorded answers, against what each request is owed (FORMA-515, gate G6).** A replay of recorded answers shows a change in our checks. It does not show whether a screen is what was asked for, nor what a change of the instructions does. [`evals/agent-ui`](../../../evals/agent-ui/README.md) has thirty requests, the answers of three models, and the bar.
+
+| Question | Decision |
+|---|---|
+| What is a good answer | One that is valid, and whose screen has everything on a list that was written for its request before any answer: the words and figures, the controls with their names, what a press sends, and what must be gone. There are four checks, and each is tested in a form that holds and in forms that do not |
+| Where the list is held to | To the HTML that `ssr::render` writes, with the compiled views. So a valid answer that shows nothing fails, as four panels of nothing did in the study. Tabs, dialogs and the rows of a list are laid open first. A value that only a browser formats is read as a page in English writes it, and a table of such texts holds both. The message of a rule is read only if a person can make the rule fail. A press counts if it sends an event or opens an address. One table of addresses holds the reader and the page to the same answer |
+| What is recorded | Every answer of every call, as the provider gave it, through `ModelKit::draw` and `ModelKit::stream` with the kit's own text, tool and repairs. The recorder is an example of the crate, so every check of the crate compiles it. It lives in `evals/agent-ui/src` beside its data |
+| What CI does | Plays the recording through the kit with `Recorded`, in seconds, and holds the result to the bar. Every answer also goes through `stream` in random pieces and has to end in the same surface |
+| When a recording is stale | When anything that the models of the recording were told has changed. One name stands for the first calls: the system text, the tool, a request, what the kit says about a surface. A second one stands for what the kit says in the recorded repairs, which are all about answers that are no JSON. The test compares both. A change of wording is accepted with one line and its reason in `recording/told.json` |
+| What is held back | Ten of the twenty new requests. No answer to them exists until the instructions are final, and they are recorded once. A later change of the instructions needs new ones |
+| The bar | 95 % of the first answers valid, 98 % after the repairs, 90 % with everything owed, over at least 200 runs. Nothing that was refused reaches a page, and no request goes unserved in all its runs |
+
+Three rounds on the open requests changed the kit. Each change was measured on the same requests.
+
+- **A model is told where its JSON broke, and is not shown the broken answer.** Told only the column, with its answer in front of it, the smallest model wrote the same text again, break included: none of 15 such repairs came back valid, and 3 of 9 did without the answer. `answer.rs` now says what stands at the place and which brackets are open there. `quote` leaves an answer out that is no JSON.
+- **The rules say where `@checks` goes, and ask for JSON as a formatter writes it.** Every answer that was ever refused, 18 first answers in 490 runs, ends in the same stray characters where its last brackets belong, and 17 of them are of the smallest model. On the three requests that broke most, the formatting rule took that from 10 of 18 to 1 of 18. It costs: the answers of a round were 27 % longer and 36 % slower at the median, and the two larger models gain nothing by it. Over all twenty requests the first answers of the three rounds do not differ by more than chance.
+- **An answer that is no JSON is not mended.** Closing the open brackets would make most of these answers readable. It would also draw an answer that lost its end, and D26 and the rule for an answer that was cut off say that half an answer is never drawn.
+- **Express is not built.** On our own screens it would save about 49 % of the output tokens against the answers as models write them now, and 39 % against the same JSON without a blank, by an estimate. The input is saved already, it is a second language to keep right, and how reliably a model writes it is not measured. [PROFILE.md](PROFILE.md) says when to look again.
+
+**The bar was met on 2026-12-25, and gate G6 closes with the instructions that ship (FORMA-602).** At first a page refused a `mailto:` address, and the seven answers to the request for an email button all open one. No model had been told. The page takes such an address now (FORMA-601), so no request goes unserved, and neither the bar nor a recorded answer changed for it.
+
+The cost if the formatting rule is wrong is tokens and time on every answer. Without it the second round had 132 of 140 first answers valid, one below the bar.
+
 **D28. System text is `&'static str`.** So what a person typed cannot get into it by mistake (AS-22): the compiler refuses. An application that reads its prompt from a file at start keeps it in a `static`.
 
 **D20. `ValidationConfig` has the names of the browser's in Rust, in snake case, and one more preset.** `ValidationConfig::outgoing()` is strict on every rule, and allows a tree that is not complete while a run is open. `complete` then judges it. It is the third column of the profile's rule table. `forma()` and `strict()` are the browser's. Four of the browser's fields have no use on a server and are left out: `allowUnknownElements` and `allowCycles` let through what only a page can draw a fallback for, `requireComplete` is the choice to call `complete`, and `maxDepth` is the cap. So `PERMISSIVE_VALIDATION` has no counterpart. The two validators are held to one verdict by a shared corpus in `spec/agent-ui/corpus/validation/` (FORMA-555), apart from the formats named below, and the two evaluators by `spec/agent-ui/corpus/expressions/` (FORMA-508).
@@ -1848,47 +1872,47 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 
 | Group | In the proof | Allowance, gzip | Built |
 |---|---|---|---|
-| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300** | **14,059**, with every family but reasoning and subagents |
-| Transport, stop, timeouts, framing, limits, client | 4,695 | 2,400 | 3,028 |
-| Enforcement, its table for every event type, and the checker | 4,222. The generated table with `check.ts` is 8,576, and 2,470 gzip | 2,600 | 2,658 |
-| Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700 | 1,605 |
-| `chunks.ts` | new | 600 | 628 |
-| `json-patch.ts` | 3,635 | 1,500 | 808 |
-| `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500 | 1,592 |
-| `tools()`, the registry, consent, `parameters.ts` | new | 1,000 | 3,321: `families/tools.ts` 1,375, `tools.ts` 1,311, `parameters.ts` 597 |
-| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800** | **16,397** |
-| JSON, pointer, data model | 4,081 | 1,600 | 1,534 |
-| Surface, component model, processor, catalog, the older keys | 6,702 | 3,000 | 3,054 |
-| `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message table and the checker | new | 3,600 | 7,258: the tree of `topology.ts` 3,014, `check.ts` 2,393, the checker 746, and the table |
-| Dynamic values, expressions, `functions.ts`, actions, `coerce.ts`, `address.ts` | 1,988 | 3,400 | 3,427 |
-| Reports, capabilities, metadata | 304 | 1,200 | 583 |
-| **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** | **18,727** |
-| Kernel, context, `media.ts`, child lists, mount | 5,946 | 4,000 | 9,202, with binding and checks, which are in `context.ts`, the key hint in `children.ts` (875), the bounds (693) and the dialogs (1,182) |
-| `compiled.ts`, `values.ts`, `gestures.ts`, `parts.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600 | 3,054, with the language and the time zone for a function of `derive` (21, FORMA-604), the handlers and the editing rule |
-| Accessibility, focus, fallbacks, statuses; and binding, checks and the editing rule | new | 2,500 | 6,198: `accessibility.ts` 2,098, `announce.ts` 1,809, `focus.ts` 1,216, and fallbacks, statuses and the words the rest |
-| **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** | **14,622** |
-| Tables for 18 components and 14 functions, and the catalog | new. 1,861 gzip as generated | 1,900 | 2,966 |
-| Display set | 1 of its 6 is in the proof | 2,200 | 3,138. Most of it is `richText`, with `markdown.ts`, which only a page that names it has: 1,950 by the measurement of FORMA-492. The default icons are 1,860 more, loaded with the first icon |
-| Layout set | 4 of its 6 | 3,100 | 671. What they need of the renderer is in the row of the kernel: `openDialog`, a trigger that is no button, the key hint |
-| Choice inputs | 1 of its 4 | 2,200 | 1,189 |
-| Text inputs | new | 1,700 | 1,568 |
-| The 14 functions | new | 1,200 | 4,604: `regex.ts` 2,642, `functions.ts` 953, `date.ts` 887 |
-| **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** | **3,633**. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |
-| **`@getforma/a2ui/approvals`** | new. Not in the plan, and not in the total | **4,700** of its own | 4,593 added to a page that has everything else. The gate measures that difference |
-| **Reserve** | | **21,000**: 500 of the first plan, and the 20,500 by which the ceiling was raised on 2026-12-24 | 289 are left. The groups above took the rest, each over its line, and FORMA-511 took 191 for the takeover of a server's drawing |
-| **Total** | **38,506 and 13,309** | **68,500** | **68,211** |
+| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300** | **14,073**, with every family but reasoning and subagents |
+| Transport, stop, timeouts, framing, limits, client | 4,695 | 2,400 | 3,049 |
+| Enforcement, its table for every event type, and the checker | 4,222. The generated table with `check.ts` is 8,576, and 2,470 gzip | 2,600 | 2,680 |
+| Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700 | 1,631 |
+| `chunks.ts` | new | 600 | 643 |
+| `json-patch.ts` | 3,635 | 1,500 | 825 |
+| `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500 | 1,620 |
+| `tools()`, the registry, consent, `parameters.ts` | new | 1,000 | 3,344: `families/tools.ts` 1,404, `tools.ts` 1,335, `parameters.ts` 629 |
+| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800** | **16,648** |
+| JSON, pointer, data model | 4,081 | 1,600 | 1,572 |
+| Surface, component model, processor, catalog, the older keys | 6,702 | 3,000 | 3,077 |
+| `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message table and the checker | new | 3,600 | 7,268: the tree of `topology.ts` 3,029, `check.ts` 2,419, the checker 777, and the table |
+| Dynamic values, expressions, `functions.ts`, actions, `coerce.ts`, `address.ts` | 1,988 | 3,400 | 3,694 |
+| Reports, capabilities, metadata | 304 | 1,200 | 622 |
+| **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** | **18,744** |
+| Kernel, context, `media.ts`, child lists, mount | 5,946 | 4,000 | 9,236, with binding and checks, which are in `context.ts`, the key hint in `children.ts` (889), the bounds (713) and the dialogs (1,214) |
+| `compiled.ts`, `values.ts`, `gestures.ts`, `parts.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600 | 3,079, with the language and the time zone for a function of `derive` (21, FORMA-604), the handlers and the editing rule |
+| Accessibility, focus, fallbacks, statuses; and binding, checks and the editing rule | new | 2,500 | 6,218: `accessibility.ts` 2,122, `announce.ts` 1,833, `focus.ts` 1,240, and fallbacks, statuses and the words the rest |
+| **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** | **14,687** |
+| Tables for 18 components and 14 functions, and the catalog | new. 1,861 gzip as generated | 1,900 | 3,003 |
+| Display set | 1 of its 6 is in the proof | 2,200 | 3,166. Most of it is `richText`, with `markdown.ts`, which only a page that names it has: 1,950 by the measurement of FORMA-492. The default icons are 1,860 more, loaded with the first icon |
+| Layout set | 4 of its 6 | 3,100 | 694. What they need of the renderer is in the row of the kernel: `openDialog`, a trigger that is no button, the key hint |
+| Choice inputs | 1 of its 4 | 2,200 | 1,218 |
+| Text inputs | new | 1,700 | 1,591 |
+| The 14 functions | new | 1,200 | 4,662: `regex.ts` 2,676, `functions.ts` 999, `date.ts` 907 |
+| **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** | **3,661**. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |
+| **`@getforma/a2ui/approvals`** | new. Not in the plan, and not in the total | **4,700** of its own | 4,565 added to a page that has everything else. The gate measures that difference |
+| **Reserve** | | **21,000**: 500 of the first plan, and the 20,500 by which the ceiling was raised on 2026-12-24 | 2 are left. The groups above took the rest, each over its line, and FORMA-511 took 191 for the takeover of a server's drawing |
+| **Total** | **38,506 and 13,309** | **68,500** | **68,498** |
 
-- `node scripts/agent-ui-size-where.mjs` prints the "Built" column, groups and rows, and with `--modules` every module. A compressor shares what repeats, so the rows of a group do not add up to the group. The five groups add up to 67,438, about 800 less than the page as the script cuts it, which is 29 bytes larger than the gate's. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
+- `node scripts/agent-ui-size-where.mjs` prints the "Built" column, groups and rows, and with `--modules` every module. A compressor shares what repeats, so the rows of a group do not add up to the group. The five groups add up to 67,813, about 800 less than the page as the script cuts it, which is 24 bytes larger than the gate's. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
 - What a page loads later is not in its size. A catalog's document is a file of its own behind an `import()`.
 - The bounds of FORMA-565 cost 1,831 bytes gzip on the page of the gate, most of them in the renderer.
 - The members of `RenderContext` that FORMA-488 added cost every page that draws, whether it uses them or not. With what only they reach: `checks` 305, `media` 270 with the address rule, `bind` 240.
 - A page that names only `text()`, `steps()` and `activities()` has its own line: 9,800 bytes gzip for `@getforma/ag-ui`, the sum of the five rows it loads. The proof's consumer, which does that much with 14 event types and no chunks, is 6,393. FORMA-470's size test holds the line: `packages/ag-ui/tests/size.test.ts`. Built: 9,791, which leaves 9.
 - The gate is the one ceiling, plus a ratchet per entry: growth fails until the pull request accepts it with `--write` (FORMA-459). The lines above are for planning: a module may pass its line while its group holds.
 - A group takes from the reserve only with a note in the pull request that does it.
-- Gate G3 (FORMA-499) passed with this ceiling and left it as it is. A page with everything is less than a third of that of the official renderer for Lit, as the [benchmark](../../../bench/agent-ui/README.md) measures it. What comes next, such as reasoning and subagents, has 289 bytes and what it can take out.
+- Gate G3 (FORMA-499) passed with this ceiling and left it as it is. A page with everything is less than a third of that of the official renderer for Lit, as the [benchmark](../../../bench/agent-ui/README.md) measures it. What comes next, such as reasoning and subagents, has 2 bytes and what it can take out.
 - `./approvals` may add 4,700 bytes gzip to the page that has everything else (its measure moves by about 30 with changes elsewhere, because the two share chunks) (`ADDED_ENTRIES` in `scripts/agent-ui-size.mjs`).
-- `@getforma/a2ui-data` may add 3,500 bytes gzip to the page that has everything else, and adds 3,008 (`ADDED_ENTRIES`, D54). Its stylesheet has a ratchet of its own: 2,368 gzip. What every catalog gained with it took 21 bytes of the reserve.
-- `./adopt` may add 2,000 bytes gzip to the page that has everything else, and adds 1,976 (`ADDED_ENTRIES`, [SSR.md](SSR.md) section 8): 1,572 as FORMA-511 built it, and the two things of D50. A page that does not import it pays 191 bytes gzip for what makes the takeover possible, from the reserve. Each part measured alone: the late functions in the engine and in a binding 71, the kernel's second look at what a server left out 68, the frame that `mount.ts` takes in place of making one 44, the bridge's `served` 18, and the mark of a component without a view 12.
+- `@getforma/a2ui-data` may add 3,500 bytes gzip to the page that has everything else, and adds 2,994 (`ADDED_ENTRIES`, D54). Its stylesheet has a ratchet of its own: 2,368 gzip. What every catalog gained with it took 21 bytes of the reserve.
+- `./adopt` may add 2,000 bytes gzip to the page that has everything else, and adds 1,935 (`ADDED_ENTRIES`, [SSR.md](SSR.md) section 8): 1,572 as FORMA-511 built it, and the two things of D50. A page that does not import it pays 191 bytes gzip for what makes the takeover possible, from the reserve. Each part measured alone: the late functions in the engine and in a binding 71, the kernel's second look at what a server left out 68, the frame that `mount.ts` takes in place of making one 44, the bridge's `served` 18, and the mark of a component without a view 12.
 
 ### 9.1 What the ceiling of 48,000 left
 
@@ -1979,7 +2003,8 @@ A ticket named as owner, or after "adds", in a module table plugs in there. The 
 
 | Ticket | Plugs in at | Without touching |
 |---|---|---|
-| FORMA-468, FORMA-474, FORMA-481, FORMA-485, FORMA-493, FORMA-498, FORMA-499, FORMA-515, FORMA-553 | Harnesses and lanes. They read [`profile.json`](profile.json), pass `ExecutionContext.validationConfig`, read the renderer through `describeView`, regenerate `generated/`, and build the page of section 9 as one bundle | Hand-written package sources |
+| FORMA-468, FORMA-474, FORMA-481, FORMA-485, FORMA-493, FORMA-498, FORMA-499, FORMA-553 | Harnesses and lanes. They read [`profile.json`](profile.json), pass `ExecutionContext.validationConfig`, read the renderer through `describeView`, regenerate `generated/`, and build the page of section 9 as one bundle | Hand-written package sources |
+| FORMA-515 | `evals/agent-ui/` (D53). Its recorder is the example `record_surfaces` of `forma-a2ui`, which writes a `Provider` and a `StreamingProvider` as an application does. `tests/agent_evals.rs` plays the recording through `ModelKit::draw` and `stream`, and reads each screen through `ssr::render`. It changed two files of the kit: `answer.rs` describes the place where JSON broke, and `rules.md` has two more rules | The loop, the validator, `ssr/` |
 | FORMA-487, FORMA-488 | `define.ts`, `build/` and `renderer/compiled.ts` (D23) end in a `Catalog<ComponentImplementation>`: a table and an `impl` per component, and a `document` | The kernel, `check.ts`, the compiler |
 | FORMA-494 | `packages/a2ui/gallery/`, outside the packed files: `gallery.json`, the one file of data, with its shape in the README beside it; `page.ts`, which shows each entry as its messages, its surface and its data; `files.mjs`, which answers the page and its media under the policy of a `forma-server` page | `src/` |
 | FORMA-500, FORMA-503, FORMA-504, FORMA-505 | Each `Catalog` has an `id` that carries its version and a `document`. The build (`packages/build/src/catalogs.ts`) and the CLI call `writeCatalog`, which writes and compares them. The order of `ProcessorOptions.catalogs` is the preference, and no match is `CATALOG_NOT_FOUND`. One `defineCatalog` call gives the document and, through `src/build.rs`, the Rust builders | The engine's rules |
