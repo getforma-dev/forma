@@ -41,7 +41,8 @@ That makes two folders. `tip-calculator` is your application. `archives` beside 
 the clone, packed as a registry will have them. Your application names them by their path, so leave `archives` where
 it is.
 
-With the first release this section becomes one command of `create-app`, `archives` goes, and Node 22 or later is enough.
+With the first release this section becomes one command of `create-app`, `archives` goes, and Node 22 or later is
+enough.
 
 ## Run it
 
@@ -189,10 +190,11 @@ model too.
 
 - The feature builds an HTTPS client into the server, so the first build with it takes longer.
 - Each sentence and each press is at least one request to the model, and up to three when what it draws has to be
-  corrected. Your provider bills you for each. Every request carries the description of the 18 components and the conversation so far: about 25,000 bytes before anybody has
-  said a word.
-- A person waits for each answer. In our recordings of 2026-12-25, with this catalog and one other, three models took between
-  5.6 and 7.6 seconds at the mean until a valid screen stood ([the method and the numbers](../../evals/agent-ui/README.md)).
+  corrected. Your provider bills you for each. Every request carries the description of the 18 components and the
+  conversation so far: about 25,000 bytes before anybody has said a word.
+- A person waits for each answer. In our recordings of 2026-12-25, with this catalog and one other, three models took
+  between 5.6 and 7.6 seconds at the mean until a valid screen stood
+  ([the method and the numbers](../../evals/agent-ui/README.md)).
 - The model is `claude-opus-5-6`. `ANTHROPIC_MODEL` names another, such as `claude-haiku-5-5`. An organization with
   zero data retention may not be able to use the default.
 

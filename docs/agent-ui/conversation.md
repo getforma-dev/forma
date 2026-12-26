@@ -452,18 +452,25 @@ one sentence for each, and after some of them a button that loads the page again
 |---|---|---|---|
 | `done` | The agent has it, and answered | Nothing | No |
 | `done`, with the code `NOT_FINISHED` | The same. And a second screen that an earlier answer began to write was taken away, because that answer never came to its end | The assistant did not finish its last answer. Ask again. | No |
-| `busy` | Not sent: another request of this page is under way | The assistant is still answering. Try again in a moment. | No |
+| `busy` | Not done: another request of this page, or of another tab, is under way | The assistant is still answering. Try again in a moment. | No |
+| `busy`, with the code `TOO_MANY_REQUESTS` | Not done: the person made more requests in a minute than the server takes. It says when it takes the next one | Not right now. Try again in 30 seconds. | No |
 | `asked` | Not sent: the agent waits for an answer to its question | The assistant has a question. Answer it first. | No |
 | `refused` | The agent got it and did not do it. `outcome.code` says why | The assistant did not get that. Try again. | Yes |
 | `refused`, with the code `PRESS_REFUSED` | A press on a button that the thread does not offer any more. The page has been sent the screen as it is | The page was out of date. Look at it, and do that once more. | No |
 | `cut` | The answer broke off. The agent may have done it all the same | The connection was lost. Look at the page before you try again. | Yes |
 | `failed` | The agent did not get it. `outcome.status` and `outcome.code` say why, where the server did | The assistant did not get that. Try again. | Yes |
 | `failed`, without a network | The request did not leave the page, and the browser says that it has no network | There is no network connection. What you typed is still here. | No |
+| `failed`, with a status from 400 to 499 | The server refuses the request as it is, so the same one again changes nothing. Not 408, 409 and 429: those read as `failed` alone | That cannot be done from this page right now. | Yes |
+| `failed`, with the code `BODY_TOO_LARGE` | The request holds more than the server takes | That is more than fits here. Nothing was changed. | No |
 | `failed`, with the code `THREAD_NOT_YOURS` | The server does not have this thread, as after a start that lost the threads in memory | This page is out of date. | Yes |
 | `failed`, with the code `NO_OWNER` | The sign-in has ended | You are signed out. Sign in to go on. | No |
 | `waiting` | The page has opened while a run of another page is open, and asks again | The assistant is still working. | No |
 | `behind` | The thread did not come when the page opened | This may not be everything. Load the page again to see all of it. | Yes |
 | `missing` | Something of the page is not there, such as its place | This cannot be used right now. | Yes |
+
+A code comes before a status, and a few more codes of the server have a sentence of their own. After `BUDGET_SPENT`
+the person reads `No more can be asked for now.`, without the button. After a `failed` whose answer says how long to
+wait, in `Retry-After`, the person reads that time instead, also without the button.
 
 An agent that began and then stopped with an error is `failed` too, and the person reads
 `The assistant could not finish. Look at the page before you try again.`, with the button.

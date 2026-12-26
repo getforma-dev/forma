@@ -49,6 +49,8 @@ test('each guide is a page that the site can import: one title, two levels below
     // The site shows an element of HTML as text. A sign below or above a number is none.
     assert.deepEqual(proseOf(text).match(/<\/?[a-zA-Z!][^>\n]*>/g), null, `${name}: HTML outside of a block`);
     assert.doesNotMatch(proseOf(text), /^\s*!\[/m, `${name}: the site shows a picture as a link, so say it in words`);
+    // A row of a table is one line, however long.
+    assert.deepEqual(proseOf(text).split('\n').filter(line => line.length > 120 && !line.startsWith('|')), [], `${name}: wrap these lines at 120`);
     const first = text.split('\n\n')[1];
     assert.match(first, /experimental/i, `${name}: the first paragraph says that the packages are experimental`);
     assert.match(first, /not published|unpublished/i, `${name}: and that they are not published yet`);
@@ -163,18 +165,35 @@ test('the sentence that the guide gives for each outcome, and whether a button s
     const reads = (outcome, words) => { element.written = []; tellPerson(element, words)(outcome); return [element.written[0] ?? '', element.written.length > 1]; };
     const text = guide('conversation.md');
     const table = text.split('## What became of it')[1].split('\n## ')[0];
-    const rows = [...table.matchAll(/^\| `(\w+)`(?:, with the code `(\w+)`|, (without a network))? \| .* \| (.*) \| (Yes|No) \|$/gm)];
+    const rows = [...table.matchAll(/^\| `(\w+)`(?:, with the code `(\w+)`|, (without a network)|, with a status from (\d+) to (\d+))? \| .* \| (.*) \| (Yes|No) \|$/gm)];
     assert.equal(rows.length, table.match(/^\| `\w+`/gm).length, 'every row is read');
-    for (const [, kind, code, isOffline, sentence, button] of rows) {
-      const outcome = { kind, ...(code && { code }) };
+    // The refusals of the crate, each with its status, and those of which the package makes `busy`.
+    const statuses = new Map([...read('crates/forma-ag-ui/src/input.rs').matchAll(/=> \((\d{3}), "([A-Z_0-9]+)", "/g)].map(([, status, code]) => [code, Number(status)]));
+    const later = /const LATER = \[(.+)\];/.exec(read('packages/a2ui/src/conversation/index.ts'))[1].match(/\w+/g);
+    for (const [, kind, code, isOffline, from, , sentence, button] of rows) {
+      const status = statuses.get(code) ?? (from && Number(from));
+      const seconds = /Try again in (\d+) seconds/.exec(sentence)?.[1];
+      const outcome = { kind, ...(code && { code }), ...(status && { status }), ...(seconds && { result: { status: 'failed', failure: { retryAfter: Number(seconds) } } }) };
+      if (statuses.has(code)) assert.equal(kind, later.includes(code) ? 'busy' : 'failed', `the kind of ${code}`);
       browser.onLine = !isOffline;
-      assert.deepEqual([sentence === 'Nothing' ? '' : sentence, button === 'Yes'], reads(outcome), `${kind} ${code ?? isOffline ?? ''}`);
+      assert.deepEqual([sentence === 'Nothing' ? '' : sentence, button === 'Yes'], reads(outcome), `${kind} ${code ?? isOffline ?? status ?? ''}`);
       // No sentence has the button without a network.
       browser.onLine = false;
       assert.equal(reads(outcome)[1], false, `${kind} ${code ?? ''} without a network`);
       browser.onLine = true;
     }
     assert(rows.some(([, , , isOffline]) => isOffline), 'the commonest lost connection is in the table');
+    // A refusal with a status, and with no code that has a sentence: which of the two rows holds, for each status.
+    const rowOf = isRefusal => rows.find(([, kind, code, isOffline, from]) => kind === 'failed' && !code && !isOffline && !!from === isRefusal);
+    const [, , , , from, to, refusal] = rowOf(true);
+    const [, ...others] = /Not (\d+), (\d+) and (\d+): those read as `failed` alone/.exec(table).map(Number);
+    for (let status = 400; status < 600; status++) {
+      const isRefusal = status >= Number(from) && status <= Number(to) && !others.includes(status);
+      assert.deepEqual(reads({ kind: 'failed', status, code: 'SOME_CODE' }), [isRefusal ? refusal : rowOf(false)[6], true], `failed with ${status}`);
+    }
+    const [, spent, noMore] = /After `(\w+)`\s+the person reads `([^`]+)`, without the button/.exec(table);
+    assert.deepEqual(reads({ kind: 'failed', code: spent, status: statuses.get(spent) }), [noMore, false]);
+    assert.deepEqual(reads({ kind: 'failed', status: 503, result: { status: 'failed', failure: { retryAfter: 30 } } }), ['Not right now. Try again in 30 seconds.', false], 'a server that is down and says how long');
     // What stands below the table: an agent that stopped with an error, and a code of your own without its sentence.
     const [, stopped] = /then stopped with an error is `failed` too, and the person reads\s+`([^`]+)`, with the button/.exec(table);
     assert.deepEqual(reads({ kind: 'failed', result: { status: 'failed' } }), [stopped, true]);
@@ -192,7 +211,7 @@ test('the sentence that the guide gives for each outcome, and whether a button s
     const disturbed = text.split('## When the conversation is disturbed')[1].split('\n## ')[0];
     const quoted = [...disturbed.matchAll(/person reads\s+`([^`]+)`/g)].map(([, words]) => words);
     assert.equal(quoted.length, 2);
-    for (const words of quoted) assert(rows.some(([, , , , sentence]) => sentence === words), words);
+    for (const words of quoted) assert(rows.some(([, , , , , , sentence]) => sentence === words), words);
     // Every kind that the package has is in the table. Its type is the list.
     const kinds = /kind: ((?:'\w+' \| )+'\w+')/.exec(read('packages/a2ui/dist/conversation.d.ts'))[1].match(/\w+/g);
     assert.deepEqual([...new Set(rows.map(([, kind]) => kind))].sort(), kinds.sort());
