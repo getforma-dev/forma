@@ -90,21 +90,23 @@ test('a box, a text and the page stay scrolled across a full paint, and when a r
   await paint(page, BOX, { end: lines });
   // Without the scroll that a browser adds to a focus, which WebKit does a moment later.
   await page.locator('textarea').evaluate(area => area.focus({ preventScroll: true }));
-  await page.evaluate(async () => {
-    document.querySelector('.a2ui-list')!.scrollTop = 333; document.querySelector('textarea')!.scrollTop = 222; scrollTo(0, 555);
+  await page.evaluate(() => { document.querySelector('.a2ui-list')!.scrollTop = 333; document.querySelector('textarea')!.scrollTop = 222; scrollTo(0, 555); });
+  // Firefox brings a caret into view in a later step than the one that set it, and sometimes only with the next frame.
+  // So each look is two frames later, and waits for what is expected if even that was too early.
+  const scrolled = (): Promise<number[]> => page.evaluate(async () => {
     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    return [document.querySelector('.a2ui-list')!.scrollTop, document.querySelector('textarea')!.scrollTop, scrollY];
   });
-  const scrolled = (): Promise<number[]> => page.evaluate(() => [document.querySelector('.a2ui-list')!.scrollTop, document.querySelector('textarea')!.scrollTop, scrollY]);
-  expect(await scrolled()).toEqual([333, 222, 555]);
+  await expect.poll(scrolled).toEqual([333, 222, 555]);
   await paint(page, BOX, { end: lines });
   // The person is in the text area, with the caret at its start. When the page gives the new one its selection, Firefox
   // brings the caret into view, so there the text is back at its top. Chromium and WebKit leave it scrolled.
   const inText = browserName === 'firefox' ? 2 : 222;
-  expect(await scrolled()).toEqual([333, inText, 555]);
+  await expect.poll(scrolled).toEqual([333, inText, 555]);
   expect((await here(page)).slice(0, 2)).toEqual(['end', 'textarea']);
   for (const order of [['box', 'top', 'end'], ['end', 'box', 'top'], ['top', 'box', 'end']]) {
     await update(page, column('root', ...order));
-    expect((await scrolled()).slice(0, 2)).toEqual([333, inText]);
+    await expect.poll(async () => (await scrolled()).slice(0, 2)).toEqual([333, inText]);
   }
 });
 

@@ -16,7 +16,8 @@ const player = (page: Page): Promise<{ playing: boolean; time: number; file: str
 });
 const play = async (page: Page): Promise<void> => {
   await page.locator('audio, video').evaluate(element => (element as HTMLMediaElement).play());
-  await expect.poll(async () => (await player(page)).time).toBeGreaterThan(0.2);
+  // On a machine with much else to do Firefox has taken more than the usual five seconds to begin.
+  await expect.poll(async () => (await player(page)).time, { timeout: 15_000 }).toBeGreaterThan(0.2);
 };
 
 for (const component of ['Video', 'AudioPlayer']) test.describe(component, () => {
