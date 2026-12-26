@@ -12,13 +12,14 @@ Start here, if an agent talks with your page. Such a page needs more than a rend
 two, what the server drew, a second tab, a reload in the middle of an answer, a question that waits. `conversation`
 holds all of it. The server's half is one trait,
 [`Conversation` of `forma-a2ui`](../../crates/forma-a2ui/README.md#a-conversation-in-one-trait). The whole application
-that these lines are from is [`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page). Two larger ones, an assistant that asks
+that these lines are from is [`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page). Its agent asks for a yes or a
+no and nothing else, so it has `askYesOrNo` where these lines have `askPerson`. Two larger ones, an assistant that asks
 before it acts and a board with tables and figures, are in [`examples/agent-ui`](../../examples/README.md).
 
 ```ts
 import { hydrateWhenReady } from '@getforma/a2ui/adopt';
 import { basicCatalog } from '@getforma/a2ui/basic';
-import { askYesOrNo, conversation, tellPerson } from '@getforma/a2ui/conversation';
+import { askPerson, conversation, tellPerson } from '@getforma/a2ui/conversation';
 
 const main = document.querySelector('main')!;
 export const talk = conversation({
@@ -28,7 +29,7 @@ export const talk = conversation({
   hydrate: hydrateWhenReady,                                // only for a page that arrives drawn
   tell: tellPerson(main.querySelector('#notice')!),         // hears what became of everything
 });
-askYesOrNo(talk, main.querySelector('#question')!);         // for an agent that asks for a yes or a no
+askPerson(talk, main.querySelector('#question')!);          // whatever the agent asks, as a form
 
 // What a person says in words. The words stay in the field until the agent has them.
 const form = main.querySelector('form')!;
@@ -60,10 +61,10 @@ routes: { '/list': { js: ['list', 'assistant'], css: ['app'] } },
 ```
 
 With `codeSplitting` what few pages need is a file of its own, which a page asks for when it needs it: what reads the
-pattern of a rule, what writes a date, the icons, the document of a catalog. The route then has about 65,100 bytes of
-agent UI code, gzip, where a route may have 68,500 by default. Without `codeSplitting` all of it is in the page's script,
-about 74,900 bytes, and the build stops (`BUILD-819`). The forms of `@getforma/a2ui/approvals` are not in these numbers:
-a page [loads them with the first question](#when-the-agent-asks).
+pattern of a rule, what writes a date, the icons, the document of a catalog, and the forms for what the agent asks,
+which come with its first question. The route then has about 65,800 bytes of agent UI code, gzip, where a route may
+have 68,500 by default. Without `codeSplitting` all of it is in the page's script, about 80,000 bytes, and the build
+stops (`BUILD-819`).
 
 | Option | |
 |---|---|
@@ -103,12 +104,15 @@ was typed.
 | | |
 |---|---|
 | `tellPerson(element, words?)` | One sentence in `element` for each outcome, and nothing after `done` but that an earlier answer was not finished. Each code of the two crates has a sentence, and only what may work the next time says "try again", with how long to wait where the server says it: `wait` of the words is a function of the seconds. After an error in the middle of a run it says to look at the page first. The same sentence twice changes nothing, so a screen reader says it once. The sentence is scrolled into view, because the surface may be longer than the window. Replace any of them: `{ missing: 'The list cannot be used right now.', codes: { LIST_FULL: 'The list is full.' } }`. A page that says everything itself leaves it out, and does not carry it |
-| `askYesOrNo(talk, element, words?)` | Draws what the agent stopped to ask, with two buttons, scrolls it into view and has it read out. The focus goes to it from a button of a surface, from the question before it and from nowhere, and never out of a field. When the agent is done and asks nothing more, it goes back to where the person was, or stays with `element` where that is gone. It takes no press for half a second after the question came, so a double click never answers the next one. When the time of a question is over it says so and leaves only the no. For any other question: `renderInterrupts(mirror(talk.client.store, selectAnswerable), element, { catalog, answer: async entries => (await talk.answer(entries)).result })`, [below](#when-the-agent-asks) |
+| `askPerson(talk, element, options?)` | Draws what the agent stopped to ask, whatever it asks: a yes, a detail, several questions at once, each [as a form](#when-the-agent-asks). The forms are a file of their own, which the page asks for when the first question is open, so a page that is never asked loads nothing of them. While that file is on its way for more than half a second, `element` says that the assistant has a question. When it does not come, it says that the question cannot be shown, with a button that loads the page again, and nothing is answered for the person. Without a network that button comes when the network is back. The question is scrolled into view, and a screen reader says that the assistant is waiting for an answer, also to a person who is in a field. It does not read the question itself, which stands in the form. The focus goes to it from a button of a surface and from nowhere, and never out of a field. Between two questions it stays where the last form stood, and when the agent is done and asks nothing more it goes back to where the person was. No form takes a press for half a second after it came, and one whose time is over can only be left without an answer. `options` are `catalog`, for forms with parts of your own, `label` and `messages` as for `renderSurfaces`, and `words`: `{ coming, missing, reload }`. A page without `conversation` has `renderInterrupts(questions, element, options)` of `@getforma/a2ui/approvals`, [below](#when-the-agent-asks) |
+| `askYesOrNo(talk, element, words?)` | The same for an agent that asks one thing at a time and takes a yes or a no: the question with two buttons, there at once and without a file. It is scrolled into view and read out, and the focus goes to it and back as above. It takes no press for half a second after the question came, so a double click never answers the next one. When the time of a question is over it says so and leaves only the no. A question that asks for more than a yes needs `askPerson` |
 | Words beside the surface | `talk.client.store.subscribe(() => draw(selectMessages(talk.client.store)))`, with `selectMessages` of `@getforma/ag-ui`. They come back with the thread when the page is loaded again |
 | What the document did not bring | The place says when the thread has more than the document shows: a run that is open, a question, words, a surface that a model wrote. The page then asks for its thread before anything else goes out |
 | An application that has outgrown it | `talk.client`, `talk.processor`, `talk.bridge` and `talk.surfaces` are the parts that the conversation uses, and the rest of this file is about them. `talk.send({ paint: true })` asks for the screen as it is |
-| `talk.dispose()` | Lets go of everything: the open run, a wait, the surfaces. Nothing is sent after it |
-| Bytes | 1,870 gzip for `conversation` on a page that has the same parts by hand, 1,100 for `tellPerson`, 570 for `askYesOrNo`, and 1,538 for `pageTools` on a page that calls it. A page that does not import the entry pays nothing |
+| While the agent works | The place has the attribute `data-forma-working` from a press, a sentence or an answer of this page until the agent is done with it, with the rounds of the page's tools, also when it failed. `basic.css` draws a line along the top of each frame in the place, after half a second, so that a fast answer shows nothing. Not while the page opens or waits for a run of another page: `waiting` says that in words. For somebody who hears the page there is nothing new: a press is confirmed by what comes back, and a page that wants a sentence writes one from `talk.client.store.status()`, as [the assistant of `examples/agent-ui`](../../examples/agent-ui/assistant/src/page.tsx) does |
+| Without a network | When a request did not leave the page and the browser says that it has no network, `tellPerson` says that, and that what was typed is still here: `offline` of its words. After this and every other sentence that is written without a network, `tellPerson` and `askPerson` offer no button to load the page, which would show the browser's error page and lose what was typed. A browser can say that it has a network when it has none, and the person then reads the sentence of `failed` |
+| `talk.dispose()` | Lets go of everything that `conversation` made: the open run, a wait, the surfaces. Nothing is sent after it. Call the function that `askPerson` or `askYesOrNo` gave as well, which takes the question away: it could not be answered any more |
+| Bytes | 1,870 gzip for `conversation` on a page that has the same parts by hand, 1,100 for `tellPerson`, 570 for `askYesOrNo`, 1,120 for `askPerson`, and 1,538 for `pageTools` on a page that calls it. The forms themselves are about 5,000 more, in the file that comes with the first question. A page that does not import the entry pays nothing, and one that names no `askPerson` pays nothing for it |
 
 The rest of this file is the parts, for a page that needs only some of them or wants one in its own hands.
 
@@ -120,9 +124,9 @@ The rest of this file is the parts, for a page that needs only some of them or w
 | `@getforma/a2ui/basic.css` | The stylesheet of those components | Works |
 | `@getforma/a2ui/views.json` | The compiled views of those components, for a server. The Forma build copies them, and no page loads them | Works |
 | `@getforma/a2ui/ag-ui` | A2UI carried by an AG-UI run | Works |
-| `@getforma/a2ui/approvals` | The questions of an agent that stops to ask, as forms | Works |
+| `@getforma/a2ui/approvals` | `renderInterrupts`: the questions of an agent that stops to ask, as forms, for a page without `conversation` | Works |
 | `@getforma/a2ui/adopt` | `hydrateWhenReady`, for a page whose surfaces a server drew into the first HTML | Works. [The server's half](../../crates/forma-a2ui/README.md#write-a-surface-into-the-first-response) is in `forma-a2ui` |
-| `@getforma/a2ui/conversation` | [`conversation`](#a-conversation-in-one-call), with `tellPerson`, `askYesOrNo` and `pageTools`. The only entry that loads `@getforma/ag-ui` | Works |
+| `@getforma/a2ui/conversation` | [`conversation`](#a-conversation-in-one-call), with `tellPerson`, `askPerson`, `askYesOrNo` and `pageTools`. The only entry that loads `@getforma/ag-ui` | Works |
 | `@getforma/a2ui/define` | The words a catalog of your own components is declared in. For a build, in Node | Works |
 | `@getforma/a2ui/build` | `writeCatalog`: the document, types, page, server notes and model instructions of a declared catalog. For a build, in Node | Works |
 | `@getforma/a2ui/inspector` | A panel for development, beside your page: events, messages, surfaces, problems, and a replay of each run. Not in a production build | Works |
@@ -243,7 +247,8 @@ cssEntries: [{ input: ['node_modules/@getforma/a2ui/dist/basic.css', 'src/styles
 
 A page from `forma-server` loads it with no change to its policy. It is one cascade layer, `a2ui`, so any rule of yours
 that is in no layer wins, without `!important`. No rule in it matches anything outside of what the package draws: a
-surface, and what `renderStatuses` and `renderInterrupts` put beside surfaces.
+surface, and what `renderStatuses` and `renderInterrupts` put beside surfaces. One rule reads an attribute of the element
+around a surface, `data-forma-working`.
 
 What the renderer adds around the components has classes of its own. `basic.css` styles each of them, and a page with a
 look of its own can:
@@ -260,6 +265,7 @@ look of its own can:
 | `a2ui-count` | How many options the filter of a ChoicePicker leaves. It is there and empty before a person filters |
 | `[data-a2ui-id][inert][aria-hidden="true"]` | A component that the agent hid from a screen reader. It is drawn and cannot be used, and `basic.css` gives the controls in it the look of a button that does nothing |
 | `a2ui-surface-news` | The line that is only heard. It hides itself. Leave it alone |
+| `[data-forma-working] > .a2ui-surface > .a2ui-surface-label::after` | The sign that a request of the page is on its way: a line of two pixels along the top of each frame in the place of a [`conversation`](#a-conversation-in-one-call), in the colour of the text. It comes after half a second, moves nothing, and holds still for a person who asked for less motion. For another sign, give this one `display: none` and write a rule of your own for `[data-forma-working]` |
 
 **If your page has a reset**, such as `* { padding: 0; border: 0 }`, more is needed. In no layer it wins over the whole
 sheet, and fields, buttons and the frame lose their edges. Put it in a layer, and say the order of the layers before
@@ -454,8 +460,23 @@ await run(); // the first paint
 
 ## When the agent asks
 
-An agent that needs a yes, or a detail, ends its run with a question. `renderInterrupts` draws each one as a form, in a
-frame with your label, and sends the answers. Name `interrupts()` among the families of the client above, and add:
+An agent that needs a yes, or a detail, ends its run with a question. A page with
+[`conversation`](#a-conversation-in-one-call) draws every kind of question with one line,
+`askPerson(talk, main.querySelector('#question')!)`. Each question is a form, in a frame with your label, and the answers
+go out by `talk.answer`. The forms are about 5,000 bytes gzip, and most visits never see a question. So they are a file
+of their own, which the page asks for when the first question is open, with `codeSplitting: true` in the build. Until it
+is there the place says that the assistant has a question, and when it does not come, that the question cannot be shown
+right now: the question stays open, and nothing is answered for the person. Give the place a role and a name,
+`<div id="question" role="group" aria-label="The assistant asks"></div>`, and leave it on the page.
+
+| | |
+|---|---|
+| The catalog | The forms are drawn with the first catalog of the conversation that has what a form is made of: Column, Row, Text, Button, TextField, ChoicePicker and DateTimeInput, each with what draws it. The Basic Catalog has them, and so has one of yours with parts replaced. Name another one with `{ catalog }`. Where no catalog can draw a form, the developer is told with the first question, and the person reads that the question cannot be shown |
+| The words | `{ label: 'Reports assistant', messages }` are the label of the frames and the words of the forms, as for `renderSurfaces`. `{ words: { coming, missing, reload } }` are the two sentences of the wait and the button that loads the page again |
+| A yes or a no | `askYesOrNo(talk, element)` is the better one for an agent that asks one thing at a time and takes a yes or a no: two buttons of the page, there at once, and no file. It shows a question that asks for more as a yes or a no too, so use it only where the agent asks nothing else |
+| A page without `conversation` | `renderInterrupts`, below, with the client in your own hands. The forms are then in what the page loads first |
+
+On a page that holds its client itself, name `interrupts()` among the families of the client above, and add:
 
 ```ts
 import { interrupts, resume, selectAnswerable } from '@getforma/ag-ui';
@@ -469,18 +490,13 @@ renderInterrupts(mirror(client.store, selectAnswerable), document.querySelector(
 });
 ```
 
-The forms are about 4,600 bytes gzip, and most visits never see a question. So a page loads them with the first one: call
-`import('@getforma/a2ui/approvals')` when `selectAnswerable(client.store)` first has a question, with `codeSplitting: true`
-in the build. A page with `conversation` has to: with the forms in its first load it has about 69,600 bytes of agent UI
-code, where a page may have 68,500, and its build stops. If the file does not come, tell the person that the question
-cannot be shown now, and answer nothing for them. A function that does all of this is planned (FORMA-632).
-
 The question is the agent's. The buttons and all other words are the package's, or yours through `messages`, so an agent
 cannot name the button that a person presses. No message of the agent reaches a form.
 
-While a question is open the client sends nothing but the answers, and a request for the thread (`replay`). A press on a surface,
-Undo and Back then come to nothing: `run` gives the status `rejected`. Say so to the person, and put these lines in place of
-`processor.onAction` above:
+While a question is open the client sends nothing but the answers, and a request for the thread (`replay`). With
+`conversation` a press or a sentence then gives `asked`, and `tellPerson` says so. On a page with the parts in hand a press
+on a surface, Undo and Back come to nothing: `run` gives the status `rejected`. Say so to the person, and put these lines in
+place of `processor.onAction` above:
 
 ```ts
 import { selectInterrupts } from '@getforma/ag-ui';
@@ -876,7 +892,7 @@ open before the page was loaded: [draw it](#when-the-agent-asks) as on any page.
 | | |
 |---|---|
 | The page needs its script | An entry of its own with `ssr: false`, named after the page's in the build: `js: ['reports', 'assistant']`. The page needs no island. A script that only the page's entry imports is not sent, and the surface is then shown and never becomes live. The build warns of a page that has a place for a surface and no script |
-| Its size | With `codeSplitting: true` in its build a page with this script fits: about 61,300 bytes gzip of agent UI code, where a page may have 68,500, and about 65,900 with `renderInterrupts` in its first load. Without it all of that is in one script, about 71,500 and 76,000 bytes, and `@getforma/build` stops with `BUILD-819` |
+| Its size | With `codeSplitting: true` in its build a page with this script fits: about 61,300 bytes gzip of agent UI code, where a page may have 68,500, and about 66,100 with `renderInterrupts` in its first load. Without it all of that is in one script, about 71,500 and 76,100 bytes, and `@getforma/build` stops with `BUILD-819` |
 | An island beside the surface | Allowed. The page's own entry is then sent too, and with `codeSplitting: true` the two share one copy of `@getforma/core`: about 28,600 bytes gzip, of the 31,000 that a page with an agent may have. Without it each has a copy of its own, about 52,300 together, and the build stops |
 | `threadId` | One of each person's own, never a constant. A page that stays open while somebody else signs in sends its state under the new cookie. The server refuses a thread that is not theirs |
 | Where to call it | In the page's script, or in a `ref` or an effect of an island. Never in the body of a component, and not for an element that is an island itself |

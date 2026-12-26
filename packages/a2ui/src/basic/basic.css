@@ -5,7 +5,8 @@
  *   selector. A page with layers of its own names this one after its reset and before its own components:
  *   `@layer reset, a2ui, app;`.
  * - No rule matches an element outside of what the package draws: a surface, and what `renderStatuses` and
- *   `renderInterrupts` put beside surfaces.
+ *   `renderInterrupts` put beside surfaces. One rule reads an attribute of the element around a surface:
+ *   `data-forma-working`, which `conversation` puts on its place while a request is on its way.
  * - Colours, space, type and lines come from the `--a2ui-*` custom properties of the standard's web renderers, read from
  *   the page by name. Where the page sets none, from `--bg`, `--fg`, `--muted`, `--accent` and `--border` of a Forma
  *   page, and else from the values below.
@@ -170,6 +171,30 @@
       letter-spacing: 0.01em;
       line-height: 1.5;
       overflow-wrap: break-word;
+
+      /*
+       * That a request of the page is on its way: `conversation` marks its place with `data-forma-working`, and each
+       * frame in it gets a line along its top edge, in the colour of the text. It comes after half a second, so a fast
+       * answer shows nothing. It is out of the flow and lies in the label's own padding: it moves nothing, covers no word
+       * and takes no press. A border and no fill, because a forced palette paints no fill. It breathes as the room that is
+       * kept does, and holds still for a person who asked for less motion.
+       */
+      &::after {
+        content: "";
+        position: absolute;
+        inset-block-start: 0;
+        inset-inline: 0;
+        border-block-start: 2px solid var(--_a2ui-fg);
+        opacity: 0;
+        pointer-events: none;
+      }
+      :where([data-forma-working]) > * > &::after {
+        opacity: 1;
+        /* Only towards the mark: when it goes, the line goes at once. */
+        transition: opacity 0s 0.5s;
+
+        @media (prefers-reduced-motion: no-preference) { animation: a2ui-wait 1.6s ease-in-out 0.5s infinite alternate; }
+      }
     }
 
     > .a2ui-surface-content { padding: var(--_a2ui-l); }

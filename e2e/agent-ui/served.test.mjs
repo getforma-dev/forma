@@ -7,7 +7,7 @@
 // what the policy refuses and for the Trusted Types policies that are made on it, and the last test holds both lists.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as engines from '@playwright/test';
@@ -188,14 +188,27 @@ test('both scripts of the README of @getforma/a2ui can grow, beside an island to
     .replace('function ListPage', 'function More() {\n  const [count, setCount] = createSignal(0);\n  return <button onClick={() => setCount(count() + 1)}>{() => count()}</button>;\n}\nfunction ListPage')
     .replace('<h1>Shopping</h1>', '<h1>Shopping</h1><More />')
     .replace(/^mount\(/m, 'await activateIslands({ More });\nmount('));
-  // What an application adds: a line of its own, and 6,000 characters of its own text. The forms for an agent's questions are not in a first load.
+  // What an application adds: a line of its own, and 6,000 characters of its own text.
   const words = GUIDE.replace(/\s+/g, ' ').slice(0, 6_000);
+  // Every kind of question. The conversation in one call has the line for it, `askPerson`, which loads the forms with
+  // the first question. The page with the parts in hand has them in its first load: the lines of "When the agent asks",
+  // without the name that its script has imported already.
+  assert.match(scriptOf('A conversation, in one call'), /^askPerson\(talk, /m);
+  const forms = scriptOf('When the agent asks');
+  assert.match(forms, /^renderInterrupts\(/m);
+  /** What only the forms have: a class, and a rule of their subset. */
+  const isOfForms = text => text.includes('a2ui-questions-text') && text.includes('uniqueItems');
 
-  for (const [name, section] of [['one-call', 'A conversation, in one call'], ['by-hand', 'A page that arrives drawn']]) {
-    writeFileSync(new URL('assistant.ts', README), `${scriptOf(section)}\nconsole.log('ready', ${JSON.stringify(words)});\n`);
+  for (const [name, section, more] of [['one-call', 'A conversation, in one call', ''], ['by-hand', 'A page that arrives drawn', forms.replace('import { interrupts, resume, selectAnswerable }', 'import { resume, selectAnswerable }')]]) {
+    writeFileSync(new URL('assistant.ts', README), `${scriptOf(section)}\n${more}\nconsole.log('ready', ${JSON.stringify(words)});\n`);
     for (const [kind, page] of [['page-script', 'src/list.tsx'], ['islands', 'out/readme/island.tsx']]) {
       const size = buildPage(`${name}-${kind}`, page, line);
       assert.deepEqual([size.class, size.exceeded], [kind, []], `${name}: core ${size.forma.gzip}, agent UI ${size.agentUi.gzip}`);
+      // The forms are in the build. In one call they are a file that the route does not load first, and with the parts in hand a part of what it does.
+      const folder = new URL(`${name}-${kind}/`, README);
+      const first = new Set(size.files.map(({ file }) => file));
+      const withForms = readdirSync(folder).filter(file => file.endsWith('.js') && isOfForms(readFileSync(new URL(file, folder), 'utf8')));
+      assert.deepEqual([withForms.length, withForms.filter(file => first.has(file)).length], [1, name === 'one-call' ? 0 : 1], `${name}-${kind}: ${withForms}`);
     }
     // Without the line the build stops, so the READMEs do not ask for what nobody needs.
     assert.throws(() => buildPage(`${name}-whole`, 'src/list.tsx', 'codeSplitting: false'), ({ stderr }) => /BUILD-819/.test(stderr) && /agent UI code/i.test(stderr));

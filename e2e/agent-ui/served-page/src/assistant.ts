@@ -27,8 +27,9 @@ const talk = conversation({
     if (outcome.result) main.dataset.runs = String(runs += 1);
   },
 });
-// The agent asks for a yes or a no, so two buttons do. For every other question there is `renderInterrupts` of
-// `@getforma/a2ui/approvals`.
+// This agent asks for a yes or a no and nothing else, so two buttons do, and they are there at once. For an agent that
+// asks anything else there is `askPerson` in its place, which draws each question as a form and loads the forms with
+// the first one.
 askYesOrNo(talk, main.querySelector('#question')!);
 
 // A person can also say in words what to buy. The words stay until the agent has them, and so does what was typed
