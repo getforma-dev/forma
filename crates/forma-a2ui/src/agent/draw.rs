@@ -679,8 +679,9 @@ pub struct Attempt {
     pub place: Option<String>,
     /// After a valid answer, what the screen shows without its data: the component, the setting and the name of the
     /// data, as `Table.data "/app/parcels"`. It was drawn before, and this drawing placed data without what it shows:
-    /// see [`Drawing::with_dataset`]. A path in a text of `formatString` counts, as `${/app/total}`. Each is named once,
-    /// and at most 100.
+    /// see [`Drawing::with_dataset`]. A path in a text of `formatString` counts, as `${/app/total}`. Only a path that
+    /// begins with `/app` is looked at: one without the first slash, as `app/total`, is not named. Each is named once, and
+    /// at most 100.
     pub without_data: Vec<String>,
 }
 

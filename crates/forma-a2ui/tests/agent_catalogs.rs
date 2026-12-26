@@ -1259,19 +1259,22 @@ fn what_is_without_data_is_named_as_the_application_placed_it_and_with_nothing_b
     let kit = kit();
     let mut shown = page(&kit);
     let name = "open\u{2028}now/~";
-    let data = json!({ (name): [{ "who": "PERSON" }], "all": 1 });
+    let data = json!({ (name): [{ "who": "PERSON" }], "all": 1, "bare": 2 });
     let first = ask("Who is on the way?").with_data(data);
     let screen = json!({ "components": [
-        { "id": "root", "component": "Column", "children": ["who", "said", "all"] },
+        { "id": "root", "component": "Column", "children": ["who", "said", "all", "bare", "bare_text"] },
         { "id": "who", "component": "Text", "text": { "@path": "/app/open\u{2028}now~1~0/0/who" } },
         { "id": "said", "component": "Text", "text": "${/app/literal}", "@accessibility": { "label": { "@path": "/app/open\u{2028}now~1~0/0/who" } } },
-        { "id": "all", "component": "Text", "text": { "@call": "formatString", "args": { "value": "${/app/all} in all" } } }
+        { "id": "all", "component": "Text", "text": { "@call": "formatString", "args": { "value": "${/app/all} in all" } } },
+        // Without the first slash a path is not looked at, and the documentation says so.
+        { "id": "bare", "component": "Text", "text": { "@path": "app/bare" } },
+        { "id": "bare_text", "component": "Text", "text": { "@call": "formatString", "args": { "value": "${app/bare}" } } }
     ] });
     let drawn = draw_with(&kit, &mut shown, &first, vec![reply(&screen)]);
     assert_eq!(drawn.outcomes(), [Outcome::Valid], "{:?}", drawn.result);
     // What the model changes has nothing to do with the data that is gone.
     let change = json!({ "components": [
-        { "id": "root", "component": "Column", "children": ["all", "said", "who"] }
+        { "id": "root", "component": "Column", "children": ["all", "said", "who", "bare", "bare_text"] }
     ] });
     let drawn = draw_with(
         &kit,
