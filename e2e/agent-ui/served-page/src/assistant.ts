@@ -13,7 +13,8 @@ const notice = main.querySelector('#notice')!;
 const question = main.querySelector('#question')!;
 
 const processor = new MessageProcessor({ catalogs: [basicCatalog] });
-// This agent draws and says nothing in words. For one that also writes messages, add `text()` to the families.
+// This agent draws and says nothing in words. For one that also writes messages, add `text()` to the families
+// and raise the `agentUi` limit of the route, as the README says.
 const client = createAgUiClient({ url: '/agent', families: [activities(), snapshots(), state(), interrupts()] });
 const bridge = createSurfaceBridge(processor);
 

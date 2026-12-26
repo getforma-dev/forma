@@ -4,7 +4,8 @@
 // the response on its way.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
@@ -127,11 +128,41 @@ test('the page has one script and no island, and the route stays within the size
   assert.match(ir, /^list\./);
   const [size] = read('size-report.json').routes;
   assert.equal(size.class, 'page-script');
-  assert.deepEqual([size.exceeded, Object.values(size.budget.metrics).map(({ source }) => source).filter(source => source === 'route' || source === 'application')], [[], []], 'and no limit of its own');
+  assert.deepEqual([size.exceeded, Object.values(size.budget.metrics).filter(({ configured }) => configured)], [[], []], 'and no limit of its own, which the report keeps under every policy');
 
   const html = await (await fetch(`${server.origin}/list`)).text();
   assert(!html.includes('data-forma-island'), html);
   assert.deepEqual([...html.matchAll(/<script type="module" nonce="[^"]+" src="\/_assets\/([^"]+)"/g)].map(([, file]) => file), js);
+});
+
+test('the script in the README of @getforma/a2ui can grow, with the size line that both READMEs give', async () => {
+  const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  const served = read('packages/a2ui/README.md').split('\n## A page that arrives drawn\n')[1].split('\n## ')[0];
+  const [, script] = served.match(/^```ts\n(.*?)^```$/ms);
+  // What an application adds: a line of its own, 6,000 characters of its own text, and the forms for the agent's questions.
+  const words = Array.from({ length: 600 }, (_, index) => createHash('sha256').update(`${index}`).digest('hex').slice(0, 10)).join('');
+  const own = `import { renderInterrupts } from '@getforma/a2ui/approvals';\n${script}\nconsole.log('ready', ${JSON.stringify(words)}, renderInterrupts);\n`;
+  const folder = new URL('served-page/out/readme/', import.meta.url);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(new URL('assistant.ts', folder), own);
+
+  for (const [name, section] of [['a2ui', served], ['forma-a2ui', read('crates/forma-a2ui/README.md')]]) {
+    const [line, route] = section.match(/sizeBudgets: \{ version: 1, routes: \{ '([^']+)': \{ agentUi: \{ error: [\d_]+ \} \} \} \}/) ?? [];
+    assert(line, `the README of ${name} gives the line`);
+    // The limits of an application, also where this repository's own are set. A build over its limit throws.
+    execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import { build } from '@getforma/build';
+      await build({
+        app: 'readme', outputDir: 'out/readme/${name}', ssr: true, ${line},
+        entryPoints: [{ entry: 'src/list.tsx', outfile: 'list.js' }, { entry: 'out/readme/assistant.ts', outfile: 'assistant.js', ssr: false }],
+        cssEntries: [{ input: 'src/app.css', outfile: 'app.css' }],
+        routes: { '${route}': { js: ['list', 'assistant'], css: ['app'] } },
+      });
+    `], { cwd: new URL('served-page/', import.meta.url), env: { ...process.env, FORMA_SIZE_POLICY: 'application' }, stdio: ['ignore', 'ignore', 'inherit'] });
+    const [size] = JSON.parse(readFileSync(new URL(`${name}/size-report.json`, folder), 'utf8')).routes;
+    const { source, severity } = size.budget.metrics.agentUi;
+    assert.deepEqual([size.class, source, severity === 'error'], ['page-script', 'route', false]);
+  }
 });
 
 test('with scripts on, the page takes every served node over, and the first press keeps the rows it was served with', async () => {
