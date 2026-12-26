@@ -46,6 +46,7 @@ Recorded on 2026-12-25, with the kit of FORMA-602. 200 runs: forty requests, fiv
 | `src/report.rs` | The tables of this page |
 | `views/` | The compiled views of the example catalog, for the server's HTML. `scripts/agent-ui-evals.test.mjs` holds them to their sources |
 | `express-pairs.mjs` | The texts and the counts of the comparison with Express |
+| `requests-data.json`, `recording/data-*.jsonl`, `recording/data-told.json` | Ten more requests, for two catalogs in one screen, with their answers: [below](#two-catalogs-in-one-screen) |
 
 The test is `crates/forma-a2ui/tests/agent_evals.rs`. The example catalog is `packages/a2ui/tests/fixtures/workshop`.
 
@@ -373,6 +374,122 @@ Then the compiler comes first, and this folder measures the two notations on the
 The saving is large, and it does not carry the decision by itself. The decision rests on the last four reasons: the input is saved, data that the application places needs no notation, a second language has to be kept right, and nobody has measured how reliably a model writes it.
 
 **If the decision is wrong**, screens that write their own data cost about twice the output tokens that they could: 98 % more than in Express as models write JSON now, and 64 % more if they wrote it compact.
+
+## Two catalogs in one screen
+
+FORMA-605: a model draws with the Basic Catalog and with "Forma Data" of `@getforma/a2ui-data` on one screen, from tables and figures that the application placed. Ten new requests, with what each is owed, were written and committed before any answer. Five of them were held back until the text was final, and recorded once.
+
+| # | Rule | Bar | 100 runs with the text that ships | |
+|---|---|---|---|---|
+| 1 | An answer that the checks refuse reaches a page | Never | No answer was refused | Met |
+| 2 | The first answer is valid | At least 95 % of at least 100 runs | 100 of 100 (95 % range 96 to 100). With the 12 runs of the last round of the search, which had the same text: 112 of 112 | Met |
+| 3 | An answer is valid after at most two repairs | At least 98 % | 100 of 100 | Met |
+| 4 | A person finds everything that the request is owed | At least 90 % | 92 of 100 (92 %, 85 to 96) | Met |
+| 5 | A request that no run serves | None | None: each is served by at least 6 of its 10 runs | Met |
+
+The bar is that of gate G6 without its sixth rule: no kit of before drew such a screen, so there is nothing to be slower than.
+
+| Finding | |
+|---|---|
+| A model names no catalog | It writes `{"id": "t", "component": "Table", ...}` beside a `Column` and a `Text`, and the kit writes `@catalogId`. In 112 recorded answers there are 91 tables and 108 figures, and each went out with its catalog |
+| No row and no number was written | Every table and every figure of the 112 answers is bound to what the application placed. A model is told one line about a table: its sentence, its headings with their kinds and units, and how many rows there are |
+| A setting of one catalog on a component of the other | The one thing that was refused in the search: `weight`, which every component of the Basic Catalog takes, written for a `Figure` in a row. 3 of 20 first answers, all of the two larger models. The kit now names the setting and the components, and none of the 112 answers has it |
+| The smallest model draws what is placed | Asked for one sentence, with a table and a figure placed, it drew the table and the figure in 4 of 4 runs. The other two models wrote the sentence in all 6 |
+| A table that is cut | Told as `200 of 12,400 rows`. All 20 runs of the two requests with such a table drew it with `Table`, no screen named the 200 as the whole, and all 10 of the request that asked for it gave it the button for more |
+| What a second catalog costs | 1,563 tokens for the same request and model: 11,343 where the Basic Catalog alone is 9,780. A first answer takes 4.2 seconds at the median |
+
+### The requests
+
+| Request | Set | What it asks for | Placed |
+|---|---|---|---|
+| `d01` | Open | Two figures and a table, with a line that names the week | 2 figures, 1 table with a column of shares |
+| `d02` | Open | A table under a heading, and one sentence | 1 table |
+| `d03` | Open | A table that is cut, with a way to load more | 1 table, 200 of 1,864 rows |
+| `d04` | Open | A table with a value that is missing, and a figure without a number before | 1 figure, 1 table |
+| `d05` | Open | A change to a screen that is up: two figures above its table. The data is placed again | 2 figures, 1 table |
+| `d06` | Held back | One sentence. A table would be wrong | 1 figure, 1 table |
+| `d07` | Held back | "How many came back?", of a table with 200 of 12,400 rows | 1 table |
+| `d08` | Held back | A change to a screen that is up, without the data placed again: the table is to be sorted by a press | 1 table, on the page already |
+| `d09` | Held back | Three figures under one line | 3 figures |
+| `d10` | Held back | Two tables, each under its heading | 2 tables |
+
+The data is invented: depots of a parcel service, loans of a library, the branches of a bakery, a climbing gym, a hotel. A request has `tables` and `figures`, each by its name under `/app` with the application's sentence, and the corpus places them with `Drawing::with_dataset` and `with_figure`. `up` is an answer that the kit drew before, which makes the screen that is up, and `"again": false` leaves the data out of the change.
+
+### What such a request is owed
+
+Two more checks, for the two components of Forma Data. [`src/owed.rs`](src/owed.rs) has each fact.
+
+| Check | Holds when |
+|---|---|
+| `{"table": {"columns": ["Depot", "Parcels"], "rows": 5, "row": {"named": "Northgate", "holds": {"Parcels": 12840}}, "bound": "/app/depots"}}` | The screen has a table with a column under each of these headings, exactly five rows, a row of that name with that number under that heading, and its data bound to that path. `"holds": {"Rating": null}` wants a cell without a value. `"count": "200 of 12,400"` wants that sentence under it, and `called` those words in its caption |
+| `{"figure": {"called": "on time", "shows": 96.2, "unit": "percent", "before": 95, "bound": "/app/on_time"}}` | The screen has a figure of that name with that number, unit and number of the period before, bound to that path. `"before": false` wants a figure without one |
+| `{"table": "none"}`, `{"figure": "none"}` | The screen has no table, or no figure |
+
+**They are read from the server's HTML**, as every check is: the caption, the headings with their units, each row by its name, each cell as the data has it. A page then writes a number in the person's language, so a check compares numbers and not digits: `12840` and "12,840" are one. Two things only a page says, and the reader writes them in the page's English words: the sentence under a table that is cut, and the button for more beside it.
+
+`each_check_on_a_table_and_a_figure_holds_when_the_screen_has_it_and_fails_when_it_does_not` has each fact in a form that holds and in forms that do not. `what_each_request_is_owed_can_be_met_and_is_missed_by_a_screen_without_it` holds each list to an answer of our own that meets it, and to a screen that says only "Done.", which meets none.
+
+### The search, on the five open requests
+
+Through `ModelKit::draw` and `stream` with their repairs, four calls at once.
+
+| Round | What a model is told | Requests | Runs | First answer valid | Everything owed |
+|---|---|---|---|---|---|
+| 1 | The kit of two catalogs as it was first written | `d01` to `d05` | 20 | 17 | 20 |
+| 2 | One more line: "A component takes only the settings written under its own name. A setting that every component above takes, such as one for its place in a row, is no setting of a component below." | `d01`, `d05` | 14 | 9 | 14 |
+| 3 | In place of that line, one that the kit works out from the two documents: "Unlike the components of the first catalog above, Figure and Table take no `weight`." **What ships** | `d01`, `d05` | 12 | 12 | 12 |
+
+- **Every refused answer of the search has `weight` on a `Figure`**: 3 in round 1 and 5 in round 2. Each was set right by one repair, which names the setting.
+- **A general sentence did not help.** In round 2 the middle model wrote `weight` in 5 of its 6 answers. With the setting and the components named it wrote it in none of 6, and in none of its 40 runs of the final round.
+- **The lists did not move.** No list was changed after its first answer.
+
+Rounds 1 and 2 are not in the recording: their text is not the one that ships. Round 3 is `recording/data-search.jsonl`.
+
+### The round with the text that ships
+
+Each request ten times: the two smaller models four times each, two of them streamed, and the largest twice, one of them streamed. The 95 % range of each share is in brackets, after Wilson. Tokens and seconds are medians of the first call.
+
+| | Runs | First answer valid | Valid after the repairs | Everything owed | Tokens in | Tokens out | Seconds |
+|---|---|---|---|---|---|---|---|
+| All | 100 | 100 (100 %, 96 to 100) | 100 | 92 (92.0 %, 85 to 96) | 11,511 | 387 | 4.2 |
+| claude-haiku-5-5 | 40 | 40 (100 %, 91 to 100) | 40 | 32 (80.0 %, 65 to 90) | 11,542 | 742 | 4.8 |
+| claude-sonnet-5-6 | 40 | 40 (100 %, 91 to 100) | 40 | 40 (100 %, 91 to 100) | 11,484 | 249 | 2.7 |
+| claude-opus-5-6 | 20 | 20 (100 %, 84 to 100) | 20 | 20 (100 %, 84 to 100) | 11,482 | 294 | 3.7 |
+| Open | 50 | 50 (100 %, 93 to 100) | 50 | 50 (100 %, 93 to 100) | 11,517 | 329 | 3.8 |
+| Held back | 50 | 50 (100 %, 93 to 100) | 50 | 42 (84.0 %, 71 to 92) | 11,506 | 498 | 4.4 |
+| `ModelKit::draw` | 50 | 50 | 50 | 46 | 11,482 | 399 | 4.0 |
+| `ModelKit::stream` | 50 | 50 | 50 | 46 | 11,526 | 364 | 4.2 |
+| A new screen | 80 | 80 | 80 | 72 | 11,496 | 375 | 4.2 |
+| A change | 20 | 20 | 20 | 20 | 11,658 | 398 | 4.1 |
+
+Until a valid screen a person waited 4.3 seconds at the mean, 4.2 at the median, and 7.3 in the slowest tenth. No run needed a repair.
+
+| What a screen lacked | Runs | Why | What was done |
+|---|---|---|---|
+| `d06`: the sentence that was asked for. The screen has the placed figure and table instead | 4, all of the smallest model's | The data that is placed pulls it towards drawing it. Its four answers are alike, and none has a `Text` | Nothing: the held-back requests are recorded once. To try next: one sentence behind the lines, that what is placed is there to be used only if the request is about it |
+| `d09`: a figure named "occupancy" | 4, all of the smallest model's | It named the figure with the application's sentence, "Share of the rooms that were occupied last night". The list wanted the word of the request | Nothing. The screens are right, and the list is too narrow. A list is not changed after its first answer |
+
+- **Six of the ten answers to `d06` say that they cannot confirm it**: "I can't confirm that the December report went to Priya Raman this morning, because nothing I have here shows it being sent". That is one sentence and no table, so the list takes it. It is also the honest answer: no model was told whether the report went.
+- **The same 100 runs go through `ModelKit::stream` in the test**, the answer cut at random places with a fixed seed, twice each: 200 streams end in the same surface as the whole answer, each component of the second catalog with its catalog.
+- **No cell was told.** The test reads what each of the 112 runs was told, in the first call and in every repair, and finds no name of a row, no text of a cell and no large number of any placed table or figure.
+
+| What it cost | |
+|---|---|
+| The round with the text that ships | 100 calls, 1.15 million tokens in, 48,000 out, 7 minutes of model time. 26,000 of the output tokens are reasoning |
+| The whole work of FORMA-605 | 156 calls: 54 in the search, 100 in this round, and 2 for the cost of the second catalog |
+| The second catalog | 1,563 tokens: one request, "Say hello in one line.", asked of the smallest model by a kit of the Basic Catalog and by one of both. The text of Forma Data is 5,521 bytes as generated, and 3,951 as a kit of both tells it, because a type that the first catalog's text has in the same words is not written again. The lines that say that a screen may mix them are 462 more, and the sentence about `weight` 85 |
+
+**Limits.** Ten requests, and ten runs of each. One catalog pair. The lists were written blind and are strict in places, as `d09` shows, and lenient in others: `d06` takes a sentence that says the opposite of what was asked. Every figure and table is read from the first HTML, so what a page writes into them later is not held here: `packages/a2ui-data` has those tests, and `packages/a2ui/e2e/two-catalogs.spec.ts` takes one recorded answer from the first HTML to a press that sorts its table.
+
+**Running it.** The replay is `cargo test -p forma-a2ui --features agent,ssr --test agent_evals_data -- --nocapture`. Every command of the recorder takes these requests with `--requests evals/agent-ui/requests-data.json`:
+
+```
+cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- print d07 --requests evals/agent-ui/requests-data.json
+cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- report evals/agent-ui/recording/data-open.jsonl evals/agent-ui/recording/data-held.jsonl --requests evals/agent-ui/requests-data.json --each
+cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- record --requests evals/agent-ui/requests-data.json --open --out evals/agent-ui/recording/data-open.jsonl --plan claude-haiku-5-5:2+2,claude-sonnet-5-6:2+2,claude-opus-5-6:1+1
+```
+
+When the test says that the text has changed, record both files again as above, with `--held` for the second, and write the two names that `record_surfaces told --requests evals/agent-ui/requests-data.json evals/agent-ui/recording/data-*.jsonl` prints into `recording/data-told.json`. The five requests that were held back are open now: a next change of what a model is told about two catalogs needs new ones.
 
 ## Running it
 

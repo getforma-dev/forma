@@ -1,6 +1,6 @@
 # Figures, tables and charts: a second catalog of Forma's own (FORMA-506)
 
-**Status: decided on 2026-12-25, and the first step is built (FORMA-604).** The name `@getforma/a2ui-data`, the four components and the first step are decided. `Table` and `Figure` are built, in the page and in the first HTML of a server, with `Dataset` in `forma-a2ui`. The two charts, a model that draws with two catalogs, and sorting in the page are not built: section 9. Sections 1 to 8 are the design as it was decided. Where the build changed a shape of it, section 10 says what and why, and the code is right where the two differ. The pictures are drawings with invented data, made before anything was built. `npm run gallery -w packages/a2ui-data` shows what is built.
+**Status: decided on 2026-12-25, and the first step is built (FORMA-604, FORMA-605).** The name `@getforma/a2ui-data`, the four components and the first step are decided. `Table` and `Figure` are built, in the page and in the first HTML of a server, with `Dataset` in `forma-a2ui`. A model behind our server draws them beside the components of another catalog, from a table that the application placed with a sentence. The two charts and sorting in the page are not built: section 9. Sections 1 to 8 are the design as it was decided. Where the build changed a shape of it, sections 10 and 11 say what and why, and the code is right where the two differ. The pictures are drawings with invented data, made before anything was built. `npm run gallery -w packages/a2ui-data` shows what is built.
 How a catalog is declared is in [DEFINITION.md](DEFINITION.md), the first HTML in [SSR.md](SSR.md), what a surface must hold in [SECURITY.md](SECURITY.md), and the bytes in [ARCHITECTURE.md](ARCHITECTURE.md) section 9.
 
 ## The design on one page
@@ -326,7 +326,7 @@ What an outside catalog could not do, and FORMA-604 added for every catalog, bes
 
 **In the page**, beside the Basic Catalog: `new MessageProcessor({ catalogs: [basicCatalog, dataCatalog] })`, and one more stylesheet.
 **On the wire**, in one surface: the surface names the Basic Catalog, and a component of this one says `"@catalogId"` (`a2ui_protocol.md:517-528`). Our page draws such a surface already (A-08 in [acceptance-matrix.md](acceptance-matrix.md)).
-**For a model behind our server**, not yet. `ModelKit::new` takes one document, and `@catalogId` is among what a model does not write (`crates/forma-a2ui/src/agent/tool.rs`). Ticket D2: the kit takes several documents, tells the model of all their components, and writes `@catalogId` itself from the component's name. It also takes the tables with their sentences (section 3). Until then a model draws a `Table` or a `Figure` as a whole surface. The text about this catalog, written by the generator in the copy of section 2, is about 6,400 bytes, beside 20,568 for the Basic Catalog.
+**For a model behind our server**, built with FORMA-605: section 11. Before it, `ModelKit::new` took one document, and `@catalogId` is among what a model does not write (`crates/forma-a2ui/src/agent/tool.rs`). Ticket D2: the kit takes several documents, tells the model of all their components, and writes `@catalogId` itself from the component's name. It also takes the tables with their sentences (section 3). Until then a model draws a `Table` or a `Figure` as a whole surface. The text about this catalog, written by the generator in the copy of section 2, is about 6,400 bytes, beside 20,568 for the Basic Catalog.
 **The id** follows [PROFILE.md](PROFILE.md) ("Catalog ids") and FORMA-503: the document is served at its address, and `v1` never changes once it is released.
 
 ## 8. What the wire allows
@@ -342,12 +342,12 @@ What an outside catalog could not do, and FORMA-604 added for every catalog, bes
 
 ## 9. The tickets
 
-**D1 and D2 are the first step.** Each later one is of use without the next. D1 is built: FORMA-604. D2 is FORMA-605, the charts are FORMA-606 and FORMA-607, and sorting in the page is FORMA-608. D6 is not filed.
+**D1 and D2 are the first step, and both are built**: FORMA-604 and FORMA-605. Each later one is of use without the next. The charts are FORMA-606 and FORMA-607, and sorting in the page is FORMA-608. D6 is not filed: FORMA-605 measured ten requests of its kind (section 11).
 
 | | Ticket | Size | Holds |
 |---|---|---|---|
 | D1 | `Table` and `Figure`, the package, the data. **Built, FORMA-604** | L | The package and its catalog. `Table`, `Figure`, `data.css`. `Dataset::from_records` in `forma-a2ui`, with `sorted_by` and `share_of`. In the generator the rule on a nested list: `read.ts` and `emit.ts` (section 2). The three additions of section 7. Tests: every string as text; each kind of cell before and after the page runs; with scripts off every number is text that can be found and copied, and its unit is in sight; shares and order before the cut; the mark while a sort is on its way and after it failed; no row, one, 200, more than the cap; missing and negative values; the same DOM from the server and from the page; scripts off; 200 % and 320 pixels; both colour schemes as pictures; the size ratchet |
-| D2 | A model draws with two catalogs | M | `ModelKit` with several documents, and `@catalogId` written for the model. `with_dataset`, and the line for a model in place of the shape, which says when the table is cut. An example: a `Column` with two `Figure`s, a `Text` and a `Table` |
+| D2 | A model draws with two catalogs. **Built, FORMA-605** | M | `ModelKit` with several documents, and `@catalogId` written for the model. `with_dataset`, and the line for a model in place of the shape, which says when the table is cut. An example: a `Column` with two `Figure`s, a `Text` and a `Table` |
 | D3 | `LineChart` | M | `plot.js`: scale, steps, the line with its gaps, names at the ends, the sentence, a new width. Its table. Tests under the strict policy, in forced colours, in print |
 | D4 | `BarChart` | S | On D3 |
 | D5 | Sorting in the page, for a table that is whole | M | The third rule, "the order of a list by a state", with its decision in [DEFINITION.md](DEFINITION.md) section 8. In the page only: the first HTML keeps the order of the data |
@@ -426,6 +426,59 @@ The package imports `@getforma/a2ui`, `@getforma/a2ui/define` and `@getforma/cor
 | 6 | A rule over an action | `when` reads a choice or a boolean, and an action is neither. So a heading is written twice, as a button and as words, in the two branches of a `createShow` | Nothing: this is what `createShow` is for |
 | 7 | Gate G5 for a catalog of another package | The rig and the comparison are tests of `@getforma/a2ui`. The package's gallery is a group there, and its own browser tests import the server of that rig by its path | A place for the rig that two packages share, when a third catalog comes |
 | 8 | A row of a list that is plain markup | The compiler makes a template of such a row for the page: its markup as a string, parsed once. The string is the view's own and holds nothing of an agent, but the rule of these packages is that a page entry has no HTML in a string, and the source guard refuses the bundle. The row of a cell is written as calls of `h`, which the compiler leaves as they are. No view of the Basic Catalog has such a row | A way to say so for a file or a build, where the rule holds |
+
+## 11. A model draws with it (FORMA-605)
+
+[ARCHITECTURE.md](ARCHITECTURE.md), D59, has the decisions. This is what an application writes, and what the build changed.
+
+```rust
+let kit = ModelKit::new(&basic, BASIC_INSTRUCTIONS)?.with_catalog(&data, DATA_INSTRUCTIONS)?;   // once
+let mut page = Validator::new(kit.catalogs().to_vec(), ValidationConfig::outgoing());           // for each page
+
+let table = Dataset::from_records(columns, &records)?.sorted_by("week", Order::Ascending)?;
+let drawing = Drawing::new("main", vec![Message::User(question)])
+    .with_dataset("parcels", "Parcels delivered in each week", &table)
+    .with_figure("week", "Parcels delivered this week", &Figure::new(48210)?.previous(45310)?.period("week 49"));
+let messages = kit.draw(&my_model, &mut page, &drawing, &mut attempts).await?;
+```
+
+| Built | Where |
+|---|---|
+| A kit of several catalogs. A model names a component and a function, and the kit writes the catalog | `crates/forma-a2ui/src/agent/catalogs.rs`, `rules-catalogs.md` |
+| `Drawing::with_dataset` and `with_figure`, and the line that a model gets in place of the shape | `src/agent/placed.rs`, `draw.rs` |
+| The cases of two catalogs, for the page and the server alike | `spec/agent-ui/corpus/validation/catalogs.json` |
+| Ten requests with what each is owed, the answers of three models, and a reader for a `Table` and a `Figure` in the first HTML | `evals/agent-ui/requests-data.json`, `recording/data-*.jsonl`, `src/screen.rs`, `src/owed.rs` |
+| A recorded answer from the first HTML to a press that sorts | `packages/a2ui/e2e/two-catalogs.spec.ts` |
+
+**What a model is told**, in the user's role, after what it is told about the screen:
+
+```text
+The application placed these under "/app". Bind to the path of one, and never write its rows or its numbers yourself:
+/app/late: Figure, "The share of parcels that came late". Unit "percent". No number of the period before
+/app/parcels: Dataset, "Parcels delivered in each week". 12 rows. "Week of" (date, ascending), "Parcels" (number)
+/app/week: Figure, "Parcels delivered this week". No unit. With the number of the period before, "week 49"
+```
+
+**Shapes that the build changed, or that the design left open.**
+
+| | The design said | Built | Why |
+|---|---|---|---|
+| A figure | "A figure in the same way" | `Drawing::with_figure`, and a line that says the unit, whether there is a number of the period before, and for which period | A model has to know whether it may speak of a change. It is told neither number, nor the application's own text of one |
+| The sentence | Always there | Left out when a screen is changed without the data placed again: the line is then what the data on the page still says | Nothing on a page says what a sentence was, and D27 keeps no record of who placed what |
+| How a table is known again | Not said | By its form: a member of `/app` with exactly the members that `Dataset::placed` writes. So one that the application placed with `with_data`, or wrote by hand, is told the same way. Only a kit that has this catalog does so | A kit without a `Table` tells the shape, as before: its model has nothing to bind a table to |
+| What one drawing places | Not said | All of `/app`: a drawing that places one table takes away the others, as `with_data` always did. A drawing that places nothing leaves them | One rule for all that the application places |
+| A name | Not said | An identifier: a letter or `_`, then letters, digits and `_`. Anything else, and a name twice, is refused before a model is asked | The path is told as it stands, `/app/parcels`, and a name with a `/` or a line break would not stay one |
+| A heading, a unit, a period | "Every text quoted" | As JSON strings, each cut to 80 characters, and at most 100 columns of a table | A line break stays inside its line, and a table that made its columns out of data does not fill the prompt. The sentence is told whole: the application wrote it for the model |
+| `weight` | Not foreseen | The kit tells a model that a `Figure` and a `Table` take none | Two of three models wrote it for a figure in a row of the Basic Catalog. ARCHITECTURE.md, D59, has the numbers |
+
+**What a model did with it.** Ten requests, five of them held back, 100 runs of three models with the text that ships ([`evals/agent-ui`](../../../evals/agent-ui/README.md)). All 100 first answers were valid. 92 screens had everything that their request was owed, and each request was served by at least six of its ten runs. In all 112 answers that were recorded, 91 tables and 108 figures were drawn, and none was written in place: each is bound to what the application placed. So the vocabulary needs no "a path and nothing else" (section 3).
+
+| What went wrong | How often | |
+|---|---|---|
+| The smallest model drew the placed figure and table where the person asked for one sentence | 4 of its 4 runs of that request. The other two models wrote the sentence in all 6 | The data that is placed pulls a small model towards it. Not tried: one more sentence, that what is placed is there to be used only if the request is about it |
+| A figure was named with the application's sentence, and the list wanted the word of the request | 4 runs, of the smallest model | The list's own narrowness: the screens are right. A list is not changed after the first answer |
+
+**Not built.** A `weight` for a figure in a row, which is bytes in a page. The line for a chart: FORMA-606 adds it with its component. A table of the whole when a model asks for more than 200 rows: the model is told how many there are, and `more` asks the application.
 
 ## Sources
 

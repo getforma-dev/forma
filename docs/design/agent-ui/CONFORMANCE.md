@@ -123,6 +123,8 @@ The gate was passed on 2026-12-25 with the kit of FORMA-602, which is the one th
 
 The test also fails when what a model is told has changed since the recording, and says how to record again. It sends the same answers through `ModelKit::stream` in random pieces, which have to end in the same surface.
 
+**Two catalogs in one screen (FORMA-605)** have a round of their own beside the gate: ten more requests for the Basic Catalog with Forma Data, and the first five rules of the bar on 100 runs. All 100 first answers are valid, and 92 show what their request is owed ([ARCHITECTURE.md](ARCHITECTURE.md), D59). `cargo test -p forma-a2ui --features agent,ssr --test agent_evals_data` plays it. The recording of the gate stays as it is.
+
 ## Gate G5
 
 G5 (FORMA-513) is no suite of upstream. It asks whether a surface is the same from the server and from the browser, and runs `packages/a2ui/e2e/server-parity.spec.ts`:
