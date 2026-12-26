@@ -319,6 +319,37 @@ describe('a stream that is queued while the page is slow', () => {
     expect(chunks).toBeLessThan(EVENTS / 2);
   });
 
+  // The renderer counts its work until a microtask of its own runs, so a chunk of many events may not start that count anew with each.
+  it('the events of one chunk are read without a microtask between them, until a turn is due', async () => {
+    const microtasksDuring = async (msOfEvent: number) => {
+      let now = 0;
+      const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+      try {
+        const source = server();
+        source.send(frame(...queued.slice(0, 100), FINISHED));
+        source.end();
+        const client = createAgUiClient({ url: '/run', families: [], fetch: source.fetch });
+        let events = 0;
+        const readBy: number[] = [];
+        let isAsked = false;
+        const onEvent = () => {
+          events++;
+          now += msOfEvent;
+          if (isAsked) return;
+          isAsked = true;
+          queueMicrotask(() => { isAsked = false; readBy.push(events); });
+        };
+        expect(await client.run(REQUEST, { onEvent })).toEqual({ status: 'finished' });
+        return readBy;
+      } finally {
+        clock.mockRestore();
+      }
+    };
+    expect(await microtasksDuring(0)).toEqual([101]);
+    // More than 50 ms have passed after 6 events of 10 ms, and again after each 6 more.
+    expect(await microtasksDuring(10)).toEqual([...Array.from({ length: 16 }, (_, turn) => (turn + 1) * 6), 101]);
+  });
+
   // They run while the reader waits for the next chunk, so that wait is not always idle.
   it('slow microtasks of a subscriber give the page its turns too', async () => {
     const source = server();

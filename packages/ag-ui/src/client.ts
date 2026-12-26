@@ -112,7 +112,7 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
     let isReplay = false;
     let bytes = 0;
     let events = 0;
-    let lastTurn = performance.now();
+    let turnDue = performance.now() + LONGEST_STRETCH_MS;
 
     const accept = (event: AgUiEvent) => {
       checkOrder(event);
@@ -153,19 +153,22 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
     };
 
     // Chunks that are queued arrive without a turn of the event loop, and then stop() and the timeouts could not work.
-    // The wait for a chunk counts too: the microtasks of the page's subscribers run in it.
     const giveTurn = async () => {
-      if (performance.now() - lastTurn <= LONGEST_STRETCH_MS) return;
       // The page was slow, not the server.
       timeouts.heard();
       // By a message and not by a timer, because browsers hold back the timers of a hidden tab.
       const channel = new MessageChannel();
-      channel.port2.postMessage(0);
-      await new Promise(resolve => { channel.port1.onmessage = resolve; });
+      await new Promise(resolve => {
+        channel.port1.onmessage = resolve;
+        channel.port2.postMessage(0);
+      });
       // An open port keeps a process alive.
       channel.port1.close();
-      lastTurn = performance.now();
+      turnDue = performance.now() + LONGEST_STRETCH_MS;
     };
+    // Asked before any await: an await lets the page's microtasks run, and the renderer counts its work until they do.
+    // The wait for a chunk counts too: the microtasks of the page's subscribers run in it.
+    const isTurnDue = () => performance.now() > turnDue;
 
     for await (const chunk of readChunks(stream, signal, timeouts.heard)) {
       keepWithin(limits, 'maxResponseBytes', bytes += chunk.length);
@@ -175,9 +178,9 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
         if (signal.aborted) return undefined;
         keepWithin(limits, 'maxResponseEvents', ++events);
         receive(data);
-        await giveTurn();
+        if (isTurnDue()) await giveTurn();
       }
-      await giveTurn();
+      if (isTurnDue()) await giveTurn();
     }
     // A request that was ended after a replayed run never got its own.
     return ended && !decoder.pending && !(isReplay && signal.aborted) ? ended : undefined;
