@@ -1,11 +1,14 @@
 //! Reads a model's answer and holds it to what a model may send, before the validator sees it.
 
+use std::collections::BTreeSet;
+
 use serde_json::{json, Map, Value};
 
 use super::model::Reply;
 use super::tool::TOOL;
 use crate::check::operation;
 use crate::data::index;
+use crate::eval::{parse_template, Part};
 use crate::evaluator::MAX_PROBLEMS;
 use crate::pointer::{self, join, PointerError, MAX_PATH};
 use crate::regex::refused_in;
@@ -22,6 +25,9 @@ pub(super) const MAX_MESSAGE: usize = MAX_EVENT - 8_192;
 
 /// The member of a surface's data that is the application's.
 pub(super) const APP: &str = "app";
+
+/// The function whose text has bindings and calls in it.
+const FORMAT: &str = "formatString";
 
 /// How much of a property's name a problem repeats, in characters.
 const MAX_NAME: usize = 40;
@@ -339,7 +345,8 @@ pub(super) fn not_a_models(message: &Value, surface_id: &str, app: Option<&Value
     found.problems
 }
 
-/// The bindings to application data that is not there, in a message that the validator has yet to take.
+/// The bindings to application data that is not there, and the paths to it in a text, in a message that the validator
+/// has yet to take.
 ///
 /// The model was told the shape of that data, so it made the path up, and a page would draw nothing there
 /// without a word.
@@ -431,9 +438,9 @@ impl<'a> Found<'a> {
                 }
             }
             Value::Object(object) => {
-                if let Some(bound) = bound(object).filter(|bound| is_missing(bound, app)) {
+                for (place, bound) in missing_in(object, app) {
                     let says = format!("The application's data has nothing at {bound:?}.");
-                    self.add(path.to_owned(), id, says);
+                    self.add(format!("{path}{place}"), id, says);
                 }
                 for (name, inner) in object {
                     self.bindings(inner, &join(path, name), id, app);
@@ -444,14 +451,56 @@ impl<'a> Found<'a> {
     }
 }
 
-/// The path that an object is bound to: a binding, or the list of a template.
-pub(super) fn bound(object: &Map<String, Value>) -> Option<&str> {
-    let template = object.get("componentId").and_then(|_| object.get("path"));
-    object.get("@path").or(template).and_then(Value::as_str)
+/// The paths that an object itself reads and that lead to no application data, each with its place in the object: a
+/// binding, the list of a template, or what stands in the text of a `formatString` call as `${/app/total}`.
+pub(super) fn missing_in(
+    object: &Map<String, Value>,
+    app: Option<&Value>,
+) -> Vec<(&'static str, String)> {
+    let list = object.get("componentId").and_then(|_| object.get("path"));
+    let bound = object.get("@path").or(list).and_then(Value::as_str);
+    let mut found: Vec<_> = bound
+        .map(|path| ("", path.to_owned()))
+        .into_iter()
+        .collect();
+    if object.get("@call").is_some_and(|name| name == FORMAT) {
+        let text = object.get("args").and_then(|args| args.get("value"));
+        let mut paths = BTreeSet::new();
+        read_text(text.and_then(Value::as_str).unwrap_or_default(), &mut paths);
+        found.extend(paths.into_iter().map(|path| ("/args/value", path)));
+    }
+    found.retain(|(_, path)| is_missing(path, app));
+    found
+}
+
+/// Adds the paths in a text of `formatString`. One that cannot be read has none: a page writes nothing of it.
+fn read_text(text: &str, paths: &mut BTreeSet<String>) {
+    for part in parse_template(text).unwrap_or_default() {
+        read_part(part, paths);
+    }
+}
+
+fn read_part(part: Part, paths: &mut BTreeSet<String>) {
+    match part {
+        Part::Path(path) => {
+            paths.insert(path);
+        }
+        Part::Call(name, arguments) => {
+            for (argument, value) in arguments {
+                match value {
+                    Part::Text(text) if name == FORMAT && argument == "value" => {
+                        read_text(&text, paths);
+                    }
+                    value => read_part(value, paths),
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Whether a path leads into the application's data and to nothing there.
-pub(super) fn is_missing(bound: &str, app: Option<&Value>) -> bool {
+fn is_missing(bound: &str, app: Option<&Value>) -> bool {
     let Ok(path) = pointer::parse(bound) else {
         return false; // relative to the item of a list
     };
@@ -483,5 +532,38 @@ mod tests {
         assert_eq!(of("text"), 1);
         // A long name over a long list would be copied for each thing in it.
         assert_eq!(of(&"n".repeat(MAX_PATH)), 0);
+    }
+
+    #[test]
+    fn the_text_of_format_string_reads_what_stands_in_it_and_in_its_calls() {
+        let app = json!({ "all": 1 });
+        let of = |name: &str, text: &str| {
+            let call = json!({ "@call": name, "args": { "value": text } });
+            let found = missing_in(call.as_object().expect("a call"), Some(&app));
+            assert!(found.iter().all(|(place, _)| *place == "/args/value"));
+            found.into_iter().map(|(_, path)| path).collect::<Vec<_>>()
+        };
+        let gone = ["/app/gone"];
+        for text in [
+            "${/app/gone}",
+            "${/app/all} of ${/app/gone}, ${/app/gone}",
+            "${formatNumber(value: /app/gone, decimals: 0)}",
+            "${upper(value: ${lower(value: ${/app/gone})})}",
+            "${formatString(value: 'in ${/app/gone}')}",
+        ] {
+            assert_eq!(of(FORMAT, text), gone, "{text}");
+        }
+        for text in [
+            "${/app/all}",
+            "/app/gone",
+            r"\${/app/gone}",
+            "${upper(value: '${/app/gone}')}",
+            "${gone} ${/mine/gone}",
+            "${/app/gone",
+        ] {
+            assert_eq!(of(FORMAT, text), [""; 0], "{text}");
+        }
+        // To another function it is a text like any other.
+        assert_eq!(of("email", "${/app/gone}"), [""; 0]);
     }
 }

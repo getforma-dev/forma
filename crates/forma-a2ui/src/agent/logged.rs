@@ -3,9 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-use super::answer::{bound, is_missing, APP};
+use super::answer::{missing_in, APP};
 use super::catalogs::Source;
 use super::shape::quoted;
 use super::tool::settings;
@@ -74,12 +74,13 @@ pub(super) fn without_data(
     found.collect()
 }
 
-/// The name under `/app` of each binding in a value that leads to nothing.
+/// The name under `/app` of each path in a value that leads to nothing.
 fn missing(value: &Value, app: Option<&Value>, names: &mut BTreeSet<String>) {
     match value {
         Value::Array(items) => items.iter().for_each(|item| missing(item, app, names)),
         Value::Object(members) => {
-            names.extend(name_of(members, app));
+            let gone = missing_in(members, app).into_iter();
+            names.extend(gone.filter_map(|(_, path)| name_of(&path)));
             members
                 .values()
                 .for_each(|inner| missing(inner, app, names));
@@ -88,8 +89,7 @@ fn missing(value: &Value, app: Option<&Value>, names: &mut BTreeSet<String>) {
     }
 }
 
-fn name_of(members: &Map<String, Value>, app: Option<&Value>) -> Option<String> {
-    let path = bound(members).filter(|path| is_missing(path, app))?;
+fn name_of(path: &str) -> Option<String> {
     let path = pointer::parse(path).ok()?;
     let app = format!("/{APP}");
     Some(path.get(1).map_or(app.clone(), |name| join(&app, name)))

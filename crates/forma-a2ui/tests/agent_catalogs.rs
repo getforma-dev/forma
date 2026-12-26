@@ -1154,6 +1154,12 @@ fn a_refused_attempt_names_the_component_and_the_setting_and_nothing_that_a_mode
         ),
         (
             table(
+                json!({ "title": { "@call": "formatString", "args": { "value": "All ${/app/MARK}" } } }),
+            ),
+            Some("Table.title"),
+        ),
+        (
+            table(
                 json!({ "data": { "columns": [{ "key": "MARK", "label": "MARK", "kind": "MARK" }], "rows": [] } }),
             ),
             Some("Table.data"),
@@ -1258,12 +1264,15 @@ fn what_is_without_data_is_named_as_the_application_placed_it_and_with_nothing_b
     let screen = json!({ "components": [
         { "id": "root", "component": "Column", "children": ["who", "said", "all"] },
         { "id": "who", "component": "Text", "text": { "@path": "/app/open\u{2028}now~1~0/0/who" } },
-        { "id": "said", "component": "Text", "text": "${/app/all}", "@accessibility": { "label": { "@path": "/app/open\u{2028}now~1~0/0/who" } } },
+        { "id": "said", "component": "Text", "text": "${/app/literal}", "@accessibility": { "label": { "@path": "/app/open\u{2028}now~1~0/0/who" } } },
         { "id": "all", "component": "Text", "text": { "@call": "formatString", "args": { "value": "${/app/all} in all" } } }
     ] });
     let drawn = draw_with(&kit, &mut shown, &first, vec![reply(&screen)]);
     assert_eq!(drawn.outcomes(), [Outcome::Valid], "{:?}", drawn.result);
-    let change = json!({ "components": [{ "id": "all", "component": "Text", "text": "All" }] });
+    // What the model changes has nothing to do with the data that is gone.
+    let change = json!({ "components": [
+        { "id": "root", "component": "Column", "children": ["all", "said", "who"] }
+    ] });
     let drawn = draw_with(
         &kit,
         &mut shown,
@@ -1272,7 +1281,7 @@ fn what_is_without_data_is_named_as_the_application_placed_it_and_with_nothing_b
     );
     assert_eq!(
         drawn.attempts[0].to_string(),
-        "valid, without data: Text.@accessibility \"/app/open\\u2028now~1~0\"; Text.text \"/app/open\\u2028now~1~0\", 100 tokens in, 10 out"
+        "valid, without data: Text.@accessibility \"/app/open\\u2028now~1~0\"; Text.text \"/app/all\"; Text.text \"/app/open\\u2028now~1~0\", 100 tokens in, 10 out"
     );
 }
 
