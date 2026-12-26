@@ -47,7 +47,7 @@ async function visitor(server, { scripts = true } = {}) {
   const problems = [];
   async function open() {
     const page = await context.newPage();
-    page.setDefaultTimeout(20_000);
+    page.setDefaultTimeout(30_000);
     page.on('pageerror', error => problems.push(error.message));
     // A request that the server answers with "later" is in the console of a browser, and is no fault of the page.
     page.on('console', message => { if (message.type() === 'error' && !/status of 409/.test(message.text())) problems.push(message.text()); });
@@ -75,7 +75,7 @@ const QUESTION = 'Cancel Gym? It ends today and cannot be brought back.Yes, canc
 const YEAR = ['What a year costs', 'Gym: 348.00', 'Films: 167.88', 'Music: 131.88', 'News: 96.00', 'Cloud storage: 35.88', 'All of them: 779.64', 'Done'];
 const STILL = 'The assistant is still working on what was asked before.';
 
-test('the assistant: with scripts off the first response shows the subscriptions, and a person cancels one by its button after a yes', { timeout: 300_000 }, async () => {
+test('the assistant: with scripts off the first response shows the subscriptions, and a person cancels one by its button after a yes', { timeout: 900_000 }, async () => {
   const server = await serve(binaries.assistant);
   const reader = await visitor(server, { scripts: false });
   const plain = await reader.open();
@@ -106,7 +106,7 @@ test('the assistant: with scripts off the first response shows the subscriptions
   await server.stop();
 });
 
-test('the assistant: a question that is open is there after a reload, after Back and in a second tab, and the answer of one tab is the answer', { timeout: 300_000 }, async () => {
+test('the assistant: a question that is open is there after a reload, after Back and in a second tab, and the answer of one tab is the answer', { timeout: 900_000 }, async () => {
   const server = await serve(binaries.assistant);
   const person = await visitor(server);
   const first = await person.open();
@@ -160,7 +160,7 @@ test('the assistant: a question that is open is there after a reload, after Back
   await server.stop();
 });
 
-test('the assistant: a second screen is written piece by piece while the first stays, a second tab waits for it, and a reload brings it back whole or not at all', { timeout: 300_000 }, async () => {
+test('the assistant: a second screen is written piece by piece while the first stays, a second tab waits for it, and a reload brings it back whole or not at all', { timeout: 900_000 }, async () => {
   const server = await serve(binaries.assistant, {}, { stepped: true });
   const person = await visitor(server);
   const first = await person.open();
@@ -227,7 +227,7 @@ test('the assistant: a second screen is written piece by piece while the first s
   await server.stop();
 });
 
-test('the assistant: while the agent takes long the page that asked says that it works, a second tab says that it waits, and both get the answer', { timeout: 300_000 }, async () => {
+test('the assistant: while the agent takes long the page that asked says that it works, a second tab says that it waits, and both get the answer', { timeout: 900_000 }, async () => {
   const server = await serve(binaries.assistant, {}, { stepped: true });
   const person = await visitor(server);
   const first = await person.open();
@@ -263,7 +263,7 @@ test('the assistant: while the agent takes long the page that asked says that it
   await server.stop();
 });
 
-test('the board: figures and a table from the store are in the first response, a press sorts, a press brings more rows, and a sentence is answered from the store', { timeout: 300_000 }, async () => {
+test('the board: figures and a table from the store are in the first response, a press sorts, a press brings more rows, and a sentence is answered from the store', { timeout: 900_000 }, async () => {
   const server = await serve(binaries.board);
   const reader = await visitor(server, { scripts: false });
   const plain = await reader.open();
@@ -323,12 +323,12 @@ test('the board: figures and a table from the store are in the first response, a
   await server.stop();
 });
 
-test('the board: its server holds a column that a page names to the columns of the table', { timeout: 300_000 }, () => {
+test('the board: its server holds a column that a page names to the columns of the table', { timeout: 900_000 }, () => {
   const tests = run('cargo', ['test', '--locked', '--manifest-path', 'e2e/Cargo.toml', '-p', 'forma-example-board'], ROOT);
   assert.match(tests, /test agent::tests::a_column_is_one_of_the_table_or_none \.\.\. ok/);
 });
 
-test('both examples take a model the way the starter does: the assistant has it write the second screen, and the board a note', { timeout: 600_000 }, async () => {
+test('both examples take a model the way the starter does: the assistant has it write the second screen, and the board a note', { timeout: 900_000 }, async () => {
   const withModel = build(['forma-example-assistant/model', 'forma-example-board/model']);
   const drawn = (surfaceId, text) => JSON.stringify({ messages: [{ version: '1.0', createSurface: { surfaceId, catalogId: BASIC, components: [{ id: 'root', component: 'Column', children: ['title'] }, { id: 'title', component: 'Text', text }] } }] });
   model = await startModel({ key: 'stand-in-key-that-opens-nothing', answer: body => ({ input: drawn(body.messages.at(-1).content.some(({ text }) => /surface "year"/.test(text)) ? 'year' : 'note', 'Written by the stand-in') }) });

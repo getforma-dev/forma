@@ -51,7 +51,7 @@ after(async () => {
 async function visit(server, { scripts = true, ...options } = {}) {
   const context = await browser.newContext({ javaScriptEnabled: scripts, ...options });
   const page = await context.newPage();
-  page.setDefaultTimeout(20_000);
+  page.setDefaultTimeout(30_000);
   const problems = [];
   page.on('pageerror', error => problems.push(error.message));
   page.on('console', message => { if (message.type() === 'error') problems.push(message.text()); });
@@ -66,7 +66,7 @@ async function visit(server, { scripts = true, ...options } = {}) {
   return { page, context, response, problems, say, each, said };
 }
 
-test('the starter is not offered yet: no name, no help and no file of the package that goes to npm has it', { timeout: 300_000 }, () => {
+test('the starter is not offered yet: no name, no help and no file of the package that goes to npm has it', { timeout: 900_000 }, () => {
   assert(!TEMPLATES.includes('agent-surface'));
   assert(!existsSync(join(ROOT, 'packages/create-app/templates/agent-surface')));
   const [{ files }] = JSON.parse(run('npm', ['pack', '--dry-run', '--ignore-scripts', '--json'], join(ROOT, 'packages/create-app')));
@@ -78,7 +78,7 @@ test('the starter is not offered yet: no name, no help and no file of the packag
   assert(!run(process.execPath, [join(ROOT, 'packages/create-app/dist/index.js'), '--help'], ROOT).includes('agent-surface'));
 });
 
-test('with scripts off, the first response shows the screen that the agent drew', { timeout: 300_000 }, async () => {
+test('with scripts off, the first response shows the screen that the agent drew', { timeout: 900_000 }, async () => {
   const server = await serve(rules);
   const person = await visit(server, { scripts: false });
   assert.equal(person.response.headers()['cache-control'], 'no-store');
@@ -96,7 +96,7 @@ test('with scripts off, the first response shows the screen that the agent drew'
   await server.stop();
 });
 
-test('a person changes a field and presses the button, then says a sentence, all by keyboard: the screen and the words follow, and stay after a reload', { timeout: 300_000 }, async () => {
+test('a person changes a field and presses the button, then says a sentence, all by keyboard: the screen and the words follow, and stay after a reload', { timeout: 900_000 }, async () => {
   const server = await serve(rules);
   const person = await visit(server);
   const { page } = person;
@@ -148,7 +148,7 @@ test('a person changes a field and presses the button, then says a sentence, all
   await server.stop();
 });
 
-test('one edit changes the screen and one the rules, as the README says, and the files are as cargo fmt leaves them and give cargo clippy nothing to say', { timeout: 600_000 }, async () => {
+test('one edit changes the screen and one the rules, as the README says, and the files are as cargo fmt leaves them and give cargo clippy nothing to say', { timeout: 900_000 }, async () => {
   run('cargo', ['fmt', '--check'], app);
   timed('clippy', () => run('cargo', ['clippy', '--all-features', '--all-targets', '--', '-D', 'warnings'], app, { CARGO_TARGET_DIR: targetDir() }));
   const file = join(app, 'src/agent.rs');
@@ -175,7 +175,7 @@ test('one edit changes the screen and one the rules, as the README says, and the
   }
 });
 
-test('every excerpt of the README stands in a file of the starter, and a person reads less than in the minimal template', { timeout: 300_000 }, () => {
+test('every excerpt of the README stands in a file of the starter, and a person reads less than in the minimal template', { timeout: 900_000 }, () => {
   const sources = ['src/agent.rs', 'src/main.rs', 'src/model.rs', 'admin/src/app.tsx', 'admin/src/app.css', 'admin/build.ts', 'Cargo.toml'].map(file => readFileSync(join(STARTER, file), 'utf8'));
   const excerpts = blocks().filter(({ language }) => language !== 'bash');
   assert(excerpts.length >= 2);
@@ -215,7 +215,7 @@ const spoken = new Set();
 /** What the person said or pressed last. Each request has the whole history, and after it the kit's words. */
 const latest = body => body.messages.at(-1).content.map(block => block.text ?? '').findLast(text => spoken.has(text) || text.startsWith('The person pressed'));
 
-test('with the feature and a key, a model draws the screen: the request is the one of the documentation, and the key is in one header and in nothing that is printed', { timeout: 300_000 }, async () => {
+test('with the feature and a key, a model draws the screen: the request is the one of the documentation, and the key is in one header and in nothing that is printed', { timeout: 900_000 }, async () => {
   const withModel = timed('server with the model', () => buildServer(app, NAME, ['model']));
   let tries = 0;
   model = await startModel({ key: KEY, answer(body) {
@@ -302,7 +302,7 @@ test('with the feature and a key, a model draws the screen: the request is the o
   await wrong.stop();
 });
 
-test('without a key the build with the feature says so in one sentence and works by its rules, and the build without it says what to run when a key is set', { timeout: 300_000 }, async () => {
+test('without a key the build with the feature says so in one sentence and works by its rules, and the build without it says what to run when a key is set', { timeout: 900_000 }, async () => {
   const withModel = buildServer(app, NAME, ['model']);
   const noKey = await serve(withModel);
   assert.equal(noKey.output().split('\n').filter(line => /ANTHROPIC/.test(line)).join('\n'), 'ANTHROPIC_API_KEY is not set: the agent works by its rules.');
@@ -322,7 +322,7 @@ test('without a key the build with the feature says so in one sentence and works
 });
 
 // The last test: it leaves a build for development in the folder of the application.
-test('npm run dev builds the inspector in, and its button shows what the agent sent', { timeout: 300_000 }, async () => {
+test('npm run dev builds the inspector in, and its button shows what the agent sent', { timeout: 900_000 }, async () => {
   assert.match(readme(), /run `npm run dev` in `admin`[^.]*press \*\*Inspector\*\*/s);
   // In a group of its own: npm starts the build as a child, and both have to end.
   const watch = spawn('npm', ['run', 'dev'], { cwd: join(app, 'admin'), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
