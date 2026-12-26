@@ -309,7 +309,7 @@ Measured on an Apple M-series, two tests at once (2026-12-26):
 
 | What | Chromium | Firefox | WebKit |
 |---|---|---|---|
-| All of `packages/a2ui`: tests, of them ended early, time | 788 with the development build's, 0, 5.5 min | 735, 83, 8.5 min | 735, 86, 7 to 11 min |
+| All of `packages/a2ui`: tests, of them ended early, time | 803 with the development build's, 0, 5.2 min | 750, 83, 8.9 min | 750, 86, 6.1 to 7.0 min |
 | The files that say "yes": tests, of them ended early, time | | 328, 22, 3.0 min | 328, 25, 2.1 min |
 | `packages/a2ui-data` | 17 tests, 11 s | 17, 11 s | 17, 11 s |
 | The served example, without the server's own tests | 21 tests, 28 s | 21, 52 s | 21, 44 s |
@@ -317,7 +317,7 @@ Measured on an Apple M-series, two tests at once (2026-12-26):
 
 ### A test that does not run to its end
 
-A test ends early in Firefox and WebKit, and counts as skipped, where it needs something that only Chromium gives a test. The last column above counts them for Firefox: 83 of 735 tests. In WebKit three more end early, for the last two rows here.
+A test ends early in Firefox and WebKit, and counts as skipped, where it needs something that only Chromium gives a test. The last column above counts them for Firefox: 83 of 750 tests. In WebKit three more end early, for the last two rows here.
 
 | Why | Where | In |
 |---|---|---|
@@ -358,7 +358,8 @@ Each of these is what a browser does by itself. None is worked around, and each 
 | WebKit | One step of undo takes back what was pasted and what was taken out after it | Its own steps |
 | WebKit | A player without a sound is no stop for the Tab key | Its own player |
 | WebKit | Under a policy that lets no element have a style attribute, the console says that a part of its own `<select>` was refused. The inspector has one. A page of `forma-server` allows such attributes | It holds its own control to the page's policy |
-| WebKit | A list whose rows each have a setting of 1,000 options is slow: 9,996 such rows take 48 seconds to draw, where Chromium takes 1 and Firefox 3. The bounds count things and no time ([SECURITY.md](SECURITY.md) section 6) | Working out that setting costs 3 to 8 ms for each row, also for a row that the bound refuses, and all but ten are refused. The number of rows, what is drawn and one large choice cost little: the table below. Why it is so much there is not looked into. `bounds.spec.ts` gives each of its tests three times as long in Firefox and WebKit. By itself it passes there. In a whole run in WebKit its first test, or the one after it, ran past its time in three of four, so all of it in WebKit is no gate yet. No pull request runs it |
+| WebKit | A component of an own catalog whose view gives thousands of radio buttons a `name` is slow to build: one with 10,000 of them takes 4.2 seconds, where Chromium takes 1.3 and Firefox 0.5. One with 1,000 takes 0.09, as in the others. The ChoicePicker of the Basic Catalog takes as long as in the others: "A radio button with a name, outside the document" below | Outside a document it looks at every node around such a button, each time the button or something that holds it is put into something else. A view puts its own list together with the names that it gives |
+| WebKit | Once the browser has shown its own message about a field, as it does for a form that is sent with a wrong value, a group of thousands of radio buttons is slow in every page after that: 1,000 take a second, 2,000 nine, and 3,000 half a minute, in a plain page. Chromium and Firefox take 1 to 4 ms. "A group of radio buttons after WebKit's own message" below | Its own, and not worked around: how the buttons come into the group makes no difference. `bounds.spec.ts` has a browser of its own for it |
 | Firefox | A year says nothing before its fourth digit: until then the date is the one before | Its own control |
 | Firefox | A text area that was scrolled away from its caret stands at the caret again after the page took over or the agent painted the surface again. Putting it back would need a second write a frame later, which `./adopt` has no room for | It brings a selection into view when a page sets it |
 | Firefox | Before the page has taken over, an arrow key moves a served slider without steps by a whole number. Afterwards by a hundredth of its range, as in the others | Its own step for such a slider |
@@ -368,17 +369,73 @@ Each of these is what a browser does by itself. None is worked around, and each 
 | Firefox, WebKit | A page is not told that a field with the focus was taken off it, so a page that moves the focus when it hears of the loss moves nothing. The person is in the field that came again | Only Chromium sends that event |
 | All | A dark page has the browser's own colours where the stylesheet names none: `#121212`, `#1c1b22` and `#1e1e1e` | System colours |
 
-The time to draw that list, in seconds, one test at a time on an Apple M-series (2026-12-26). Each row is a ChoicePicker:
-
-| Surface | Chromium | Firefox | WebKit |
-|---|---|---|---|
-| 9,996 rows with 1,000 options each | 1.1 | 2.9 | 48.0 |
-| The same rows beside one choice of 9,000 options | 1.0 | 2.8 | 32.2 |
-| 2,500 rows with 1,000 options each | 0.4 | 1.0 | 20.0 |
-| 9,996 rows without options | 0.5 | 1.2 | 0.7 |
-| One choice of 4,000 options, no rows | 0.1 | 0.2 | 1.7 |
-
 What was a fault of ours, and is repaired with FORMA-534, is in the CHANGELOG of `@getforma/a2ui`: four in Firefox and four in WebKit.
+
+### A radio button with a name, outside the document
+
+The largest list that the bounds allow took 44 to 48 seconds to draw in WebKit, where Chromium took 1 and Firefox 3 (FORMA-630). The page's own work was 0.4 seconds of that. The rest was this: for a radio button that has a `name` and is in no document, WebKit looks at every node of the tree around it, each time the button or something that holds it is put into something else. In a document it does not, and neither does it for a check box or for a button without a name. A drawing is built from the leaves up and goes into the document last: an option into its list, the list into its choice, the choice into its row, and so on. So every level looked at every button again, with all that stood beside it by then.
+
+A plain page with no library shows it. Radio buttons, each in a `label`, are put one by one into a list that is in no document, the list into three boxes inside each other, and the outermost box into the document. Milliseconds for all of it, the middle of three runs on an Apple M-series (2026-12-26):
+
+| Buttons | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| 2,500 with a name | 5 | 22 | 270 |
+| 5,000 with a name | 9 | 36 | 1,055 |
+| 10,000 with a name | 19 | 85 | 4,583 |
+| 10,000 that get their name in the document | 18 | 33 | 26 |
+| 10,000 whose name is taken away once they are in the list, and given back in the document | 20 | 75 | 720 |
+| 10,000 check boxes with a name | 17 | 37 | 24 |
+
+Twice the buttons take four times as long. Of the 4,583 ms, 724 go to the list, 692, 1,542 and 1,610 to the three boxes, and 12 to the document.
+
+**What the package does.** It takes the name of a radio button away while the drawing is put together, and gives it back when the drawing is done: `nameLater` in `renderer/element.ts`. By then the drawing is in the document, and nobody can have pressed anything before. It does so in two places. The ChoicePicker of the Basic Catalog has it as the `ref` of each button, so its buttons never have a name outside the document. And the renderer does it for every radio button of a compiled component, of any catalog, as soon as the view has made its element: nothing around the component is built with a name in it. A button that a server drew is on the page already and keeps its name, so a page that takes over writes nothing for it. The name comes at the same moment in every engine: no package asks which browser it is in.
+
+The time to draw, in seconds, from the message to the next turn of the page, script only: the middle of three runs, each in a new page, one at a time on an Apple M-series (2026-12-26). Each row is a ChoicePicker. The last column is WebKit before.
+
+| Surface | Chromium | Firefox | WebKit | Before |
+|---|---|---|---|---|
+| 9,996 rows with 1,000 options each | 1.2 | 2.5 | 1.5 | 48.0 |
+| The same rows beside one choice of 9,000 options | 1.2 | 3.1 | 1.6 | 32.2 |
+| 2,500 rows with 1,000 options each | 0.4 | 0.9 | 0.4 | 20.0 |
+| 9,996 rows without options | 0.7 | 1.4 | 0.8 | 0.7 |
+| One choice of 4,000 options, no rows | 0.1 | 0.2 | 0.1 | 1.7 |
+| One choice of 10,000 options, no rows | 0.3 | 0.5 | 0.3 | 12.3 |
+
+- Chromium and Firefox are no slower for it. Measured the same way on the same day without the change, the first surface took 1.2 and 3.4 seconds there, and the last 0.2 and 0.5.
+- In the first three surfaces ten rows have their options, for the 10,000 rows of the lists of a surface ([SECURITY.md](SECURITY.md) section 6). A row whose options find no room does not work them out. Before, some 250 rows of one drawing did, which took 0.2 to 0.5 seconds in each engine, and then the drawing had no work left for what came after them.
+- `bounds.spec.ts` > "a radio button has no name while its drawing is put together outside the document, and the name of its group once that is done: in the Basic Catalog from the start, in an own catalog once its component is built" counts in every engine how often a radio button with a name is put anywhere outside the document: never for a ChoicePicker, and never for a component of an own catalog once it is built. The tests of that file have the time of every other test in Chromium and WebKit, and `npm run test:engines -w packages/a2ui -- --project=webkit bounds.spec.ts kernel.spec.ts` passed five times in a row. In Firefox they keep three times as long: it draws ten thousand rows in one to three seconds, and one test draws them fifteen times.
+
+**An own catalog.** Two such surfaces with a component of an example catalog, whose view gives each radio button its `name` as a view usually does (`packages/a2ui/tests/fixtures/reports/PeriodPicker.tsx`). Seconds, measured as above:
+
+| Surface | Chromium | Firefox | WebKit | Before |
+|---|---|---|---|---|
+| 9,996 rows with 1,000 radio buttons each | 1.5 | 2.7 | 2.0 | 69.8 |
+| One component of 10,000 radio buttons, no rows | 1.3 | 0.5 | 4.2 | 23.8 |
+
+What is left is the second row, and the row of WebKit in the table of differences: a view puts its own list together with the names that it gives, and that grows with the square of its buttons. With 1,000 the component takes 0.09 seconds, and 0.07 in Chromium. The view can give its buttons a `ref` that does what `nameLater` does. The package exports none.
+
+### A group of radio buttons after WebKit's own message
+
+A second cost of WebKit's own was found on the way. It is not repaired, and nothing in the packages can repair it by the way a button is named.
+
+Once a WebKit has shown its own message about a field, each radio button that joins a group with a name, or leaves it, costs time that grows with the group, in every page of that browser from then on. `reportValidity()` on a field that is wrong shows that message, and so does a form that is sent with one. `checkValidity()`, a field with the focus, a date that is typed and a press on a button do not.
+
+A plain page with no library: one page shows the message and is closed, and a new page of the same browser puts radio buttons into one group. Milliseconds in WebKit on an Apple M-series (2026-12-26):
+
+| Radio buttons | Without the message before | After it |
+|---|---|---|
+| 500 in one group | 1 | 80 |
+| 1,000 in one group | 1 | 900 to 1,050 |
+| 2,000 in one group | 1 | 9,100 |
+| 3,000 in one group | 1 | 31,500 |
+| 2,000 in ten groups | 1 | 1,050 |
+| 2,000 check boxes with one name | 1 | 1 |
+
+- Twice the buttons take eight to ten times as long. Chromium and Firefox take 1 to 4 ms for 3,000 after the same message.
+- **The way the buttons come into the group makes no difference:** given their name on the page, named first and put on the page one by one, or put there in one piece, 2,000 took 9.1 seconds each time. In a group inside a `form`, in a `fieldset` that is disabled, and in a box that is hidden, inert or kept from a screen reader, 300 took the same 18 to 21 ms. So neither `nameLater` nor what was there before it changes this.
+- **A page of the packages can get there by itself.** The form for a question of the agent shows the browser's message for a date that is half typed (`approvals/forms.ts`). A ChoicePicker with one choice is such a group, inside every limit: in a browser that had shown the message, one of 5,000 options was not drawn within a minute, and of 10,000 buttons 3,857 had their name after 63 seconds. With several choices it is a group of check boxes, and takes no time.
+- **Why WebKit does so was not looked into.** It is as if it kept, from then on, something that it tells of every button of a group whenever the group changes. That is a guess.
+- **In the tests** `approval.spec.ts` > "half a date is not left out without a word" shows the message. In a whole run of WebKit, the two tests of `bounds.spec.ts` with a choice of 5,000 and of 9,000 options ran past their time whenever they came to the same browser after it: in two of three whole runs, and in three of four runs of one of them alone after it. That was most of what made a whole run red before. `bounds.spec.ts` now has a browser of its own, with the reason beside the line. Run after that test without it, the test with 5,000 options failed in two of three runs. With it, it passed in six of six, and three whole runs of WebKit in a row passed.
 
 ## The answer for a case
 

@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D63, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D64, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -827,10 +827,10 @@ export interface ComponentImplementation {
 }
 export interface RenderContext {
   readonly surfaceId: string; readonly componentId: string; readonly scope: Scope;
-  prop<T = unknown>(name: string, as?: (value: unknown, count: Count) => T): () => T | undefined;   // tracked: the resolved value, in the type `as` makes of it. An `as` that makes text gives its length to `count`, and one that reads a list its length and the rows it will draw. Called once for each property, and the getter is kept: never in a function that runs again
+  prop<T = unknown>(name: string, as?: (value: unknown, count: Count) => T, rows?: boolean): () => T | undefined;   // tracked: the resolved value, in the type `as` makes of it. An `as` that makes text gives its length to `count`, and one that reads a list its length and the rows it will draw. With `rows`, a list that the agent wrote out is counted by its length first, and one that finds no room is not resolved (D64). Called once for each property, and the getter is kept: never in a function that runs again
   has(name: string): () => boolean;
   awaited(name: string): () => boolean;                // tracked: no value, and it may still come, because no run has ended since the component was last sent (FORMA-497)
-  bind<T = unknown>(name: string, as?): WritableBinding<T>;   // the getter of `prop`, with a way to write
+  bind<T = unknown>(name: string, as?, rows?: boolean): WritableBinding<T>;   // the getter of `prop`, with a way to write
   checks(): () => readonly ValidationResult[];         // every failed result, in rule order. Without an answer: one error
   child(name: string, now?: () => unknown): Node;      // keeps one referenced component drawn. A setting, or a place in a list: tabs/0/child. `now`: what the row holds, for rows that move
   children(name: string, now?: () => unknown): Node;   // keeps a child list drawn
@@ -1742,6 +1742,22 @@ The cost if it is wrong: `Start` and the two loops take a kit where they took a 
 - **Not taken.** A copy of each test for each engine: the same test is the claim, and where a browser has its own way the test says so in the line that differs. Linux for the two engines, which is cheaper: nobody has a Safari there. The comparison of server and browser on every pull request in the two engines: it takes as long as all the rest, and its Chromium run and the takeover's tests hold what a change can break.
 - **Cost if wrong.** A fault that only the Linux builds have is found by nobody. A file that is not in the list of the job can break in Firefox or WebKit unseen until somebody runs all of it: the list is in one place, and a wrong guess there costs one line.
 
+**D64. A radio button gets its name when its drawing is done, and a list in a setting that finds no room is not resolved (FORMA-630).** The largest list that the bounds allow, 9,996 rows beside 10,000 options of a ChoicePicker, took 44 to 48 seconds to draw in WebKit, 1 in Chromium and 3 in Firefox. It was written down as the work of each row on its setting. Measured, that work was 0.4 seconds in every engine. The rest was WebKit's own: for a radio button with a `name` that is in no document it looks at every node around it, each time the button or something that holds it is put into something else, and a drawing is built from the leaves up. [CONFORMANCE.md](CONFORMANCE.md), "A radio button with a name, outside the document", has the plain page that shows it and the times. D62 leaves a browser its own ways and writes them down. This is none that a person chooses or gets used to: an agent could hold a tab for most of a minute inside every limit.
+
+| Question | Decision |
+|---|---|
+| The name of a radio button | `nameLater` takes it away and gives it back in a microtask: when the drawing is done, as a report is made then. By then the drawing is in the document. The same in every engine (D62) |
+| In the Basic Catalog | The view of the ChoicePicker gives the name as before, and `nameLater` is the `ref` of the button: no button has a name while anything is built |
+| In every compiled component | The renderer calls it for each radio button with a name when the view has made its element (`compiled.ts`). A view of an own catalog is written as before, and what is around its component is built without names |
+| A button that a server drew | Is in the document and is not touched, so the takeover writes nothing more |
+| A list of rows in a setting, written out by the agent | Its length says how many rows it will be. Where they find no room, the setting is refused before anything is made of it, with the report that it would get afterwards: `RenderContext.prop` and `bind` take `rows` for that, and a compiled view says it by itself. Before, some 250 rows of a drawing resolved their thousand options first, and what came after them in that drawing had no work left |
+| What it costs | 51 bytes gzip for the names, 39 of them for the Basic Catalog, and 64 for the list, of the page with everything. No limit moved |
+
+- **Measured in WebKit:** the list above 1.5 seconds, and one choice of 10,000 options 0.3 where it took 12.3. The same list with a component of an own catalog 2.0 where it took 69.8. Chromium and Firefox are no slower.
+- **Not taken.** The renderer alone, without the `ref` in the ChoicePicker: a view puts its own list together before the renderer sees it, so one choice of 10,000 options still took 3.8 seconds. The frame into the document before its content: the levels below it are built outside all the same, and it saved nothing that could be measured. A lower limit, or a limit on time: a bound counts things ([SECURITY.md](SECURITY.md) section 6).
+- **Not repaired: a second cost of WebKit's own.** Once a WebKit has shown its own message about a field, a group of thousands of radio buttons is slow in every later page, however the buttons come into the group: 3,000 take half a minute in a plain page ([CONFORMANCE.md](CONFORMANCE.md), "A group of radio buttons after WebKit's own message"). The form for a question shows that message for half a date. A way around it would be a choice of many options that is no group of radio buttons for the browser, or fewer options: neither is decided here. `bounds.spec.ts` has a browser of its own, so that a whole run in WebKit does not depend on which tests came before.
+- **Cost if wrong.** Until the microtask a radio button has an empty `name`: a script of the application that reads the fields of a surface in the turn in which they were drawn finds no group. A page that draws into something that it has not put into the document yet gets the names there, and WebKit looks once when it is put in. One component of an own catalog with 10,000 named radio buttons takes 4.2 seconds to build in WebKit, where it took 23.8.
+
 **D27. The application's data has one place, `/app`, and the model gets its shape.** In the study of FORMA-464, retyped data made most of the answers that were no JSON, and answers that only bound to it were all valid and 37% shorter. There the model also read the values. Here it does not. One fixed name needs no record of who wrote what, also when a surface is changed later.
 
 **D53. What a model draws is measured on recorded answers, against what each request is owed (FORMA-515, gate G6).** A replay of recorded answers shows a change in our checks. It does not show whether a screen is what was asked for, nor what a change of the instructions does. [`evals/agent-ui`](../../../evals/agent-ui/README.md) has forty requests, the answers of three models, and the bar.
@@ -2076,47 +2092,47 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 
 | Group | In the proof | Allowance, gzip | Built |
 |---|---|---|---|
-| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300** | **14,047**, with every family but reasoning and subagents |
-| Transport, stop, timeouts, framing, limits, client | 4,695 | 2,400 | 3,106 |
-| Enforcement, its table for every event type, and the checker | 4,222. The generated table with `check.ts` is 8,576, and 2,470 gzip | 2,600 | 2,690 |
-| Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700 | 1,630 |
-| `chunks.ts` | new | 600 | 640 |
-| `json-patch.ts` | 3,635 | 1,500 | 823 |
-| `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500 | 1,600 |
-| `tools()`, the registry, consent, `parameters.ts` | new | 1,000 | 3,373: `families/tools.ts` 1,383, `tools.ts` 1,308, `parameters.ts` 619 |
-| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800** | **16,883** |
-| JSON, pointer, data model | 4,081 | 1,600 | 1,629 |
-| Surface, component model, processor, catalog, the older keys | 6,702 | 3,000 | 3,373 |
-| `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message table and the checker | new | 3,600 | 7,492: the tree of `topology.ts` 3,217, `check.ts` 2,564, the checker 747, and the table |
-| Dynamic values, expressions, `functions.ts`, actions, `coerce.ts`, `address.ts` | 1,988 | 3,400 | 3,777 |
-| Reports, capabilities, metadata | 304 | 1,200 | 669 |
-| **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** | **18,934** |
-| Kernel, context, `media.ts`, child lists, mount | 5,946 | 4,000 | 9,238, with the flag that tells a Text that it stands in a Button (FORMA-622), binding and checks, which are in `context.ts`, the key hint in `children.ts` (886), the bounds (707) and the dialogs (1,185) |
-| `compiled.ts`, `values.ts`, `gestures.ts`, `parts.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600 | 3,289, with the language and the time zone for a function of `derive` (21, FORMA-604), the handlers and the editing rule |
-| Accessibility, focus, fallbacks, statuses; and binding, checks and the editing rule | new | 2,500 | 6,233: `accessibility.ts` 2,127, `announce.ts` 1,817, `focus.ts` 1,249, and fallbacks, statuses and the words the rest |
-| **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** | **11,793** |
-| Tables for 18 components and 14 functions, and the catalog | new. 1,861 gzip as generated | 1,900 | 3,078 |
-| Display set | 1 of its 6 is in the proof | 2,200 | 3,398. Most of it is the Text that draws Markdown: `markdown.ts` 1,638 and `rich-text.ts` 582, which every page with the Basic Catalog has since FORMA-622 (section 9.4). The default icons are 1,860 more, loaded with the first icon |
-| Layout set | 4 of its 6 | 3,100 | 727. What they need of the renderer is in the row of the kernel: `openDialog`, a trigger that is no button, the key hint |
-| Choice inputs | 1 of its 4 | 2,200 | 1,428 |
-| Text inputs | new | 1,700 | 1,734 |
-| The 14 functions | new | 1,200 | 1,310, all of it `functions.ts`. What reads a pattern, `regex.ts`, was 2,676 here, and what writes a date, `date.ts`, 938. A page loads each with its first use: 2,823 and 1,289 bytes gzip as files of their own (FORMA-616 and FORMA-622, sections 9.3 and 9.4) |
+| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300** | **14,057**, with every family but reasoning and subagents |
+| Transport, stop, timeouts, framing, limits, client | 4,695 | 2,400 | 3,107 |
+| Enforcement, its table for every event type, and the checker | 4,222. The generated table with `check.ts` is 8,576, and 2,470 gzip | 2,600 | 2,689 |
+| Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700 | 1,629 |
+| `chunks.ts` | new | 600 | 639 |
+| `json-patch.ts` | 3,635 | 1,500 | 825 |
+| `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500 | 1,599 |
+| `tools()`, the registry, consent, `parameters.ts` | new | 1,000 | 3,384: `families/tools.ts` 1,387, `tools.ts` 1,312, `parameters.ts` 617 |
+| **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800** | **16,867** |
+| JSON, pointer, data model | 4,081 | 1,600 | 1,630 |
+| Surface, component model, processor, catalog, the older keys | 6,702 | 3,000 | 3,364 |
+| `check.ts`, `topology.ts`, `validation.ts`, `limits.ts`, the message table and the checker | new | 3,600 | 7,481: the tree of `topology.ts` 3,204, `check.ts` 2,568, the checker 747, and the table |
+| Dynamic values, expressions, `functions.ts`, actions, `coerce.ts`, `address.ts` | 1,988 | 3,400 | 3,758 |
+| Reports, capabilities, metadata | 304 | 1,200 | 670 |
+| **`@getforma/a2ui`, renderer** | **5,946**; engine and renderer together are 7,032 gzip | **8,100** | **19,051** |
+| Kernel, context, `media.ts`, child lists, mount | 5,946 | 4,000 | 9,320, with the flag that tells a Text that it stands in a Button (FORMA-622), binding and checks, which are in `context.ts`, the key hint in `children.ts` (876), the bounds (709) and the dialogs (1,187) |
+| `compiled.ts`, `values.ts`, `gestures.ts`, `parts.ts` | new. 4,119 and 2,093 gzip in the prototype of D23, with its own checks, event lookup and editing rule | 1,600 | 3,315, with the language and the time zone for a function of `derive` (21, FORMA-604), the handlers and the editing rule |
+| Accessibility, focus, fallbacks, statuses; and binding, checks and the editing rule | new | 2,500 | 6,224: `accessibility.ts` 2,134, `announce.ts` 1,807, `focus.ts` 1,247, and fallbacks, statuses and the words the rest |
+| **`@getforma/a2ui/basic`** | **1,084 and 604**, for 6 components | **12,300** | **11,795** |
+| Tables for 18 components and 14 functions, and the catalog | new. 1,861 gzip as generated | 1,900 | 3,091 |
+| Display set | 1 of its 6 is in the proof | 2,200 | 3,397. Most of it is the Text that draws Markdown: `markdown.ts` 1,643 and `rich-text.ts` 583, which every page with the Basic Catalog has since FORMA-622 (section 9.4). The default icons are 1,860 more, loaded with the first icon |
+| Layout set | 4 of its 6 | 3,100 | 724. What they need of the renderer is in the row of the kernel: `openDialog`, a trigger that is no button, the key hint |
+| Choice inputs | 1 of its 4 | 2,200 | 1,436 |
+| Text inputs | new | 1,700 | 1,737 |
+| The 14 functions | new | 1,200 | 1,318, all of it `functions.ts`. What reads a pattern, `regex.ts`, was 2,676 here, and what writes a date, `date.ts`, 938. A page loads each with its first use: 2,823 and 1,289 bytes gzip as files of their own (FORMA-616 and FORMA-622, sections 9.3 and 9.4) |
 | **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** | **3,205**. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |
-| **`@getforma/a2ui/approvals`** | new. Not in the plan, and not in the total | **4,700** of its own | 4,607 added to a page that has everything else. The gate measures that difference. A page loads them with its first question (section 9.4) |
-| **Reserve** | | **21,000**: 500 of the first plan, and the 20,500 by which the ceiling was raised on 2026-12-24 | 2,427 are left. FORMA-616 left 2,302 (section 9.3), where 2 were left before it. FORMA-622 gave back 603: it took the reader of Markdown into every page and what writes a date out of it (section 9.4). FORMA-534 took 204 for what Firefox and WebKit needed (D62): in the Basic Catalog the keys of a slider without steps and a date whose parts stay, in the renderer a field that knows that the focus is within it. The review of the sixth pull request took 134, and FORMA-598, 603 and 615 took 120. The groups above took the rest, each over its line, and FORMA-511 took 191 for the takeover of a server's drawing |
-| **Total** | **38,506 and 13,309** | **68,500** | **66,073** |
+| **`@getforma/a2ui/approvals`** | new. Not in the plan, and not in the total | **4,700** of its own | 4,591 added to a page that has everything else. The gate measures that difference. A page loads them with its first question (section 9.4) |
+| **Reserve** | | **21,000**: 500 of the first plan, and the 20,500 by which the ceiling was raised on 2026-12-24 | 2,312 are left. FORMA-616 left 2,302 (section 9.3), where 2 were left before it. FORMA-622 gave back 603: it took the reader of Markdown into every page and what writes a date out of it (section 9.4). FORMA-534 took 204 for what Firefox and WebKit needed (D62): in the Basic Catalog the keys of a slider without steps and a date whose parts stay, in the renderer a field that knows that the focus is within it. The review of the sixth pull request took 134, and FORMA-598, 603 and 615 took 120. FORMA-630 took 115: 51 for the name of a radio button, which comes when its drawing is done, and 64 for a list that finds no room and is not resolved (D64). The groups above took the rest, each over its line, and FORMA-511 took 191 for the takeover of a server's drawing |
+| **Total** | **38,506 and 13,309** | **68,500** | **66,188** |
 
-- `node scripts/agent-ui-size-where.mjs` prints the "Built" column, groups and rows, and with `--modules` every module. A compressor shares what repeats, so the rows of a group do not add up to the group. The five groups add up to 64,862, about 700 less than the page as the script cuts it, which is 40 bytes larger than the gate's. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
+- `node scripts/agent-ui-size-where.mjs` prints the "Built" column, groups and rows, and with `--modules` every module. A compressor shares what repeats, so the rows of a group do not add up to the group. The five groups add up to 64,975, about 700 less than the page as the script cuts it, which is 40 bytes larger than the gate's. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
 - What a page loads later is not in its size. Four things are files of their own behind an `import()`: a catalog's document, the default icons, what reads a pattern (section 9.3) and what writes a date (section 9.4).
 - The bounds of FORMA-565 cost 1,831 bytes gzip on the page of the gate, most of them in the renderer.
 - The members of `RenderContext` that FORMA-488 added cost every page that draws, whether it uses them or not. With what only they reach: `checks` 305, `media` 270 with the address rule, `bind` 240.
 - A page that names only `text()`, `steps()` and `activities()` has its own line: 9,900 bytes gzip for `@getforma/ag-ui`. It was 9,800, the sum of the five rows it loads, while a page put these parts together itself. Since `conversation` is the way in (D55) they are in its measure, and this line is for the few pages that go without it. The proof's consumer, which does that much with 14 event types and no chunks, is 6,393. FORMA-470's size test holds the line: `packages/ag-ui/tests/size.test.ts`. Built: 9,805, which leaves 95.
 - The gate is the one ceiling, plus a ratchet per entry: growth fails until the pull request accepts it with `--write` (FORMA-459). The lines above are for planning: a module may pass its line while its group holds.
 - A group takes from the reserve only with a note in the pull request that does it.
-- Gate G3 (FORMA-499) passed with this ceiling and left it as it is. A page with everything is less than a third of that of the official renderer for Lit, as the [benchmark](../../../bench/agent-ui/README.md) measures it. What comes next, such as reasoning and subagents, has the 2,427 bytes that are left (section 9.4) and what it can take out.
+- Gate G3 (FORMA-499) passed with this ceiling and left it as it is. A page with everything is less than a third of that of the official renderer for Lit, as the [benchmark](../../../bench/agent-ui/README.md) measures it. What comes next, such as reasoning and subagents, has the 2,312 bytes that are left (section 9.4) and what it can take out.
 - `./approvals` may add 4,700 bytes gzip to the page that has everything else, and adds 4,610 (its measure moves by about 30 with changes elsewhere, because the two share chunks) (`ADDED_ENTRIES` in `scripts/agent-ui-size.mjs`).
-- `@getforma/a2ui-data` may add 3,500 bytes gzip to the page that has everything else, and adds 2,958 (`ADDED_ENTRIES`, D54). Its stylesheet has a ratchet of its own: 2,498 gzip. What every catalog gained with it took 21 bytes of the reserve.
-- `./adopt` may add 2,100 bytes gzip to the page that has everything else, and adds 2,020 (`ADDED_ENTRIES`, [SSR.md](SSR.md) section 8): 1,572 as FORMA-511 built it, the two things of D50, and `hydrateWhenReady` (FORMA-616), which took 40. FORMA-534 changed nothing of it but one word, and the measure moved by 12 with the renderer around it. It moved by 39 when what writes a date left the page (FORMA-622): the two shared repeats, and a compressor counts those to whoever comes second. So it was 2,000 before, and its own code is what it was. A page that does not import it pays 191 bytes gzip for what makes the takeover possible, from the reserve. Each part measured alone: the late functions in the engine and in a binding 71, the kernel's second look at what a server left out 68, the frame that `mount.ts` takes in place of making one 44, the bridge's `served` 18, and the mark of a component without a view 12.
+- `@getforma/a2ui-data` may add 3,500 bytes gzip to the page that has everything else, and adds 2,962 (`ADDED_ENTRIES`, D54). Its stylesheet has a ratchet of its own: 2,498 gzip. What every catalog gained with it took 21 bytes of the reserve.
+- `./adopt` may add 2,100 bytes gzip to the page that has everything else, and adds 1,998 (`ADDED_ENTRIES`, [SSR.md](SSR.md) section 8): 1,572 as FORMA-511 built it, the two things of D50, and `hydrateWhenReady` (FORMA-616), which took 40. FORMA-534 changed nothing of it but one word, and the measure moved by 12 with the renderer around it. It moved by 39 when what writes a date left the page (FORMA-622): the two shared repeats, and a compressor counts those to whoever comes second. So it was 2,000 before, and its own code is what it was. A page that does not import it pays 191 bytes gzip for what makes the takeover possible, from the reserve. Each part measured alone: the late functions in the engine and in a binding 71, the kernel's second look at what a server left out 68, the frame that `mount.ts` takes in place of making one 44, the bridge's `served` 18, and the mark of a component without a view 12.
 - `./conversation` may add 3,700 bytes gzip to the page that has everything else, and adds 3,494 (`ADDED_ENTRIES`, D55). It was 2,800 and 2,792 until a review of the whole branch: a question that takes no press at once and says when its time is over, sentences and a question that come into view, the focus that goes to it and back, and the three options of the engine were 600 of the rest, and how long to wait, which `tellPerson` says (FORMA-615), the other 120. On a page that has the same parts by hand `conversation` alone is 1,870, `tellPerson` 1,100, `askYesOrNo` 570, and `pageTools` 1,538 on a page that calls it. A page that does not import the entry pays nothing: the page of the gate is byte for byte what it was.
 
 ### 9.1 What the ceiling of 48,000 left
