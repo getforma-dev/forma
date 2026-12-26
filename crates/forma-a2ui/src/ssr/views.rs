@@ -78,6 +78,11 @@ pub(super) struct Compiled {
     pub(super) root: Facts,
     /// The element that the view marks as its control, if it marks one.
     pub(super) control: Option<Facts>,
+    /// The text settings that are read as Markdown, each with the slots that the view shows it in: `markdown` of the
+    /// notes. Empty for a page that shows the texts as they are written.
+    pub(super) markdown: Vec<(String, Vec<u16>)>,
+    /// Its children stand where HTML takes no block: `phrasing` of the notes.
+    pub(super) phrasing: bool,
 }
 
 /// A child position of a view.
@@ -202,6 +207,19 @@ impl Views {
     pub fn catalog_id(&self) -> &str {
         self.catalog.id()
     }
+
+    /// For a page that shows the texts of `component` as they are written, with their `#` and `*`: one that gives the
+    /// Text of the Basic Catalog the `plainText` of `@getforma/a2ui/basic`. The server then writes them so too.
+    ///
+    /// Without it such a page does not keep the HTML of a text with a heading, a list or emphasis in it: it draws the
+    /// surface itself. A name that the catalog does not have changes nothing.
+    #[must_use]
+    pub fn plain(mut self, component: &str) -> Self {
+        if let Some(View::Compiled(compiled)) = self.views.get_mut(component) {
+            compiled.markdown.clear();
+        }
+        self
+    }
 }
 
 fn compiled(
@@ -285,6 +303,7 @@ fn compiled(
             ));
         }
     }
+    let markdown = markdown(&module, &shape, notes, &all)?;
     Ok(Compiled {
         module,
         shape,
@@ -294,7 +313,86 @@ fn compiled(
         positions,
         root,
         control,
+        markdown,
+        phrasing: notes.get("phrasing") == Some(&Value::Bool(true)),
     })
+}
+
+/// The settings that the notes call Markdown, each with the slots of the places where the view shows it as a text.
+///
+/// A server writes headings, lists and paragraphs there. So each has to be a plain text, has to stand where a browser
+/// leaves such elements as they are written, and may be bound to no attribute: an attribute holds the text as it was
+/// sent, and the slot may hold the words of one paragraph.
+fn markdown(
+    module: &IrModule,
+    shape: &Shape,
+    notes: &Value,
+    all: &[MarkupElement<'_>],
+) -> Result<Vec<(String, Vec<u16>)>, String> {
+    let Some(names) = notes.get("markdown") else {
+        return Ok(Vec::new());
+    };
+    let names = names
+        .as_array()
+        .ok_or("the notes for the server name its Markdown as something else than a list")?;
+    let places = text_slots(module).map_err(|error| format!("its view cannot be read. {error}"))?;
+    let mut found = Vec::new();
+    for name in names {
+        let name = name
+            .as_str()
+            .ok_or("the notes for the server name its Markdown as something else than texts")?;
+        let is_plain_text = shape.settings.iter().any(|setting| {
+            let any_text = matches!(
+                setting.named.kind,
+                Declared::Text {
+                    pattern: None,
+                    uri: false,
+                    media: false
+                }
+            );
+            setting.named.name == name && setting.source == Source::Own(false) && any_text
+        });
+        if !is_plain_text {
+            return Err(format!(
+                "the notes say that {name:?} is Markdown, and it is no text setting that takes any text"
+            ));
+        }
+        let mut slots = Vec::new();
+        for place in places.iter().filter(|place| place.source == [name]) {
+            if let Some(around) = moved_in(&place.ancestors) {
+                return Err(format!(
+                    "its view shows {name:?} inside a {around}, where a browser does not leave a heading or a list, and the notes say that it is Markdown"
+                ));
+            }
+            // A heading ends the heading that it is written in.
+            let parent = place.ancestors.last().map(|tag| tag.to_ascii_lowercase());
+            let is_heading = |tag: &String| matches!(tag.as_bytes(), [b'h', b'1'..=b'6']);
+            if let Some(parent) = parent.filter(is_heading) {
+                return Err(format!(
+                    "its view shows {name:?} in a {parent}, where a browser does not leave a heading, and the notes say that it is Markdown"
+                ));
+            }
+            if !slots.contains(&place.slot_id) {
+                slots.push(place.slot_id);
+            }
+        }
+        if slots.is_empty() {
+            return Err(format!(
+                "the notes say that {name:?} is Markdown, and its view shows it nowhere as a text of its own"
+            ));
+        }
+        if let Some((attribute, _)) = all
+            .iter()
+            .flat_map(|element| &element.bound)
+            .find(|(_, slot)| slots.contains(slot))
+        {
+            return Err(format!(
+                "its view binds the attribute {attribute:?} to {name:?}, and the notes say that it is Markdown"
+            ));
+        }
+        found.push((name.to_owned(), slots));
+    }
+    Ok(found)
 }
 
 fn is_marked(element: &MarkupElement<'_>) -> bool {

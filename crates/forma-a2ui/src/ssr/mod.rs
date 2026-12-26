@@ -13,6 +13,7 @@
 //! | `draw.rs` | The tree: keys, rows of templates, values, DOM ids |
 //! | `accessibility.rs` | What `@accessibility` adds |
 //! | `address.rs` | Which address of media may stand in HTML |
+//! | `text.rs` | What stands in the place of a text that is read as Markdown |
 //!
 //! ```
 //! use std::sync::Arc;
@@ -63,6 +64,7 @@ mod accessibility;
 mod address;
 mod draw;
 mod settings;
+mod text;
 mod views;
 
 use std::fmt;
@@ -73,6 +75,7 @@ use forma_ir::{escape_attribute, escape_text, walk_children, ArrangementLimits, 
 use serde::Serialize;
 use serde_json::Value;
 
+pub use text::markdown_drawn;
 pub use views::{ViewError, Views};
 
 use crate::check::{Problem, Scope};

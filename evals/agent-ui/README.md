@@ -90,7 +90,7 @@ The kinds of control are `button`, `tab`, `field`, `switch`, `choice`, `slider`,
 | `off` | It cannot be pressed at first |
 | `sends` | A press sends an event or opens an address. A call of any other function does nothing, and so does an address that a page refuses. With `event`, an event of that name. With `with`, its context has each entry, a path replaced by what the data holds there |
 
-**It is read from the page, not from the messages.** `forma_a2ui::ssr` writes the surface as HTML, with the compiled views that a server draws with, and the checks read that. A valid answer whose components show nothing has nothing to read, and fails. Words are compared without regard to capitals, to the signs of Markdown and to the zeros that end a decimal, and a number is never found inside a longer one.
+**It is read from the page, not from the messages.** `forma_a2ui::ssr` writes the surface as HTML, with the compiled views that a server draws with, and the checks read that. A valid answer whose components show nothing has nothing to read, and fails. A text that a model wrote as Markdown stands there as its elements (FORMA-622), so a heading is read without its signs, and an item of an ordered list with its number, which a browser draws and no text holds. Words are compared without regard to capitals, to the signs of Markdown and to the zeros that end a decimal, and a number is never found inside a longer one.
 
 A server writes what a page shows at first. A person gets to more than that, so the surface is laid open before it is drawn:
 

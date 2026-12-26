@@ -13,6 +13,8 @@ mod hostile;
 mod startup;
 #[path = "ssr/support.rs"]
 mod support;
+#[path = "ssr/text.rs"]
+mod text;
 
 use forma_a2ui::agui::PageSurfaces;
 use forma_a2ui::eval::COMPUTED;
