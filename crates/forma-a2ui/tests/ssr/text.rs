@@ -412,7 +412,7 @@ fn refusal(views: Result<Views, Vec<ViewError>>) -> String {
 }
 
 #[test]
-fn a_catalog_of_an_application_says_it_of_a_setting_of_its_own() {
+fn the_note_alone_says_which_setting_of_a_catalog_is_markdown() {
     let catalog = notes();
     let views = noted(json!(["body"]), note_view(&["article", "div"], &[], true))
         .unwrap_or_else(|errors| panic!("{errors:#?}"));
@@ -483,6 +483,13 @@ fn a_note_on_markdown_that_a_server_cannot_keep_is_refused_at_startup() {
         assert_eq!(
             refusal(noted(json!(["body"]), note_view(&["div", inside, "span"], &[], true))),
             format!("Note: its view shows \"body\" inside a {inside}, where a browser does not leave a heading or a list, and the notes say that it is Markdown")
+        );
+    }
+    // Also where the button is not the element right around it.
+    for around in [&["div", "button"][..], &["BUTTON", "span"]] {
+        assert_eq!(
+            refusal(noted(json!(["body"]), note_view(around, &[], true))),
+            "Note: its view shows \"body\" inside a button, which takes no heading and no list, and the notes say that it is Markdown"
         );
     }
     for heading in ["h1", "H3", "h6"] {

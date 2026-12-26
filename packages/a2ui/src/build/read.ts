@@ -147,7 +147,7 @@ function viewsIn(folder: string): Views {
 }
 
 function readComponent(name: string, schema: RawSchema, notes: Drawing, model: Model, declaredAt: Trace, views: Views, ticket: string | undefined): ReadComponent {
-  const { keys = {}, state = {}, derive = {}, browserOnly = false, markdown = [], phrasing = false } = notes;
+  const { keys = {}, state = {}, derive = {}, browserOnly = false, phrasing = false } = notes;
   const refuse = (message: string, at: Trace = declaredAt): never => { throw new CatalogError(`${name}: ${message}`, at); };
 
   const checks = (schema.allOf ?? []).some(part => part.$ref?.endsWith('/Checkable') === true);
@@ -165,7 +165,6 @@ function readComponent(name: string, schema: RawSchema, notes: Drawing, model: M
   const settings: Setting[] = [];
   const keyed = new Set<string>();
   if (browserOnly && Object.keys({ ...state, ...derive }).length > 0) refuse('a browserOnly component draws itself. It takes no state and no derived value');
-  if (browserOnly && markdown.length > 0) refuse('a browserOnly component draws itself, and no server writes its Markdown. Take markdown away');
   if (!browserOnly) {
     const reader = new ValueReader(model, keys, keyed, refuse);
     for (const field of model.properties({ kind: 'ref', name: `${name}Component` })) {
@@ -179,8 +178,6 @@ function readComponent(name: string, schema: RawSchema, notes: Drawing, model: M
       }
     }
     for (const list of Object.keys(keys)) if (!keyed.has(list)) refuse(`keys names "${list}", which is not a list of objects. There is ${names([...keyed].sort())}`);
-    const texts = settings.filter(({ type, inside }) => type.kind === 'string' && type.values === undefined && type.role === undefined && inside === undefined).map(each => each.name);
-    for (const each of markdown) if (!texts.includes(each)) refuse(`markdown names "${each}", which is not a text setting. There is ${names(texts)}`);
   }
 
   const sources = new Map<string, Source>([
@@ -219,7 +216,7 @@ function readComponent(name: string, schema: RawSchema, notes: Drawing, model: M
     drawing: browserOnly ? { browserOnly, ...(phrasing && { phrasing }) } : {
       ...(Object.keys(keys).length > 0 && { keys }), ...(Object.keys(state).length > 0 && { state }),
       ...(derived.length > 0 && { derive: Object.fromEntries(Object.entries(derive).map(([target, rule]) => [target, ruleData(rule)])) }),
-      ...(markdown.length > 0 && { markdown }), ...(phrasing && { phrasing }),
+      ...(phrasing && { phrasing }),
     },
     allowedParents: limitOf(schema, 'allowedParents'), allowedChildren: limitOf(schema, 'allowedChildren'),
   };

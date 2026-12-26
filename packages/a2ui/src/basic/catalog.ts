@@ -35,8 +35,6 @@ export default fromDocument(document, {
   Image: { derive: { alt: inPage('') } },
   Modal: { state: { open: false, title: '' } },
   Slider: { derive: { step: inPage('any'), empty: inPage(false), said: inPage('') } },
-  // The standard has no heading: an agent writes one as Markdown.
-  Text: { markdown: ['text'] },
   Tabs: {
     keys: { tabs: '@index' }, state: { open: '0' },
     derive: {

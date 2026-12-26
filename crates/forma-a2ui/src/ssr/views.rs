@@ -364,6 +364,17 @@ fn markdown(
                     "its view shows {name:?} inside a {around}, where a browser does not leave a heading or a list, and the notes say that it is Markdown"
                 ));
             }
+            // A parser leaves a heading in a button as it is. But HTML allows none there, and a screen reader says the
+            // words of a button as one name.
+            if place
+                .ancestors
+                .iter()
+                .any(|tag| tag.eq_ignore_ascii_case("button"))
+            {
+                return Err(format!(
+                    "its view shows {name:?} inside a button, which takes no heading and no list, and the notes say that it is Markdown"
+                ));
+            }
             // A heading ends the heading that it is written in.
             let parent = place.ancestors.last().map(|tag| tag.to_ascii_lowercase());
             let is_heading = |tag: &String| matches!(tag.as_bytes(), [b'h', b'1'..=b'6']);
