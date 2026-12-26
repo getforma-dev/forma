@@ -1,9 +1,14 @@
 //! The one tool a model is offered, with a JSON Schema made from the catalog's document.
 //!
-//! The schema says which messages, components and settings there are, and leaves the sentences about
-//! them to the catalog's instructions. It is a guide for the model and never the judge: wherever JSON
-//! Schema has a rule that providers read differently, the schema takes more than the catalog does, and
-//! [`Validator`](crate::Validator) refuses the rest.
+//! The tool is flat: the components and the data of one surface, and nothing around them. The application
+//! writes the messages of the standard, so a model has no place to name a surface or a catalog. A request
+//! offers one of two forms, for a surface that is not there yet and for one that is up.
+//!
+//! By default the schema names each component and leaves its settings to the catalog's instructions,
+//! which say the same. [`ModelKit::whole_schema`](super::ModelKit::whole_schema) writes every setting out.
+//! Either is a guide for the model and never the judge: wherever JSON Schema has a rule that providers
+//! read differently, the schema takes more than the catalog does, and [`Validator`](crate::Validator)
+//! refuses the rest.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -11,17 +16,19 @@ use std::fmt;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
+use super::answer::{COMPONENTS, DATA_MODEL, UPDATES};
 use crate::catalog::Catalog;
 use crate::evaluator::{COMMON_TYPES, REFERENCES};
 use crate::generated::check::{JsonType, Node, Property};
 use crate::generated::schema::{place, FUNCTION_CALL, SCHEMA};
 use crate::types::FunctionDefinitionAllowedCallers;
-use crate::PROTOCOL_VERSION;
 
 /// The tool a model draws with.
 pub(super) const TOOL: &str = "draw_surface";
 
-const DESCRIPTION: &str = "Draws or changes one screen. The messages are checked, and either all of them are drawn or none.";
+const NEW: &str = "Draws a new screen. It is checked, and either all of it is drawn or nothing.";
+const CHANGE: &str =
+    "Changes the screen that is up. It is checked, and either all of it is drawn or nothing.";
 
 /// The keywords that are copied. Of the rest, `oneOf` becomes `anyOf`, `allOf` is folded into the
 /// schema it stands in, and `not`, `if`, `then` and `else` are left to the check.
@@ -56,7 +63,9 @@ pub struct ToolDefinition {
     pub name: &'static str,
     /// What the tool does, for the model.
     pub description: &'static str,
-    /// The JSON Schema (2020-12) of the arguments: `{"messages": [...]}`. Its references lead to its own `$defs`.
+    /// The JSON Schema (2020-12) of the arguments: `{"components": [...], "dataModel": {...}}` for a new
+    /// surface, `{"components": [...], "updateDataModel": [...]}` for one that is up. Its references lead
+    /// to its own `$defs`.
     pub parameters: Value,
 }
 
@@ -66,66 +75,71 @@ impl fmt::Debug for ToolDefinition {
     }
 }
 
-impl ToolDefinition {
-    /// The document is the one `catalog` was read from.
-    pub(super) fn new(document: &Value, catalog: &Catalog) -> Self {
-        let mut schemas = Schemas {
-            document,
-            catalog,
-            definitions: BTreeMap::new(),
-            waiting: Vec::new(),
-        };
-        let components = catalog.components().keys();
-        let components: Vec<Value> = components.map(|name| schemas.component(name)).collect();
-        schemas
-            .definitions
-            .insert("Component".to_owned(), json!({ "anyOf": components }));
-        while let Some((key, reference)) = schemas.waiting.pop() {
-            let schema = schemas.definition(&reference);
-            schemas.definitions.insert(key, schema);
+/// The tool for a surface that is not there yet, and the one for a surface that is up. The document is the
+/// one `catalog` was read from. `whole` writes out every setting of every component.
+pub(super) fn tools(document: &Value, catalog: &Catalog, whole: bool) -> [ToolDefinition; 2] {
+    let definitions = if whole {
+        definitions(document, catalog)
+    } else {
+        // Each component by its name. Its settings are in the instructions.
+        let names: Vec<&String> = catalog.components().keys().collect();
+        let named = json!({ "id": { "type": "string" }, "component": { "enum": names } });
+        let component =
+            json!({ "type": "object", "properties": named, "required": ["id", "component"] });
+        BTreeMap::from([("Component".to_owned(), component)])
+    };
+    let list = json!({ "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Component" } });
+    let write = object(
+        json!({ "path": { "type": "string" }, "value": {} }),
+        &["path", "value"],
+    );
+    let writes = json!({ "type": "array", "minItems": 1, "items": write });
+    let form = |description, properties: Value, required: &[&str]| {
+        let mut parameters = object(properties, required);
+        if required.is_empty() {
+            parameters
+                .as_object_mut()
+                .map(|schema| schema.remove("required"));
         }
-
-        let list =
-            json!({ "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Component" } });
-        let text = json!({ "type": "string" });
-        let messages = [
-            message(
-                "createSurface",
-                json!({ "surfaceId": text, "catalogId": { "const": catalog.id() }, "components": list, "dataModel": { "type": "object" } }),
-                &["surfaceId", "catalogId"],
-            ),
-            message(
-                "updateComponents",
-                json!({ "surfaceId": text, "components": list }),
-                &["surfaceId", "components"],
-            ),
-            message(
-                "updateDataModel",
-                json!({ "surfaceId": text, "path": text, "value": {} }),
-                &["surfaceId", "value"],
-            ),
-        ];
-        let mut parameters = object(
-            json!({ "messages": { "type": "array", "minItems": 1, "items": { "anyOf": messages } } }),
-            &["messages"],
-        );
-        parameters["$defs"] = json!(schemas.definitions);
-        Self {
+        parameters["$defs"] = json!(definitions);
+        ToolDefinition {
             name: TOOL,
-            description: DESCRIPTION,
+            description,
             parameters,
         }
+    };
+    [
+        form(
+            NEW,
+            json!({ COMPONENTS: list, DATA_MODEL: { "type": "object" } }),
+            &[COMPONENTS],
+        ),
+        form(CHANGE, json!({ COMPONENTS: list, UPDATES: writes }), &[]),
+    ]
+}
+
+/// Every component with its settings, and the types they refer to, by the names they have under `$defs`.
+fn definitions(document: &Value, catalog: &Catalog) -> BTreeMap<String, Value> {
+    let mut schemas = Schemas {
+        document,
+        catalog,
+        definitions: BTreeMap::new(),
+        waiting: Vec::new(),
+    };
+    let components = catalog.components().keys();
+    let components: Vec<Value> = components.map(|name| schemas.component(name)).collect();
+    schemas
+        .definitions
+        .insert("Component".to_owned(), json!({ "anyOf": components }));
+    while let Some((key, reference)) = schemas.waiting.pop() {
+        let schema = schemas.definition(&reference);
+        schemas.definitions.insert(key, schema);
     }
+    schemas.definitions
 }
 
 fn object(properties: Value, required: &[&str]) -> Value {
     json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false })
-}
-
-fn message(kind: &str, body: Value, required: &[&str]) -> Value {
-    let properties =
-        json!({ "version": { "const": PROTOCOL_VERSION }, kind: object(body, required) });
-    object(properties, &["version", kind])
 }
 
 struct Schemas<'a> {

@@ -13,6 +13,10 @@ use forma_a2ui::agent::{
 use forma_a2ui::{ValidationConfig, Validator};
 use serde_json::{json, Value};
 
+#[path = "support/flat.rs"]
+mod support;
+use support::flat;
+
 const BASIC: &str = include_str!("../../../packages/a2ui/src/generated/basic-instructions.md");
 
 fn read(path: &str) -> String {
@@ -71,11 +75,14 @@ fn replay() -> Vec<Run> {
         let surface = after.split('"').nth(1).expect("its id");
         let model = Recorded::new(replies.iter().map(|reply| {
             let count = |key: &str| reply[key].as_u64().expect("a count");
+            // The study asked for the messages of the standard. The kit writes those itself now, so each
+            // answer goes in without them: its components and its data, and what else the model put beside.
             let messages = reply["messages"].as_str().expect("text");
+            let messages = serde_json::from_str(messages).expect("every answer here is JSON");
             Reply {
                 calls: vec![ToolCall {
                     name: "draw_surface".to_owned(),
-                    arguments: format!("{{\"messages\": {messages}}}"),
+                    arguments: flat(&messages).to_string(),
                 }],
                 cut_off: false,
                 usage: Usage::new(Some(count("tokensIn")), Some(count("tokensOut")))
@@ -180,30 +187,74 @@ fn an_answer_that_is_refused_never_leaves_the_loop() {
 /// A schema that refuses what the catalog takes would steer a model away from valid screens.
 #[test]
 fn the_tools_schema_takes_every_answer_that_was_drawn() {
-    let kit = kit();
-    let schema = &kit.tool().parameters;
-    let refused =
-        |messages: Value| !fits(schema, &json!({ "messages": messages }), &schema["$defs"]);
+    let whole = kit().whole_schema();
+    let short = kit();
+    // The form for a new surface, or the one for a surface that is up.
+    let refused = |kit: &ModelKit, answer: &Value| {
+        let up = answer.get("updateDataModel").is_some();
+        let schema = &kit.tools()[usize::from(up)].parameters;
+        !fits(schema, answer, &schema["$defs"])
+    };
     let runs = replay();
     let drawn: Vec<&Run> = runs.iter().filter(|run| !run.sent.is_empty()).collect();
     assert_eq!(drawn.len(), 140);
+    let mut changes = 0;
     for run in drawn {
-        assert!(!refused(json!(run.sent)), "{}", run.name);
+        let answer = flat(&json!(run.sent));
+        changes += usize::from(answer.get("updateDataModel").is_some());
+        for kit in [&whole, &short] {
+            assert!(!refused(kit, &answer), "{}", run.name);
+        }
     }
+    assert!(changes > 10, "{changes} answers change a screen that is up");
 
-    assert!(refused(json!([])));
-    let create = |component: Value| json!([{ "version": "1.0", "createSurface": { "surfaceId": "s", "catalogId": kit.catalog().id(), "components": [component] } }]);
+    let screen = |component: Value| json!({ "components": [component] });
+    let right = screen(json!({ "id": "root", "component": "Text", "text": "a" }));
+    for kit in [&whole, &short] {
+        assert!(!refused(kit, &right));
+        assert!(refused(kit, &json!({ "components": [] })));
+        assert!(refused(kit, &json!({ "dataModel": {} })));
+        assert!(refused(
+            kit,
+            &screen(json!({ "id": "root", "component": "Script" }))
+        ));
+        assert!(refused(
+            kit,
+            &screen(json!({ "component": "Text", "text": "a" }))
+        ));
+        // Neither form has a place for what the application writes.
+        for name in [
+            "sendDataModel",
+            "surfaceId",
+            "catalogId",
+            "messages",
+            "version",
+        ] {
+            let mut named = right.clone();
+            named[name] = json!("main");
+            assert!(refused(kit, &named), "{name}");
+            named["updateDataModel"] = json!([{ "path": "/a", "value": 1 }]);
+            assert!(refused(kit, &named), "{name} in a change");
+        }
+        let change = |update: Value| json!({ "updateDataModel": [update] });
+        assert!(!refused(
+            kit,
+            &change(json!({ "path": "/a", "value": null }))
+        ));
+        assert!(refused(
+            kit,
+            &change(json!({ "path": "/a", "value": 1, "surfaceId": "other" }))
+        ));
+        assert!(refused(kit, &json!({ "updateDataModel": [] })));
+    }
+    // Only the whole schema knows the settings of a component.
     for wrong in [
-        json!({ "id": "root", "component": "Script" }),
         json!({ "id": "root", "component": "Text" }),
         json!({ "id": "root", "component": "Text", "text": "a", "size": 4 }),
     ] {
-        assert!(refused(create(wrong)));
+        assert!(refused(&whole, &screen(wrong.clone())));
+        assert!(!refused(&short, &screen(wrong)));
     }
-    let mut flagged = create(json!({ "id": "root", "component": "Text", "text": "a" }));
-    assert!(!refused(flagged.clone()));
-    flagged[0]["createSurface"]["sendDataModel"] = json!(true);
-    assert!(refused(flagged));
 }
 
 /// Whether a value fits a schema. It knows the keywords the tool's schema uses and stops at any other.

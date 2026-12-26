@@ -44,6 +44,42 @@ fn median(mut values: Vec<f64>) -> f64 {
     }
 }
 
+/// The mean, the median, and the value that nine in ten stay below.
+pub fn spread(mut values: Vec<f64>) -> (f64, f64, f64) {
+    values.sort_by(f64::total_cmp);
+    #[allow(clippy::cast_precision_loss)]
+    let mean = values.iter().sum::<f64>() / values.len().max(1) as f64;
+    let slowest = values.get(values.len() * 9 / 10).or(values.last());
+    (
+        mean,
+        median(values.clone()),
+        slowest.copied().unwrap_or_default(),
+    )
+}
+
+/// How long people waited for a valid screen, repairs included, for each model: the mean, the median and the
+/// slowest tenth, in seconds. A run without a valid screen has no time, and is counted beside them.
+pub fn waits(runs: &[(String, Option<f64>)]) -> String {
+    let mut by: BTreeMap<&str, Vec<Option<f64>>> = BTreeMap::new();
+    for (model, seconds) in runs {
+        by.entry("All").or_default().push(*seconds);
+        by.entry(model.trim_start_matches("claude-"))
+            .or_default()
+            .push(*seconds);
+    }
+    let mut text = "| | Runs | With a valid screen | Mean | Median | Slowest tenth |\n|---|---|---|---|---|---|\n".to_owned();
+    for (model, all) in by {
+        let (mean, median, slowest) = spread(all.iter().flatten().copied().collect());
+        let _ = writeln!(
+            text,
+            "| {model} | {} | {} | {mean:.1} | {median:.1} | {slowest:.1} |",
+            all.len(),
+            all.iter().flatten().count()
+        );
+    }
+    text
+}
+
 fn count(runs: &[&Ran<'_>], holds: impl Fn(&Ran<'_>) -> bool) -> usize {
     runs.iter().filter(|ran| holds(ran)).count()
 }
@@ -129,6 +165,15 @@ pub fn tables(ran: &[Ran<'_>], each: bool) -> String {
     for (outcome, runs) in &first {
         let _ = writeln!(text, "| {outcome} | {runs} |");
     }
+    let waited: Vec<(String, Option<f64>)> = ran
+        .iter()
+        .map(|ran| (ran.model.clone(), ran.seconds_to_a_screen()))
+        .collect();
+    let _ = write!(
+        text,
+        "\nSeconds until a valid screen, repairs included:\n\n{}",
+        waits(&waited)
+    );
     let changed = ran.iter().filter(|ran| {
         ran.recorded
             != ran

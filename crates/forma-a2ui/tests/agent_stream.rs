@@ -16,6 +16,10 @@ use forma_a2ui::agent::{
 use forma_a2ui::{ValidationConfig, Validator};
 use serde_json::{json, Value};
 
+#[path = "support/flat.rs"]
+mod support;
+use support::flat;
+
 const INSTRUCTIONS: &str =
     include_str!("../../../packages/a2ui/src/generated/basic-instructions.md");
 const DOCUMENT: &str =
@@ -335,7 +339,7 @@ fn main_surface() -> Drawing {
 }
 
 /// A screen with a text from the application's data, a note of the model's own, and a button.
-const ORDERS: &str = r#"{"messages":[{"version":"1.0","createSurface":{"surfaceId":"main","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json","components":[{"id":"root","component":"Column","children":["title","sum","again"]},{"id":"title","component":"Text","text":"Orders"},{"id":"sum","component":"Text","text":{"@path":"/app/orders"}},{"id":"again","component":"Button","child":"again_label","action":{"event":{"name":"reload"}}},{"id":"again_label","component":"Text","text":{"@path":"/note"}}],"dataModel":{"note":"Again"}}}]}"#;
+const ORDERS: &str = r#"{"components":[{"id":"root","component":"Column","children":["title","sum","again"]},{"id":"title","component":"Text","text":"Orders"},{"id":"sum","component":"Text","text":{"@path":"/app/orders"}},{"id":"again","component":"Button","child":"again_label","action":{"event":{"name":"reload"}}},{"id":"again_label","component":"Text","text":{"@path":"/note"}}],"dataModel":{"note":"Again"}}"#;
 
 fn orders() -> Drawing {
     main_surface().with_data(json!({ "orders": 41 }))
@@ -395,7 +399,7 @@ fn the_first_component_is_on_the_page_before_the_reply_ends() {
     assert_eq!(
         stands,
         [
-            // The call is named. Then the settings of the surface, which the next piece ends.
+            // The call is named. Then a piece that ends inside the first name.
             (0, "", &nothing),
             (0, "", &nothing),
             // The surface and its first component, in one message.
@@ -517,11 +521,16 @@ fn recordings() -> Vec<Recording> {
             );
         }
         let replies = run["replies"].as_array().expect("replies").iter();
-        let text = |reply: &Value| reply["messages"].as_str().expect("text").to_owned();
+        fn text(reply: &Value) -> &str {
+            reply["messages"].as_str().expect("text")
+        }
+        // The study asked for the messages of the standard. Each answer goes in without them.
         let answers: Vec<String> = replies
-            .map(|reply| format!("{{\"messages\": {}}}", text(reply)))
+            .clone()
+            .map(|reply| flat(&serde_json::from_str(text(reply)).expect("JSON")).to_string())
             .collect();
-        let named = answers[0].split("\"surfaceId\"").nth(1).expect("a surface");
+        let first = replies.clone().next().map(text).expect("an answer");
+        let named = first.split("\"surfaceId\"").nth(1).expect("a surface");
         let surface = named.split('"').nth(1).expect("its id");
         let asked = Message::User(request["ask"].as_str().expect("text").to_owned());
         Recording {
@@ -566,6 +575,16 @@ fn same_as_whole(recording: &Recording, cuts: &[usize]) -> Streamed {
     streamed
 }
 
+fn recording_like(other: &Recording) -> Recording {
+    Recording {
+        name: other.name.clone(),
+        before: other.before.clone(),
+        surface: other.surface.clone(),
+        drawing: other.drawing.clone(),
+        answers: other.answers.clone(),
+    }
+}
+
 /// Whether every component and every member of the data that a page holds is one of these screens, whole.
 fn is_made_of(page: &Value, screens: &[Value]) -> bool {
     let components = page["components"].as_array().into_iter().flatten();
@@ -586,13 +605,15 @@ fn is_made_of(page: &Value, screens: &[Value]) -> bool {
 }
 
 /// A screen that has what is hard to cut: characters of two, three and four bytes, escapes, a pair of
-/// surrogates, numbers, nested data, and a second and a third message.
-const HARD: &str = r#"{ "messages" : [ {"version":"1.0","createSurface":{"surfaceId":"main","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
-  "dataModel":{"greeting":"Grüße, 世界 😀 \"quoted\" \\ \/ \u00e9\ud83d\ude00\n","count":-12.5e-1,"big":123456789012345678,"rows":[{"n":1,"t":"}]"},{"n":2,"t":"[{"}],"flags":{"a":true,"b":false,"c":null},"empty":{}},
-  "components":[{"id":"root","component":"Column","children":["hello","rows"]},{"id":"hello","component":"Text","text":{"@path":"/greeting"}},
-  {"id":"rows","component":"List","children":{"componentId":"row","path":"/rows"}},{"id":"row","component":"Text","text":{"@path":"t"}}]}},
-  {"version":"1.0","updateDataModel":{"surfaceId":"main","path":"/count","value":7}},
-  {"version":"1.0","updateComponents":{"surfaceId":"main","components":[{"id":"hello","component":"Text","text":"é"},{"id":"root","component":"Column","children":["hello","rows","more"]},{"id":"more","component":"Text","text":"More"}]}} ] }"#;
+/// surrogates, numbers, nested data, and blanks between its parts.
+const HARD: &str = r#" { "dataModel" : {"greeting":"Grüße, 世界 😀 \"quoted\" \\ \/ \u00e9\ud83d\ude00\n","count":-12.5e-1,"big":123456789012345678,"rows":[{"n":1,"t":"}]"},{"n":2,"t":"[{"}],"flags":{"a":true,"b":false,"c":null},"empty":{}} ,
+  "components" : [ {"id":"root","component":"Column","children":["hello","rows"]},{"id":"hello","component":"Text","text":{"@path":"/greeting"}},
+  {"id":"rows","component":"List","children":{"componentId":"row","path":"/rows"}} , {"id":"row","component":"Text","text":{"@path":"t"}} ] } "#;
+
+/// A change to that screen, as hard: the components first, then what changes in the data, one of them a
+/// member that is taken away.
+const HARD_CHANGE: &str = r#"{"components":[{"id":"hello","component":"Text","text":"é]}"},{"id":"root","component":"Column","children":["hello","rows","more"]},
+  {"id":"more","component":"Text","text":"More \ud83d\ude00"}], "updateDataModel" : [ {"path":"/count","value":7}, {"path":"/rows/0/t","value":"{[\"}"} ,{"path":"/flags/c","value":null},{"value":"Grüße","path":"/greeting"}]}"#;
 
 #[test]
 fn every_cut_gives_the_whole_answer_and_never_half_a_message() {
@@ -609,13 +630,20 @@ fn every_cut_gives_the_whole_answer_and_never_half_a_message() {
         drawing: Drawing::new("main", vec![Message::User("Greet.".to_owned())]),
         answers: vec![HARD.to_owned()],
     };
+    let hard_change = Recording {
+        name: "a hard change".to_owned(),
+        before: same_as_whole(&hard, &[]).page,
+        answers: vec![HARD_CHANGE.to_owned()],
+        ..recording_like(&hard)
+    };
     // A screen with letters of more than one byte, a change of a screen that is there, one with data, and the
-    // hard one.
+    // two hard ones.
     let chosen = [
         by_name("b02.schema.haiku-5-5.2"),
         by_name("b10.schema.haiku-5-5.1"),
         by_name("b01.schema.sonnet-5-6.1"),
         &hard,
+        &hard_change,
     ];
     let mut cuts = 0;
     for recording in chosen {
@@ -627,12 +655,19 @@ fn every_cut_gives_the_whole_answer_and_never_half_a_message() {
         let whole = held(&same_as_whole(recording, &[]).page, id);
         let before = held(&recording.before, id);
         assert_ne!(whole, before, "{name}: it is drawn");
-        // What may stand on a page: what the screen holds before the answer and after each of its messages.
+        // What may stand on a page: what the screen holds before the answer and after each message that the
+        // application writes from it.
         let mut screens = vec![before.clone()];
         let mut page = recording.before.clone();
-        let answer: Value = serde_json::from_str(text).expect("JSON");
-        for message in answer["messages"].as_array().expect("messages") {
-            assert_eq!(page.check(message), Ok(()), "{name}");
+        let model = Recorded::new([crate::whole(text)]);
+        let written = now(kit().draw(
+            &model,
+            &mut recording.before.clone(),
+            &recording.drawing,
+            &mut Vec::new(),
+        ));
+        for message in written.expect("it is valid") {
+            assert_eq!(page.check(&message), Ok(()), "{name}");
             screens.push(held(&page, id));
         }
         let holds = |streamed: &Streamed, cut: &dyn std::fmt::Debug| {
@@ -715,36 +750,52 @@ fn random_pieces_of_every_recorded_answer_give_what_the_whole_answer_gives() {
     );
 }
 
-/// A screen in four messages. On a page that shows a screen, the first one changes it and creates nothing.
-fn four_messages(on_a_screen: bool) -> Vec<String> {
-    let first = match on_a_screen {
-        false => {
-            r#"{"version":"1.0","createSurface":{"surfaceId":"main","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json","components":[{"id":"root","component":"Column","children":["title","body"]},{"id":"title","component":"Text","text":"Orders"}]}}"#
-        }
-        true => {
-            r#"{"version":"1.0","updateComponents":{"surfaceId":"main","components":[{"id":"root","component":"Column","children":["title","old","body"]},{"id":"title","component":"Text","text":"Orders"}]}}"#
-        }
+/// A screen in four parts: its data, and three components. On a page that shows a screen it is a change:
+/// what changes in the data, and the components that differ.
+fn four_parts(on_a_screen: bool) -> [String; 4] {
+    let (data, children) = match on_a_screen {
+        false => (
+            r#""dataModel":{"sum":41,"note":"All of today""#,
+            r#"["title","body"]"#,
+        ),
+        true => (
+            r#""updateDataModel":[{"path":"/sum","value":41},{"path":"/note","value":"All of today""#,
+            r#"["title","old","body"]"#,
+        ),
     };
-    let rest = [
-        r#"{"version":"1.0","updateComponents":{"surfaceId":"main","components":[{"id":"body","component":"Text","text":{"@path":"/sum"}}]}}"#,
-        r#"{"version":"1.0","updateDataModel":{"surfaceId":"main","path":"/sum","value":41}}"#,
-        r#"{"version":"1.0","updateComponents":{"surfaceId":"main","components":[{"id":"title","component":"Text","text":"All orders"}]}}"#,
-    ];
-    [first].into_iter().chain(rest).map(str::to_owned).collect()
+    [
+        data.to_owned(),
+        format!(r#"{{"id":"root","component":"Column","children":{children}}}"#),
+        r#"{"id":"title","component":"Text","text":"Orders"}"#.to_owned(),
+        r#"{"id":"body","component":"Text","text":{"@path":"/sum"}}"#.to_owned(),
+    ]
 }
 
-fn answer_of(messages: &[String]) -> String {
-    format!("{{\"messages\":[{}]}}", messages.join(","))
+/// The data first, as a model that is drawn while it writes is asked to write it.
+fn answer_of(parts: &[String; 4], on_a_screen: bool) -> String {
+    let [data, components @ ..] = parts;
+    let closes = if on_a_screen { "}]" } else { "}" };
+    format!(
+        "{{{data}{closes},\"components\":[{}]}}",
+        components.join(",")
+    )
 }
 
-/// The same with one message wrong: a component that no catalog has, or a path that is none.
+/// The same with one part wrong, each behind something that is right: a member of the data that is not a
+/// model's or a path that is none, a component that no catalog has, and a member that names another surface.
 fn wrong_at(place: usize, on_a_screen: bool) -> String {
-    let mut messages = four_messages(on_a_screen);
-    messages[place] = match place {
-        2 => messages[place].replace("/sum", "sum"),
-        _ => messages[place].replacen("\"Text\"", "\"Bogus\"", 1),
-    };
-    answer_of(&messages)
+    let mut parts = four_parts(on_a_screen);
+    match (place, on_a_screen) {
+        (0, false) => parts[0] = parts[0].replace("\"note\"", "\"app\""),
+        (0, true) => parts[0] = parts[0].replace("\"/note\"", "\"note\""),
+        (3, _) => {
+            let right = answer_of(&parts, on_a_screen);
+            let open = right.strip_suffix('}').expect("an object");
+            return format!("{open},\"surfaceId\":\"checkout\"}}");
+        }
+        _ => parts[place + 1] = parts[place + 1].replacen("\"Text\"", "\"Bogus\"", 1),
+    }
+    answer_of(&parts, on_a_screen)
 }
 
 /// A page that shows a screen which an earlier drawing left.
@@ -761,7 +812,7 @@ fn page_with_a_screen() -> Validator {
 }
 
 #[test]
-fn a_wrong_message_at_any_place_ends_at_the_repaired_screen_or_where_the_page_was() {
+fn a_wrong_part_at_any_place_ends_at_the_repaired_screen_or_where_the_page_was() {
     let seven: Vec<usize> = (1..200).map(|piece| piece * 7).collect();
     for on_a_screen in [false, true] {
         let before = if on_a_screen {
@@ -769,7 +820,7 @@ fn a_wrong_message_at_any_place_ends_at_the_repaired_screen_or_where_the_page_wa
         } else {
             empty_page()
         };
-        let right = answer_of(&four_messages(on_a_screen));
+        let right = answer_of(&four_parts(on_a_screen), on_a_screen);
         let drawing = main_surface();
         let (mut whole_page, mut none) = (before.clone(), Vec::new());
         let drawn = now(kit().draw(
@@ -782,7 +833,7 @@ fn a_wrong_message_at_any_place_ends_at_the_repaired_screen_or_where_the_page_wa
 
         for place in 0..4 {
             let wrong = wrong_at(place, on_a_screen);
-            let case = format!("message {place} wrong, on a screen: {on_a_screen}");
+            let case = format!("part {place} wrong, on a screen: {on_a_screen}");
 
             // A repair that is right. What the page shows stays, and it gets the rest.
             let mut repair = whole(&right);
@@ -803,12 +854,15 @@ fn a_wrong_message_at_any_place_ends_at_the_repaired_screen_or_where_the_page_wa
             );
             let sent = json!(streamed.sent).to_string();
             assert!(
-                !sent.contains("Bogus") && !sent.contains("deleteSurface"),
+                !sent.contains("Bogus")
+                    && !sent.contains("deleteSurface")
+                    && !sent.contains("checkout"),
                 "{case}: {sent}"
             );
             // The page had what stands before the mistake while the model wrote again, and then got the rest.
+            // Before the last mistake stands the whole screen, so nothing is left to send.
             assert!(streamed.early > 0, "{case}");
-            assert_eq!(streamed.settled().len(), 1, "{case}");
+            assert_eq!(streamed.settled().len(), usize::from(place < 3), "{case}");
             let shown = &streamed.steps[streamed.early - 1];
             assert_ne!(
                 shown,
@@ -834,8 +888,9 @@ fn a_wrong_message_at_any_place_ends_at_the_repaired_screen_or_where_the_page_wa
                 held(&before, "main"),
                 "{case}: the page is as before"
             );
+            let sent = json!(streamed.sent).to_string();
             assert!(
-                !json!(streamed.sent).to_string().contains("Bogus"),
+                !sent.contains("Bogus") && !sent.contains("checkout"),
                 "{case}"
             );
             let mut record = streamed.record;
@@ -851,26 +906,17 @@ fn a_wrong_message_at_any_place_ends_at_the_repaired_screen_or_where_the_page_wa
 #[test]
 fn data_that_only_a_wrong_answer_wrote_is_taken_back() {
     // Nothing but data was shown before the mistake, so the components are the same all the time.
-    let data = |name: &str, value: i32| {
-        format!(
-            r#"{{"version":"1.0","updateDataModel":{{"surfaceId":"main","path":"/{name}","value":{value}}}}}"#
-        )
-    };
-    let bogus = r#"{"version":"1.0","updateComponents":{"surfaceId":"main","components":[{"id":"title","component":"Bogus"}]}}"#;
-    let wrong = answer_of(&[data("half", 1), bogus.to_owned()]);
-    let right = answer_of(&[data("whole", 2)]);
+    let wrong = r#"{"updateDataModel":[{"path":"/half","value":1}],"components":[{"id":"title","component":"Bogus"}]}"#;
+    let right = r#"{"updateDataModel":[{"path":"/whole","value":2}]}"#;
     let before = page_with_a_screen();
     let cases = [
-        (
-            vec![whole(&wrong), whole(&wrong)],
-            json!({ "was": "there" }),
-        ),
-        (vec![whole(&right)], json!({ "was": "there", "whole": 2 })),
+        (vec![whole(wrong), whole(wrong)], json!({ "was": "there" })),
+        (vec![whole(right)], json!({ "was": "there", "whole": 2 })),
     ];
     for (repairs, expected) in cases {
         let is_repaired = repairs.len() == 1;
-        let cut = after(&wrong, &["\"value\":1}}"]);
-        let model = Model::new(pieces(&wrong, &cut), repairs);
+        let cut = after(wrong, &["\"value\":1}"]);
+        let model = Model::new(pieces(wrong, &cut), repairs);
         let streamed = stream_on(&before, &main_surface(), "main", &model);
         assert_eq!(streamed.result.is_ok(), is_repaired);
         assert_eq!(streamed.early, 1);
@@ -889,8 +935,8 @@ fn a_surface_that_is_painted_anew_returns_its_data_if_it_did_before() {
         { "id": "root", "component": "Text", "text": "Before" }
     ] } });
     assert_eq!(before.check(&old), Ok(()));
-    let more = r#"{"messages":[{"version":"1.0","updateComponents":{"surfaceId":"main","components":[{"id":"root","component":"Column","children":["new"]},{"id":"new","component":"Text","text":"New"}"#;
-    let other = r#"{"messages":[{"version":"1.0","updateComponents":{"surfaceId":"main","components":[{"id":"root","component":"Text","text":"After"}]}}]}"#;
+    let more = r#"{"components":[{"id":"root","component":"Column","children":["new"]},{"id":"new","component":"Text","text":"New"}"#;
+    let other = r#"{"components":[{"id":"root","component":"Text","text":"After"}]}"#;
 
     // The provider fails: the surface is as before, also in this.
     let model = Model::default();
@@ -919,10 +965,11 @@ fn a_surface_that_is_painted_anew_returns_its_data_if_it_did_before() {
 #[test]
 fn a_repair_that_leaves_out_what_is_shown_paints_the_surface_anew() {
     // The first answer shows `title` and then goes wrong. The repaired screen has no `title`.
-    let wrong = wrong_at(1, false);
-    let other = r#"{"messages":[{"version":"1.0","createSurface":{"surfaceId":"main","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json","components":[{"id":"root","component":"Text","text":"Nothing to show"}]}}]}"#;
+    let wrong = wrong_at(2, false);
+    let other = r#"{"components":[{"id":"root","component":"Text","text":"Nothing to show"}]}"#;
     let drawing = main_surface().with_send_data_model();
-    let model = Model::new(pieces(&wrong, &[150]), vec![whole(other)]);
+    let shown = after(&wrong, &["\"Orders\"}"]);
+    let model = Model::new(pieces(&wrong, &shown), vec![whole(other)]);
     let streamed = stream_on(&empty_page(), &drawing, "main", &model);
     assert_eq!(streamed.result, Ok(()));
     assert_eq!(
@@ -943,69 +990,58 @@ fn a_repair_that_leaves_out_what_is_shown_paints_the_surface_anew() {
 }
 
 #[test]
-fn an_answer_that_is_written_in_another_order_is_judged_as_a_whole_answer_is() {
-    let create =
-        |body: &str| format!(r#"{{"messages":[{{"version":"1.0","createSurface":{{{body}}}}}]}}"#);
+fn an_answer_that_is_not_written_as_usual_is_judged_as_a_whole_answer_is() {
     let root = r#"{"id":"root","component":"Text","text":"Hello"}"#;
-    let catalog = format!(r#""catalogId":"{BASIC}""#);
     let cases = [
-        // The catalog after the components: the surface cannot be created before its end.
+        // As a formatter writes it.
         (
-            create(&format!(
-                r#""surfaceId":"main","components":[{root}],{catalog}"#
-            )),
-            true,
-        ),
-        // The components before the surface is named.
-        (
-            create(&format!(
-                r#""components":[{root}],"surfaceId":"main",{catalog}"#
-            )),
+            format!("{{\n  \"components\": [\n    {root}\n  ],\n  \"dataModel\": {{\n    \"a\": 1\n  }}\n}}\n"),
             true,
         ),
         // A member of the data that is null, and one without a name, which no path leads to.
         (
-            create(&format!(
-                r#""surfaceId":"main",{catalog},"dataModel":{{"a":null,"":1,"b":2}},"components":[{root}]"#
-            )),
+            format!(r#"{{"dataModel":{{"a":null,"":1,"b":2}},"components":[{root}]}}"#),
             true,
         ),
         // The components twice: the second list counts, as for every reader of JSON.
         (
-            create(&format!(
-                r#""surfaceId":"main",{catalog},"components":[{{"id":"root","component":"Text","text":"First"}}],"components":[{root}]"#
-            )),
+            format!(
+                r#"{{"components":[{{"id":"root","component":"Text","text":"First"}}],"components":[{root}]}}"#
+            ),
+            true,
+        ),
+        // The data twice, and the second has less.
+        (
+            format!(
+                r#"{{"dataModel":{{"a":1,"b":2}},"components":[{root}],"dataModel":{{"b":3}}}}"#
+            ),
             true,
         ),
         // An id twice in one message, which a page refuses.
+        (format!(r#"{{"components":[{root},{root}]}}"#), false),
+        // What only the application may say, after the components and before them.
         (
-            create(&format!(
-                r#""surfaceId":"main",{catalog},"components":[{root},{root}]"#
-            )),
+            format!(r#"{{"components":[{root}],"sendDataModel":true}}"#),
             false,
         ),
-        // What only the application may say, after the components.
         (
-            create(&format!(
-                r#""surfaceId":"main",{catalog},"components":[{root}],"sendDataModel":true"#
-            )),
+            format!(r#"{{"surfaceId":"checkout","components":[{root}]}}"#),
             false,
         ),
-        // Something beside the messages.
+        // The data as changes, where no screen is up.
+        (
+            format!(r#"{{"components":[{root}],"updateDataModel":[{{"path":"/a","value":1}}]}}"#),
+            false,
+        ),
+        // The messages of the standard, as the kit took them before the tool was flat.
         (
             format!(
-                r#"{{"messages":[{{"version":"1.0","createSurface":{{"surfaceId":"main",{catalog},"components":[{root}]}}}}],"more":1}}"#
+                r#"{{"messages":[{{"version":"1.0","createSurface":{{"surfaceId":"main","catalogId":"{BASIC}","components":[{root}]}}}}]}}"#
             ),
             false,
         ),
-        // An older version.
-        (
-            create(&format!(
-                r#""surfaceId":"main",{catalog},"components":[{root}]"#
-            ))
-            .replace("\"1.0\"", "\"0.9\""),
-            false,
-        ),
+        // The components as one object and not a list.
+        (format!(r#"{{"components":{root}}}"#), false),
     ];
     for (answer, valid) in cases {
         let recording = Recording {
@@ -1073,7 +1109,7 @@ fn the_applications_data_for_a_screen_that_is_there_goes_out_with_the_first_part
         &mut attempts,
     ));
     assert!(drawn.is_ok());
-    let change = r#"{"messages":[{"version":"1.0","updateComponents":{"surfaceId":"main","components":[{"id":"title","component":"Text","text":"Today"},{"id":"sum","component":"Bogus"}]}}]}"#;
+    let change = r#"{"components":[{"id":"title","component":"Text","text":"Today"},{"id":"sum","component":"Bogus"}]}"#;
     let drawing = main_surface().with_data(json!({ "orders": 42 }));
     let model = Model::new(
         pieces(change, &after(change, &["\"Today\"},"])),
@@ -1223,7 +1259,7 @@ fn a_next_that_was_dropped_while_it_waited_never_ends_as_a_whole_screen() {
         } else {
             empty_page()
         };
-        let right = answer_of(&four_messages(on_a_screen));
+        let right = answer_of(&four_parts(on_a_screen), on_a_screen);
         let each: Vec<usize> = (1..right.len()).step_by(9).collect();
         let all = pieces(&right, &each);
         // It waits for the request to be taken, for each piece, and for a repair.
@@ -1364,9 +1400,7 @@ fn a_provider_that_fails_in_the_middle_takes_back_what_was_shown() {
 fn an_answer_that_never_ends_or_nests_without_end_is_read_to_its_cap_and_no_further() {
     const CAP: usize = 1_048_576;
     let endless = |unit: &dyn Fn(usize) -> String, size: usize| {
-        let begins = format!(
-            r#"{{"messages":[{{"version":"1.0","createSurface":{{"surfaceId":"main","catalogId":"{BASIC}","components":["#
-        );
+        let begins = r#"{"components":["#.to_owned();
         // More than twice what may be read. Nothing ever says that it is over.
         let mut text = begins.into_bytes();
         let mut units = 0;
@@ -1431,8 +1465,8 @@ fn an_answer_that_never_ends_or_nests_without_end_is_read_to_its_cap_and_no_furt
     // A page holds 10,000 components, so that many go out one by one and none after them. Then the repaired screen.
     assert_eq!(
         small[2].0,
-        1 + 10_000 + 1,
-        "the surface, each component that a page takes, and the repair"
+        10_000 + 1,
+        "each component that a page takes, the first with its surface, and the repair"
     );
     // What costs the square of its length would take minutes here.
     assert!(
@@ -1480,7 +1514,7 @@ fn an_answer_that_was_cut_off_or_calls_another_tool_is_never_drawn_however_much_
         ],
     ] {
         let early = calls.len() == 4;
-        let model = Model::new(calls, vec![whole("{}"), whole("{}")]);
+        let model = Model::new(calls, vec![whole("[]"), whole("[]")]);
         let streamed = stream_on(&empty_page(), &orders(), "main", &model);
         assert_eq!(streamed.result, Err(DrawError::Refused(Vec::new())));
         assert_eq!(
@@ -1525,7 +1559,7 @@ fn only_a_kit_that_streams_tells_the_model_the_order_and_every_other_prompt_is_u
         asked(&plain),
         format!("{rules}\n{INSTRUCTIONS}\nKeep it short.")
     );
-    let order = "\n## Order\n- The screen is drawn while you write it. In `createSurface`, write `surfaceId` and `catalogId` first, then `dataModel`, then `components` in the order a person reads the screen, from the top down.\n";
+    let order = "\n## Order\n- The screen is drawn while you write it. Write the data first, then `components` in the order a person reads the screen, from the top down.\n";
     let streaming = format!("{rules}{order}\n{INSTRUCTIONS}\nKeep it short.");
     assert_eq!(asked(&plain.clone().streaming()), streaming);
     assert_eq!(

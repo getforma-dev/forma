@@ -93,6 +93,13 @@ impl Ran<'_> {
             .is_some_and(|last| last.outcome == Outcome::Valid)
     }
 
+    /// How long a person waited for the screen: the seconds of every call, repairs included. `None` when no
+    /// answer was valid, so there was no screen to wait for.
+    pub fn seconds_to_a_screen(&self) -> Option<f64> {
+        self.valid()
+            .then(|| self.cost.iter().map(|call| call.2).sum())
+    }
+
     /// Whether a person finds everything that the request is owed.
     pub fn serves(&self) -> bool {
         self.missing.as_ref().is_ok_and(Vec::is_empty)
@@ -156,6 +163,18 @@ pub fn replay<'a>(corpus: &'a Corpus, stage: &Stage, run: &Value) -> Ran<'a> {
     }
 }
 
+/// The model of a recorded run and how long a person waited for its screen, by what the recording itself says:
+/// the seconds of every call when the last one was valid. For runs of a kit that is gone, which cannot be
+/// played again.
+pub fn waited(run: &Value) -> (String, Option<f64>) {
+    let model = run["model"].as_str().expect("a model").to_owned();
+    let outcomes = run["outcomes"].as_array().expect("outcomes");
+    let calls = run["calls"].as_array().expect("calls").iter();
+    let seconds: f64 = calls.filter_map(|call| call["seconds"].as_f64()).sum();
+    let valid = outcomes.last().is_some_and(|last| last == "valid");
+    (model, valid.then_some(seconds))
+}
+
 /// The lines of a recording.
 pub fn runs_of(text: &str) -> Vec<Value> {
     let lines = text.lines().filter(|line| !line.trim().is_empty());
@@ -175,7 +194,7 @@ pub fn told_in_all(corpus: &Corpus) -> String {
             let mut page = corpus.page(request);
             let asked = now(kit.draw(&model, &mut page, &corpus.drawing(request), &mut Vec::new()));
             assert!(asked.is_err(), "nothing is recorded, so nothing is drawn");
-            all.push_str(&told(&model.asked()[0], kit.tool()));
+            all.push_str(&told(&model.asked()[0]));
         }
     }
     name_of(&all)
@@ -186,9 +205,8 @@ pub fn told_in_all(corpus: &Corpus) -> String {
 pub fn repairs_in_all(corpus: &Corpus, runs: &[Value]) -> String {
     let mut all = Vec::new();
     for run in runs {
-        let (kit, asked) = asked(corpus, run);
-        let repairs = asked.iter().skip(1);
-        all.extend(repairs.map(|asked| told(asked, kit.tool())));
+        let repairs = asked(corpus, run).1.into_iter().skip(1);
+        all.extend(repairs.map(|asked| told(&asked)));
     }
     all.sort_unstable();
     name_of(&all.concat())

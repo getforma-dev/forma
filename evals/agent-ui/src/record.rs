@@ -4,7 +4,7 @@
 //! ```text
 //! cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- record --out <file.jsonl> [--open | --held]
 //!     [--only b01,w03] [--plan claude-haiku-5-5:2+1,claude-sonnet-5-6:2+1,claude-opus-5-6:1+0] [--calls 300] [--ledger <file>]
-//!     [--at-once 2]
+//!     [--at-once 2] [--whole-schema]
 //! cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- report <file.jsonl>... [--each]
 //! cargo run -p forma-a2ui --features agent,ssr --example record_surfaces -- told <file.jsonl>...
 //! ```
@@ -23,6 +23,8 @@
 //! through `ModelKit::stream`. A run that is in the file already is not made again. `--at-once` is how many
 //! calls run side by side, four at most and by default: two recordings that are compared for their seconds
 //! run at the same hour, each with two.
+//! `--whole-schema` offers the tool with every setting of every component in its schema, as
+//! `ModelKit::whole_schema` does. `report`, `print`, `said` and `screen` take it too, for a recording that was made so.
 //!
 //! `record` and `report` take requests of your own with `--requests <file.json>`, and a catalog for them with
 //! `--catalog <name>=<catalog.json>,<instructions.md>`. Without compiled views of that catalog a report
@@ -388,8 +390,18 @@ fn option(arguments: &[String], name: &str) -> Option<String> {
 /// The requests of this folder, or with `--requests <file.json>` others. `--catalog <name>=<catalog.json>,<instructions.md>`
 /// adds a catalog for them.
 fn corpus_of(arguments: &[String]) -> Result<Corpus, String> {
+    let whole = |corpus: Corpus| {
+        if arguments
+            .iter()
+            .any(|argument| argument == "--whole-schema")
+        {
+            corpus.whole_schema()
+        } else {
+            corpus
+        }
+    };
     let Some(requests) = option(arguments, "--requests") else {
-        return Ok(Corpus::load());
+        return Ok(whole(Corpus::load()));
     };
     let mut more = Vec::new();
     if let Some(catalog) = option(arguments, "--catalog") {
@@ -408,7 +420,7 @@ fn corpus_of(arguments: &[String]) -> Result<Corpus, String> {
             &*Box::leak(text(instructions)?.into_boxed_str()),
         ));
     }
-    Ok(Corpus::with(std::path::Path::new(&requests), more))
+    Ok(whole(Corpus::with(std::path::Path::new(&requests), more)))
 }
 
 fn record(arguments: &[String]) -> Result<(), String> {
@@ -552,14 +564,14 @@ fn main() -> Result<(), String> {
         }
         Some("print") => {
             // What a model is told for one request, without asking it.
-            let corpus = Corpus::load();
+            let corpus = corpus_of(&arguments)?;
             let request = corpus.request(arguments.get(1).ok_or("print needs the id of a request")?);
             let kit = &corpus.kit(request).whole;
             let model = forma_a2ui::agent::Recorded::new([]);
             let asked = now(kit.draw(&model, &mut corpus.page(request), &corpus.drawing(request), &mut Vec::new()));
             assert!(asked.is_err());
             let asked = &model.asked()[0];
-            println!("{}\n\n---- the tool\n{}\n\n---- the conversation", asked.system, json!(kit.tool()));
+            println!("{}\n\n---- the tool\n{}\n\n---- the conversation", asked.system, json!(asked.tool));
             for message in &asked.messages {
                 if let Message::User(text) = message {
                     println!("{text}\n");

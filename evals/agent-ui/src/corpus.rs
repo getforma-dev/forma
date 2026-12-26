@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use forma_a2ui::agent::{Asked, Drawing, Message, ModelKit, ToolDefinition};
+use forma_a2ui::agent::{Asked, Drawing, Message, ModelKit};
 use forma_a2ui::{Catalog, ValidationConfig, Validator};
 use serde_json::Value;
 
@@ -125,6 +125,15 @@ impl Corpus {
         }
     }
 
+    /// The same, with every setting of every component in the schema of the tool.
+    pub fn whole_schema(mut self) -> Self {
+        for (_, kit) in &mut self.kits {
+            kit.whole = kit.whole.clone().whole_schema();
+            kit.streaming = kit.streaming.clone().whole_schema();
+        }
+        self
+    }
+
     pub fn kit_named(&self, name: &str) -> &Kit {
         let found = self.kits.iter().find(|(known, _)| known == name);
         &found
@@ -172,7 +181,8 @@ pub fn name_of(text: &str) -> String {
 }
 
 /// The name of everything that a model is told in one call: the system text, the tool, and the conversation.
-pub fn told(asked: &Asked, tool: &ToolDefinition) -> String {
+pub fn told(asked: &Asked) -> String {
+    let tool = &asked.tool;
     let mut all = String::new();
     let mut add = |text: &str| {
         all.push_str(text);

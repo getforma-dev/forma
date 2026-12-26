@@ -10,12 +10,13 @@ const MAX_REPORTED: usize = 10;
 
 /// Why nothing of an answer is used.
 pub(super) enum Refusal {
-    /// It could not be read as messages. What the model is told.
+    /// It could not be read as the arguments of the tool. What the model is told.
     Unreadable(String),
-    /// A message was refused, or the finished surface was.
+    /// Something in the answer was refused, or the finished surface was.
     Refused {
-        /// The place of the message in the answer, and what it does. `None` for the surface as a whole.
-        message: Option<(usize, Value)>,
+        /// The components of the answer, for a problem that has a place in it. `None` for a problem of the
+        /// surface as a whole.
+        components: Option<Value>,
         problems: Vec<Problem>,
     },
 }
@@ -32,9 +33,12 @@ pub(super) fn report(refusal: &Refusal, answer: Option<&str>, instructions: &str
     text.push_str("The application refused your last call, and nothing of it was drawn.\n");
     match refusal {
         Refusal::Unreadable(says) => text.push_str(says),
-        Refusal::Refused { message, problems } => {
+        Refusal::Refused {
+            components,
+            problems,
+        } => {
             for problem in problems.iter().take(MAX_REPORTED) {
-                text.push_str(&line(problem, message.as_ref(), instructions));
+                text.push_str(&line(problem, components.as_ref(), instructions));
             }
             if problems.len() > MAX_REPORTED {
                 let more = problems.len() - MAX_REPORTED;
@@ -43,13 +47,14 @@ pub(super) fn report(refusal: &Refusal, answer: Option<&str>, instructions: &str
         }
     }
     text.push_str(&format!(
-        "\nCall `{TOOL}` again with all messages, corrected. Send the ones that were right again too."
+        "\nCall `{TOOL}` again with all of it, corrected. Send what was right again too."
     ));
     text
 }
 
-/// The place, the code, what is wrong, and what the catalog's instructions say about the setting.
-fn line(problem: &Problem, message: Option<&(usize, Value)>, instructions: &str) -> String {
+/// The place in the arguments, the code, what is wrong, and what the catalog's instructions say about the
+/// setting.
+fn line(problem: &Problem, components: Option<&Value>, instructions: &str) -> String {
     let code = serde_json::to_value(&problem.code).unwrap_or_default();
     let code = code.as_str().unwrap_or_default();
     let about = match &problem.component_id {
@@ -59,11 +64,13 @@ fn line(problem: &Problem, message: Option<&(usize, Value)>, instructions: &str)
     // Most sentences begin with the path, and then it is not written twice.
     let says = problem.message.strip_prefix(&problem.path);
     let says = says.unwrap_or(&problem.message).trim_start();
-    let mut line = match message {
-        Some((index, _)) => format!("- messages[{index}]{}: {says} ({about})\n", problem.path),
-        None => format!("- {says} ({about})\n"),
+    let in_answer = components.is_some() && !problem.path.is_empty();
+    let mut line = if in_answer {
+        format!("- {}: {says} ({about})\n", problem.path)
+    } else {
+        format!("- {says} ({about})\n")
     };
-    let setting = message.and_then(|(_, body)| setting(&problem.path, body));
+    let setting = components.and_then(|components| setting(&problem.path, components));
     if let Some(expected) = setting.and_then(|(kind, name)| signature(instructions, kind, name)) {
         line.push_str(&format!("  Expected: {}\n", expected.trim_start()));
     }
@@ -71,11 +78,11 @@ fn line(problem: &Problem, message: Option<&(usize, Value)>, instructions: &str)
 }
 
 /// The component and the setting that a path such as `/components/3/text` leads to.
-fn setting<'a>(path: &'a str, body: &'a Value) -> Option<(&'a str, &'a str)> {
+fn setting<'a>(path: &'a str, components: &'a Value) -> Option<(&'a str, &'a str)> {
     let mut segments = path.strip_prefix("/components/")?.split('/');
     let index: usize = segments.next()?.parse().ok()?;
     let name = segments.next()?;
-    let kind = body.get("components")?.get(index)?.get("component")?;
+    let kind = components.get(index)?.get("component")?;
     Some((kind.as_str()?, name))
 }
 

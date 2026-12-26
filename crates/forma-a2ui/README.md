@@ -390,16 +390,20 @@ for message in drawn? { /* send it */ }
 
 `my_model` implements `Provider`: it sends `request.system`, `request.tool` and `request.messages`, and gives back the tool calls as text, whether the answer was cut off, and the tokens.
 
+The model writes the screen and nothing around it. For a surface that is not there yet the tool takes `{"components": [...], "dataModel": {...}}`, and for one that is up `{"components": [...], "updateDataModel": [{"path": "/cart/total", "value": 12}]}`, each part optional. `request.tool` is the form that applies. The kit writes the messages of the standard from it: the version, the surface, the catalog and the order. So a model has no place to name another surface or another catalog.
+
 | | |
 |---|---|
 | What the model is told | The rules that hold for every catalog, the catalog's `instructions.md`, and what the application adds in its code. All three are `&'static str`: text that arrives while the server runs does not fit into the system role |
-| What is checked | The whole answer, against the surfaces of the page and as if it were already sent. The finished surface must have a root, and everything it names |
+| What is checked | The whole answer, against the surfaces of the page and as if it were already sent. The finished surface must have a root, and everything it names. An answer is one call: two calls are two halves, and are refused |
 | A wrong answer | Goes back with the code, the place and what the instructions say of that setting, at most twice. An answer that was cut off gets a short message of its own. So does one that is no JSON: the message says what stands where the text broke and which brackets are open there, and the answer itself is not sent back, because a model that has it in front of it writes it again with its mistake |
-| Messages before the wrong one | Undone with it. An answer is drawn whole or not at all, so nothing has to be taken back from a page |
+| What was right in a wrong answer | Undone with it. An answer is drawn whole or not at all, so nothing has to be taken back from a page |
+| What goes out | For a new surface one `createSurface`. For a change, what changes in the data and then the components, so that a component never binds to data that is not there yet |
 | The application's data | `with_data` puts it under `/app` in the surface's data. The model gets names, types and lengths, and no value. It can bind to it, cannot write there, and a binding to a place that is not there is refused. Names are told, up to 100 in one object, so do not use a person's data as names. The text has at most 16 KB: data that needs more, also without its names, is told as `any` |
 | What a person types over it | An input may be bound under `/app`. The page then has what was typed, and `page` on the server has your value. Each `with_data` sends the data again, also when it is the same, and so takes back what was typed. Leave `with_data` out to keep it. What comes back from under `/app` is the person's: check it like any input |
 | Size | Each message fits into one event, with the application's data in it. Data that does not fit alone is a `DrawError::Application`, before any call |
-| Refused from a model | `sendDataModel`, `metadata`, a catalog the page does not have, another surface than the one asked for, `deleteSurface`, and calls of functions as messages. The application asks for `sendDataModel` itself, with `with_send_data_model` |
+| Refused from a model | Every member beside the components and the data: `sendDataModel`, `metadata`, a `surfaceId`, a `catalogId`, `deleteSurface`. The application asks for `sendDataModel` itself, with `with_send_data_model` |
+| An answer with `messages` | Refused, with what to write. The kit took `{"messages": [...]}` before, and a catalog's own examples may show whole messages. A recorded reply of that form in a test of yours fails with `DrawError::Refused`, and its first problem says: send only the components and the data |
 | The record | `Attempt`: tokens counted as AG-UI counts them, and codes. No `Debug` or `Display` of the kit shows what was said: `DrawError` prints its kind and the codes. The sentences and the provider's error are in the variant |
 
 **What it does not see.** A valid screen can mislead: a wrong word, a figure the model wrote itself, or a button that says "Cancel" and raises `delete_all`. An event may have any name. So decide on the name and the context of an action when it arrives, never on what the button said, and place the figures yourself.
@@ -426,7 +430,7 @@ with a whole example. A model that has only whole answers needs none of this, an
 
 | | |
 |---|---|
-| What goes out early | A model writes a screen as one long `createSurface`. The standard gives the same surface to one that is followed by `updateComponents` and `updateDataModel`, so that is what the page gets: the surface when its own settings are written, then each component, then each member of its data. What became complete in one piece of the answer is one message |
+| What goes out early | A model writes all components of a screen in one call. The standard gives the same surface to one `createSurface` with everything inside and to one that is followed by `updateComponents` and `updateDataModel`, so that is what the page gets: the surface with the first part that is complete, then each component and each member of its data. On a screen that is up, each component and each change to the data. What became complete in one piece of the answer is one message |
 | Half a message | Never goes out, wherever a piece ends: inside a character, an escape, a number or a name. Each message has passed the checks of `draw` on `page` before it is given |
 | The whole answer | Is judged when it is over, by the code of `draw`. The page has it already. If the parts did not add up to it, as for an answer that is written in an unusual order, the page gets the difference |
 | A wrong answer | What the page shows stays while the model writes again. A repair is drawn whole, and the page gets the difference to it: the components that changed, or the surface anew when the repaired screen leaves out a component that is shown |
@@ -478,7 +482,14 @@ let halves = surfaces.unwritten().into_iter();
 
 ### The tool's schema, and strict modes
 
-`request.tool.parameters` is a JSON Schema made from the document, with every component and setting. For the Basic Catalog it has 12 KB; the document has 28. The sentences are left out, because the instructions have them. It guides the model and is not the judge. Do not turn on a provider's strict mode for it. Such modes take a part of JSON Schema, which differs from one to the next, and these things are usually outside it:
+`request.tool.parameters` is a JSON Schema of the arguments. It names the components, and leaves their settings to the instructions, which say the same: for the Basic Catalog it has 0.5 KB. Measured on the same requests, a model draws as well with it as with every setting written out, and reads about 5,600 tokens less in each request ([`evals/agent-ui`](../../evals/agent-ui/README.md)).
+
+```rust
+// Every component and setting in the schema: 11 KB for the Basic Catalog, whose document has 28.
+let kit = ModelKit::new(&document, include_str!("../catalogs/reports/generated/instructions.md"))?.whole_schema();
+```
+
+`whole_schema` is for a provider that holds its model to the schema while it writes. The sentences are left out of it, because the instructions have them. Either schema guides the model and is not the judge. Do not turn on a provider's strict mode for the whole one unless you know what it takes. Such modes take a part of JSON Schema, which differs from one to the next, and these things are usually outside it:
 
 | Rule | In the schema | Held by |
 |---|---|---|
