@@ -130,11 +130,19 @@ name = "agent_replay"
 required-features = ["agent"]
 
 [[test]]
+name = "agent_catalogs"
+required-features = ["agent"]
+
+[[test]]
 name = "agent_stream"
 required-features = ["agent"]
 
 [[test]]
 name = "agent_evals"
+required-features = ["agent", "ssr"]
+
+[[test]]
+name = "agent_evals_data"
 required-features = ["agent", "ssr"]
 
 # The recorder of `evals/agent-ui`. It is an example of this crate so that every check of the crate compiles it.

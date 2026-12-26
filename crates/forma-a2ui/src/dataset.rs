@@ -44,6 +44,9 @@ use serde_json::{json, Map, Number, Value};
 
 use crate::evaluator::{is_date, is_date_time};
 
+/// The id of the catalog "Forma Data", whose `Table` and `Figure` read what [`Dataset`] and [`Figure`] place.
+pub const CATALOG_ID: &str = "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json";
+
 /// The rows that a table is cut to when it is placed, unless [`Dataset::first`] says otherwise.
 pub const ROWS: usize = 200;
 

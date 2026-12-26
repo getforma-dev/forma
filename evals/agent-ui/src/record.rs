@@ -10,7 +10,8 @@
 //! ```
 //!
 //! `print <id>` shows what a model is told for a request, `said <file.jsonl> <run>` what it was told in each
-//! call of a recorded run, and `screen <file.jsonl> <run>` what a person finds after it.
+//! call of a recorded run, `screen <file.jsonl> <run>` what a person finds after it, and `paint <file.jsonl> <run>`
+//! the message that paints its surface, for a test that draws it.
 //!
 //! The model is the installed Claude Code command line in print mode: a new process for each call, in an
 //! empty folder, with no tools of its own and no settings, at most four at once. It is signed in already,
@@ -27,9 +28,11 @@
 //! `--whole-schema` offers the tool with every setting of every component in its schema, as
 //! `ModelKit::whole_schema` does. `report`, `print`, `said` and `screen` take it too, for a recording that was made so.
 //!
-//! `record` and `report` take requests of your own with `--requests <file.json>`, and a catalog for them with
-//! `--catalog <name>=<catalog.json>,<instructions.md>`. Without compiled views of that catalog a report
-//! counts what is valid, and not what a person finds.
+//! Every command takes other requests with `--requests <file.json>`, and `record` and `report` a catalog for them
+//! with `--catalog <name>=<catalog.json>,<instructions.md>`. Without compiled views of that catalog a report
+//! counts what is valid, and not what a person finds. The requests with two catalogs in one screen are
+//! `--requests evals/agent-ui/requests-data.json`: their catalog is `basic+data`, the Basic Catalog with Forma
+//! Data beside it, and a request may place tables and figures with `tables` and `figures`.
 
 #![allow(clippy::print_stdout, clippy::print_stderr)] // it reports to whoever runs it
 
@@ -426,6 +429,23 @@ fn corpus_of(arguments: &[String]) -> Result<Corpus, String> {
     Ok(whole(Corpus::with(std::path::Path::new(&requests), more)))
 }
 
+/// The runs of every recording that the arguments name.
+fn recorded_in(arguments: &[String]) -> Vec<Value> {
+    let named: Vec<String> = ["--requests", "--catalog"]
+        .iter()
+        .filter_map(|name| option(arguments, name))
+        .collect();
+    let files = arguments[1..]
+        .iter()
+        .filter(|argument| !argument.starts_with("--") && !named.contains(argument));
+    files
+        .flat_map(|file| {
+            let text = std::fs::read_to_string(file);
+            runs_of(&text.unwrap_or_else(|error| panic!("{file}: {error}")))
+        })
+        .collect()
+}
+
 fn record(arguments: &[String]) -> Result<(), String> {
     let corpus = corpus_of(arguments)?;
     let out = PathBuf::from(option(arguments, "--out").ok_or("record needs --out <file.jsonl>")?);
@@ -550,18 +570,15 @@ fn main() -> Result<(), String> {
         Some("report") => {
             let corpus = corpus_of(&arguments)?;
             let stage = screen::Stage::new(&corpus);
-            let named: Vec<String> = ["--requests", "--catalog"].iter().filter_map(|name| option(&arguments, name)).collect();
-            let files = arguments[1..].iter().filter(|argument| !argument.starts_with("--") && !named.contains(argument));
-            let runs: Vec<Value> = files.flat_map(|file| runs_of(&std::fs::read_to_string(file).unwrap_or_else(|error| panic!("{file}: {error}")))).collect();
+            let runs = recorded_in(&arguments);
             let ran: Vec<_> = runs.iter().map(|run| replay::replay(&corpus, &stage, run)).collect();
             println!("{}", report::tables(&ran, arguments.iter().any(|argument| argument == "--each")));
             Ok(())
         }
         Some("told") => {
             // The two names of `recording/told.json`, for the text of today and these recorded answers.
-            let corpus = Corpus::load();
-            let files = arguments[1..].iter();
-            let runs: Vec<Value> = files.flat_map(|file| runs_of(&std::fs::read_to_string(file).unwrap_or_else(|error| panic!("{file}: {error}")))).collect();
+            let corpus = corpus_of(&arguments)?;
+            let runs = recorded_in(&arguments);
             println!("{:#}", json!({ "told": told_in_all(&corpus), "repairs": repairs_in_all(&corpus, &runs) }));
             Ok(())
         }
@@ -598,6 +615,18 @@ fn main() -> Result<(), String> {
             println!("\nowed and not there: {:?}", ran.missing);
             Ok(())
         }
+        Some("paint") => {
+            // The message that paints the surface as it stands after one recorded run: what a server draws first.
+            let corpus = corpus_of(&arguments)?;
+            let stage = screen::Stage::new(&corpus);
+            let (file, name) = (arguments.get(1).ok_or("paint needs <file.jsonl> <run>")?, arguments.get(2).ok_or("paint needs <file.jsonl> <run>")?);
+            let runs = runs_of(&std::fs::read_to_string(file).map_err(|error| error.to_string())?);
+            let run = runs.iter().find(|run| run["run"] == name.as_str()).ok_or("no such run")?;
+            let ran = replay::replay(&corpus, &stage, run);
+            let paint = replay::paint(&ran.after, &ran.request.surface).ok_or("the run left no surface")?;
+            println!("{}", json!({ "run": name, "messages": [paint] }));
+            Ok(())
+        }
         Some("said") => {
             // What a model was told in each call of one recorded run, as the kit says it today.
             let corpus = corpus_of(&arguments)?;
@@ -613,6 +642,6 @@ fn main() -> Result<(), String> {
             }
             Ok(())
         }
-        _ => Err("usage: record_surfaces record --out <file.jsonl> ... | report <file.jsonl>... [--each] | told <file.jsonl>... | print <id> | said <file.jsonl> <run> | screen <file.jsonl> <run>".to_owned()),
+        _ => Err("usage: record_surfaces record --out <file.jsonl> ... | report <file.jsonl>... [--each] | told <file.jsonl>... | print <id> | said <file.jsonl> <run> | screen <file.jsonl> <run> | paint <file.jsonl> <run>".to_owned()),
     }
 }

@@ -126,7 +126,19 @@ function watch() {
 
 export function parity(catalogs: readonly Catalog<ComponentImplementation>[], counter: (host: Node) => () => unknown) {
   const { describe, take } = served(catalogs, {}, counter);
+  /** The page that `adopt` took over and keeps. */
+  let kept: ReturnType<typeof take> | undefined;
   return {
+    /** Takes over what arrived, and keeps the page for what comes next. For each surface, why it was drawn anew, if it was. */
+    adopt(settings: Partial<ProcessorOptions<ComponentImplementation>>): (string | undefined)[] {
+      kept = take(undefined, undefined, settings);
+      return kept.served.map(({ refusal }) => refusal);
+    },
+    /** What the presses of a person asked for since `adopt`. */
+    raised: (): { name: string; context: unknown }[] => (kept?.actions ?? []).map(({ name, context }) => ({ name, context })),
+    /** What an application answers with, to the page that `adopt` took over. */
+    answer: (...messages: Body[]): void => kept?.send(...messages),
+
     /** What the parser made of the content of each surface that arrived, and the paint that came beside it. */
     arrived: (): (readonly [string, { tree: Plain[]; paint: Body[] }])[] => frames().map(frame => {
       const block = frame.querySelector(':scope > script[type="application/json"]')?.textContent ?? '{}';

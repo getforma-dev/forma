@@ -327,10 +327,13 @@ pub(super) fn not_a_models(message: &Value, surface_id: &str, app: Option<&Value
     }
     let components = body.get("components").and_then(Value::as_array);
     for (index, component) in components.into_iter().flatten().enumerate() {
-        if component.get("@metadata").is_some() {
-            let id = component.get("id").and_then(Value::as_str);
-            let says = "\"@metadata\" is not yours to send. Leave it out.".to_owned();
-            found.add(format!("/components/{index}/@metadata"), id, says);
+        // The application writes the catalog of a component itself, from its name.
+        for name in ["@metadata", "@catalogId"] {
+            if component.get(name).is_some() {
+                let id = component.get("id").and_then(Value::as_str);
+                let says = format!("{name:?} is not yours to send. Leave it out.");
+                found.add(format!("/components/{index}/{name}"), id, says);
+            }
         }
     }
     found.problems

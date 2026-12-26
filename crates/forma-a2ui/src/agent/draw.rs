@@ -3,16 +3,19 @@
 use std::fmt;
 use std::sync::Arc;
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use super::answer::{
     arguments, in_answer, made_up_bindings, not_a_models, refused_patterns, too_large, written, APP,
 };
+use super::catalogs::{as_a_model_writes, name_catalogs, told, Source};
 use super::model::{Message, ModelRequest, Provider, Reply};
+use super::placed::{describe, Placed};
 use super::repair::{report, Refusal};
-use super::shape::shape;
 use super::tool::{tools, ToolDefinition};
 use super::usage::Usage;
+use crate::catalog::is_identifier;
+use crate::dataset::{Dataset, Figure, CATALOG_ID};
 use crate::types::ErrorCode;
 use crate::{Catalog, CatalogError, Problem, Validator, PROTOCOL_VERSION};
 
@@ -26,27 +29,29 @@ const RULES: &str = include_str!("rules.md");
 /// What a model is told only when its screen is drawn while it writes: the order that shows something early.
 const ORDER: &str = include_str!("rules-streaming.md");
 
-/// All that the requests about one catalog have in common. Make it once, when the server starts.
+/// All that the requests about the catalogs of one surface have in common. Make it once, when the server starts.
 #[derive(Clone)]
 pub struct ModelKit {
-    catalog: Arc<Catalog>,
+    /// The catalog of the surface, and then the further ones in the order of their ids.
+    sources: Vec<Source>,
+    /// The same catalogs, for the [`Validator`] of a page.
+    catalogs: Vec<Arc<Catalog>>,
     /// The tool for a surface that is not there yet, and the one for a surface that is up.
     tools: [ToolDefinition; 2],
-    /// The document, kept for a kit that asks for the whole schema later.
-    document: Arc<Value>,
     pub(super) system: String,
-    /// Where the catalog's instructions stand in `system`.
-    pub(super) instructions: &'static str,
     /// What the application added, each on a line of its own.
     words: String,
+    /// Whether the model is told the order that shows something early.
+    streams: bool,
+    /// Whether the schema of the tool has every setting of every component.
+    whole: bool,
 }
 
 impl fmt::Debug for ModelKit {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let ids: Vec<&str> = self.catalogs.iter().map(|catalog| catalog.id()).collect();
         let mut shown = formatter.debug_struct("ModelKit");
-        shown
-            .field("catalog", &self.catalog.id())
-            .finish_non_exhaustive()
+        shown.field("catalogs", &ids).finish_non_exhaustive()
     }
 }
 
@@ -67,54 +72,101 @@ impl ModelKit {
     ///
     /// What is wrong with the document, or that the instructions do not name its `catalogId`.
     pub fn new(document: &Value, instructions: &'static str) -> Result<Self, CatalogError> {
-        let catalog = Catalog::from_json(document)?;
-        if !instructions.contains(&json!(catalog.id()).to_string()) {
-            let says = "is not the catalog that the instructions are for";
-            return Err(CatalogError::new("/catalogId", says));
+        let source = Source::read(document, instructions)?;
+        Ok(Self::of(vec![source], String::new(), false, false))
+    }
+
+    /// The kit of these catalogs, of which the first is the surface's. What a model is told is written here, and
+    /// nowhere else, so it never depends on the order in which a kit was put together.
+    fn of(sources: Vec<Source>, words: String, streams: bool, whole: bool) -> Self {
+        let order = if streams { ORDER } else { "" };
+        Self {
+            system: format!("{RULES}{order}\n{}{words}", told(&sources)),
+            tools: tools(&sources, whole),
+            catalogs: sources.iter().map(|it| it.catalog.clone()).collect(),
+            sources,
+            words,
+            streams,
+            whole,
         }
-        Ok(Self {
-            tools: tools(document, &catalog, false),
-            document: Arc::new(document.clone()),
-            catalog: Arc::new(catalog),
-            system: format!("{RULES}\n{instructions}"),
-            instructions,
-            words: String::new(),
-        })
+    }
+
+    /// Adds a catalog whose components a model may put on the same screen, beside and inside those of the first:
+    /// a table of another catalog under a heading of this one. The first catalog stays the surface's.
+    ///
+    /// A model is told of all the components and names no catalog. The kit writes `@catalogId` beside each component
+    /// that is not of the surface's catalog, and `catalogId` beside each call of a function that only a further
+    /// catalog has. A call without one is a call of the surface's catalog, wherever it stands: that is how a page
+    /// reads it.
+    ///
+    /// The page needs every catalog of the kit: make its [`Validator`] with [`catalogs`](Self::catalogs).
+    ///
+    /// # Errors
+    ///
+    /// As [`new`](Self::new), and when the kit cannot tell from a name which catalog is meant: it has this catalog
+    /// already, a component of this name, or a function of this name that is described differently. The error
+    /// names both catalogs.
+    pub fn with_catalog(
+        self,
+        document: &Value,
+        instructions: &'static str,
+    ) -> Result<Self, CatalogError> {
+        let source = Source::read(document, instructions)?;
+        let mut sources = self.sources;
+        for known in &sources {
+            source.clash(known)?;
+        }
+        // In the order of their ids, so that two kits of the same catalogs tell a model the same.
+        let further = sources.get(1..).unwrap_or_default();
+        let at = further.partition_point(|known| known.catalog.id() < source.catalog.id());
+        sources.insert(at + 1, source);
+        Ok(Self::of(sources, self.words, self.streams, self.whole))
     }
 
     /// Adds the application's own words to the system role: its subject, its tone, the names of the
     /// actions it handles.
     #[must_use]
     pub fn with(mut self, words: &'static str) -> Self {
-        self.system.push('\n');
-        self.system.push_str(words);
         self.words.push('\n');
         self.words.push_str(words);
-        self
+        Self::of(self.sources, self.words, self.streams, self.whole)
     }
 
     /// Tells the model that its screen is drawn while it writes, and in which order to write then. For a kit
     /// whose drawings go through [`stream`](Self::stream). The text of every other kit stays as it is.
     #[must_use]
-    pub fn streaming(mut self) -> Self {
-        let (instructions, words) = (self.instructions, &self.words);
-        self.system = format!("{RULES}{ORDER}\n{instructions}{words}");
-        self
+    pub fn streaming(self) -> Self {
+        Self::of(self.sources, self.words, true, self.whole)
     }
 
-    /// The catalog, for the [`Validator`] of a page.
+    /// The catalog of the surface: the one that [`new`](Self::new) was given.
     #[must_use]
     pub fn catalog(&self) -> &Arc<Catalog> {
-        &self.catalog
+        &self.catalogs[0]
+    }
+
+    /// Every catalog of the kit, for the [`Validator`] of a page. The surface's is the first.
+    #[must_use]
+    pub fn catalogs(&self) -> &[Arc<Catalog>] {
+        &self.catalogs
+    }
+
+    /// The generated instructions of each catalog, in which a report finds what a setting takes.
+    pub(super) fn instructions(&self) -> Vec<&'static str> {
+        self.sources.iter().map(|it| it.instructions).collect()
     }
 
     /// Writes every setting of every component into the schema of the tool, for a provider that holds its
     /// model to the schema while it writes. Without it the schema names the components, and their settings
     /// stand only in the instructions: that is as valid, and a third shorter for the model to read.
     #[must_use]
-    pub fn whole_schema(mut self) -> Self {
-        self.tools = tools(&self.document, &self.catalog, true);
-        self
+    pub fn whole_schema(self) -> Self {
+        Self::of(self.sources, self.words, self.streams, true)
+    }
+
+    /// Writes the catalog beside what a model wrote for a further catalog of the kit.
+    pub(super) fn name_catalogs(&self, message: &mut Value) {
+        name_catalogs(message, &self.sources);
     }
 
     /// The two forms of the tool: for a surface that is not there yet, and for one that is up. A request
@@ -153,7 +205,7 @@ impl ModelKit {
         drawing: &Drawing,
         attempts: &mut Vec<Attempt>,
     ) -> Result<Vec<Value>, DrawError<P::Error>> {
-        let start = Start::new(&self.catalog, page, drawing).map_err(DrawError::Application)?;
+        let start = Start::new(self, page, drawing).map_err(DrawError::Application)?;
         let asked = drawing.conversation.iter();
         let mut conversation: Vec<Message> =
             asked.map(|message| message.taken_by(provider)).collect();
@@ -194,11 +246,8 @@ impl ModelKit {
             // Only the last answer goes back. The one before it was wrong too, and would be paid for again.
             conversation.truncate(asked);
             let quoted = quote(&reply);
-            conversation.push(Message::User(report(
-                &refusal,
-                quoted.as_deref(),
-                self.instructions,
-            )));
+            let says = report(&refusal, quoted.as_deref(), &self.instructions());
+            conversation.push(Message::User(says));
         }
     }
 }
@@ -217,6 +266,8 @@ pub struct Drawing {
     pub(super) surface_id: String,
     pub(super) conversation: Vec<Message>,
     data: Option<Value>,
+    /// The tables and figures that stand beside `data` under `/app`.
+    placed: Vec<Placed>,
     send_data_model: bool,
 }
 
@@ -239,12 +290,13 @@ impl Drawing {
             surface_id: surface_id.into(),
             conversation,
             data: None,
+            placed: Vec::new(),
             send_data_model: false,
         }
     }
 
     /// Data the application has: the result of a query, a record, a list. It goes to the page under
-    /// `/app` in the surface's data, in place of what was there.
+    /// `/app` in the surface's data, in place of what was there, tables and figures of an earlier drawing included.
     ///
     /// The model is told its shape: the names, the types and how long each list is. It is told no value,
     /// and cannot send one either, so no figure on the screen is retyped. Say in the conversation what the
@@ -257,10 +309,106 @@ impl Drawing {
     ///
     /// The data has to fit into one event, about a megabyte of JSON, and so does the data together with a
     /// `createSurface`.
+    ///
+    /// A kit that has the catalog "Forma Data" tells one member of it otherwise: a table or a figure in the form
+    /// that [`dataset`](crate::dataset) writes is told in one line, with its headings and no cell, as
+    /// [`with_dataset`](Self::with_dataset) tells one, without a sentence.
     #[must_use]
     pub fn with_data(mut self, data: Value) -> Self {
         self.data = Some(data);
         self
+    }
+
+    /// A table that the application has, for a `Table` of the catalog "Forma Data". It goes to the page as
+    /// `/app/<name>`, beside what [`with_data`](Self::with_data) places and beside other tables and figures.
+    ///
+    /// By its shape a series by week and a list of depots read alike. So in place of the shape the model gets one
+    /// line: the sentence, how many rows there are, and each column with its heading, its kind, its unit and its
+    /// order. A table that is cut says so, `200 of 12,400 rows`, so that a model does not name a part as the whole.
+    /// No cell is told. A heading is, so do not make columns out of a person's data.
+    ///
+    /// `sentence` says what the table is, in a few words: "Parcels delivered in each week". It is your text and it
+    /// goes to the model, so write it yourself, and put nothing into it that a person typed.
+    ///
+    /// **What one drawing places is all that stands under `/app` afterwards.** So a drawing that adds a table to a
+    /// screen places everything again that the screen still shows: the tables and figures of before, and the data of
+    /// `with_data`. What is left out is gone from the page, a component that is bound to it shows nothing, and no
+    /// error says so. A later drawing that places nothing leaves all of it there, and a kit with that catalog tells its model the same line again, without the sentence: the
+    /// form of the data says what it is. It says so of every table and figure under `/app` that has this form,
+    /// whoever wrote it.
+    ///
+    /// A name that is no identifier, or that is placed twice, is a [`DrawError::Application`], and no model is
+    /// asked. So is a table beside data of `with_data` that is no object.
+    #[must_use]
+    pub fn with_dataset(
+        mut self,
+        name: impl Into<String>,
+        sentence: impl Into<String>,
+        dataset: &Dataset,
+    ) -> Self {
+        let (name, sentence, value) = (name.into(), sentence.into(), dataset.placed());
+        self.placed.push(Placed {
+            name,
+            sentence,
+            value,
+        });
+        self
+    }
+
+    /// One number that the application has, for a `Figure` of the catalog "Forma Data". It is placed as a table
+    /// is with [`with_dataset`](Self::with_dataset), and like one it takes the place of all that earlier drawings
+    /// placed: place again what the screen still shows. The model is told its unit, whether it has the number of the
+    /// period before, and for which period. It is told neither number, nor the application's own text of one.
+    #[must_use]
+    pub fn with_figure(
+        mut self,
+        name: impl Into<String>,
+        sentence: impl Into<String>,
+        figure: &Figure,
+    ) -> Self {
+        let (name, sentence, value) = (name.into(), sentence.into(), figure.placed());
+        self.placed.push(Placed {
+            name,
+            sentence,
+            value,
+        });
+        self
+    }
+
+    /// All that this drawing places under `/app`, or why it cannot be placed. `None` when it places nothing.
+    fn app(&self) -> Result<Option<Value>, Vec<Problem>> {
+        if self.placed.is_empty() {
+            return Ok(self.data.clone());
+        }
+        let refuse = |says: String| {
+            vec![Problem {
+                code: ErrorCode::ValidationFailed,
+                surface_id: self.surface_id.clone(),
+                component_id: None,
+                path: format!("/{APP}"),
+                message: says,
+            }]
+        };
+        let mut app = match &self.data {
+            None => Map::new(),
+            Some(Value::Object(members)) => members.clone(),
+            Some(_) => {
+                let says = "A table or a figure is placed beside the data of `with_data`, and that data is no object.";
+                return Err(refuse(says.to_owned()));
+            }
+        };
+        for placed in &self.placed {
+            let name = &placed.name;
+            if !is_identifier(name) {
+                return Err(refuse(format!("{name:?} is no name to place a table or a figure under: a name is a letter or _, then letters, digits and _.")));
+            }
+            if app.insert(name.clone(), placed.value.clone()).is_some() {
+                return Err(refuse(format!(
+                    "{name:?} is placed twice under \"/{APP}\"."
+                )));
+            }
+        }
+        Ok(Some(Value::Object(app)))
     }
 
     /// Creates the surface with `sendDataModel`: what a person types into it then comes with each
@@ -275,11 +423,13 @@ impl Drawing {
 /// The page before the model draws.
 pub(super) struct Start<'a> {
     drawing: &'a Drawing,
-    catalog: &'a Catalog,
+    kit: &'a ModelKit,
     /// The page's surfaces, with the application's data in the surface when that is there.
     page: Validator,
     /// The message that put it there.
     pub(super) first: Option<Value>,
+    /// What this drawing places under `/app`, if anything.
+    placed: Option<Value>,
     /// The application's data: the new one, or what the surface has.
     app: Option<Value>,
 }
@@ -288,39 +438,51 @@ impl<'a> Start<'a> {
     /// Sends what the application gave through the validator first. A mistake in it is not the model's,
     /// and no call is made.
     pub(super) fn new(
-        catalog: &'a Catalog,
+        kit: &'a ModelKit,
         page: &Validator,
         drawing: &'a Drawing,
     ) -> Result<Self, Vec<Problem>> {
         let id = drawing.surface_id.as_str();
+        let catalog = kit.catalog();
+        let not_found = |says: String| {
+            vec![Problem {
+                code: ErrorCode::CatalogNotFound,
+                surface_id: id.to_owned(),
+                component_id: None,
+                path: String::new(),
+                message: says,
+            }]
+        };
+        // A page without the surface's catalog is told by the check of the `createSurface`, as before.
+        let further = kit.catalogs().iter().skip(1);
+        if let Some(missing) = further.map(|it| it.id()).find(|id| !page.has_catalog(id)) {
+            return Err(not_found(format!("The page lacks the catalog {missing:?}, which the kit has. Give its `Validator` the catalogs of the kit.")));
+        }
+        let placed = drawing.app()?;
         let mut page = page.clone();
         let surface = page.surface(id);
         let Some(surface) = surface else {
             let mut create = json!({ "surfaceId": id, "catalogId": catalog.id() });
-            drawing.complete_create(&mut create);
+            drawing.complete_create(&mut create, placed.as_ref());
             let create = json!({ "version": PROTOCOL_VERSION, "createSurface": create });
             fits(&create, id)?;
             page.clone().check(&create)?;
             return Ok(Self {
                 drawing,
-                catalog,
+                kit,
                 page,
                 first: None,
-                app: drawing.data.clone(),
+                app: placed.clone(),
+                placed,
             });
         };
         if surface.catalog_id() != Some(catalog.id()) {
-            return Err(vec![Problem {
-                code: ErrorCode::CatalogNotFound,
-                surface_id: id.to_owned(),
-                component_id: None,
-                path: String::new(),
-                message: "The surface was created with another catalog than the kit's.".to_owned(),
-            }]);
+            let says = "The surface was created with another catalog than the kit's.";
+            return Err(not_found(says.to_owned()));
         }
         let before = surface.data().get(APP).cloned();
         // Also when it is what was sent before: a person may have typed over it in the page.
-        let first = drawing.data.as_ref().map(|data| {
+        let first = placed.as_ref().map(|data| {
             let body = json!({ "surfaceId": id, "path": format!("/{APP}"), "value": data });
             json!({ "version": PROTOCOL_VERSION, "updateDataModel": body })
         });
@@ -330,10 +492,11 @@ impl<'a> Start<'a> {
         }
         Ok(Self {
             drawing,
-            catalog,
+            kit,
             page,
             first,
-            app: drawing.data.clone().or(before),
+            app: placed.clone().or(before),
+            placed,
         })
     }
 
@@ -351,8 +514,11 @@ impl<'a> Start<'a> {
             Some(surface) => {
                 let mut ids: Vec<&str> = surface.component_ids().collect();
                 ids.sort_unstable();
-                let components: Vec<_> =
-                    ids.iter().filter_map(|id| surface.component(id)).collect();
+                // As a model writes them: the catalog beside one is the kit's to write.
+                let components = ids.iter().filter_map(|id| surface.component(id));
+                let components: Vec<Value> = components
+                    .map(|component| as_a_model_writes(component, &self.kit.sources))
+                    .collect();
                 let mut data = surface.data();
                 if let Some(data) = data.as_object_mut() {
                     data.remove(APP);
@@ -364,10 +530,10 @@ impl<'a> Start<'a> {
             }
         };
         if let Some(app) = &self.app {
-            text.push_str(&format!(
-                "\nThe application's data under \"/{APP}\" has this shape:\n{}",
-                shape(app)
-            ));
+            // A kit that can draw a table knows one again by its form, also when this drawing did not place it.
+            let mut catalogs = self.kit.catalogs().iter();
+            let by_form = catalogs.any(|catalog| catalog.id() == CATALOG_ID);
+            text.push_str(&describe(app, &self.drawing.placed, by_form));
         }
         text
     }
@@ -390,8 +556,9 @@ impl<'a> Start<'a> {
             }
         };
         found(not_a_models(message, id, self.app.as_ref()))?;
+        self.kit.name_catalogs(message);
         if let Some(create) = message.get_mut("createSurface") {
-            self.drawing.complete_create(create);
+            self.drawing.complete_create(create, self.placed.as_ref());
         }
         let says = ". What the application adds to it counts. Send fewer components or less data.";
         found(too_large(message, id, says))?;
@@ -416,7 +583,7 @@ impl<'a> Start<'a> {
             components: Some(arguments.get("components").cloned().unwrap_or_default()),
             problems,
         };
-        let catalog = self.is_new().then(|| self.catalog.id());
+        let catalog = self.is_new().then(|| self.kit.catalog().id());
         for (mut message, at) in written(&arguments, id, catalog).map_err(refused)? {
             let taken = self.take(&mut page, &mut message);
             taken.map_err(|problems| {
@@ -459,15 +626,15 @@ fn fits(message: &Value, surface_id: &str) -> Result<(), Vec<Problem>> {
 }
 
 impl Drawing {
-    /// Adds the application's part to the body of a `createSurface`.
-    fn complete_create(&self, body: &mut Value) {
+    /// Adds the application's part to the body of a `createSurface`: `placed` is what stands under `/app`.
+    fn complete_create(&self, body: &mut Value, placed: Option<&Value>) {
         let Some(body) = body.as_object_mut() else {
             return;
         };
         if self.send_data_model {
             body.insert("sendDataModel".to_owned(), json!(true));
         }
-        if let Some(data) = &self.data {
+        if let Some(data) = placed {
             let own = body.entry("dataModel").or_insert_with(|| json!({}));
             // A data model that is no object is the validator's to report.
             if let Some(own) = own.as_object_mut() {

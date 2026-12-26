@@ -4,13 +4,20 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use forma_a2ui::agent::{Asked, Drawing, Message, ModelKit};
+use forma_a2ui::agent::{Asked, Drawing, Message, ModelKit, Recorded, Reply, ToolCall};
+use forma_a2ui::dataset::{Column, Dataset, Figure, Good, Order};
 use forma_a2ui::{Catalog, ValidationConfig, Validator};
-use serde_json::Value;
+use serde_json::{json, Value};
+
+use super::replay::now;
 
 const BASIC: &str = include_str!("../../../packages/a2ui/src/generated/basic-instructions.md");
 const WORKSHOP: &str =
     include_str!("../../../packages/a2ui/tests/fixtures/workshop/generated/instructions.md");
+const DATA: &str = include_str!("../../../packages/a2ui-data/src/generated/instructions.md");
+
+/// The requests with two catalogs in one screen: the Basic Catalog, and Forma Data beside it.
+pub const DATA_REQUESTS: &str = "evals/agent-ui/requests-data.json";
 
 /// The root of the repository.
 pub fn root() -> PathBuf {
@@ -31,7 +38,7 @@ pub struct Request {
     pub id: String,
     /// `study`, `basic` or `application`.
     pub kind: String,
-    /// `basic` or `workshop`.
+    /// `basic`, `workshop`, or `basic+data` for the Basic Catalog with Forma Data beside it.
     pub catalog: String,
     /// Held back: no answer to it was looked at before the instructions were final.
     pub held: bool,
@@ -41,6 +48,14 @@ pub struct Request {
     pub shown: Vec<Value>,
     /// What the application places itself, with `Drawing::with_data`.
     pub data: Option<Value>,
+    /// The tables that it places with `Drawing::with_dataset`, each by its name under `/app`.
+    pub tables: Vec<(String, String, Dataset)>,
+    /// The figures that it places with `Drawing::with_figure`.
+    pub figures: Vec<(String, String, Figure)>,
+    /// An answer that the kit drew before, with the same tables and figures: the screen that is up.
+    pub up: Option<Value>,
+    /// Whether the application places its tables and figures again when the screen is changed.
+    pub again: bool,
     /// What a person has to find on the screen afterwards.
     pub owed: Vec<Value>,
 }
@@ -62,6 +77,102 @@ impl Kit {
 
     pub fn catalog(&self) -> &Arc<Catalog> {
         self.whole.catalog()
+    }
+}
+
+/// What a request places by name, each with its sentence.
+fn placed<T>(named: &Value, read: fn(&Value) -> T) -> Vec<(String, String, T)> {
+    let named = named.as_object().into_iter().flatten();
+    let one = |(name, placed): (&String, &Value)| {
+        let sentence = placed["sentence"].as_str().expect("a sentence").to_owned();
+        (name.clone(), sentence, read(placed))
+    };
+    named.map(one).collect()
+}
+
+/// A table as a request describes it: `columns`, and `records` or `make` for so many made-up ones, then `share`,
+/// `sorted`, `first` and `total` as the builder has them.
+fn table_of(table: &Value) -> Dataset {
+    let text = |value: &Value| value.as_str().expect("a text").to_owned();
+    let columns: Vec<&Value> = table["columns"]
+        .as_array()
+        .expect("columns")
+        .iter()
+        .collect();
+    let column = |column: &&Value| {
+        let (key, label) = (text(&column["key"]), text(&column["label"]));
+        let made = match column["kind"].as_str() {
+            Some("number") => Column::number(key, label),
+            Some("date") => Column::date(key, label),
+            _ => Column::text(key, label),
+        };
+        match column["unit"].as_str() {
+            Some(unit) => made.unit(unit),
+            None => made,
+        }
+    };
+    // Records that nobody typed: a name, a number and a day that follow from the place of the row.
+    let made = |at: u64| {
+        let member = |column: &&Value| {
+            let value = match column["kind"].as_str() {
+                Some("number") => json!((at * 7919 + 13) % 997),
+                Some("date") => json!(format!("2026-11-{:02}", 30 - at % 30)),
+                _ => json!(format!("{}-{}", text(&column["made"]), 4000 + at)),
+            };
+            (text(&column["key"]), value)
+        };
+        Value::Object(columns.iter().map(member).collect())
+    };
+    let records: Vec<Value> = match table["make"].as_u64() {
+        Some(count) => (0..count).map(made).collect(),
+        None => table["records"].as_array().expect("records").clone(),
+    };
+    let mut dataset = Dataset::from_records(columns.iter().map(column), &records).expect("a table");
+    if let Some(share) = table.get("share") {
+        let (of, label) = (text(&share[0]), text(&share[1]));
+        dataset = dataset.share_of(&of, label).expect("a share");
+    }
+    if let Some(sorted) = table.get("sorted") {
+        let order = if sorted[1] == "descending" {
+            Order::Descending
+        } else {
+            Order::Ascending
+        };
+        dataset = dataset
+            .sorted_by(&text(&sorted[0]), order)
+            .expect("an order");
+    }
+    let number = |name: &str| table[name].as_u64().and_then(|it| usize::try_from(it).ok());
+    if let Some(first) = number("first") {
+        dataset = dataset.first(first).expect("so many rows");
+    }
+    if let Some(total) = number("total") {
+        dataset = dataset.total(total).expect("a total");
+    }
+    dataset
+}
+
+/// A figure as a request describes it, with the members of `Figure`.
+fn figure_of(figure: &Value) -> Figure {
+    let number = |name: &str| figure[name].as_f64();
+    let mut made = Figure::new(number("value").expect("a value")).expect("a figure");
+    if let Some(previous) = number("previous") {
+        made = made.previous(previous).expect("a number before");
+    }
+    let text = |name: &str| figure[name].as_str().map(str::to_owned);
+    if let Some(unit) = text("unit") {
+        made = made.unit(unit);
+    }
+    if let Some(period) = text("period") {
+        made = made.period(period);
+    }
+    if let Some(own) = text("text") {
+        made = made.text(own);
+    }
+    match figure["good"].as_str() {
+        Some("up") => made.good(Good::Up),
+        Some("down") => made.good(Good::Down),
+        _ => made,
     }
 }
 
@@ -103,6 +214,15 @@ impl Corpus {
                 ),
             ),
         ];
+        let both = ModelKit::new(
+            &json_of("spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json"),
+            BASIC,
+        );
+        let data = json_of("packages/a2ui-data/src/generated/catalog.json");
+        let both = both.and_then(|kit| kit.with_catalog(&data, DATA));
+        let whole = both.expect("the Basic Catalog and Forma Data");
+        let streaming = whole.clone().streaming();
+        kits.push(("basic+data".to_owned(), Kit { whole, streaming }));
         kits.extend(
             more.into_iter()
                 .map(|(name, document, instructions)| (name, Kit::new(&document, instructions))),
@@ -118,6 +238,10 @@ impl Corpus {
                     ask: text(&request["ask"]),
                     shown: list(&request["shown"]),
                     data: request.get("data").cloned(),
+                    tables: placed(&request["tables"], table_of),
+                    figures: placed(&request["figures"], figure_of),
+                    up: request.get("up").cloned(),
+                    again: request["again"] != false,
                     owed: list(&request["owed"]),
                 })
                 .collect(),
@@ -152,11 +276,25 @@ impl Corpus {
 
     /// The page before the request, with the screen that is up.
     pub fn page(&self, request: &Request) -> Validator {
-        let catalog = self.kit(request).catalog().clone();
-        let mut page = Validator::new(vec![catalog], ValidationConfig::outgoing());
+        let kit = &self.kit(request).whole;
+        let mut page = Validator::new(kit.catalogs().to_vec(), ValidationConfig::outgoing());
         for message in &request.shown {
             let taken = page.check(message);
             assert_eq!(taken, Ok(()), "{}: the screen before it", request.id);
+        }
+        if let Some(up) = &request.up {
+            // The kit drew it, with what the application placed then.
+            let call = ToolCall {
+                name: "draw_surface".to_owned(),
+                arguments: up.to_string(),
+            };
+            let model = Recorded::new([Reply {
+                calls: vec![call],
+                ..Reply::default()
+            }]);
+            let drawing = self.placing(request, Drawing::new(&request.surface, Vec::new()));
+            let drawn = now(kit.draw(&model, &mut page, &drawing, &mut Vec::new()));
+            assert!(drawn.is_ok(), "{}: the screen before it", request.id);
         }
         page
     }
@@ -164,10 +302,26 @@ impl Corpus {
     /// What the application asks for: the person's words, the surface, and its own data.
     pub fn drawing(&self, request: &Request) -> Drawing {
         let drawing = Drawing::new(&request.surface, vec![Message::User(request.ask.clone())]);
-        match &request.data {
+        if request.again {
+            self.placing(request, drawing)
+        } else {
+            drawing
+        }
+    }
+
+    /// A drawing with all that the application places for a request.
+    fn placing(&self, request: &Request, drawing: Drawing) -> Drawing {
+        let mut drawing = match &request.data {
             Some(data) => drawing.with_data(data.clone()),
             None => drawing,
+        };
+        for (name, sentence, table) in &request.tables {
+            drawing = drawing.with_dataset(name, sentence, table);
         }
+        for (name, sentence, figure) in &request.figures {
+            drawing = drawing.with_figure(name, sentence, figure);
+        }
+        drawing
     }
 }
 

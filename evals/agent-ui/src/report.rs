@@ -140,7 +140,10 @@ pub fn tables(ran: &[Ran<'_>], each: bool) -> String {
     });
     add("Asked with", &|ran| ran.how.clone());
     add("Kind", &|ran| {
-        match (ran.request.shown.is_empty(), ran.request.data.is_some()) {
+        let request = ran.request;
+        let new = request.shown.is_empty() && request.up.is_none();
+        let placed = request.data.is_some() || !request.tables.is_empty();
+        match (new, placed || !request.figures.is_empty()) {
             (true, false) => "a new screen",
             (true, true) => "a new screen, data placed",
             (false, false) => "a change",

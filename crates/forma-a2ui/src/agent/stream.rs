@@ -211,7 +211,7 @@ impl ModelKit {
         drawing: &'a Drawing,
         attempts: &'a mut Vec<Attempt>,
     ) -> Stream<'a, P> {
-        let start = Start::new(self.catalog(), page, drawing);
+        let start = Start::new(self, page, drawing);
         let asked = drawing.conversation.iter();
         let mut conversation: Vec<Message> =
             asked.map(|message| message.taken_by(provider)).collect();
@@ -474,7 +474,7 @@ impl<P: StreamingProvider> Stream<'_, P> {
                     // Only the last answer goes back, as in `draw`.
                     self.conversation.truncate(self.asked);
                     let quoted = quote(&reply);
-                    let says = report(&refusal, quoted.as_deref(), kit.instructions);
+                    let says = report(&refusal, quoted.as_deref(), &kit.instructions());
                     self.conversation.push(Message::User(says));
                     let request = ModelRequest {
                         system: &kit.system,

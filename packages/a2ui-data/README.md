@@ -14,9 +14,9 @@ agent points at it. So no model writes a number.
 | `@getforma/a2ui-data/views.json` | The compiled views, for a server. The Forma build copies them, and no page loads them |
 | `@getforma/a2ui-data/catalog.json` | The catalog's document, as it is served at its id |
 
-Built: `Table` and `Figure`, in the page and in the first HTML of a server. Not built yet: the two charts of the design
-(FORMA-606, FORMA-607), a model that draws with this catalog and the Basic Catalog in one answer (FORMA-605), and sorting
-in the page (FORMA-608). The design is [DATA-CATALOG.md](../../docs/design/agent-ui/DATA-CATALOG.md).
+Built: `Table` and `Figure`, in the page and in the first HTML of a server, and a model that draws them beside the
+components of the Basic Catalog. Not built yet: the two charts of the design (FORMA-606, FORMA-607), and sorting in the
+page (FORMA-608). The design is [DATA-CATALOG.md](../../docs/design/agent-ui/DATA-CATALOG.md).
 
 ## A first table
 
@@ -88,6 +88,14 @@ Beside a `text` the earlier number is left out, because it has no such words: "d
 An agent then writes `{"id": "root", "component": "Table", "title": "Parcels by depot", "data": {"@path": "/app/depots"}}`,
 or a `Figure` with a `label` and `figure`. In a surface of the Basic Catalog each of the two says
 `"@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json"`.
+
+**When a model writes the screen**, it names neither the catalog nor a number. On a Rust server the model kit of
+`forma-a2ui` takes this catalog beside the Basic Catalog, `ModelKit::new(..)?.with_catalog(..)?`, and the application
+places each table with one sentence about it: `Drawing::with_dataset("depots", "Parcels by depot in week 50", &table)`.
+The model is told that sentence, the headings with their kinds and units, and how many rows there are of how many. It is
+told no cell. It answers with a heading, a sentence and a `Table` that is bound to `/app/depots`, and the kit writes
+`@catalogId` beside the table. ["A sentence and a table"](../../crates/forma-a2ui/README.md#a-sentence-and-a-table-two-catalogs-on-one-screen)
+in the README of the crate has the ten lines, and what three models made of ten such requests.
 
 ## What a person can do
 

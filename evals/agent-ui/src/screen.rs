@@ -10,6 +10,12 @@
 //! | The tabs themselves | From the HTML of the surface as it is |
 //! | The message of a rule in `@checks` | Read when the rule fails now, or when a person can make it fail: it reads what a control writes |
 //! | The value and the limits of a date field | As the component has them. A server leaves them to the page, which knows the time zone |
+//!
+//! A `Table` and a `Figure` of the catalog "Forma Data" are read from the same HTML: the caption, the headings with
+//! their units, each row by its name, and each cell and number as the data has it. A page then writes a number in the
+//! person's language, so a check compares numbers and not their digits. Two things only a page says, and they are
+//! written here in its English words: the sentence under a table that is cut, "200 of 12,400 rows", and the button
+//! beside it, "Show more rows".
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -20,6 +26,7 @@ use serde_json::{json, Map, Value};
 use unicode_ident::is_xid_continue;
 
 use super::corpus::{json_of, root, Corpus};
+use super::format;
 use super::open::Open;
 
 /// The catalogs with the views that a build compiled for them.
@@ -30,19 +37,24 @@ pub struct Stage {
 
 impl Stage {
     pub fn new(corpus: &Corpus) -> Self {
+        let catalog = |name: &str| corpus.kit_named(name).catalog().clone();
+        let both = corpus.kit_named("basic+data").whole.catalogs();
         let built = [
             (
-                corpus.kit_named("basic"),
+                catalog("basic"),
                 "crates/forma-server/tests/fixtures/catalog-views",
             ),
-            (corpus.kit_named("workshop"), "evals/agent-ui/views"),
+            (catalog("workshop"), "evals/agent-ui/views"),
+            (
+                both[1].clone(),
+                "crates/forma-a2ui/tests/fixtures/data-catalog",
+            ),
         ];
         let mut stage = Self {
             catalogs: Vec::new(),
             views: Vec::new(),
         };
-        for (kit, folder) in built {
-            let catalog = kit.catalog().clone();
+        for (catalog, folder) in built {
             let listed = &json_of(&format!("{folder}/manifest.json"))["catalogs"][catalog.id()];
             let files = listed["views"].as_object().expect("the views of a catalog");
             let modules = files.iter().map(|(name, file)| {
@@ -58,9 +70,12 @@ impl Stage {
         stage
     }
 
-    fn catalog(&self, id: &str) -> Result<&Arc<Catalog>, String> {
-        let found = self.catalogs.iter().find(|catalog| catalog.id() == id);
-        found.ok_or_else(|| format!("no views of the catalog {id}"))
+    /// Whether the views of this catalog are here.
+    fn has(&self, id: &str) -> Result<(), String> {
+        let found = self.catalogs.iter().any(|catalog| catalog.id() == id);
+        found
+            .then_some(())
+            .ok_or_else(|| format!("no views of the catalog {id}"))
     }
 
     fn html(&self, create: &Value) -> Result<String, String> {
@@ -114,11 +129,40 @@ pub struct Control {
     pub most: String,
 }
 
+/// A table as a person finds it.
+#[derive(Debug, Clone)]
+pub struct Table {
+    /// Its caption.
+    pub title: String,
+    /// Each heading, with its unit as the data has it: `("Revenue", "EUR")`.
+    pub columns: Vec<(String, String)>,
+    /// Each row: its name, and a cell for each column after the first. A cell without a value is empty.
+    pub rows: Vec<(String, Vec<String>)>,
+    /// What stands under a table that is cut: "200 of 12,400 rows". Empty under one that is whole.
+    pub count: String,
+    /// The component that drew it.
+    pub component: Option<String>,
+}
+
+/// One number with its name, as a person finds it.
+#[derive(Debug, Clone)]
+pub struct Figure {
+    pub label: String,
+    /// The number as the data has it, or the application's own text of it.
+    pub shows: String,
+    pub unit: String,
+    /// The number of the period before, when the data has one.
+    pub before: Option<String>,
+    pub component: Option<String>,
+}
+
 /// A surface as a person finds it.
 pub struct Screen {
     /// Every word on it.
     pub text: String,
     pub controls: Vec<Control>,
+    pub tables: Vec<Table>,
+    pub figures: Vec<Figure>,
     components: HashMap<String, Value>,
     open: Open,
 }
@@ -135,8 +179,8 @@ impl Screen {
             .filter_map(|id| surface.component(id).cloned())
             .collect();
         let components = reached(components);
-        let catalog = stage.catalog(surface.catalog_id().unwrap_or_default())?;
-        let open = Open::of(surface, catalog);
+        stage.has(surface.catalog_id().unwrap_or_default())?;
+        let open = Open::of(surface, &stage.catalogs);
         let create = |components: &[Value]| {
             let mut body = json!({ "surfaceId": id, "catalogId": surface.catalog_id(), "components": components });
             let data = surface.data();
@@ -148,12 +192,10 @@ impl Screen {
         let as_it_is = stage.html(&create(&components))?;
         let html = stage.html(&create(&open.components))?;
         let (mut controls, mut words) = (Vec::new(), Vec::new());
-        collect(
-            &parse(tree_of(&html)),
-            &Around::default(),
-            &mut controls,
-            &mut words,
-        );
+        let tree = parse(tree_of(&html));
+        collect(&tree, &Around::default(), &mut controls, &mut words);
+        let (mut tables, mut figures) = (Vec::new(), Vec::new());
+        data_in(&tree, None, &mut tables, &mut figures);
         let inputs = controls.iter().filter(|control| control.kind.is_input());
         let inputs: Vec<&str> = inputs
             .filter_map(|control| control.component.as_deref())
@@ -165,6 +207,8 @@ impl Screen {
         let mut screen = Self {
             text: words.join(" "),
             controls,
+            tables,
+            figures,
             components: components.collect(),
             open,
         };
@@ -200,6 +244,12 @@ impl Screen {
                 .filter(|control| control.kind == Kind::Tab),
         );
         Ok(screen)
+    }
+
+    /// The path that a setting of a component is bound to, if it is bound.
+    pub fn bound(&self, component: Option<&str>, setting: &str) -> Option<&str> {
+        let component = self.components.get(component?)?;
+        component.get(setting)?.get("@path")?.as_str()
     }
 
     /// What a press of this control sends: the name of each event with its context, as the data has it now. An
@@ -558,6 +608,143 @@ fn decoded(text: &str) -> String {
     plain
 }
 
+impl Element {
+    fn has_class(&self, name: &str) -> bool {
+        let classes = self.attribute("class").unwrap_or_default();
+        classes.split_whitespace().any(|class| class == name)
+    }
+
+    /// Every element in it that `fits`, in the order of the document. What fits is not looked into.
+    fn all<'a>(&'a self, fits: &dyn Fn(&Element) -> bool, into: &mut Vec<&'a Element>) {
+        for child in &self.children {
+            match child {
+                Node::Element(inner) if fits(inner) => into.push(inner),
+                Node::Element(inner) => inner.all(fits, into),
+                Node::Text(_) => {}
+            }
+        }
+    }
+
+    fn found(&self, fits: &dyn Fn(&Element) -> bool) -> Vec<&Element> {
+        let mut found = Vec::new();
+        self.all(fits, &mut found);
+        found
+    }
+
+    /// The text in it, without what stands in an element of the class `but`.
+    fn text(&self, but: &str) -> String {
+        let mut words = Vec::new();
+        for child in &self.children {
+            match child {
+                Node::Text(text) => words.push(text.trim().to_owned()),
+                Node::Element(inner) if inner.has_class(but) => {}
+                Node::Element(inner) => words.push(inner.text(but)),
+            }
+        }
+        words.retain(|word| !word.is_empty());
+        words.join(" ")
+    }
+}
+
+/// A whole number as a page in English writes it.
+fn counted(number: usize) -> String {
+    #[allow(clippy::cast_precision_loss)] // the rows of a table
+    format::number(number as f64, None, true).unwrap_or_default()
+}
+
+/// The table that the view of `Table` wrote into this element.
+fn table_in(element: &Element, component: Option<&str>) -> Table {
+    let named = |name: &'static str| move |one: &Element| one.name == name;
+    let caption = element.found(&named("caption"));
+    let headings = element.found(&|one| one.name == "th" && one.is("scope", "col"));
+    let unit = |heading: &Element| {
+        let units = heading.found(&|one| one.has_class("a2ui-unit"));
+        units.first().map(|unit| unit.text("")).unwrap_or_default()
+    };
+    let bodies = element.found(&named("tbody"));
+    let rows = bodies.iter().flat_map(|body| body.found(&named("tr")));
+    // What the data has as words, else what it has as a number. What a page says of it comes later.
+    let value = |cell: &Element| {
+        let part = |class: &'static str| {
+            let parts = cell.found(&move |one| one.has_class(class));
+            parts.first().map(|part| part.text("")).unwrap_or_default()
+        };
+        Some(part("a2ui-plain"))
+            .filter(|plain| !plain.is_empty())
+            .unwrap_or_else(|| part("a2ui-number"))
+    };
+    let row = |row: &Element| {
+        let name = row.found(&named("th"));
+        let cells = row.found(&named("td"));
+        (
+            name.first().map(|name| value(name)).unwrap_or_default(),
+            cells.iter().map(|cell| value(cell)).collect(),
+        )
+    };
+    let rows: Vec<(String, Vec<String>)> = rows.map(row).collect();
+    let total = element.found(&|one| one.has_class("a2ui-table-count"));
+    let total = total
+        .first()
+        .and_then(|count| count.attribute("data-total"));
+    let total = total.and_then(|total| total.parse::<usize>().ok());
+    let count = total.filter(|total| *total > rows.len());
+    Table {
+        title: caption
+            .first()
+            .map(|caption| caption.text("a2ui-table-hint"))
+            .unwrap_or_default(),
+        columns: headings
+            .iter()
+            .map(|heading| (heading.text("a2ui-unit"), unit(heading)))
+            .collect(),
+        count: count.map_or(String::new(), |total| {
+            format!("{} of {} rows", counted(rows.len()), counted(total))
+        }),
+        rows,
+        component: component.map(str::to_owned),
+    }
+}
+
+/// The tables and the figures in an element, each with the component that drew it.
+fn data_in<'a>(
+    element: &'a Element,
+    mut component: Option<&'a str>,
+    tables: &mut Vec<Table>,
+    figures: &mut Vec<Figure>,
+) {
+    component = element.attribute("data-a2ui-id").or(component);
+    if element.has_class("a2ui-table") {
+        tables.push(table_in(element, component));
+    } else if element.has_class("a2ui-figure") {
+        let part = |class: &'static str| {
+            let parts = element.found(&move |one| one.has_class(class));
+            parts.first().map(|part| part.text("")).unwrap_or_default()
+        };
+        let number = element.found(&|one| one.has_class("a2ui-figure-number"));
+        let number = number.first().copied().unwrap_or(element);
+        let within = |class: &'static str| {
+            let parts = number.found(&move |one| one.has_class(class));
+            parts.first().map(|part| part.text("")).unwrap_or_default()
+        };
+        let change = element.found(&|one| one.has_class("a2ui-figure-change"));
+        let before = change.first().and_then(|it| it.attribute("data-previous"));
+        figures.push(Figure {
+            label: part("a2ui-figure-label"),
+            shows: Some(within("a2ui-plain"))
+                .filter(|plain| !plain.is_empty())
+                .unwrap_or_else(|| within("a2ui-number")),
+            unit: within("a2ui-unit"),
+            before: before.filter(|it| !it.is_empty()).map(str::to_owned),
+            component: component.map(str::to_owned),
+        });
+    }
+    for child in &element.children {
+        if let Node::Element(inner) = child {
+            data_in(inner, component, tables, figures);
+        }
+    }
+}
+
 /// What stands around an element.
 #[derive(Default, Clone)]
 struct Around<'a> {
@@ -565,6 +752,8 @@ struct Around<'a> {
     label: Option<&'a Element>,
     /// The options of the group it is in go here, and are no controls of their own.
     in_group: bool,
+    /// What a page writes under the table it is in, when that table is cut.
+    count: Option<String>,
 }
 
 fn collect<'a>(
@@ -576,6 +765,10 @@ fn collect<'a>(
     let mut around = around.clone();
     if let Some(id) = element.attribute("data-a2ui-id") {
         around.component = Some(id);
+    }
+    if element.has_class("a2ui-table") {
+        let count = table_in(element, None).count;
+        around.count = Some(count).filter(|count| !count.is_empty());
     }
     let labelled = || {
         around
@@ -600,6 +793,17 @@ fn collect<'a>(
             .into_iter()
             .collect::<Vec<_>>()
     };
+    // Under a table a page writes how many rows there are of how many, and what the button for more says. A table
+    // that is whole has neither.
+    if element.has_class("a2ui-table-count") {
+        words.extend(around.count.clone());
+    }
+    if element.has_class("a2ui-table-more") {
+        if around.count.is_some() {
+            controls.push(control(Kind::Button, "Show more rows".to_owned()));
+        }
+        return;
+    }
     match element.name.as_str() {
         "label" => around.label = Some(element),
         "button" if element.is("role", "tab") => {

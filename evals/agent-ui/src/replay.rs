@@ -1,11 +1,16 @@
 //! A recorded run through the kit again, with no model: what the loop makes of the answers, what goes to
 //! the page, and what a person then finds there.
 
+use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::pin;
+use std::sync::Mutex;
 use std::task::{Context, Poll, Waker};
 
-use forma_a2ui::agent::{Asked, Attempt, ModelKit, Outcome, Recorded, Reply, ToolCall, Usage};
+use forma_a2ui::agent::{
+    Asked, Attempt, ModelKit, ModelRequest, Outcome, Piece, Provider, Recorded, Reply, ReplyParts,
+    StreamingProvider, ToolCall, Usage,
+};
 use forma_a2ui::Validator;
 use serde_json::{json, Value};
 
@@ -226,4 +231,171 @@ pub fn asked<'a>(corpus: &'a Corpus, run: &Value) -> (&'a ModelKit, Vec<Asked>) 
     // How the run ends is not the question here.
     let _ = now(kit.draw(&model, &mut page, &corpus.drawing(request), &mut Vec::new()));
     (kit, model.asked())
+}
+
+/// The one message that paints a surface as a page holds it: its root first, then its components by their ids.
+pub fn paint(page: &Validator, id: &str) -> Option<Value> {
+    let surface = page.surface(id)?;
+    let mut ids: Vec<&str> = surface.component_ids().collect();
+    ids.sort_unstable_by_key(|id| (*id != "root", *id));
+    let components: Vec<_> = ids.iter().map(|id| surface.component(id)).collect();
+    let body = json!({ "surfaceId": id, "catalogId": surface.catalog_id(), "components": components, "dataModel": surface.data() });
+    Some(json!({ "version": "1.0", "createSurface": body }))
+}
+
+/// What a surface holds, to compare two of them.
+pub fn held(page: &Validator, id: &str) -> Value {
+    let Some(surface) = page.surface(id) else {
+        return Value::Null;
+    };
+    let mut ids: Vec<&str> = surface.component_ids().collect();
+    ids.sort_unstable();
+    let components: Vec<_> = ids.iter().map(|id| surface.component(id)).collect();
+    json!({ "catalog": surface.catalog_id(), "returns": surface.sends_data_model(), "components": components, "data": surface.data() })
+}
+
+/// A model whose first answer arrives in pieces, and whose repairs are whole.
+pub struct InPieces {
+    first: Mutex<VecDeque<Piece>>,
+    repairs: Recorded,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Lost;
+
+pub struct Pieces(VecDeque<Piece>);
+
+impl ReplyParts for Pieces {
+    type Error = Lost;
+
+    async fn next(&mut self) -> Result<Piece, Lost> {
+        self.0.pop_front().ok_or(Lost)
+    }
+}
+
+impl Provider for InPieces {
+    type Error = Lost;
+
+    async fn answer(&self, request: &ModelRequest<'_>) -> Result<Reply, Lost> {
+        self.repairs.answer(request).await.map_err(|_| Lost)
+    }
+}
+
+impl StreamingProvider for InPieces {
+    type Parts = Pieces;
+
+    async fn stream(&self, _: &ModelRequest<'_>) -> Result<Pieces, Lost> {
+        Ok(Pieces(std::mem::take(
+            &mut *self.first.lock().expect("no test panics with it"),
+        )))
+    }
+}
+
+/// xorshift64: the same places in every run of the test.
+pub struct Random(pub u64);
+
+impl Random {
+    pub fn below(&mut self, limit: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 % limit.max(1) as u64).expect("below a usize")
+    }
+}
+
+/// One recorded run through `stream`, its first answer cut at `count` random places: the loop judges it as `draw`
+/// does, the page takes every message, and it ends with the same surface as the whole answer. Whether the page
+/// was given something before the end.
+///
+/// # Panics
+///
+/// When any of that does not hold.
+pub fn in_pieces(
+    corpus: &Corpus,
+    run: &Value,
+    whole: &Ran<'_>,
+    random: &mut Random,
+    count: usize,
+) -> bool {
+    let request = whole.request;
+    let id = request.surface.as_str();
+    // Few large pieces, then many small ones.
+
+    let mut answers = VecDeque::from(replies(run));
+    let first = answers.pop_front().expect("a first answer");
+    let mut pieces = VecDeque::new();
+    for call in &first.calls {
+        pieces.push_back(Piece::Call {
+            name: call.name.clone(),
+        });
+        let bytes = call.arguments.as_bytes();
+        let mut cuts: Vec<usize> = (0..count).map(|_| random.below(bytes.len() + 1)).collect();
+        cuts.push(bytes.len());
+        cuts.sort_unstable();
+        let mut from = 0;
+        for end in cuts {
+            pieces.push_back(Piece::Arguments(bytes[from..end].to_vec()));
+            from = end;
+        }
+    }
+    pieces.push_back(Piece::End {
+        cut_off: first.cut_off,
+        usage: first.usage,
+    });
+    let model = InPieces {
+        first: Mutex::new(pieces),
+        repairs: Recorded::new(answers),
+    };
+    let (mut record, mut page) = (whole.before.clone(), whole.before.clone());
+    let mut attempts = Vec::new();
+    let drawing = corpus.drawing(request);
+    let mut given = 0;
+    let result = {
+        let mut stream =
+            corpus
+                .kit(request)
+                .streaming
+                .stream(&model, &mut record, &drawing, &mut attempts);
+        loop {
+            match now(stream.next()) {
+                Ok(Some(messages)) => {
+                    for message in &messages {
+                        assert_eq!(
+                            page.check(message),
+                            Ok(()),
+                            "{}: the page takes {message}",
+                            whole.name
+                        );
+                    }
+                    given += 1;
+                }
+                Ok(None) => break Ok(()),
+                Err(error) => break Err(error),
+            }
+        }
+    };
+    let name = &whole.name;
+    assert_eq!(result.is_ok(), whole.valid(), "{name} in {count} pieces");
+    let outcomes = |attempts: &[forma_a2ui::agent::Attempt]| {
+        attempts
+            .iter()
+            .map(|attempt| word(&attempt.outcome))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        outcomes(&attempts),
+        outcomes(&whole.attempts),
+        "{name} in {count} pieces"
+    );
+    assert_eq!(
+        held(&record, id),
+        held(&whole.after, id),
+        "{name} in {count} pieces: the surface"
+    );
+    assert_eq!(
+        held(&page, id),
+        held(&whole.after, id),
+        "{name} in {count} pieces: what the page was sent"
+    );
+    given > 1
 }
