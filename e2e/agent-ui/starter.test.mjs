@@ -524,11 +524,16 @@ test('npm run dev builds the inspector in, and its button shows what the agent s
     const server = await serve(rules);
     const person = await visit(server);
     await person.page.waitForSelector('.talk button:enabled');
+    // What the server drew is there for the panel before anything is said.
+    await person.page.getByRole('button', { name: 'Inspector' }).click();
+    await person.page.getByRole('tab', { name: 'Surfaces' }).click();
+    await person.page.getByText(/^[1-9]\d* components, 0 not on the page/).waitFor();
+    await person.page.getByRole('tab', { name: 'Runs' }).click();
+    await person.page.getByRole('button', { name: 'Close' }).click();
     await person.say('94 for 3 with 20% tip');
     await person.page.waitForFunction(() => document.querySelectorAll('#said li').length === 2);
     await person.page.getByRole('button', { name: 'Inspector' }).click();
-    // The run that the panel kept: how it ended, and what it did to the components on the page. The surfaces are there
-    // only when the page has taken them over, which is after the panel was made.
+    // The run that the panel kept: how it ended, and what it did to the components on the page.
     await person.page.getByText('FINISHED').first().waitFor();
     assert.match(await person.page.locator('dt:text-is("Changed in place") + dd').first().textContent(), /^[1-9]/);
     assert.equal(await person.each().textContent(), '37.60 each');

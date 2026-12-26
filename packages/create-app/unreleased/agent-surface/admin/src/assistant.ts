@@ -45,4 +45,4 @@ form.addEventListener('submit', async event => {
 form.querySelector('button')!.disabled = false;
 
 // The panel that shows what the agent sent. Only `npm run dev` builds it in.
-inspect({ processor: talk.processor, views: { view: id => talk.surfaces.view(id) }, client: talk.client });
+inspect(talk);

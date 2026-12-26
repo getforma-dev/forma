@@ -157,7 +157,7 @@ fn read_at<'v>(root: &'v Value, names: impl Iterator<Item = Cow<'v, str>>) -> Op
     for name in names {
         found = match found {
             Value::Object(members) => members.get(name.as_ref())?,
-            Value::Array(items) => items.get(crate::data::index(&name)?)?,
+            Value::Array(items) => items.get(crate::data_model::index(&name)?)?,
             _ => return None,
         };
     }

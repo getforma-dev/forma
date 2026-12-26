@@ -27,9 +27,9 @@ use axum::middleware::from_fn;
 use axum::routing::get;
 use axum::Router;
 use forma_a2ui::conversation::{
-    Conversation, Conversations, Failed, Failure, Screen, Setup, Showing, Turn,
+    Conversation, Conversations, Failed, Failure, Options, Screen, Setup, Showing, Turn,
 };
-use forma_ag_ui::{DefaultTrustPolicy, MemoryThreadStore, RunEndpoint};
+use forma_ag_ui::{MemoryThreadStore, RunEndpoint};
 use forma_ir::PageProps;
 use forma_server::{assets, load_ir_modules, sw, PageHandle, PageResponse, RenderCtx};
 use rust_embed::Embed;
@@ -131,20 +131,16 @@ fn start(origin: &str) -> io::Result<App> {
         catalogs: &[CATALOG],
         manifest: &assets::asset::<Assets>("manifest.json").map_err(io::Error::other)?,
         file: &|file| assets::asset_bytes::<Assets>(file).map(|bytes| bytes.to_vec()),
-        page: &|ctx| list.render(&List {}, ctx),
+        page: &|ctx| Ok(list.render(&List {}, ctx)?),
         places: &["list"],
         origin,
         path: "/list",
-        // Pictures from this origin alone, and days as they are written. The page says neither, which is the same.
-        media_origins: None,
-        time_zone: None,
         label: "Assistant",
-        label_of: None,
         locale: "en",
         // Here anybody may load the page, and each new visitor is a thread in memory. Sign people in, or keep
         // the threads where they expire.
         endpoint: RunEndpoint::new(MemoryThreadStore::new()),
-        policy: DefaultTrustPolicy::new(),
+        options: Options::default(),
     };
     let talk = Conversations::new(Shop::default(), setup).map_err(io::Error::other)?;
     Ok(App { talk, list })

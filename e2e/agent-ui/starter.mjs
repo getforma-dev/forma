@@ -31,12 +31,12 @@ export const targetDir = () => process.env.CARGO_TARGET_DIR ?? join(ROOT, 'e2e/t
  * The archives: each npm package as `npm pack` writes it, and each crate as `cargo package` does, unpacked for Cargo.
  * @returns {{ archives: string[], crates: Record<string, string> }}
  */
-function pack(into) {
-  for (const name of PACKAGES) {
+export function pack(into, packages = PACKAGES) {
+  for (const name of packages) {
     if (!existsSync(join(ROOT, 'packages', name, 'dist'))) throw new Error(`packages/${name} is not built: run \`npm run build\` first`);
   }
   mkdirSync(join(into, 'npm'), { recursive: true });
-  const packed = JSON.parse(run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', join(into, 'npm'), ...PACKAGES.flatMap(name => ['-w', `packages/${name}`])], ROOT));
+  const packed = JSON.parse(run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', join(into, 'npm'), ...packages.flatMap(name => ['-w', `packages/${name}`])], ROOT));
   const archives = packed.map(({ filename }) => join(into, 'npm', basename(filename)));
   // Without a lockfile and unverified: neither can be had for a crate whose dependency is on no registry yet.
   run('cargo', ['package', '--no-verify', '--allow-dirty', '--exclude-lockfile', '--offline', ...CRATES.flatMap(name => ['-p', name])], ROOT, { CARGO_TARGET_DIR: join(into, 'cargo') });

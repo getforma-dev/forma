@@ -4,7 +4,6 @@
 //!
 //! `fixtures/served-page` is what `@getforma/build` writes for an application whose page has the place `orders`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-#![allow(clippy::result_large_err)] // `Setup::page` gives what `PageHandle::render` of forma-server gives
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,8 +19,8 @@ use axum::routing::post;
 use axum::Router;
 use forma_a2ui::agent::{Drawing, Message, ModelKit, Recorded, Reply, ToolCall, Usage};
 use forma_a2ui::conversation::{
-    Conversation, Conversations, Failed, Failure, Screen, Setup, Showing, StartError, ThreadId,
-    Turn, NOT_FINISHED, REFUSED,
+    Conversation, Conversations, Failed, Failure, Options, Screen, Setup, Showing, StartError,
+    ThreadId, Turn, NOT_FINISHED, REFUSED,
 };
 use forma_a2ui::testing::SurfacePage;
 use forma_a2ui::{Catalog, Surface, Validator};
@@ -560,22 +559,22 @@ impl<C: Conversation<Owner = Visitor>> Server<C> {
             catalogs: &[CATALOG],
             manifest: &manifest,
             file: &file,
-            page: &|ctx| page.render(&Orders {}, ctx),
+            page: &|ctx| Ok(page.render(&Orders {}, ctx)?),
             places,
             origin: ORIGIN,
-            media_origins: None,
-            time_zone: None,
             path: "/orders",
             label: "Assistant",
-            label_of: None,
             locale: "en",
             // More requests in a minute than a person makes: a test makes them in a moment.
             endpoint: RunEndpoint::new(store).limits(Limits {
                 requests_per_minute: 10_000,
                 ..Limits::default()
             }),
-            // What else a page may send: the result of the one tool that it runs.
-            policy: DefaultTrustPolicy::new().allow_page_tool(book(), |_| true),
+            options: Options {
+                // What else a page may send: the result of the one tool that it runs.
+                policy: DefaultTrustPolicy::new().allow_page_tool(book(), |_| true),
+                ..Options::default()
+            },
         };
         let talk = Conversations::new(app, setup)?;
         let catalog = Arc::clone(&talk.catalogs()[0]);
@@ -1768,7 +1767,7 @@ async fn a_screen_puts_each_surface_into_its_place_and_one_that_leaves_the_scree
     // which place a surface was put into that it lacks: the second surface, and not the first.
     let page = orders();
     let manifest = assets::asset::<Built>("manifest.json").expect("the manifest");
-    let render = |_: &RenderCtx| page.render(&Orders {}, &RenderCtx::new());
+    let render = |_: &RenderCtx| Ok(page.render(&Orders {}, &RenderCtx::new())?);
     let read: &dyn Fn(&str) -> Option<Vec<u8>> = &file;
     let setup = |places: &'static [&'static str]| Setup {
         catalogs: &[CATALOG],
@@ -1777,14 +1776,11 @@ async fn a_screen_puts_each_surface_into_its_place_and_one_that_leaves_the_scree
         page: &render,
         places,
         origin: ORIGIN,
-        media_origins: None,
-        time_zone: None,
         path: "/orders",
         label: "Assistant",
-        label_of: None,
         locale: "en",
         endpoint: RunEndpoint::new(MemoryThreadStore::new()),
-        policy: DefaultTrustPolicy::new(),
+        options: Options::default(),
     };
     let talk = Conversations::new(Two::default(), setup(&["orders", "side"])).expect("it starts");
     let ctx = talk
@@ -2805,17 +2801,18 @@ async fn a_document_shows_pictures_of_the_origins_that_the_setup_names_and_says_
             catalogs: &[CATALOG],
             manifest: &manifest,
             file: &file,
-            page: &|ctx| page.render(&Orders {}, ctx),
+            page: &|ctx| Ok(page.render(&Orders {}, ctx)?),
             places: &["orders"],
             origin: ORIGIN,
-            media_origins,
-            time_zone,
             path: "/orders",
             label: "Assistant",
-            label_of: None,
             locale: "en",
             endpoint: RunEndpoint::new(Arc::new(MemoryThreadStore::new()) as Arc<dyn ThreadStore>),
-            policy: DefaultTrustPolicy::new(),
+            options: Options {
+                media_origins,
+                time_zone,
+                ..Options::default()
+            },
         };
         let talk = Conversations::new(Album, setup).expect("it starts");
         let ctx = talk.serve(&visitor("ann"), "album", RenderCtx::new()).await;
@@ -2850,17 +2847,17 @@ async fn each_surface_of_a_document_has_the_label_that_the_setup_gives_it_by_its
         catalogs: &[CATALOG],
         manifest: &manifest,
         file: &file,
-        page: &|ctx| page.render(&Orders {}, ctx),
+        page: &|ctx| Ok(page.render(&Orders {}, ctx)?),
         places: &["orders"],
         origin: ORIGIN,
-        media_origins: None,
-        time_zone: None,
         path: "/orders",
         label: "Assistant",
-        label_of: Some(|id| (id == "plan").then(|| "Ann's <plan>".to_owned())),
         locale: "en",
         endpoint: RunEndpoint::new(store as Arc<dyn ThreadStore>),
-        policy: DefaultTrustPolicy::new(),
+        options: Options {
+            label_of: Some(|id| (id == "plan").then(|| "Ann's <plan>".to_owned())),
+            ..Options::default()
+        },
     };
     let talk = Conversations::new(Shop::default(), setup).expect("it starts");
     let ctx = talk.serve(&visitor("ann"), "week", RenderCtx::new()).await;
@@ -2891,17 +2888,14 @@ async fn a_page_may_name_its_catalogs_in_another_order_than_the_server() {
         catalogs: &[CATALOG, &reports],
         manifest: &manifest,
         file: &|name| assets::asset_bytes::<Reports>(name).map(|bytes| bytes.to_vec()),
-        page: &|ctx| page.render(&Orders {}, ctx),
+        page: &|ctx| Ok(page.render(&Orders {}, ctx)?),
         places: &["orders"],
         origin: ORIGIN,
-        media_origins: None,
-        time_zone: None,
         path: "/orders",
         label: "Assistant",
-        label_of: None,
         locale: "en",
         endpoint: RunEndpoint::new(Arc::new(MemoryThreadStore::new()) as Arc<dyn ThreadStore>),
-        policy: DefaultTrustPolicy::new(),
+        options: Options::default(),
     };
     let talk = Conversations::new(Shop::default(), setup).expect("it starts");
     let id = talk.open(&visitor("ann"), "week").await;

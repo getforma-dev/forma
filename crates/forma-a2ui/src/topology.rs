@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::catalog::{Catalog, ComponentEntry};
 use crate::check::MAX_DEPTH;
-use crate::data::{index, length_for, longest_list, Data};
+use crate::data_model::{index, length_for, longest_list, Data};
 use crate::evaluator::{Reference, MAX_PROBLEMS};
 use crate::pointer::DataPath;
 use crate::types::ErrorCode;

@@ -8,8 +8,8 @@ use axum::http::{request::Parts, StatusCode};
 use axum::routing::get;
 use axum::Router;
 use forma_a2ui::basic;
-use forma_a2ui::conversation::{Conversation, Conversations, Failed, Failure, Screen, Setup, Showing, Turn};
-use forma_ag_ui::{DefaultTrustPolicy, MemoryThreadStore, Owner, RunEndpoint};
+use forma_a2ui::conversation::{Conversation, Conversations, Failed, Failure, Options, Screen, Setup, Showing, Turn};
+use forma_ag_ui::{MemoryThreadStore, Owner, RunEndpoint};
 use forma_ir::PageProps;
 use forma_server::{assets, load_ir_modules, sw, PageHandle, PageResponse, RenderCtx};
 use rust_embed::Embed;
@@ -126,21 +126,17 @@ async fn main() {
         catalogs: &[basic::CATALOG],
         manifest: &assets::asset::<Assets>("manifest.json").unwrap_or_else(|error| stop(error)),
         file: &|file| assets::asset_bytes::<Assets>(file).map(|bytes| bytes.to_vec()),
-        page: &|ctx| page.render(&Home {}, ctx),
+        page: &|ctx| Ok(page.render(&Home {}, ctx)?),
         places: &["screen"],
         // Your public origin and the path of the page, from your configuration and never from a request.
         origin: &origin,
         path: "/",
-        // Pictures from your own origin alone, and days as they are written. The page has to say the same.
-        media_origins: None,
-        time_zone: None,
         // The agent's name, which stands above its screen.
         label: "Assistant",
-        label_of: None,
         locale: "en",
         // The threads are in memory, and are gone when the server stops.
         endpoint: RunEndpoint::new(MemoryThreadStore::new()),
-        policy: DefaultTrustPolicy::new(),
+        options: Options::default(),
     };
     let agent = Agent {
         #[cfg(feature = "model")]

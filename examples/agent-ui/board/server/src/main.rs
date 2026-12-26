@@ -17,9 +17,9 @@ use axum::http::StatusCode;
 use axum::middleware::from_fn;
 use axum::routing::get;
 use axum::Router;
-use forma_a2ui::basic;
-use forma_a2ui::conversation::{Conversation, Conversations, Failed, Failure, Screen, Setup, Showing, Turn};
-use forma_ag_ui::{DefaultTrustPolicy, MemoryThreadStore, RunEndpoint};
+use forma_a2ui::conversation::{Conversation, Conversations, Failed, Failure, Options, Screen, Setup, Showing, Turn};
+use forma_a2ui::{basic, data};
+use forma_ag_ui::{MemoryThreadStore, RunEndpoint};
 use forma_ir::PageProps;
 use forma_server::{assets, load_ir_modules, sw, PageHandle, PageResponse, RenderCtx};
 use rust_embed::Embed;
@@ -33,10 +33,6 @@ mod agent;
 mod model;
 #[path = "../../../visitor.rs"]
 mod visitor;
-
-/// What a model is told of the catalog Forma Data: the text that is generated with the catalog.
-#[cfg(feature = "model")]
-const DATA_INSTRUCTIONS: &str = include_str!("../../../../../packages/a2ui-data/src/generated/instructions.md");
 
 /// What `build.mjs` wrote.
 #[derive(Embed)]
@@ -87,9 +83,9 @@ async fn home(State(app): State<App>, visitor: Visitor) -> Result<PageResponse, 
 
 /// The model draws with both catalogs. It names a component, and the kit writes which catalog that is of.
 #[cfg(feature = "model")]
-fn with_both(mut model: model::Model, data: &str) -> Result<model::Model, forma_a2ui::CatalogError> {
-    let document = serde_json::from_str(data).unwrap_or_else(|error| stop(error));
-    model.kit = model.kit.with_catalog(&document, DATA_INSTRUCTIONS)?;
+fn with_both(mut model: model::Model) -> Result<model::Model, forma_a2ui::CatalogError> {
+    let document = serde_json::from_str(data::CATALOG).unwrap_or_else(|error| stop(error));
+    model.kit = model.kit.with_catalog(&document, data::INSTRUCTIONS)?;
     Ok(model)
 }
 
@@ -115,32 +111,27 @@ async fn main() {
     let origin = listener.local_addr().map(|address| format!("http://{address}"));
     let origin = origin.unwrap_or_else(|error| stop(error));
 
-    // The document of Forma Data is in the build's output, because the build names the package.
-    let data = assets::asset::<Assets>("a2ui/catalogs/data/v1/catalog.json").unwrap_or_else(|error| stop(error));
     let setup = Setup {
-        catalogs: &[basic::CATALOG, &data],
+        catalogs: &[basic::CATALOG, data::CATALOG],
         manifest: &assets::asset::<Assets>("manifest.json").unwrap_or_else(|error| stop(error)),
         file: &|file| assets::asset_bytes::<Assets>(file).map(|bytes| bytes.to_vec()),
-        page: &|ctx| page.render(&Home {}, ctx),
+        page: &|ctx| Ok(page.render(&Home {}, ctx)?),
         places: &["board"],
         origin: &origin,
         path: "/",
-        media_origins: None,
-        time_zone: None,
         label: "Assistant",
-        label_of: None,
         locale: "en",
         // Anybody may load the page, and each new visitor is a thread in memory. Sign people in, or keep the threads
         // where they expire.
         endpoint: RunEndpoint::new(MemoryThreadStore::new()),
-        policy: DefaultTrustPolicy::new(),
+        options: Options::default(),
     };
     let board = Board {
         store: agent::Store::invented(),
         #[cfg(feature = "model")]
         model: model::Model::from_env(agent::ABOUT)
             .unwrap_or_else(|error| stop(error))
-            .map(|model| with_both(model, &data).unwrap_or_else(|error| stop(error))),
+            .map(|model| with_both(model).unwrap_or_else(|error| stop(error))),
     };
     let talk = Conversations::new(board, setup).unwrap_or_else(|error| stop(error));
     let routes = Router::new()

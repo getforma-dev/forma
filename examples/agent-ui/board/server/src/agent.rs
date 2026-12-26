@@ -19,7 +19,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use forma_a2ui::basic::{Column, Row};
 use forma_a2ui::conversation::{Failed, Turn};
 use forma_a2ui::dataset::{self, Dataset, DatasetError, Figure, Good, Order};
-use forma_a2ui::{Catalog, Surface};
+use forma_a2ui::typed::path;
+use forma_a2ui::{data, Catalog, Surface};
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -29,9 +30,6 @@ use crate::Board;
 #[cfg(feature = "model")]
 pub(crate) const ABOUT: &str = "You help the operator of a bicycle hire. The board with all stations is on the page already. Answer a question under it with a heading, a sentence, and the figure or the table that is about it. Put them one under the other in a Column, because the place is narrow. Each table stands in its order already, so give it no sort and no more, and draw no button.";
 
-/// The id of the catalog Forma Data, of `@getforma/a2ui-data`. A component of it in a surface of the Basic Catalog
-/// says so, with `@catalogId`.
-const DATA: &str = "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json";
 const COLUMNS: [(&str, &str); 4] =
     [("station", "Station"), ("rides", "Rides today"), ("bikes", "Bicycles"), ("free", "Free docks")];
 /// What an operator asks for most: the word for it, the column, whether the largest comes first, and what the first
@@ -122,33 +120,26 @@ impl Store {
 }
 
 /// The screen: two figures in a row and the table under them. The surface is of the Basic Catalog, and the three
-/// components of Forma Data name their own. Each is bound to what the application placed under `/app`.
+/// components of Forma Data name their own, which `add` writes. Each is bound to what the application placed under `/app`.
 pub(crate) fn screen(store: &Store, owner: &str, catalogs: &[Arc<Catalog>]) -> Result<Surface, Failed> {
     let view = store.view(owner);
     let [rides, bikes] = store.figures().map_err(Failed::other)?;
     let table = store.table(&view, &COLUMNS).map_err(Failed::other)?;
-    let at = |path: &str| json!({ "@path": path });
-    let sort = json!({ "event": { "name": "sort_rows", "context": { "by": at("/view/by"), "descending": at("/view/descending") } } });
+    // The two events are the catalog's own. A press on a heading writes `/view`, and `sort_rows` carries what is there.
+    let stations = data::Table::new()
+        .title("Stations")
+        .data(path("/app/stations"))
+        .sort_by(path("/view/by"))
+        .descending(path("/view/descending"))
+        .sort(data::TableSort::new())
+        .more(data::TableMore::new());
     let mut surface = Surface::new("board", catalogs)?;
     surface
         .add("root", Column::new().children(["figures", "stations"]))?
         .add("figures", Row::new().children(["rides", "bikes"]))?
-        .component(
-            "rides",
-            "Figure",
-            json!({ "@catalogId": DATA, "label": "Rides today", "figure": at("/app/rides") }),
-        )?
-        .component(
-            "bikes",
-            "Figure",
-            json!({ "@catalogId": DATA, "label": "Bicycles at the stations", "figure": at("/app/bikes") }),
-        )?
-        .component(
-            "stations",
-            "Table",
-            json!({ "@catalogId": DATA, "title": "Stations", "data": at("/app/stations"), "sortBy": at("/view/by"),
-                "descending": at("/view/descending"), "sort": sort, "more": { "event": { "name": "more_rows" } } }),
-        )?
+        .add("rides", data::Figure::new().label("Rides today").figure(path("/app/rides")))?
+        .add("bikes", data::Figure::new().label("Bicycles at the stations").figure(path("/app/bikes")))?
+        .add("stations", stations)?
         .data("/app/rides", rides.placed())?
         .data("/app/bikes", bikes.placed())?
         .data("/app/stations", table.placed())?

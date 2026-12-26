@@ -73,9 +73,9 @@ stops (`BUILD-819`).
 | `tell` | Called with the `Outcome` of everything that was to go to the agent, also of what was not sent, and first after `conversation` has returned. `tellPerson(element)` writes a sentence for each, or write your own. It is required, so no page is silent by oversight. One that is missing all the same, or that throws, is reported to the developer and stops nothing |
 | `hydrate` | `hydrateWhenReady` of `@getforma/a2ui/adopt`, for [a page that arrives drawn](#a-page-that-arrives-drawn). A page without server drawing leaves it out, and does not carry the takeover. If a surface has a pattern, the takeover waits for the file that reads it: until `talk.opened` has settled `talk.surfaces` has none, and what is said gives `busy` |
 | `onOpenUrl` | Asked before a button of a surface opens an address, an e-mail or a call, with what will be opened: `url => new URL(url).host === location.host`. Only `true` opens it. An agent that somebody steers can put what is on the screen into an address, so set it where that matters |
-| `mediaOrigins`, `timeZone` | Where pictures, sound and films may come from, in place of the page's own origin alone, and the time zone of dates: `['https://app.example', 'https://pictures.example']`, `'Europe/Berlin'`. **A server that draws the page says the same two**, as `Setup::media_origins` and `Setup::time_zone`. With other ones the page refuses what the server drew, and draws it again |
+| `mediaOrigins`, `timeZone` | Where pictures, sound and films may come from, in place of the page's own origin alone, and the time zone of dates: `['https://app.example', 'https://pictures.example']`, `'Europe/Berlin'`. **A server that draws the page says the same two**, as `Options::media_origins` and `Options::time_zone`. With other ones the page refuses what the server drew, and draws it again |
 | `threadId`, `label` | Only for a page into whose place no server wrote them. The id is the server's, and the server has to have named the thread: `talk.open(&owner, "name").await` gives it. The label is the one for all surfaces that `labelOf` gives none |
-| `labelOf` | `surfaceId => name` for surfaces that stand beside each other: `id => (id === 'plan' ? 'Your plan' : undefined)`. Where it gives nothing, the one label holds. **A server that draws the page says the same**, as `Setup::label_of`. The page writes its own label over another one, in the same frame, so a person hears one name and then the other. That is also what happens when only one of the two sides says it |
+| `labelOf` | `surfaceId => name` for surfaces that stand beside each other: `id => (id === 'plan' ? 'Your plan' : undefined)`. Where it gives nothing, the one label holds. **A server that draws the page says the same**, as `Options::label_of`. The page writes its own label over another one, in the same frame, so a person hears one name and then the other. That is also what happens when only one of the two sides says it |
 | `placeOf` | `surfaceId => element` for a surface that stands in another place: `id => (id === 'plan' ? side : undefined)` |
 | `tools` | `pageTools(registry)`, for [tools that the page runs](../ag-ui/README.md#tools-the-page-runs). Their results go back by themselves. While a person is asked for consent nothing else goes out, and an agent that calls without end is stopped after eight rounds |
 | `fetch` | A `fetch` of your own, as for a header: `(url, init) => fetch(url, { ...init, headers: { ...init?.headers, 'X-CSRF-Token': token } })` |
@@ -549,6 +549,9 @@ not enough, it does not do the thing, and says so. It checks each payload too, b
 
 The inspector is a panel beside your page. It starts as a button in a corner that counts the errors, and opens at the
 first one: which message was refused, at which place, with the value that is there and what it means.
+
+On a page with [`conversation`](#a-conversation-in-one-call) it is one line after that call: `inspect(talk)`. It counts what
+a server drew too, from then on. A page that holds the parts by hand names them:
 
 ```ts
 import { inspect } from '@getforma/a2ui/inspector';

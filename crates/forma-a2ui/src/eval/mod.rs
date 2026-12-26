@@ -60,7 +60,7 @@ use std::fmt;
 use serde_json::{Map, Value};
 
 use crate::check::Scope;
-use crate::data::index;
+use crate::data_model::index;
 use crate::pointer;
 use crate::types::ErrorCode;
 use budget::Own;

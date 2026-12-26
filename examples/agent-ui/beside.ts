@@ -32,5 +32,5 @@ export function beside(talk: Conversation, main: Element): void {
   });
   form.querySelector('button')!.disabled = false;
 
-  inspect({ processor: talk.processor, views: { view: id => talk.surfaces.view(id) }, client: talk.client });
+  inspect(talk);
 }

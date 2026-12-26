@@ -194,7 +194,7 @@ Each must find no difference:
 | DateTimeInput | 18 | 1 | `aria-describedby`, `aria-description`, `aria-invalid`, `max`, `min`, `value`, a text |
 | Divider | 26 | 26 | Nothing |
 | Entry | 2 | 1 | a text |
-| Figure | 26 | 0 | `data-direction`, `data-tone`, `lang`, a text |
+| Figure | 26 | 0 | `data-direction`, `data-tone`, `dir`, `lang`, a text |
 | Icon | 132 | 130 | `aria-hidden`, `d` |
 | Image | 57 | 1 | `alt`, `data-state`, `src` |
 | Level | 1 | 0 | `step` |

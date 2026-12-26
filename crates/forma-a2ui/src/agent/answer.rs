@@ -7,7 +7,7 @@ use serde_json::{json, Map, Value};
 use super::model::Reply;
 use super::tool::TOOL;
 use crate::check::operation;
-use crate::data::index;
+use crate::data_model::index;
 use crate::eval::{parse_template, Part};
 use crate::evaluator::MAX_PROBLEMS;
 use crate::pointer::{self, join, PointerError, MAX_PATH};

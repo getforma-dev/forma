@@ -3,7 +3,7 @@
 // tab (FORMA-597, SSR.md section 4.4). Its agent takes a step when the test says so, so the test is its clock.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { chromium } from '@playwright/test';
@@ -584,6 +584,21 @@ test('the board with a model draws with both catalogs under the question, from w
   assert.deepEqual(person.problems, []);
   await person.context.close();
   await server.stop();
+});
+
+// These are lines that people copy. The starter has the same test, and each newer Clippy knows more.
+test('cargo clippy has nothing to say of the servers that the READMEs quote, and none of them silences it for a line that people copy', { timeout: 900_000 }, () => {
+  const servers = { 'examples/agent-ui/Cargo.toml': ['forma-example-assistant', 'forma-example-board'], 'e2e/Cargo.toml': ['forma-e2e-served-page'] };
+  // The served page embeds its build. For Clippy an empty one will do.
+  mkdirSync(join(ROOT, 'e2e/agent-ui/served-page/out/dist'), { recursive: true });
+  for (const [manifest, names] of Object.entries(servers)) {
+    run('cargo', ['clippy', '--locked', '--manifest-path', manifest, ...names.flatMap(name => ['-p', name]), '--all-features', '--all-targets', '--', '-D', 'warnings'], ROOT, { CARGO_TARGET_DIR: targetDir() });
+  }
+  for (const path of ['examples/agent-ui/assistant', 'examples/agent-ui/board', 'e2e/agent-ui/served-page']) {
+    const source = readFileSync(join(ROOT, path, 'server/src/main.rs'), 'utf8');
+    assert.match(source, /page: &\|ctx\| Ok\(/, path);
+    assert.doesNotMatch(source, /result_large_err/, path);
+  }
 });
 
 test('the README of each example names files that are there, and the one above them says which to open', () => {

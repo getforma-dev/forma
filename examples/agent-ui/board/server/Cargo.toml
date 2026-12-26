@@ -14,7 +14,7 @@ publish = false
 model = ["dep:reqwest", "forma-a2ui/agent"]
 
 [dependencies]
-forma-a2ui = { path = "../../../../crates/forma-a2ui", features = ["basic", "conversation"] }
+forma-a2ui = { path = "../../../../crates/forma-a2ui", features = ["basic", "conversation", "data"] }
 forma-ag-ui = { path = "../../../../crates/forma-ag-ui", features = ["axum"] }
 forma-ir = { path = "../../../../crates/forma-ir" }
 forma-server = { path = "../../../../crates/forma-server" }

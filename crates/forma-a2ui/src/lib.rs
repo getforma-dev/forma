@@ -9,6 +9,8 @@
 //! The [`dataset`] module makes a table and a figure from an application's records, for the components that are bound to them.
 //! With the `agent` feature, the `agent` module has a model draw, and checks what it wrote.
 //! With the `basic` feature, the `basic` module brings the standard's Basic Catalog: its document, and a builder for each component.
+//! With the `data` feature, the `data` module brings the catalog Forma Data in the same way: a table and a figure of numbers that your
+//! application holds.
 //! With the `eval` feature, the `eval` module works out what a binding stands for, as a page does.
 //! With the `ssr` feature, the `ssr` module writes a surface as HTML for the first response of a page.
 //! With the `testing` feature, `testing::SurfacePage` holds the surfaces of a handler in a test, and presses what is on them.
@@ -51,8 +53,8 @@
 //! ```
 #![forbid(unsafe_code)]
 
-// The builders of `basic` are written as an application's are, and name this crate by its name.
-#[cfg(feature = "basic")]
+// The builders of `basic` and `data` are written as an application's are, and name this crate by its name.
+#[cfg(any(feature = "basic", feature = "data"))]
 extern crate self as forma_a2ui;
 
 mod action;
@@ -69,7 +71,9 @@ mod catalog;
 mod check;
 #[cfg(feature = "conversation")]
 pub mod conversation;
-mod data;
+#[cfg(feature = "data")]
+pub mod data;
+mod data_model;
 pub mod dataset;
 mod diff;
 #[cfg(feature = "eval")]

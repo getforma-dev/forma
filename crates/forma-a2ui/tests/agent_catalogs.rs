@@ -1417,11 +1417,11 @@ type AsInTheReadme = (Vec<Value>, Validator, Dataset, Recorded);
 
 /// The lines of the README, "A sentence and a table". They run here as they stand there, but for the wait.
 #[rustfmt::skip]
-fn as_the_readme_draws(basic: Value, data: Value, records: Vec<Value>, question: String, my_model: Recorded) -> Result<AsInTheReadme, Box<dyn std::error::Error>> {
-    const BASIC_INSTRUCTIONS: &str = BASIC_TEXT;
-    const DATA_INSTRUCTIONS: &str = DATA_TEXT;
+fn as_the_readme_draws(records: Vec<Value>, question: String, my_model: Recorded) -> Result<AsInTheReadme, Box<dyn std::error::Error>> {
+    use forma_a2ui::{basic, data};
     // README
-    let kit = ModelKit::new(&basic, BASIC_INSTRUCTIONS)?.with_catalog(&data, DATA_INSTRUCTIONS)?;
+    let read = |document| serde_json::from_str(document).expect("the document is JSON");
+    let kit = ModelKit::new(&read(basic::CATALOG), basic::INSTRUCTIONS)?.with_catalog(&read(data::CATALOG), data::INSTRUCTIONS)?;
     let mut page = Validator::new(kit.catalogs().to_vec(), ValidationConfig::outgoing());
     let columns = [Column::text("depot", "Depot"), Column::number("parcels", "Parcels")];
     let table = Dataset::from_records(columns, &records)?.sorted_by("parcels", Order::Descending)?;
@@ -1458,7 +1458,7 @@ fn the_example_of_the_readme_draws_a_sentence_and_a_table_of_two_catalogs() {
         json!({ "depot": "Hillcrest", "parcels": 5690 }),
     ];
     let question = "How did the depots do?".to_owned();
-    let drawn = as_the_readme_draws(basic(), data(), records, question, model);
+    let drawn = as_the_readme_draws(records, question, model);
     let (messages, mut page, table, model) = drawn.expect("a screen");
     let Some(Message::User(said)) = model.asked()[0].messages.last().cloned() else {
         panic!("what the kit says");
@@ -1491,5 +1491,5 @@ fn the_example_of_the_readme_draws_a_sentence_and_a_table_of_two_catalogs() {
         );
         assert!(section.contains(&line), "the README has no line {line:?}");
     }
-    assert_eq!(ran.lines().count(), 8);
+    assert_eq!(ran.lines().count(), 9);
 }

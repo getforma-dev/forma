@@ -26,15 +26,11 @@ are.
             .source("the hire's own records"))
 ```
 
-A component of Forma Data in a surface of the Basic Catalog names its catalog, and is bound to what the application
-placed. No agent writes a number:
+`forma_a2ui::data` has the catalog for the server: its document, the two builders, and what a model is told of it. A
+component of it is bound to what the application placed, and no agent writes a number:
 
 ```rust
-        .component(
-            "rides",
-            "Figure",
-            json!({ "@catalogId": DATA, "label": "Rides today", "figure": at("/app/rides") }),
-        )?
+        .add("rides", data::Figure::new().label("Rides today").figure(path("/app/rides")))?
 ```
 
 In the script of the page it is one more catalog, and in the build one more name:
