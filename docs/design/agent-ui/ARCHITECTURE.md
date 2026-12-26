@@ -1136,10 +1136,11 @@ The README of `forma-ag-ui` reads a plain yes to a question without a schema, an
 
 ```ts
 // inspector.ts, the entry ./inspector under the condition `development` — imports engine/ and renderer/
-export function inspect(options: InspectOptions): () => void;   // mounts the panel, and gives what takes it away
+export function inspect(page: InspectOptions): () => void;      // mounts the panel, and gives what takes it away. `inspect(talk)` takes what `conversation` gives
 export interface InspectOptions {
   processor: MessageProcessor<ComponentImplementation>;
   views?: { view(surfaceId: string): SurfaceView | undefined };           // what renderSurfaces gave. Without it nothing on the page is counted
+  surfaces?: { view(surfaceId: string): SurfaceView | undefined };        // the same of a conversation, read each time: while a page that arrives drawn is taken over there are none yet
   client?: InspectedClient;                                               // an AgUiClient, by its shape. Without it there are messages and no events
   options?: SurfacesOptions;                                              // what the page gave renderSurfaces, for the replay
 }
@@ -1154,7 +1155,7 @@ export interface Replay { length: number; position: number; go(position: number)
 |---|---|
 | How it hears of an event and a message | It puts a function of its own before `run` of this client, before `processMessages`, `complete` and `settle` of this processor, and before `set` of each data model. The page then needs one call and no change where it starts a run. A hook in the engine and the client would be bytes in every page. Each function lets everything through: the page gets its own promise, its own errors and its own `this` |
 | Which message of a call was refused | The engine reads a list one message after the other, and asks for its length before each. The list it is given says when it does. So a report belongs to the message that is being read. What comes while the page draws refuses none. It is shown under the message that sent its component just before, else under the last one for its surface |
-| What a message did to the page | It is read from the DOM: an element with `data-a2ui-id` that was not there is built anew, and one is changed in place when something of its own changed, or what its field holds. To read the renderer during a call would make it compute earlier than without the inspector. The messages of one call are drawn at once, so the count is the call's. The replay takes them one by one and counts each |
+| What a message did to the page | It is read from the DOM: an element with `data-a2ui-id` that was not there is built anew, and one is changed in place when something of its own changed, or what its field holds. What a server drew was there before, so the paint that takes it over builds nothing. To read the renderer during a call would make it compute earlier than without the inspector. The messages of one call are drawn at once, so the count is the call's. The replay takes them one by one and counts each |
 | What it keeps | The last 10,000 events, 10,000 messages and other steps, 200 runs and 1,000 reports, and of events and steps 32 million characters each. All of it is text that was made when it was seen, so no surface and no run is held, and what was thrown is kept as its message. Steps that are let go of are folded into the messages that make the state they led to, so a replay of the rest begins right |
 | What a recording has | The messages, what a person changed in the data, and the end of each run. A message that was refused is in it with its mark and is not applied again, so the settings of the page's processor need not be known. Not what only the page knew: an open tab, the focus, whether a person had left a field |
 | How a replay gives the same DOM | It draws call by call from the start, because what a field says of its value depends on what it held when it was first drawn. A step back is therefore the way there once more. The clock, the language and the time zone are the recording's |

@@ -550,6 +550,9 @@ not enough, it does not do the thing, and says so. It checks each payload too, b
 The inspector is a panel beside your page. It starts as a button in a corner that counts the errors, and opens at the
 first one: which message was refused, at which place, with the value that is there and what it means.
 
+On a page with [`conversation`](#a-conversation-in-one-call) it is one line after that call: `inspect(talk)`. It counts what
+a server drew too, from then on. A page that holds the parts by hand names them:
+
 ```ts
 import { inspect } from '@getforma/a2ui/inspector';
 
