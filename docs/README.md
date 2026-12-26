@@ -5,7 +5,7 @@ coordinates eight framework packages, including the optional router. Use
 matching framework versions and commit both npm and Cargo lockfiles for a
 native app.
 
-[CLI 3.2.5](../packages/cli/README.md) ships separately. In the
+[CLI 3.2.6](../packages/cli/README.md) ships separately. In the
 [repair shop tutorial](https://getforma.dev/docs/3.2/agents/), preview a
 route across TypeScript and Rust, make an island respond to a click and
 check the result in the running app. Follow along in your terminal or ask
