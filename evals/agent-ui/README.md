@@ -36,7 +36,7 @@ It took three rounds on the twenty open requests. The first round missed rule 3 
 | `src/corpus.rs`, `src/replay.rs` | The requests as an application has them ready, and a recorded run through the kit again |
 | `src/open.rs`, `src/format.rs` | A surface laid open, with the texts that a page in English writes for numbers, amounts, dates and plurals |
 | `formats.json` | Calls of those functions, each with its text. The page and `src/format.rs` are both held to it |
-| `addresses.json` | Addresses that a press opens, and others that it does not. The page and `src/screen.rs` are both held to it |
+| `addresses.json` | Addresses that a press opens, each e-mail with what is opened for it, and others that open nothing. The page and `src/screen.rs` are both held to it |
 | `src/screen.rs`, `src/owed.rs` | What a person finds on a surface, read from the HTML that a server writes, and the checks on it |
 | `src/report.rs` | The tables of this page |
 | `views/` | The compiled views of the example catalog, for the server's HTML. `scripts/agent-ui-evals.test.mjs` holds them to their sources |

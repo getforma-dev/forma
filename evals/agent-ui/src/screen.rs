@@ -17,6 +17,7 @@ use std::sync::Arc;
 use forma_a2ui::ssr::{render, Page, Views};
 use forma_a2ui::{Catalog, Surface, Validator};
 use serde_json::{json, Map, Value};
+use unicode_ident::is_xid_continue;
 
 use super::corpus::{json_of, root, Corpus};
 use super::open::Open;
@@ -230,8 +231,9 @@ impl Screen {
     }
 }
 
-/// Whether a page opens an address: `checkAddress` of `packages/a2ui/src/engine/address.ts`. `addresses.json` holds the
-/// two together. The page also refuses a host that its browser cannot read, and rarer characters that nobody sees.
+/// Whether a page opens an address: `addressToOpen` of `packages/a2ui/src/engine/address.ts`. `addresses.json` holds the
+/// two together. The page writes an e-mail anew before it opens it. Whether it opens does not depend on how that is
+/// written, so it is not written here. The page also refuses a host that its browser cannot read, and rarer characters.
 pub fn opens(url: &str) -> bool {
     let hidden = |one: char| {
         one.is_whitespace()
@@ -240,11 +242,11 @@ pub fn opens(url: &str) -> bool {
             || matches!(one, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}')
     };
     let lower = url.to_ascii_lowercase();
-    let Some((scheme, rest)) = lower.split_once(':').filter(|_| !url.contains(hidden)) else {
+    let Some((scheme, rest)) = lower.split_once(':') else {
         return false;
     };
     match scheme {
-        "http" | "https" => {
+        "http" | "https" if !rest.contains(hidden) => {
             let host = rest.strip_prefix("//");
             let host = host.and_then(|rest| rest.split(['/', '?', '#']).next());
             host.is_some_and(|host| {
@@ -256,25 +258,35 @@ pub fn opens(url: &str) -> bool {
                 Some((recipients, fields)) => (recipients, Some(fields)),
                 None => (rest, None),
             };
-            let has_break = |value: &str| value.contains("%0a") || value.contains("%0d");
-            // Each `%` begins two hex digits that are no control character, quote or backslash.
-            let names_people = |value: &str| {
-                value.split('%').skip(1).all(|escape| {
-                    let is_printable = matches!(escape.as_bytes(), [b'2'..=b'9' | b'a'..=b'f', low, ..] if low.is_ascii_hexdigit());
-                    is_printable && !["27", "5c", "7f"].iter().any(|code| escape.starts_with(code))
+            // Letters, their marks and digits of any script, and these signs.
+            let made_of = |text: &str, signs: &str| {
+                let fits = |one| signs.contains(one) || (is_xid_continue(one) && one != '_');
+                !text.is_empty() && !text.contains(hidden) && text.chars().all(fits)
+            };
+            let is_person = |one: &str| {
+                let parts = one.split_once('@');
+                parts.is_some_and(|(name, host)| made_of(name, "._+-") && made_of(host, ".-"))
+            };
+            let has_text = |field: &str| {
+                let (name, value) = field.split_once('=').unwrap_or((field, ""));
+                let name = percent_decoded(name)?.to_ascii_lowercase();
+                let is_allowed =
+                    |one: char| !one.is_control() || (name == "body" && matches!(one, '\r' | '\n'));
+                let is_text = percent_decoded(value)?.chars().all(is_allowed);
+                (is_text && ["subject", "body"].contains(&name.as_str())).then_some(name)
+            };
+            // An empty field is dropped, and one without a `=` is empty text.
+            let names = fields.map(|fields| {
+                let fields = fields.split('&').filter(|field| !field.is_empty());
+                fields.map(has_text).collect::<Option<Vec<_>>>()
+            });
+            let each_once = |names: Option<Vec<String>>| {
+                names.is_some_and(|names| {
+                    names.len() == 1 || (names.len() == 2 && names[0] != names[1])
                 })
             };
-            let known = |field: &str| match field.split_once('=') {
-                Some((_, value)) if value.contains(',') => false,
-                Some(("to" | "cc" | "bcc", value)) => names_people(value),
-                Some(("subject", value)) => !has_break(value),
-                Some((name, _)) => name == "body",
-                None => false,
-            };
-            !rest.contains(['#', '\''])
-                && !recipients.contains('&')
-                && names_people(recipients)
-                && fields.is_none_or(|fields| fields.split('&').all(known))
+            (recipients.is_empty() || recipients.split(',').all(is_person))
+                && names.is_none_or(each_once)
         }
         "tel" => {
             let number = rest.strip_prefix('+').unwrap_or(rest);
@@ -286,6 +298,22 @@ pub fn opens(url: &str) -> bool {
         }
         _ => false,
     }
+}
+
+/// What `decodeURIComponent` makes of a text. `None` for an escape that is none, and for bytes that are no UTF-8.
+fn percent_decoded(text: &str) -> Option<String> {
+    let mut pieces = text.split('%');
+    let mut bytes = pieces.next()?.as_bytes().to_vec();
+    for piece in pieces {
+        let code = piece.get(..2)?;
+        // `from_str_radix` alone would take a plus sign.
+        if !code.bytes().all(|digit| digit.is_ascii_hexdigit()) {
+            return None;
+        }
+        bytes.push(u8::from_str_radix(code, 16).ok()?);
+        bytes.extend_from_slice(&piece.as_bytes()[2..]);
+    }
+    String::from_utf8(bytes).ok()
 }
 
 /// The components that the root reaches. An update can leave one behind, because no message deletes a

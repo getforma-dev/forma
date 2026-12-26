@@ -1,5 +1,5 @@
 // The 14 functions of the Basic Catalog. Each gets its arguments resolved, checked and typed: see engine/functions.ts.
-import { checkAddress } from '../engine/address.js';
+import { addressToOpen } from '../engine/address.js';
 import type { FunctionContext, FunctionEntry } from '../engine/catalog.js';
 import { toBoolean, toNumber, toText } from '../engine/coerce.js';
 import { A2uiError } from '../engine/errors.js';
@@ -80,15 +80,16 @@ function pluralize({ value, other, ...forms }: Args, context: FunctionContext): 
 const OPENING = MAX_EXPRESSION_PARTS / 2 + 1;
 
 function openUrl({ url }: Args, { onOpenUrl, spend }: FunctionContext): void {
+  const address = addressToOpen(url);
   // The address itself stays out of the report, which goes to the agent.
-  if (!checkAddress(url, 'navigation')) {
-    throw new A2uiError('EXPRESSION_ERROR', 'openUrl opens only a complete http or https address, mailto: with only to, cc, bcc, subject and body, or tel: with a plain number, without spaces. In mailto: write a comma as %2C and an apostrophe as %27, no apostrophe in a recipient, and a line break only in body.');
+  if (address === undefined) {
+    throw new A2uiError('EXPRESSION_ERROR', 'openUrl opens only a complete http or https address, mailto: with subject and body, or tel: with digits.');
   }
   spend('steps', OPENING);
   // Nothing but true agrees: the promise of an async hook does not.
-  if (onOpenUrl !== undefined && onOpenUrl(url) !== true) throw new A2uiError('EXPRESSION_ERROR', 'openUrl was refused by the application.');
+  if (onOpenUrl !== undefined && onOpenUrl(address) !== true) throw new A2uiError('EXPRESSION_ERROR', 'openUrl was refused by the application.');
   // An e-mail too: a person whose mail is a web page would lose this one with what they typed.
-  window.open(url, '_blank', 'noopener,noreferrer');
+  window.open(address, '_blank', 'noopener,noreferrer');
 }
 
 const EXECUTE: Readonly<Record<string, Execute>> = {

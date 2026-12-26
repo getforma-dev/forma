@@ -314,7 +314,7 @@ All paths are under `packages/a2ui/src/`.
 | `engine/expression.ts` | `parseTemplate`: the `${...}` template parser and its limits. Imported by `basic/functions.ts` only | FORMA-556 |
 | `engine/functions.ts` | `callFunction`: resolution, caller rule, user gesture, budget; `evaluateChecks`: the check rules of a component | FORMA-478 |
 | `engine/coerce.ts` | `coerce`: a resolved value in the type its table asks for, for a component's property and for an argument | FORMA-478 |
-| `engine/address.ts` | `checkAddress`: the one address rule of AS-6, for `openUrl` and for media | FORMA-478 |
+| `engine/address.ts` | The one address rule of AS-6: `addressToOpen` for `openUrl`, which writes the fields of an e-mail anew, and `isMediaAddress` | FORMA-478 |
 | `engine/action.ts` | `resolveAction`: an event to send | FORMA-476; FORMA-478 adds a function to run here |
 | `engine/capabilities.ts` | The capabilities report and the returned data model | FORMA-479 |
 | `engine/metadata.ts` | `metadataFor`: what a page attaches to an action. `formaExtension`: one of Forma's `dev_getforma_` extensions, by its version. FORMA-490 and FORMA-497 read their hints with it | FORMA-480 |
@@ -335,7 +335,7 @@ export interface ProcessorOptions<I = unknown> {
   catalogs: readonly Catalog<I>[];          // in order of preference; of two with one id the first counts, and one for another protocol version is left out
   validation?: ValidationConfig;            // default FORMA_VALIDATION
   locale?: string; timeZone?: string; now?(): Date;   // default locale: the document's language
-  onOpenUrl?(url: string): boolean;         // asked before `openUrl` opens a checked address; only true opens it, so a promise refuses
+  onOpenUrl?(url: string): boolean;         // asked before `openUrl` opens an address, with what it will open; only true opens it, so a promise refuses
 }
 export interface ExecutionContext { validationConfig?: Partial<ValidationConfig> }   // one call only; a rule left out is strict
 export class MessageProcessor<I = unknown> {
@@ -641,7 +641,8 @@ export interface CheckResults {              // upstream's names
 export function coerce(table: FunctionTable, value: Readonly<Record<string, unknown>>, read?: (characters: number) => void): Record<string, unknown>;   // `read` hears the length of each text
 
 // engine/address.ts
-export function checkAddress(address: unknown, use: 'navigation' | 'media'): address is string;
+export function addressToOpen(address: unknown): string | undefined;
+export function isMediaAddress(address: unknown): address is string;
 ```
 
 **D10. A call resolves in the same three steps for the standard functions and an application's own.** A name that starts with `@` is a system function and needs no catalog: `@index` is the only one. Otherwise the call runs in the catalog its `catalogId` names, else in the surface default, else it fails. There is no other fallback, so a mistake in a `catalogId` cannot reach a function of the same name elsewhere.
@@ -752,7 +753,7 @@ All paths are under `packages/a2ui/src/renderer/`.
 | `types.ts` | `ComponentImplementation`, `RenderContext`, `MountOptions`, `Fallbacks` | FORMA-486; each member named below with another ticket comes with it |
 | `kernel.ts` | One tree of keyed lists: a list for each child position, an instance for each component in it, rebuild on a change of type, late children, components that throw, the guards against cycles, depth and size | FORMA-486 |
 | `context.ts` | The `RenderContext` of one instance: what it reads, `bind` and `checks` | FORMA-486; FORMA-488 adds `bind`, `checks`, `media`, `adopting`, `report` and a child in a list, for the component tickets to build side by side. FORMA-490 adds `openDialog` |
-| `media.ts` | The rule for an address of a picture, a sound or a film: `checkAddress` and the page's `mediaOrigins` | FORMA-488 |
+| `media.ts` | The rule for an address of a picture, a sound or a film: `isMediaAddress` and the page's `mediaOrigins` | FORMA-488 |
 | `tracked.ts` | `tracked`: the reads of D12. The one way an instance reads its component and the data | FORMA-486 |
 | `bounds.ts` | `Room`: what the surfaces that are drawn together hold, the work that they may still do in this turn, and what waits. `Bounds`: the part of one view in it, of each thing that a row of a template multiplies, the most it may hold, and what was left out and waits for room, or to be reported. `isShort` says whether anything is left out now, for the sentence of D32. `FullError`, which ends a setting as a whole (D36) | FORMA-565 |
 | `children.ts` | Which components stand in a child position: the one a property names, a list of ids, a template | FORMA-486; FORMA-490 adds the key hint |

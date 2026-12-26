@@ -113,24 +113,26 @@ The [Basic Catalog guide](../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/b
 | `http://host` or `https://host` | Accepted | Accepted, under the page's policy |
 | A relative path on the same host | Refused | Accepted, under the page's policy |
 | `//host`, `https:host`, or an address with a user name | Refused | Refused |
-| Whitespace, a control, format or other invisible character, or a backslash anywhere | Refused, never trimmed | Refused, never trimmed |
+| Whitespace, a control, format or other invisible character, or a backslash anywhere but in the fields of an e-mail | Refused, never trimmed | Refused, never trimmed |
 | A complete address that a browser cannot read, such as `https://host:99999/` | Refused | Refused |
-| `mailto:` with any recipients or none, and with no field but `to`, `cc`, `bcc`, `subject` and `body`, unless the next table refuses it | Accepted | Refused |
+| `mailto:` with plain recipients or none, and with a `subject` and a `body` or without | Accepted, and its fields are written anew: see below | Refused |
 | `tel:` with digits, and with nothing else but a plus before them and `(`, `)`, `.` and `-` | Accepted | Refused |
 | Any other `mailto:` or `tel:` | Refused. The guide accepts them | Refused |
 | `data:` | Refused | Refused. The guide accepts most image, audio and video types |
 | Any other scheme | Refused | Refused |
 
-The guide takes every `mailto:` and `tel:` address. We refuse these, because a person cannot see on the button what they do:
+An address is used as it is written or not at all. **An e-mail is the one exception.** Only the browser reads a web address, and a phone number holds nothing but digits and what separates them. A `mailto:` address goes on to a mail program, and on its way it may pass a script, a shell and a list with separators of its own. Each of them has read a quote, a comma or a control character as the start of another field, such as a file to add ([CVE-2022-4055](https://nvd.nist.gov/vuln/detail/CVE-2022-4055) is about this kind of fault). To refuse those characters one by one would miss the next one, and would refuse `?subject=Hello, Priya` too. So the page reads the fields and writes them itself:
 
-| Refused | Why |
+| Part | Rule |
 |---|---|
-| A field of an e-mail that is not one of the five, such as `attach` | Some mail programs take it, and add a file of the person's computer to the e-mail |
-| An `&` among the recipients, a field that is empty or has no `=`, and a `#` | They are not in the form that RFC 6068 gives an address, so one program may read them as something else than another. An `&` or a `#` that is meant is written `%26` or `%23` |
-| In an e-mail, a raw `'` anywhere, a raw comma after the `?`, and `%27` or `%5C` in a recipient (before the `?`, or in `to`, `cc` or `bcc`) | On Linux `xdg-email` can hand the address to Thunderbird as a list, `to='…',subject=…`, in which these end a value and begin a field of their own, such as `attachment`. [CVE-2022-4055](https://nvd.nist.gov/vuln/detail/CVE-2022-4055) is about this kind of fault. The script decodes the recipients first, and some shells then read `\047` as `'`. A comma that is meant is written `%2C`, and in a subject or a text `'` is written `%27`. So a recipient whose address has an apostrophe cannot be written |
-| In a recipient, an encoded control character (`%00` to `%1F`, and `%7F`), and a `%` without two hex digits after it | Thunderbird divides the same list at character 1, also inside quotes, so `%01attachment=…` begins a field. The script reads one digit too: `%1message=…` is character 1 and the field `message`, which takes the text of the e-mail from a file. In the same way `%ax` is a line break and an `x`. A percent sign that is meant is written `%25` |
-| In an e-mail, `%0A` or `%0D` anywhere but in `body` | RFC 6068 gives a line break a meaning only in the text. Elsewhere a mail program may take what follows as a header of its own, which is a field that is not one of the five |
-| A number with `*`, `#`, `;`, a percent sign, a letter or a space | A phone network may take `*` and `#` as a command, for example to forward every call. The others can hide one, or say what to dial after the call is answered |
+| Recipients | None, or some with a comma between them. Each is letters and digits of any script, `.`, `_`, `+` and `-`, then `@`, then a host of letters, digits, `.` and `-`. Anything else refuses the address, a percent sign, a quote and a blank too. They are opened as they are written |
+| Fields | `subject` and `body`, each once at the most, in capitals or not. Any other refuses the address: `attach`, and `to`, `cc` and `bcc` too |
+| The text of a field | It is decoded. Raw or encoded, any character may stand in it but a control character and half of a surrogate pair. A line break may stand in `body`. A `+` is a plus sign. A text that cannot be decoded refuses the address, so a percent sign is written `%25`, and an `&` is written `%26` |
+| What is opened | The fields in their order, their names in small letters. In a text only letters, digits, `*`, `-`, `.` and `_` stand as they are. All else is percent-encoded UTF-8. An empty field between two `&` is left out |
+
+`onOpenUrl` gets the address that will be opened. [`addresses.json`](../../../evals/agent-ui/addresses.json) has crafted and common addresses, each with what is opened.
+
+A phone number is refused with `*`, `#`, `;`, a percent sign, a letter or a space. A phone network may take `*` and `#` as a command, for example to forward every call. The others can hide one, or say what to dial after the call is answered. A person cannot see that on the button.
 
 ## AG-UI 1.0
 

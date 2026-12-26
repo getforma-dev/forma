@@ -600,17 +600,19 @@ fn a_valid_screen_that_hides_what_is_owed_or_whose_buttons_do_nothing_serves_not
 #[test]
 fn a_press_opens_the_addresses_that_a_page_opens_and_no_other() {
     let table = json_of("evals/agent-ui/addresses.json");
-    let of = |list: &str| {
-        let addresses = table[list].as_array().expect("a list").iter();
-        let addresses: Vec<&str> = addresses.map(|one| one.as_str().expect("text")).collect();
-        assert!(addresses.len() > 5, "{list}");
-        addresses
-    };
-    for address in [of("web"), of("mailAndPhone")].concat() {
-        assert!(screen::opens(address), "{address:?}");
-    }
-    for address in of("refused") {
-        assert!(!screen::opens(address), "{address:?}");
+    let list = |name: &str| table[name].as_array().expect("a list").clone();
+    let written = table["writtenAnew"].as_object().expect("each e-mail");
+    let mails = written
+        .iter()
+        .flat_map(|(from, to)| [json!(from), to.clone()]);
+    let opened: Vec<Value> = mails.chain(list("asWritten")).collect();
+    let refused = list("refused");
+    assert!(opened.len() > 50 && refused.len() > 50);
+    for (addresses, is_opened) in [(opened, true), (refused, false)] {
+        for address in addresses {
+            let address = address.as_str().expect("text");
+            assert_eq!(screen::opens(address), is_opened, "{address:?}");
+        }
     }
 }
 
