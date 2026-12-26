@@ -84,16 +84,23 @@ export function validateResolvedSizeBudgets(config: BuildConfig): void {
   }
 }
 /**
- * Nine tenths of the ceiling, to say in time that a route grows towards it. Not for Forma's code on a route with agent
- * UI code: its ceiling is what an island and the renderer need together, so each such route is near it from its first
- * line, and a warning there would name nothing that an application can change.
+ * Where a warning begins, to say in time that a route grows towards its limit: at nine tenths of it, and for agent UI
+ * code at 97 %, because a page that only holds a conversation is above nine tenths by itself.
+ */
+function shareOf(metric: SizeMetric, limit: number): number {
+  return Math.floor(limit * (metric === 'agentUi' ? 97 : 90) / 100);
+}
+/**
+ * The early warning of a ceiling. None for Forma's code on a route with agent UI code: its ceiling is what an island
+ * and the renderer need together, so each such route is near it from its first line, and a warning there would name
+ * nothing that an application can change.
  */
 function earlyWarning(metric: SizeMetric, ceiling: number): number {
-  return metric === 'forma' && ceiling === AGENT_UI_FORMA_CEILING_GZIP ? ceiling : Math.floor(ceiling * 0.9);
+  return metric === 'forma' && ceiling === AGENT_UI_FORMA_CEILING_GZIP ? ceiling : shareOf(metric, ceiling);
 }
 function resolveThresholds(route: string, metric: SizeMetric, baseline: { warning: number; error: number }, configured: SizeBudgetThresholds | undefined): { warning: number; error: number | null } {
   const error = configured?.error === undefined ? baseline.error : configured.error;
-  const warning = configured?.warning ?? (error === null || error === baseline.error ? baseline.warning : Math.floor(error * 0.9));
+  const warning = configured?.warning ?? (error === null || error === baseline.error ? baseline.warning : shareOf(metric, error));
   if (error !== null && warning > error) fail(`${route}.${metric}: effective warning ${warning} exceeds error ${error}`);
   return { warning, error };
 }

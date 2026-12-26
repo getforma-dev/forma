@@ -61,10 +61,9 @@ routes: { '/list': { js: ['list', 'assistant'], css: ['app'] } },
 
 With `codeSplitting` what few pages need is a file of its own, which a page asks for when it needs it: what reads the
 pattern of a rule, what writes a date, the icons, the document of a catalog. The route then has about 65,100 bytes of
-agent UI code, gzip, where a route may have 68,500 by default. The build warns from 61,650 on (`BUILD-819`), so it warns
-of this page. That is expected, and nothing is wrong. Without `codeSplitting` all of it is in the page's script, about
-74,900 bytes, and the build stops with the same code. The forms of `@getforma/a2ui/approvals` are not in these numbers: a
-page [loads them with the first question](#when-the-agent-asks).
+agent UI code, gzip, where a route may have 68,500 by default. Without `codeSplitting` all of it is in the page's script,
+about 74,900 bytes, and the build stops (`BUILD-819`). The forms of `@getforma/a2ui/approvals` are not in these numbers:
+a page [loads them with the first question](#when-the-agent-asks).
 
 | Option | |
 |---|---|

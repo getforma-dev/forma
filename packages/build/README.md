@@ -432,8 +432,8 @@ Thresholds are nonnegative safe integer bytes, gzip level 9. A value
 **equal** to a threshold is permitted; strictly greater warns or fails. An
 explicit `{ warning: 80_000, error: null }` is warning-only and builds successfully.
 At least one threshold is required per configured metric. Omitted `error` uses
-the route's default ceiling; omitted `warning` is 90% of the effective error,
-rounded down. Warning-only requires an explicit warning. Warning cannot exceed
+the route's default ceiling; omitted `warning` is 90% of the effective error, and
+97% for `agentUi`, rounded down. Warning-only requires an explicit warning. Warning cannot exceed
 error. Unknown fields, versions, exact route keys, nonfinite/fractional numbers,
 and inverted thresholds are errors (`BUILD-826`), including in watch mode.
 
@@ -453,7 +453,9 @@ composition spike at 27,674 B already used 97.4% of today's 28,420 B allowance,
 and would warn before the failure boundary. It does not change existing build
 failures or promise a particular runtime performance. Forma's code on a route with an
 agent UI package has no early warning: its 31,000 B are what an island and the renderer
-need together, so every such route is near them from the start.
+need together, so every such route is near them from the start. The warning for the agent
+UI code itself begins at 97% of its limit, 66,445 of 68,500 B, because a page that only
+holds a conversation is above 90% by itself.
 
 `FORMA_SIZE_POLICY=framework` explicitly selects unchanged framework ceilings
 regardless of application overrides. The integrated check, CI, engine and packed
