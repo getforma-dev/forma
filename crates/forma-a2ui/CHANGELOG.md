@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- A drawing that places less than the screen still shows says so to the developer: `valid, without data: Table.data "/app/parcels"`. `Attempt::without_data` names each component, its setting and the name under `/app`. Nothing is refused, and the model is not told (FORMA-621).
 - The log line of a refused answer says where its first problem is: `refused ["VALIDATION_FAILED"] in Button.action`. `Attempt::place` has it. It holds names of the catalogs alone, and never an id, a key, a value or a name that the model made up (FORMA-627).
 - Each feature builds by itself: `agui` alone did not (FORMA-628).
 - A surface that was made of messages is painted and written as HTML also when an update left a component behind in it that nothing names any more. The HTML does not have it, and the paint beside it does, because a later update may name it again. In a surface that you build yourself it is refused, as before. A full paint of `PageSurfaces` that has such a component says so with `forma.leftBehind`, and the page does not report it as a mistake. What changes in such a surface goes out as a change again, and not as a full paint each time (FORMA-603).

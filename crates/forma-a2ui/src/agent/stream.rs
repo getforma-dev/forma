@@ -452,7 +452,7 @@ impl<P: StreamingProvider> Stream<'_, P> {
                                 Err(says) => (Reply::default(), Err(Refusal::Unreadable(says))),
                             };
                             match judged {
-                                Ok(after) => return self.finish(after),
+                                Ok(after) => return self.finish(start, after),
                                 Err(refusal) => {
                                     self.refused(&refusal);
                                     self.state = State::Refused {
@@ -497,7 +497,7 @@ impl<P: StreamingProvider> Stream<'_, P> {
                     };
                     self.cost(reply.usage);
                     match start.judge(&reply) {
-                        Ok((_, after)) => return self.finish(after),
+                        Ok((_, after)) => return self.finish(start, after),
                         Err(refusal) => {
                             self.refused(&refusal);
                             self.state = State::Refused {
@@ -539,9 +539,14 @@ impl<P: StreamingProvider> Stream<'_, P> {
     }
 
     /// Takes the page to the screen that was judged.
-    fn finish(&mut self, after: Validator) -> Result<Option<Vec<Value>>, DrawError<P::Error>> {
+    fn finish(
+        &mut self,
+        start: &Start<'_>,
+        after: Validator,
+    ) -> Result<Option<Vec<Value>>, DrawError<P::Error>> {
         if let Some(attempt) = self.attempts.last_mut() {
             attempt.outcome = Outcome::Valid;
+            attempt.without_data = start.without_data(&after);
         }
         let drawing = self.drawing;
         let id = drawing.surface_id.as_str();

@@ -15,7 +15,7 @@ Which features we take on is decided in [PROFILE.md](PROFILE.md). Security rules
 | [1](#1-the-rules-of-ag-ui-10) | Every MUST and MUST NOT of AG-UI 1.0 | P-01 to P-44 for the producer, C-01 to C-43 for the consumer, H-01 to H-06 for the application |
 | [2](#2-what-a2ui-asks-of-a-framework-adapter) | A2UI's adapter specification | A-01 to A-20 |
 | [3](#3-the-conformance-suites) | The suites of [CONFORMANCE.md](CONFORMANCE.md) | S-01 to S-46 |
-| [4](#4-the-rest-of-the-plan) | Our own design record | M-01 to M-86 |
+| [4](#4-the-rest-of-the-plan) | Our own design record | M-01 to M-87 |
 
 ## 1. The rules of AG-UI 1.0
 
@@ -375,3 +375,4 @@ Rules that come from our own design record, not from a standard. With them, ever
 | M-77 | [ARCHITECTURE.md](ARCHITECTURE.md), D60; [`evals/agent-ui`](../../../evals/agent-ui/README.md) | Nothing changes in what a model is told, and the recordings of gate G6 stay valid. The evaluation reads the first HTML as it is now: a heading without its signs, and the number of an ordered item, which no text holds. | FORMA-622 | `crates/forma-a2ui/tests/agent_evals.rs` > "a_text_that_a_model_wrote_as_markdown_is_read_as_a_person_finds_it"; "a_row_of_a_list_is_read_with_its_own_values"; "the_models_were_told_what_they_are_told_now"; "the_recorded_answers_meet_the_bar" |
 | M-85 | [ARCHITECTURE.md](ARCHITECTURE.md), sections 7 and 8 | Each feature of `forma-ag-ui` and `forma-a2ui` builds by itself, and so do none and all of them: the library without what its tests depend on, and then the tests. | FORMA-628 | `scripts/agent-ui-features.test.mjs` > "%s builds with each of its features alone, with none and with all" |
 | M-86 | [ARCHITECTURE.md](ARCHITECTURE.md), section 8 | The record of a refused answer names the component and the setting of its first problem, in words of the catalogs. An id, a key, a value, a path of the data and a name that the model made up are in no line and in no `Debug` of it. | FORMA-627 | `crates/forma-a2ui/tests/agent_catalogs.rs` > "a_refused_attempt_names_the_component_and_the_setting_and_nothing_that_a_model_wrote" |
+| M-87 | [ARCHITECTURE.md](ARCHITECTURE.md), section 8 | A valid drawing after which a component on the screen points at application data that is not there any more is drawn as it is, and its record names the component, the setting and the name under `/app`. One that the root does not reach is not named, and the model is told nothing. | FORMA-621 | `crates/forma-a2ui/tests/agent_catalogs.rs` > "a_drawing_that_takes_away_data_the_screen_still_shows_is_valid_and_its_attempt_says_so"; "what_is_without_data_is_named_as_the_application_placed_it_and_with_nothing_below_it" |

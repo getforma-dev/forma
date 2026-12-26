@@ -9,7 +9,7 @@ use super::answer::{
     arguments, in_answer, made_up_bindings, not_a_models, refused_patterns, too_large, written, APP,
 };
 use super::catalogs::{as_a_model_writes, name_catalogs, told, Source};
-use super::logged::place;
+use super::logged::{place, without_data};
 use super::model::{Message, ModelRequest, Provider, Reply};
 use super::placed::{describe, Placed};
 use super::repair::{report, Refusal};
@@ -231,6 +231,7 @@ impl ModelKit {
             let mut attempt = Attempt::new(reply.usage, Outcome::Valid);
             let refusal = match start.judge(&reply) {
                 Ok((messages, after)) => {
+                    attempt.without_data = start.without_data(&after);
                     attempts.push(attempt);
                     *page = after;
                     return Ok(messages);
@@ -335,10 +336,11 @@ impl Drawing {
     ///
     /// **What one drawing places is all that stands under `/app` afterwards.** So a drawing that adds a table to a
     /// screen places everything again that the screen still shows: the tables and figures of before, and the data of
-    /// `with_data`. What is left out is gone from the page, a component that is bound to it shows nothing, and no
-    /// error says so. A later drawing that places nothing leaves all of it there, and a kit with that catalog tells its model the same line again, without the sentence: the
-    /// form of the data says what it is. It says so of every table and figure under `/app` that has this form,
-    /// whoever wrote it.
+    /// `with_data`. What is left out is gone from the page, and a component that is bound to it shows nothing. The
+    /// answer is valid all the same, and [`Attempt::without_data`] names each such component for your log. A later
+    /// drawing that places nothing leaves all of it there, and a kit with that catalog tells its model the same line
+    /// again, without the sentence: the form of the data says what it is. It says so of every table and figure under
+    /// `/app` that has this form, whoever wrote it.
     ///
     /// A name that is no identifier, or that is placed twice, is a [`DrawError::Application`], and no model is
     /// asked. So is a table beside data of `with_data` that is no object.
@@ -624,6 +626,13 @@ impl<'a> Start<'a> {
         }
         Ok((sent, page))
     }
+
+    /// What the page after this drawing shows without the application's data that it points at.
+    pub(super) fn without_data(&self, after: &Validator) -> Vec<String> {
+        let surface = after.surface(&self.drawing.surface_id);
+        let sources = &self.kit.sources;
+        surface.map_or_else(Vec::new, |it| without_data(it, self.app.as_ref(), sources))
+    }
 }
 
 /// Whether the application's own message fits into one event.
@@ -656,7 +665,7 @@ impl Drawing {
 }
 
 /// One call of the model, for a log. It has no text of the prompt or the answer: beside numbers and codes only names
-/// of the catalogs.
+/// of the catalogs and names that the application placed its data under.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Attempt {
@@ -668,6 +677,10 @@ pub struct Attempt {
     /// that a model made up it says "a component that no catalog has" or "a setting that Button does not take". `None`
     /// when the problem is about no component.
     pub place: Option<String>,
+    /// After a valid answer, what the screen shows without its data: the component, the setting and the name of the
+    /// data, as `Table.data "/app/parcels"`. It was drawn before, and this drawing placed data without what it shows:
+    /// see [`Drawing::with_dataset`]. Each is named once, and at most 100.
+    pub without_data: Vec<String>,
 }
 
 /// What became of an answer.
@@ -708,6 +721,7 @@ impl Attempt {
             usage,
             outcome,
             place: None,
+            without_data: Vec::new(),
         }
     }
 
@@ -731,6 +745,13 @@ impl fmt::Display for Attempt {
         formatter.write_str(&outcome)?;
         if let Some(place) = &self.place {
             write!(formatter, " in {place}")?;
+        }
+        if !self.without_data.is_empty() {
+            write!(
+                formatter,
+                ", without data: {}",
+                self.without_data.join("; ")
+            )?;
         }
         write!(formatter, ", {}", self.usage)
     }

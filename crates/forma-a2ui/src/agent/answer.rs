@@ -431,9 +431,7 @@ impl<'a> Found<'a> {
                 }
             }
             Value::Object(object) => {
-                let template = object.get("componentId").and_then(|_| object.get("path"));
-                let bound = object.get("@path").or(template).and_then(Value::as_str);
-                if let Some(bound) = bound.filter(|bound| is_missing(bound, app)) {
+                if let Some(bound) = bound(object).filter(|bound| is_missing(bound, app)) {
                     let says = format!("The application's data has nothing at {bound:?}.");
                     self.add(path.to_owned(), id, says);
                 }
@@ -446,8 +444,14 @@ impl<'a> Found<'a> {
     }
 }
 
+/// The path that an object is bound to: a binding, or the list of a template.
+pub(super) fn bound(object: &Map<String, Value>) -> Option<&str> {
+    let template = object.get("componentId").and_then(|_| object.get("path"));
+    object.get("@path").or(template).and_then(Value::as_str)
+}
+
 /// Whether a path leads into the application's data and to nothing there.
-fn is_missing(bound: &str, app: Option<&Value>) -> bool {
+pub(super) fn is_missing(bound: &str, app: Option<&Value>) -> bool {
     let Ok(path) = pointer::parse(bound) else {
         return false; // relative to the item of a list
     };

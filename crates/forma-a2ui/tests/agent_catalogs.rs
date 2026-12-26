@@ -1193,6 +1193,80 @@ fn a_refused_attempt_names_the_component_and_the_setting_and_nothing_that_a_mode
     }
 }
 
+#[test]
+fn a_drawing_that_takes_away_data_the_screen_still_shows_is_valid_and_its_attempt_says_so() {
+    let kit = kit();
+    let mut shown = page(&kit);
+    let drawn = draw_with(
+        &kit,
+        &mut shown,
+        &week_drawing(),
+        vec![reply(&week_screen())],
+    );
+    assert_eq!(drawn.attempts[0].without_data, [""; 0]);
+    assert_eq!(
+        drawn.attempts[0].to_string(),
+        "valid, 100 tokens in, 10 out"
+    );
+
+    // One figure more, and the table and the other figure of the screen are not placed again.
+    let more = ask("And the open ones?")
+        .with_figure("open", "Parcels on their way", &this_week())
+        .with_figure("late", "The share that came late", &this_week());
+    let figure = json!({ "id": "open", "component": "Figure", "label": "Open", "figure": { "@path": "/app/open" } });
+    let row =
+        json!({ "id": "figures", "component": "Row", "children": ["parcels", "late", "open"] });
+    let answer = [reply(&json!({ "components": [figure, row] }))];
+    for drawn in both_ways(&kit, &shown, &more, &answer) {
+        assert_eq!(drawn.outcomes(), [Outcome::Valid]);
+        assert_eq!(
+            drawn.attempts[0].without_data,
+            ["Figure.figure \"/app/week\"", "Table.data \"/app/parcels\""]
+        );
+        assert_eq!(
+            drawn.attempts[0].to_string(),
+            "valid, without data: Figure.figure \"/app/week\"; Table.data \"/app/parcels\", 100 tokens in, 10 out"
+        );
+        assert!(!drawn.told()[0].contains("without data"));
+    }
+
+    // What the screen does not show any more misses nothing, also when it is still on the surface.
+    let root = json!({ "id": "root", "component": "Column", "children": ["late"] });
+    let answer = [reply(&json!({ "components": [root] }))];
+    for drawn in both_ways(&kit, &shown, &more, &answer) {
+        assert_eq!(drawn.outcomes(), [Outcome::Valid]);
+        assert_eq!(drawn.attempts[0].without_data, [""; 0]);
+    }
+}
+
+#[test]
+fn what_is_without_data_is_named_as_the_application_placed_it_and_with_nothing_below_it() {
+    let kit = kit();
+    let mut shown = page(&kit);
+    let name = "open\u{2028}now/~";
+    let data = json!({ (name): [{ "who": "PERSON" }], "all": 1 });
+    let first = ask("Who is on the way?").with_data(data);
+    let screen = json!({ "components": [
+        { "id": "root", "component": "Column", "children": ["who", "said", "all"] },
+        { "id": "who", "component": "Text", "text": { "@path": "/app/open\u{2028}now~1~0/0/who" } },
+        { "id": "said", "component": "Text", "text": "${/app/all}", "@accessibility": { "label": { "@path": "/app/open\u{2028}now~1~0/0/who" } } },
+        { "id": "all", "component": "Text", "text": { "@call": "formatString", "args": { "value": "${/app/all} in all" } } }
+    ] });
+    let drawn = draw_with(&kit, &mut shown, &first, vec![reply(&screen)]);
+    assert_eq!(drawn.outcomes(), [Outcome::Valid], "{:?}", drawn.result);
+    let change = json!({ "components": [{ "id": "all", "component": "Text", "text": "All" }] });
+    let drawn = draw_with(
+        &kit,
+        &mut shown,
+        &ask("Change it.").with_data(json!({ "other": 1 })),
+        vec![reply(&change)],
+    );
+    assert_eq!(
+        drawn.attempts[0].to_string(),
+        "valid, without data: Text.@accessibility \"/app/open\\u2028now~1~0\"; Text.text \"/app/open\\u2028now~1~0\", 100 tokens in, 10 out"
+    );
+}
+
 /// A page may hold what the application wrote itself, with all that the standard allows beside a component.
 #[test]
 fn what_a_model_may_not_write_is_not_shown_to_it_on_a_screen_that_the_application_wrote() {
