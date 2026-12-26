@@ -7,7 +7,7 @@ use super::tool::TOOL;
 use crate::check::operation;
 use crate::data::index;
 use crate::evaluator::MAX_PROBLEMS;
-use crate::pointer::{self, join};
+use crate::pointer::{self, join, PointerError};
 use crate::regex::refused_in;
 use crate::surface::{message, MAX_EVENT};
 use crate::types::ErrorCode;
@@ -190,10 +190,14 @@ pub(super) fn update_of(surface_id: &str, update: &Value) -> Result<Value, Strin
 
 /// A problem of a message at its place in the arguments, where the body of the message stands at `at`.
 pub(super) fn in_answer(mut problem: Problem, message: &Value, at: &str) -> Problem {
-    // A fault of the data has a path in the data, which is no place in the answer. What names it there is the
-    // entry's own `path`.
+    // A fault of the data has a path in the data, which is no place in the answer. The sentence about a
+    // prototype key begins with its place in the message. For any other fault it is the entry's own `path`.
+    let key = format!(" {}", PointerError::PrototypeKey);
+    let place = problem.message.strip_suffix(&key).map(str::to_owned);
     let written = operation(message).and_then(|(_, body)| body.get("path")?.as_str());
-    if problem.code != ErrorCode::ValidationFailed && written == Some(problem.path.as_str()) {
+    if let Some(place) = place.filter(|_| problem.code == ErrorCode::DataError) {
+        problem.path = place;
+    } else if problem.code != ErrorCode::ValidationFailed && written == Some(&problem.path) {
         problem.path = "/path".to_owned();
     }
     // Most sentences begin with the path, and go on doing so.

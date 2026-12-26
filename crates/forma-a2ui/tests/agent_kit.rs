@@ -415,6 +415,7 @@ fn a_repair_about_a_change_to_the_data_points_into_the_answer() {
     shown["createSurface"]["dataModel"] = json!({ "n": 1, "list": [1, 2] });
     assert_eq!(page.check(&shown), Ok(()));
     let entry = "Must be {\"path\", \"value\"} and nothing else.";
+    let key = "names a prototype key (DATA_ERROR)\n";
     for (wrong, place, says) in [
         // Without a path the standard would replace all the data.
         (json!({ "value": { "z": 1 } }), "/updateDataModel/1", entry),
@@ -434,7 +435,18 @@ fn a_repair_about_a_change_to_the_data_points_into_the_answer() {
         (
             json!({ "path": "/__proto__/x", "value": 1 }),
             "/updateDataModel/1/path",
-            "",
+            key,
+        ),
+        // The path is right here, and the fault is in the value.
+        (
+            json!({ "path": "/n", "value": { "__proto__": 1 } }),
+            "/updateDataModel/1/value/__proto__",
+            key,
+        ),
+        (
+            json!({ "path": "", "value": { "a name": [{ "__proto__": 1 }] } }),
+            "/updateDataModel/1/value/a name/0/__proto__",
+            key,
         ),
     ] {
         let answer = json!({ "updateDataModel": [{ "path": "/n", "value": 2 }, wrong] });
@@ -451,6 +463,20 @@ fn a_repair_about_a_change_to_the_data_points_into_the_answer() {
         let data = page.surface("main").expect("the surface").data();
         assert_eq!(data, json!({ "n": 1, "list": [1, 2] }), "{wrong}");
     }
+
+    // The data of a new screen stands in the answer too.
+    let answer = json!({
+        "components": [text("root", &json!("Hello"))],
+        "dataModel": { "__proto__": 1 },
+    });
+    let drawn = draw(&main_surface(), vec![raw(&answer.to_string()); 3]);
+    let second = &drawn.read()[1];
+    let says = format!("\n- /dataModel/__proto__: {key}");
+    assert!(second.contains(&says), "{second}");
+    let Err(DrawError::Refused(problems)) = &drawn.result else {
+        panic!("{:?}", drawn.result);
+    };
+    assert_eq!(problems[0].path, "/dataModel/__proto__");
 
     // All the data is replaced when a model says so.
     let answer = json!({ "updateDataModel": [{ "path": "", "value": { "z": 1 } }] });
