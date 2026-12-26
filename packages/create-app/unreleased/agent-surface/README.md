@@ -15,7 +15,7 @@ Open [http://localhost:3000](http://localhost:3000). Move a slider and press **S
 The server listens on your machine alone, and `FORMA_PORT` picks another port.
 
 To see what the agent sent, run `npm run dev` in `admin` in place of `npm run build`, start the server again, and
-press the button in the corner of the page: that is the inspector.
+press **Inspector** in the corner of the page.
 
 | File | What it is |
 |---|---|

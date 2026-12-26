@@ -2,6 +2,7 @@
 // its rules and with a model. The model is a stand-in that answers as the documentation of the API says, on this
 // machine: nothing here calls a real one. `starter.mjs` has how the starter gets out of the repository.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -140,6 +141,8 @@ test('a person changes a field and presses the button, then says a sentence, all
   const again = await page.reload();
   assert.match(await again.text(), />15\.00 each</);
   await page.waitForFunction(() => document.querySelectorAll('#said li').length === 8);
+  // A build for production has no inspector: the page has the two buttons of the application, and no third.
+  assert.deepEqual(await page.getByRole('button').allTextContents(), ['Split it', 'Send']);
   assert.deepEqual(person.problems, []);
   await person.context.close();
   await server.stop();
@@ -317,3 +320,33 @@ test('without a key the build with the feature says so in one sentence and works
   assert.doesNotMatch(tree, /^(reqwest|rustls) /m);
   assert.match(run('cargo', ['tree', '--prefix', 'none', '--edges', 'normal', '--features', 'model'], app), /^reqwest /m);
 });
+
+// The last test: it leaves a build for development in the folder of the application.
+test('npm run dev builds the inspector in, and its button shows what the agent sent', { timeout: 300_000 }, async () => {
+  assert.match(readme(), /run `npm run dev` in `admin`[^.]*press \*\*Inspector\*\*/s);
+  // In a group of its own: npm starts the build as a child, and both have to end.
+  const watch = spawn('npm', ['run', 'dev'], { cwd: join(app, 'admin'), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    let printed = '';
+    await new Promise((resolve, reject) => {
+      for (const stream of [watch.stdout, watch.stderr]) stream.setEncoding('utf8').on('data', text => { printed += text; if (/watching for changes/.test(printed)) resolve(); });
+      watch.once('exit', () => reject(new Error(`the build ended: ${printed}`)));
+      setTimeout(() => reject(new Error(`the build did not finish: ${printed}`)), 120_000).unref();
+    });
+    const server = await serve(rules);
+    const person = await visit(server);
+    await person.page.waitForSelector('.talk button:enabled');
+    await person.say('94 for 3 with 20% tip');
+    await person.page.waitForFunction(() => document.querySelectorAll('#said li').length === 2);
+    await person.page.getByRole('button', { name: 'Inspector' }).click();
+    // The run that the panel kept: how it ended, and that it changed components in place.
+    await person.page.getByText('FINISHED').first().waitFor();
+    assert.equal(await person.each().textContent(), '37.60 each');
+    assert.deepEqual(person.problems, []);
+    await person.context.close();
+    await server.stop();
+  } finally {
+    process.kill(-watch.pid);
+  }
+});
+
