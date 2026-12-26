@@ -51,8 +51,14 @@ fn a_table_holds_its_records_as_rows_and_not_as_the_records() {
     assert_eq!(table.len(), RECORDS);
     let each = held / RECORDS;
     // As measured: 48 for the row, 120 for its five cells of 24, and 27 for the name and the two cells that hold words.
-    // docs/design/agent-ui/DATA-CATALOG.md says 200 MB for a million.
-    assert!((180..=200).contains(&each), "{each} bytes for a record");
+    // docs/design/agent-ui/DATA-CATALOG.md says 200 MB for a million. Where a pointer has 32 bits the row and the cells
+    // are half of that.
+    let expected = if cfg!(target_pointer_width = "64") {
+        180..=200
+    } else {
+        100..=120
+    };
+    assert!(expected.contains(&each), "{each} bytes for a record");
 
     // Placing it holds the rows that are placed, and no copy of the rest.
     let before = NOW.load(Ordering::Relaxed);
