@@ -19,7 +19,7 @@ use std::rc::Rc;
 mod arrangement;
 pub use arrangement::{
     elements, text_slots, walk_children, ArrangementLimits, ChildPosition, Children, Component,
-    MarkupElement, TextSlot,
+    MarkupElement, Piece, TextSlot,
 };
 
 // ---------------------------------------------------------------------------
@@ -385,6 +385,15 @@ trait Seat {
     /// Whether U+200B stands in the place of an empty text.
     fn holds_empty_texts(&self) -> bool;
 
+    /// Writes what the caller has read the text of this slot into, and says
+    /// whether there was something: then the slot writes no text.
+    fn write_pieces(
+        &mut self,
+        slot_id: u16,
+        out: &mut String,
+        state: &mut WalkState,
+    ) -> Result<bool, IrError>;
+
     /// Open the child position at this slot and let the caller fill it.
     fn fill_position(
         &mut self,
@@ -428,6 +437,11 @@ impl Seat for Page {
     #[inline(always)]
     fn holds_empty_texts(&self) -> bool {
         true
+    }
+
+    #[inline(always)]
+    fn write_pieces(&mut self, _: u16, _: &mut String, _: &mut WalkState) -> Result<bool, IrError> {
+        Ok(false)
     }
 
     #[inline(always)]
@@ -1050,6 +1064,11 @@ fn walk_range_impl<S: Seat>(
                 // the caller says which components stand there (FORMA-509).
                 if seat.is_child_position(slot_id) {
                     seat.fill_position(slot_id, slots.get(slot_id), out, state, depth)?;
+                    continue;
+                }
+                // A slot whose text the caller has read into elements writes
+                // those, and no marker.
+                if seat.write_pieces(slot_id, out, state)? {
                     continue;
                 }
 
