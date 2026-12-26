@@ -149,18 +149,18 @@ Each must find no difference:
 | Upstream's examples | 43 | 43 | 43 | 43 | 43 |
 | Upstream's cases for a renderer, after each step | 37 | 29 | 29 | 29 | 29 |
 | The catalogs of an application | 16 | 16 | 16 | 16 | 16 |
-| The gallery of Forma Data | 29 | 29 | 29 | 29 | 29 |
+| The gallery of Forma Data | 33 | 33 | 33 | 33 | 33 |
 | Texts with Markdown, in a Column and in a Button | 183 | 183 | 183 | 183 | 183 |
 | What random surfaces found, made small | 15 | 15 | 15 | 15 | 15 |
 | Random surfaces | 240 | 240 | 240 | 240 | 240 |
-| All | 717 | 706 | 706 | 706 | 706 |
+| All | 721 | 710 | 710 | 710 | 710 |
 
 - The page of the gate starts with what reads a pattern loaded, as a page does that asks for it before it takes over ([SSR.md](SSR.md) section 4.2). The gate is about what the two sides draw, and `packages/a2ui/e2e/pattern-file.spec.ts` holds a page that waits for the file.
 - **Texts with Markdown** (FORMA-622) are the 183 texts of `spec/agent-ui/corpus/markdown/cases.json`, which hold the page's reader and the server's to one tree. Each stands on a surface three times: as it is sent, in a Button, where a block is its words, and as a value of the data. The server writes a heading as an `h2`, and the page takes each element and each text over and writes nothing: of the 549 Texts of this group none has a write.
 - The server writes only a surface that is whole. The others are surfaces that are still arriving, or that need a catalog, a component or a function that is not there. A component that nobody refers to is in none of the HTML, on either side (FORMA-603).
 - **Random surfaces** are made from the documents of three catalogs, with bindings, templates with and without keys, checks, calls in calls, states, choices, and texts in several scripts and with markup in them. The number of one is its seed. Each run takes the first 240. `FORMA_PARITY=1000` takes a thousand, or any other number. A surface with a difference is made as small as it goes before it is reported.
-- **The comparisons can fail.** A test puts faults into the HTML and into the page: an attribute more, less or other, a text, a marker, an order, a key, a node, or what stands in a field. The first comparison finds 710, the second 762 and the third 222, and none is missed. Each judges as it does for the gate. Core keeps three kinds by its contract, so the second cannot find them: an attribute that the page does not describe and rows in another order are found by the third, and rows without a key by the first.
-- **Only the first comparison sees a wrong attribute that the page puts right**, such as an `aria-description`: core does not compare what the page does not describe. Until the page takes over, and with scripts off, a person is told the wrong thing. So the first comparison does not take what the page writes later for a reason, and a second test holds it to every attribute of every surface that somebody wrote: less, other, or one more, 34,237 faults in all.
+- **The comparisons can fail.** A test puts faults into the HTML and into the page: an attribute more, less or other, a text, a marker, an order, a key, a node, or what stands in a field. The first comparison finds 710, the second 762 and the third 221, and none is missed. Each judges as it does for the gate. Core keeps three kinds by its contract, so the second cannot find them: an attribute that the page does not describe and rows in another order are found by the third, and rows without a key by the first.
+- **Only the first comparison sees a wrong attribute that the page puts right**, such as an `aria-description`: core does not compare what the page does not describe. Until the page takes over, and with scripts off, a person is told the wrong thing. So the first comparison does not take what the page writes later for a reason, and a second test holds it to every attribute of every surface that somebody wrote: less, other, or one more, 45,150 faults in all.
 - A Button in a Button is the one arrangement that is refused on purpose: the parser takes the two apart ([SSR.md](SSR.md) section 2). The page then draws the surface itself, and a test holds that.
 
 **What a server leaves out** is a list in `packages/a2ui/e2e/support/parity/rules.ts`. Each entry has its reason and the section that decides it, and each is used by a surface above. Nothing else may differ.
@@ -187,18 +187,18 @@ Each must find no difference:
 | Amount | 2 | 1 | an element |
 | AudioPlayer | 12 | 0 | `aria-labelledby`, `data-state`, `hidden`, `lang`, `src`, a text |
 | Button | 286 | 279 | `aria-describedby`, `aria-description`, a text |
-| Card | 126 | 126 | Nothing |
+| Card | 127 | 127 | Nothing |
 | CheckBox | 17 | 16 | `aria-describedby`, `aria-description` |
 | ChoicePicker | 27 | 0 | `aria-describedby`, `aria-description`, `aria-label`, `aria-labelledby`, `checked`, `id` |
-| Column | 367 | 367 | Nothing |
+| Column | 368 | 368 | Nothing |
 | DateTimeInput | 18 | 1 | `aria-describedby`, `aria-description`, `aria-invalid`, `max`, `min`, `value`, a text |
 | Divider | 26 | 26 | Nothing |
 | Entry | 2 | 1 | a text |
-| Figure | 22 | 0 | `data-direction`, `data-tone`, `lang`, a text |
+| Figure | 26 | 0 | `data-direction`, `data-tone`, `lang`, a text |
 | Icon | 132 | 130 | `aria-hidden`, `d` |
 | Image | 57 | 1 | `alt`, `data-state`, `src` |
 | Level | 1 | 0 | `step` |
-| List | 17 | 17 | Nothing |
+| List | 19 | 19 | Nothing |
 | Modal | 14 | 8 | `role`, `tabindex` |
 | Panels | 2 | 2 | Nothing |
 | PeriodPicker | 1 | 1 | Nothing |
@@ -206,12 +206,12 @@ Each must find no difference:
 | Player | 1 | 1 | Nothing |
 | Popup | 1 | 1 | Nothing |
 | Reference | 1 | 1 | Nothing |
-| Row | 176 | 176 | Nothing |
+| Row | 179 | 179 | Nothing |
 | Sections | 1 | 1 | Nothing |
 | Sheet | 2 | 1 | `hidden` |
 | Slider | 13 | 0 | `aria-describedby`, `aria-description`, `aria-valuetext`, `data-empty`, `step` |
 | SummaryTable | 1 | 1 | Nothing |
-| Table | 13 | 0 | `hidden`, `lang`, a text |
+| Table | 19 | 0 | `hidden`, `lang`, a text |
 | Tabs | 10 | 0 | `aria-controls`, `aria-labelledby`, `id` |
 | Text | 1154 | 1118 | a text |
 | TextField | 40 | 29 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
@@ -313,7 +313,7 @@ Measured on an Apple M-series, two tests at once (2026-12-26):
 |---|---|---|---|
 | All of `packages/a2ui`: tests, of them ended early, time | 788 with the development build's, 0, 5.5 min | 735, 83, 8.5 min | 735, 86, 7 to 11 min |
 | The files that say "yes": tests, of them ended early, time | | 328, 22, 3.0 min | 328, 25, 2.1 min |
-| `packages/a2ui-data` | 17 tests, 11 s | 17, 11 s | 17, 11 s |
+| `packages/a2ui-data` | 26 tests, 8 s | 26, 35 s | 26, 13 s |
 | The served example, without the server's own tests | 21 tests, 28 s | 21, 52 s | 21, 44 s |
 | The three steps of the job `agent-ui-engines` together | | 4.1 min | 3.0 min |
 
@@ -337,7 +337,7 @@ A test ends early in Firefox and WebKit, and counts as skipped, where it needs s
 | G5, the same afterwards: every element with its attributes, its texts, the state of a field, its place and its size | All 515 | All 515 | All 515 |
 | G5, the same afterwards: what a screen reader is told | Yes | No: only Chrome says it to a test | No |
 | G5, what moves when the page takes over | Yes | No: only Chromium keeps that count | No |
-| G5, the faults that are put in and found | 710, 762 and 222 | The same numbers, without another name for a reader | The same |
+| G5, the faults that are put in and found | 710, 762 and 221 | The same numbers, without another name for a reader | 710, 762 and 222, also without it |
 | The policy of `forma-server`: nothing refused, and no Trusted Types policy made by the packages | Yes | Yes | Yes |
 | Upstream's cases for a renderer (G3) | All | All but the 8 that ask what a screen reader is told, and their 8 counterparts | The same |
 
@@ -352,7 +352,6 @@ Each of these is what a browser does by itself. None is worked around, and each 
 | In | What a person has | Why |
 |---|---|---|
 | WebKit on macOS | A button, a box, a radio button or a slider that is pressed with the mouse has no focus, and the Tab key goes to fields only. With "Press Tab to highlight each item" it goes to every control, and so does Option with Tab, which is what the tests press | A setting of the system |
-| WebKit | Where two buttons open one dialog and it was opened with the mouse, the person is at the first of them when it closes | The same: nothing says which was pressed |
 | WebKit | From the last radio button of a group the arrow key does not go on to the first | Its own way with a group |
 | WebKit | After two digits a date stays in its part: the right arrow goes on. An empty date shows today's date in grey. The sentence about a limit names the day as the attribute has it: "Value must be less than or equal to 2025-12-31" | Its own control and its own sentences |
 | WebKit | What a component draws outside the box of its surface, such as the ring of the focus, is cut at the edge of the box. With `basic.css` the box has 16 pixels of room, and nothing is cut | No `overflow-clip-margin` |
@@ -362,11 +361,9 @@ Each of these is what a browser does by itself. None is worked around, and each 
 | WebKit | Under a policy that lets no element have a style attribute, the console says that a part of its own `<select>` was refused. The inspector has one. A page of `forma-server` allows such attributes | It holds its own control to the page's policy |
 | WebKit | A list whose rows each have a setting of 1,000 options is slow: 9,996 such rows take 48 seconds to draw, where Chromium takes 1 and Firefox 3. The bounds count things and no time ([SECURITY.md](SECURITY.md) section 6) | Working out that setting costs 3 to 8 ms for each row, also for a row that the bound refuses, and all but ten are refused. The number of rows, what is drawn and one large choice cost little: the table below. Why it is so much there is not looked into. `bounds.spec.ts` gives each of its tests three times as long in Firefox and WebKit. By itself it passes there. In a whole run in WebKit its first test, or the one after it, ran past its time in three of four, so all of it in WebKit is no gate yet. No pull request runs it |
 | Firefox | A year says nothing before its fourth digit: until then the date is the one before | Its own control |
-| Firefox | A text area that was scrolled away from its caret stands at the caret again after the page took over or the agent painted the surface again. Putting it back would need a second write a frame later, which `./adopt` has no room for | It brings a selection into view when a page sets it |
 | Firefox | Before the page has taken over, an arrow key moves a served slider without steps by a whole number. Afterwards by a hundredth of its range, as in the others | Its own step for such a slider |
 | Firefox | In a forced palette a colour that is mixed from the palette's text and page stays the mix. Chromium paints the text colour | Its own rule for system colours |
 | Firefox | From the last field of a page the Tab key leaves the page. The field is not left by that, so what is wrong with it is not said at that moment | Where its Tab key goes |
-| WebKit | From right to left the shade that shows that a table of Forma Data has more to the side stands at the wrong end: where nothing more is, and not where there is more. `packages/a2ui-data/e2e/table.spec.ts` leaves that look out in WebKit | It holds a background that scrolls with what is in a box (`background-attachment: local`) to the wrong end of a box from right to left |
 | Firefox, WebKit | A page is not told that a field with the focus was taken off it, so a page that moves the focus when it hears of the loss moves nothing. The person is in the field that came again | Only Chromium sends that event |
 | All | A dark page has the browser's own colours where the stylesheet names none: `#121212`, `#1c1b22` and `#1e1e1e` | System colours |
 

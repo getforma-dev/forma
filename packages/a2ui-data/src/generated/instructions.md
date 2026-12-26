@@ -18,6 +18,7 @@ type Action = {
   }  // The event to dispatch to the agent.
 } | {functionCall: FunctionCall}  // Defines an interaction handler that can either trigger an agent-side event or execute a local renderer-side function.
 type FunctionCall = {"@call": name; args: {…}}  // Calls a function by name. {"@call": "@index", args?: {offset?: number}} gives the item's position (from 0) inside a list template
+type Weight = number  // The relative weight of this component within a Row or Column. This is similar to the CSS 'flex-grow' property. Note: this may ONLY be set when the component is a direct descendant of a Row or Column.
 type Dataset = {
   columns: {
     key: string  // A short, stable name for the column. No two rows share it.
@@ -54,6 +55,7 @@ Figure {
     good?: "up" | "down" | "neither" = "neither"  // Which way is good news. It chooses a colour and never a word.
     asOf?: string  // When it was read. A fixed value is written as date-time "2026-01-31T09:30:00Z".
   } | DataBinding | FunctionCall  // Bind it to a figure under /app. Never write the number yourself.
+  weight?: Weight
 }
 
 // Rows and columns of data that the application placed. For exact values, and for finding one row.
@@ -64,6 +66,7 @@ Table {
   descending?: DynamicBoolean  // Whether the largest is to come first. Bind it: the same press writes it.
   sort?: Action  // Raised after a press on a heading. Without it the headings are no buttons.
   more?: Action  // Raised by the button under the rows, which is there while `total` says that there are more.
+  weight?: Weight
 }
 // Write "sort" as {"event": {"name": "sort_rows", "context": {"by": {"@path": <the path "sortBy" is bound to>}, "descending": {"@path": <the path "descending" is bound to>}}}}.
 // Write "more" as {"event": {"name": "more_rows"}}.

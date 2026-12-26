@@ -1,6 +1,7 @@
 // The Table and the Figure of "Forma Data" in a browser: what a person sees before and after the page runs, at 320
 // pixels and with large text, and what a press sends. The same DOM from the server and from the page is gate G5:
 // packages/a2ui/e2e/server-parity.spec.ts, the group "every entry of the gallery of Forma Data".
+import type { Page } from '@playwright/test';
 import { startServer } from '../../a2ui/e2e/support/parity/server.js';
 import { ENTRIES, expect, openGallery, openServed, rowsOf, test } from './support.js';
 
@@ -172,9 +173,6 @@ test.describe('at 320 pixels with text at 200 %', () => {
           return Math.max(...[...box.querySelectorAll('tbody th > span')].map(name => name.getBoundingClientRect()).map(name => (rtl ? left - name.left : name.right - right)));
         }, direction === 'rtl');
         expect(out, `${entry} ${direction}`).toBeLessThanOrEqual(0);
-        // From right to left WebKit holds a background that scrolls with what is in a box to the wrong end of it, so there
-        // the shade stands where nothing more is, and is gone where there is more: docs/design/agent-ui/CONFORMANCE.md.
-        if (browserName === 'webkit' && direction === 'rtl') continue;
         // A pixel of the last row at the end of the box: darker than the fill while there is more, and the fill at the end.
         const shade = async (): Promise<number> => page.evaluate(async ([bytes, rtl]) => {
           const picture = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
@@ -249,6 +247,79 @@ test('cards with a figure and a sentence stand side by side where they fit, and 
     expect(await lines(), `${width}`).toBe(expected);
     expect(await row.evaluate(row => row.scrollWidth - row.clientWidth), `${width}`).toBe(0);
   }
+});
+
+/** Of the first row of an entry: what each child holds beside its padding, on which line it starts, and how far the row scrolls. */
+const sharesOf = (page: Page, entry: string): Promise<{ widths: number[]; lines: number; out: number }> => page.locator(`#${entry} .a2ui-row, [data-a2ui-surface="${entry}"] .a2ui-row`).evaluate(row => {
+  const children = [...row.children];
+  return {
+    widths: children.map(child => { const { paddingInlineStart, paddingInlineEnd } = getComputedStyle(child); return child.getBoundingClientRect().width - parseFloat(paddingInlineStart) - parseFloat(paddingInlineEnd); }),
+    lines: new Set(children.map(child => Math.round(child.getBoundingClientRect().top))).size,
+    out: row.scrollWidth - row.clientWidth,
+  };
+});
+
+test('a figure and a table take their share of a row, as the page draws them and as the server wrote them, and go below each other on a telephone', async ({ page, problems }) => {
+  const entries = ['weighted-figures', 'weighted-table'] as const;
+  const check = async (width: number): Promise<void> => {
+    await page.setViewportSize({ width, height: 740 });
+    for (const entry of entries) {
+      const { widths, lines, out } = await sharesOf(page, entry);
+      expect({ lines, out }, `${entry} at ${width}`).toEqual({ lines: 1, out: 0 });
+      expect(widths[1]! / widths[0]!, `${entry} at ${width}`).toBeCloseTo(2, 1);
+    }
+    // Without a weight a table takes the room that the figure leaves.
+    const { widths, lines } = await sharesOf(page, 'table-in-a-row');
+    expect(lines).toBe(1);
+    expect(widths[1]).toBeGreaterThan(300);
+  };
+  const checkNarrow = async (): Promise<void> => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    for (const entry of ['weighted-table', 'table-in-a-row']) {
+      const { widths, lines, out } = await sharesOf(page, entry);
+      expect({ lines, out }, entry).toEqual({ lines: 2, out: 0 });
+      expect(widths[1], entry).toBeGreaterThan(280);
+    }
+  };
+  // A style attribute of the server needs a policy that lets one in. Without it the page sets the share when it runs.
+  await openServed(page, ['weighted-figures', 'weighted-table', 'table-in-a-row'].map(htmlOf).join(''), "default-src 'none'; style-src 'self'; style-src-attr 'unsafe-inline'");
+  await check(768);
+  await checkNarrow();
+  await page.unrouteAll();
+  await openGallery(page, problems, 'page=Shares of a row');
+  await check(1280);
+  await check(768);
+  await checkNarrow();
+  // With large text two figures do not fit beside each other either, and no number is cut.
+  await openGallery(page, problems, 'page=Shares of a row&text=200');
+  for (const entry of entries) expect(await sharesOf(page, entry), entry).toMatchObject({ lines: 2, out: 0 });
+});
+
+test('a table is as wide as the column that it stands in, however that aligns its children, also in a card and in a list, and in a sideways list as wide as the list lets it be', async ({ page, problems }) => {
+  /** How much room is left beside each of the four tables, and the width of the last one beside the most that its list lets it have. */
+  const check = async (width: number): Promise<void> => {
+    await page.setViewportSize({ width, height: 900 });
+    const measured = await page.locator(':is(#table-in-a-column, [data-a2ui-surface="table-in-a-column"]) .a2ui-table').evaluateAll(tables => tables.map(table => {
+      const { paddingInlineStart, paddingInlineEnd, borderInlineStartWidth, borderInlineEndWidth } = getComputedStyle(table.parentElement!);
+      const edges = [paddingInlineStart, paddingInlineEnd, borderInlineStartWidth, borderInlineEndWidth].map(parseFloat);
+      return { table: table.getBoundingClientRect().width, room: table.parentElement!.getBoundingClientRect().width - edges.reduce((sum, edge) => sum + edge), cut: table.querySelector('.a2ui-table-box')!.scrollWidth - table.querySelector('.a2ui-table-box')!.clientWidth };
+    }));
+    expect(measured.length).toBe(4);
+    const [alone, carded, listed, sideways] = measured;
+    for (const { table, room } of [alone!, carded!, listed!]) expect(Math.abs(table - room), `${width}: ${table} of ${room}`).toBeLessThan(1);
+    // Each of what holds one is as wide as the column too, and not only as wide as its table.
+    const surface = await page.locator(':is(#table-in-a-column, [data-a2ui-surface="table-in-a-column"]) .a2ui-column').first().evaluate(column => [...column.children].map(child => child.getBoundingClientRect().width - column.getBoundingClientRect().width));
+    // A list has room for the ring of what has the focus outside of its edges.
+    for (const less of surface) expect(less, `${width}: ${surface}`).toBeGreaterThan(-1);
+    expect(Math.abs(sideways!.table - Math.min(320, sideways!.room * 0.85)), `${width}: ${sideways!.table} of ${sideways!.room}`).toBeLessThan(1);
+    if (width > 700) expect([alone!.cut, carded!.cut, listed!.cut]).toEqual([0, 0, 0]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  };
+  await openServed(page, htmlOf('table-in-a-column'));
+  for (const width of [1280, 768, 360]) await check(width);
+  await page.unrouteAll();
+  await openGallery(page, problems, 'page=Tables in a column');
+  for (const width of [1280, 768, 360]) await check(width);
 });
 
 test('a press on a heading asks for the order and changes nothing, and the button for more asks for more', async ({ page, problems }) => {

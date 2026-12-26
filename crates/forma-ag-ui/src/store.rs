@@ -233,6 +233,39 @@ impl Thread {
         self.kept.get(name)
     }
 
+    /// Keeps something of the application's with the thread under a name, as [`Run::keep`](crate::Run::keep)
+    /// does in a run. `null` takes it away. For a handler that has the thread and no run, such as the one that
+    /// writes a page: it loads the thread, keeps, and saves it over the revision it read.
+    pub fn keep(&mut self, name: &str, value: Value) {
+        if value.is_null() {
+            self.kept.remove(name);
+        } else {
+            self.kept.insert(name.to_owned(), value);
+        }
+    }
+
+    /// Whether what the thread has may not be all: a run is open now, or the last one stopped before its end, and
+    /// what is drawn may not fit the state.
+    ///
+    /// For a handler that writes a page from the thread. Two things follow for it. The page asks for the thread once
+    /// more when it has loaded (`forwardedProps.forma.replay`), which waits for a run that is open. And the handler
+    /// saves nothing: a run that is open could then not save its end.
+    ///
+    /// ```
+    /// use forma_ag_ui::Thread;
+    ///
+    /// // What a page handler puts on the page, for the page's script.
+    /// fn asks_for_the_rest(thread: &Thread) -> bool {
+    ///     thread.is_cut() || !thread.interrupts().is_empty()
+    /// }
+    ///
+    /// assert!(!asks_for_the_rest(&Thread::default()));
+    /// ```
+    #[must_use]
+    pub fn is_cut(&self) -> bool {
+        self.cut
+    }
+
     /// What the last run stopped to ask, in the order it was raised. Until it has
     /// its answers, the agent does not run.
     #[must_use]
@@ -577,39 +610,6 @@ impl Thread {
     fn has_changed(&mut self, at: usize) {
         let last = self.activities.iter().map(|it| it.changed).max();
         self.activities[at].changed = last.unwrap_or_default() + 1;
-    }
-
-    /// Keeps something of the application's with the thread under a name, as [`Run::keep`](crate::Run::keep)
-    /// does in a run. `null` takes it away. For a handler that has the thread and no run, such as the one that
-    /// writes a page: it loads the thread, keeps, and saves it over the revision it read.
-    pub fn keep(&mut self, name: &str, value: Value) {
-        if value.is_null() {
-            self.kept.remove(name);
-        } else {
-            self.kept.insert(name.to_owned(), value);
-        }
-    }
-
-    /// Whether what the thread has may not be all: a run is open now, or the last one stopped before its end, and
-    /// what is drawn may not fit the state.
-    ///
-    /// For a handler that writes a page from the thread. Two things follow for it. The page asks for the thread once
-    /// more when it has loaded (`forwardedProps.forma.replay`), which waits for a run that is open. And the handler
-    /// saves nothing: a run that is open could then not save its end.
-    ///
-    /// ```
-    /// use forma_ag_ui::Thread;
-    ///
-    /// // What a page handler puts on the page, for the page's script.
-    /// fn asks_for_the_rest(thread: &Thread) -> bool {
-    ///     thread.is_cut() || !thread.interrupts().is_empty()
-    /// }
-    ///
-    /// assert!(!asks_for_the_rest(&Thread::default()));
-    /// ```
-    #[must_use]
-    pub fn is_cut(&self) -> bool {
-        self.cut
     }
 
     /// Says whether the last run was cut, and gives what was said before.

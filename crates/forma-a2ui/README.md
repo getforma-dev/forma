@@ -201,6 +201,7 @@ Everything is made once, before the server listens:
         media_origins: None,
         time_zone: None,
         label: "Assistant",
+        label_of: None,
         locale: "en",
         // Here anybody may load the page, and each new visitor is a thread in memory. Sign people in, or keep
         // the threads where they expire.
@@ -223,6 +224,7 @@ Everything is made once, before the server listens:
 | `origin`, `path` | Your public origin and the path of the page, from your configuration and never from a request |
 | `media_origins`, `time_zone` | Where pictures, sound and films may come from, and the time zone in which dates are shown. `None` is your `origin` alone, and dates as they are written. **The page says the same two** to `conversation`, as `mediaOrigins: ['https://app.example', 'https://pictures.example']` and `timeZone: 'Europe/Berlin'`. With other ones it refuses what the server drew, and draws it again itself. Your content security policy has to allow such an origin too |
 | `label`, `locale` | What the page calls the frame around a surface, and its language. The page's script reads the label from the document |
+| `label_of` | The label of one surface, by its id, for surfaces that stand beside each other: `Some(\|id\| (id == "plan").then(\|\| "Your plan".to_owned()))`. Where it gives `None`, `label` holds. **The page says the same** to `conversation`, as `labelOf`. A page that does not writes the one label over yours when its script runs, and keeps the rest of the frame |
 | `endpoint` | `RunEndpoint::new(store)` of `forma-ag-ui`, with its budget, its audit log and its limits. The threads are in its store |
 | `policy` | What else a page may send, such as the result of a tool that it runs: `DefaultTrustPolicy::new()` for nothing |
 
@@ -700,7 +702,7 @@ let drawing = Drawing::new("main", vec![Message::User(question)]).with_data(repo
 let mut attempts = Vec::new();
 let drawn = kit.draw(&my_model, &mut page, &drawing, &mut attempts).await;
 for attempt in &attempts {
-    log::info!("{attempt}");                 // refused ["VALIDATION_FAILED"], 8434 tokens in, 4480 out
+    log::info!("{attempt}");                 // refused ["VALIDATION_FAILED"] in Button.action, 8434 tokens in, 4480 out
 }
 for message in drawn? { /* send it */ }
 ```
@@ -721,7 +723,7 @@ The model writes the screen and nothing around it. For a surface that is not the
 | Size | Each message fits into one event, with the application's data in it. Data that does not fit alone is a `DrawError::Application`, before any call |
 | Refused from a model | Every member beside the components and the data: `sendDataModel`, `metadata`, a `surfaceId`, a `catalogId`, `deleteSurface`. Beside a component: `@metadata` and `@catalogId`. The application asks for `sendDataModel` itself, with `with_send_data_model` |
 | An answer with `messages` | Refused, with what to write. The kit took `{"messages": [...]}` before, and a catalog's own examples may show whole messages. A recorded reply of that form in a test of yours fails with `DrawError::Refused`, and its first problem says: send only the components and the data |
-| The record | `Attempt`: tokens counted as AG-UI counts them, and codes. No `Debug` or `Display` of the kit shows what was said: `DrawError` prints its kind and the codes. The sentences and the provider's error are in the variant. So a log line of the error itself says only "the model did not answer". For the reason, write your provider's error so that it holds no key, and log that one: `if let Err(DrawError::Provider(why)) = &drawn { tracing::warn!("{why}"); }` |
+| The record | `Attempt`: tokens counted as AG-UI counts them, codes, and in `place` the component and the setting of the first problem, as the catalog names them. A name that the model made up is not written: "a component that no catalog has", "a setting that Button does not take". No `Debug` or `Display` of the kit shows what was said: `DrawError` prints its kind and the codes. The sentences and the provider's error are in the variant. So a log line of the error itself says only "the model did not answer". For the reason, write your provider's error so that it holds no key, and log that one: `if let Err(DrawError::Provider(why)) = &drawn { tracing::warn!("{why}"); }` |
 
 **What it does not see.** A valid screen can mislead: a wrong word, a figure the model wrote itself, or a button that says "Cancel" and raises `delete_all`. An event may have any name. So decide on the name and the context of an action when it arrives, never on what the button said, and place the figures yourself.
 
@@ -770,7 +772,7 @@ The kit writes `"@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalo
 | Who writes the catalog | The kit, from the name: `@catalogId` beside a component of a further catalog, and `catalogId` beside a call of a function that only a further catalog has. A call without one is a call of the surface's catalog, wherever it stands, as a page reads it. A model that writes `@catalogId` is refused |
 | Refused when the kit is made | The same catalog twice, a component's name that two catalogs have, and a function's name that two of them describe differently, also in a definition that the description refers to. The `CatalogError` names both catalogs and the name |
 | A page without one of the catalogs | `DrawError::Application`, with the id that is missing, and no model is asked |
-| `with_dataset`, `with_figure` | A table and a figure of `dataset`, at `/app/<name>`, beside what `with_data` places. What one drawing places is all that stands under `/app` afterwards. So a drawing that adds a table to a screen places again every table, figure and value that the screen still shows. A component that is bound to something left out shows nothing, and no error says so |
+| `with_dataset`, `with_figure` | A table and a figure of `dataset`, at `/app/<name>`, beside what `with_data` places. What one drawing places is all that stands under `/app` afterwards. So a drawing that adds a table to a screen places again every table, figure and value that the screen still shows. A component that is bound to something left out shows nothing. The answer is valid all the same and the model is not told, but the line of the attempt names each one: `valid, without data: Table.data "/app/parcels"` (`Attempt::without_data`). A text of `formatString` that reads it, as `${/app/parcels/source}`, counts too. Only a path that begins with `/app` is looked at: one without the first slash, as `app/parcels`, is not named |
 | What the model is told | The sentence, each heading with its kind, its unit and its order, and how many rows there are: `200 of 12,400 rows` for a table that is cut. Of a figure its unit, whether it has the number of the period before, and for which period. No cell, no number and no name of a row, at first, in a repair or later. A heading is told, so do not make columns out of a person's data |
 | The sentence | Your text, for the model: what the table is, in a few words. It is told whole, as a JSON string in which nothing ends the line or turns its direction |
 | A name | A letter or `_`, then letters, digits and `_`. Another one, a name twice, or a table beside data of `with_data` that is no object is a `DrawError::Application` |

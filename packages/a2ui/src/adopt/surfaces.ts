@@ -10,6 +10,7 @@ import { MAX_NESTING } from '../engine/limits.js';
 import { JUDGED } from '../engine/judged.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import { CONTENT } from '../renderer/dialog.js';
+import { select } from '../renderer/focus.js';
 import { drawRoot, type Position, type View } from '../renderer/kernel.js';
 import { drawSurfaces, type Mounted, type Place, type SurfaceView } from '../renderer/mount.js';
 import type { ComponentImplementation, MountOptions } from '../renderer/types.js';
@@ -127,9 +128,9 @@ function takeOut(content: Element): () => void {
         back: () => { field.value = field.defaultValue; },
         again() {
           field.value = value;
-          if (typeof selectionStart === 'number') field.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+          select(field, { selectionStart, selectionEnd, selectionDirection });
           // The shorter text of the server has no place that far down.
-          if (scrollTop || scrollLeft) Object.assign(field, { scrollTop, scrollLeft });
+          Object.assign(field, { scrollTop, scrollLeft });
         },
       });
     }

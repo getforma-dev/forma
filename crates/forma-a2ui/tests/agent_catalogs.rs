@@ -481,13 +481,12 @@ fn a_kit_of_one_catalog_tells_a_model_what_it_told_before_and_a_second_catalog_o
     // Everything else of the second catalog's text stands as it was generated.
     let own = DATA_TEXT.find("type Dataset = {").expect("its own type");
     let head = DATA_TEXT.find("## Types\n").expect("its types") + "## Types\n".len();
-    // Behind it stands the one sentence that the kit adds for this pair of catalogs.
-    let lacks =
-        "Unlike the components of the first catalog above, Figure and Table take no `weight`.\n";
+    // Nothing stands behind it: a Figure and a Table take the `weight` that every component of the first takes.
     assert_eq!(
         added,
-        format!("{}{}{lacks}", &DATA_TEXT[..head], &DATA_TEXT[own..])
+        format!("{}{}", &DATA_TEXT[..head], &DATA_TEXT[own..])
     );
+    assert_eq!(added.matches("  weight?: Weight\n").count(), 2);
     assert!(
         added.len() + 1_400 < DATA_TEXT.len(),
         "{} of {}",
@@ -577,8 +576,8 @@ fn a_type_is_left_out_only_when_the_last_one_of_its_name_says_the_same() {
     assert_eq!(told(&two), lines(&[marks, plain]));
 }
 
-/// Every component of the Basic Catalog takes `weight`. Two of the three models wrote it for a `Figure` in a row
-/// too, in most of their answers, until the kit said that it is no setting of a figure.
+/// Every component of the Basic Catalog takes `weight`, and two of three models wrote it for a component of another
+/// catalog too, in most of their answers, until the kit said that this one does not take it.
 #[test]
 fn a_model_is_told_which_setting_of_every_component_of_the_first_catalog_the_second_lacks() {
     let system = |kit: &ModelKit| {
@@ -658,7 +657,17 @@ fn a_model_is_told_which_setting_of_every_component_of_the_first_catalog_the_sec
     let workshop = ModelKit::new(&workshop(), WORKSHOP_TEXT)
         .and_then(|kit| kit.with_catalog(&data(), DATA_TEXT));
     assert!(!system(&workshop.expect("two catalogs")).contains("Unlike"));
-    assert_eq!(system(&kit()).matches("Unlike the components").count(), 1);
+    assert!(!system(&kit()).contains("Unlike"));
+    // A figure without the `weight` of the Basic Catalog would be named.
+    let mut without = data();
+    let figure = &mut without["components"]["Figure"]["properties"];
+    let taken = figure.as_object_mut().and_then(|it| it.remove("weight"));
+    assert!(taken.is_some());
+    let kit =
+        ModelKit::new(&basic(), BASIC_TEXT).and_then(|kit| kit.with_catalog(&without, DATA_TEXT));
+    assert!(system(&kit.expect("two catalogs")).ends_with(
+        "Unlike the components of the first catalog above, Figure takes no `weight`.\n"
+    ));
 }
 
 #[test]
@@ -1105,6 +1114,177 @@ fn a_change_without_the_data_placed_again_tells_what_the_page_still_has() {
     assert!(
         !said.contains("has this shape") && !said.contains("/app/week:"),
         "{said}"
+    );
+}
+
+/// Through `draw`, and through `stream`.
+fn both_ways(kit: &ModelKit, page: &Validator, drawing: &Drawing, replies: &[Reply]) -> [Drawn; 2] {
+    let page = || page.clone();
+    let streaming = kit.clone().streaming();
+    [
+        draw_with(kit, &mut page(), drawing, replies.to_vec()),
+        stream_with(&streaming, &mut page(), drawing, replies.to_vec()),
+    ]
+}
+
+#[test]
+fn a_refused_attempt_names_the_component_and_the_setting_and_nothing_that_a_model_wrote() {
+    let kit = kit();
+    let table = |more: Value| {
+        let mut table = json!({ "id": "MARK", "component": "Table", "title": "MARK", "data": { "@path": "/app/parcels" } });
+        for (name, value) in more.as_object().expect("settings") {
+            table[name] = value.clone();
+        }
+        let root = json!({ "id": "root", "component": "Column", "children": ["MARK"] });
+        json!({ "components": [root, table], "dataModel": { "MARK": "MARK" } })
+    };
+    let unknown = "a component that no catalog has";
+    let cases = [
+        (
+            table(json!({ "title": { "MARK": "MARK" } })),
+            Some("Table.title"),
+        ),
+        (
+            table(json!({ "title": { "@call": "MARK", "args": {} } })),
+            Some("Table.title"),
+        ),
+        (
+            table(json!({ "data": { "@path": "/app/MARK" } })),
+            Some("Table.data"),
+        ),
+        (
+            table(
+                json!({ "title": { "@call": "formatString", "args": { "value": "All ${/app/MARK}" } } }),
+            ),
+            Some("Table.title"),
+        ),
+        (
+            table(
+                json!({ "data": { "columns": [{ "key": "MARK", "label": "MARK", "kind": "MARK" }], "rows": [] } }),
+            ),
+            Some("Table.data"),
+        ),
+        (
+            table(json!({ "MARK": "MARK" })),
+            Some("a setting that Table does not take"),
+        ),
+        (table(json!({ "component": "MARK" })), Some(unknown)),
+        (
+            table(json!({ "component": { "MARK": "MARK" } })),
+            Some(unknown),
+        ),
+        // The screen as a whole: the component is named by its id alone.
+        (
+            json!({ "components": [{ "id": "root", "component": "Column", "children": ["MARK"] }] }),
+            Some("Column"),
+        ),
+        (
+            json!({ "components": [], "dataModel": { "app": "MARK" } }),
+            None,
+        ),
+        (json!({ "MARK": "MARK" }), None),
+    ];
+    for (answer, place) in cases {
+        let replies = vec![reply(&answer); 3];
+        for drawn in both_ways(&kit, &page(&kit), &week_drawing(), &replies) {
+            assert!(drawn.result.is_err(), "{answer}");
+            assert_eq!(drawn.attempts.len(), 3);
+            for attempt in &drawn.attempts {
+                assert_eq!(attempt.place.as_deref(), place, "{answer}");
+                let line = attempt.to_string();
+                assert!(
+                    !line.contains("MARK") && !format!("{attempt:?}").contains("MARK"),
+                    "{line}"
+                );
+                let within = place.map_or("], 100 tokens in".to_owned(), |it| {
+                    format!("] in {it}, 100 tokens in")
+                });
+                assert!(
+                    line.starts_with("refused [\"") && line.contains(&within),
+                    "{line}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_drawing_that_takes_away_data_the_screen_still_shows_is_valid_and_its_attempt_says_so() {
+    let kit = kit();
+    let mut shown = page(&kit);
+    let drawn = draw_with(
+        &kit,
+        &mut shown,
+        &week_drawing(),
+        vec![reply(&week_screen())],
+    );
+    assert_eq!(drawn.attempts[0].without_data, [""; 0]);
+    assert_eq!(
+        drawn.attempts[0].to_string(),
+        "valid, 100 tokens in, 10 out"
+    );
+
+    // One figure more, and the table and the other figure of the screen are not placed again.
+    let more = ask("And the open ones?")
+        .with_figure("open", "Parcels on their way", &this_week())
+        .with_figure("late", "The share that came late", &this_week());
+    let figure = json!({ "id": "open", "component": "Figure", "label": "Open", "figure": { "@path": "/app/open" } });
+    let row =
+        json!({ "id": "figures", "component": "Row", "children": ["parcels", "late", "open"] });
+    let answer = [reply(&json!({ "components": [figure, row] }))];
+    for drawn in both_ways(&kit, &shown, &more, &answer) {
+        assert_eq!(drawn.outcomes(), [Outcome::Valid]);
+        assert_eq!(
+            drawn.attempts[0].without_data,
+            ["Figure.figure \"/app/week\"", "Table.data \"/app/parcels\""]
+        );
+        assert_eq!(
+            drawn.attempts[0].to_string(),
+            "valid, without data: Figure.figure \"/app/week\"; Table.data \"/app/parcels\", 100 tokens in, 10 out"
+        );
+        assert!(!drawn.told()[0].contains("without data"));
+    }
+
+    // What the screen does not show any more misses nothing, also when it is still on the surface.
+    let root = json!({ "id": "root", "component": "Column", "children": ["late"] });
+    let answer = [reply(&json!({ "components": [root] }))];
+    for drawn in both_ways(&kit, &shown, &more, &answer) {
+        assert_eq!(drawn.outcomes(), [Outcome::Valid]);
+        assert_eq!(drawn.attempts[0].without_data, [""; 0]);
+    }
+}
+
+#[test]
+fn what_is_without_data_is_named_as_the_application_placed_it_and_with_nothing_below_it() {
+    let kit = kit();
+    let mut shown = page(&kit);
+    let name = "open\u{2028}now/~";
+    let data = json!({ (name): [{ "who": "PERSON" }], "all": 1, "bare": 2 });
+    let first = ask("Who is on the way?").with_data(data);
+    let screen = json!({ "components": [
+        { "id": "root", "component": "Column", "children": ["who", "said", "all", "bare", "bare_text"] },
+        { "id": "who", "component": "Text", "text": { "@path": "/app/open\u{2028}now~1~0/0/who" } },
+        { "id": "said", "component": "Text", "text": "${/app/literal}", "@accessibility": { "label": { "@path": "/app/open\u{2028}now~1~0/0/who" } } },
+        { "id": "all", "component": "Text", "text": { "@call": "formatString", "args": { "value": "${/app/all} in all" } } },
+        // Without the first slash a path is not looked at, and the documentation says so.
+        { "id": "bare", "component": "Text", "text": { "@path": "app/bare" } },
+        { "id": "bare_text", "component": "Text", "text": { "@call": "formatString", "args": { "value": "${app/bare}" } } }
+    ] });
+    let drawn = draw_with(&kit, &mut shown, &first, vec![reply(&screen)]);
+    assert_eq!(drawn.outcomes(), [Outcome::Valid], "{:?}", drawn.result);
+    // What the model changes has nothing to do with the data that is gone.
+    let change = json!({ "components": [
+        { "id": "root", "component": "Column", "children": ["all", "said", "who", "bare", "bare_text"] }
+    ] });
+    let drawn = draw_with(
+        &kit,
+        &mut shown,
+        &ask("Change it.").with_data(json!({ "other": 1 })),
+        vec![reply(&change)],
+    );
+    assert_eq!(
+        drawn.attempts[0].to_string(),
+        "valid, without data: Text.@accessibility \"/app/open\\u2028now~1~0\"; Text.text \"/app/all\"; Text.text \"/app/open\\u2028now~1~0\", 100 tokens in, 10 out"
     );
 }
 

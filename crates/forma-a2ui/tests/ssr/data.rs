@@ -231,6 +231,25 @@ fn a_figure_has_its_name_its_number_and_its_unit_and_no_change_before_the_page_r
 }
 
 #[test]
+fn the_weight_of_a_table_and_of_a_figure_is_written_as_the_basic_catalogs_is() {
+    let data = json!({ "app": { "depots": depots().placed(), "week": { "value": 1 } } });
+    let figure = |weight: Value| json!({ "label": "Week", "figure": { "@path": "/app/week" }, "weight": weight });
+    let style = |component: &str, settings: Value| {
+        let html = drawn(component, settings, data.clone()).expect("HTML");
+        let tags = tags_of(tree_of(&html));
+        let root = tags.iter().find(|tag| tag.get("data-a2ui-id").is_some());
+        let style = root.expect("the component").get("style");
+        style.map(str::to_owned)
+    };
+    let grows = |weight: &str| Some(format!("flex-grow: {weight};"));
+    assert_eq!(style("Table", table(json!({ "weight": 2 }))), grows("2"));
+    assert_eq!(style("Figure", figure(json!(0.5))), grows("0.5"));
+    // Without one there is no style, and what a browser writes with an exponent is left to the page.
+    assert_eq!(style("Table", table(json!({}))), None);
+    assert_eq!(style("Figure", figure(json!(1e21))), None);
+}
+
+#[test]
 fn every_string_of_a_table_and_a_figure_is_escaped() {
     let hostile = r#"<img src=x onerror=alert(1)>"&'"#;
     let data = json!({ "app": {

@@ -117,6 +117,7 @@ async fn main() {
         media_origins: None,
         time_zone: None,
         label: "Assistant",
+        label_of: None,
         locale: "en",
         // Anybody may load the page, and each new visitor is a thread in memory. Sign people in, or keep the threads
         // where they expire.

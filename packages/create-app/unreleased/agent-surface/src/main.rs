@@ -136,6 +136,7 @@ async fn main() {
         time_zone: None,
         // The agent's name, which stands above its screen.
         label: "Assistant",
+        label_of: None,
         locale: "en",
         // The threads are in memory, and are gone when the server stops.
         endpoint: RunEndpoint::new(MemoryThreadStore::new()),

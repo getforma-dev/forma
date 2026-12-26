@@ -71,7 +71,7 @@ it('two surfaces of one page have the names that the application gives them, on 
   try {
     const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [basicCatalog] });
     const host = document.body.appendChild(document.createElement('main'));
-    renderSurfaces(processor, host, { label: id => `Reports: ${id}` });
+    renderSurfaces(processor, host, { labelOf: id => `Reports: ${id}` });
     for (const surfaceId of ['March', 'April']) {
       processor.processMessages({ version: '1.0', createSurface: { surfaceId, catalogId: basicCatalog.id, components: [{ id: 'root', component: 'Text', text: surfaceId }] } });
       await vi.advanceTimersByTimeAsync(7_000);

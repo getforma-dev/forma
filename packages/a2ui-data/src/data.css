@@ -105,8 +105,16 @@
     display: grid;
     gap: var(--_data-m);
     justify-items: start;
-    /* The first column takes its share of this width, and not of the window. */
+    /*
+     * The first column takes its share of this width, and not of the window. So the table asks for no width of its own, and
+     * where something asks how wide it wants to be, as a row does, it says this much. There it takes what is left.
+     */
     container-type: inline-size;
+    contain-intrinsic-inline-size: min(16rem, 45vi);
+    .a2ui-row > & { min-inline-size: auto; }
+    .a2ui-row > &:not([style*="flex-grow"]) { flex-grow: 1; }
+    /* In a list that goes sideways it is as wide as the list lets anything be. */
+    .a2ui-list[data-direction="horizontal"] > & { contain-intrinsic-inline-size: 20rem; }
 
     /* The table may scroll sideways, and no cell does: a cell wraps. */
     > .a2ui-table-box {
@@ -119,14 +127,15 @@
       border-radius: var(--_data-radius);
       /*
        * A shade at the end of the box while there is more to the side: it stays with the box, and a cover of the same
-       * fill goes with the table and lies on it at the end. The fill is the box's own, because the first column stays in
-       * front of the others.
+       * fill goes with the table and lies on it at the end, behind the words. The fill is the box's own, because the first
+       * column stays in front of the others. The cover is no background that scrolls (`local`): from right to left Safari
+       * holds one to the wrong end.
        */
+      isolation: isolate;
       --_data-end: right;
       &:dir(rtl) { --_data-end: left; }
       background:
-        linear-gradient(to var(--_data-end), transparent, var(--_data-bg) 50%) var(--_data-end) / calc(var(--_data-l) * 2) 100% no-repeat local,
-        linear-gradient(to var(--_data-end), transparent, color-mix(in oklab, var(--_data-fg) 16%, transparent)) var(--_data-end) / var(--_data-l) 100% no-repeat scroll,
+        linear-gradient(to var(--_data-end), transparent, color-mix(in oklab, var(--_data-fg) 16%, transparent)) var(--_data-end) / var(--_data-l) 100% no-repeat,
         var(--_data-bg);
       color: var(--_data-fg);
 
@@ -137,11 +146,22 @@
     }
 
     table {
+      position: relative;
       inline-size: 100%;
       /* Apart, so that a line stays with the cell that stays. */
       border-collapse: separate;
       border-spacing: 0;
       text-align: start;
+    }
+
+    table::after {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      inset-inline-end: 0;
+      z-index: -1;
+      inline-size: calc(var(--_data-l) * 2);
+      background: linear-gradient(to var(--_data-end), transparent, var(--_data-bg) 50%);
     }
 
     /* As wide as the box and not as the table, and it stays while the table scrolls: a long title wraps, and is never out of sight. */
@@ -346,7 +366,7 @@
      */
     @media print {
       > .a2ui-table-box { overflow: visible; background: none; }
-      > .a2ui-table-more, thead th > button::before, thead th > button::after { display: none; }
+      > .a2ui-table-more, table::after, thead th > button::before, thead th > button::after { display: none; }
       caption, tbody th, thead th:first-child { position: static; }
       table { font-size: 0.8em; }
       :is(th, td), thead th > button { padding-inline: calc(var(--_data-m) * 0.75); }
@@ -360,14 +380,20 @@
     }
   }
 
-  /* A figure that does not fit goes to the next line. Out of sight at the side nobody would look for it, and half an amount reads as another one. The same for one in a card or a column of the row. */
-  .a2ui-row:has(.a2ui-figure) {
+  /*
+   * A column that puts its children at the start, in the middle or at the end gives each the width that it asks for, and a
+   * table asks for none. So there it takes the whole width, and so does what holds one. The button of a dialog stays as it is.
+   */
+  :is(.a2ui-column, .a2ui-list:not([data-direction="horizontal"])) > :is(.a2ui-table, :has(.a2ui-table):not(.a2ui-modal)) { align-self: stretch; }
+
+  /* A figure or a table that does not fit goes to the next line. Out of sight at the side nobody would look for it, and half an amount reads as another one. The same for one in a card or a column of the row. */
+  .a2ui-row:has(.a2ui-figure, .a2ui-table) {
     flex-wrap: wrap;
 
     /* A browser breaks the line by the size that a child starts from: for a sentence its whole length on one line. So what holds one starts from less, and stands beside the others for as long as they fit. */
     > :is(.a2ui-card, .a2ui-column, .a2ui-text):not([style*="flex-grow"]) {
       flex: 1 1 min(100%, 10rem);
-      max-inline-size: max-content;
+      &:not(:has(.a2ui-table)) { max-inline-size: max-content; }
     }
   }
 

@@ -980,6 +980,10 @@ pub struct Setup<'a> {
     pub path: &'a str,
     /// What the application calls the frame around a surface. The page reads it from the document.
     pub label: &'a str,
+    /// The label of one surface, by its id, for surfaces that stand beside each other: a person who does not see the page
+    /// tells one from the other by it. Where it gives `None`, `label` holds. **The page has to say the same**, as
+    /// `labelOf` of `conversation`: it writes its own label over another.
+    pub label_of: Option<fn(&str) -> Option<String>>,
     /// The language of the page.
     pub locale: &'a str,
     /// The time zone in which a date with a time is shown, such as `Europe/Berlin`. `None` shows it as it is written.
@@ -1031,6 +1035,7 @@ pub struct Conversations<C: Conversation> {
     catalogs: Arc<[Arc<Catalog>]>,
     views: Arc<[Views]>,
     drawn_for: Arc<Page>,
+    label_of: Option<fn(&str) -> Option<String>>,
     places: Arc<[&'static str]>,
     drawing: Arc<Semaphore>,
 }
@@ -1044,6 +1049,7 @@ impl<C: Conversation> Clone for Conversations<C> {
             catalogs: Arc::clone(&self.catalogs),
             views: Arc::clone(&self.views),
             drawn_for: Arc::clone(&self.drawn_for),
+            label_of: self.label_of,
             places: Arc::clone(&self.places),
             drawing: Arc::clone(&self.drawing),
         }
@@ -1126,6 +1132,7 @@ impl<C: Conversation> Conversations<C> {
                 label: setup.label.to_owned(),
                 address: Some(format!("{}{}", setup.origin, setup.path)),
             }),
+            label_of: setup.label_of,
             places: setup.places.into(),
             drawing: Arc::new(Semaphore::new(DRAWN_AT_ONCE)),
         })
@@ -1430,11 +1437,16 @@ impl<C: Conversation> Conversations<C> {
             placed.push((place, surface));
         }
         let (views, page) = (Arc::clone(&self.views), Arc::clone(&self.drawn_for));
+        let label_of = self.label_of;
         let permit = Arc::clone(&self.drawing).acquire_owned().await.ok()?;
         let work = tokio::task::spawn_blocking(move || {
             let _permit = permit;
             let mut html = Vec::new();
+            let mut page = Page::clone(&page);
+            let label = page.label.clone();
             for (place, surface) in &placed {
+                let own = label_of.and_then(|label_of| label_of(surface.id()));
+                page.label = own.unwrap_or_else(|| label.clone());
                 // No state goes into the document: the page sends none back.
                 match surfaces.serve(surface, None, &views, &page) {
                     Ok(written) => html.push((*place, written)),

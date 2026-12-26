@@ -44,8 +44,9 @@ tokio = { version = "1.37", default-features = false, features = ["rt", "sync"],
 default = []
 # Surfaces in the runs of forma-ag-ui.
 agui = ["dep:forma-ag-ui"]
-# The model kit: what a model is told, and the loop that checks its answer. It makes no network call.
-agent = []
+# The model kit: what a model is told, and the loop that checks its answer. It makes no network call. `eval` has the reader
+# of the texts of `formatString`, in which a model writes paths too.
+agent = ["eval"]
 # Writes Rust builders from a catalog, for a build script.
 build = []
 # The standard's Basic Catalog: its document, a builder for each of its components and functions, and the text for a model.

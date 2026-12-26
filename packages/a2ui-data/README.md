@@ -87,7 +87,7 @@ Beside a `text` the earlier number is left out, because it has no such words: "d
 
 An agent then writes `{"id": "root", "component": "Table", "title": "Parcels by depot", "data": {"@path": "/app/depots"}}`,
 or a `Figure` with a `label` and `figure`. In a surface of the Basic Catalog each of the two says
-`"@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json"`.
+`"@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json"`. Both take a `weight`, their share of a Row, as every component of the Basic Catalog does.
 
 **When a model writes the screen**, it names neither the catalog nor a number. On a Rust server the model kit of
 `forma-a2ui` takes this catalog beside the Basic Catalog, `ModelKit::new(..)?.with_catalog(..)?`, and the application

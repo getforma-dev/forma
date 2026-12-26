@@ -43,7 +43,7 @@ interface Drawn {
   dispose(): void;
 }
 /** What draws them: `renderSurfaces`, or `hydrateWhenReady` of `@getforma/a2ui/adopt`, which may have a file to wait for. */
-type Draw = (processor: MessageProcessor<ComponentImplementation>, host: (surfaceId: string) => Element | undefined, options?: { label?: string; mediaOrigins?: readonly string[] }) => Drawn | Promise<Drawn>;
+type Draw = (processor: MessageProcessor<ComponentImplementation>, host: (surfaceId: string) => Element | undefined, options?: { label?: string; labelOf?(surfaceId: string): string | undefined; mediaOrigins?: readonly string[] }) => Drawn | Promise<Drawn>;
 
 export interface ConversationOptions {
   /** The agent's route, on the page's own origin. */
@@ -75,6 +75,8 @@ export interface ConversationOptions {
   threadId?: string;
   /** What the application calls the frame around each surface: one name for all. A served place brings the one that its server drew with. */
   label?: string;
+  /** The label of one surface, by its id. Where it gives nothing, `label` holds. As `Setup::label_of` of the server that drew the page: the page writes its own over another. */
+  labelOf?(surfaceId: string): string | undefined;
   /** The tools that the page runs: `pageTools(registry)`. */
   tools?: PageTools;
   /** A `fetch` of your own, as for a header with each request. */
@@ -168,7 +170,7 @@ export function conversation(options: ConversationOptions): Conversation {
   document.addEventListener('input', hear);
 
   // A page that cannot hold a conversation draws nothing: what the server wrote stays to be read.
-  const drawn = dead ? surfaces : (options.hydrate ?? renderSurfaces)(processor, host, { ...(label !== undefined && { label }), ...(options.mediaOrigins && { mediaOrigins: options.mediaOrigins }) });
+  const drawn = dead ? surfaces : (options.hydrate ?? renderSurfaces)(processor, host, { ...(label !== undefined && { label }), ...(options.labelOf && { labelOf: options.labelOf }), ...(options.mediaOrigins && { mediaOrigins: options.mediaOrigins }) });
   /** The takeover, while it waits for a file. Until it is done the page is the server's, and the door is shut. */
   const taking = drawn instanceof Promise ? drawn.then(take) : take(drawn);
 

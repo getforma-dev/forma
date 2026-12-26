@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { compileViews } from '@getforma/build/catalogs';
 import * as compiler from '@getforma/compiler';
+import { build } from 'esbuild';
 import { ROOT, publicEntries, serverEntries } from './agent-ui-size.mjs';
 import { run } from './release-set.mjs';
 
@@ -31,7 +32,7 @@ function application(scratch, name, archives) {
 const importAll = (directory, specifiers) => JSON.parse(run(process.execPath, ['--input-type=module', '-e',
   `const loaded = {}; for (const name of ${JSON.stringify(specifiers)}) loaded[name] = [import.meta.resolve(name), Object.keys(await import(name))]; console.log(JSON.stringify(loaded));`], directory));
 
-test('packed archives install and import in a project outside the checkout', t => {
+test('packed archives install and import in a project outside the checkout', async t => {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'forma-agent-ui-packed-')));
   t.after(() => rmSync(scratch, { recursive: true, force: true }));
   const out = join(scratch, 'archives');
@@ -53,6 +54,14 @@ test('packed archives install and import in a project outside the checkout', t =
   assert.deepEqual(Object.keys(loaded), entries);
   for (const [name, [url]] of Object.entries(loaded)) assert(url.includes('/surface/node_modules/@getforma/'), `${name} resolved to ${url}`);
   assert(loaded['@getforma/a2ui'][1].includes('A2UI_PROTOCOL_VERSION'));
+
+  // Whoever installs the packages hears nothing about their files. esbuild says nothing of an import that has no effect in
+  // `node_modules`. It does where a package is a link, as in this repository and in its examples (FORMA-625).
+  const pages = entries.filter(entry => !/\/(?:build|define)$/.test(entry));
+  writeFileSync(join(both, 'page.js'), pages.map((entry, index) => `import * as entry${index} from '${entry}';\nconsole.log(entry${index});\n`).join(''));
+  const { warnings, outputFiles } = await build({ absWorkingDir: both, entryPoints: ['page.js'], bundle: true, splitting: true, format: 'esm', outdir: 'out', write: false, logLevel: 'silent' });
+  assert.deepEqual(warnings.map(({ id, text, location }) => `${id}: ${text} ${location?.file}`), []);
+  assert(outputFiles.some(file => file.text.includes('a2ui-surface')), 'the page must hold the packages');
 
   // The stylesheet of the Basic Catalog is in the archive, under the name a page links, and is the built file.
   assert.deepEqual(styles.map(entry => entry.specifier), ['@getforma/a2ui/basic.css', '@getforma/a2ui-data/data.css']);

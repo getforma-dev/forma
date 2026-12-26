@@ -74,7 +74,8 @@ stops (`BUILD-819`).
 | `hydrate` | `hydrateWhenReady` of `@getforma/a2ui/adopt`, for [a page that arrives drawn](#a-page-that-arrives-drawn). A page without server drawing leaves it out, and does not carry the takeover. If a surface has a pattern, the takeover waits for the file that reads it: until `talk.opened` has settled `talk.surfaces` has none, and what is said gives `busy` |
 | `onOpenUrl` | Asked before a button of a surface opens an address, an e-mail or a call, with what will be opened: `url => new URL(url).host === location.host`. Only `true` opens it. An agent that somebody steers can put what is on the screen into an address, so set it where that matters |
 | `mediaOrigins`, `timeZone` | Where pictures, sound and films may come from, in place of the page's own origin alone, and the time zone of dates: `['https://app.example', 'https://pictures.example']`, `'Europe/Berlin'`. **A server that draws the page says the same two**, as `Setup::media_origins` and `Setup::time_zone`. With other ones the page refuses what the server drew, and draws it again |
-| `threadId`, `label` | Only for a page into whose place no server wrote them. The id is the server's, and the server has to have named the thread: `talk.open(&owner, "name").await` gives it. The label is one for all surfaces of the conversation |
+| `threadId`, `label` | Only for a page into whose place no server wrote them. The id is the server's, and the server has to have named the thread: `talk.open(&owner, "name").await` gives it. The label is the one for all surfaces that `labelOf` gives none |
+| `labelOf` | `surfaceId => name` for surfaces that stand beside each other: `id => (id === 'plan' ? 'Your plan' : undefined)`. Where it gives nothing, the one label holds. **A server that draws the page says the same**, as `Setup::label_of`. The page writes its own label over another one, in the same frame, so a person hears one name and then the other. That is also what happens when only one of the two sides says it |
 | `placeOf` | `surfaceId => element` for a surface that stands in another place: `id => (id === 'plan' ? side : undefined)` |
 | `tools` | `pageTools(registry)`, for [tools that the page runs](../ag-ui/README.md#tools-the-page-runs). Their results go back by themselves. While a person is asked for consent nothing else goes out, and an agent that calls without end is stopped after eight rounds |
 | `fetch` | A `fetch` of your own, as for a header: `(url, init) => fetch(url, { ...init, headers: { ...init?.headers, 'X-CSRF-Token': token } })` |
@@ -397,7 +398,7 @@ paints the surface again, a person stays in the field that they were in. New con
 - An agent can give any component a label, a description, a live region or `hidden` with `@accessibility`.
 - In a component of your own, put `data-control` on the element that a person uses, if it is not the component's own element. The label goes there. Name the element with a `<label>`.
 - In development `onReport` gets a warning for a control that has no name.
-- Give two surfaces that stand beside each other different labels: `label: surfaceId => names[surfaceId]`. The label is how a person tells one region from the other.
+- Give two surfaces that stand beside each other different labels: `labelOf: surfaceId => names[surfaceId]`, beside `label` for the others. The label is how a person tells one region from the other.
 
 An agent keeps what a person is doing in a row when the list changes its order, if it says which field is the key of a row. Without
 that, rows are matched by their place, as the standard has it, and what was typed stays at the place:
@@ -903,7 +904,7 @@ open before the page was loaded: [draw it](#when-the-agent-asks) as on any page.
 | A component of your own without a view | The server leaves an empty box for it, and the page draws the component when it has taken over |
 | A text with Markdown | The server writes the heading, the list and the emphasis that the page draws, so they are there with scripts off, and the page takes each node over. A page with `plainText` tells its server: `Views::plain("Text")` of `forma-a2ui`. Without that it draws such a surface itself |
 | An `impl` of your own in place of a view | Describe what the server wrote while `context.adopting()` is true: the view, with what the notes of the component's declaration say of it. Otherwise the page refuses the server's HTML each time, and draws its own |
-| `label` | Yours is written if the server had another one |
+| `label`, `labelOf` | Yours is written if the server had another one. The rest of the frame is taken over as it is |
 | `idPrefix` | Not an option here. The ids in the HTML are written, and start with `a2ui-<surface id>` |
 | The first run | It paints in full once, and the bridge keeps the nodes. From then on a Forma server sends changes |
 | `dispose()` | Takes away every frame: taken over, drawn later, and `inert` |

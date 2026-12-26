@@ -8,7 +8,7 @@ import { createRoot, h, hydrateIsland } from '@getforma/core';
 import { hydrateSurfaces } from '../../src/adopt.js';
 import { leaveOut } from '../../src/adopt/surfaces.js';
 import { newBudget, resolveDynamic } from '../../src/engine/dynamic.js';
-import { MessageProcessor, type A2uiReport, type Catalog, type MountOptions, type ProcessorOptions, type UserAction } from '../../src/index.js';
+import { MessageProcessor, type A2uiReport, type Catalog, type ProcessorOptions, type SurfacesOptions, type UserAction } from '../../src/index.js';
 import { isObject } from '../../src/engine/json.js';
 import { attributesOf, settingsOf } from '../../src/renderer/accessibility.js';
 import { createView, drawRoot, type Held } from '../../src/renderer/kernel.js';
@@ -186,7 +186,7 @@ export function served<C>(catalogs: readonly Catalog<ComponentImplementation>[],
    * whole document was asked to do meanwhile, and `kept` says how many of the `nodes` that arrived are still on the page.
    * `before` runs when the processor is there and nothing is taken over yet.
    */
-  function take(host: Element | ((surfaceId: string) => Element | undefined) = document.querySelector('main')!, options?: Omit<MountOptions, 'idPrefix'>, more: Partial<ProcessorOptions<ComponentImplementation>> = {}, before?: (processor: MessageProcessor<ComponentImplementation>) => void) {
+  function take(host: Element | ((surfaceId: string) => Element | undefined) = document.querySelector('main')!, options?: Omit<SurfacesOptions, 'idPrefix'>, more: Partial<ProcessorOptions<ComponentImplementation>> = {}, before?: (processor: MessageProcessor<ComponentImplementation>) => void) {
     const processor = new MessageProcessor<ComponentImplementation>({ catalogs, ...settings, ...more });
     const reports: A2uiReport[] = [];
     const actions: UserAction[] = [];

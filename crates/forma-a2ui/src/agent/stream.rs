@@ -386,7 +386,7 @@ impl<P: StreamingProvider> Stream<'_, P> {
                         // It is not read to its end: a model that never stops would never be judged.
                         drop(arriving);
                         let refusal = Refusal::Unreadable(too_long());
-                        self.became(Outcome::of(&refusal));
+                        self.refused(&refusal);
                         self.state = State::Refused {
                             refusal,
                             reply: Reply::default(),
@@ -452,12 +452,9 @@ impl<P: StreamingProvider> Stream<'_, P> {
                                 Err(says) => (Reply::default(), Err(Refusal::Unreadable(says))),
                             };
                             match judged {
-                                Ok(after) => {
-                                    self.became(Outcome::Valid);
-                                    return self.finish(after);
-                                }
+                                Ok(after) => return self.finish(start, after),
                                 Err(refusal) => {
-                                    self.became(Outcome::of(&refusal));
+                                    self.refused(&refusal);
                                     self.state = State::Refused {
                                         refusal,
                                         reply,
@@ -500,12 +497,9 @@ impl<P: StreamingProvider> Stream<'_, P> {
                     };
                     self.cost(reply.usage);
                     match start.judge(&reply) {
-                        Ok((_, after)) => {
-                            self.became(Outcome::Valid);
-                            return self.finish(after);
-                        }
+                        Ok((_, after)) => return self.finish(start, after),
                         Err(refusal) => {
-                            self.became(Outcome::of(&refusal));
+                            self.refused(&refusal);
                             self.state = State::Refused {
                                 refusal,
                                 reply,
@@ -525,6 +519,12 @@ impl<P: StreamingProvider> Stream<'_, P> {
         }
     }
 
+    fn refused(&mut self, refusal: &Refusal) {
+        if let Some(attempt) = self.attempts.last_mut() {
+            attempt.refused(refusal);
+        }
+    }
+
     fn cost(&mut self, usage: Usage) {
         if let Some(attempt) = self.attempts.last_mut() {
             attempt.usage = usage;
@@ -539,7 +539,15 @@ impl<P: StreamingProvider> Stream<'_, P> {
     }
 
     /// Takes the page to the screen that was judged.
-    fn finish(&mut self, after: Validator) -> Result<Option<Vec<Value>>, DrawError<P::Error>> {
+    fn finish(
+        &mut self,
+        start: &Start<'_>,
+        after: Validator,
+    ) -> Result<Option<Vec<Value>>, DrawError<P::Error>> {
+        if let Some(attempt) = self.attempts.last_mut() {
+            attempt.outcome = Outcome::Valid;
+            attempt.without_data = start.without_data(&after);
+        }
         let drawing = self.drawing;
         let id = drawing.surface_id.as_str();
         let mut sent = Vec::new();

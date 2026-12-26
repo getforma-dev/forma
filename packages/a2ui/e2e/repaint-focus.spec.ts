@@ -79,7 +79,7 @@ test('a person goes on typing across a full paint, in the row that they were in'
   expect(await page.evaluate(() => globalThis.painted.processor.surface('s')!.dataModel.get('/rows/0/note'))).toBe('one two three');
 });
 
-test('a box, a text and the page stay scrolled across a full paint, and when a row moves', async ({ page, browserName }) => {
+test('a box, a text and the page stay scrolled across a full paint, and when a row moves', async ({ page }) => {
   const lines = Array.from({ length: 80 }, (_, index) => `line ${index}`).join('\n');
   const BOX = [column('root', 'top', 'box', 'end'), text('top', lines), { id: 'box', component: 'List', children: Array.from({ length: 60 }, (_, index) => `t${index}`) }, ...Array.from({ length: 60 }, (_, index) => text(`t${index}`, `row ${index}`)), field('end', { variant: 'longText' })];
   await page.evaluate(() => {
@@ -99,14 +99,13 @@ test('a box, a text and the page stay scrolled across a full paint, and when a r
   });
   await expect.poll(scrolled).toEqual([333, 222, 555]);
   await paint(page, BOX, { end: lines });
-  // The person is in the text area, with the caret at its start. When the page gives the new one its selection, Firefox
-  // brings the caret into view, so there the text is back at its top. Chromium and WebKit leave it scrolled.
-  const inText = browserName === 'firefox' ? 2 : 222;
-  await expect.poll(scrolled).toEqual([333, inText, 555]);
+  // The person is in the text area, with the caret at its start, out of sight. When the page gives the new one its
+  // selection, Firefox brings the caret into view, and the page takes the text back to where the person was.
+  await expect.poll(scrolled).toEqual([333, 222, 555]);
   expect((await here(page)).slice(0, 2)).toEqual(['end', 'textarea']);
   for (const order of [['box', 'top', 'end'], ['end', 'box', 'top'], ['top', 'box', 'end']]) {
     await update(page, column('root', ...order));
-    await expect.poll(async () => (await scrolled()).slice(0, 2)).toEqual([333, inText]);
+    await expect.poll(async () => (await scrolled()).slice(0, 2)).toEqual([333, 222]);
   }
 });
 

@@ -12,12 +12,12 @@ export const ENTRIES = (JSON.parse(readFileSync(resolve(PACKAGE, 'gallery/galler
 export const PAGES = [...new Set(ENTRIES.map(({ page }) => page))];
 
 type File = { readonly type: string; readonly body: string | Buffer; readonly headers?: Record<string, string> } | undefined;
-async function answer(page: Page, first?: string): Promise<void> {
+async function answer(page: Page, first?: string, policy = POLICY as string): Promise<void> {
   await page.route('**/*', async route => {
     const { origin, pathname, protocol } = new URL(route.request().url());
     if (protocol === 'blob:') return route.continue();
     if (origin !== HERE) return route.fulfill({ status: 404, body: '' });
-    if (pathname === '/' && first !== undefined) return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'content-security-policy': POLICY as string }, body: first });
+    if (pathname === '/' && first !== undefined) return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'content-security-policy': policy }, body: first });
     const file = await fileAt(pathname) as File;
     return file === undefined ? route.fulfill({ status: 404, body: '' }) : route.fulfill({ contentType: file.type, body: file.body, headers: file.headers ?? {} });
   });
@@ -32,9 +32,9 @@ export async function openGallery(page: Page, problems: string[], settings = '')
   await page.waitForSelector('html[data-ready]');
 }
 
-/** Opens a page that holds only what a server wrote, with the two stylesheets, and no script. */
-export async function openServed(page: Page, html: string): Promise<void> {
-  await answer(page, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Served</title><link rel="stylesheet" href="/basic.css"><link rel="stylesheet" href="/data.css"><link rel="stylesheet" href="/gallery.css"><body><main>${html}</main>`);
+/** Opens a page that holds only what a server wrote, with the two stylesheets, and no script. `policy` is the page's, in place of the gallery's. */
+export async function openServed(page: Page, html: string, policy?: string): Promise<void> {
+  await answer(page, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Served</title><link rel="stylesheet" href="/basic.css"><link rel="stylesheet" href="/data.css"><link rel="stylesheet" href="/gallery.css"><body><main>${html}</main>`, policy);
   await page.goto(HERE);
 }
 

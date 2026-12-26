@@ -18,6 +18,8 @@ pub(super) enum Refusal {
         /// surface as a whole.
         components: Option<Value>,
         problems: Vec<Problem>,
+        /// Where the first problem is, for a log.
+        place: Option<String>,
     },
 }
 
@@ -36,6 +38,7 @@ pub(super) fn report(refusal: &Refusal, answer: Option<&str>, instructions: &[&s
         Refusal::Refused {
             components,
             problems,
+            ..
         } => {
             for problem in problems.iter().take(MAX_REPORTED) {
                 text.push_str(&line(problem, components.as_ref(), instructions));
