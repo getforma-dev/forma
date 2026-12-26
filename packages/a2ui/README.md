@@ -96,13 +96,13 @@ press, a request that failed and an answer that emptied it meanwhile.
 
 | | |
 |---|---|
-| `tellPerson(element, words?)` | One sentence in `element` for each outcome, and nothing after `done`. Each code of the two crates has a sentence, and only what may work the next time says "try again". After an error in the middle of a run it says to look at the page first. The same sentence twice changes nothing, so a screen reader says it once. Replace any of them: `{ missing: 'The list cannot be used right now.', codes: { LIST_FULL: 'The list is full.' } }`. A page that says everything itself leaves it out, and does not carry it |
+| `tellPerson(element, words?)` | One sentence in `element` for each outcome, and nothing after `done`. Each code of the two crates has a sentence, and only what may work the next time says "try again", with how long to wait where the server says it: `wait` of the words is a function of the seconds. After an error in the middle of a run it says to look at the page first. The same sentence twice changes nothing, so a screen reader says it once. Replace any of them: `{ missing: 'The list cannot be used right now.', codes: { LIST_FULL: 'The list is full.' } }`. A page that says everything itself leaves it out, and does not carry it |
 | `askYesOrNo(talk, element, words?)` | Draws what the agent stopped to ask, with two buttons. For any other question: `renderInterrupts(mirror(talk.client.store, selectAnswerable), element, { catalog, answer: async entries => (await talk.answer(entries)).result })`, [below](#when-the-agent-asks) |
 | Words beside the surface | `talk.client.store.subscribe(() => draw(selectMessages(talk.client.store)))`, with `selectMessages` of `@getforma/ag-ui`. They come back with the thread when the page is loaded again |
 | What the document did not bring | The place says when the thread has more than the document shows: a run that is open, a question, words, a surface that a model wrote. The page then asks for its thread before anything else goes out |
 | An application that has outgrown it | `talk.client`, `talk.processor`, `talk.bridge` and `talk.surfaces` are the parts that the conversation uses, and the rest of this file is about them. `talk.send({ paint: true })` asks for the screen as it is |
 | `talk.dispose()` | Lets go of everything: the open run, a wait, the surfaces. Nothing is sent after it |
-| Bytes | 1,680 gzip for `conversation` on a page that has the same parts by hand, 910 for `tellPerson`, 180 for `askYesOrNo`, and 1,538 for `pageTools` on a page that calls it. A page that does not import the entry pays nothing |
+| Bytes | 1,680 gzip for `conversation` on a page that has the same parts by hand, 1,026 for `tellPerson`, 180 for `askYesOrNo`, and 1,538 for `pageTools` on a page that calls it. A page that does not import the entry pays nothing |
 
 The rest of this file is the parts, for a page that needs only some of them or wants one in its own hands.
 

@@ -463,7 +463,7 @@ impl<S: Sink> Run<S> {
     /// say, or which limit was reached.
     ///
     /// Begin each key with a name of yours, as the standard asks. The page finds it
-    /// in the `metadata` of the event.
+    /// in the `metadata` of the event, and of the failure of its run.
     ///
     /// ```
     /// # use forma_ag_ui::{Run, types::Event};

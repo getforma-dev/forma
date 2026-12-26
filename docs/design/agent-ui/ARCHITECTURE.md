@@ -145,6 +145,7 @@ export interface RunFailure {
   kind: 'http' | 'network' | 'timeout' | 'limit' | 'malformed' | 'protocol' | 'run-error' | 'internal';
   message: string; status?: number; code?: string; rule?: SequenceRule; limit?: keyof Limits;
   retryAfter?: number;                      // whole seconds, of an HTTP error, up to 23 days
+  metadata?: Metadata;                      // of the RUN_ERROR that ended the run
 }
 
 // limits.ts — one number per reader row of SECURITY.md section 6; an application may change a number, never remove a cap
@@ -2080,21 +2081,21 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | The 14 functions | new | 1,200 | 2,165: `functions.ts` 1,216, `date.ts` 938. What reads a pattern, `regex.ts`, was 2,676 here. A page loads it with its first pattern: 2,823 bytes gzip as a file of its own (FORMA-616, section 9.3) |
 | **`@getforma/a2ui/ag-ui`** | **1,999 and 1,087**, not in the total | **2,000** | **3,028**. Ownership of surfaces, also after a restated conversation, statuses, the queue, the count of returned values and the ways a run can fail are new |
 | **`@getforma/a2ui/approvals`** | new. Not in the plan, and not in the total | **4,700** of its own | 4,557 added to a page that has everything else. The gate measures that difference |
-| **Reserve** | | **21,000**: 500 of the first plan, and the 20,500 by which the ceiling was raised on 2026-12-24 | 2,302 are left, all of them from FORMA-616 (section 9.3): 2 were left before it. The groups above took the rest, each over its line, and FORMA-511 took 191 for the takeover of a server's drawing |
-| **Total** | **38,506 and 13,309** | **68,500** | **66,198** |
+| **Reserve** | | **21,000**: 500 of the first plan, and the 20,500 by which the ceiling was raised on 2026-12-24 | 2,281 are left, all of them from FORMA-616 (section 9.3): 2 were left before it. The groups above took the rest, each over its line, and FORMA-511 took 191 for the takeover of a server's drawing |
+| **Total** | **38,506 and 13,309** | **68,500** | **66,219** |
 
 - `node scripts/agent-ui-size-where.mjs` prints the "Built" column, groups and rows, and with `--modules` every module. A compressor shares what repeats, so the rows of a group do not add up to the group. The five groups add up to 64,913, about 700 less than the page as the script cuts it, which is 15 bytes larger than the gate's. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
 - What a page loads later is not in its size. Three things are files of their own behind an `import()`: a catalog's document, the default icons, and what reads a pattern (section 9.3).
 - The bounds of FORMA-565 cost 1,831 bytes gzip on the page of the gate, most of them in the renderer.
 - The members of `RenderContext` that FORMA-488 added cost every page that draws, whether it uses them or not. With what only they reach: `checks` 305, `media` 270 with the address rule, `bind` 240.
-- A page that names only `text()`, `steps()` and `activities()` has its own line: 9,800 bytes gzip for `@getforma/ag-ui`, the sum of the five rows it loads. The proof's consumer, which does that much with 14 event types and no chunks, is 6,393. FORMA-470's size test holds the line: `packages/ag-ui/tests/size.test.ts`. Built: 9,791, which leaves 9.
+- A page that names only `text()`, `steps()` and `activities()` has its own line: 9,900 bytes gzip for `@getforma/ag-ui`. It was 9,800, the sum of the five rows it loads, while a page put these parts together itself. Since `conversation` is the way in (D55) they are in its measure, and this line is for the few pages that go without it. The proof's consumer, which does that much with 14 event types and no chunks, is 6,393. FORMA-470's size test holds the line: `packages/ag-ui/tests/size.test.ts`. Built: 9,805, which leaves 95.
 - The gate is the one ceiling, plus a ratchet per entry: growth fails until the pull request accepts it with `--write` (FORMA-459). The lines above are for planning: a module may pass its line while its group holds.
 - A group takes from the reserve only with a note in the pull request that does it.
-- Gate G3 (FORMA-499) passed with this ceiling and left it as it is. A page with everything is less than a third of that of the official renderer for Lit, as the [benchmark](../../../bench/agent-ui/README.md) measures it. What comes next, such as reasoning and subagents, has the 2,302 bytes of section 9.3 and what it can take out.
+- Gate G3 (FORMA-499) passed with this ceiling and left it as it is. A page with everything is less than a third of that of the official renderer for Lit, as the [benchmark](../../../bench/agent-ui/README.md) measures it. What comes next, such as reasoning and subagents, has the 2,281 bytes of section 9.3 and what it can take out.
 - `./approvals` may add 4,700 bytes gzip to the page that has everything else (its measure moves by about 30 with changes elsewhere, because the two share chunks) (`ADDED_ENTRIES` in `scripts/agent-ui-size.mjs`).
 - `@getforma/a2ui-data` may add 3,500 bytes gzip to the page that has everything else, and adds 2,912 (`ADDED_ENTRIES`, D54). Its stylesheet has a ratchet of its own: 2,368 gzip. What every catalog gained with it took 21 bytes of the reserve.
 - `./adopt` may add 2,000 bytes gzip to the page that has everything else, and adds 1,966 (`ADDED_ENTRIES`, [SSR.md](SSR.md) section 8): 1,572 as FORMA-511 built it, the two things of D50, and `hydrateWhenReady` (FORMA-616), which took 40. A page that does not import it pays 191 bytes gzip for what makes the takeover possible, from the reserve. Each part measured alone: the late functions in the engine and in a binding 71, the kernel's second look at what a server left out 68, the frame that `mount.ts` takes in place of making one 44, the bridge's `served` 18, and the mark of a component without a view 12.
-- `./conversation` may add 2,800 bytes gzip to the page that has everything else, and adds 2,800 (`ADDED_ENTRIES`, D55). On a page that has the same parts by hand `conversation` alone is 1,680, `tellPerson` 910, `askYesOrNo` 180, and `pageTools` 1,538 on a page that calls it. A page that does not import the entry pays nothing: the page of the gate is byte for byte what it was.
+- `./conversation` may add 3,300 bytes gzip to the page that has everything else, and adds 2,910 (`ADDED_ENTRIES`, D55). It was 2,800 until `tellPerson` said how long to wait (FORMA-615). On a page that has the same parts by hand `conversation` alone is 1,680, `tellPerson` 1,026, `askYesOrNo` 180, and `pageTools` 1,538 on a page that calls it. A page that does not import the entry pays nothing: the page of the gate is byte for byte what it was.
 
 ### 9.1 What the ceiling of 48,000 left
 
@@ -2229,7 +2230,7 @@ The cost if it is wrong is a fifth name in the inventories. A feature of `forma-
 | `generated/basic-schema.ts` 1,919, `basic/functions.ts` 999, `generated/basic-page.ts` 808 | Every page with the Basic Catalog: its first message is checked against these tables | Nothing is drawn | No |
 | `ag-ui` `generated/schema.ts` 1,533, `client.ts` 1,006, `transport.ts` 796, the checker 752, `store.ts` 646, `chunks.ts` 643, `enforce.ts` 421 | Every page with an agent, with the first event | No answer | No |
 
-**The room.** 2,302 bytes are left under the ceiling of 68,500. FORMA-582 needs about 150. FORMA-600 brings an entry of its own, and small changes to the bridge and to the takeover. If the room is needed again, `formatDate` is 907 bytes by the same way.
+**The room.** 2,281 bytes are left under the ceiling of 68,500. FORMA-582 needs about 150. FORMA-600 brings an entry of its own, and small changes to the bridge and to the takeover. If the room is needed again, `formatDate` is 907 bytes by the same way.
 
 **Cost if wrong:** a form whose button is held back for the time of one request on its first load, and a second request on pages with a pattern. Taking it back is one import in `basic/functions.ts`.
 

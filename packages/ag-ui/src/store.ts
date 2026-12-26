@@ -1,4 +1,4 @@
-import type { Event as AgUiEvent, EventType, Message, RunAgentInput, RunFinishedOutcome } from './generated/types.js';
+import type { Event as AgUiEvent, EventType, Message, Metadata, RunAgentInput, RunFinishedOutcome } from './generated/types.js';
 import type { Limits } from './limits.js';
 import { placeMissing } from './messages.js';
 import type { SequenceRule } from './sequence.js';
@@ -21,6 +21,8 @@ export interface RunFailure {
    * one that is over is 0. Absent if the server sent none, one that cannot be read, or one of more than 23 days.
    */
   retryAfter?: number;
+  /** What the server said beside the message, for `run-error`: the metadata of `RUN_ERROR`. */
+  metadata?: Metadata;
   /** The rule the stream broke, for `protocol`. */
   rule?: SequenceRule;
   /** The cap that was passed, for `limit` and `timeout`. */

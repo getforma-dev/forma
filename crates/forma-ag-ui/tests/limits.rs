@@ -460,3 +460,62 @@ async fn a_thread_has_what_the_page_has_of_a_run_that_was_too_large_and_goes_on(
     let next = server.run("ada", &ask("t", "little")).await;
     assert_eq!(next.last().unwrap()["type"], "RUN_FINISHED");
 }
+
+/// The whole seconds that a refusal asks to wait.
+fn wait_of(response: &axum::response::Response) -> Option<u64> {
+    let after = response.headers().get("retry-after")?;
+    Some(after.to_str().unwrap().parse().unwrap())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refusal_for_too_many_requests_says_the_seconds_after_which_one_is_taken() {
+    let limits = Limits {
+        requests_per_minute: 3,
+        ..Limits::default()
+    };
+    let server = Server::answering(endpoint().limits(limits));
+    for pause in [10_250, 5_000, 0] {
+        server.run("ada", &ask("t", "hi")).await;
+        tokio::time::advance(Duration::from_millis(pause)).await;
+    }
+    // The first is 15.25 s old, so it is in the way for 44.75 s more.
+    let refusal = server.post("ada", &ask("t", "hi")).await;
+    assert_eq!(wait_of(&refusal), Some(45));
+    refused(refusal, 429, "TOO_MANY_REQUESTS").await;
+    // A second before that it is too early, and then it is not.
+    tokio::time::advance(Duration::from_secs(44)).await;
+    let refusal = server.post("ada", &ask("t", "hi")).await;
+    assert_eq!(wait_of(&refusal), Some(1));
+    tokio::time::advance(Duration::from_secs(1)).await;
+    let taken = server.post("ada", &ask("t", "hi")).await;
+    assert_eq!((taken.status().as_u16(), wait_of(&taken)), (200, None));
+    drop(taken);
+    // The next one in the way is the second.
+    let refusal = server.post("ada", &ask("t", "hi")).await;
+    assert_eq!(wait_of(&refusal), Some(10));
+
+    // An owner who may ask for nothing is not told to come back.
+    let none = Limits {
+        requests_per_minute: 0,
+        ..Limits::default()
+    };
+    let server = Server::answering(endpoint().limits(none));
+    let refusal = server.post("ada", &ask("t", "hi")).await;
+    assert_eq!(wait_of(&refusal), None);
+    refused(refusal, 429, "TOO_MANY_REQUESTS").await;
+}
+
+#[tokio::test]
+async fn a_refusal_for_too_many_runs_says_to_try_again_and_no_other_refusal_says_a_time() {
+    let (server, _permits) = waiting(endpoint());
+    let mut open = Vec::new();
+    for thread in ["a", "b", "c", "d"] {
+        open.push(server.post("ada", &ask(thread, "hi")).await);
+    }
+    let refusal = server.post("ada", &ask("e", "hi")).await;
+    assert_eq!(wait_of(&refusal), Some(1));
+    refused(refusal, 429, "TOO_MANY_RUNS").await;
+    let refusal = server.post("ada", &ask("a", "hi")).await;
+    assert_eq!(wait_of(&refusal), None);
+    refused(refusal, 409, "THREAD_BUSY").await;
+}

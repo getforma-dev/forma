@@ -77,7 +77,7 @@ impl fmt::Debug for dyn RunBudget {
 }
 
 #[cfg(feature = "axum")]
-pub(crate) use gate::{Gate, Lease, Slot};
+pub(crate) use gate::{Gate, Lease, Refusal, Slot};
 
 #[cfg(feature = "axum")]
 mod gate {
@@ -91,6 +91,23 @@ mod gate {
     use crate::Rejection;
 
     const MINUTE: Duration = Duration::from_secs(60);
+
+    /// Why a request starts no run, and when to ask again, where that is known.
+    #[derive(Debug, Clone, Copy)]
+    pub(crate) struct Refusal {
+        pub(crate) rejection: Rejection,
+        /// Whole seconds, for `Retry-After`.
+        pub(crate) wait: Option<u64>,
+    }
+
+    impl<E: Into<Rejection>> From<E> for Refusal {
+        fn from(why: E) -> Self {
+            Self {
+                rejection: why.into(),
+                wait: None,
+            }
+        }
+    }
 
     /// Counts requests and open runs, by owner, in this process.
     #[derive(Debug, Default)]
@@ -114,7 +131,7 @@ mod gate {
 
     impl Gate {
         /// Counts a request. One that is refused does not count.
-        pub(crate) fn request(&self, owner: &str, limits: &Limits) -> Result<(), Rejection> {
+        pub(crate) fn request(&self, owner: &str, limits: &Limits) -> Result<(), Refusal> {
             if limits.requests_per_minute == usize::MAX {
                 return Ok(());
             }
@@ -132,7 +149,13 @@ mod gate {
                 times.pop_front();
             }
             if times.len() >= limits.requests_per_minute {
-                return Err(Rejection::TooManyRequests);
+                // When the oldest that is in the way is a minute old. A limit of 0 has none.
+                let first = times.get(times.len() - limits.requests_per_minute);
+                let left = first.map(|at| MINUTE.saturating_sub(now.duration_since(*at)));
+                return Err(Refusal {
+                    rejection: Rejection::TooManyRequests,
+                    wait: left.map(|left| left.as_secs() + u64::from(left.subsec_nanos() > 0)),
+                });
             }
             times.push_back(now);
             Ok(())
@@ -144,14 +167,18 @@ mod gate {
             owner: &str,
             thread_id: &str,
             limits: &Limits,
-        ) -> Result<Lease, Rejection> {
+        ) -> Result<Lease, Refusal> {
             let mut counts = self.lock();
             let known = counts.open.get(owner);
             if known.is_some_and(|open| open.threads.contains(thread_id)) {
-                return Err(Rejection::ThreadBusy);
+                return Err(Rejection::ThreadBusy.into());
             }
             if known.map_or(0, |open| open.slots) >= limits.runs_per_owner {
-                return Err(Rejection::TooManyRuns);
+                // A run can end at any moment, and nobody knows when. So the shortest wait there is.
+                return Err(Refusal {
+                    rejection: Rejection::TooManyRuns,
+                    wait: Some(1),
+                });
             }
             let open = counts.open.entry(owner.to_owned()).or_default();
             open.slots += 1;

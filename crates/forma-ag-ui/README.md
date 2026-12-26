@@ -162,7 +162,7 @@ async fn reply(
 - **A failure** has a sentence for the person and a code for the page, both fixed in your source, and never the
   text of an error. What the page needs beside them goes into the metadata of `RUN_ERROR`: a whole number, a yes or
   no, or fixed text, as in `run.fail_with("That was the last report for today.", "REPORT_LIMIT", [("reports.retryAfter", 300.into())])`.
-  The page finds it in `onEvent`. `step_start_with` and `step_finish_with` do the same for a step.
+  The page finds it in `failure.metadata`, and in `onEvent`. `step_start_with` and `step_finish_with` do the same for a step.
 - **A run that sends very much** ends before a page gives its response up: after 14,680,064 bytes or 9,900 events.
   The write that would go past it is an error, and however the run ends then, the page hears `RUN_TOO_LARGE`. The
   page and the thread have what came until then.
@@ -591,7 +591,8 @@ A refusal is an HTTP error with `{"error": "…", "code": "…"}`, never a strea
 | `INTERRUPT_ANSWERED`, `INTERRUPT_NOT_PENDING` | Tell the person. Another tab was faster, and the question is gone from `selectInterrupts`. What waited behind it did not count yet: send it again without `resume`. The official client keeps the question and sends nothing without an answer to it, so make that client anew, or empty its `pendingInterrupts` |
 | `TOOL_RESULT_REFUSED`, `TOOL_RESULT_INVALID` | Say something new. The call was answered, or the result does not read as you asked |
 | `BODY_TOO_LARGE` | Send less, or every later request fails too. The history is the server's, so what the person said last and all that follows it is enough |
-| `TOO_MANY_REQUESTS`, `TOO_MANY_RUNS`, `BUDGET_SPENT` | Wait |
+| `TOO_MANY_REQUESTS`, `TOO_MANY_RUNS` | Wait as many seconds as `failure.retryAfter` says: the response has a `Retry-After`. After too many requests that is when the next one is taken. When a run ends nobody knows, so after too many runs it is always 1 |
+| `BUDGET_SPENT` | Wait. Your ledger knows how long, and the crate does not |
 
 It does not sign anyone in, decide who may do what, or know what a run costs. The
 limits count in one process, and `MemoryThreadStore` loses its threads on a restart.

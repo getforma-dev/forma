@@ -42,6 +42,33 @@ const PRESS = { name: 'add', surfaceId: 'shopping', sourceComponentId: 'add', ti
 
 afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ''; });
 
+it('a person who asked too often reads how long to wait, without a line of the application', async () => {
+  const busy = (after?: string): Response => new Response(JSON.stringify({ error: 'Too many requests.', code: 'TOO_MANY_REQUESTS' }), { status: 429, headers: { 'Content-Type': 'application/json', ...(after && { 'Retry-After': after }) } });
+  const waits: [string | undefined, string][] = [
+    ['42', 'Not right now. Try again in 42 seconds.'], ['1', 'Not right now. Try again in 2 seconds.'],
+    ['91', 'Not right now. Try again in 2 minutes.'], ['86400', 'Not right now. Try again in 24 hours.'],
+    // Nothing that can be read, a time that is over, and none: as before.
+    ...['soon', '0', undefined].map((after): [string | undefined, string] => [after, 'The assistant is still answering. Try again in a moment.']),
+  ];
+  const { place, notice } = page(marked(), ...waits.map(([after]) => busy(after)), busy('42'), busy('42'));
+  const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+  await talk.opened;
+  for (const [after, says] of waits) {
+    await talk.say('Milk');
+    expect(notice.firstChild?.nodeValue, after).toBe(says);
+    // To load the page again would be one request more.
+    expect(notice.querySelector('button') === null, after).toBe(says.startsWith('Not'));
+  }
+  talk.dispose();
+  // The words are the page's to choose, in its own language, and a sentence for the code comes first.
+  for (const [words, says] of [[{ wait: (seconds: number) => `Noch ${seconds} Sekunden.` }, 'Noch 42 Sekunden.'], [{ codes: { TOO_MANY_REQUESTS: 'Slow down.' } }, 'Slow down.']] as const) {
+    const own = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice, words) });
+    await own.say('Milk');
+    expect(notice.textContent).toBe(says);
+    own.dispose();
+  }
+});
+
 describe('the cases that one call has to carry', () => {
   it('1. a page without server drawing starts empty, by the same call: it asks for its thread, and then for the screen', async () => {
     const { agent, kinds, asked, place } = page('<main><div data-forma-place="list"></div></main>', EMPTY, steps(LIST));
