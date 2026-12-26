@@ -5,6 +5,8 @@ import { at, draw, type Body } from './support.js';
 
 afterEach(() => document.body.replaceChildren());
 
+/** A period as the sentence holds it: apart, so that its direction moves nothing around it. */
+const apart = (period: string): string => `\u2068${period}\u2069`;
 const figure = { component: 'Figure', label: 'Parcels delivered', figure: at('/app/parcels') };
 function shown(parcels: Body | undefined, options: Parameters<typeof draw>[2] = {}) {
   document.body.replaceChildren();
@@ -17,7 +19,7 @@ function shown(parcels: Body | undefined, options: Parameters<typeof draw>[2] = 
 describe('a figure', () => {
   it('has its name, its number as the data holds it and as the page says it, and its change in words', () => {
     expect(shown({ value: 48210, previous: 45310, period: 'week 49', good: 'up', asOf: '2026-12-14T06:00:00Z' })).toEqual({
-      label: 'Parcels delivered', plain: '', number: '48210', unit: '', said: '48,210', change: 'up 6.4% from week 49 (45,310)', direction: 'up', tone: 'good', read: 'Dec 14, 2026, 6:00 AM', lang: 'en',
+      label: 'Parcels delivered', plain: '', number: '48210', unit: '', said: '48,210', change: `up 6.4% from ${apart('week 49')} (45,310)`, direction: 'up', tone: 'good', read: 'Dec 14, 2026, 6:00 AM', lang: 'en',
     });
     expect(shown({ value: 1234.5, unit: 'EUR', previous: 1500 })).toMatchObject({ number: '1234.5', unit: 'EUR', said: '€1,234.50', change: 'down 17.7% from €1,500.00', direction: 'down', tone: 'plain' });
     expect(shown({ value: 12, unit: 'kg' })).toMatchObject({ said: '12\u00a0kg', change: '', direction: 'none', tone: 'plain' });
@@ -26,12 +28,31 @@ describe('a figure', () => {
   });
 
   it('the change comes from the two numbers alone: points between percentages, and no percentage from 0', () => {
-    expect(shown({ value: 96.2, unit: 'percent', previous: 95, period: 'November' })).toMatchObject({ said: '96.2%', change: 'up 1.2 points from November (95%)' });
+    expect(shown({ value: 96.2, unit: 'percent', previous: 95, period: 'November' })).toMatchObject({ said: '96.2%', change: `up 1.2 points from ${apart('November')} (95%)` });
     expect(shown({ value: 3, previous: 0 })).toMatchObject({ change: 'up from 0', direction: 'up' });
-    expect(shown({ value: -5, previous: -4, period: 'May' })).toMatchObject({ said: '-5', change: 'down 25% from May (-4)', direction: 'down' });
+    expect(shown({ value: -5, previous: -4, period: 'May' })).toMatchObject({ said: '-5', change: `down 25% from ${apart('May')} (-4)`, direction: 'down' });
     // Which way is good news chooses the colour, and never the word.
     expect([shown({ value: 2, previous: 1, good: 'up' }).tone, shown({ value: 2, previous: 1, good: 'down' }).tone, shown({ value: 1, previous: 2, good: 'down' }).tone, shown({ value: 1, previous: 1, good: 'up' }).tone, shown({ value: 2, previous: 1 }).tone])
       .toEqual(['good', 'bad', 'good', 'plain', 'plain']);
+  });
+
+  it('a small number and a small change are written, and never as 0', () => {
+    expect(shown({ value: 0.0004, unit: 'kg', previous: 0.0003 })).toMatchObject({ number: '0.0004', said: '0.0004\u00a0kg', change: 'up 33.3% from 0.0003\u00a0kg' });
+    expect(shown({ value: 0.004, unit: 'percent' })).toMatchObject({ said: '0.004%' });
+    // One decimal, and the first digit of what is less.
+    expect(shown({ value: 3, previous: 7 })).toMatchObject({ change: 'down 57.1% from 7' });
+    expect(shown({ value: 10_004, previous: 10_000, period: 'week 49', good: 'up' })).toMatchObject({ change: `up 0.04% from ${apart('week 49')} (10,000)`, tone: 'good' });
+    expect(shown({ value: 48_210, previous: 48_209 })).toMatchObject({ change: 'up 0.002% from 48,209' });
+    expect(shown({ value: 96.24, unit: 'percent', previous: 96.2 })).toMatchObject({ change: 'up 0.04 points from 96.2%' });
+    // Two numbers that differ only by what a computer adds are written alike, and are the same.
+    expect(shown({ value: 0.3, previous: 0.1 + 0.2, good: 'up' })).toMatchObject({ change: 'no change from 0.3', direction: 'same', tone: 'plain' });
+    expect(shown({ value: 9_007_199_254_740_991, previous: 9_007_199_254_740_990 })).toMatchObject({ said: '9,007,199,254,740,991', direction: 'up' });
+    // A change without an end is a direction.
+    expect(shown({ value: 1e308, previous: -1e308 }).change).toMatch(/^up from -1/);
+  });
+
+  it('a number in the words of the application is measured from the period alone, because the number before has no such words', () => {
+    expect(shown({ value: 7.4, text: '7 h 24 min', previous: 7.9, period: 'week 49', good: 'down' })).toMatchObject({ plain: '7 h 24 min', change: `down 6.3% from ${apart('week 49')}`, tone: 'good' });
   });
 
   it('without a number it says so in words, and never shows a 0', () => {
@@ -45,11 +66,15 @@ describe('a figure', () => {
     document.body.replaceChildren();
     const { element, find } = draw({ ...figure, label: hostile }, { app: { parcels: { value: 1, unit: hostile, text: hostile, period: hostile, previous: 0, asOf: hostile } } });
     expect(element.querySelectorAll('b')).toHaveLength(0);
-    expect([find('.a2ui-figure-label').textContent, find('.a2ui-plain').textContent, find('.a2ui-figure-change').textContent]).toEqual([hostile, hostile, `up from ${hostile} (0\u00a0${hostile})`]);
+    expect([find('.a2ui-figure-label').textContent, find('.a2ui-plain').textContent, find('.a2ui-figure-change').textContent]).toEqual([hostile, hostile, `up from ${apart(hostile)}`]);
+    document.body.replaceChildren();
+    const unit = draw(figure, { app: { parcels: { value: 1, unit: hostile, period: hostile, previous: 0 } } });
+    expect(unit.element.querySelectorAll('b')).toHaveLength(0);
+    expect([unit.find('.a2ui-number + .a2ui-unit').textContent, unit.find('.a2ui-figure-number > .a2ui-said').textContent, unit.find('.a2ui-figure-change').textContent]).toEqual([hostile, `1\u00a0${hostile}`, `up from ${apart(hostile)} (0\u00a0${hostile})`]);
 
     const words = { lang: 'de', up: '{amount} mehr', down: '{amount} weniger', same: 'unverändert', points: '{amount} Punkte', since: '{change} als {period} ({previous})', before: '{change} als {previous}', empty: 'kein Wert' };
     const german = { catalog: createDataCatalog({ words }), locale: 'de-DE' };
-    expect(shown({ value: 48210, previous: 45310, period: 'in Woche 49' }, german)).toMatchObject({ said: '48.210', change: '6,4\u00a0% mehr als in Woche 49 (45.310)', lang: 'de' });
+    expect(shown({ value: 48210, previous: 45310, period: 'in Woche 49' }, german)).toMatchObject({ said: '48.210', change: `6,4\u00a0% mehr als ${apart('in Woche 49')} (45.310)`, lang: 'de' });
     expect(shown(undefined, german)).toMatchObject({ said: 'kein Wert' });
   });
 });

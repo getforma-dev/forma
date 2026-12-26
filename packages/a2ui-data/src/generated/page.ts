@@ -40,7 +40,7 @@ export const parts: CatalogParts = {
       on: tableOn,
       keys: { 'data.columns': 'key', 'data.rows': 'key', 'data.rows.cells': '@index' },
       defaults: { 'data.columns.kind': 'text', 'data.columns.sorted': 'none' },
-      first: { 'data.rows.said': '', 'data.rows.cells.said': '', count: '', offer: '', whole: true, hint: '', read: '', lang: '' },
+      first: { 'data.rows.said': '', 'data.rows.cells.said': '', places: '', count: '', offer: '', whole: true, hint: '', read: '', lang: '' },
       later: tableDerive,
     }),
   },

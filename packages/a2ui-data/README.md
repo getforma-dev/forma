@@ -59,7 +59,7 @@ then shows this, and a server that draws the first HTML writes the same table wi
 |---|---:|---:|
 | Northgate | 45.2% | 12,840 |
 | Harbour | 34.8% | 9,870 |
-| Hillcrest | 20% | 5,690 |
+| Hillcrest | 20.0% | 5,690 |
 
 ## What the application places
 
@@ -75,13 +75,14 @@ One object for a table. A component binds to it whole, so a heading can never st
 
 | Field | What it is |
 |---|---|
-| `columns` | In order. The first one names each row. `kind` is `text`, `number` or `date`. `unit` is a currency code, `percent` (96.2 means 96.2 %) or a short unit such as `kg`. `sorted` says how the rows stand by that column now |
+| `columns` | In order. The first one names each row. `kind` is `text`, `number` or `date`. `unit` is a currency code, `percent` (96.2 means 96.2 %) or a short unit such as `kg`. Three capitals that the browser knows as a currency are one, and `TEU` is a unit like `kg`. `sorted` says how the rows stand by that column now |
 | `rows` | In the order to show them. `name` is the cell of the first column, and `cells` has one for each column after it. A cell is `{ "value": 12840 }`, `{ "text": "2026-12-07" }` for words or a day, or `{}` for nothing. A number with a `text` of its own is shown in those words |
 | `total` | How many rows there are in all, when these are the first of more |
 | `asOf`, `source` | When the data was read, and where it is from, in a few words |
 
 And one for a figure: `{ "value": 48210, "previous": 45310, "period": "week 49", "good": "up" }`, with `unit`, `text` and
 `asOf` as above. The page works out the change, so it cannot disagree with the two numbers: "up 6.4% from week 49 (45,310)".
+Beside a `text` the earlier number is left out, because it has no such words: "down 6.3% from week 49".
 `good` says which way is good news. It chooses a colour and never a word.
 
 An agent then writes `{"id": "root", "component": "Table", "title": "Parcels by depot", "data": {"@path": "/app/depots"}}`,
@@ -103,9 +104,10 @@ and when it does not, the rows and the mark stay as they were.
 
 - A server draws both components into the first HTML: see [the crate's README](../../crates/forma-a2ui/README.md#write-a-surface-into-the-first-response). Name the package in your build, `catalogs: ['@getforma/a2ui-data']`, and with `ssr` the manifest lists its views.
 - The first HTML has every number as the data holds it, `12840`, with its unit in the heading, and every day as `2026-12-07`. When the page runs, it writes them in the person's language: `12,840`, `€51,360.50`, `Dec 7, 2026`. A number with a `text` of its own stays as you wrote it.
+- A number has every decimal that you placed, up to 15 digits, and a column fills up to its longest, so round an average before you place it. A currency is rounded to its own decimals, `€0.05` for 0.0467, and only an amount that would then read 0 is written in full. Where the rest matters, give the number a `text`. Whole numbers are exact up to 2^53.
 - That a table is cut is not in the first HTML. If your readers may have no scripts, say it in `source`.
 - A table is a `<table>` with a caption, a heading for each column and each row, and `aria-sort` from the data. An empty cell is a dash, read out as "no value", and never a 0.
-- The table scrolls sideways when it must, and its first column stays. No cell scrolls: a long word breaks.
+- The table scrolls sideways when it must, with a shade at its edge, and its first column stays. No cell scrolls: a long word breaks. On paper the table takes the width of the sheet.
 
 ## Words in another language
 
@@ -124,7 +126,7 @@ const dataCatalog = createDataCatalog({ words: { lang: 'de', none: 'Keine Zeilen
 | `since`, `before` | "{change} from {period} ({previous})", "{change} from {previous}" |
 
 Numbers and dates are written in the `locale` and the `timeZone` of your `MessageProcessor`, as the standard's own
-functions write them.
+functions write them. A time without a zone is written as it stands.
 
 ## The look
 

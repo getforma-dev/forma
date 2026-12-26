@@ -1,6 +1,9 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vitest/config';
 
+// Not where a page of these tests says it is, and on no machine UTC: what is read in the browser's own zone by mistake then shows.
+process.env.TZ = 'Asia/Tokyo';
+
 export default defineConfig({
   // The package imports `@getforma/a2ui` as an application does. Here that is the source, so no build has to come first.
   resolve: { alias: [

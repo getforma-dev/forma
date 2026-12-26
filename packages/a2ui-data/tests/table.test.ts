@@ -30,7 +30,7 @@ describe('a table', () => {
       ['Northgate|', '|45.2|45.2%', '|12840|12,840', '|51360.5|€51,360.50', '|1840|1,840\u00a0kg', 'New ramp||', '2021-11-15||Nov 15, 2021'],
       // A negative number has its sign. What is missing is said in words and is never a 0.
       ['Harbour|', '|34.8|34.8%', '|9870|9,870', '|-120|-€120.00', '||no value', '||no value', '2019-03-01||Mar 1, 2019'],
-      ['Hillcrest|', '|20|20%', '|5690|5,690', 'nothing yet|0|', '|0|0\u00a0kg', '||no value', '||no value'],
+      ['Hillcrest|', '|20|20.0%', '|5690|5,690', 'nothing yet|0|', '|0|0\u00a0kg', '||no value', '||no value'],
     ]);
     // Newer language data puts a narrow space before "AM".
     expect(find('.a2ui-about').textContent?.replace('\u202f', ' ')).toBe('2026-12-14T06:00:00ZDec 14, 2026, 6:00 AM dispatch log');
@@ -40,6 +40,55 @@ describe('a table', () => {
     expect(german.cells()[0]).toEqual(['Northgate|', '|45.2|45,2\u00a0%', '|12840|12.840', '|51360.5|51.360,50\u00a0€', '|1840|1.840\u00a0kg', 'New ramp||', '2021-11-15||15.11.2021']);
     // A day is that day in every time zone, and a moment is in the page's.
     expect(german.find('.a2ui-when > .a2ui-said').textContent).toBe('14.12.2026, 07:00');
+  });
+
+  it('a number has every decimal that it was given, and a column as many as the number with the most, so that digits stand under digits', () => {
+    const column = (values: readonly unknown[], unit?: string): string[] => {
+      document.body.replaceChildren();
+      const data = { columns: [{ key: 'n', label: 'Name' }, { key: 'v', label: 'Value', kind: 'number', ...(unit && { unit }) }], rows: values.map((value, index) => ({ key: `r${index}`, name: `r${index}`, cells: [typeof value === 'object' ? value : { value }] })) };
+      return draw(table(), { app: { depots: data } }).all('td > .a2ui-said').map(said => said.textContent?.replace('\u00a0', ' ') ?? '');
+    };
+    expect(column([0.0004], 'kg')).toEqual(['0.0004 kg']);
+    expect(column([0.004, 28.456], 'percent')).toEqual(['0.004%', '28.456%']);
+    // What a computer adds after the fifteenth digit is no part of the number, and a whole number has all of its digits.
+    expect(column([0.1 + 0.2, 13.299999999999999])).toEqual(['0.3', '13.3']);
+    expect(column([12.34567, 9_007_199_254_740_991])).toEqual(['12.34567', '9,007,199,254,740,991.00000']);
+    expect(column([12.5, 1.25, -7.125, 3, {}, { value: 0.00001, text: 'a trace' }])).toEqual(['12.500', '1.250', '-7.125', '3.000', 'no value', '']);
+    expect(column([7.9, 7, 6.1], 'percent')).toEqual(['7.9%', '7.0%', '6.1%']);
+    // One number with very many decimals does not fill up the others with as many.
+    expect(column([1 / 3, 2])).toEqual(['0.333333333333333', '2.000000']);
+    expect(column([5e-324])).toEqual(['5e-324']);
+    // A currency is rounded to its own decimals, and an amount that is not 0 is never 0.
+    expect(column([19.987, 0.0042, -0.001, 0, 5], 'EUR')).toEqual(['€19.99', '€0.0042', '-€0.001', '€0.00', '€5.00']);
+    expect(column([1200.4, 0.3], 'JPY')).toEqual(['¥1,200', '¥0.3']);
+    // Three capitals that are no currency are a unit as any other.
+    expect(column([1200], 'TEU')).toEqual(['1,200 TEU']);
+    expect(column([900], 'KWH')).toEqual(['900 KWH']);
+    // A 0 has no sign.
+    expect([column([-0]), column([-0], 'EUR')]).toEqual([['0'], ['€0.00']]);
+
+    // A cell that changes takes its column along.
+    document.body.replaceChildren();
+    const { surface, all } = draw(table(), { app: { depots: { columns: [{ key: 'n', label: 'Name' }, { key: 'v', label: 'Value', kind: 'number' }], rows: [{ key: 'a', name: 'a', cells: [{ value: 3 }] }, { key: 'b', name: 'b', cells: [{ value: 4 }] }] } } });
+    surface.dataModel.set('/app/depots/rows/1/cells/0/value', 4.25 as never);
+    expect(all('td > .a2ui-said').map(said => said.textContent)).toEqual(['3.00', '4.25']);
+  });
+
+  it('a day of the first centuries is that day, and a time without a zone is written as it stands', () => {
+    const shownAs = (name: string, asOf: string, options: Parameters<typeof draw>[2] = {}): (string | undefined)[] => {
+      document.body.replaceChildren();
+      const { cells, find } = draw(table(), { app: { depots: { asOf, columns: [{ key: 'day', label: 'Day', kind: 'date' }], rows: [{ key: 'r', name }] } } }, options);
+      return [cells()[0]?.[0], find('.a2ui-when > .a2ui-said').textContent?.replace('\u202f', ' ')];
+    };
+    // The year 50 is not 1950. The year 0 has no number of its own in any calendar here, so its text stays.
+    expect(shownAs('0050-01-01', '0050-01-01T06:00:00Z')).toEqual(['0050-01-01|Jan 1, 50', 'Jan 1, 50, 6:00 AM']);
+    expect(shownAs('0000-01-01', '0000-01-01T06:00:00Z')).toEqual(['0000-01-01|', '']);
+    const there = { timeZone: 'America/Los_Angeles' };
+    // The machine is in another zone than the page (vitest.config.ts), and neither moves it.
+    expect(new Date('2026-12-14T06:00:00').getTimezoneOffset()).toBe(-540);
+    expect(shownAs('2026-12-14', '2026-12-14T06:00:00', there)).toEqual(['2026-12-14|Dec 14, 2026', 'Dec 14, 2026, 6:00 AM']);
+    expect(shownAs('2026-12-14', '2026-12-14T06:00:00Z', there)[1]).toBe('Dec 13, 2026, 10:00 PM');
+    expect(shownAs('2026-12-14', '2026-12-14T06:00:00-05:00', there)[1]).toBe('Dec 14, 2026, 3:00 AM');
   });
 
   it('the first column of days is written out, and a text that is no day stays as it is', () => {
@@ -70,6 +119,8 @@ describe('a table', () => {
       return { count: find('.a2ui-table-count').textContent, rows: all('tbody tr').length, button: all('.a2ui-table-more').map(button => [button.hidden, button.textContent]), find, surface, actions };
     };
     expect(drawn(0)).toMatchObject({ count: 'No rows.', rows: 0, button: [[true, 'Show more rows']] });
+    // None of many is no table of no rows, and the button for more stands under it.
+    expect(drawn(0, 12_400)).toMatchObject({ count: '0 of 12,400 rows', rows: 0, button: [[false, 'Show more rows']] });
     expect(drawn(1)).toMatchObject({ count: '', rows: 1, button: [[true, 'Show more rows']] });
     expect(drawn(200, 200)).toMatchObject({ count: '', rows: 200, button: [[true, 'Show more rows']] });
     expect(drawn(200, 12_400)).toMatchObject({ count: '200 of 12,400 rows', rows: 200, button: [[false, 'Show more rows']] });

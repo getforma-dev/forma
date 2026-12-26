@@ -58,6 +58,8 @@ const Table = defineComponent({
   derive: {
     // A date, a number with its unit, or "no value".
     'data.rows.said': later, 'data.rows.cells.said': later,
+    // How many decimals the numbers of each column have. No view shows it: the cells are written by it.
+    places: later,
     // "200 of 12,400 rows" or "No rows.", the words on the button for more, whether there is nothing more, and what a heading does.
     count: later, offer: later, whole: inPage(true), hint: later, read: later, lang: later,
   },

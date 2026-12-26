@@ -1,7 +1,7 @@
 import { createList, createShow, h } from '@getforma/core';
 import type { TableDerive, TableHandlers, TableProps } from './generated/types';
 import { reach } from './reach';
-import { createWriter, type Writer } from './said';
+import { createWriter, decimals, type Writer } from './said';
 import { ENGLISH, filled, type Words } from './words';
 
 /**
@@ -40,12 +40,15 @@ export function Table(props: TableProps) {
           </tbody>
         </table>
       </div>
-      <p class="a2ui-table-count" lang={() => props.lang}>{() => props.count}</p>
+      <p class="a2ui-table-count" data-total={() => props.data.total} lang={() => props.lang}>{() => props.count}</p>
       {createShow(() => props.more, () => <button type="button" class="a2ui-table-more" hidden={() => props.whole} lang={() => props.lang}>{() => props.offer}</button> as HTMLElement)}
       <p class="a2ui-about"><span class="a2ui-when"><span class="a2ui-plain">{() => props.data.asOf}</span><span class="a2ui-said">{() => props.read}</span></span> <span class="a2ui-source">{() => props.data.source}</span></p>
     </div>
   );
 }
+
+/** The most decimals that the numbers of a column are filled up to. One number with more has them alone. */
+const PLACES = 6;
 
 /** The values of a table that only a page works out, in these words. */
 export function tableValues(words: Words = {}, writer: Writer = createWriter()): TableDerive {
@@ -56,12 +59,22 @@ export function tableValues(words: Words = {}, writer: Writer = createWriter()):
       // A cell has no name: it belongs to the column at its place, after the one that names the row.
       const column = props.data.columns[Number(cell.key) + 1];
       if (cell.text) return column?.kind === 'date' ? writer.day(cell.text, page) : '';
-      return cell.value === undefined ? say.empty : writer.number(cell.value, column?.unit, page);
+      return cell.value === undefined ? say.empty : writer.number(cell.value, column?.unit, page, Number(props.places.split(' ')[Number(cell.key)] ?? 0));
+    },
+    // For each column after the first: as many as the number with the most of them, so that digits stand under digits.
+    places({ data: { columns, rows } }) {
+      const most = columns.slice(1).map(() => 0);
+      for (const { cells } of rows) for (const { key, text, value } of cells) {
+        const before = most[Number(key)];
+        if (before !== undefined && !text && value !== undefined) most[Number(key)] = Math.max(before, Math.min(decimals(value), PLACES));
+      }
+      return most.join(' ');
     },
     count(props, _, page) {
       const { columns, rows, total = 0 } = props.data;
       // Without columns there is no table yet, or it was more than a surface holds: neither is a table of no rows.
-      if (rows.length === 0) return columns.length === 0 ? '' : say.none;
+      if (columns.length === 0) return '';
+      if (rows.length === 0 && total <= 0) return say.none;
       return total > rows.length ? filled(say.count, { shown: writer.number(rows.length, undefined, page), total: writer.number(total, undefined, page) }) : '';
     },
     offer: () => say.more,

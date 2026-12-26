@@ -100,6 +100,8 @@ export interface TableProps {
   /** Raised by the button under the rows, which is there while `total` says that there are more. */
   more: boolean;
   /** Worked out from the others. */
+  places: string;
+  /** Worked out from the others. */
   count: string;
   /** Worked out from the others. */
   offer: string;
@@ -117,6 +119,7 @@ export type TableHandlers = Handlers<TableProps, { title: string; data: { column
 export interface TableDerive {
   'data.rows.said': (props: TableProps, row: TableProps['data']['rows'][number], page: PageLocale) => string;
   'data.rows.cells.said': (props: TableProps, row: TableProps['data']['rows'][number]['cells'][number], page: PageLocale) => string;
+  places: (props: TableProps, row: undefined, page: PageLocale) => string;
   count: (props: TableProps, row: undefined, page: PageLocale) => string;
   offer: (props: TableProps, row: undefined, page: PageLocale) => string;
   whole: (props: TableProps, row: undefined, page: PageLocale) => boolean;

@@ -247,6 +247,77 @@
    ]
   },
   {
+   "id": "figure-small-change",
+   "page": "Figure",
+   "state": "small",
+   "name": "A change of less than a tenth of a percent",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "figure-small-change",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Figure",
+        "label": "Parcels in store",
+        "figure": {
+         "@path": "/app/figure"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "figure": {
+         "value": 10004,
+         "previous": 10000,
+         "period": "week 49",
+         "good": "up"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "figure-small-number",
+   "page": "Figure",
+   "state": "small",
+   "name": "A number far below 1, from an even smaller one",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "figure-small-number",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Figure",
+        "label": "Lost in weighing",
+        "figure": {
+         "@path": "/app/figure"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "figure": {
+         "value": 0.0004,
+         "unit": "kg",
+         "previous": 0.0003,
+         "period": "week 49",
+         "good": "down"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
    "id": "figure-own-text",
    "page": "Figure",
    "state": "text",
@@ -855,6 +926,106 @@
             {
              "value": 2
             }
+           ]
+          }
+         ]
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "table-decimals",
+   "page": "Table",
+   "state": "decimals",
+   "name": "Numbers of one column with more and with fewer decimals",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "table-decimals",
+      "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Table",
+        "title": "What the scales say",
+        "data": {
+         "@path": "/app/table"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "table": {
+         "columns": [
+          {
+           "key": "scale",
+           "label": "Scale"
+          },
+          {
+           "key": "drift",
+           "label": "Drift",
+           "kind": "number",
+           "unit": "kg"
+          },
+          {
+           "key": "share",
+           "label": "Of all errors",
+           "kind": "number",
+           "unit": "percent"
+          },
+          {
+           "key": "price",
+           "label": "Price of one weighing",
+           "kind": "number",
+           "unit": "EUR"
+          }
+         ],
+         "rows": [
+          {
+           "key": "s1",
+           "name": "Gate 1",
+           "cells": [
+            {
+             "value": 12.5
+            },
+            {
+             "value": 61
+            },
+            {
+             "value": 0.0042
+            }
+           ]
+          },
+          {
+           "key": "s2",
+           "name": "Gate 2",
+           "cells": [
+            {
+             "value": -7.125
+            },
+            {
+             "value": 38.9
+            },
+            {
+             "value": 0.05
+            }
+           ]
+          },
+          {
+           "key": "s3",
+           "name": "Hall",
+           "cells": [
+            {
+             "value": 0.0004
+            },
+            {
+             "value": 0.1
+            },
+            {}
            ]
           }
          ]

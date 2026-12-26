@@ -6,11 +6,11 @@ import { ENTRIES, expect, openGallery, openServed, rowsOf, test } from './suppor
 
 const DEFAULT = [
   ['Depot', 'Share', 'Parcels', 'Revenue', 'Late', 'Opened'],
-  ['Northgate', '28.4%', '12,840', '€51,360.50', '0.4%', 'Nov 15, 2021'],
-  ['Harbour', '21.8%', '9,870', '€39,480.00', '1.5%', 'Mar 1, 2019'],
+  ['Northgate', '28.4%', '12,840', '€51,360.50', '0.40%', 'Nov 15, 2021'],
+  ['Harbour', '21.8%', '9,870', '€39,480.00', '1.50%', 'Mar 1, 2019'],
   ['Quayside', '20.6%', '9,310', '-€1,250.75', '2.25%', 'Jun 12, 2023'],
   ['Eastfield', '16.6%', '7,490', '–no value', '–no value', 'Sep 2, 2024'],
-  ['Hillcrest', '12.6%', '5,690', '€22,760.00', '0%', '–no value'],
+  ['Hillcrest', '12.6%', '5,690', '€22,760.00', '0.00%', '–no value'],
 ];
 
 let server: ReturnType<typeof startServer>;
@@ -46,9 +46,9 @@ test.describe('with scripts off', () => {
     await expect(page.locator('caption')).toHaveText('Parcels by depot, week 50');
     await expect(page.locator('thead th').nth(2)).toHaveAttribute('aria-sort', 'descending');
     await expect(page.locator('.a2ui-about')).toHaveText('2026-12-14T06:00:00Z dispatch log');
-    // Numbers stand at the end of their column and words at its start.
+    // Numbers stand at the right of their column and words at its start.
     const sides = await page.locator('tbody tr').first().locator('th, td').evaluateAll(cells => cells.map(cell => getComputedStyle(cell).textAlign));
-    expect(sides).toEqual(['start', 'end', 'end', 'end', 'end', 'start']);
+    expect(sides).toEqual(['start', 'right', 'right', 'right', 'right', 'start']);
   });
 
   test('a number that the application wrote itself stands as it wrote it, and a table that is cut names its source', async ({ page }) => {
@@ -82,6 +82,109 @@ test('when the page runs, each number and day is written for the person, each nu
   await expect(empty.locator('.a2ui-said')).toHaveText('no value');
   expect(await empty.locator('.a2ui-said').evaluate(said => said.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
   expect((await rowsOf(page, 'table-days')).map(([day]) => day)).toEqual(['Week of', 'Nov 9, 2026', 'Nov 16, 2026', 'Nov 23, 2026', 'Nov 30, 2026', 'Dec 7, 2026']);
+});
+
+test('numbers of one column share their right edge and their heading\'s, also from right to left, and a mark for the order takes nothing of it', async ({ page, problems }) => {
+  for (const settings of ['page=Table', 'page=Table&dir=rtl']) {
+    await openGallery(page, problems, settings);
+    for (const [entry, column] of [['table-default', 3], ['table-decimals', 2], ['table-sortable', 3]] as const) {
+      const edges = await page.locator(`#${entry} table`).evaluate((table, column) => {
+        const right = (element: Element): number => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect().right; };
+        return [table.querySelector(`thead th:nth-child(${column}) :is(button, span) > span`)!, ...table.querySelectorAll(`tbody td:nth-child(${column}) > .a2ui-said`)].map(right);
+      }, column);
+      expect(edges.length, `${settings} ${entry}`).toBeGreaterThan(3);
+      expect(Math.max(...edges) - Math.min(...edges), `${settings} ${entry}: ${edges}`).toBeLessThan(1);
+    }
+    // The mark stands beside the word, on the side where no digit is.
+    const mark = (nth: number): Promise<string[]> => page.locator('#table-sortable thead button').nth(nth).evaluate(button => ['::before', '::after'].map(each => /^"(.)"/.exec(getComputedStyle(button, each).content)?.[1] ?? ''));
+    expect([await mark(0), await mark(2)], settings).toEqual(settings.endsWith('rtl') ? [['', '\u2195'], ['', '\u25bc']] : [['', '\u2195'], ['\u25bc', '']]);
+  }
+});
+
+test('the period of a figure keeps its place in the sentence, also in another script', async ({ page, problems }) => {
+  await openGallery(page, problems, 'page=Figure');
+  const [period, before] = await page.locator('#figure-rtl .a2ui-figure-change').evaluate(change => {
+    const [text, said] = [change.firstChild!, change.textContent!];
+    return [['\u2068', '\u2069'], ['(', ')']].map(([from, to]) => {
+      const range = document.createRange();
+      range.setStart(text, said.indexOf(from!) + 1);
+      range.setEnd(text, said.indexOf(to!));
+      const { left, right } = range.getBoundingClientRect();
+      return { left, right };
+    });
+  });
+  // "up 6.4% from" the period, and then the number in brackets.
+  expect(period!.right - period!.left).toBeGreaterThan(20);
+  expect(before!.left).toBeGreaterThanOrEqual(period!.right);
+});
+
+test('a table without rows, and one without headings, ends in one line', async ({ page, problems }) => {
+  await openGallery(page, problems, 'page=Table states');
+  const lines = (selector: string): Promise<string[]> => page.locator(selector).evaluateAll(all => all.map(each => getComputedStyle(each).borderBlockEndWidth));
+  expect(await lines('#table-empty thead th')).toEqual(['0px', '0px']);
+  expect(await lines('#table-absent caption')).toEqual(['0px']);
+  expect([await lines('#table-empty caption'), await lines('#table-one thead th')]).toEqual([['1px'], ['1px', '1px']]);
+});
+
+test('nothing below a figure or a table that is cut moves down when the page runs', async ({ page, problems }) => {
+  const [figure, table] = ['figure-up', 'table-cut'];
+  const heights = async (): Promise<number[]> => Promise.all([['.a2ui-figure', figure], ['.a2ui-table', table]].map(([root, id]) => page.locator(`:is(#${id}, [data-a2ui-surface="${id}"]) ${root}`).evaluate(element => Math.round(element.getBoundingClientRect().height))));
+  await openServed(page, htmlOf('figure-up') + htmlOf('table-cut') + htmlOf('figure-alone') + htmlOf('table-one'));
+  const served = await heights();
+  // The room is empty, and nothing in it can be pressed or read. Without a change to come, or more rows, there is none.
+  await expect(page.locator('[data-a2ui-surface="table-cut"] .a2ui-table-more')).toBeHidden();
+  const roomOf = (selector: string): Promise<number> => page.locator(selector).evaluate(element => element.getBoundingClientRect().height);
+  expect(await roomOf('[data-a2ui-surface="figure-up"] .a2ui-figure-change')).toBeGreaterThan(10);
+  expect([await roomOf('[data-a2ui-surface="figure-alone"] .a2ui-figure-change'), await roomOf('[data-a2ui-surface="table-one"] .a2ui-table-count')]).toEqual([0, 0]);
+  await page.unrouteAll();
+  await openGallery(page, problems);
+  expect(served).toEqual(await heights());
+  expect(await roomOf('#table-one .a2ui-table-count')).toBe(0);
+});
+
+test('on paper every table is as wide as the sheet, and no number is cut', async ({ page, problems }) => {
+  // An A4 sheet with no margin, in the pixels of CSS.
+  await page.setViewportSize({ width: 794, height: 1123 });
+  await openGallery(page, problems);
+  await page.emulateMedia({ media: 'print' });
+  const measured = await page.locator('.a2ui-table table').evaluateAll(tables => tables.map(table => ({
+    table: table.closest('main > section')!.id, out: Math.round(table.getBoundingClientRect().right - document.documentElement.clientWidth),
+    cut: [...table.querySelectorAll('th, td')].filter(cell => cell.scrollWidth > cell.clientWidth + 1).length,
+  })));
+  expect(measured.length).toBeGreaterThan(8);
+  expect(measured.filter(({ out, cut }) => out > 0 || cut > 0)).toEqual([]);
+  // On a screen the long one is wider than that.
+  await page.emulateMedia({ media: 'screen' });
+  expect(await page.locator('#table-long table').evaluate(table => table.getBoundingClientRect().width)).toBeGreaterThan(794);
+});
+
+test.describe('at 320 pixels with text at 200 %', () => {
+  test.use({ viewport: { width: 320, height: 640 } });
+
+  test('a name is no wider than the box that it stands in, and the box shows that there is more to the side', async ({ page, problems }) => {
+    for (const direction of ['ltr', 'rtl']) {
+      await openGallery(page, problems, `page=Table states&text=200&dir=${direction}`);
+      for (const entry of ['table-one', 'table-own-text', 'table-long']) {
+        const box = page.locator(`#${entry} .a2ui-table-box`);
+        // Every name is whole in the box before anybody moves the table.
+        const out = await box.evaluate((box, rtl) => {
+          const { left, right } = box.getBoundingClientRect();
+          return Math.max(...[...box.querySelectorAll('tbody th > span')].map(name => name.getBoundingClientRect()).map(name => (rtl ? left - name.left : name.right - right)));
+        }, direction === 'rtl');
+        expect(out, `${entry} ${direction}`).toBeLessThanOrEqual(0);
+        // A pixel of the last row at the end of the box: darker than the fill while there is more, and the fill at the end.
+        const shade = async (): Promise<number> => page.evaluate(async ([bytes, rtl]) => {
+          const picture = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+          const canvas = new OffscreenCanvas(picture.width, picture.height).getContext('2d')!;
+          canvas.drawImage(picture, 0, 0);
+          return canvas.getImageData(rtl ? 3 : picture.width - 4, picture.height - 16, 1, 1).data[0]!;
+        }, [[...await box.screenshot()], direction === 'rtl'] as const);
+        const more = await shade();
+        await box.evaluate((box, rtl) => { box.scrollLeft = rtl ? -box.scrollWidth : box.scrollWidth; }, direction === 'rtl');
+        expect([more < 245, await shade()], `${entry} ${direction}: ${more}`).toEqual([true, 255]);
+      }
+    }
+  });
 });
 
 test('a press on a heading asks for the order and changes nothing, and the button for more asks for more', async ({ page, problems }) => {
