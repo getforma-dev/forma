@@ -23,6 +23,7 @@ pub(crate) const ROOM: usize = 1_048_576 - 1_024;
 const FORMA: &str = "forma";
 const REPLAY: &str = "replay";
 const CONSENT: &str = "consent";
+const FOLLOWS: &str = "follows";
 const VERSION: u64 = 1;
 
 /// Whether the request asks for the thread as it is, and for no run of the agent:
@@ -30,6 +31,14 @@ const VERSION: u64 = 1;
 /// it is for this crate and not for the application.
 pub(crate) fn is_asked(input: &mut RunAgentInput) -> bool {
     take_addition(input, REPLAY).is_some()
+}
+
+/// The run that the page says it has all of the thread up to: `forwardedProps.forma.follows`
+/// with the version 1. Taken out, because it is for this crate. It is the page's word, and
+/// it decides only whether that page is sent changes or everything.
+pub(crate) fn follows(input: &mut RunAgentInput) -> Option<String> {
+    let said = take_addition(input, FOLLOWS)?;
+    said["runId"].as_str().map(str::to_owned)
 }
 
 /// What the page says of the consent to its tools, by the id of the call:

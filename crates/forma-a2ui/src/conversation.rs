@@ -906,7 +906,7 @@ impl<C: Conversation> Conversations<C> {
             let screen = screen.and_then(|ids| serde_json::from_value(ids).ok());
             let screen: Vec<String> = screen.unwrap_or_default();
             let saved = input.state().clone();
-            // Nothing but the screen is asked for: of a page that was just opened, or to undo.
+            // Nothing but the screen is asked for, as by a page that was just opened.
             let is_paint = page.asks == Asks::Paint
                 && input.answers().is_empty()
                 && input.repeated_answers().is_empty()

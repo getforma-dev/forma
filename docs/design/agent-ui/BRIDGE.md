@@ -230,6 +230,8 @@ interface FormaProps {
   paint?: { version: 1 };
   /** "Give me the thread as you have it. This is not a run of the agent." */
   replay?: { version: 1 };
+  /** "I have all of this thread up to the run with this id." For a server that keeps the state of the thread (4.6). */
+  follows?: { version: 1; runId: string };
   /** "Why each tool of mine ran, or did not, whose call this request answers", also one that still runs and is answered as unfinished. By the id of the call. For the server's record only. */
   consent?: { version: 1; calls: Record<string, 'allowed' | 'scope' | 'readOnly' | 'refused' | 'unanswered' | 'failed' | 'notRun'> };
   /** A2UI's messages and metadata from page to agent. */
@@ -249,6 +251,7 @@ A standard peer passes `forwardedProps` on untouched and gives it no meaning (S,
 | `forma.surface` | Ignores it, paints in full | Bytes, nothing else |
 | `forma.paint` | Ignores it, may answer the last message again | Undo needs a Forma server |
 | `forma.replay` | Ignores it, and may answer the last message again | A page that is loaded again starts empty |
+| `forma.follows` | Ignores it | Nothing: it is for a server that keeps the state of a thread, which sends such a page changes |
 | `forma.consent` | Ignores it | The server's record does not say why a tool of the page ran |
 | `forma.a2ui` | Ignores it | Error reports, function messages, the data model, all catalogs but the preferred one |
 
@@ -297,13 +300,13 @@ A server may keep the state of a thread to itself (`RunEndpoint::state_from_thre
 | | |
 |---|---|
 | `state` in a request | Not read: not checked, not compared, not kept. The run starts from the state of the thread. A page of `conversation` sends none |
-| Whether the page has what the thread sent last | It says so with the standard's `parentRunId`: the id of the last run of this thread that it has all of. The claim of 4.1 holds when that is the thread's last run, and the page has all that was said. A page that names an older run, or none, is painted in full. A replay is no run of the thread, so a page still names the run that it had before one |
+| Whether the page has what the thread sent last | It says so with `forma.follows`: the id of the last run of this thread that it has all of. The standard's `parentRunId` is not used for it: that names the run that spawned this one. The claim of 4.1 holds when that is the thread's last run, and the page has all that was said. A page that names an older run, or none, is painted in full. A replay is no run of the thread, so a page still names the run that it had before one |
 | `forma.surface.shows` | Not needed, and not read against a state of the page |
 | The old surface, for the difference | Not built from a state: it is what the runs of the thread sent of it, with the data that the page returned in place of what was sent (`PageSurfaces::shown`). So what a person typed since is in it, and the difference is right where the screen shows data that the thread does not hold |
 | `STATE_SNAPSHOT` | Sent when the state changed, and to a page that does not have the thread's last run. An application without a state sends none |
 | `forma.paint` | The screen of the state that the thread has. Undo is the application's own action, on its own data |
 
-A standard client reads all of it: it sends its state, which is not read, names no run, and is painted in full each time.
+A standard client reads all of it: it sends its state, which is not read, names no run, and is painted in full each time. It has to be given the id of its thread, which the server makes.
 
 ## 5. Every A2UI message and its carriage
 

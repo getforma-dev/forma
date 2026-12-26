@@ -211,8 +211,8 @@ impl RunEndpoint {
     /// there is no bound to set for what a page may send.
     ///
     /// Without the state, the page has another way to say that it has what the
-    /// thread's last run left: it names that run as the `parentRunId` of its
-    /// request. [`TrustedInput::page_shows`] is true only then, so a page that
+    /// thread's last run left: it names that run in
+    /// `forwardedProps.forma.follows`, as `{"version": 1, "runId": "..."}`. [`TrustedInput::page_shows`] is true only then, so a page that
     /// names no run, or an older one, is sent everything again and no changes.
     /// `conversation` of `@getforma/a2ui/conversation` names it.
     #[must_use]
@@ -542,9 +542,8 @@ impl<O: Owner> RunRequest<O> {
             request.state = None;
         }
         // The page says that it has what the thread's last run left.
-        let follows_last = thread
-            .last_run()
-            .is_some_and(|last| request.parent_run_id.as_deref() == Some(last));
+        let follows = replay::follows(&mut request);
+        let follows_last = thread.last_run().is_some() && thread.last_run() == follows.as_deref();
         let ids_on_the_page = request.messages.iter().filter_map(id_of);
         let named: BTreeSet<String> = ids_on_the_page.map(str::to_owned).collect();
         let is_behind = is_replay || thread.says_more_than(&request.messages, has_tools);

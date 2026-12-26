@@ -225,7 +225,10 @@ impl SurfacePage {
             }
         }
         let mut input = self.page.request();
-        input.forwarded_props = Some(json!({ACTION: {"userAction": action}}));
+        // Beside what the page says of itself already, such as the run that it has.
+        let mut props = input.forwarded_props.take().unwrap_or_else(|| json!({}));
+        props[ACTION] = json!({"userAction": action});
+        input.forwarded_props = Some(props);
         input
     }
 

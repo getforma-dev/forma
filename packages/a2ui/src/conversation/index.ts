@@ -2,8 +2,8 @@
 // what a server drew, and one door that every request goes through. The server's half is `forma_a2ui::conversation`.
 //
 // The state of the thread is the server's. This sends none and keeps none, so a page that is older than its thread
-// cannot save over it. It names the last run that it has (`parentRunId`), and a server that has a later one sends
-// everything again.
+// cannot save over it. It names the last run that it has (`forwardedProps.forma.follows`), and a server that has a
+// later one sends everything again.
 import {
   activities, createAgUiClient, interrupts, resume, selectInterrupts, snapshots, text,
   type AgUiClient, type ResumeEntry, type RunRequest, type RunResult,
@@ -163,7 +163,10 @@ export function conversation(options: ConversationOptions): Conversation {
     let refused: string | undefined;
     let isRun = false;
     const { onRequest, onEvent } = bridge.hooks(store);
-    const request = { threadId, runId, messages: store.conversation(), ...(lastRun !== undefined && { parentRunId: lastRun }), ...await bridge.input(asks), ...more };
+    const said = await bridge.input(asks);
+    // Beside what the bridge says under `forma`: the run that this page has all of the thread up to.
+    const forwardedProps = { ...said.forwardedProps, forma: { ...(said.forwardedProps as { forma?: object } | undefined)?.forma, ...(lastRun !== undefined && { follows: { version: 1, runId: lastRun } }) } };
+    const request = { threadId, runId, messages: store.conversation(), ...said, forwardedProps, ...more };
     const result = await client.run(request, {
       onRequest,
       onEvent(event) {

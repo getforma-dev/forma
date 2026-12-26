@@ -90,12 +90,13 @@ async fn a_page_has_what_the_thread_sent_last_only_when_it_names_the_last_run() 
     assert!(!shows(&server), "a thread without a run has sent nothing");
 
     // The page that had the first run names it.
-    let second = with(ask("t", "Eggs"), json!({ "parentRunId": first["runId"] }));
+    let after = |run_id: &Value| json!({ "forwardedProps": { "forma": { "follows": { "version": 1, "runId": run_id } } } });
+    let second = with(ask("t", "Eggs"), after(&first["runId"]));
     server.run("ada", &second).await;
     assert!(shows(&server));
 
     // An older tab still names the first one, and a client that names none never has it.
-    let old = with(ask("t", "Tea"), json!({ "parentRunId": first["runId"] }));
+    let old = with(ask("t", "Tea"), after(&first["runId"]));
     server.run("ada", &old).await;
     assert!(!shows(&server));
     server.run("ada", &ask("t", "Jam")).await;
@@ -105,10 +106,7 @@ async fn a_page_has_what_the_thread_sent_last_only_when_it_names_the_last_run() 
     let of_another_thread = server.last_input().run_id().to_owned();
     for parent in ["no-such-run", "", of_another_thread.as_str()] {
         server
-            .run(
-                "ada",
-                &with(ask("t", "x"), json!({ "parentRunId": parent })),
-            )
+            .run("ada", &with(ask("t", "x"), after(&json!(parent))))
             .await;
         assert!(!shows(&server), "{parent}");
     }
@@ -117,7 +115,7 @@ async fn a_page_has_what_the_thread_sent_last_only_when_it_names_the_last_run() 
     let events = events(server.post("ada", &replay("t")).await).await;
     assert_eq!(events.last().unwrap()["type"], "RUN_FINISHED");
     server
-        .run("ada", &with(ask("t", "y"), json!({ "parentRunId": last })))
+        .run("ada", &with(ask("t", "y"), after(&json!(last))))
         .await;
     assert!(shows(&server));
 

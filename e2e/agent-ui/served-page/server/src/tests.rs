@@ -71,7 +71,8 @@ fn says(
         body["state"] = state;
     }
     if let Some(after) = after {
-        body["parentRunId"] = json!(format!("run-{after}"));
+        body["forwardedProps"]["forma"]["follows"] =
+            json!({ "version": 1, "runId": format!("run-{after}") });
         body["forwardedProps"]["forma"]["surface"] =
             json!({ "version": 1, "surfaceId": "shopping" });
     }

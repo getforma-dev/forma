@@ -31,7 +31,7 @@ function page(markup: string, ...answers: Answer[]) {
   const kinds = () => told.map(({ kind, code }) => (code === undefined ? kind : `${kind} ${code}`));
   const asked = () => agent.requests.map(({ forwardedProps, resume, messages }) => {
     const { forma, ...others } = forwardedProps as { forma: Record<string, unknown> };
-    const named = [...Object.keys(forma).filter(key => !['a2ui', 'surface', 'consent'].includes(key)), ...Object.keys(others)];
+    const named = [...Object.keys(forma).filter(key => !['a2ui', 'surface', 'consent', 'follows'].includes(key)), ...Object.keys(others)];
     return named.join() || (resume ? 'answers' : messages.at(-1)?.role === 'tool' ? 'results' : 'words');
   });
   return { agent, told, kinds, asked, place: document.querySelector('[data-forma-place="list"]'), notice: document.querySelector('#notice')! };
@@ -204,7 +204,10 @@ describe('what must not happen to a person', () => {
     expect(agent.requests.map(request => 'state' in request)).toEqual(Array(5).fill(false));
     const [, first, second, third, fourth] = agent.requests;
     // No run before the first one, the one before each next, and none after a run that did not come to its end.
-    expect([first?.parentRunId, second?.parentRunId, third?.parentRunId, fourth?.parentRunId]).toEqual([undefined, first?.runId, second?.runId, undefined]);
+    const follows = (request: typeof first): unknown => (request?.forwardedProps as { forma: { follows?: unknown } }).forma.follows;
+    expect([first, second, third, fourth].map(follows)).toEqual([undefined, { version: 1, runId: first?.runId }, { version: 1, runId: second?.runId }, undefined]);
+    // The standard's own member for a run that spawned this one is left alone.
+    expect(agent.requests.map(request => 'parentRunId' in request)).toEqual(Array(5).fill(false));
     expect(told.map(({ kind }) => kind)).toEqual(['behind', 'done', 'done', 'failed', 'done']);
     talk.dispose();
   });

@@ -160,7 +160,7 @@ impl TestPage {
         self
     }
 
-    /// Makes it a page that names the last run that it has all of, as the `parentRunId` of each request:
+    /// Makes it a page that names the last run that it has all of, in `forwardedProps.forma.follows` of each request:
     /// `conversation` of `@getforma/a2ui/conversation` does. An endpoint whose state is the server's
     /// (`RunEndpoint::state_from_thread`) sends changes only to such a page.
     #[must_use]
@@ -185,12 +185,16 @@ impl TestPage {
             thread_id: self.thread_id.clone(),
             run_id: format!("run-{}-{}", self.mark, self.runs + 1),
             protocol_version: Some(PROTOCOL_VERSION.to_owned()),
-            parent_run_id: self.last_run.clone().filter(|_| self.names_runs),
+            parent_run_id: None,
             state: self.state().filter(|_| self.says_state).cloned(),
             messages: self.messages().filter(sent).cloned().collect(),
             tools: Some(self.tools.clone()).filter(|tools| !tools.is_empty()),
             context: None,
-            forwarded_props: None,
+            forwarded_props: self
+                .last_run
+                .as_ref()
+                .filter(|_| self.names_runs)
+                .map(|run_id| json!({"forma": {"follows": {"version": 1, "runId": run_id}}})),
             resume: None,
         }
     }

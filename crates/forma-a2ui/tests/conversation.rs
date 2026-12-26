@@ -910,6 +910,12 @@ async fn whatever_fails_when_a_page_is_loaded_is_said_in_the_log_and_the_page_as
     store.no_save.store(false, Ordering::Relaxed);
     assert!(!lacks(&server.document("ann", "shopping").await));
     assert!(app.log().is_empty());
+    // A thread that is there, and the store does not take what its surface offers.
+    server.talk.open(&visitor("ann"), "named").await;
+    store.no_save.store(true, Ordering::Relaxed);
+    assert!(lacks(&server.document("ann", "named").await));
+    assert_eq!(app.codes(), ["STORE_FAILED"]);
+    store.no_save.store(false, Ordering::Relaxed);
 
     // The screen cannot be made.
     app.no_screen.store(true, Ordering::Relaxed);

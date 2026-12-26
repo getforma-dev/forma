@@ -430,8 +430,8 @@ to set for what a page may send.
     let endpoint = RunEndpoint::new(MemoryThreadStore::new()).state_from_thread();
 ```
 
-Such a page says in another way that it has what the thread's last run left: it names that run as the `parentRunId` of
-its request. `input.page_shows(..)` is true only then, so a page that names an older run, or none, is sent everything
+Such a page says in another way that it has what the thread's last run left: it names that run in
+`forwardedProps.forma.follows` of its request. `input.page_shows(..)` is true only then, so a page that names an older run, or none, is sent everything
 again. `conversation` of `@getforma/a2ui/conversation` names it, and so does `TestPage::naming_runs` in a test.
 
 **Whose thread it is.** A thread id is the page's word. The store keeps threads by owner, so nobody reads the thread of
