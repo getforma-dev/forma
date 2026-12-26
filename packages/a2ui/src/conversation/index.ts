@@ -53,6 +53,7 @@ export interface ConversationOptions {
   /**
    * Where the surfaces stand: the place that the server filled (`<div data-forma-place>`), or any element of a page that
    * no server drew into. Give what `querySelector` gave: without an element the person is told, and nothing throws.
+   * While a press, a sentence or an answer of this page is on its way, it has the attribute `data-forma-working`.
    */
   place: Element | null;
   /** Hears what became of each thing, a request that was not sent included: `tellPerson(element)`, or your own. It is first called after `conversation` has returned. */
@@ -111,6 +112,8 @@ const REFUSED = 'forma.conversation.refused';
 const NOT_FINISHED = 'forma.conversation.not_finished';
 /** How often the results of the page's tools go back before the agent has to be done. */
 const MAX_ROUNDS = 8;
+/** On the place while a request of this page is on its way. A stylesheet shows it: that of the Basic Catalog does, after half a second. */
+const WORKING = 'data-forma-working';
 
 /**
  * Opens the conversation of a page. Call it once, from the page's entry, before anything else of the page starts: it
@@ -263,10 +266,13 @@ export function conversation(options: ConversationOptions): Conversation {
     // Nothing else goes out before the answer: the agent would only ask once more.
     if (more?.resume === undefined && selectInterrupts(store).length > 0) return told({ kind: 'asked' });
     isBusy = true;
+    // Until the agent is done, with the rounds of the page's tools. Not `aria-busy`: a screen reader may leave out what is under it.
+    place?.setAttribute(WORKING, '');
     try {
       return told(await request(asks, more));
     } finally {
       isBusy = false;
+      place?.removeAttribute(WORKING);
     }
   };
   const stopActions = processor.onAction(action => void send({ action }));
@@ -310,6 +316,7 @@ export function conversation(options: ConversationOptions): Conversation {
     get surfaces() { return surfaces; },
     dispose() {
       isDisposed = true;
+      place?.removeAttribute(WORKING);
       wake?.();
       document.removeEventListener('input', hear);
       stopActions();

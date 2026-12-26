@@ -21,6 +21,8 @@ const WORDS = {
   stopped: 'The assistant could not finish. Look at the page before you try again.',
   /** The agent did not get it, and may get it the next time. */
   failed: 'The assistant did not get that. Try again.',
+  /** In place of `failed` when the request did not leave the page and the browser says that it has no network. No button: to load the page again would lose what was typed. */
+  offline: 'There is no network connection. What you typed is still here.',
   /** In place of `busy`, `failed` and `spent` when the server says how long: its `Retry-After`, in seconds. Not after `TOO_MANY_RUNS`: nobody knows when a run ends, so that time is only the shortest there is. */
   wait: (seconds: number): string => {
     const [size, unit] = seconds > 5400 ? [3600, 'hours'] : seconds > 90 ? [60, 'minutes'] : [1, 'seconds'];
@@ -80,7 +82,9 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     const own = Object.hasOwn(all.codes ?? {}, code) ? all.codes?.[code] : undefined;
     // The server has understood such a request and will not take it: every 4xx but a wait (408, 409, 429).
     const isRefusal = kind === 'failed' && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
-    const word: Word | undefined = Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : kind === 'done' ? undefined : isRefusal ? 'broken' : kind === 'refused' ? 'failed' : kind === 'failed' && result?.status === 'failed' ? 'stopped' : kind;
+    // A browser can say that it has a network when it has none, so nothing else rests on its word.
+    const isOffline = kind === 'failed' && !status && !code && navigator.onLine === false;
+    const word: Word | undefined = Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : kind === 'done' ? undefined : isRefusal ? 'broken' : kind === 'refused' ? 'failed' : kind === 'failed' && result?.status === 'failed' ? 'stopped' : isOffline ? 'offline' : kind;
     // An outcome of `busy` without a result was never sent, and has no such time.
     const seconds = code !== 'TOO_MANY_RUNS' && (kind === 'failed' || kind === 'busy') && result?.failure?.retryAfter;
     const sentence = own ?? (seconds ? all.wait(seconds) : word && all[word]);

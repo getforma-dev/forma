@@ -62,9 +62,9 @@ routes: { '/list': { js: ['list', 'assistant'], css: ['app'] } },
 
 With `codeSplitting` what few pages need is a file of its own, which a page asks for when it needs it: what reads the
 pattern of a rule, what writes a date, the icons, the document of a catalog, and the forms for what the agent asks,
-which come with its first question. The route then has about 65,600 bytes of agent UI code, gzip, where a route may
+which come with its first question. The route then has about 65,700 bytes of agent UI code, gzip, where a route may
 have 68,500 by default. The build warns from 61,650 on (`BUILD-819`), so it warns of this page. That is expected, and
-nothing is wrong. Without `codeSplitting` all of it is in the page's script, about 79,800 bytes, and the build stops
+nothing is wrong. Without `codeSplitting` all of it is in the page's script, about 79,900 bytes, and the build stops
 with the same code.
 
 | Option | |
@@ -110,6 +110,8 @@ was typed.
 | Words beside the surface | `talk.client.store.subscribe(() => draw(selectMessages(talk.client.store)))`, with `selectMessages` of `@getforma/ag-ui`. They come back with the thread when the page is loaded again |
 | What the document did not bring | The place says when the thread has more than the document shows: a run that is open, a question, words, a surface that a model wrote. The page then asks for its thread before anything else goes out |
 | An application that has outgrown it | `talk.client`, `talk.processor`, `talk.bridge` and `talk.surfaces` are the parts that the conversation uses, and the rest of this file is about them. `talk.send({ paint: true })` asks for the screen as it is |
+| While the agent works | The place has the attribute `data-forma-working` from a press, a sentence or an answer of this page until the agent is done with it, with the rounds of the page's tools, also when it failed. `basic.css` draws a line along the top of each frame in the place, after half a second, so that a fast answer shows nothing. Not while the page opens or waits for a run of another page: `waiting` says that in words. For somebody who hears the page there is nothing new: a press is confirmed by what comes back, and a page that wants a sentence writes one from `talk.client.store.status()`, as [the assistant of `examples/agent-ui`](../../examples/agent-ui/assistant/src/page.tsx) does |
+| Without a network | When a request did not leave the page and the browser says that it has no network, `tellPerson` says that, and that what was typed is still here: `offline` of its words. It offers no button to load the page, which would show the browser's error page and lose what was typed. A browser can say that it has a network when it has none, and the person then reads the sentence of `failed` |
 | `talk.dispose()` | Lets go of everything: the open run, a wait, the surfaces. Nothing is sent after it |
 | Bytes | 1,870 gzip for `conversation` on a page that has the same parts by hand, 1,100 for `tellPerson`, 570 for `askYesOrNo`, 1,040 for `askPerson`, and 1,538 for `pageTools` on a page that calls it. The forms themselves are about 5,000 more, in the file that comes with the first question. A page that does not import the entry pays nothing, and one that names no `askPerson` pays nothing for it |
 
@@ -246,7 +248,8 @@ cssEntries: [{ input: ['node_modules/@getforma/a2ui/dist/basic.css', 'src/styles
 
 A page from `forma-server` loads it with no change to its policy. It is one cascade layer, `a2ui`, so any rule of yours
 that is in no layer wins, without `!important`. No rule in it matches anything outside of what the package draws: a
-surface, and what `renderStatuses` and `renderInterrupts` put beside surfaces.
+surface, and what `renderStatuses` and `renderInterrupts` put beside surfaces. One rule reads an attribute of the element
+around a surface, `data-forma-working`.
 
 What the renderer adds around the components has classes of its own. `basic.css` styles each of them, and a page with a
 look of its own can:
@@ -263,6 +266,7 @@ look of its own can:
 | `a2ui-count` | How many options the filter of a ChoicePicker leaves. It is there and empty before a person filters |
 | `[data-a2ui-id][inert][aria-hidden="true"]` | A component that the agent hid from a screen reader. It is drawn and cannot be used, and `basic.css` gives the controls in it the look of a button that does nothing |
 | `a2ui-surface-news` | The line that is only heard. It hides itself. Leave it alone |
+| `[data-forma-working] > .a2ui-surface > .a2ui-surface-label::after` | The sign that a request of the page is on its way: a line of two pixels along the top of each frame in the place of a [`conversation`](#a-conversation-in-one-call), in the colour of the text. It comes after half a second, moves nothing, and holds still for a person who asked for less motion. For another sign, give this one `display: none` and write a rule of your own for `[data-forma-working]` |
 
 **If your page has a reset**, such as `* { padding: 0; border: 0 }`, more is needed. In no layer it wins over the whole
 sheet, and fields, buttons and the frame lose their edges. Put it in a layer, and say the order of the layers before

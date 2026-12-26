@@ -303,6 +303,7 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui/e2e/text-field.spec.ts` | yes | TextField, and an agent that sends meanwhile | 3 |
 | `packages/a2ui/e2e/two-catalogs.spec.ts` | no | A screen that a model drew with two catalogs, from its first HTML to a press that sorts |  |
 | `packages/a2ui/e2e/walker.spec.ts` | no | What the walker draws for a server's components |  |
+| `packages/a2ui/e2e/working.spec.ts` | yes | The sign that a request of the page is on its way, and a browser without a network |  |
 | `packages/a2ui-data/e2e/table.spec.ts` | yes | Table and Figure of Forma Data | |
 | `e2e/agent-ui/served.test.mjs` | yes | The application that `forma-server` answers, under its policy | |
 

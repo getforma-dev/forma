@@ -21,8 +21,8 @@ export const DIFFER = [
   'text-field', 'controls',
   // Media, streams and the policy.
   'media', 'streaming', 'policy',
-  // The look, also from right to left.
-  'style', 'layout',
+  // The look, also from right to left, and the sign that a request is on its way.
+  'style', 'layout', 'working',
 ];
 
 export default defineConfig({
