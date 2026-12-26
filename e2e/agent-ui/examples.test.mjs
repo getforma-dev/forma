@@ -423,16 +423,16 @@ test('on a phone with text of twice the size neither example scrolls sideways', 
 const KEY = 'stand-in-key-that-opens-nothing';
 let withModel;
 /** The server of an example with a model that answers so. */
-async function serveWithModel(example, answer, pause) {
+async function serveWithModel(example, answer) {
   withModel ??= build(['forma-example-assistant/model', 'forma-example-board/model']);
   await model?.stop();
-  model = await startModel({ key: KEY, answer, pause });
+  model = await startModel({ key: KEY, answer });
   return serve(withModel[example], { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: model.origin });
 }
 /** Everything that the model was sent in the last request, in the order it stands there. */
 const told = () => model.requests.at(-1).body.messages.flatMap(({ content }) => content.map(block => block.text ?? JSON.stringify(block)));
 
-test('the assistant takes a model the way the starter does, and has it write the second screen: the application places the names and the sums, and the model is told neither', { timeout: 900_000 }, async () => {
+test('the assistant takes a model the way the starter does, and has it write the second screen: the application places the names and the sums, and the model is told their shape and no value, beside what was said in the thread', { timeout: 900_000 }, async () => {
   const drawn = JSON.stringify({ components: [
     { id: 'root', component: 'Column', children: ['title', 'lines', 'all', 'close'] },
     { id: 'title', component: 'Text', text: 'Written by the stand-in' },
@@ -459,17 +459,38 @@ test('the assistant takes a model the way the starter does, and has it write the
   await tab.page.getByRole('button', { name: 'Done' }).click();
   await tab.page.waitForFunction(() => document.querySelector('[data-a2ui-surface="year"]') === null);
   assert.equal(model.requests.length, 1, 'the press is the application\'s own');
+
+  // Later in the thread the model reads what was said, also a name and a sum in a sentence of the assistant. What is
+  // placed for it is still a shape.
+  await tab.over();
+  await tab.say('cancel the gym');
+  await tab.says('#question', QUESTION);
+  await tab.over();
+  await tab.press('Yes, cancel it');
+  await tab.heard(3);
+  await tab.over();
+  await tab.say('what does a year cost');
+  await tab.page.waitForSelector('[data-a2ui-surface="year"]');
+  await tab.over();
+  assert.equal((await tab.lines('year')).at(-2), '431.64');
+  assert.equal(model.requests.length, 2);
+  assert(told().includes('Gym is cancelled. You pay 35.97 a month now.'));
+  for (const kept of ['Films', 'Cloud storage', '167.88', '431.64']) assert(!JSON.stringify(model.requests[1].body).includes(kept), kept);
   assert(!server.output().includes(KEY));
   assert.deepEqual(person.problems, []);
   await person.context.close();
   await server.stop();
 });
 
-test('the board with a model draws with both catalogs under the question, from what the application placed: the model is told no cell and no number, and an answer that stays wrong leaves the page as it was', { timeout: 900_000 }, async () => {
+test('the board with a model draws with both catalogs under the question, from what the application placed: the model is told no cell and no number, and an answer never stands under a later question, and one that stays wrong leaves the board as it was', { timeout: 900_000 }, async () => {
   // A model that writes a row itself, each time it is asked.
   const wrong = JSON.stringify({ components: [{ id: 'root', component: 'Table', title: 'Mine', data: { columns: [{ key: 'station', label: 'Station' }], rows: 'all of them' } }] });
   let isWrong = false;
-  const server = await serveWithModel('board', () => ({ input: isWrong ? wrong : BOARD_ANSWER }));
+  let held; // what the model waits for before it says anything
+  const server = await serveWithModel('board', async () => {
+    await held;
+    return { input: isWrong ? wrong : BOARD_ANSWER };
+  });
   const person = await visitor(server);
   const tab = await person.open();
   const { page } = tab;
@@ -521,23 +542,44 @@ test('the board with a model draws with both catalogs under the question, from w
   };
   isKept(body);
 
-  // An answer that stays wrong: asked again twice, then the person is told. The answer before and the board stay.
-  isWrong = true;
-  const before = await tab.lines('answer');
-  await tab.say('and which are full');
-  await page.waitForFunction(() => document.querySelector('#notice').textContent.startsWith('The assistant could not finish.'));
-  assert.equal(model.requests.length, 4);
-  for (const { body } of model.requests) isKept(body);
-  assert.deepEqual([await tab.lines('answer'), await tab.lines('board')], [before, board]);
-  assert.equal(await page.locator('#words').inputValue(), 'and which are full');
-
   // Loaded again: the board is in the first response, and the answer comes with the thread to the place under the question.
+  const before = await tab.lines('answer');
   await tab.reload();
   await answer.locator('tbody tr').first().waitFor();
   assert.deepEqual(await tab.lines('answer'), before);
   // And in the width of a telephone nothing scrolls sideways but the table itself.
+  const wide = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await page.setViewportSize(wide);
+  await tab.over();
+
+  // The next question: the answer to the one before is gone while the model has not said a word yet.
+  isWrong = true;
+  const { promise, resolve: release } = Promise.withResolvers();
+  held = promise;
+  await tab.say('and which are full');
+  await answer.waitFor({ state: 'detached' });
+  await tab.says('#working', 'The assistant is working on it.');
+  assert.deepEqual(await tab.said(), ['where do I take bicycles first', 'and which are full']);
+  // And its own answer stays wrong: asked again twice, then the person is told. No answer stands there, and the board stays.
+  release();
+  await page.waitForFunction(() => document.querySelector('#notice').textContent.startsWith('The assistant could not finish.'));
+  assert.equal(model.requests.length, 4);
+  for (const { body } of model.requests) isKept(body);
+  assert.deepEqual([await answer.count(), await tab.lines('board')], [0, board]);
+  assert.equal(await page.locator('#words').inputValue(), 'and which are full');
+
+  // It does not come back with the thread either, and the next question that is answered has its answer there.
+  await tab.over();
+  await tab.reload();
+  await tab.over();
+  assert.equal(await answer.count(), 0);
+  isWrong = false;
+  await tab.say('where do I take bicycles first');
+  await answer.locator('tbody tr').first().waitFor();
+  await tab.over();
+  assert.deepEqual(await tab.lines('answer'), before);
   assert(!server.output().includes(KEY));
   assert.deepEqual(person.problems, []);
   await person.context.close();

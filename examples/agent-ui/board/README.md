@@ -63,5 +63,6 @@ draws with both catalogs on one small screen, under the question: a heading and 
 /app/empty: Dataset, "Stations in order: the first one has the fewest bicycles". 5 of 36 rows. "Station" (text), "Bicycles" (number, ascending)
 ```
 
-An answer that is not valid goes back to the model twice. After that the person is told that the assistant could not
-finish, and the page is as it was before the question.
+There is one answer on the page, and it belongs to the last question: a new question takes it away before the model is
+asked. An answer that is not valid goes back to the model twice. After that the person is told that the assistant could
+not finish. The board is as it was, and no answer stands under the question.

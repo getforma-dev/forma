@@ -177,6 +177,12 @@ async fn answer(turn: &mut Turn<'_, Board>, store: &Store, model: &crate::model:
         let drawing = drawing.with_figure("bikes", "Bicycles at all stations now", &bikes);
         tables.iter().fold(drawing, |drawing, (name, sentence, table)| drawing.with_dataset(*name, sentence, table))
     };
+    // The place of the answer is under all that was said. So the answer to the question before goes first: it would
+    // stand under this question while the model works, and stay there if the model fails.
+    turn.show().await?;
+    if turn.shown().surface("answer").is_some() {
+        turn.remove("answer").await?;
+    }
     model.draw(turn, "answer", place).await
 }
 

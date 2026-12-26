@@ -141,7 +141,8 @@ async fn year(turn: &mut Turn<'_, Assistant>, assistant: &Assistant) -> Result<(
     let (lines, all) = costs(&turn.state);
     #[cfg(feature = "model")]
     if let Some(model) = &assistant.model {
-        // The application places the names and the sums. The model is told that they are there, and none of them.
+        // The application places the names and the sums. The model is told the shape of these, and no value. What was
+        // said in the thread it does read, also the sentences of this file that name a subscription or a sum.
         let lines: Vec<Value> = lines.iter().map(|(name, year)| json!({ "name": name, "year": year })).collect();
         let placed = json!({ "subscriptions": lines, "all_of_them": all });
         return model.draw(turn, "year", |drawing| drawing.with_data(placed)).await;

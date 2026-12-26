@@ -56,4 +56,6 @@ thread has it, and the page asks the server for the rest.
 step for each line that you type into the terminal of the server, so you can try each of them by hand.
 
 With `ANTHROPIC_API_KEY` and `--features model`, a model writes the second screen in place of `parts`, as in the
-starter. The application places the names and the sums, and the model only says where they stand: it is told neither.
+starter. The application places the names and the sums, and the model only says where they stand: it is told the shape of
+these, and no value. What was said in the thread it does read, and "Gym is cancelled. You pay 35.97 a month now." is
+part of that.

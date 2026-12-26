@@ -53,7 +53,7 @@ export const BOARD_ANSWER = JSON.stringify({ components: [
 ] });
 
 /**
- * Starts the stand-in. `answer(body, requests)` says what the model does with one request: `{ input }` is the JSON text
+ * Starts the stand-in. `answer(body, requests)` says what the model does with one request, at once or as a promise: `{ input }` is the JSON text
  * of the tool's arguments, `{ stopReason }` another end than `tool_use`, `{ crlf: true }` the other line end that a
  * stream may have, and `{ status, error, headers }` a refusal of the request. `{ failWith }` is what happens after the
  * arguments: an `error` event, `closed` for a stream that ends there, or `silence` for one that stays open and says
@@ -73,7 +73,7 @@ export async function startModel({ key, answer, pause = 2 }) {
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     requests.push({ headers: request.headers, body });
     if (request.headers['x-api-key'] !== key) return refuse(401, 'authentication_error', 'invalid x-api-key');
-    const does = answer(body, requests);
+    const does = await answer(body, requests);
     if (does.status) return refuse(does.status, does.error, 'The request was refused.', does.headers);
     if (does.silent) return;
     response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });

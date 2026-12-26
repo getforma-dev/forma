@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D62, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D63, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -2307,11 +2307,11 @@ The cost if it is wrong is a fifth name in the inventories. A feature of `forma-
 
 ### 9.6 What people copy (FORMA-626)
 
-**D62. The starter and the two examples are a page and a script, and the build is silent about them (FORMA-626).** Whoever starts, copies one of the three. So they are written as the guides say, and nothing in them does by hand what a package does.
+**D63. The starter and the two examples are a page and a script, and the build is silent about them (FORMA-626).** Whoever starts, copies one of the three. So they are written as the guides say, and nothing in them does by hand what a package does.
 
 - **The page has what the server draws and sends no line of itself.** Its form is plain HTML with a button that is sent disabled, and the script, an entry with `ssr: false`, enables it. None of the three has an island, because only the agent's surface is live.
 - **The early warning of the build for agent UI code begins at 97 % of the limit**, 66,445 of 68,500 bytes, and at the same share of a limit that an application sets. It began at nine tenths, 61,650. The page of the guides has about 65,000 by itself, so the warning named nothing that its author could change. Every other metric warns from nine tenths on, and no limit moved.
-- **With a model, the board draws with both catalogs** (D59). The board itself stays the store's, and a model answers under the question, bound to figures and tables that the application placed. It is told no cell. What is pressed on the board does not reach the model.
+- **With a model, the board draws with both catalogs** (D59). The board itself stays the store's, and a model answers under the question, bound to figures and tables that the application placed. It is told no cell. What is pressed on the board does not reach the model. The answer to one question leaves the page when the next is asked, so it never stands under a question that it does not answer, also when the model fails.
 - Cost if wrong: a route hears of its limit 2,055 bytes before it, and not 6,850.
 
 ## 10. Seams for tickets that own no module above
