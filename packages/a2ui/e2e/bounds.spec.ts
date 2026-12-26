@@ -10,9 +10,6 @@ declare const rig: Rig;
 /** Rows of the outer list. With the root they nearly fill the 10,000 nodes of a surface. */
 const ROWS = 9998;
 
-// A bound is a count and no time. Firefox and WebKit draw the largest of these more slowly than the half minute of a test.
-test.beforeEach(({ browserName }) => { test.slow(browserName !== 'chromium'); });
-
 test.describe('what every row of a template asks for again has a bound on the sum', () => {
   test('the rows of a list in a setting: beside a choice of 9,000 options, one of 9,996 with 1,000 each is drawn whole, and nine more when the large one has left', async ({ page }) => {
     const seen = await page.evaluate(async rows => {
@@ -257,6 +254,47 @@ test.describe('what every row of a template asks for again has a bound on the su
     }, ROWS);
     expect(seen).toEqual([ROWS, [['EXPRESSION_ERROR', 'row', 'error', 'message']]]);
   });
+});
+
+test('a radio button has no name while its drawing is put together outside the document, and the name of its group once that is done', async ({ page }) => {
+  const seen = await page.evaluate(async () => {
+    const { messages } = rig;
+    // WebKit looks at every node around a radio button that has a name, each time the button, or something that holds it,
+    // is put into something outside the document. So that is counted here, and no time.
+    const NAMED = 'input[type=radio][name]:not([name=""])';
+    let moved = 0;
+    const named = (node: unknown): number => (node instanceof Element || node instanceof DocumentFragment ? node.querySelectorAll(NAMED).length + Number(node instanceof Element && node.matches(NAMED)) : 0);
+    const puts: [object, string[]][] = [[Node.prototype, ['appendChild', 'insertBefore', 'replaceChild']], [Element.prototype, ['append', 'prepend', 'before', 'after', 'replaceWith', 'replaceChildren']], [DocumentFragment.prototype, ['append', 'prepend', 'replaceChildren']]];
+    for (const [owner, methods] of puts) for (const method of methods) {
+      const put = Reflect.get(owner, method) as (this: Node, ...nodes: unknown[]) => unknown;
+      Reflect.set(owner, method, function (this: Node, ...nodes: unknown[]) {
+        if (!this.isConnected) for (const node of nodes) moved += named(node);
+        return put.apply(this, nodes);
+      });
+    }
+    const options = (count: number): object[] => Array.from({ length: count }, (_, index) => ({ label: `${index}`, value: `${index}` }));
+    const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { rows: [0, 0, 0] }, components: [
+      { id: 'root', component: 'Column', children: ['several', 'list'] }, { id: 'several', component: 'ChoicePicker', label: 'Several', variant: 'multipleSelection', options: options(5), value: [] },
+      { id: 'list', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'ChoicePicker', label: 'One', options: options(40), value: [] }] });
+    /** For each choice: how many buttons it has, and whether each has the one name of the group, which no other group has. */
+    const groups = (): unknown[] => {
+      const all = set.findAll('.a2ui-choice').map(choice => [...choice.querySelectorAll('input')].map(({ name }) => name));
+      return [all.map(names => names.length), all.every(names => names[0] !== '' && names.every(name => name === names[0])), new Set(all.map(names => names[0])).size];
+    };
+    await null;
+    const steps: unknown[] = [groups(), moved];
+    // More rows, and more options in those that are there.
+    set.send(messages.data('/rows', [0, 0, 0, 0, 0]), messages.components([{ id: 'row', component: 'ChoicePicker', label: 'One', options: options(60), value: [] }]));
+    await null;
+    steps.push(groups(), moved);
+    // The browser holds the buttons of one name to one choice.
+    const [first, second] = set.findAll('.a2ui-choice')[1]!.querySelectorAll('input');
+    first!.checked = true;
+    second!.checked = true;
+    steps.push(first!.checked, set.codes());
+    return steps;
+  });
+  expect(seen).toEqual([[[5, 40, 40, 40], true, 4], 0, [[5, 60, 60, 60, 60, 60], true, 6], 0, false, []]);
 });
 
 test.describe('a path and an id are repeated by every row, and one of more than 1,024 characters is not drawn', () => {

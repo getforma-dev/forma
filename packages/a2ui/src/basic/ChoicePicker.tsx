@@ -1,5 +1,6 @@
 import { createList, createShow, h } from '@getforma/core';
 import type { ChoicePickerDerive, ChoicePickerHandlers, ChoicePickerProps } from '../generated/basic-props';
+import { nameLater } from '../renderer/element';
 import { counted } from './choice-values';
 import { calledBy } from './words';
 
@@ -11,7 +12,7 @@ export function ChoicePicker(props: ChoicePickerProps) {
       <div class="a2ui-options">
         {createList(() => props.options, option => option.value, option => (
           <label hidden={() => option.hidden}>
-            <input type={() => props.type} name={props.domId} data-key={() => option.value} checked={() => option.chosen} />
+            <input type={() => props.type} name={props.domId} data-key={() => option.value} checked={() => option.chosen} ref={nameLater} />
             <span>{() => option.label}</span>
           </label> as HTMLElement
         ))}
