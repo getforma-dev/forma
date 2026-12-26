@@ -26,14 +26,15 @@ export const derive: SliderDerive = {
 };
 export const on: SliderHandlers = {
   // At an arrow key Firefox moves a slider without steps by a whole number, which in a short range is from one end to the
-  // other. So the page moves it: by a hundredth of the range as Chromium does, and from right to left the other way.
+  // other. So the page moves it: by a hundredth of the range as Chromium does, and from right to left the other way. Every
+  // other key is the browser's own: the larger step of Page Up, and an arrow with Alt or Command, which goes back a page.
   keydown({ event, props, set }) {
-    const { key, target } = event as KeyboardEvent;
+    const { key, target, altKey, ctrlKey, metaKey } = event as KeyboardEvent;
     const field = target as HTMLInputElement;
     const { min, max } = props;
-    const way = /Up|Right/.test(key) ? 1 : /Down|Left/.test(key) ? -1 : 0;
+    const way = /^Arrow(Up|Right)$/.test(key) ? 1 : /^Arrow(Down|Left)$/.test(key) ? -1 : 0;
     // A range without a length has nowhere to go, and at an end nothing is written, as when the browser moves it.
-    if (way === 0 || props.step !== 'any' || !(max > min)) return;
+    if (way === 0 || altKey || ctrlKey || metaKey || props.step !== 'any' || !(max > min)) return;
     event.preventDefault();
     const to = Math.min(Math.max(field.valueAsNumber + (way * (/t$/.test(key) && field.matches(':dir(rtl)') ? -1 : 1) * (max - min)) / 100, min), max);
     if (to !== field.valueAsNumber) set('value', numberAt(props, to));

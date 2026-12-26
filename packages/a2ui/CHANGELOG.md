@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 - Firefox: a date or a time that a person was typing was written over by an update of the agent, and the field was judged as if they had left it. And when they took one part out to type another, the month, the year and the time were emptied with it. Both are kept now, as in Chromium and Safari.
-- Firefox: a Slider without steps could only be set to its two ends with the arrow keys when its range was short, such as zero to one. An arrow key moves it by a hundredth of the range in every browser, and from right to left the other way.
+- Firefox: a Slider without steps could only be set to its two ends with the arrow keys when its range was short, such as zero to one. An arrow key moves it by a hundredth of the range in every browser, and from right to left the other way. Every other key, and an arrow with Alt, Control or Command, stays the browser's.
 - Firefox: on a page from right to left, a sentence of the package in English had its full stop at the wrong end: that a film is not there, that a part is missing, that an answer is awaited, how many options a filter leaves. A sentence whose language runs the other way than the page reads in its own direction now.
 - Safari: the Tab key went past the options of a ChoicePicker with one choice while its filter hid the chosen one. It finds the first option that is there.
 - Safari: a press on the label of a Slider without a number wrote the middle of its range, as if the slider itself had been pressed. It writes nothing.

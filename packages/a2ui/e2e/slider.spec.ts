@@ -3,6 +3,8 @@ import type { Page } from '@playwright/test';
 import { at, data, draw, expect, model, reports, send, test, text, type Body } from './support/page.js';
 import { spoken, watch, written } from './support/basic.js';
 import { pressGivesFocus } from './support/engine.js';
+/** Whether the page kept each key from the browser. */
+declare global { var prevented: boolean[] }
 
 const slider = (more: Body = {}): Body => ({ id: 'level', component: 'Slider', label: 'Level', max: 100, value: at('/level'), ...more });
 const start = (page: Page, more: Body = {}, level: unknown = 0): Promise<void> => draw(page, [{ id: 'root', component: 'Column', children: ['level', 'copy'] }, slider(more), text('copy', at('/level'))], { level });
@@ -82,6 +84,26 @@ test('without steps an arrow key moves it by a hundredth of the range, however s
   await written(page);
   for (const key of ['ArrowLeft', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) await page.keyboard.press(key);
   expect(await written(page)).toEqual([0.1, 0.2, 0.1, 0.2, 0.1]);
+});
+
+test('without steps every key but the four arrows by themselves is left to the browser', async ({ page, browserName }) => {
+  await start(page, {}, 50);
+  await page.evaluate(() => { globalThis.prevented = []; document.addEventListener('keydown', ({ defaultPrevented }) => globalThis.prevented.push(defaultPrevented)); });
+  await watch(page, '/level');
+  await page.getByRole('slider').focus();
+  // Ten hundredths in every browser.
+  for (const key of ['PageUp', 'PageDown', 'PageDown', 'PageUp']) await page.keyboard.press(key);
+  expect(await written(page)).toEqual([60, 50, 40, 50]);
+  // The sound of the machine, whose keys have the names of a way too.
+  for (const key of ['AudioVolumeUp', 'AudioVolumeDown']) await page.keyboard.press(key);
+  expect(await written(page)).toEqual([]);
+  // An arrow with one of these is a command, such as a page back. Chromium and WebKit move a slider by it as well.
+  for (const key of ['Alt+ArrowLeft', 'Alt+ArrowRight', 'Control+ArrowLeft', 'Control+ArrowRight', 'Meta+ArrowLeft', 'Meta+ArrowRight']) await page.keyboard.press(key);
+  expect(await written(page)).toEqual(browserName === 'firefox' ? [] : [49, 50, 49, 50, 49, 50]);
+  expect(await page.evaluate(() => globalThis.prevented.includes(true))).toBe(false);
+  // With the Shift key it is an arrow like any other.
+  await page.keyboard.press('Shift+ArrowRight');
+  expect([await written(page), await page.evaluate(() => globalThis.prevented.at(-1))]).toEqual([[51], true]);
 });
 
 test('steps that no decimal number has: the arrow keys reach each of them, the end too, and the reader hears the number beside it', async ({ page }) => {
