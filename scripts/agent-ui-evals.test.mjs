@@ -46,18 +46,21 @@ test('a page in English writes the texts that the reader of the evaluation is he
   assert.ok(texts.length > 30);
 });
 
-test('the requests are thirty: ten of the study, ten for the Basic Catalog, ten for an application, half of the new ones held back', () => {
+test('the requests are forty: ten of the study, fifteen for the Basic Catalog, fifteen for an application, the ten newest held back', () => {
   const requests = json(resolve(ROOT, 'evals/agent-ui/requests.json'));
   const count = holds => requests.filter(holds).length;
-  assert.equal(requests.length, 30);
-  assert.equal(new Set(requests.map(({ id }) => id)).size, 30);
-  assert.deepEqual(['study', 'basic', 'application'].map(kind => count(request => request.kind === kind)), [10, 10, 10]);
+  assert.equal(requests.length, 40);
+  assert.equal(new Set(requests.map(({ id }) => id)).size, 40);
+  assert.deepEqual(['study', 'basic', 'application'].map(kind => count(request => request.kind === kind)), [10, 15, 15]);
   // The study's are in its words, and open: their answers of 2026-12-23 are in the repository.
   const study = new Map(json(resolve(ROOT, 'spec/agent-ui/corpus/model/requests.json')).map(({ id, ask }) => [id, ask]));
   for (const { id, ask, held } of requests.filter(({ kind }) => kind === 'study')) assert.deepEqual([ask, held], [study.get(id), false], id);
-  assert.deepEqual(['basic', 'application'].map(kind => count(request => request.kind === kind && request.held)), [5, 5]);
-  assert.ok(count(({ shown }) => shown !== undefined) >= 8, 'eight change a screen that is up');
-  assert.ok(count(({ data }) => data !== undefined) >= 8, 'eight have data that the application places');
+  // The ten that were held back for the first evaluation are open. The ten written after it took their place (FORMA-602).
+  const held = requests.filter(({ held }) => held).map(({ id }) => id);
+  assert.deepEqual(held, ['n11', 'n12', 'n13', 'n14', 'n15', 'w11', 'w12', 'w13', 'w14', 'w15']);
+  assert.ok(count(({ shown }) => shown !== undefined) >= 12, 'twelve change a screen that is up');
+  assert.ok(count(({ data }) => data !== undefined) >= 14, 'fourteen have data that the application places');
+  assert.ok(count(({ shown, held }) => held && shown !== undefined) >= 4 && count(({ data, held }) => held && data !== undefined) >= 5, 'of those that are held back too');
   // Each is owed something, in the four checks there are.
   const kinds = check => Object.keys(check).filter(key => ['reads', 'lacks', 'control', 'either'].includes(key));
   for (const { id, owed } of requests) {
