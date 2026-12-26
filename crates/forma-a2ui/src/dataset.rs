@@ -105,7 +105,9 @@ impl Column {
         Self::new(key, label, Kind::Text)
     }
 
-    /// A column of numbers.
+    /// A column of numbers. A page writes each with every decimal that its record has, up to 15 digits, so round what
+    /// you worked out before. Whole numbers are exact up to 2^53, which is 9,007,199,254,740,992: a page and a server
+    /// read a number as JavaScript does, and a larger one is its neighbour there. Give such a number as a text.
     pub fn number(key: impl Into<String>, label: impl Into<String>) -> Self {
         Self::new(key, label, Kind::Number)
     }
@@ -116,6 +118,9 @@ impl Column {
     }
 
     /// For numbers: a currency code such as `EUR`, `percent`, where 96.2 means 96.2 %, or a short unit such as `kg`.
+    ///
+    /// A currency is one that the browser knows by its three capitals. Its amounts are rounded to its own decimals,
+    /// two for `EUR`. Any other three capitals, such as `TEU`, are a unit like `kg`.
     #[must_use]
     pub fn unit(mut self, unit: impl Into<String>) -> Self {
         self.unit = Some(unit.into());
@@ -463,7 +468,7 @@ impl Dataset {
     ///
     /// - There is no such column, it is the first one, or it holds no numbers.
     /// - Its unit is `percent`: a share of shares says nothing.
-    /// - A record has no value there or a negative one, or the sum is 0. That a column holds averages cannot be seen.
+    /// - A record has no value there or a negative one, or the sum is 0 or has no end. That a column holds averages cannot be seen.
     /// - [`Dataset::total`] said that there are more records than these.
     pub fn share_of(
         mut self,
@@ -517,6 +522,11 @@ impl Dataset {
             }
         }
         let sum: f64 = values.iter().sum();
+        if !sum.is_finite() {
+            return Err(DatasetError::new(format!(
+                "the sum of {column:?} is more than a number can hold, so no part of it is known"
+            )));
+        }
         if sum == 0.0 && !values.is_empty() {
             return Err(DatasetError::new(format!(
                 "the sum of {column:?} is 0, and nothing is a part of that"
@@ -638,7 +648,8 @@ impl Dataset {
         placed.insert("columns".to_owned(), columns.collect());
         placed.insert("rows".to_owned(), rows.collect());
         let total = self.total.unwrap_or(0).max(self.rows.len());
-        if total > self.first {
+        // Against the rows that are placed, and not against the cut: a query with a limit gives fewer than either.
+        if total > self.first.min(self.rows.len()) {
             placed.insert("total".to_owned(), json!(total));
         }
         if let Some(as_of) = &self.as_of {

@@ -285,6 +285,21 @@ fn a_share_is_of_all_records_and_stands_before_the_other_numbers() {
         refusal(nothing.expect("a table").share_of("parcels", "Share")),
         r#"the sum of "parcels" is 0, and nothing is a part of that"#
     );
+    // Each is a number, and their sum is none: every share would be 0.
+    let endless = Dataset::from_records(
+        [
+            Column::text("depot", "Depot"),
+            Column::number("parcels", "Parcels"),
+        ],
+        [
+            json!({ "depot": "Quay", "parcels": 1e308 }),
+            json!({ "depot": "Pier", "parcels": 1e308 }),
+        ],
+    );
+    assert_eq!(
+        refusal(endless.expect("a table").share_of("parcels", "Share")),
+        r#"the sum of "parcels" is more than a number can hold, so no part of it is known"#
+    );
     // No records are no sum to be wrong about.
     let none = Dataset::from_records(
         [
@@ -345,6 +360,16 @@ fn a_table_is_cut_when_it_is_placed_and_says_how_many_rows_there_are() {
     // What a query with a limit returned: the table says how many there are.
     let part = table.clone().total(12_400).expect("a total").placed();
     assert_eq!((rows(&part), &part["total"]), (Some(200), &json!(12_400)));
+    // Fewer than the cut, which is what a limit of 100 gives: a part is a part whatever the cut is.
+    let limited = |count: usize, total: usize| {
+        let table = Dataset::from_records(columns(), records(count)).expect("a table");
+        let placed = table.total(total).expect("a total").placed();
+        (rows(&placed), placed.get("total").cloned())
+    };
+    assert_eq!(limited(100, 150), (Some(100), Some(json!(150))));
+    assert_eq!(limited(50, 201), (Some(50), Some(json!(201))));
+    assert_eq!(limited(0, 150), (Some(0), Some(json!(150))));
+    assert_eq!(limited(100, 100), (Some(100), None));
     let whole = table
         .clone()
         .first(300)
