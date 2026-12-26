@@ -8,6 +8,13 @@ own 0.x line. It is not part of the coordinated Forma release. The server side f
 Rust is [`forma-ag-ui`](../../crates/forma-ag-ui/README.md). The examples of the two
 pages are one application.
 
+**Start with a conversation, if the agent draws into your page.** One call holds it:
+[`conversation` of `@getforma/a2ui/conversation`](../a2ui/README.md#a-conversation-in-one-call). It makes the client of
+this package and sends every request itself, so that nothing goes out while a run is open or a question waits, and it
+tells the person what became of each thing. This package is what it stands on: the reader of the stream, its checks and
+the store. Use it by itself for a page that talks with an agent in words, as below. `talk.client` of a conversation is
+the client of this file, with the same store, selectors and tools.
+
 | Entry | What it is |
 |---|---|
 | `@getforma/ag-ui` | The stream reader, its checks and the run store |

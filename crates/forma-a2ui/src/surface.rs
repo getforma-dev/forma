@@ -328,6 +328,38 @@ impl Surface {
     }
 }
 
+impl Surface {
+    /// A surface as a validator holds it: what a thread sent of it, message by message. `data` stands in place
+    /// of the data that was sent, where the page returned what it has now. `None` when it cannot be made, and
+    /// whoever asked then paints in full.
+    #[cfg(feature = "agui")]
+    pub(crate) fn recalled(
+        id: &str,
+        held: &SurfaceState,
+        catalogs: &[Arc<Catalog>],
+        data: Option<Value>,
+    ) -> Option<Self> {
+        let mut made = creation(id, held);
+        if let Some(data) = data {
+            made["createSurface"]["dataModel"] = data;
+        }
+        // The surface's own catalog comes first.
+        let mut ordered = catalogs.to_vec();
+        ordered.sort_by_key(|catalog| Some(catalog.id()) != held.catalog_id());
+        let mut page = Validator::new(ordered.clone(), ValidationConfig::outgoing());
+        page.check(&made).ok()?;
+        let mut components: Vec<String> = held.component_ids().map(str::to_owned).collect();
+        components.sort_unstable();
+        Some(Self {
+            id: id.to_owned(),
+            catalogs: ordered,
+            send_data_model: held.sends_data_model(),
+            components,
+            page,
+        })
+    }
+}
+
 pub(crate) fn message(kind: &str, body: Value) -> Value {
     json!({ "version": PROTOCOL_VERSION, kind: body })
 }

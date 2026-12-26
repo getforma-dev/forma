@@ -39,7 +39,7 @@ pub use self::audit::{
     ToolOutcome, ToolUse,
 };
 #[cfg(feature = "axum")]
-pub use self::axum::{Owner, RunEndpoint, RunRequest};
+pub use self::axum::{Owner, RunEndpoint, RunRequest, ThreadRequest};
 #[cfg(feature = "axum")]
 pub use channel::{Canceller, ChannelError, ChannelSink, RunStream};
 pub use generated::{check, schema, types};
@@ -51,10 +51,12 @@ pub use patch::count_values;
 pub use record::{ThreadSink, ThreadSinkError};
 pub use run::{MetaValue, Run, RunError, RunIds, Sink, RUN_ABANDONED};
 pub use sequence::{SequenceError, Sequencer};
-pub use store::{Entry, MemoryThreadStore, Origin, StoreError, Stored, Thread, ThreadStore};
+pub use store::{
+    Entry, MemoryThreadStore, NoThreadStore, Origin, StoreError, Stored, Thread, ThreadStore,
+};
 pub use trust::{
     reads_as, result_reads_as, Admitted, DefaultTrustPolicy, Dropped, DroppedKind, TrustPolicy,
-    TrustedInput, INPUT_DROPPED, NO_RESULT,
+    TrustedInput, Unreadable, INPUT_DROPPED, NO_RESULT,
 };
 
 /// The protocol version this crate implements and declares.

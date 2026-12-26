@@ -175,7 +175,7 @@ test('@getforma/ag-ui/forma reaches @getforma/core and nothing else, and is the 
   assert.deepEqual(sources.filter(name => /from ['"]@getforma\/core/.test(readFileSync(join(directory, 'src', name), 'utf8'))), ['forma.ts']);
 });
 
-test('@getforma/a2ui/ag-ui and ./approvals reach @getforma/core and nothing else at run time, and are the only entries that name @getforma/ag-ui', async () => {
+test('@getforma/a2ui/ag-ui and ./approvals reach @getforma/core and nothing else at run time, and only ./conversation loads @getforma/ag-ui', async () => {
   const directory = resolve(ROOT, 'packages/a2ui');
   assert.deepEqual(await outsideImports('dist/ag-ui.js', directory), ['@getforma/core']);
   assert.deepEqual([...new Set(await outsideImports('dist/approvals.js', directory))], ['@getforma/core']);
@@ -184,14 +184,26 @@ test('@getforma/a2ui/ag-ui and ./approvals reach @getforma/core and nothing else
   const names = Object.keys(JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).exports).filter(entry => !/\.(css|json)$/.test(entry)).map(entry => entry.slice(2) || 'index');
   assert(names.length > 4);
   const naming = names.filter(name => [...outsideTypes(join(directory, `dist/${name}.d.ts`)), readFileSync(join(directory, `dist/${name}.js`), 'utf8')].some(text => text.includes('@getforma/ag-ui')));
-  assert.deepEqual(naming, ['ag-ui', 'approvals']);
+  assert.deepEqual(naming, ['ag-ui', 'approvals', 'conversation']);
+  // One entry holds a conversation, and so has the client: it loads @getforma/ag-ui, and nothing else of the package does.
+  assert.deepEqual([...new Set(await outsideImports('dist/conversation.js', directory))].sort(), ['@getforma/ag-ui', '@getforma/core']);
+  for (const name of names.filter(name => name !== 'conversation')) assert(!(await outsideImports(`dist/${name}.js`, directory)).some(from => from.startsWith('@getforma/ag-ui')), name);
   const sources = readdirSync(join(directory, 'src'), { recursive: true }).map(String).filter(name => /\.tsx?$/.test(name));
   const code = sources.map(name => [name, readFileSync(join(directory, 'src', name), 'utf8')]);
-  assert.deepEqual(code.filter(([, text]) => /from ['"]@getforma\/ag-ui/.test(text)).map(([name]) => name).sort(), ['approvals/forms.ts', 'bridge/carriage.ts', 'bridge/index.ts']);
-  assert.deepEqual(code.filter(([, text]) => /^(?!import type ).*from ['"]@getforma\/ag-ui/m.test(text)), []);
+  const CONVERSATION = ['conversation/index.ts', 'conversation/person.ts', 'conversation/tools.ts'];
+  assert.deepEqual(code.filter(([, text]) => /from ['"]@getforma\/ag-ui/.test(text)).map(([name]) => name).sort(), ['approvals/forms.ts', 'bridge/carriage.ts', 'bridge/index.ts', ...CONVERSATION]);
+  // At run time, and not for its types alone: the files of the one entry, and no other.
+  assert.deepEqual(code.filter(([, text]) => /^(?!import type ).*from ['"]@getforma\/ag-ui/m.test(text)).map(([name]) => name).sort(), CONVERSATION);
+  // And nothing imports that entry or its files, so no other entry can come to load the client through it.
+  const importers = code.filter(([name, text]) => !name.startsWith('conversation') && /from '[^']*\/conversation(\/[\w-]+)?\.js'/.test(text)).map(([name]) => name);
+  assert.deepEqual(importers, []);
+  assert.deepEqual(code.filter(([name]) => name === 'conversation.ts').flatMap(([, text]) => [...text.matchAll(/from '([^']+)'/g)].map(match => match[1])).sort(), CONVERSATION.map(name => `./${name.replace('.ts', '.js')}`));
   // The bridge works with the engine alone, so it knows neither what draws nor any catalog.
   const reached = folder => code.filter(([name]) => name.startsWith(folder)).flatMap(([, text]) => [...text.matchAll(/from '([^']+)'/g)].map(match => match[1]));
   assert.deepEqual(reached('bridge/').filter(from => !/^(\.|\.\.\/engine|\.\.\/generated|(\.\.\/){3}shared)\/[\w-]+\.js$|^@getforma\/(core|ag-ui)$/.test(from)), []);
+  // The conversation holds the engine, the bridge and what draws, and knows no catalog: the page gives it its own.
+  assert(reached('conversation/').length > 8);
+  assert.deepEqual(reached('conversation/').filter(from => !/^(\.|\.\.\/adopt|\.\.\/bridge|\.\.\/engine|\.\.\/renderer)\/[\w-]+\.js$|^@getforma\/ag-ui$/.test(from)), []);
   // The forms for an agent's questions draw, with whatever catalog the page gives them. They know neither the bridge nor a catalog.
   assert(reached('approvals/').length > 4);
   assert.deepEqual(reached('approvals/').filter(from => !/^(\.|\.\.\/engine|\.\.\/generated|\.\.\/renderer)\/[\w-]+\.js$|^@getforma\/(core|ag-ui)$/.test(from)), []);

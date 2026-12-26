@@ -29,7 +29,7 @@ export const DEVELOPMENT_ENTRIES = Object.freeze(['./testing', './inspector', '.
  * Page entries that most pages do not have, with what each may add to the page that has everything else, gzip. They are
  * no part of the total, so that the ceiling says what it costs to draw what an agent sends.
  */
-export const ADDED_ENTRIES = Object.freeze({ '@getforma/a2ui/approvals': 4_700, '@getforma/a2ui/adopt': 2_000, '@getforma/a2ui-data': 3_500 });
+export const ADDED_ENTRIES = Object.freeze({ '@getforma/a2ui/approvals': 4_700, '@getforma/a2ui/adopt': 2_000, '@getforma/a2ui/conversation': 2_800, '@getforma/a2ui-data': 3_500 });
 /** Of the development entries, the ones a build runs in Node. A page that reaches one must not bundle. */
 export const NODE_ENTRIES = Object.freeze(['./define', './build']);
 /** What a build reads and hands to a server. No page may download it, so it has no size here. */

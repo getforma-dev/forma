@@ -556,6 +556,41 @@ pub fn reads_as<T: DeserializeOwned>(value: &Value) -> bool {
     T::deserialize(value).is_ok()
 }
 
+/// A stored state is of a shape that this version of the application cannot read,
+/// such as one of a later release after a rollback. **It is not an empty state**: a
+/// run that started from an empty one would save over the real one. As a
+/// [`Rejection`] it is an HTTP 500 with the code `STATE_UNREADABLE`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unreadable;
+
+impl fmt::Display for Unreadable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a stored state is of a shape that this version cannot read")
+    }
+}
+
+impl std::error::Error for Unreadable {}
+
+impl From<Unreadable> for Rejection {
+    fn from(_: Unreadable) -> Self {
+        Self::StateUnreadable
+    }
+}
+
+/// The state that a thread has, and the default if no run has left any. A run that sets none leaves the
+/// empty object that it started from, which is no state either.
+pub(crate) fn read_state<S: DeserializeOwned + Default>(
+    stored: Option<&Value>,
+) -> Result<S, Unreadable> {
+    let Some(state) = stored else {
+        return Ok(S::default());
+    };
+    S::deserialize(state).or_else(|_| match state {
+        Value::Object(none) if none.is_empty() => Ok(S::default()),
+        _ => Err(Unreadable),
+    })
+}
+
 /// Whether the content of a tool result is text that reads as a `T` in JSON. A
 /// check for [`allow_page_tool`](DefaultTrustPolicy::allow_page_tool).
 ///
@@ -596,6 +631,8 @@ pub struct TrustedInput {
     pub(crate) last_state: Option<Value>,
     /// Whether the page has all that was said, by a run that came to its end.
     pub(crate) page_is_current: bool,
+    /// Whether the state is the server's, which no page has.
+    pub(crate) state_is_servers: bool,
     /// Where its run is on record, if the endpoint has an audit log.
     pub(crate) audit: Option<RunAudit>,
 }
@@ -723,10 +760,13 @@ impl TrustedInput {
     /// Not when it missed a run, or another tab had one, or the last run stopped
     /// before its end. A server that does not know the thread, as after a restart,
     /// takes the page at its word.
+    ///
+    /// Where the state is the server's, no page has it, and `shown` is not looked at: the page names the last run.
     #[must_use]
     pub fn page_shows(&self, shown: &Value) -> bool {
         let last = self.last_state.as_ref();
-        self.page_is_current && last.is_none_or(|last| patch::same(last, shown))
+        let is_same = || last.is_none_or(|last| patch::same(last, shown));
+        self.page_is_current && (self.state_is_servers || is_same())
     }
 
     /// The page tools this run may call, as the application described them.
@@ -744,6 +784,22 @@ impl TrustedInput {
     #[must_use]
     pub fn state(&self) -> &Value {
         &self.state
+    }
+
+    /// The state the run starts from, as a type of the application's. Where no run
+    /// has left one, and the page sent none, it is the default of the type.
+    ///
+    /// # Errors
+    ///
+    /// [`Unreadable`] when the thread has a state that this version cannot read,
+    /// whatever the page sent: nothing may be saved over it. `?` makes the HTTP 500
+    /// of it in a handler.
+    pub fn state_as<S: DeserializeOwned + Default>(&self) -> Result<S, Unreadable> {
+        let kept = read_state::<S>(self.last_state.as_ref())?;
+        if self.state.as_object().is_some_and(Map::is_empty) {
+            return Ok(kept);
+        }
+        read_state(Some(&self.state))
     }
 
     /// The context entries the application allows.

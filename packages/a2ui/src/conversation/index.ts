@@ -1,0 +1,275 @@
+// A conversation with an agent on a page, from the first response to the last: the engine, the client and the bridge,
+// what a server drew, and one door that every request goes through. The server's half is `forma_a2ui::conversation`.
+//
+// The state of the thread is the server's. This sends none and keeps none, so a page that is older than its thread
+// cannot save over it. It names the last run that it has (`forwardedProps.forma.follows`), and a server that has a
+// later one sends everything again.
+import {
+  activities, createAgUiClient, interrupts, resume, selectInterrupts, snapshots, text,
+  type AgUiClient, type ResumeEntry, type RunRequest, type RunResult,
+} from '@getforma/ag-ui';
+import type { Served } from '../adopt/surfaces.js';
+import { createSurfaceBridge, type BridgeRequest, type SurfaceBridge } from '../bridge/index.js';
+import type { Catalog } from '../engine/catalog.js';
+import { MessageProcessor } from '../engine/processor.js';
+import { renderSurfaces, type SurfaceView } from '../renderer/mount.js';
+import type { ComponentImplementation } from '../renderer/types.js';
+import type { PageTools } from './tools.js';
+
+/**
+ * What became of something that was to go to the agent.
+ * - `done`: the agent has it, and answered.
+ * - `busy`, `asked`: nothing was sent. Another request is under way, or the server has one. The agent waits for an answer to its question.
+ * - `refused`: the agent got it and did not do it. `code` says why: `PRESS_REFUSED` for a button that the page should not have shown any more, or a code of your own agent. `TOO_LARGE` comes as this or as `failed`, by what the agent made of it. Nothing was changed either way.
+ * - `cut`: the answer broke off. The agent may have done it all the same.
+ * - `failed`: the agent did not get it, or stopped with an error: then `result.status` is `failed`, and it may have done a part. `code` and `status` say why, where the server did.
+ * - `waiting`, `behind`, `missing`: only while the conversation opens. A run of another page is open, and this one asks again. The thread did not come, so the page may not show everything. A surface that the server drew is not live, or the page names no thread.
+ */
+export interface Outcome {
+  readonly kind: 'done' | 'busy' | 'asked' | 'refused' | 'cut' | 'failed' | 'waiting' | 'behind' | 'missing';
+  /** The server's code for a refusal, such as `THREAD_NOT_YOURS`, or the agent's for its error. */
+  readonly code?: string;
+  /** The HTTP status of a refusal: 401 from a sign-in that has ended. */
+  readonly status?: number;
+  /** What the client gave, when a request went out. */
+  readonly result?: RunResult;
+}
+
+/** What draws the surfaces: `renderSurfaces`, or `hydrateSurfaces` of `@getforma/a2ui/adopt`. */
+type Draw = (processor: MessageProcessor<ComponentImplementation>, host: (surfaceId: string) => Element | undefined, options?: { label?: string }) =>
+  { view(surfaceId: string): SurfaceView | undefined; dispose(): void; readonly served?: readonly Served[] };
+
+export interface ConversationOptions {
+  /** The agent's route, on the page's own origin. */
+  url: string;
+  /** The catalogs that the page was built with. */
+  catalogs: readonly Catalog<ComponentImplementation>[];
+  /**
+   * Where the surfaces stand: the place that the server filled (`<div data-forma-place>`), or any element of a page that
+   * no server drew into. Give what `querySelector` gave: without an element the person is told, and nothing throws.
+   */
+  place: Element | null;
+  /** Hears what became of each thing, a request that was not sent included: `tellPerson(element)`, or your own. It is first called after `conversation` has returned. */
+  tell(outcome: Outcome): void;
+  /**
+   * For a page that arrives drawn: `hydrateSurfaces` of `@getforma/a2ui/adopt`, which takes over what the server drew.
+   * A page that leaves it out does not carry the takeover.
+   */
+  hydrate?: Draw;
+  /** For a surface that stands elsewhere than in `place`: its element. */
+  placeOf?(surfaceId: string): Element | undefined;
+  /** The thread, as the server made it (`ThreadId::of`). Only for a page into whose place no server wrote it. */
+  threadId?: string;
+  /** What the application calls the frame around a surface. A served place brings the one that its server drew with. */
+  label?: string;
+  /** The tools that the page runs: `pageTools(registry)`. */
+  tools?: PageTools;
+  /** A `fetch` of your own, as for a header with each request. */
+  fetch?: typeof fetch;
+}
+
+export interface Conversation {
+  /** The thread that every request names. Empty when the page has none. */
+  readonly threadId: string;
+  /** What a person says in words. Until it gives `done`, the words are the page's to keep. */
+  say(words: string): Promise<Outcome>;
+  /** One request through the same door. `asks` is for the bridge, as `{ paint: true }`, and `more` are members of the request itself. */
+  send(asks?: BridgeRequest, more?: Partial<RunRequest>): Promise<Outcome>;
+  /** The answers to what the agent stopped to ask: one entry for each open question. */
+  answer(entries: readonly ResumeEntry[]): Promise<Outcome>;
+  /** Settles when the page has what its document did not bring, or has said that it cannot get it. It never rejects. */
+  readonly opened: Promise<Outcome>;
+  /** The parts, for an application that has outgrown the rest. They are the ones that the conversation uses. */
+  readonly client: AgUiClient;
+  readonly processor: MessageProcessor<ComponentImplementation>;
+  readonly bridge: SurfaceBridge;
+  readonly surfaces: ReturnType<Draw>;
+  /** Lets go of everything: the run that is open, a wait, the surfaces, the listeners. Nothing is sent after it. */
+  dispose(): void;
+}
+
+const MARK = 'template[data-forma-thread]';
+const FRAME = 'section[data-a2ui-surface]';
+/** A run may be open: of another tab, or of this page before it was loaded again, until the server sees that it has gone. */
+const LATER = ['THREAD_BUSY', 'TOO_MANY_RUNS', 'TOO_MANY_REQUESTS'];
+/** The server's custom event for what was not done in a run that came to its end: `forma_a2ui::conversation::REFUSED`. */
+const REFUSED = 'forma.conversation.refused';
+/** How often the results of the page's tools go back before the agent has to be done. */
+const MAX_ROUNDS = 8;
+
+/**
+ * Opens the conversation of a page. Call it once, from the page's entry, before anything else of the page starts: it
+ * takes over what the server drew. It does not throw: what is wrong with the page is told to the person through
+ * `tell`, and reported to the developer.
+ */
+export function conversation(options: ConversationOptions): Conversation {
+  const { place, tools } = options;
+  /** What is wrong with the page, for the developer. */
+  const report = (what: string): void => globalThis.reportError?.(new Error(`conversation: ${what}`));
+  // A build does not check types, so a page can come without it. It then talks, and the developer hears why nobody is told.
+  const hears = typeof options.tell === 'function';
+  if (!hears) report('`tell` is no function');
+  const mark = [...place?.children ?? []].find(child => child.matches(MARK));
+  const threadId = mark?.getAttribute('data-forma-thread') ?? options.threadId ?? '';
+  /** Why the page cannot hold a conversation at all, for the developer. The README says more about each. */
+  const dead = !place ? '`place` is no element'
+    : threadId === '' ? 'the place names no thread: Conversations::serve writes it, or pass `threadId`'
+      : mark && options.threadId !== undefined && options.threadId !== threadId ? '`threadId` is not the thread of the place'
+        : !options.hydrate && place.querySelector(FRAME) ? 'the place arrives drawn: pass `hydrate: hydrateSurfaces`' : '';
+  if (dead) report(dead);
+
+  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [...options.catalogs] });
+  const client = createAgUiClient({ url: options.url, families: [text(), activities(), snapshots(), interrupts(), ...(tools ? [tools.family] : [])], ...(options.fetch && { fetch: options.fetch }) });
+  const { store } = client;
+  const bridge = createSurfaceBridge(processor);
+  const label = options.label ?? mark?.getAttribute('data-label') ?? undefined;
+  const host = (surfaceId: string): Element | undefined => options.placeOf?.(surfaceId) ?? place ?? undefined;
+  // A page that cannot hold a conversation draws nothing: what the server wrote stays to be read.
+  const surfaces: ReturnType<Draw> = dead ? { view: () => undefined, dispose() {} } : (options.hydrate ?? renderSurfaces)(processor, host, label === undefined ? {} : { label });
+  const served = surfaces.served ?? [];
+  /** The bridge learns what the server painted, so that the first run keeps these nodes. */
+  const tellBridge = (): void => { for (const { paint } of served) if (paint) bridge.served(paint); };
+  tellBridge();
+
+  /**
+   * What a person typed into a surface since the last request that could carry it. What was typed before this ran is
+   * entered again by the takeover, and is heard here too.
+   */
+  let typed: { field: HTMLInputElement | HTMLTextAreaElement; words: string } | undefined;
+  const hear = ({ target }: Event): void => {
+    if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
+    if (processor.surface(target.closest(FRAME)?.getAttribute('data-a2ui-surface') ?? '')) typed = { field: target, words: target.value };
+  };
+  document.addEventListener('input', hear);
+
+  /**
+   * Whether the document did not bring all of it. The server says that the thread has more than the document shows: a
+   * run that is open, a question, words, a surface that a model wrote, or a surface that it could not draw. A page
+   * that no server wrote has nothing yet. And a frame of the server that is not live: the page refused it and could
+   * not draw it itself.
+   */
+  const isMissing = (): boolean => served.some(({ surfaceId }) => !surfaces.view(surfaceId));
+  const isBehind = !dead && ((mark ? mark.hasAttribute('data-more') : true) || isMissing());
+  /** The door is shut while a request is under way, and until the page has its thread. */
+  let isBusy = isBehind;
+  let isDisposed = false;
+  /** The last run of the thread that this page has all of. The server sends changes only to a page that names its last one. */
+  let lastRun: string | undefined;
+  let hasStarted = false;
+  /** Ends a wait: for the next try while the thread opens. */
+  let wake: (() => void) | undefined;
+
+  /** One request, and what became of it. Whoever calls holds the door. */
+  const once = async (asks: BridgeRequest = {}, more: Partial<RunRequest> = {}): Promise<Outcome> => {
+    // What was typed goes with the request. A request for the thread carries nothing of the person's, so there it waits.
+    const carried = asks.replay ? undefined : typed;
+    if (!asks.replay) typed = undefined;
+    const runId = crypto.randomUUID();
+    let refused: string | undefined;
+    let isRun = false;
+    const { onRequest, onEvent } = bridge.hooks(store);
+    const said = await bridge.input(asks);
+    // Beside what the bridge says under `forma`: the run that this page has all of the thread up to.
+    const forwardedProps = { ...said.forwardedProps, forma: { ...(said.forwardedProps as { forma?: object } | undefined)?.forma, ...(lastRun !== undefined && { follows: { version: 1, runId: lastRun } }) } };
+    const request = { threadId, runId, messages: store.conversation(), ...said, forwardedProps, ...more };
+    const result = await client.run(request, {
+      onRequest,
+      onEvent(event) {
+        isRun ||= event.type === 'RUN_STARTED';
+        if (event.type === 'CUSTOM' && event.name === REFUSED) refused ??= String((event.value as { code?: unknown } | null)?.code ?? '');
+        onEvent(event);
+      },
+    });
+    bridge.settled(result);
+    hasStarted ||= isRun;
+    // The bridge trusts nothing after a request that failed. Before any run the page shows what the server painted.
+    if (!hasStarted) tellBridge();
+    if (result.status !== 'finished') lastRun = undefined;
+    else if (!asks.replay) lastRun = runId;
+    const { status, failure: { code, status: http } = {} } = result;
+    const kind = status === 'finished' ? (refused === undefined ? 'done' : 'refused') : status === 'truncated' ? 'cut' : LATER.includes(code ?? '') ? 'busy' : 'failed';
+    // What the agent did not take is still the person's, also when the server drew the screen again without it. Not
+    // after an answer that broke off: the agent may have taken it.
+    if (kind !== 'done' && kind !== 'cut') typed ??= carried;
+    // The agent answers what was asked before, and may empty a field with it. While a person is in the field, the
+    // renderer keeps what they typed since. This is for a field that they have left: their words go into the data
+    // again, as if typed now.
+    if (typed?.field.isConnected) {
+      const { field, words } = typed;
+      if (field.value !== words) field.value = words;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    const why = refused ?? code;
+    return { kind, ...(why !== undefined && { code: why }), ...(http !== undefined && { status: http }), result };
+  };
+
+  /** A request, and then the page's tools for as long as the agent calls them. The door is held all the while, also while a person is asked for consent. */
+  const request = async (asks?: BridgeRequest, more?: Partial<RunRequest>): Promise<Outcome> => {
+    let outcome = await once(asks, more);
+    for (let round = 0; tools && outcome.kind === 'done' && !isDisposed && selectInterrupts(store).length === 0 && await tools.run(store); round += 1) {
+      if (isDisposed) break;
+      if (round === MAX_ROUNDS) return { kind: 'failed', code: 'TOOL_ROUNDS' };
+      outcome = await once();
+    }
+    return outcome;
+  };
+
+  const told = (outcome: Outcome): Outcome => {
+    // What the application does with it stops nothing here.
+    if (!isDisposed && hears) try { options.tell(outcome); } catch (error) { globalThis.reportError?.(error); }
+    return outcome;
+  };
+
+  /** The one door: what a person asks for goes out here, or is told why not. */
+  const send = async (asks?: BridgeRequest, more?: Partial<RunRequest>): Promise<Outcome> => {
+    if (isDisposed || dead) return told({ kind: 'missing' });
+    if (isBusy) return told({ kind: 'busy' });
+    // Nothing else goes out before the answer: the agent would only ask once more.
+    if (more?.resume === undefined && selectInterrupts(store).length > 0) return told({ kind: 'asked' });
+    isBusy = true;
+    try {
+      return told(await request(asks, more));
+    } finally {
+      isBusy = false;
+    }
+  };
+  const stopActions = processor.onAction(action => void send({ action }));
+
+  /** Brings what the document did not: the rest of the thread, or all of it. */
+  const open = async (): Promise<Outcome> => {
+    let came = await once({ replay: true });
+    for (let wait = 200; came.kind === 'busy' && !isDisposed; wait = Math.min(2 * wait, 5_000)) {
+      told({ kind: 'waiting' });
+      await new Promise<void>(resolve => { wake = resolve; setTimeout(resolve, wait); });
+      if (!isDisposed) came = await once({ replay: true });
+    }
+    // The thread has what its last run painted, and the screen may show more than that by now: rows of a database.
+    // So the screen is asked for as it is. While a question is open nothing is painted, and the answer brings the rest.
+    if (came.kind === 'done' && !isDisposed && selectInterrupts(store).length === 0) came = await once({ paint: true });
+    if (isDisposed) return came;
+    return told(isMissing() ? { ...came, kind: 'missing' } : came.kind === 'done' ? came : { ...came, kind: 'behind' });
+  };
+  const fails = (error: unknown): Outcome => {
+    globalThis.reportError?.(error);
+    return told({ kind: 'missing' });
+  };
+
+  return {
+    threadId,
+    send,
+    say: words => send({}, { messages: [...store.conversation(), { id: crypto.randomUUID(), role: 'user', content: words }] }),
+    answer: entries => send({}, resume(store, [...entries])),
+    // Nobody has to wait for it: an agent may take long, or never answer. `tell` may name what this returns, so it is not called before.
+    opened: dead ? Promise.resolve().then(() => told({ kind: 'missing' })) : isBehind ? open().catch(fails).finally(() => { isBusy = false; }) : Promise.resolve({ kind: 'done' }),
+    client, processor, bridge, surfaces,
+    dispose() {
+      isDisposed = true;
+      wake?.();
+      document.removeEventListener('input', hear);
+      stopActions();
+      client.dispose();
+      bridge.dispose();
+      surfaces.dispose();
+    },
+  };
+}

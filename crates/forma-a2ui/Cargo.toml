@@ -35,6 +35,10 @@ forma-ir = { version = "=3.2.0", path = "../forma-ir", optional = true, default-
 forma-server = { version = "=3.2.0", path = "../forma-server", optional = true }
 ring = { version = "0.17", optional = true }
 base64 = { version = "0.22", optional = true }
+# Only behind the `conversation` feature: the route that it gives, and the thread on which a surface is drawn for a
+# page. The crates and the versions that `forma-ag-ui` has behind its `axum` feature.
+axum = { version = "0.8", default-features = false, optional = true }
+tokio = { version = "1.37", default-features = false, features = ["rt", "sync"], optional = true }
 
 [features]
 default = []
@@ -52,6 +56,8 @@ ssr = ["eval", "dep:forma-ir"]
 testing = ["agui", "eval", "forma-ag-ui/testing"]
 # Puts that HTML into a page of forma-server, and finds the compiled views through the build's manifest.
 server = ["ssr", "dep:forma-server", "dep:ring", "dep:base64"]
+# One trait for a conversation: it gives the agent's route, and one call for the page's own handler.
+conversation = ["server", "agui", "forma-ag-ui/axum", "dep:axum", "dep:tokio"]
 
 [dev-dependencies]
 # The fixture encoders, for views that no compiler would let through.
@@ -102,6 +108,10 @@ required-features = ["ssr", "agui"]
 [[test]]
 name = "server"
 required-features = ["server", "agui"]
+
+[[test]]
+name = "conversation"
+required-features = ["conversation", "testing", "agent"]
 
 [[example]]
 name = "served_surface"

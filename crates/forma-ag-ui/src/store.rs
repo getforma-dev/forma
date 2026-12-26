@@ -207,6 +207,20 @@ impl Thread {
         self.state.as_ref()
     }
 
+    /// The state its last run left, as a type of the application's, and the default
+    /// of that type if no run has left any. For a handler that draws a page from
+    /// the thread.
+    ///
+    /// # Errors
+    ///
+    /// [`Unreadable`](crate::Unreadable) when this version cannot read it. That is
+    /// not an empty state.
+    pub fn state_as<S: serde::de::DeserializeOwned + Default>(
+        &self,
+    ) -> Result<S, crate::Unreadable> {
+        crate::trust::read_state(self.state())
+    }
+
     /// The activities its runs left on the page, such as surfaces, in the order
     /// they came. They are for the page to draw, and no part of the conversation.
     pub fn activities(&self) -> impl Iterator<Item = &ActivityMessage> {
@@ -230,6 +244,13 @@ impl Thread {
     #[must_use]
     pub fn has_run(&self, run_id: &str) -> bool {
         self.run_ids.iter().any(|id| id == run_id)
+    }
+
+    /// The id of the run that this thread had last, if it has had one. A replay is
+    /// none.
+    #[must_use]
+    pub fn last_run(&self) -> Option<&str> {
+        self.run_ids.back().map(String::as_str)
     }
 
     /// Adds a run and what the page brought to it: the person's message and the
@@ -712,18 +733,7 @@ impl Thread {
     /// A state or an activity that a page refuses cannot be shown again. The page then has
     /// to hear that this is not all, as after a run that was cut.
     fn drop_what_no_page_reads(&mut self) {
-        let is_too_large = |state: &mut Value| {
-            if patch::count_values(state) > MAX_STATE {
-                return true;
-            }
-            let event = replay::state_event(state.take());
-            let size = replay::size_of(&event);
-            if let Event::StateSnapshot(event) = event {
-                *state = event.snapshot;
-            }
-            size.is_none()
-        };
-        if self.state.as_mut().is_some_and(is_too_large) {
+        if self.state.as_mut().is_some_and(|state| !keeps(state)) {
             self.state = None;
             self.cut = true;
         }
@@ -887,6 +897,19 @@ pub(crate) fn unanswered(entries: &[Entry]) -> impl Iterator<Item = &ToolCall> {
         .iter()
         .flat_map(|entry| calls_of(&entry.message))
         .filter(move |call| !answered(call))
+}
+
+/// Whether a thread keeps a state: one that a page would read in one event. It is as it was afterwards.
+pub(crate) fn keeps(state: &mut Value) -> bool {
+    if patch::count_values(state) > MAX_STATE {
+        return false;
+    }
+    let event = replay::state_event(state.take());
+    let size = replay::size_of(&event);
+    if let Event::StateSnapshot(event) = event {
+        *state = event.snapshot;
+    }
+    size.is_some()
 }
 
 /// The id of a message. One of an unknown role has none.
@@ -1081,6 +1104,54 @@ const VALUE_WEIGHT: usize = 64;
 const OBJECT_WEIGHT: usize = 256;
 /// How often threads that nobody asks for are looked through.
 const SWEEP: Duration = Duration::from_secs(60);
+
+/// Keeps nothing: every thread is a new one, and no run leaves anything behind.
+///
+/// For a job with one run and no conversation, such as a build or an import. It
+/// wants what every request gets (the site it came from, the owner, the limits, one
+/// run at a time for a thread id, the same refusals) and nothing of a thread: no
+/// history, no state, no replay.
+///
+/// ```
+/// use forma_ag_ui::{NoThreadStore, RunEndpoint};
+///
+/// let jobs = RunEndpoint::new(NoThreadStore);
+/// ```
+///
+/// The handler does what can fail before the first event **before** it calls
+/// `RunRequest::respond`, and answers with a [`Rejection`](crate::Rejection) when
+/// it does: an HTTP error, where a stream would have to start and then fail.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoThreadStore;
+
+impl ThreadStore for NoThreadStore {
+    fn load<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Stored>, StoreError>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn save<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+        over: Option<u64>,
+        _: &'a Thread,
+    ) -> BoxFuture<'a, Result<u64, StoreError>> {
+        // A run saves when it begins and when it ends, each time over the revision it got.
+        Box::pin(async move { Ok(over.map_or(1, |revision| revision.wrapping_add(1))) })
+    }
+
+    fn delete<'a>(&'a self, _: &'a str, _: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn delete_owner<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        Box::pin(async { Ok(()) })
+    }
+}
 
 /// Threads in the memory of this process. A restart loses them, and another
 /// process does not see them.

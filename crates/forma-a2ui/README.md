@@ -13,6 +13,243 @@ Before the first release, depend on a commit you name:
 forma-a2ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>" }
 ```
 
+## A conversation, in one trait
+
+Start here. An agent that draws into a page has to hold more than a surface: a second tab, a reload in the middle of an
+answer, a question that waits, a person who signs in on a browser where somebody else left a page open. With the feature
+`conversation` the crate holds all of that, and an application writes one trait with what only it knows. The page's
+half is one call, [`conversation` of `@getforma/a2ui/conversation`](../../packages/a2ui/README.md#a-conversation-in-one-call).
+The whole application that these lines are from is [`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page).
+
+```toml
+forma-a2ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>", features = ["conversation"] }
+forma-ag-ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>", features = ["axum"] }
+```
+
+**The state is the server's.** It is loaded from the thread, `reply` changes it, and `turn.show()` saves it and then sends
+its screen. No page sends it: what a request carries as state is not read. So a press in an older tab acts on the list
+as it is, and nobody's list is saved for somebody else. **And no page gets it**: a person sees of it what your surfaces show
+and what your agent says, and nothing else is in any response.
+
+```rust
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Shopping {
+    items: Vec<String>,
+}
+
+/// The conversation of this application: who somebody is, what a thread remembers, its screen, and its agent.
+#[derive(Default)]
+struct Shop {
+    /// With `STEP=1`, the clock of the scripted agent.
+    steps: OnceLock<Arc<Semaphore>>,
+}
+
+impl Conversation for Shop {
+    type Owner = Visitor;
+    type State = Shopping;
+
+    async fn screen(
+        &self,
+        _: &Visitor,
+        list: &Shopping,
+        entered: &Entered,
+        catalogs: &[Arc<Catalog>],
+    ) -> Result<Screen, Failed> {
+        Ok(agent::screen(catalogs, list, entered.text("shopping", "draft"))?.into())
+    }
+
+    async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
+        agent::reply(turn, self.steps.get()).await
+    }
+
+    fn failed(&self, failure: &Failure<'_>) {
+        log(failure);
+    }
+}
+```
+
+The screen of the list. A surface has an id of its own, and `entered` and `turn.entered` name it by that id. It returns what a
+person typed only if it is built with `send_data_model()`:
+
+```rust
+    let mut surface = Surface::new("shopping", catalogs)?;
+    surface
+        .add(
+            "root",
+            Column::new().children(["basket", "items", "draft", "add"]),
+        )?
+        // A relative address continues the address of the page: `Setup::path`.
+        .add(
+            "basket",
+            Image::new().url("/basket.svg").description("A basket"),
+        )?
+        .add("items", List::new().children(path("/items").each("item")))?
+        .add("item", Text::new().text(path("name")))?
+        .add(
+            "draft",
+            TextField::new().label("To buy").value(path("/draft")),
+        )?
+        .add("add", Button::new().child("add_label").action(add))?
+        .add("add_label", Text::new().text("Add"))?
+        .data("/items", json!(rows))?
+        .data("/draft", json!(draft))?
+        .send_data_model(); // so that a request says what was typed
+    Ok(surface)
+```
+
+| Member | What the application says with it |
+|---|---|
+| `type Owner` | Who somebody is: what your sign-in extracts from a request, which also implements `forma_ag_ui::Owner`. Threads are kept by its key |
+| `type State` | What a thread remembers, `None` and `null` too. `()` when your database has it all: `screen` then reads the database, each time. It has to read back from the JSON that it is written as |
+| `screen` | From the owner, the state and what the person typed (`entered`) to the surfaces. One function, for the first response of the page and for every answer. It may wait. [A surface is built](#build-a-surface-and-send-only-what-changed) from the components of a catalog. `Ok(surface.into())` is one surface in the conversation's own place, `Screen::from(a).and(b)` two, `.at("side", c)` one in another place, and `Screen::empty()` none |
+| `reply` | What the agent does with one request. It gets a `Turn`. **The run ends when it returns**: with the questions of `turn.ask`, or else as a success, and with an error for an `Err` |
+| `failed` | Your log. Whatever the conversation cannot do or refuses, it says here, once, with a code: `STORE_FAILED`, `STATE_UNREADABLE`, `SCREEN_FAILED`, `NOT_DRAWN`, `TOO_LARGE`, `STATE_NOT_KEPT`, `PRESS_REFUSED`, `STATE_NOT_SHOWN`, `NOT_ENTERED`, `REPLY_FAILED`. It holds no state and no word of a person. A panic is in the output of your process, and a store that never answers needs a timeout of its own |
+
+None of the five has a default: an implementation without one does not compile.
+
+What the agent does, with the `Turn`:
+
+```rust
+    let mut answers = turn.input.answers().iter();
+    if answers.any(|answer| answer.entry.status == ResumeEntryStatus::Resolved) {
+        turn.state.items.clear();
+    }
+    // An answer that comes again, as from an older tab, has been acted on or was lost with its run. The state is
+    // the server's, so nothing is done for it twice: the page is shown the list, and the person asks again.
+    let is_answer = !(turn.input.answers().is_empty() && turn.input.repeated_answers().is_empty());
+    // What a person adds with the button, or says in words.
+    let pressed = turn.pressed("add");
+    let is_press = pressed.is_some();
+    let typed = pressed.and_then(|add| add.context.get("name")?.as_str());
+    let said = turn.said().filter(|words| *words != CLEAR);
+    let name = typed
+        .or(said)
+        .map(str::trim)
+        .filter(|name| !name.is_empty());
+    let name: Option<String> = name.map(|name| name.chars().take(MAX_NAME).collect());
+    // The question can still be the one that led to the answer.
+    let asks = !is_answer && turn.said() == Some(CLEAR);
+    if name.is_some() && turn.state.items.len() >= MAX_ITEMS {
+        // The page has words for this code, and keeps what the person typed.
+        turn.refuse("LIST_FULL");
+    } else {
+        turn.state.items.extend(name);
+        if is_press {
+            turn.entered.set("shopping", "draft", json!(""));
+        }
+    }
+    step(steps).await;
+    turn.show().await?;
+    step(steps).await;
+    if asks {
+        turn.ask([Interrupt {
+            id: format!("{}/clear", turn.input.run_id()),
+            reason: "approval".to_owned(),
+            message: Some("Clear the list?".to_owned()),
+            ..Interrupt::default()
+        }]);
+    }
+    Ok(())
+```
+
+| On a `Turn` | |
+|---|---|
+| `turn.state` | The state of the thread. Change it, and show it. No page gets it |
+| `turn.show().await?` | **The one way from the state to the page**: it saves the state with the thread, as a write to your store in the middle of the run, and then sends its screen. So a person never sees what is not kept, also when the process ends while your model still works. If the store fails, nothing is sent and the run ends with `THREAD_NOT_SAVED`. A page that has what the thread sent last gets what changed, and any other page gets all of it. A surface that the screen does not make any more leaves the page. A state or a surface that is larger than one event of 1 MiB is refused (`TOO_LARGE`), and so is a state that does not read back (`STATE_NOT_KEPT`): a number that is not finite, or a field with `skip_serializing_if` and no `default`. Then nothing is saved, nothing is sent, `turn.state` is again what the thread has, the log hears it and the person is told. So a thread never holds what cannot be shown or read |
+| `turn.said()` | What the person said in words, if the request is for that |
+| `turn.pressed("add")` | The press on a surface, if it is of this name, with its `context`. What the context holds from a field is what the page sent |
+| `turn.refused()` | A press that was not taken: on something that this thread does not offer now, as from a page that was open while the server started again. Do nothing of it. The conversation sends the screen as it is, tells the person and says it in the log |
+| `turn.entered` | What the person typed into the surfaces, each by its own id: `entered.text("shopping", "draft")`. Only for a surface that is built with `.send_data_model()`: of any other there is nothing. `set` changes what stands in a field with the next `show`, as to empty one. The log hears `NOT_ENTERED` when it names a surface that the screen does not make, or one that does not return its data |
+| `turn.say("Milk is on the list.").await?` | Words of the assistant. The page reads them with `selectMessages(talk.client.store)` |
+| `turn.ask([Interrupt { .. }])` | Asks the person. The run ends with the question, and the next request has the answer in `turn.input.answers()`, each with a `status` of `Resolved` or `Cancelled`. Act on those alone. The same answer again, as from an older tab, is in `turn.input.repeated_answers()` |
+| `turn.refuse("LIST_FULL")` | Tells the person that what they asked was not done, with a code that the page has words for. The run still ends in order, and the page keeps what the person typed |
+| `turn.owner`, `turn.input`, `turn.page`, `turn.run`, `turn.surfaces` | Who asks, and the parts below, for what has no method here: a tool call or a step on `turn.run`, the history in `turn.input` |
+| `turn.shown()`, `turn.write(..)`, `turn.written(..)` | For [a surface that a model writes](#while-the-model-writes) while the run is open. It is the thread's and not the screen's: a page that is loaded later asks for it |
+
+A request that asks for the screen alone, as a page does when it was just opened, is answered with `screen`, and `reply`
+is not called. A state that was changed and never shown is not saved in silence: the run ends with an error, and the log
+hears `STATE_NOT_SHOWN`. A reply that changed no state and never called `show` is followed by the screen as it is, because it
+may have written a table that the screen reads.
+
+The page's handler stays your own. It makes the props and the title, and calls one function for the surfaces:
+
+```rust
+async fn show_list(State(app): State<App>, visitor: Visitor) -> Result<PageResponse, StatusCode> {
+    let ctx = RenderCtx::new().with_title("Shopping");
+    let ctx = app.talk.serve(&visitor, "shopping", ctx).await;
+```
+
+`"shopping"` names the thread. A person has one thread for each name, so an application with several lists says
+`"list-42"`. The id of a thread is that name and a digest over the owner and the name. The agent's route works the
+digest out again, and refuses a thread of another person with `THREAD_NOT_YOURS`, so the application is never asked whose
+thread it is, and an id is the same after a restart. **A thread is made when the server names it**, here in `serve`:
+no request makes one. So a person has the threads that your pages gave them, however many ids they work out, and a
+thread that you delete does not come back with the next press of a page that still shows it. A page that no handler of
+yours draws gets its id from `talk.open(&owner, "name").await`. The markup of the page has one empty element for the surfaces,
+outside every island: `<div data-forma-place="list"></div>`. `serve` puts the surfaces there, and with them the thread
+and the label for the page's script.
+
+Everything is made once, before the server listens:
+
+```rust
+    let setup = Setup {
+        catalogs: &[CATALOG],
+        manifest: &assets::asset::<Assets>("manifest.json").map_err(io::Error::other)?,
+        file: &|file| assets::asset_bytes::<Assets>(file).map(|bytes| bytes.to_vec()),
+        page: &|ctx| list.render(&List {}, ctx),
+        places: &["list"],
+        origin,
+        path: "/list",
+        label: "Assistant",
+        locale: "en",
+        // Here anybody may load the page, and each new visitor is a thread in memory. Sign people in, or keep
+        // the threads where they expire.
+        endpoint: RunEndpoint::new(MemoryThreadStore::new()),
+        policy: DefaultTrustPolicy::new(),
+    };
+    let talk = Conversations::new(Shop::default(), setup).map_err(io::Error::other)?;
+```
+
+```rust
+    Router::new()
+        .route("/list", get(show_list).layer(from_fn(visitor::sign_in)))
+        .route("/agent", app.talk.agent())
+```
+
+| Of `Setup` | |
+|---|---|
+| `catalogs`, `manifest`, `file` | The catalog documents, and the build's manifest and files, in which the compiled views are found and held to their digests. [The build](#in-a-page-of-forma-server) writes them with `ssr: true` and `catalogs: ['@getforma/a2ui/basic']` |
+| `page`, `places` | The page is rendered once with every place filled, so a place that its markup does not have stops the server before it listens. The first place is the conversation's own |
+| `origin`, `path` | Your public origin and the path of the page, from your configuration and never from a request |
+| `label`, `locale` | What the page calls the frame around a surface, and its language. The page's script reads the label from the document |
+| `endpoint` | `RunEndpoint::new(store)` of `forma-ag-ui`, with its budget, its audit log and its limits. The threads are in its store |
+| `policy` | What else a page may send, such as the result of a tool that it runs: `DefaultTrustPolicy::new()` for nothing |
+
+The build of the page needs a line too. A route with `conversation` has about 70,400 bytes gzip of agent UI code, where a
+route may have 68,500 by default, and `@getforma/build` stops with `BUILD-819`. Until the matcher for patterns is a file that
+only a page with a pattern loads (FORMA-616), allow it. The first number is for the island that a page drawn by a server needs:
+
+```js
+sizeBudgets: { version: 1, routes: { '/list': { forma: { error: 31_000 }, agentUi: { error: 71_000 } } } },
+```
+
+What the conversation holds, so that an application does not:
+
+| | |
+|---|---|
+| A page that is loaded while a run is open, a question that waits, words that were said, a surface that a model wrote | The document says that the thread has more than it shows, and the page asks for it |
+| A second tab | Each press acts on the state of the thread. A page that does not have the thread's last run is sent everything again |
+| A stored state of another release | It is never read as an empty one. The page leaves without its surfaces, the agent answers `STATE_UNREADABLE`, and nothing is saved over it. Read old shapes in the `Deserialize` of your state |
+| A store that fails, a screen that fails, a surface that cannot be written | The page leaves without the surface and asks for it, and `failed` hears why. It hears once of a store that fails under a run too, wherever in the run that is |
+| The first response | The surfaces are drawn where such work may run, a few at a time, so a large one does not hold up other requests. What they offer is saved with the thread before the response leaves |
+
+An application that has outgrown a part of it takes that part in hand. `talk.run(request)` is what the agent's route
+does, for a handler of your own that refuses a request first. `talk.endpoint()` is the endpoint, with the store. Below them
+are the parts of this file and of [`forma-ag-ui`](../forma-ag-ui/README.md#the-layer-below-a-conversation):
+`RunRequest::owning`, the typed state, `PageSurfaces`. A job with one run and no thread, such as an import, needs no
+conversation: [it has a store that keeps nothing](../forma-ag-ui/README.md#a-job-with-one-run-and-no-thread).
+
 ## Build a surface, and send only what changed
 
 ```rust

@@ -15,8 +15,9 @@ use forma_ag_ui::testing::TestPage;
 use forma_ag_ui::types::{Event, Interrupt, ResumeEntryStatus, Tool, UserMessageContent};
 use forma_ag_ui::{
     result_reads_as, rfc3339, Answer, Audit, AuditRecord, AuditSink, ChannelError, ChannelSink,
-    DefaultTrustPolicy, JsonLines, MemoryThreadStore, Owner, Rejection, Run, RunEndpoint, RunError,
-    RunIds, RunRequest, RunStream, ThreadSink, ThreadSinkError, TrustedInput,
+    DefaultTrustPolicy, JsonLines, MemoryThreadStore, NoThreadStore, Owner, Rejection, Run,
+    RunEndpoint, RunError, RunIds, RunRequest, RunStream, ThreadSink, ThreadSinkError,
+    TrustedInput,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -545,6 +546,95 @@ async fn work_on_its_own_task_reports_its_steps_and_fails_without_a_word_of_the_
         told(&events),
         [&steps[..], &["RUN_ERROR PUBLISH_FAILED"]].concat()
     );
+}
+
+/// What a thread of the notes remembers.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Notes {
+    lines: Vec<String>,
+}
+
+fn notes_of_the_server() -> Router {
+    let endpoint = RunEndpoint::new(MemoryThreadStore::new()).state_from_thread();
+    Router::new()
+        .route("/notes", post(notes))
+        .with_state(endpoint)
+}
+
+async fn notes(request: RunRequest<Session>) -> Result<RunStream, Rejection> {
+    // An HTTP 403 `THREAD_NOT_YOURS` for a thread that is not theirs. Nothing was kept.
+    let request = request.owning(|session, thread_id| thread_id.starts_with(&session.user_id))?;
+    // The state of the thread as your type, and its default before the first run. A state of another release
+    // is an HTTP 500 `STATE_UNREADABLE`, and never an empty one that a run would save over the real one.
+    let notes: Notes = request.state()?;
+    request
+        .respond_as(move |session, _input, mut run| async move {
+            let words = format!("{} has {} notes.", session.user_id, notes.lines.len());
+            if run.text(new_id(), words).await.is_ok() {
+                let _ = run.complete().await;
+            }
+        })
+        .await
+}
+
+/// The name of the file that the person asked to import, if the server has it.
+fn uploaded(input: &TrustedInput) -> Option<String> {
+    match &input.question()?.content {
+        UserMessageContent::String(name) if name == "orders.csv" => Some(name.clone()),
+        _ => None,
+    }
+}
+
+const NO_FILE: Rejection = Rejection::ByApplication {
+    status: 422,
+    code: "NO_FILE",
+    message: "There is no such file to import.",
+};
+
+async fn import(request: RunRequest<Session>) -> Result<RunStream, Rejection> {
+    // What can fail before the first event is done before `respond`. It is then an HTTP error, and no stream
+    // that starts and fails.
+    let file = uploaded(request.input()).ok_or(NO_FILE)?;
+    request
+        .respond(move |_, mut run| async move {
+            let done = format!("Imported {file}.");
+            if run.text(new_id(), done).await.is_ok() {
+                let _ = run.complete().await;
+            }
+        })
+        .await
+}
+
+fn jobs() -> Router {
+    let endpoint = RunEndpoint::new(NoThreadStore);
+    Router::new()
+        .route("/import", post(import))
+        .with_state(endpoint)
+}
+
+#[tokio::test]
+async fn the_notes_and_the_job_of_the_readme_refuse_what_they_say_and_run_the_rest() {
+    let router = notes_of_the_server();
+    let mut theirs = TestPage::new(router.clone(), "/notes").on_thread("ada-notes");
+    theirs.run(theirs.saying("How many?")).await.unwrap();
+    assert_eq!(theirs.last_words(), "ada has 0 notes.");
+    let mut other = TestPage::new(router, "/notes").on_thread("grace-notes");
+    let refused = other.run(other.saying("How many?")).await.unwrap_err();
+    assert_eq!(
+        (refused.status, refused.code.as_str()),
+        (403, "THREAD_NOT_YOURS")
+    );
+
+    let mut job = TestPage::new(jobs(), "/import");
+    let refused = job.run(job.saying("nothing.csv")).await.unwrap_err();
+    assert_eq!((refused.status, refused.code.as_str()), (422, "NO_FILE"));
+    job.run(job.saying("orders.csv")).await.unwrap();
+    assert_eq!(job.last_words(), "Imported orders.csv.");
+    // A second job on the same page starts from nothing: no thread was kept.
+    let mut again = TestPage::new(jobs(), "/import");
+    again.run(again.saying("orders.csv")).await.unwrap();
+    assert_eq!(again.messages().count(), 2);
 }
 
 /// The code of a text without its indentation, comments of a test's own and empty lines.

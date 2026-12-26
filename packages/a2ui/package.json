@@ -36,6 +36,10 @@
       "types": "./dist/adopt.d.ts",
       "default": "./dist/adopt.js"
     },
+    "./conversation": {
+      "types": "./dist/conversation.d.ts",
+      "default": "./dist/conversation.js"
+    },
     "./define": {
       "types": "./dist/define.d.ts",
       "default": "./dist/define.js"

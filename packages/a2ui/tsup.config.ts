@@ -9,7 +9,7 @@ import { defineConfig } from 'tsup';
 // application does not import adds nothing to its page.
 export default defineConfig({
   entry: {
-    index: 'src/index.ts', engine: 'src/engine.ts', basic: 'src/basic.ts', 'ag-ui': 'src/ag-ui.ts', approvals: 'src/approvals.ts', adopt: 'src/adopt.ts', testing: 'src/testing.ts',
+    index: 'src/index.ts', engine: 'src/engine.ts', basic: 'src/basic.ts', 'ag-ui': 'src/ag-ui.ts', approvals: 'src/approvals.ts', adopt: 'src/adopt.ts', conversation: 'src/conversation.ts', testing: 'src/testing.ts',
     // The panel is only in a build that asks for the condition `development`. Any other gets an entry that does nothing.
     inspector: 'src/inspector-production.ts', 'dev/inspector': 'src/inspector.ts',
     // For a build, in Node. The vendored schemas the generator reads are bundled into ./build.

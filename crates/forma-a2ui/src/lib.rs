@@ -58,6 +58,8 @@ pub mod build;
 mod capabilities;
 mod catalog;
 mod check;
+#[cfg(feature = "conversation")]
+pub mod conversation;
 mod data;
 pub mod dataset;
 mod diff;
