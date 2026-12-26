@@ -106,13 +106,30 @@ describe('versioned application size budgets', () => {
     expect(page(30_900, 60_000).budget!.severity).toBe('ok');
     expect(page(31_000, 60_000).budget!.metrics.forma).toMatchObject({ effective: { warning: 31_000, error: 31_000 }, severity: 'ok' });
     expect(page(31_001, 60_000).budget!.metrics.forma.severity).toBe('error');
-    expect(page(30_900, 62_000).budget!.metrics.agentUi!.severity).toBe('warning');
+    expect(page(30_900, 67_000).budget!.metrics.agentUi!.severity).toBe('warning');
     // A route without that code still hears in time that it grows, and so does one with a limit of its own.
     const plain = route(27_000, 27_000), own = page(30_900, 60_000);
     applySizeBudgets([plain], undefined, 'application');
     expect(plain.budget!.metrics.forma.severity).toBe('warning');
     applySizeBudgets([own], { version: 1, defaults: { forma: { error: 33_000 } } }, 'application');
     expect(own.budget!.metrics.forma).toMatchObject({ effective: { warning: 29_700, error: 33_000 }, severity: 'warning' });
+  });
+  it('warns of agent UI code from 97 % of its limit on, also of a limit of your own, and of everything else from nine tenths on (FORMA-626)', () => {
+    const page = (agentUi: number, config?: SizeBudgets, application = 0) => {
+      const size = assembleRoute('/chat', 'page-script', false, [{ file: 'chat.hash.js', ...bytes(24_000 + agentUi + application), forma: bytes(24_000), agentUi: bytes(agentUi) }]);
+      applySizeBudgets([size], config, 'application');
+      return size.budget!;
+    };
+    for (const [actual, severity] of [[61_651, 'ok'], [66_445, 'ok'], [66_446, 'warning'], [68_500, 'warning'], [68_501, 'error']] as const) {
+      expect(page(actual).metrics.agentUi).toMatchObject({ actual, severity, default: { warning: 66_445, error: 68_500 }, effective: { warning: 66_445, error: 68_500 } });
+    }
+    expect(page(66_445).severity).toBe('ok');
+    const own: SizeBudgets = { version: 1, defaults: { agentUi: { error: 80_000 } } };
+    expect(page(77_600, own).metrics.agentUi).toMatchObject({ effective: { warning: 77_600, error: 80_000 }, severity: 'ok' });
+    expect(page(77_601, own).metrics.agentUi!.severity).toBe('warning');
+    // The rest of such a page: all of its JavaScript is still said from nine tenths on.
+    const javascript = page(60_000, undefined, 39_121).metrics.javascript;
+    expect(javascript).toMatchObject({ effective: { warning: 123_120, error: 136_800 }, severity: 'warning', warningExcess: 1 });
   });
   it('requires an explicit valid qualification selector', () => {
     expect(sizePolicyFromEnvironment(undefined)).toBe('application');

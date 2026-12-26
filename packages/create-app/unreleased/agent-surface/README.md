@@ -21,34 +21,33 @@ press **Inspector** in the corner of the page.
 |---|---|
 | `src/agent.rs` | The agent: what it remembers, the screen it draws, and what it does with a press or a sentence |
 | `src/main.rs` | The server: the page, who somebody is, and how it starts |
-| `admin/src/app.tsx` | The page, with the place for the screen and the field to talk |
+| `admin/src/app.tsx`, `admin/src/assistant.ts` | The page, which the server draws, and its script, which talks with the agent |
 | `admin/src/app.css`, `admin/build.ts` | Your own look, and the build |
 | `src/model.rs` | A model in place of the rules. Only built when you ask for it |
 
-## Change the screen
+## Change how it looks
 
-The screen is the function `screen` in `src/agent.rs`. Each component is a line, such as the words on the button:
+The screen is the function `screen` in `src/agent.rs`. Each component is a line, such as the words on the button, and
+the first line says which stand on the screen, in order:
 
 ```rust
         .add("split_label", Text::new().text("Split it"))?
 ```
 
-Change the words, run `cargo run` again, and load the page. For a component of your own, add a line like it and
-name its id among the `children` of the column above. The 18 components of the standard's Basic Catalog are in
-`forma_a2ui::basic`, and a setting that a component does not have does not compile.
+Change the words, run `cargo run` again, and load the page. For one more component, write `"hint", ` into the list of
+`root`, and under that line `.add("hint", Text::new().text("Rounded up to a cent."))?`. The 18 components of the
+standard's Basic Catalog are in `forma_a2ui::basic`, and a setting that a component does not have does not compile.
+
+The agent's name, above its screen, is `label: "Assistant"` in `src/main.rs`. The colours are five lines at the top of
+`admin/src/app.css`, and `--accent` is the button's. After a change in `admin`, run `npm run build` there first.
 
 ## Change what the agent does
 
 What the agent does with one request is the function `reply`, and its rules for a sentence are in `hear`:
 
 ```rust
-        if after.starts_with("percent") {
-            bill.tip = within(number, 0, MOST_TIP);
         } else if ["for", "between", "among"].contains(&before) || after.starts_with("people") {
             bill.people = within(number, 1, MOST_PEOPLE);
-        } else {
-            bill.cents = within(number * 100.0, 0, MOST_CENTS);
-        }
 ```
 
 Add `"by"` to the list, and `60 by 4` is a bill of 60 between four. For a second button, give it an action of its own on
@@ -63,12 +62,13 @@ ANTHROPIC_API_KEY=your-key cargo run --features model
 ```
 
 The page then starts without a screen, and the model draws one for what you say: `Ana had no wine, so she pays 12
-less`. The model is `claude-opus-5-6`. An organization with zero data retention may not be able to use it, and
-`ANTHROPIC_MODEL` names another, such as `claude-sonnet-5-6` or `claude-haiku-5-5`. `ANTHROPIC_BASE_URL` names another
-address than the API's own, such as a gateway of yours. `src/model.rs` is the call to the API. `forma-a2ui` tells the
-model what it may draw, checks every message that it writes, has a wrong answer corrected, and draws nothing that is
-not valid. The key is read from the environment and sent in one header, to that address alone. It is never logged and
-never stored. Without the feature nothing of this is compiled.
+less`. What it is told of its work is `ABOUT` in `src/agent.rs`. The model is `claude-opus-5-6`. An organization with
+zero data retention may not be able to use it, and `ANTHROPIC_MODEL` names another, such as `claude-sonnet-5-6` or
+`claude-haiku-5-5`. `ANTHROPIC_BASE_URL` names another address than the API's own, such as a gateway of yours.
+`src/model.rs` is the call to the API. `forma-a2ui` tells the model what it may draw, checks every message that it
+writes, has a wrong answer corrected, and draws nothing that is not valid. The key is read from the environment and
+sent in one header, to that address alone. It is never logged and never stored. Without the feature nothing of this is
+compiled.
 
 When the API does not answer, the page says only that the assistant could not finish. The reason is in the log of the
 server, by the line `tracing::warn!("{why}")` in `src/model.rs`.

@@ -13,16 +13,15 @@
 use std::fmt::Display;
 
 use axum::extract::State;
-use axum::http::{header, StatusCode};
+use axum::http::StatusCode;
 use axum::middleware::from_fn;
-use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
 use forma_a2ui::basic;
 use forma_a2ui::conversation::{Conversation, Conversations, Failed, Failure, Screen, Setup, Showing, Turn};
 use forma_ag_ui::{DefaultTrustPolicy, MemoryThreadStore, RunEndpoint};
 use forma_ir::PageProps;
-use forma_server::{assets, load_ir_modules, sw, PageHandle, RenderCtx};
+use forma_server::{assets, load_ir_modules, sw, PageHandle, PageResponse, RenderCtx};
 use rust_embed::Embed;
 
 use visitor::Visitor;
@@ -34,6 +33,10 @@ mod agent;
 mod model;
 #[path = "../../../visitor.rs"]
 mod visitor;
+
+/// What a model is told of the catalog Forma Data: the text that is generated with the catalog.
+#[cfg(feature = "model")]
+const DATA_INSTRUCTIONS: &str = include_str!("../../../../../packages/a2ui-data/src/generated/instructions.md");
 
 /// What `build.mjs` wrote.
 #[derive(Embed)]
@@ -75,17 +78,19 @@ struct App {
 }
 
 /// The page, with the board of this visitor's thread in its place.
-async fn home(State(app): State<App>, visitor: Visitor) -> Response {
+async fn home(State(app): State<App>, visitor: Visitor) -> Result<PageResponse, StatusCode> {
     let ctx = RenderCtx::new().with_title("Stations");
     let ctx = app.talk.serve(&visitor, "board", ctx).await;
-    match app.page.render(&Home {}, &ctx) {
-        Ok(page) => page.into_response(),
-        Err(error) => {
-            tracing::error!(code = error.code(), route = error.route(), "{error}");
-            let headers = [(header::CACHE_CONTROL, "no-store"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")];
-            (StatusCode::INTERNAL_SERVER_ERROR, headers, "Internal Server Error").into_response()
-        }
-    }
+    let page = app.page.render(&Home {}, &ctx).inspect_err(|why| tracing::error!("{why}"));
+    page.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+/// The model draws with both catalogs. It names a component, and the kit writes which catalog that is of.
+#[cfg(feature = "model")]
+fn with_both(mut model: model::Model, data: &str) -> Result<model::Model, forma_a2ui::CatalogError> {
+    let document = serde_json::from_str(data).unwrap_or_else(|error| stop(error));
+    model.kit = model.kit.with_catalog(&document, DATA_INSTRUCTIONS)?;
+    Ok(model)
 }
 
 /// Says why the server cannot start, and ends it.
@@ -132,7 +137,9 @@ async fn main() {
     let board = Board {
         store: agent::Store::invented(),
         #[cfg(feature = "model")]
-        model: model::Model::from_env(agent::ABOUT).unwrap_or_else(|error| stop(error)),
+        model: model::Model::from_env(agent::ABOUT)
+            .unwrap_or_else(|error| stop(error))
+            .map(|model| with_both(model, &data).unwrap_or_else(|error| stop(error))),
     };
     let talk = Conversations::new(board, setup).unwrap_or_else(|error| stop(error));
     let routes = Router::new()

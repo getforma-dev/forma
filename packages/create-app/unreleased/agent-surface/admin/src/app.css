@@ -2,21 +2,12 @@
    `basic.css` is all in the cascade layer `a2ui`, so a rule here wins without `!important`. */
 :root {
   color-scheme: light dark;
-  --bg: #f7f6f2;
-  --fg: #1d1c1a;
-  --muted: #625e57;
-  --accent: #1b6b58;
-  --border: #d9d5cb;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #15171a;
-    --fg: #ecebe7;
-    --muted: #a5a29b;
-    --accent: #74d6b6;
-    --border: #30343a;
-  }
+  /* Each for a light page, and then for a dark one. */
+  --bg: light-dark(#f7f6f2, #15171a);
+  --fg: light-dark(#1d1c1a, #ecebe7);
+  --muted: light-dark(#625e57, #a5a29b);
+  --accent: light-dark(#1b6b58, #74d6b6);
+  --border: light-dark(#d9d5cb, #30343a);
 }
 
 body {

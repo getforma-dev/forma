@@ -10,9 +10,9 @@ cargo run --manifest-path examples/agent-ui/assistant/server/Cargo.toml
 
 | Say or do | What it shows | Where |
 |---|---|---|
-| Press **Cancel**, or say `cancel the gym` | The agent asks before what cannot be undone. The run ends with the question, and the next request brings the answer | `reply` in [`agent.rs`](server/src/agent.rs), and `askYesOrNo` in [`page.tsx`](src/page.tsx) |
+| Press **Cancel**, or say `cancel the gym` | The agent asks before what cannot be undone. The run ends with the question, and the next request brings the answer | `reply` in [`agent.rs`](server/src/agent.rs), and `askYesOrNo` in [`assistant.ts`](src/assistant.ts) |
 | Say `what does a year cost` | A second screen that is written piece by piece while the first one stays | `year` and `parts` in `agent.rs` |
-| Say `check the prices` | An agent that takes long, and what the page says meanwhile | `working` in `page.tsx` |
+| Say `check the prices` | An agent that takes long, and what the page says meanwhile | `working` in [`beside.ts`](../beside.ts) |
 
 The question is asked like this. It is remembered before it is asked, so the answer acts on what the thread has:
 
@@ -30,7 +30,7 @@ The question is asked like this. It is remembered before it is asked, so the ans
 And the second screen is written like this, one message of the standard after another:
 
 ```rust
-    for part in parts(&turn.state) {
+    for part in parts(&lines, &all) {
         page.check(&part)?;
         turn.write("year", &page, &[part]).await?;
         assistant.pace.step().await;
@@ -56,4 +56,6 @@ thread has it, and the page asks the server for the rest.
 step for each line that you type into the terminal of the server, so you can try each of them by hand.
 
 With `ANTHROPIC_API_KEY` and `--features model`, a model writes the second screen in place of `parts`, as in the
-starter.
+starter. The application places the names and the sums, and the model only says where they stand: it is told the shape of
+these, and no value. What was said in the thread it does read, and "Gym is cancelled. You pay 35.97 a month now." is
+part of that.

@@ -15,9 +15,13 @@ export const result = await build({
   app: 'example-board',
   outputDir: 'out/dist',
   ssr: true,
-  entryPoints: [{ entry: 'src/page.tsx', outfile: 'page.js' }],
+  // The page, which the server draws, and its script, which only a browser runs. The route names both.
+  entryPoints: [
+    { entry: 'src/page.tsx', outfile: 'page.js' },
+    { entry: 'src/assistant.ts', outfile: 'assistant.js', ssr: false },
+  ],
   cssEntries: [{ input: stylesheets, outfile: 'app.css' }],
-  routes: { '/': { js: ['page'], css: ['app'] } },
+  routes: { '/': { js: ['page', 'assistant'], css: ['app'] } },
   // Both catalogs: their compiled views go to the server, and the document of Forma Data into the output.
   catalogs: ['@getforma/a2ui/basic', '@getforma/a2ui-data'],
   // What few pages need is a file of its own, which a page asks for when it needs it. Without this line all of it

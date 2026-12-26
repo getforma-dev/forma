@@ -14,16 +14,15 @@
 use std::fmt::Display;
 
 use axum::extract::State;
-use axum::http::{header, StatusCode};
+use axum::http::StatusCode;
 use axum::middleware::from_fn;
-use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
 use forma_a2ui::basic;
 use forma_a2ui::conversation::{Conversation, Conversations, Failed, Failure, Screen, Setup, Showing, Turn};
 use forma_ag_ui::{DefaultTrustPolicy, MemoryThreadStore, RunEndpoint};
 use forma_ir::PageProps;
-use forma_server::{assets, load_ir_modules, sw, PageHandle, RenderCtx};
+use forma_server::{assets, load_ir_modules, sw, PageHandle, PageResponse, RenderCtx};
 use rust_embed::Embed;
 
 use pace::Pace;
@@ -78,17 +77,11 @@ struct App {
 }
 
 /// The page, with the screens of this visitor's thread `plans` in its place.
-async fn home(State(app): State<App>, visitor: Visitor) -> Response {
+async fn home(State(app): State<App>, visitor: Visitor) -> Result<PageResponse, StatusCode> {
     let ctx = RenderCtx::new().with_title("Subscriptions");
     let ctx = app.talk.serve(&visitor, "plans", ctx).await;
-    match app.page.render(&Home {}, &ctx) {
-        Ok(page) => page.into_response(),
-        Err(error) => {
-            tracing::error!(code = error.code(), route = error.route(), "{error}");
-            let headers = [(header::CACHE_CONTROL, "no-store"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")];
-            (StatusCode::INTERNAL_SERVER_ERROR, headers, "Internal Server Error").into_response()
-        }
-    }
+    let page = app.page.render(&Home {}, &ctx).inspect_err(|why| tracing::error!("{why}"));
+    page.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 /// Says why the server cannot start, and ends it.

@@ -7,13 +7,15 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { chromium } from '@playwright/test';
-import { startModel } from './model-server.mjs';
+import { BOARD_ANSWER, startModel } from './model-server.mjs';
 import { ROOT, run, serve, stopServers, targetDir } from './starter.mjs';
 
 const EXAMPLES = join(ROOT, 'examples/agent-ui');
 let browser;
 let model;
 const binaries = {};
+/** What the build of each page printed, on both streams. */
+const printed = {};
 
 /** Builds the servers of both examples, with these features, and gives the path of each binary. */
 function build(features = []) {
@@ -27,7 +29,7 @@ function build(features = []) {
 before(async () => {
   // The pages are built by this tree's @getforma/build, as the other lanes that build a page do.
   run('npm', ['run', 'build', '-w', 'packages/compiler', '-w', 'packages/build'], ROOT);
-  for (const example of ['assistant', 'board']) run(process.execPath, [join(EXAMPLES, example, 'build.mjs')], ROOT);
+  for (const example of ['assistant', 'board']) printed[example] = run('sh', ['-c', '"$0" "$1" 2>&1', process.execPath, join(EXAMPLES, example, 'build.mjs')], ROOT);
   Object.assign(binaries, build());
   const channel = process.env.FORMA_BROWSER_CHANNEL ?? (existsSync(chromium.executablePath()) ? undefined : 'chrome');
   browser = await chromium.launch({ channel });
@@ -103,6 +105,8 @@ test('the assistant: with scripts off the first response shows the subscriptions
   await tab.page.getByRole('button', { name: 'Cancel Films', exact: true }).click();
   await tab.says('#question', 'Cancel Films? It ends today and cannot be brought back.Yes, cancel itNo, keep it');
   assert.equal(await question.isVisible(), true);
+  const looks = name => tab.page.getByRole('button', { name }).evaluate(button => { const { borderRadius, padding, backgroundColor } = getComputedStyle(button); return [borderRadius, padding, backgroundColor]; });
+  assert.deepEqual(await looks('No, keep it'), await looks('Send'), 'the buttons of the question look like the page');
   // Until the answer nothing else goes to the agent, and the person is told why.
   await tab.say('what does a year cost');
   await tab.says('#notice', 'The assistant has a question. Answer it first.');
@@ -326,6 +330,7 @@ test('the board: figures and a table from the store are in the first response, a
   await tab.over();
   await tab.say('which stations are empty');
   await tab.heard(2);
+  await tab.says('#working', '');
   const first = (await names(page))[0];
   assert.equal((await tab.said())[1], `${first} has the fewest bicycles of the 36 stations. The table is in that order now.`);
   // A number is written by the page, in the person's language: beside it stands what the server wrote, which is hidden then.
@@ -361,6 +366,39 @@ test('the board: its server holds a column that a page names to the columns of t
   assert.match(tests, /test agent::tests::of_two_changes_at_the_same_moment_none_is_lost \.\.\. ok/);
 });
 
+test('of both examples the build has no complaint of its own, the page sends its script and nothing of itself, and until the script listens no button sends the form and Enter does nothing', { timeout: 900_000 }, async () => {
+  for (const example of ['assistant', 'board']) {
+    assert.match(printed[example], /Manifest written/, example);
+    assert.doesNotMatch(printed[example], /BUILD-\d+|\bOVER\b/, example);
+    const { routes } = JSON.parse(readFileSync(join(EXAMPLES, example, 'out/dist/manifest.json'), 'utf8'));
+    assert.match(routes['/'].js[0], /^assistant\./, example);
+    assert.deepEqual(routes['/'].js.filter(file => file.startsWith('page.')), [], example);
+    const server = await serve(binaries[example]);
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    // A script that is late: it waits until the person has typed.
+    let send;
+    const late = new Promise(resolve => { send = resolve; });
+    await page.route(/\/_assets\/assistant\./, async route => { await late; await route.continue(); });
+    const asked = [];
+    page.on('request', request => { if (request.isNavigationRequest() || new URL(request.url()).pathname === '/agent') asked.push(request.url()); });
+    await page.goto(server.origin, { waitUntil: 'commit' });
+    await page.locator('#words').fill('hello there');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.getByRole('button', { name: 'Send' }).isDisabled(), true, example);
+    assert.deepEqual([page.url(), asked], [`${server.origin}/`, [`${server.origin}/`]], example);
+    send();
+    await page.waitForSelector('.talk button:enabled');
+    assert.equal(await page.locator('#words').inputValue(), 'hello there', example);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelectorAll('#said li').length === 2);
+    assert.equal(await page.locator('#words').inputValue(), '', example);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'words', `${example}: the focus stays in the field`);
+    await context.close();
+    await server.stop();
+  }
+});
+
 test('on a phone with text of twice the size neither example scrolls sideways', { timeout: 900_000 }, async () => {
   for (const example of ['assistant', 'board']) {
     const server = await serve(binaries[example]);
@@ -381,25 +419,171 @@ test('on a phone with text of twice the size neither example scrolls sideways', 
   }
 });
 
-test('both examples take a model the way the starter does: the assistant has it write the second screen, and the board a note', { timeout: 900_000 }, async () => {
-  const withModel = build(['forma-example-assistant/model', 'forma-example-board/model']);
-  const drawn = JSON.stringify({ components: [{ id: 'root', component: 'Column', children: ['title'] }, { id: 'title', component: 'Text', text: 'Written by the stand-in' }] });
-  model = await startModel({ key: 'stand-in-key-that-opens-nothing', answer: () => ({ input: drawn }) });
-  const env = { ANTHROPIC_API_KEY: 'stand-in-key-that-opens-nothing', ANTHROPIC_BASE_URL: model.origin };
-  for (const [example, words, surface] of [['assistant', 'what does a year cost', 'year'], ['board', 'is it going to rain', 'note']]) {
-    const server = await serve(withModel[example], env);
-    const person = await visitor(server);
-    const tab = await person.open();
-    const rows = (await tab.lines(example === 'assistant' ? 'plans' : 'board')).length;
-    await tab.say(words);
-    await tab.page.waitForFunction(surface => document.querySelector(`[data-a2ui-surface="${surface}"] [data-a2ui-id="title"]`)?.textContent === 'Written by the stand-in', surface);
-    assert.equal((await tab.lines(example === 'assistant' ? 'plans' : 'board')).length, rows, 'the first screen stays');
-    assert.match(model.requests.at(-1).body.system, example === 'assistant' ? /subscriptions/ : /bicycle hire/);
-    assert(!server.output().includes('stand-in-key'), example);
-    assert.deepEqual(person.problems, [], example);
-    await person.context.close();
-    await server.stop();
+/** The key of the stand-in for a model. It opens nothing anywhere. */
+const KEY = 'stand-in-key-that-opens-nothing';
+let withModel;
+/** The server of an example with a model that answers so. */
+async function serveWithModel(example, answer) {
+  withModel ??= build(['forma-example-assistant/model', 'forma-example-board/model']);
+  await model?.stop();
+  model = await startModel({ key: KEY, answer });
+  return serve(withModel[example], { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: model.origin });
+}
+/** Everything that the model was sent in the last request, in the order it stands there. */
+const told = () => model.requests.at(-1).body.messages.flatMap(({ content }) => content.map(block => block.text ?? JSON.stringify(block)));
+
+test('the assistant takes a model the way the starter does, and has it write the second screen: the application places the names and the sums, and the model is told their shape and no value, beside what was said in the thread', { timeout: 900_000 }, async () => {
+  const drawn = JSON.stringify({ components: [
+    { id: 'root', component: 'Column', children: ['title', 'lines', 'all', 'close'] },
+    { id: 'title', component: 'Text', text: 'Written by the stand-in' },
+    { id: 'lines', component: 'List', children: { path: '/app/subscriptions', componentId: 'line' } },
+    { id: 'line', component: 'Row', children: ['name', 'year'] },
+    { id: 'name', component: 'Text', text: { '@path': 'name' } },
+    { id: 'year', component: 'Text', text: { '@path': 'year' } },
+    { id: 'all', component: 'Text', text: { '@path': '/app/all_of_them' } },
+    { id: 'close', component: 'Button', child: 'close_label', action: { event: { name: 'year_done' } } },
+    { id: 'close_label', component: 'Text', text: 'Done' },
+  ] });
+  const server = await serveWithModel('assistant', () => ({ input: drawn }));
+  const person = await visitor(server);
+  const tab = await person.open();
+  const rows = await tab.lines('plans');
+  await tab.say('what does a year cost');
+  await tab.says('#working', 'The assistant is working on it.');
+  await tab.over();
+  assert.deepEqual(await tab.lines('year'), ['Written by the stand-in', 'Gym', '348.00', 'Films', '167.88', 'Music', '131.88', 'News', '96.00', 'Cloud storage', '35.88', '779.64', 'Done']);
+  assert.deepEqual(await tab.lines('plans'), rows, 'the first screen stays');
+  assert.match(model.requests[0].body.system, /subscriptions/);
+  assert.match(told().join('\n'), /subscriptions/);
+  for (const kept of ['Gym', 'Cloud storage', '348.00', '779.64']) assert(!JSON.stringify(model.requests[0].body).includes(kept), kept);
+  await tab.page.getByRole('button', { name: 'Done' }).click();
+  await tab.page.waitForFunction(() => document.querySelector('[data-a2ui-surface="year"]') === null);
+  assert.equal(model.requests.length, 1, 'the press is the application\'s own');
+
+  // Later in the thread the model reads what was said, also a name and a sum in a sentence of the assistant. What is
+  // placed for it is still a shape.
+  await tab.over();
+  await tab.say('cancel the gym');
+  await tab.says('#question', QUESTION);
+  await tab.over();
+  await tab.press('Yes, cancel it');
+  await tab.heard(3);
+  await tab.over();
+  await tab.say('what does a year cost');
+  await tab.page.waitForSelector('[data-a2ui-surface="year"]');
+  await tab.over();
+  assert.equal((await tab.lines('year')).at(-2), '431.64');
+  assert.equal(model.requests.length, 2);
+  assert(told().includes('Gym is cancelled. You pay 35.97 a month now.'));
+  for (const kept of ['Films', 'Cloud storage', '167.88', '431.64']) assert(!JSON.stringify(model.requests[1].body).includes(kept), kept);
+  assert(!server.output().includes(KEY));
+  assert.deepEqual(person.problems, []);
+  await person.context.close();
+  await server.stop();
+});
+
+test('the board with a model draws with both catalogs under the question, from what the application placed: the model is told no cell and no number, and an answer never stands under a later question, and one that stays wrong leaves the board as it was', { timeout: 900_000 }, async () => {
+  // A model that writes a row itself, each time it is asked.
+  const wrong = JSON.stringify({ components: [{ id: 'root', component: 'Table', title: 'Mine', data: { columns: [{ key: 'station', label: 'Station' }], rows: 'all of them' } }] });
+  let isWrong = false;
+  let held; // what the model waits for before it says anything
+  const server = await serveWithModel('board', async () => {
+    await held;
+    return { input: isWrong ? wrong : BOARD_ANSWER };
+  });
+  const person = await visitor(server);
+  const tab = await person.open();
+  const { page } = tab;
+  // The first response is the board, as without a model, and nobody has asked for anything.
+  const stations = '[data-a2ui-surface="board"] [data-a2ui-id="stations"] tbody';
+  assert.equal(await page.locator(`${stations} tr`).count(), 10);
+  assert.equal(model.requests.length, 0);
+  // Every station and every number of the store, as the board itself shows them to a person.
+  for (const rows of [20, 30, 36]) {
+    await tab.over();
+    await page.getByRole('button', { name: 'Show more rows' }).click();
+    await page.waitForFunction(([stations, rows]) => document.querySelectorAll(`${stations} tr`).length === rows, [stations, rows]);
   }
+  await tab.over();
+  assert.equal(model.requests.length, 0, 'a press on the board is answered by the store');
+  const names = await page.locator(`${stations} th .a2ui-plain`).allTextContents();
+  const rides = await page.locator(`${stations} tr`).evaluateAll(rows => rows.map(row => row.children[1].querySelector('.a2ui-number').textContent));
+  assert.deepEqual([names.length, rides.length], [36, 36]);
+  const sums = ['8298', '7800', '326']; // the rides of today and of yesterday, and the bicycles
+  for (const sum of sums) assert((await page.locator('[data-a2ui-surface="board"]').innerText()).replaceAll(',', '').includes(sum), sum);
+  const board = await tab.lines('board');
+
+  await tab.say('where do I take bicycles first');
+  await tab.says('#working', 'The assistant is working on it.');
+  await tab.over();
+  await tab.says('#working', '');
+  const answer = page.locator('#answer [data-a2ui-surface="answer"]');
+  assert.equal(await answer.getByRole('heading', { name: 'Where to take bicycles', level: 2 }).count(), 1);
+  assert.match(await answer.locator('[data-a2ui-id="bicycles"]').innerText(), /Bicycles at all stations\s+\d+/);
+  const fewest = await answer.locator('tbody tr').evaluateAll(rows => rows.map(row => [row.children[0].querySelector('.a2ui-plain').textContent, Number(row.children[1].querySelector('.a2ui-number').textContent)]));
+  assert.equal(fewest.length, 5);
+  assert(fewest.every(([name]) => names.includes(name)));
+  assert.deepEqual(fewest.map(([, bikes]) => bikes), fewest.map(([, bikes]) => bikes).sort((one, other) => one - other));
+  assert.deepEqual(await tab.lines('board'), board, 'the board stays as it is');
+  assert.deepEqual(await tab.said(), ['where do I take bicycles first']);
+
+  // What the model was told: both catalogs, what was asked, and one line for each thing that was placed.
+  const [{ body }] = model.requests;
+  for (const known of ['bicycle hire', 'TextField {', 'Table {', 'Figure {']) assert(body.system.includes(known), known);
+  assert.equal(told()[0], 'where do I take bicycles first');
+  const placed = told().join('\n').split('\n').filter(line => line.startsWith('/app/'));
+  assert.deepEqual(placed.map(line => line.split(',')[0]), ['/app/bikes: Figure', '/app/busiest: Dataset', '/app/empty: Dataset', '/app/full: Dataset', '/app/rides: Figure']);
+  assert(readFileSync(join(EXAMPLES, 'board/README.md'), 'utf8').includes(`\n${placed[2]}\n`), `the README shows the line: ${placed[2]}`);
+  /** No name of a station, and no number that has three digits or more, which nothing else in a request has by chance. */
+  const isKept = sent => {
+    const all = JSON.stringify(sent.messages);
+    for (const kept of [...names, ...rides.filter(ride => ride.length > 2), ...sums]) assert(!all.includes(kept), kept);
+    for (const name of names) assert(!sent.system.includes(name), name);
+  };
+  isKept(body);
+
+  // Loaded again: the board is in the first response, and the answer comes with the thread to the place under the question.
+  const before = await tab.lines('answer');
+  await tab.reload();
+  await answer.locator('tbody tr').first().waitFor();
+  assert.deepEqual(await tab.lines('answer'), before);
+  // And in the width of a telephone nothing scrolls sideways but the table itself.
+  const wide = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await page.setViewportSize(wide);
+  await tab.over();
+
+  // The next question: the answer to the one before is gone while the model has not said a word yet.
+  isWrong = true;
+  const { promise, resolve: release } = Promise.withResolvers();
+  held = promise;
+  await tab.say('and which are full');
+  await answer.waitFor({ state: 'detached' });
+  await tab.says('#working', 'The assistant is working on it.');
+  assert.deepEqual(await tab.said(), ['where do I take bicycles first', 'and which are full']);
+  // And its own answer stays wrong: asked again twice, then the person is told. No answer stands there, and the board stays.
+  release();
+  await page.waitForFunction(() => document.querySelector('#notice').textContent.startsWith('The assistant could not finish.'));
+  assert.equal(model.requests.length, 4);
+  for (const { body } of model.requests) isKept(body);
+  assert.deepEqual([await answer.count(), await tab.lines('board')], [0, board]);
+  assert.equal(await page.locator('#words').inputValue(), 'and which are full');
+
+  // It does not come back with the thread either, and the next question that is answered has its answer there.
+  await tab.over();
+  await tab.reload();
+  await tab.over();
+  assert.equal(await answer.count(), 0);
+  isWrong = false;
+  await tab.say('where do I take bicycles first');
+  await answer.locator('tbody tr').first().waitFor();
+  await tab.over();
+  assert.deepEqual(await tab.lines('answer'), before);
+  assert(!server.output().includes(KEY));
+  assert.deepEqual(person.problems, []);
+  await person.context.close();
+  await server.stop();
 });
 
 test('the README of each example names files that are there, and the one above them says which to open', () => {
@@ -411,8 +595,9 @@ test('the README of each example names files that are there, and the one above t
     for (const link of links) assert(existsSync(join(folder, link)), `${file}: ${link}`);
     // Each excerpt is taken from a file of the example, or is a command that this test ran.
     for (const [, language, excerpt] of text.matchAll(/^```(\w+)\n([^]*?)^```$/gm)) {
-      if (language === 'bash') continue;
-      const sources = ['assistant/server/src/agent.rs', 'board/server/src/agent.rs', 'assistant/src/page.tsx', 'board/src/page.tsx', 'board/build.mjs'].map(source => readFileSync(join(EXAMPLES, source), 'utf8'));
+      // The line that a model is told is held by the test of the board with a model.
+      if (language === 'bash' || language === 'text') continue;
+      const sources = ['assistant/server/src/agent.rs', 'board/server/src/agent.rs', 'assistant/src/assistant.ts', 'board/src/assistant.ts', 'board/build.mjs'].map(source => readFileSync(join(EXAMPLES, source), 'utf8'));
       assert(sources.some(source => source.includes(excerpt)), `${file}: not in any file:\n${excerpt}`);
     }
   }

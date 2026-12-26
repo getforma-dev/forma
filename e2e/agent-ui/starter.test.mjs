@@ -93,6 +93,14 @@ test('with scripts off, the first response shows the screen that the agent drew'
   assert.equal(await person.page.getByLabel('People').inputValue(), '4');
   assert.equal(await person.page.getByRole('button', { name: 'Split it' }).count(), 1);
   assert.equal(await person.page.locator('section.a2ui-surface').getAttribute('data-a2ui-surface'), 'bill');
+  // Nothing listens, so the button cannot be pressed, and Enter does not put the words into the address.
+  await person.page.locator('#words').fill('94 for 3');
+  await person.page.keyboard.press('Enter');
+  assert.deepEqual([await person.page.getByRole('button', { name: 'Send' }).isDisabled(), person.page.url()], [true, `${server.origin}/`]);
+  // The page sends its script and nothing of itself.
+  const { routes } = JSON.parse(readFileSync(join(app, 'admin/dist/manifest.json'), 'utf8'));
+  assert.match(routes['/'].js[0], /^assistant\./);
+  assert.deepEqual(routes['/'].js.filter(file => file.startsWith('app.')), []);
   // The build of a person names the application, and no placeholder is left in what they got.
   assert.doesNotMatch(await person.response.text(), /\{\{/);
   assert.match(server.output(), /^FORMA_LISTENING http:\/\/127\.0\.0\.1:\d+$/m);
@@ -102,7 +110,7 @@ test('with scripts off, the first response shows the screen that the agent drew'
 
 test('nothing in the first minute looks like a fault: the build of the page and the first load of it print no warning', { timeout: 900_000 }, async () => {
   assert.match(built, /Manifest written/, 'the build has said what it did');
-  assert.doesNotMatch(built, /BUILD-\d+|warning:|\bOVER\b|\berror:/i);
+  assert.doesNotMatch(built, /BUILD-\d+|\bwarning\b|\bOVER\b|\berror:/i);
   const server = await serve(rules);
   const person = await visit(server);
   await person.page.waitForSelector('.talk button:enabled');
@@ -182,7 +190,7 @@ test('a person changes a field and presses the button, then says a sentence, all
   await server.stop();
 });
 
-test('one edit changes the screen and one the rules, as the README says, and the files are as cargo fmt leaves them and give cargo clippy nothing to say', { timeout: 900_000 }, async () => {
+test('one edit each changes the name of the agent, a word, a component, a colour and a rule, as the README says, and the files are as cargo fmt leaves them and give cargo clippy nothing to say', { timeout: 900_000 }, async () => {
   run('cargo', ['fmt', '--check'], app);
   timed('clippy', () => run('cargo', ['clippy', '--all-features', '--all-targets', '--', '-D', 'warnings'], app, { CARGO_TARGET_DIR: targetDir() }));
   const file = join(app, 'src/agent.rs');
@@ -192,19 +200,39 @@ test('one edit changes the screen and one the rules, as the README says, and the
     assert.equal(source.split(from).length, 2, `${from} is in agent.rs once`);
     assert(blocks().some(({ language, text }) => language === 'rust' && text.includes(from)), `the README shows ${from}`);
   }
+  // One more component: its name in the list of `root`, and its line under that one.
+  const hint = readme().match(/`(\.add\("hint", [^`]+)`/)[1];
+  assert(readme().includes('write `"hint", ` into the list'));
+  const root = /\.add\("root", Column::new\(\)\.children\(\["each", .*\n/.exec(source)[0];
+  edits.push([root, `${root.replace('"each", ', '"each", "hint", ')}        ${hint}\n`]);
   // And a second button, with the two calls that the README names for it.
   for (const call of ['Event::new("again")', 'turn.pressed("again").is_some()']) assert(readme().includes(call), call);
-  edits.push(['"split"]))?', '"split", "again"]))?'],
+  edits.push(['"people", "split"]))?', '"people", "split", "again"]))?'],
     ['        .data("/amount"', '        .add("again", Button::new().child("again_label").action(Event::new("again")))?\n        .add("again_label", Text::new().text("Start again"))?\n        .data("/amount"'],
     ['    // The one way from the state', '    if turn.pressed("again").is_some() {\n        turn.state = Bill::default();\n    }\n    // The one way from the state']);
-  writeFileSync(file, edits.reduce((text, [from, to]) => {
-    assert.equal(text.split(from).length, 2, `${from} is in agent.rs once`);
+  const change = (file, edits) => writeFileSync(file, edits.reduce((text, [from, to]) => {
+    assert.equal(text.split(from).length, 2, `${from} is in ${file} once`);
     return text.replace(from, to);
-  }, source));
+  }, readFileSync(file, 'utf8')));
+  // The name of the agent, and the colour of its button, each in the place that the README names.
+  assert(readme().includes('`label: "Assistant"` in `src/main.rs`'));
+  assert.match(readme(), /`admin\/src\/app\.css`, and `--accent` is the button's/);
+  const [main, look] = ['src/main.rs', 'admin/src/app.css'].map(name => join(app, name));
+  const [mainBefore, lookBefore] = [main, look].map(name => readFileSync(name, 'utf8'));
   try {
+    change(file, edits);
+    change(main, [['label: "Assistant"', 'label: "Bill"']]);
+    change(look, [['--accent: light-dark(#1b6b58, #74d6b6);', '--accent: light-dark(#7a1f5c, #f0a8d8);']]);
+    run('npm', ['run', 'build'], join(app, 'admin'));
     const server = await serve(timed('server after an edit', () => buildServer(app, NAME)));
     const person = await visit(server);
     assert.equal(await person.page.getByRole('button', { name: 'Share it' }).count(), 1);
+    assert.equal(await person.page.locator('.a2ui-surface-label').textContent(), 'Bill');
+    assert.equal(await person.page.locator('[data-a2ui-id="hint"]').textContent(), 'Rounded up to a cent.');
+    for (const [colorScheme, colour] of [['light', 'rgb(122, 31, 92)'], ['dark', 'rgb(240, 168, 216)']]) {
+      await person.page.emulateMedia({ colorScheme });
+      assert.equal(await person.page.getByRole('button', { name: 'Share it' }).evaluate(button => getComputedStyle(button).backgroundColor), colour, colorScheme);
+    }
     await person.page.waitForSelector('.talk button:enabled');
     await person.say('60 by 4');
     await person.page.waitForFunction(() => document.querySelector('[data-a2ui-id="each"]')?.textContent === '17.25 each');
@@ -214,13 +242,14 @@ test('one edit changes the screen and one the rules, as the README says, and the
     await person.context.close();
     await server.stop();
   } finally {
-    writeFileSync(file, source);
+    for (const [name, text] of [[file, source], [main, mainBefore], [look, lookBefore]]) writeFileSync(name, text);
+    run('npm', ['run', 'build'], join(app, 'admin'));
     rules = buildServer(app, NAME);
   }
 });
 
 test('every excerpt of the README stands in a file of the starter, and a person reads less than in the minimal template', { timeout: 900_000 }, () => {
-  const sources = ['src/agent.rs', 'src/main.rs', 'src/model.rs', 'admin/src/app.tsx', 'admin/src/app.css', 'admin/build.ts', 'Cargo.toml'].map(file => readFileSync(join(STARTER, file), 'utf8'));
+  const sources = ['src/agent.rs', 'src/main.rs', 'src/model.rs', 'admin/src/app.tsx', 'admin/src/assistant.ts', 'admin/src/app.css', 'admin/build.ts', 'Cargo.toml'].map(file => readFileSync(join(STARTER, file), 'utf8'));
   const excerpts = blocks().filter(({ language }) => language !== 'bash');
   assert(excerpts.length >= 2);
   for (const { text } of excerpts) assert(sources.some(source => source.includes(text)), `not in any file:\n${text}`);
@@ -233,17 +262,17 @@ test('every excerpt of the README stands in a file of the starter, and a person 
   // Each file that the README's table names is there, and each source file is in the table.
   const named = [...readme().matchAll(/`((?:src|admin)\/[\w./]+\.\w+)`/g)].map(([, file]) => file);
   for (const file of named) assert(existsSync(join(STARTER, file)), file);
-  for (const file of ['src/agent.rs', 'src/main.rs', 'src/model.rs', 'admin/src/app.tsx', 'admin/src/app.css', 'admin/build.ts']) assert(named.includes(file), file);
+  for (const file of ['src/agent.rs', 'src/main.rs', 'src/model.rs', 'admin/src/app.tsx', 'admin/src/assistant.ts', 'admin/src/app.css', 'admin/build.ts']) assert(named.includes(file), file);
   assert(readme().split('\n').length <= 90, 'the README fits on two screens');
 
   // What a person has to read beside the agent: the server, the page, its look and its build.
   const lines = (root, files) => files.reduce((sum, file) => sum + readFileSync(join(root, file), 'utf8').split('\n').length - 1, 0);
   const minimal = join(ROOT, 'packages/create-app/templates/minimal');
-  const beside = ['src/main.rs', 'admin/build.ts', 'admin/src/app.tsx', 'admin/src/app.css'];
+  const beside = ['src/main.rs', 'admin/build.ts', 'admin/src/app.tsx', 'admin/src/assistant.ts', 'admin/src/app.css'];
   const theirs = ['src/main.rs', 'admin/build.ts', 'admin/src/home/app.tsx', 'admin/src/about/app.tsx', 'admin/src/styles/app.css'];
   assert.deepEqual(readdirSync(join(STARTER, 'src')).sort(), ['agent.rs', 'main.rs', 'model.rs']);
-  assert.deepEqual(readdirSync(join(STARTER, 'admin/src')).sort(), ['app.css', 'app.tsx']);
-  assert(beside.length < theirs.length);
+  assert.deepEqual(readdirSync(join(STARTER, 'admin/src')).sort(), ['app.css', 'app.tsx', 'assistant.ts']);
+  assert(beside.length <= theirs.length);
   assert(lines(STARTER, beside) < lines(minimal, theirs), `${lines(STARTER, beside)} lines, and minimal has ${lines(minimal, theirs)}`);
 });
 
@@ -498,8 +527,10 @@ test('npm run dev builds the inspector in, and its button shows what the agent s
     await person.say('94 for 3 with 20% tip');
     await person.page.waitForFunction(() => document.querySelectorAll('#said li').length === 2);
     await person.page.getByRole('button', { name: 'Inspector' }).click();
-    // The run that the panel kept: how it ended, and that it changed components in place.
+    // The run that the panel kept: how it ended, and what it did to the components on the page. The surfaces are there
+    // only when the page has taken them over, which is after the panel was made.
     await person.page.getByText('FINISHED').first().waitFor();
+    assert.match(await person.page.locator('dt:text-is("Changed in place") + dd').first().textContent(), /^[1-9]/);
     assert.equal(await person.each().textContent(), '37.60 each');
     assert.deepEqual(person.problems, []);
     await person.context.close();
