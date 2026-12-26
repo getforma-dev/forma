@@ -120,7 +120,8 @@ for (const [component, settings] of Object.entries(RULES)) test(`fifty messages 
 
 test('a person hears at once what is wrong with a field that they leave, however much the agent shouts', async ({ page }) => {
   const fields = ['a', 'b', 'c'];
-  await draw(page, [column('root', 'noise', ...fields), text('noise', at('/t'), live('polite')), ...fields.map(id => ({ id, component: 'TextField', label: id, value: at(`/${id}`), '@checks': [{ condition: { '@call': 'required', args: { value: at(`/${id}`) } }, message: `Enter ${id}.` }] }))], { a: '', b: '', c: '' });
+  // With a field after the last one: from the last thing on a page the Tab key of Firefox leaves the page, and a field is not left by that.
+  await draw(page, [column('root', 'noise', ...fields, 'after'), { id: 'after', component: 'TextField', label: 'after', value: at('/after') }, text('noise', at('/t'), live('polite')), ...fields.map(id => ({ id, component: 'TextField', label: id, value: at(`/${id}`), '@checks': [{ condition: { '@call': 'required', args: { value: at(`/${id}`) } }, message: `Enter ${id}.` }] }))], { a: '', b: '', c: '' });
   await page.clock.runFor(10_000);
   await heard(page);
   let step = 0;
@@ -164,7 +165,8 @@ for (const [change, message] of Object.entries<(step: number) => Body>({
 
 /** A field that must be filled in, beside a text that an agent changes. */
 const needed = (message: string): Body => ({ id: 'f', component: 'TextField', label: 'f', value: at('/v'), '@checks': [{ condition: { '@call': 'required', args: { value: at('/v') } }, message }] });
-const NEED: Body[] = [column('root', 'noise', 'f'), text('noise', at('/t'), live('polite')), needed('Need.')];
+// With a field after it: from the last thing on a page the Tab key of Firefox leaves the page, and a field is not left by that.
+const NEED: Body[] = [column('root', 'noise', 'f', 'after'), { id: 'after', component: 'TextField', label: 'after', value: at('/after') }, text('noise', at('/t'), live('polite')), needed('Need.')];
 async function empty(page: Page): Promise<void> {
   await page.getByLabel('f').click();
   await page.keyboard.type('x'); await page.keyboard.press('Backspace');

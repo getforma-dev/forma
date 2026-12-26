@@ -245,6 +245,90 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  # The agent UI in Firefox and WebKit, beside `check-agent-ui`, which runs
+  # every browser test of it in Chromium (FORMA-534). In each of the other two
+  # this runs what can differ between engines: the files that
+  # packages/a2ui/playwright.engines.config.ts names, the browser tests of
+  # packages/a2ui-data, and the served example behind forma-server with its
+  # policy. docs/design/agent-ui/CONFORMANCE.md, "Three engines", has the table
+  # of what runs where. All of it in all three is `npm run test:engines`.
+  #
+  # On macOS: WebKit there is the engine of Safari, and its Linux build is
+  # another port, with other fields, keys and players. The tests were written
+  # and measured on macOS, in all three engines.
+  agent-ui-engines:
+    permissions:
+      contents: read
+    strategy:
+      # Each engine reports on its own: one red engine does not hide the other.
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    name: agent-ui-engines (${{ matrix.browser }})
+    runs-on: macos-15
+    # MEASURED on an Apple M-series with two tests at once (2026-12-26): the
+    # three test steps together take under six minutes in each engine, see the
+    # table in CONFORMANCE.md. 25 bounds a cold cache of Cargo and of the
+    # browser on a slower runner; the install step is bounded on its own.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # The crates' workspace and the e2e lanes' own (e2e/Cargo.toml).
+          workspaces: |
+            .
+            e2e
+          key: agent-ui-engines
+      - run: npm ci --ignore-scripts
+      - name: Resolve Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ matrix.browser }}
+      - name: Install ${{ matrix.browser }}, retried once
+        # A no-op on a cache hit. macOS needs no system packages for it.
+        timeout-minutes: 6
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          for attempt in 1 2; do
+            if npx playwright install "$BROWSER"; then
+              exit 0
+            fi
+            echo "::warning::installing $BROWSER failed (attempt $attempt of 2)"
+          done
+          echo "::error::installing $BROWSER failed twice; see the output above"
+          exit 1
+      - run: npm run build -w packages/compiler -w packages/build -w packages/core -w packages/ag-ui -w packages/a2ui -w packages/a2ui-data
+      - name: What can differ between engines, of packages/a2ui
+        run: npm run test:engines:differ -w packages/a2ui -- --project=${{ matrix.browser }}
+      - name: The browser tests of packages/a2ui-data
+        run: npm run test:engines -w packages/a2ui-data -- --project=${{ matrix.browser }}
+      - name: The served example, behind forma-server and its policy
+        env:
+          FORMA_BROWSER: ${{ matrix.browser }}
+        # Without the server's own tests, which say nothing of a browser: `check-agent-ui` runs them.
+        run: node --test --test-skip-pattern='the tests of the server pass' e2e/agent-ui/served.test.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright-report-agent-ui-${{ matrix.browser }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
   # The npm packages on every Node line they support. The lowest entry here is
   # what packages/core's `engines.node` may claim: a floor no job executes is an
   # untested promise. Keep them in step.

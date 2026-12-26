@@ -2,7 +2,7 @@
 import type { Json } from '../src/index.js';
 import type { Counts, Rig } from './pages/rig.js';
 import { expect, test } from './support/page.js';
-import { chromeSession } from './support/engine.js';
+import { chromeSession, LINE_START } from './support/engine.js';
 declare const rig: Rig;
 declare global { var stage: ReturnType<Rig['draw']>; var gone: WeakRef<Element>[] }
 
@@ -60,7 +60,7 @@ test('what a person types in a row, the caret and the focus move with it, while 
     return [globalThis.stage.findAll('input').indexOf(document.activeElement as HTMLElement), value, selectionStart, globalThis.stage.findAll('label').map(({ textContent }) => textContent).join('')];
   });
   await page.getByLabel('b').click();
-  await page.keyboard.press('Home');
+  await page.keyboard.press(LINE_START);
   await page.keyboard.type('my ');
   expect(await state()).toEqual([1, 'my b note', 3, 'abc']);
   // The agent knows nothing yet of what was typed, and sends its own text.

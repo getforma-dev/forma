@@ -64,9 +64,9 @@ async function visitor({ scripts = true, name = `person-${++visitors}`, at: { or
   const problems = [];
   /**
    * A tab. `change` rewrites the document on its way, and `agent` answers in place of the agent. `isWhole: false` does
-   * not wait until the page has said what became of the surface.
+   * not wait until the page has said what became of the surface. `from` is a page that the person was on before.
    */
-  async function open({ change, agent, isWhole = true } = {}) {
+  async function open({ change, agent, isWhole = true, from } = {}) {
     const page = await context.newPage();
     page.on('pageerror', error => problems.push(error.message));
     page.on('console', message => { if (message.type() === 'error' && !OF_A_DEBUG_BUILD.test(message.text())) problems.push(message.text()); });
@@ -87,6 +87,7 @@ async function visitor({ scripts = true, name = `person-${++visitors}`, at: { or
     };
     /** Types the words and presses Enter, without a word of whether anything comes of it. */
     const enter = async words => { await page.fill('#words', words); await page.press('#words', 'Enter'); };
+    if (from) await page.goto(`${origin}${from}`);
     await page.goto(`${origin}/list`, { waitUntil: 'commit' });
     await (isWhole ? ready() : page.waitForSelector('main'));
     return {
@@ -195,7 +196,8 @@ test('a request that started no run leaves the served state to the next one', as
 
 test('Back and Forward bring the list as it is now, and it can be used', async () => {
   const person = await visitor();
-  const tab = await person.open();
+  // From another page, so that Back has somewhere to go: a browser may keep nothing of the empty page that a new tab starts with.
+  const tab = await person.open({ from: '/basket.svg' });
   await tab.add('Milk');
   await tab.page.goto(`${server.origin}/basket.svg`);
   await tab.page.goBack();

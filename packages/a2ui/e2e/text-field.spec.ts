@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test';
 import type { Rig } from './pages/rig.js';
 import { expect, test } from './support/page.js';
-import { chromeSession } from './support/engine.js';
+import { chromeSession, LINE_END } from './support/engine.js';
 declare const rig: Rig;
 declare global { var stage: ReturnType<Rig['draw']>; var heard: string[] }
 
@@ -100,7 +100,7 @@ for (const variant of ['shortText', 'longText', 'number', 'obscured']) test.desc
     await expect(one).toHaveValue('9');
     // Typed, answered, and left with no press at all.
     await one.click();
-    await page.keyboard.press('End');
+    await page.keyboard.press(LINE_END);
     await page.keyboard.type('0');
     await data(page, '/one', '');
     await page.keyboard.press('Tab');
@@ -182,7 +182,7 @@ test('a secret is in the data and nowhere in the markup, while it is typed, chan
   await draw(page, { one: 'hunter2', two: '' }, field({ variant: 'obscured' }), OTHER, ...ADD);
   const markup = (): Promise<string> => page.evaluate(() => globalThis.stage.host.innerHTML);
   await page.getByLabel('One').click();
-  await page.keyboard.press('End');
+  await page.keyboard.press(LINE_END);
   for (const key of 'XYZ') {
     await page.keyboard.type(key);
     expect(await markup()).not.toContain('hunter2');
@@ -194,7 +194,7 @@ test('a secret is in the data and nowhere in the markup, while it is typed, chan
   await expect(page.getByLabel('One')).toHaveValue('hunter2XYZ');
   expect(await markup()).not.toContain('hunter2');
   await page.getByLabel('One').click();
-  await page.keyboard.press('End');
+  await page.keyboard.press(LINE_END);
   await page.keyboard.type('!');
   await press(page);
   await data(page, '/one', '');
@@ -247,7 +247,7 @@ test.describe('a rule that failed', () => {
     expect([await invalid(page), await lines(page), await heard(page)]).toEqual(['true', ['That is no address.', '', ''], ['That is no address.']]);
     // Back in it, it stays until it is right, goes at that key, and is not said again for the next wrong one.
     await page.getByLabel('One').click();
-    await page.keyboard.press('End');
+    await page.keyboard.press(LINE_END);
     await page.keyboard.type('b.c');
     expect(await invalid(page)).toBe('true');
     await page.keyboard.type('o');
@@ -267,7 +267,7 @@ test.describe('a rule that failed', () => {
     await page.getByLabel('Two').click();
     expect(await heard(page)).toEqual(['Too short.']);
     await page.getByLabel('One').click();
-    await page.keyboard.press('End');
+    await page.keyboard.press(LINE_END);
     await page.keyboard.type('defg');
     expect([await invalid(page), await lines(page)]).toEqual(['true', ['', '', 'Too short.']]);
     await page.keyboard.type('h');

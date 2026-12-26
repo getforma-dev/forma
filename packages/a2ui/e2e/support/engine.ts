@@ -24,6 +24,21 @@ export { expect } from '@playwright/test';
  */
 export const isOwnWordForMissingMedia = (text: string): boolean => /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$|HTTP load failed with status 404\. Load of media resource/.test(text);
 
+/**
+ * The keys that put the caret at the start and at the end of a line in a field. On macOS the Home and End keys move no
+ * caret: the system has Command with an arrow for that, and Firefox and WebKit keep to it.
+ */
+export const [LINE_START, LINE_END] = process.platform === 'darwin' ? ['Meta+ArrowLeft', 'Meta+ArrowRight'] : ['Home', 'End'];
+
+/**
+ * The style that the page gives the box of a surface, as the attribute has it. WebKit has no `overflow-clip-margin`
+ * and leaves it out, so there what stands outside the box, such as the ring of the focus, is cut at its edge.
+ */
+export const boxStyle = (page: Page): Promise<string> => page.evaluate(() => `contain: layout; overflow: clip;${CSS.supports('overflow-clip-margin', '4px') ? ' overflow-clip-margin: 4px;' : ''}`);
+
+/** What a browser paints a dark page with by itself: the system's `Canvas` and `CanvasText` there, which each has its own. */
+export const DARK_PAGE: Record<string, readonly [back: string, text: string]> = { chromium: ['#121212', '#fff'], firefox: ['#1c1b22', '#fbfbfe'], webkit: ['#1e1e1e', '#fff'] };
+
 /** Whether this is the engine whose own protocol a test can speak: see `chromeSession`. */
 export const isChromium = (page: Page): boolean => page.context().browser()?.browserType().name() === 'chromium';
 

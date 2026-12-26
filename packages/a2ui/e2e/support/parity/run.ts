@@ -6,6 +6,7 @@ import type { Surface, Taken } from '../../pages/parity.js';
 import type { Rig } from '../../pages/rig.js';
 import type { Plain } from '../../pages/plain.js';
 import { readings } from '../accessibility.js';
+import { isChromium } from '../engine.js';
 import { HERE } from '../page.js';
 import { SERVER_POLICY, arrive } from '../served.js';
 import { differences, unlikePaint, type Compared } from './compare.js';
@@ -51,6 +52,12 @@ export function unlike(one: readonly string[], other: readonly string[], spaces 
   return Array.from({ length: Math.max(lines.length, others.length) }, (_, at) => [lines[at] ?? '', others[at] ?? ''] as const).filter(([a, b]) => a !== b);
 }
 
+/**
+ * What a screen reader is told of each surface on the page. Only Chrome says that to a test, so in Firefox and WebKit
+ * the third comparison is of the elements, their attributes, texts, places and sizes, and of nothing more.
+ */
+const heardOf = (page: Page): Promise<string[][] | undefined> => (isChromium(page) ? readings(page, 'Assistant') : Promise.resolve(undefined));
+
 export async function compare(page: Page, surfaces: readonly Surface[], drawn: ReadonlyMap<string, Drawn>, isEvened = true): Promise<Compared[]> {
   const body = isEvened ? `<link rel="stylesheet" href="/evened.css">${BODY}` : BODY;
   const found: Compared[] = [];
@@ -63,7 +70,7 @@ export async function compare(page: Page, surfaces: readonly Surface[], drawn: R
     const taken = new Map(await page.evaluate(settings => rig.g5.take(settings), SETTINGS) as (readonly [string, Taken])[]);
     await page.evaluate(() => rig.g5.settled());
     const after = new Map(await page.evaluate(() => rig.g5.shown()));
-    const heard = await readings(page, 'Assistant');
+    const heard = await heardOf(page);
     const order = [...after.keys()];
     // A page that has nothing of them: it says what it would describe, and then it draws them itself. It gets the paint
     // as the server writes it, which is what a stream would bring.
@@ -73,14 +80,14 @@ export async function compare(page: Page, surfaces: readonly Surface[], drawn: R
     await page.evaluate(([part, settings]) => rig.g5.mount(part, settings), [painted, SETTINGS] as const);
     await page.evaluate(() => rig.g5.settled());
     const mounted = new Map(await page.evaluate(() => rig.g5.shown()));
-    const read = await readings(page, 'Assistant');
+    const read = await heardOf(page);
     const places = [...mounted.keys()];
-    if (heard.length !== part.length || read.length !== part.length) throw new Error(`A reader finds ${heard.length} and ${read.length} surfaces, and not ${part.length}.`);
+    if (heard && read && (heard.length !== part.length || read.length !== part.length)) throw new Error(`A reader finds ${heard.length} and ${read.length} surfaces, and not ${part.length}.`);
     for (const surface of part) {
       const { id } = surface;
       const own = described.get(id);
       const none: Plain[] = [];
-      const [served, alone] = [heard[order.indexOf(id)] ?? [], read[places.indexOf(id)] ?? []];
+      const [served, alone] = [heard?.[order.indexOf(id)] ?? [], read?.[places.indexOf(id)] ?? []];
       const told = unlike(served, alone, false);
       found.push({
         surface,

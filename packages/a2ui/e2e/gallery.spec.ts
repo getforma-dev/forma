@@ -228,7 +228,8 @@ test('Row and Column place their children along their axis', async ({ page }) =>
     const style = getComputedStyle(box), all = box.getBoundingClientRect();
     const [start, end] = [all.left + parseFloat(style.paddingLeft), all.right - parseFloat(style.paddingRight)];
     const kids = [...box.children].map(child => child.getBoundingClientRect());
-    return { before: Math.round(kids[0]!.left - start), between: kids.slice(1).map((kid, at) => Math.round(kid.left - kids[at]!.right)), after: Math.round(end - kids.at(-1)!.right) };
+    // `+ 0` because a browser may be a hair off to the other side, and then it rounds to a zero with a sign.
+    return { before: Math.round(kids[0]!.left - start) + 0, between: kids.slice(1).map((kid, at) => Math.round(kid.left - kids[at]!.right) + 0), after: Math.round(end - kids.at(-1)!.right) + 0 };
   });
   const start = await place('start'), center = await place('center'), end = await place('end'), between = await place('spaceBetween'), evenly = await place('spaceEvenly'), stretch = await place('stretch');
   expect(start.before).toBe(0);

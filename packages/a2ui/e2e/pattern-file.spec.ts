@@ -8,6 +8,7 @@ import { build } from 'esbuild';
 import type { Rig } from './pages/rig.js';
 import { assertBuilt, expect, HERE, test, type Body } from './support/page.js';
 import { SERVER_POLICY } from './support/served.js';
+import { LINE_END } from './support/engine.js';
 declare const rig: Rig;
 
 /** What the page of these tests keeps for them. */
@@ -182,7 +183,7 @@ test.describe('what reads a pattern', () => {
       await page.keyboard.press('Enter');
       expect(await page.evaluate(() => [app.actions, app.reports])).toEqual([[], []]);
       // They put it right, and may go on.
-      await page.getByLabel('ZIP').press('End');
+      await page.getByLabel('ZIP').press(LINE_END);
       await page.keyboard.type('5');
       await expect.poll(() => state(page)).toEqual({ wrong: null, problem: '', quiet: '', disabled: null, why: '', value: '12345', data: '12345' });
       await page.getByRole('button', { name: 'Send' }).click();
@@ -229,7 +230,7 @@ test.describe('what reads a pattern', () => {
     expect(await page.evaluate(() => [app.actions, app.reports, app.state().disabled])).toEqual([[], gone, 'true']);
     expect(asked).toEqual(['regex']);
     // The browser says of the file what it says of every file that is not there.
-    expect(problems.splice(0).filter(problem => !/404|Failed to load resource/.test(problem))).toEqual([]);
+    expect(problems.splice(0).filter(problem => !/404|Failed to load resource|Loading failed for the module/.test(problem))).toEqual([]);
   });
 
   for (const coming of [10, 3_000] as const) {
@@ -260,7 +261,7 @@ test.describe('what reads a pattern', () => {
       const html = await served(page, templated('1'));
       expect(html).toContain('Bad: true');
       const asked = await open(page, coming, html);
-      await page.getByLabel('ZIP').press('End');
+      await page.getByLabel('ZIP').press(LINE_END);
       await page.keyboard.type('234');
       await page.evaluate(() => {
         const said = document.querySelector('[data-a2ui-id=said]')!;
@@ -346,6 +347,6 @@ test.describe('what reads a pattern', () => {
     await expect.poll(() => page.evaluate(() => app.reports.toSorted())).toEqual(['error EXPRESSION_ERROR go: Function "regex" could not be loaded.', 'error EXPRESSION_ERROR zip: Function "regex" could not be loaded.']);
     expect(await state(page)).toMatchObject({ disabled: 'true', why: 'Five digits.', quiet: 'Five digits.' });
     expect(asked).toEqual(['regex']);
-    expect(problems.splice(0).filter(problem => !/404|Failed to load resource/.test(problem))).toEqual([]);
+    expect(problems.splice(0).filter(problem => !/404|Failed to load resource|Loading failed for the module/.test(problem))).toEqual([]);
   });
 });

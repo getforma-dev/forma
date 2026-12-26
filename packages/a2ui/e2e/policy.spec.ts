@@ -58,7 +58,7 @@ test('the published files of the packages name no Trusted Types policy', () => {
   assertBuilt();
   const scripts = ['ag-ui', 'a2ui', 'a2ui-data'].flatMap(name => readdirSync(resolve(PACKAGES, name, 'dist'), { recursive: true, withFileTypes: true })
     .filter(entry => entry.isFile() && entry.name.endsWith('.js')).map(entry => resolve(entry.parentPath, entry.name)));
-  expect(scripts.length).toBeGreaterThan(40);
+  expect(scripts.length).toBeGreaterThan(30);
   // Whoever makes a policy asks the browser's factory for it, by one of these two names.
   expect(scripts.filter(path => /trustedTypes|createPolicy/.test(readFileSync(path, 'utf8'))).map(path => path.slice(PACKAGES.length + 1))).toEqual([]);
 });

@@ -15,6 +15,7 @@ import type { Surface, Taken } from './pages/parity.js';
 import { htmlOf, type Plain } from './pages/plain.js';
 import type { Rig } from './pages/rig.js';
 import { readings } from './support/accessibility.js';
+import { isChromium } from './support/engine.js';
 import { HERE, expect, test } from './support/page.js';
 import { componentsOf, differences, type Compared } from './support/parity/compare.js';
 import { judge, shrink, spoiled, withEachAttribute, wrongInHtml, wrongInTakeover } from './support/parity/faults.js';
@@ -148,7 +149,7 @@ test('a picture without an address is as large as Chrome makes it, which hangs o
 test('the comparisons do not hang on how fast the machine is', async ({ page }) => {
   await run(page, [SAID]);
   // The page that mounted stands there now. A second later it says that something new is there.
-  const now = async (): Promise<unknown> => [await page.evaluate(() => rig.g5.shown()), await readings(page, 'Assistant')];
+  const now = async (): Promise<unknown> => [await page.evaluate(() => rig.g5.shown()), isChromium(page) ? await readings(page, 'Assistant') : []];
   const before = await now();
   await expect(page.locator('.a2ui-surface-news')).toHaveText(/new content/);
   expect(await now()).toEqual(before);
@@ -233,12 +234,14 @@ test('each of the three comparisons finds every fault that is put in', async ({ 
       else if (kind !== 'another node in its place') missed.push(`3: ${kind}, meanwhile, in ${id}`);
     }
   }
-  // And what a reader is told: another name for the first thing in each surface that has one.
-  await go(page, whole);
-  await page.evaluate(settings => { rig.g5.take(settings); }, SETTINGS);
-  const before = await readings(page, 'Assistant');
-  await page.evaluate(() => { for (const frame of document.querySelectorAll('main > section')) (frame.children[1]?.querySelector('button, input, table, fieldset, img') ?? frame.children[0])?.setAttribute('aria-label', 'Another name'); });
-  for (const [at, lines] of (await readings(page, 'Assistant')).entries()) if (unlike(before[at] ?? [], lines).length === 0) missed.push(`3: another name for a reader in ${ids[at]}`);
+  // And what a reader is told: another name for the first thing in each surface that has one. Only Chrome says that to a test.
+  if (isChromium(page)) {
+    await go(page, whole);
+    await page.evaluate(settings => { rig.g5.take(settings); }, SETTINGS);
+    const before = await readings(page, 'Assistant');
+    await page.evaluate(() => { for (const frame of document.querySelectorAll('main > section')) (frame.children[1]?.querySelector('button, input, table, fieldset, img') ?? frame.children[0])?.setAttribute('aria-label', 'Another name'); });
+    for (const [at, lines] of (await readings(page, 'Assistant')).entries()) if (unlike(before[at] ?? [], lines).length === 0) missed.push(`3: another name for a reader in ${ids[at]}`);
+  }
   console.log(`G5: faults put in and found: ${found.html} by the first comparison, ${found.takeover} by the second, ${found.after} by the third`);
   expect(missed).toEqual([]);
   expect(Math.min(...Object.values(found))).toBeGreaterThan(100);
@@ -293,7 +296,8 @@ test('with scripts off the screen is there, but for what comes late', async ({ b
   expect(served.length - less.length).toBeGreaterThan(150);
 });
 
-test('nothing moves when the page takes over, but where a late value comes', async ({ page }) => {
+test('nothing moves when the page takes over, but where a late value comes', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium keeps the count of what moves on a page (the layout shift) that this reads');
   const some = [...gallery(), ...examples()];
   const drawn = server.draw(some);
   const served = some.filter(({ id }) => drawn.get(id)?.html !== undefined);
@@ -359,7 +363,8 @@ test('the gate: the counts are those of the document, and each thing that a serv
   const rows = [...late].sort(([one], [other]) => (one < other ? -1 : 1)).map(([name, { all, quiet, names }]) => `| ${name} | ${all} | ${quiet} | ${[...names].sort().join(', ') || 'Nothing'} |`);
   console.log(['A2UI on the server and in the page (G5, FORMA-513): surfaces, written by the server, the same HTML, taken over, the same afterwards', ...lines,
     'What the page wrote when it took over: component, how many, without a write, what', ...rows, 'What the server left out, and how often', ...[...used].map(([name, times]) => `  ${times} ${name}`)].join('\n'));
-  expect([...used].filter(([, times]) => times === 0)).toEqual([]);
+  // The space beside a mark is a matter of what a reader is told, which only Chrome says to a test.
+  expect([...used].filter(([name, times]) => times === 0 && (isChromium(page) || name !== SPACE_BESIDE_A_MARK.name))).toEqual([]);
   // Another number of random surfaces is for a longer look, and the document has the counts of each run.
   for (const line of isEachRun ? [...lines, ...rows] : rows) expect(document).toContain(`${line}\n`);
 });

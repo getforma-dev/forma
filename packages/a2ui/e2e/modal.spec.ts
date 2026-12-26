@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import type { Page } from '@playwright/test';
 import type { Counts, Rig } from './pages/rig.js';
 import { expect, test } from './support/page.js';
-import { chromeSession } from './support/engine.js';
+import { boxStyle, chromeSession } from './support/engine.js';
 declare const rig: Rig;
 declare global { var stage: ReturnType<Rig['draw']>; var gone: WeakRef<Element>[] }
 
@@ -73,7 +73,7 @@ test('a person with only a keyboard opens it, goes round in it, closes it, and i
   expect(await focused(page)).toBe('Open details');
   expect(await tab(page, 2)).toEqual(['after', 'Below']);
   expect(await page.evaluate(() => [globalThis.stage.actions.map(({ name }) => name), globalThis.stage.codes(), document.querySelectorAll('[inert]').length, globalThis.stage.find('.a2ui-surface-content').getAttribute('style'), globalThis.stage.find('.a2ui-surface-label').getAttribute('style')]))
-    .toEqual([['open', 'open'], [], 0, 'contain: layout; overflow: clip; overflow-clip-margin: 4px;', '']);
+    .toEqual([['open', 'open'], [], 0, await boxStyle(page), '']);
 });
 
 test('a press that is held down opens it once and does not close it', async ({ page }) => {

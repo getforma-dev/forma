@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, test } from './support/engine.js';
+import { DARK_PAGE, boxStyle, expect, test } from './support/engine.js';
 import { arrived, contrasts, openGallery, refused, send } from './support/gallery.js';
 
 test.use({ viewport: { width: 1280, height: 900 }, locale: 'en-US', timezoneId: 'UTC' });
@@ -153,7 +153,7 @@ test('an open dialog ends inside its frame, also on a page that counts the paddi
   // Closed again, the box says nothing of a height.
   await page.locator('#modal-open .a2ui-modal-close').click();
   await expect(page.locator('#modal-open dialog')).toHaveCount(0);
-  expect(await page.locator('#modal-open .a2ui-surface-content').getAttribute('style')).toBe('contain: layout; overflow: clip; overflow-clip-margin: 4px;');
+  expect(await page.locator('#modal-open .a2ui-surface-content').getAttribute('style')).toBe(await boxStyle(page));
 });
 
 test('a press is not lost when the label of a Button is replaced while the mouse is down', async ({ page }) => {
@@ -296,8 +296,10 @@ test('what is wider than the frame paints nothing outside it', async ({ page }) 
   // A rule of the page, or a component of its own, may be as wide as it likes.
   await openGallery(page, 'card', '', served('.g-host { width: 300px; } #card-default .a2ui-surface-content > * { width: 900px; }'));
   const seen = await page.locator('#card-default').evaluate(entry => {
-    entry.scrollIntoView();
-    const frame = entry.querySelector('.a2ui-surface')!.getBoundingClientRect(), wide = entry.querySelector('.a2ui-surface-content > *')!, box = wide.getBoundingClientRect();
+    const wide = entry.querySelector('.a2ui-surface-content > *')!;
+    // Its middle into the window, which is where the look is taken: an entry that only starts in the window may have it below.
+    wide.scrollIntoView({ block: 'center' });
+    const frame = entry.querySelector('.a2ui-surface')!.getBoundingClientRect(), box = wide.getBoundingClientRect();
     const at = (x: number): boolean => wide.contains(document.elementFromPoint(x, box.top + box.height / 2));
     return { reaches: box.right > frame.right + 100, inside: at(frame.right - 20), outside: at(frame.right + 20) };
   });
@@ -359,7 +361,8 @@ test("a page themed for another renderer of the standard looks right: upstream's
   expect(await style(page, '.a2ui-surface-content', 'padding-left')).toEqual(['20px']);
   expect(await style(page, '.a2ui-column', 'row-gap')).toEqual(['15px']);
   // Type: one step down for a caption, three up for a first heading, in the title's own family.
-  expect(await style(page, '.a2ui-text[data-variant=caption]', 'font-size')).toEqual(['13.3333px']);
+  // 16 points by five sixths, which each browser rounds in its own way.
+  expect((await style(page, '.a2ui-text[data-variant=caption]', 'font-size')).map(size => Math.round(parseFloat(size) * 100) / 100)).toEqual([13.33]);
   expect(await style(page, '.a2ui-text > h2', 'font-size', 'font-family', 'line-height')).toEqual(['45px', 'Georgia', '45px']);
   await page.locator('.a2ui-checkbox input').check();
   await page.locator('.a2ui-text-field input').nth(1).fill('ada@example.com');
@@ -390,8 +393,8 @@ test('without a radius every corner is square, a chip too', async ({ page }) => 
   expect(await style(page, chip, 'border-top-left-radius')).toEqual(['0px']);
 });
 
-test('a class against the scheme of a Forma page gives a surface colours of its own, not half of each', async ({ page }) => {
-  for (const [preferred, theme, back, text] of [['light', 'dark', '#121212', '#fff'], ['dark', 'light', '#fff', '#000']] as const) {
+test('a class against the scheme of a Forma page gives a surface colours of its own, not half of each', async ({ page, browserName }) => {
+  for (const [preferred, theme, back, text] of [['light', 'dark', ...DARK_PAGE[browserName]!], ['dark', 'light', '#fff', '#000']] as const) {
     await page.emulateMedia({ colorScheme: preferred });
     await openGallery(page, 'text-field', 'tokens=forma');
     const surface = async (): Promise<string[]> => Promise.all((await style(page, '.a2ui-surface', 'background-color', 'color')).map(color => painted(page, color)));
@@ -569,7 +572,7 @@ test('a part that is missing is said in the frame, under a line below what the a
   expect(await page.locator('#arriving-open .a2ui-surface-notice').evaluate(element => getComputedStyle(element, '::before').content)).toBe('none');
 });
 
-test('the status beside the surfaces looks like the frame that will be there, is one line when a surface failed, and takes no room when it says nothing', async ({ page }) => {
+test('the status beside the surfaces looks like the frame that will be there, is one line when a surface failed, and takes no room when it says nothing', async ({ page, browserName }) => {
   await openGallery(page, 'status', 'theme=light');
   const edge = ['border-top-style', 'border-top-width', 'border-top-color', 'border-top-left-radius', 'background-color', 'color', 'font-size', 'line-height'];
   const making = '#status-building .a2ui-status';
@@ -609,7 +612,7 @@ test('the status beside the surfaces looks like the frame that will be there, is
   // The two classes work for it as for a surface, on what is around it.
   await page.evaluate(() => document.querySelector('#status-building .g-host:has(.a2ui-status)')!.classList.add('a2ui-dark'));
   expect(await style(page, making, 'color-scheme')).toEqual(['dark']);
-  expect(await painted(page, (await style(page, making, 'background-color'))[0]!)).toBe(await painted(page, '#121212'));
+  expect(await painted(page, (await style(page, making, 'background-color'))[0]!)).toBe(await painted(page, DARK_PAGE[browserName]![0]));
   expect(await style(page, failed, 'color-scheme')).toEqual(['light']);
 
   await page.evaluate(() => document.querySelector('.g-host.a2ui-dark')!.classList.remove('a2ui-dark'));
@@ -633,13 +636,16 @@ test('the status beside the surfaces looks like the frame that will be there, is
   expect((await box(page, place)).height).toBe(30);
 });
 
-test('the number that a filter leaves stands under the options, small and muted, and nothing above it moves when it comes and goes', async ({ page }) => {
+test('the number that a filter leaves stands under the options, small and muted, and nothing above it moves when it comes and goes', async ({ page, browserName }) => {
+  // Firefox counts in sixtieths of a point, and the place of a box on a scrolled page is a sum of two such numbers: to a
+  // tenth it rounds either way. There the places are held to a whole point.
+  const steady = <T>(boxes: T): T => (browserName === 'firefox' ? JSON.parse(JSON.stringify(boxes), (_name, value: unknown) => (typeof value === 'number' ? Math.round(value) : value)) as T : boxes);
   for (const [settings, width] of [['', 1280], ['dir=rtl', 1280], ['view=sheet', 358], ['view=sheet&size=200', 716]] as const) {
     await page.setViewportSize({ width, height: 900 });
     await openGallery(page, 'choice-picker', settings);
     const picker = '#choice-picker-filterable';
-    const above = async (): Promise<unknown> => [await box(page, `${picker} .a2ui-choice > legend`), await box(page, `${picker} .a2ui-choice > input`), await box(page, `${picker} .a2ui-options`)];
-    const whole = async (): Promise<unknown> => [await above(), await box(page, `${picker} .a2ui-choice`), await box(page, `${picker} .a2ui-surface`)];
+    const above = async (): Promise<unknown> => steady([await box(page, `${picker} .a2ui-choice > legend`), await box(page, `${picker} .a2ui-choice > input`), await box(page, `${picker} .a2ui-options`)]);
+    const whole = async (): Promise<unknown> => steady([await above(), await box(page, `${picker} .a2ui-choice`), await box(page, `${picker} .a2ui-surface`)]);
     const empty = await whole();
     // Before it says something it is on the page, for a screen reader, and takes no room.
     await expect(page.locator(`${picker} .a2ui-count[role=status]`)).toHaveText('');
@@ -756,7 +762,8 @@ test('the line that is only heard stays out of sight with the stylesheet, and mo
   expect(SHEET.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/a2ui-surface-news|!important/);
 });
 
-test('in a forced palette the new parts keep their edges and their words, and lose only the drawn sign', async ({ page }) => {
+test('in a forced palette the new parts keep their edges and their words, and lose only the drawn sign', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', 'WebKit has no forced palette: a test can say that the person has one, and nothing is painted with it');
   await page.emulateMedia({ forcedColors: 'active' });
   const system = (name: string): Promise<string> => page.evaluate(name => { const probe = document.body.appendChild(document.createElement('i')); probe.style.color = name; const { color } = getComputedStyle(probe); probe.remove(); return color; }, name).then(color => painted(page, color));
   await openGallery(page, 'arriving');
@@ -788,7 +795,8 @@ test('in a forced palette the new parts keep their edges and their words, and lo
   await openGallery(page, 'choice-picker');
   await arrived(page);
   await expect(page.locator('#choice-picker-filtered .a2ui-count')).toHaveText('3 of 7');
-  expect(await painted(page, (await style(page, '#choice-picker-filtered .a2ui-count', 'color'))[0]!)).toBe(await system('CanvasText'));
+  // Firefox leaves a colour that is mixed from two of the palette as it is, and this one is mixed from its text and its page.
+  if (browserName !== 'firefox') expect(await painted(page, (await style(page, '#choice-picker-filtered .a2ui-count', 'color'))[0]!)).toBe(await system('CanvasText'));
 });
 
 const WORD = 'Datenschutzgrundverordnungskonformitätserklärungsbestätigung';
