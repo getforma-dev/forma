@@ -1,0 +1,199 @@
+//! Several catalogs in one kit: what is refused when one is added, what a model is told of them together, and the
+//! catalog that the application writes beside a component or a call.
+//!
+//! A model names a component and a function, and never a catalog. So no two catalogs of a kit may give one name to
+//! two things, and the kit knows from a name which catalog to write.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+
+use crate::pointer::join;
+use crate::{Catalog, CatalogError};
+
+/// What a model is told only by a kit of several catalogs: that one screen may mix them.
+const SEVERAL: &str = include_str!("rules-catalogs.md");
+
+/// A catalog as a kit holds it: the document it was read from, kept for the whole schema of the tool, and its
+/// generated instructions.
+#[derive(Clone)]
+pub(super) struct Source {
+    pub(super) catalog: Arc<Catalog>,
+    pub(super) document: Arc<Value>,
+    pub(super) instructions: &'static str,
+}
+
+impl Source {
+    /// Reads a catalog's document, and holds its instructions to it.
+    pub(super) fn read(document: &Value, instructions: &'static str) -> Result<Self, CatalogError> {
+        let catalog = Catalog::from_json(document)?;
+        if !instructions.contains(&json!(catalog.id()).to_string()) {
+            let says = "is not the catalog that the instructions are for";
+            return Err(CatalogError::new("/catalogId", says));
+        }
+        Ok(Self {
+            catalog: Arc::new(catalog),
+            document: Arc::new(document.clone()),
+            instructions,
+        })
+    }
+
+    /// Why this catalog cannot stand beside `known` in one kit.
+    pub(super) fn clash(&self, known: &Self) -> Result<(), CatalogError> {
+        let (new, old) = (self.catalog.id(), known.catalog.id());
+        if new == old {
+            let says = format!("is {new:?}, which the kit has already");
+            return Err(CatalogError::new("/catalogId", says));
+        }
+        let components = known.catalog.components();
+        let mut names = self.catalog.components().keys();
+        if let Some(name) = names.find(|name| components.contains_key(*name)) {
+            let says = format!("is a component of {old:?} and of {new:?}. A model names a component and no catalog, so two catalogs of one kit share no name");
+            return Err(CatalogError::new(&join("/components", name), says));
+        }
+        // A call without a catalog is one of the surface's catalog, wherever it stands. Two functions of one name are
+        // no trouble while they take and give the same.
+        let functions = known.catalog.functions();
+        let described = |source: &Self, name: &str| source.document["functions"][name].clone();
+        let mut names = self.catalog.functions().keys();
+        let differs = |name: &&String| {
+            functions.contains_key(*name) && described(self, name) != described(known, name)
+        };
+        if let Some(name) = names.find(differs) {
+            let says = format!("is a function of {old:?} and of {new:?}, and the two describe it differently. A model names a function and no catalog");
+            return Err(CatalogError::new(&join("/functions", name), says));
+        }
+        Ok(())
+    }
+}
+
+/// The instructions of every catalog, as one text. The first is the catalog of the surface and stands as it is.
+/// For one catalog that is all.
+pub(super) fn told(sources: &[Source]) -> String {
+    let Some((first, more)) = sources.split_first() else {
+        return String::new();
+    };
+    let mut text = first.instructions.to_owned();
+    if more.is_empty() {
+        return text;
+    }
+    text.push_str(SEVERAL);
+    let mut known: HashSet<&str> = types(first.instructions).collect();
+    for source in more {
+        text.push('\n');
+        // A type that a catalog before it has in the same words is not written again: the standard's own types are
+        // a third of a small catalog's text.
+        let mut rest = source.instructions;
+        for block in types(source.instructions) {
+            let (before, after) = rest.split_once(block).unwrap_or((rest, ""));
+            text.push_str(before);
+            if known.insert(block) {
+                text.push_str(block);
+            }
+            rest = after;
+        }
+        text.push_str(rest);
+    }
+    text
+}
+
+/// The types of a generated `instructions.md`, each with its lines: `type Name = ...`, and what is indented or
+/// closes a bracket below it.
+fn types(instructions: &str) -> impl Iterator<Item = &str> {
+    let end = instructions.find("\n## Components");
+    let section = &instructions[..end.map_or(instructions.len(), |end| end + 1)];
+    let mut rest = section;
+    std::iter::from_fn(move || {
+        let start = if rest.starts_with("type ") {
+            0
+        } else {
+            rest.find("\ntype ")? + 1
+        };
+        let block = &rest[start..];
+        let mut length = 0;
+        for (index, line) in block.split_inclusive('\n').enumerate() {
+            if index > 0 && !line.starts_with([' ', '}']) {
+                break;
+            }
+            length += line.len();
+        }
+        rest = &block[length..];
+        Some(&block[..length])
+    })
+}
+
+/// Writes the catalog beside each component and each call of `message` that is not of the surface's catalog, which
+/// is the first. A page reads a component without one, and a call without one, as the surface's.
+pub(super) fn name_catalogs(message: &mut Value, sources: &[Source]) {
+    let Some((surface, more)) = sources.split_first() else {
+        return;
+    };
+    if more.is_empty() {
+        return;
+    }
+    let bodies = message
+        .as_object_mut()
+        .into_iter()
+        .flat_map(|it| it.values_mut());
+    let components = bodies.filter_map(|body| body.get_mut("components")?.as_array_mut());
+    for component in components.flatten() {
+        let kind = component.get("component").and_then(Value::as_str);
+        let of = kind.and_then(|kind| {
+            let has = |source: &&Source| source.catalog.components().contains_key(kind);
+            more.iter().find(has)
+        });
+        if let (Some(of), Some(members)) = (of, component.as_object_mut()) {
+            members.insert("@catalogId".to_owned(), json!(of.catalog.id()));
+        }
+        name_calls(component, surface, more);
+    }
+}
+
+/// Every call in a value whose function only a further catalog has gets that catalog.
+fn name_calls(value: &mut Value, surface: &Source, more: &[Source]) {
+    match value {
+        Value::Array(items) => {
+            for item in items {
+                name_calls(item, surface, more);
+            }
+        }
+        Value::Object(members) => {
+            let name = members.get("@call").and_then(Value::as_str);
+            let of = name
+                .filter(|name| !surface.catalog.functions().contains_key(*name))
+                .filter(|_| !members.contains_key("catalogId"))
+                .and_then(|name| {
+                    let has = |source: &&Source| source.catalog.functions().contains_key(name);
+                    more.iter().find(has)
+                });
+            if let Some(of) = of {
+                members.insert("catalogId".to_owned(), json!(of.catalog.id()));
+            }
+            for inner in members.values_mut() {
+                name_calls(inner, surface, more);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_type_is_its_first_line_and_what_is_indented_or_closes_below_it() {
+        let text = "# A catalog\n\n## Types\ntype Id = string  // A name\ntype Row = {\n  id: Id\n} | Id  // One row\ntype Last = number\n\n## Components\ntype Not = string\n";
+        let found: Vec<&str> = types(text).collect();
+        assert_eq!(
+            found,
+            [
+                "type Id = string  // A name\n",
+                "type Row = {\n  id: Id\n} | Id  // One row\n",
+                "type Last = number\n"
+            ]
+        );
+        assert_eq!(types("no types here").count(), 0);
+    }
+}

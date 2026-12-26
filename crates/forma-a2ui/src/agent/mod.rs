@@ -37,8 +37,10 @@
 //! ```
 
 mod answer;
+mod catalogs;
 mod draw;
 mod model;
+mod placed;
 mod reader;
 mod recorded;
 mod repair;

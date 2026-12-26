@@ -23,7 +23,7 @@ pub(super) enum Refusal {
 
 /// The message to the model. It quotes the answer when there is one to quote, because the model has to
 /// write all of it again.
-pub(super) fn report(refusal: &Refusal, answer: Option<&str>, instructions: &str) -> String {
+pub(super) fn report(refusal: &Refusal, answer: Option<&str>, instructions: &[&str]) -> String {
     let mut text = String::new();
     if let Some(answer) = answer {
         text.push_str("Your last call had these arguments:\n");
@@ -52,9 +52,9 @@ pub(super) fn report(refusal: &Refusal, answer: Option<&str>, instructions: &str
     text
 }
 
-/// The place in the arguments, the code, what is wrong, and what the catalog's instructions say about the
-/// setting.
-fn line(problem: &Problem, components: Option<&Value>, instructions: &str) -> String {
+/// The place in the arguments, the code, what is wrong, and what the instructions of the component's catalog say
+/// about the setting. No two catalogs of a kit have a component of one name.
+fn line(problem: &Problem, components: Option<&Value>, instructions: &[&str]) -> String {
     let code = serde_json::to_value(&problem.code).unwrap_or_default();
     let code = code.as_str().unwrap_or_default();
     let about = match &problem.component_id {
@@ -71,7 +71,11 @@ fn line(problem: &Problem, components: Option<&Value>, instructions: &str) -> St
         format!("- {says} ({about})\n")
     };
     let setting = components.and_then(|components| setting(&problem.path, components));
-    if let Some(expected) = setting.and_then(|(kind, name)| signature(instructions, kind, name)) {
+    let expected = setting.and_then(|(kind, name)| {
+        let mut texts = instructions.iter();
+        texts.find_map(|text| signature(text, kind, name))
+    });
+    if let Some(expected) = expected {
         line.push_str(&format!("  Expected: {}\n", expected.trim_start()));
     }
     line

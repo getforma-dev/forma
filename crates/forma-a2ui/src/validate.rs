@@ -181,6 +181,12 @@ impl Validator {
         }
     }
 
+    /// Whether the page has the catalog of this id.
+    #[cfg(feature = "agent")]
+    pub(crate) fn has_catalog(&self, id: &str) -> bool {
+        self.catalogs.iter().any(|catalog| catalog.id() == id)
+    }
+
     /// A surface that is there: created, and not deleted.
     #[must_use]
     pub fn surface(&self, id: &str) -> Option<&SurfaceState> {
