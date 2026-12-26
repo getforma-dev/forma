@@ -123,56 +123,82 @@ fn types(instructions: &str) -> impl Iterator<Item = &str> {
     })
 }
 
+/// Whether the catalogs that the kit writes are put into a value, or taken out of it.
+#[derive(Clone, Copy, PartialEq)]
+enum Catalogs {
+    Written,
+    Left,
+}
+
 /// Writes the catalog beside each component and each call of `message` that is not of the surface's catalog, which
 /// is the first. A page reads a component without one, and a call without one, as the surface's.
 pub(super) fn name_catalogs(message: &mut Value, sources: &[Source]) {
-    let Some((surface, more)) = sources.split_first() else {
-        return;
-    };
-    if more.is_empty() {
-        return;
-    }
-    let bodies = message
-        .as_object_mut()
-        .into_iter()
-        .flat_map(|it| it.values_mut());
+    let bodies = message.as_object_mut().into_iter();
+    let bodies = bodies.flat_map(|message| message.values_mut());
     let components = bodies.filter_map(|body| body.get_mut("components")?.as_array_mut());
     for component in components.flatten() {
-        let kind = component.get("component").and_then(Value::as_str);
-        let of = kind.and_then(|kind| {
-            let has = |source: &&Source| source.catalog.components().contains_key(kind);
-            more.iter().find(has)
-        });
-        if let (Some(of), Some(members)) = (of, component.as_object_mut()) {
-            members.insert("@catalogId".to_owned(), json!(of.catalog.id()));
-        }
-        name_calls(component, surface, more);
+        component_catalog(component, sources, Catalogs::Written);
     }
 }
 
-/// Every call in a value whose function only a further catalog has gets that catalog.
-fn name_calls(value: &mut Value, surface: &Source, more: &[Source]) {
+/// A component of a surface as a model writes it: without the catalog that the kit wrote beside it and beside its
+/// calls. A model that is shown one would write it again, and a model names no catalog.
+pub(super) fn as_a_model_writes(component: &Value, sources: &[Source]) -> Value {
+    let mut component = component.clone();
+    component_catalog(&mut component, sources, Catalogs::Left);
+    component
+}
+
+fn component_catalog(component: &mut Value, sources: &[Source], how: Catalogs) {
+    let Some((surface, more)) = sources.split_first().filter(|(_, more)| !more.is_empty()) else {
+        return;
+    };
+    let kind = component.get("component").and_then(Value::as_str);
+    let of = kind.and_then(|kind| {
+        let has = |source: &&Source| source.catalog.components().contains_key(kind);
+        more.iter().find(has)
+    });
+    if let (Some(of), Some(members)) = (of, component.as_object_mut()) {
+        named(members, "@catalogId", of, how);
+    }
+    call_catalogs(component, surface, more, how);
+}
+
+/// Every call in a value whose function only a further catalog has: its catalog.
+fn call_catalogs(value: &mut Value, surface: &Source, more: &[Source], how: Catalogs) {
     match value {
         Value::Array(items) => {
             for item in items {
-                name_calls(item, surface, more);
+                call_catalogs(item, surface, more, how);
             }
         }
         Value::Object(members) => {
             let name = members.get("@call").and_then(Value::as_str);
-            let of = name
-                .filter(|name| !surface.catalog.functions().contains_key(*name))
-                .filter(|_| !members.contains_key("catalogId"))
-                .and_then(|name| {
-                    let has = |source: &&Source| source.catalog.functions().contains_key(name);
-                    more.iter().find(has)
-                });
+            let name = name.filter(|name| !surface.catalog.functions().contains_key(*name));
+            let of = name.and_then(|name| {
+                let has = |source: &&Source| source.catalog.functions().contains_key(name);
+                more.iter().find(has)
+            });
             if let Some(of) = of {
-                members.insert("catalogId".to_owned(), json!(of.catalog.id()));
+                named(members, "catalogId", of, how);
             }
             for inner in members.values_mut() {
-                name_calls(inner, surface, more);
+                call_catalogs(inner, surface, more, how);
             }
+        }
+        _ => {}
+    }
+}
+
+/// Writes the catalog under `key` where there is none, or takes away the one that the kit would write there.
+fn named(members: &mut serde_json::Map<String, Value>, key: &str, of: &Source, how: Catalogs) {
+    let id = of.catalog.id();
+    match how {
+        Catalogs::Written if !members.contains_key(key) => {
+            members.insert(key.to_owned(), json!(id));
+        }
+        Catalogs::Left if members.get(key).and_then(Value::as_str) == Some(id) => {
+            members.remove(key);
         }
         _ => {}
     }

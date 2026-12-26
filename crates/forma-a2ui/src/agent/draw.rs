@@ -8,7 +8,7 @@ use serde_json::{json, Map, Value};
 use super::answer::{
     arguments, in_answer, made_up_bindings, not_a_models, refused_patterns, too_large, written, APP,
 };
-use super::catalogs::{name_catalogs, told, Source};
+use super::catalogs::{as_a_model_writes, name_catalogs, told, Source};
 use super::model::{Message, ModelRequest, Provider, Reply};
 use super::placed::{describe, Placed};
 use super::repair::{report, Refusal};
@@ -507,8 +507,11 @@ impl<'a> Start<'a> {
             Some(surface) => {
                 let mut ids: Vec<&str> = surface.component_ids().collect();
                 ids.sort_unstable();
-                let components: Vec<_> =
-                    ids.iter().filter_map(|id| surface.component(id)).collect();
+                // As a model writes them: the catalog beside one is the kit's to write.
+                let components = ids.iter().filter_map(|id| surface.component(id));
+                let components: Vec<Value> = components
+                    .map(|component| as_a_model_writes(component, &self.kit.sources))
+                    .collect();
                 let mut data = surface.data();
                 if let Some(data) = data.as_object_mut() {
                     data.remove(APP);

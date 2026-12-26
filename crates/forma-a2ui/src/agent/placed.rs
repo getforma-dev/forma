@@ -5,7 +5,7 @@
 //! kinds and units, how the rows stand, and how many there are. A figure is told with its unit and whether it has the
 //! number of the period before. No cell and no number is in either line.
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use super::answer::APP;
 use super::shape::shape;
@@ -42,7 +42,8 @@ pub(super) fn describe(app: &Value, placed: &[Placed], by_form: bool) -> String 
         match line {
             Some((kind, says)) => {
                 let sentence = sentence.filter(|sentence| !sentence.is_empty());
-                let sentence = sentence.map_or(String::new(), |it| format!(", {}", quoted(it)));
+                // The sentence is whole: the application wrote it for the model.
+                let sentence = sentence.map_or(String::new(), |it| format!(", {}", json!(it)));
                 lines.push(format!("/{APP}/{name}: {kind}{sentence}. {says}"));
             }
             None => drop(rest.insert(name.clone(), value.clone())),
@@ -68,7 +69,7 @@ pub(super) fn describe(app: &Value, placed: &[Placed], by_form: bool) -> String 
     text
 }
 
-/// A text of the application as a JSON string, so that a line break in it stays inside its line.
+/// A heading, a unit or a period as a JSON string, so that a line break in it stays inside its line. A long one is cut.
 fn quoted(text: &str) -> String {
     let short: String = text.chars().take(MAX_TEXT).collect();
     let short = if short.len() < text.len() {
@@ -175,8 +176,6 @@ fn figure(value: &Value) -> Option<(&'static str, String)> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     fn placed(name: &str, sentence: &str, value: Value) -> Placed {
@@ -295,11 +294,18 @@ mod tests {
         let table = json!({ "columns": columns, "rows": [] });
         let told = describe(
             &json!({ "t": table.clone() }),
-            &[placed("t", "Line one\nLine two", table)],
+            &[placed("t", "Line one\nLine two", table.clone())],
             false,
         );
         assert_eq!(told.lines().count(), 3, "{told}");
         assert!(told.contains(r#"Dataset, "Line one\nLine two". 0 rows. "Head\n\"0\"" (text), "#));
+        let long = "A sentence of the application is told whole, however long it is. ".repeat(4);
+        let told = describe(
+            &json!({ "t": table.clone() }),
+            &[placed("t", &long, table.clone())],
+            false,
+        );
+        assert!(told.contains(&format!("Dataset, {}. 0 rows", json!(long))));
         assert!(
             told.ends_with(r#""Head\n\"99\"" (text), and 30 more columns"#),
             "{told}"

@@ -882,6 +882,25 @@ fn a_change_without_the_data_placed_again_tells_what_the_page_still_has() {
         "{said}"
     );
     assert!(!said.contains("48210") && !said.contains("45310") && !said.contains("2026-12-07"));
+    // The screen is told as a model writes one: without the catalogs that the kit wrote. So a model that copies a
+    // component whole, as it is asked to, is not refused for it.
+    assert!(said.contains(r#"{"component":"Table","data":{"@path":"/app/parcels"},"id":"table","title":"Parcels by week"}"#), "{said}");
+    assert!(!said.contains("catalogId"), "{said}");
+    let copied = json!({ "components": [{ "id": "table", "component": "Table", "title": "By week", "data": { "@path": "/app/parcels" } }] });
+    let drawn = draw_with(
+        &kit,
+        &mut page,
+        &ask("Call the table 'By week'."),
+        vec![reply(&copied)],
+    );
+    assert_eq!(drawn.outcomes(), [Outcome::Valid]);
+    assert_eq!(
+        page.surface("main")
+            .expect("the surface")
+            .component("table")
+            .expect("the table")["@catalogId"],
+        CATALOG_ID
+    );
 
     // What one drawing places is all that stands under `/app` afterwards.
     let only = ask("Only the late ones.").with_figure(
