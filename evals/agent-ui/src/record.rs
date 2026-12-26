@@ -10,7 +10,8 @@
 //! ```
 //!
 //! `print <id>` shows what a model is told for a request, `said <file.jsonl> <run>` what it was told in each
-//! call of a recorded run, and `screen <file.jsonl> <run>` what a person finds after it.
+//! call of a recorded run, `screen <file.jsonl> <run>` what a person finds after it, and `paint <file.jsonl> <run>`
+//! the message that paints its surface, for a test that draws it.
 //!
 //! The model is the installed Claude Code command line in print mode: a new process for each call, in an
 //! empty folder, with no tools of its own and no settings, at most four at once. It is signed in already,
@@ -614,6 +615,18 @@ fn main() -> Result<(), String> {
             println!("\nowed and not there: {:?}", ran.missing);
             Ok(())
         }
+        Some("paint") => {
+            // The message that paints the surface as it stands after one recorded run: what a server draws first.
+            let corpus = corpus_of(&arguments)?;
+            let stage = screen::Stage::new(&corpus);
+            let (file, name) = (arguments.get(1).ok_or("paint needs <file.jsonl> <run>")?, arguments.get(2).ok_or("paint needs <file.jsonl> <run>")?);
+            let runs = runs_of(&std::fs::read_to_string(file).map_err(|error| error.to_string())?);
+            let run = runs.iter().find(|run| run["run"] == name.as_str()).ok_or("no such run")?;
+            let ran = replay::replay(&corpus, &stage, run);
+            let paint = replay::paint(&ran.after, &ran.request.surface).ok_or("the run left no surface")?;
+            println!("{}", json!({ "run": name, "messages": [paint] }));
+            Ok(())
+        }
         Some("said") => {
             // What a model was told in each call of one recorded run, as the kit says it today.
             let corpus = corpus_of(&arguments)?;
@@ -629,6 +642,6 @@ fn main() -> Result<(), String> {
             }
             Ok(())
         }
-        _ => Err("usage: record_surfaces record --out <file.jsonl> ... | report <file.jsonl>... [--each] | told <file.jsonl>... | print <id> | said <file.jsonl> <run> | screen <file.jsonl> <run>".to_owned()),
+        _ => Err("usage: record_surfaces record --out <file.jsonl> ... | report <file.jsonl>... [--each] | told <file.jsonl>... | print <id> | said <file.jsonl> <run> | screen <file.jsonl> <run> | paint <file.jsonl> <run>".to_owned()),
     }
 }

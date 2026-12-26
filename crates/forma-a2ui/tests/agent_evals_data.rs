@@ -34,7 +34,7 @@ use serde_json::{json, Value};
 use corpus::{json_of, read, root, Corpus, DATA_REQUESTS};
 use owed::{holds, missing};
 use replay::{
-    asked, held, in_pieces, now, repairs_in_all, replay, runs_of, told_in_all, Ran, Random,
+    asked, held, in_pieces, now, paint, repairs_in_all, replay, runs_of, told_in_all, Ran, Random,
 };
 use screen::{Screen, Stage};
 
@@ -685,4 +685,34 @@ fn the_recorded_answers_with_two_catalogs_in_random_pieces_end_in_the_same_surfa
         .attempts
         .iter()
         .all(|attempt| attempt.outcome == Outcome::Valid)));
+}
+
+/// `packages/a2ui/e2e/two-catalogs.spec.ts` has a server draw the screen of one recorded answer, a page take it over,
+/// and a press sort its table. The screen there is the one that the kit writes from that answer here.
+#[test]
+fn the_screen_that_the_browser_test_draws_is_the_one_of_a_recorded_answer() {
+    let fixture = json_of("packages/a2ui/e2e/fixtures/recorded-two-catalogs.json");
+    let name = fixture["run"].as_str().expect("the run");
+    let ran = ran()
+        .iter()
+        .find(|ran| ran.name == name)
+        .expect("a recorded run");
+    let now = paint(&ran.after, &ran.request.surface).expect("its surface");
+    assert_eq!(
+        fixture["messages"],
+        json!([now]),
+        "Write it anew: record_surfaces paint evals/agent-ui/recording/data-held.jsonl {name} --requests evals/agent-ui/requests-data.json"
+    );
+    // It has a component of each catalog, and the table can be sorted.
+    let components = now["createSurface"]["components"]
+        .as_array()
+        .expect("components");
+    let of_the_second = components
+        .iter()
+        .filter(|it| it.get("@catalogId").is_some())
+        .count();
+    assert!(of_the_second >= 1 && of_the_second < components.len());
+    assert!(components
+        .iter()
+        .any(|it| it["sort"]["event"]["name"] == "sort_rows"));
 }

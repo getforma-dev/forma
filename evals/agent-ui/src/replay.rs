@@ -233,6 +233,16 @@ pub fn asked<'a>(corpus: &'a Corpus, run: &Value) -> (&'a ModelKit, Vec<Asked>) 
     (kit, model.asked())
 }
 
+/// The one message that paints a surface as a page holds it: its root first, then its components by their ids.
+pub fn paint(page: &Validator, id: &str) -> Option<Value> {
+    let surface = page.surface(id)?;
+    let mut ids: Vec<&str> = surface.component_ids().collect();
+    ids.sort_unstable_by_key(|id| (*id != "root", *id));
+    let components: Vec<_> = ids.iter().map(|id| surface.component(id)).collect();
+    let body = json!({ "surfaceId": id, "catalogId": surface.catalog_id(), "components": components, "dataModel": surface.data() });
+    Some(json!({ "version": "1.0", "createSurface": body }))
+}
+
 /// What a surface holds, to compare two of them.
 pub fn held(page: &Validator, id: &str) -> Value {
     let Some(surface) = page.surface(id) else {
