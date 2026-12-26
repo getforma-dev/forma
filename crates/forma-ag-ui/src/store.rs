@@ -900,6 +900,7 @@ pub(crate) fn unanswered(entries: &[Entry]) -> impl Iterator<Item = &ToolCall> {
 }
 
 /// Whether a thread keeps a state: one that a page would read in one event. It is as it was afterwards.
+#[cfg(feature = "axum")]
 pub(crate) fn keeps(state: &mut Value) -> bool {
     if patch::count_values(state) > MAX_STATE {
         return false;
