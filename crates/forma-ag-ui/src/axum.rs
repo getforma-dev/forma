@@ -479,6 +479,7 @@ impl<O: Owner + Send> RunRequest<O> {
     /// # Errors
     ///
     /// A [`Rejection`], or the one of the owner's extractor, as a response.
+    #[allow(clippy::result_large_err)] // as the extractor gives it: once for a request that is refused
     pub async fn read<S>(
         endpoint: RunEndpoint,
         request: Request,

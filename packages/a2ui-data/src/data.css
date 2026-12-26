@@ -392,12 +392,13 @@
 
       > .a2ui-unit { color: var(--_data-muted); font-size: 0.5em; font-weight: 400; letter-spacing: 0; }
       /*
-       * A part of a number reads as another number. So in a row it stays whole, and on a narrow screen it is smaller, in a
-       * card more so. With text at 200 % a telephone of 360 pixels then holds eleven characters, as in "-€11,484.50". The
-       * row scrolls to the end of a longer one.
+       * A part of a number reads as another number. So in a row it stays whole, and where the text is large and the screen
+       * narrow it is smaller, in a card more so: the padding around it grows with the text. With text at 200 % a telephone
+       * of 360 pixels then holds eleven characters, as in "-€11,484.50", also in a wide font. The row scrolls to the end of
+       * a longer one.
        */
-      .a2ui-row & { font-size: min(var(--_data-largest), 10vi); }
-      .a2ui-row .a2ui-card & { font-size: min(var(--_data-largest), 7vi); }
+      .a2ui-row & { font-size: clamp(0.5em, 14.5vi - 0.6rem, var(--_data-largest)); }
+      .a2ui-row .a2ui-card & { font-size: clamp(0.5em, 14.5vi - 0.9rem, var(--_data-largest)); }
       .a2ui-row & > :is(.a2ui-number, .a2ui-said) { white-space: nowrap; }
     }
     /* An arrow and the word. Which way is good news adds a colour, and never the only sign. */

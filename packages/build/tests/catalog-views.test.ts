@@ -201,7 +201,7 @@ describe('the compiled views of a catalog', () => {
     };
     // One path on two hosts is one file in the output, and one of the two ids would lead to the other's document.
     const own = installed('own.example', 'charts');
-    await expect(own.built).rejects.toThrow('catalogs/notes/catalog.ts and @acme/charts would both be served at /catalogs/charts/v1/catalog.json. Give one of them another id');
+    await expect(own.built).rejects.toThrow(`${join('catalogs', 'notes', 'catalog.ts')} and @acme/charts would both be served at /catalogs/charts/v1/catalog.json. Give one of them another id`);
     expect(existsSync(own.dist)).toBe(false);
     const two = installed('own.example/own', 'charts', 'plots');
     await expect(two.built).rejects.toThrow('@acme/charts and @acme/plots would both be served at /catalogs/charts/v1/catalog.json. Give one of them another id');
