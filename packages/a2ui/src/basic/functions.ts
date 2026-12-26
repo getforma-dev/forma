@@ -1,15 +1,16 @@
 // The 14 functions of the Basic Catalog. Each gets its arguments resolved, checked and typed: see engine/functions.ts.
+import { createSignal } from '@getforma/core';
 import { addressToOpen } from '../engine/address.js';
 import type { FunctionContext, FunctionEntry } from '../engine/catalog.js';
 import { toBoolean, toNumber, toText } from '../engine/coerce.js';
+import { LATE } from '../engine/dynamic.js';
 import { A2uiError } from '../engine/errors.js';
 import { parseTemplate } from '../engine/expression.js';
-import { MAX_EXPRESSION_PARTS } from '../engine/limits.js';
+import { MAX_EXPRESSION_PARTS, MAX_REGEX_PATTERN, MAX_REGEX_VALUE } from '../engine/limits.js';
 import { A2UI_BASIC_SCHEMA, BASIC_FUNCTIONS } from '../generated/basic-schema.js';
 import type { ValidationResult } from '../generated/types.js';
 import { wordsFor } from '../renderer/messages.js';
 import { formatDate } from './date.js';
-import { parsePattern } from './regex.js';
 
 type Execute = NonNullable<FunctionEntry['execute']>;
 type Args = Readonly<Record<string, unknown>>;
@@ -42,12 +43,45 @@ const values = (args: Args): readonly unknown[] => args.values as readonly unkno
 /** Work on a pattern for one step of the evaluation's budget. So an evaluation spends some ten milliseconds on patterns at the most. */
 const PATTERN_WORK = 128;
 
+/** What reads a pattern: `parsePattern` of regex.ts. */
+type Matcher = typeof import('./regex.js').parsePattern;
+
+/**
+ * The matcher is a file of its own, so that a page without a pattern does not load it. Here is what the page has of
+ * it: nothing while it is on its way, and null when it did not come. This one cell belongs to the page and to no object
+ * of the application: an `import()` answers a turn later also for a file that is there, and a rule cannot wait a turn
+ * at every key. Whoever reads it while it is empty looks again when it is filled.
+ */
+const [matcher, setMatcher] = /* @__PURE__ */ createSignal<Matcher | null | undefined>(undefined);
+let coming: Promise<void> | undefined;
+
+/** How long a rule waits for the matcher before it is one that could not run. A matcher that comes later is still taken. */
+export const MATCHER_PATIENCE = 10_000;
+
+/** `load` of `regex`: asks for the matcher, once in a page. */
+function loadMatcher(): Promise<void> | undefined {
+  coming ??= new Promise(settle => {
+    const end = (found: Matcher | null = null): void => {
+      clearTimeout(timer);
+      setMatcher(() => found);
+      settle();
+    };
+    const timer = setTimeout(end, MATCHER_PATIENCE);
+    import('./regex').then(file => end(file.parsePattern), () => end());
+  });
+  return matcher() === undefined ? coming : undefined;
+}
+
 function matches({ value, pattern }: Args, context: FunctionContext): boolean {
+  // The cell is read here too, so whoever asked asks again when the matcher is there.
+  if (loadMatcher()) throw LATE;
+  const parsePattern = matcher();
+  if (!parsePattern) throw new A2uiError('EXPRESSION_ERROR', 'Function "regex" could not be loaded.');
   const work = (amount: number): void => context.spend('steps', amount / PATTERN_WORK);
   const text = String(pattern);
   const parsed = context.once(`pattern ${text}`, () => {
     work(Math.min(text.length, 512) * 16);
-    return parsePattern(text);
+    return parsePattern(text, A2uiError, MAX_REGEX_PATTERN, MAX_REGEX_VALUE);
   });
   return parsed.matches(textOf(value, context), work);
 }
@@ -126,4 +160,4 @@ const EXECUTE: Readonly<Record<string, Execute>> = {
 
 /** What each function takes and returns, and which one needs a gesture, is the standard's own catalog. */
 export const functions: Readonly<Record<string, FunctionEntry>> = Object.fromEntries(Object.entries(BASIC_FUNCTIONS).map(([name, [at, returnType, gesture]]) =>
-  [name, { returnType, table: { schema: A2UI_BASIC_SCHEMA, at }, requiresUserActivation: gesture === 1, ...(EXECUTE[name] && { execute: EXECUTE[name] }) }]));
+  [name, { returnType, table: { schema: A2UI_BASIC_SCHEMA, at }, requiresUserActivation: gesture === 1, ...(EXECUTE[name] && { execute: EXECUTE[name] }), ...(name === 'regex' && { load: loadMatcher }) }]));

@@ -96,7 +96,7 @@ The page compares the language, the time zone and the media list with its own: t
 | Functions | On the server | Why |
 |---|---|---|
 | `required`, `length`, `numeric`, `email`, `and`, `or`, `not`, `formatString` | Computed | The answer depends on the arguments alone |
-| `regex` | Computed, by a port of the match in `basic/regex.ts`, over what `src/regex.rs` reads. No class of the dialect needs a table of Unicode: `\w`, `\d` and `\s` are fixed sets, and there is no `\p` and no flag. If the shared corpus cannot hold it on three browsers (FORMA-534), it becomes late | The one at risk |
+| `regex` | Computed, by a port of the match in `basic/regex.ts`, over what `src/regex.rs` reads. No class of the dialect needs a table of Unicode: `\w`, `\d` and `\s` are fixed sets, and there is no `\p` and no flag. If the shared corpus cannot hold it on three browsers (FORMA-534), it becomes late. A page reads a pattern with a file that it loads later, and has to have it before it takes over (4.2) | The one at risk |
 | `formatNumber`, `formatCurrency`, `formatDate`, `pluralize` | **Late** | They ask `Intl`, and its answer depends on the language data of each browser |
 | A function of an application's own catalog | **Late** | It is JavaScript |
 | `openUrl` | Fails on both sides while drawing: it needs a gesture (S) | |
@@ -213,6 +213,25 @@ An application calls it once for a processor, in place of `renderSurfaces`. For 
 5. Set `adopting()` false. Now late bindings are computed, and `inPage` values, components without a view, replaced `impl`s and fallbacks are drawn. Then the edits are typed again, and `renderer/focus.ts` is told where the person is: it goes by events, and those were before the page ran.
 6. From here on it is `renderSurfaces`: a later surface is mounted, and a full paint puts a surface back where it stood.
 
+**A surface with a pattern needs one file first, and `hydrateWhenReady` waits for it.** (F) The server works out `regex`, so what it wrote hangs on the answer: a Button that the rule holds back is written held back, with the reason. A page reads a pattern with a file of its own, which it loads with its first pattern (D57 in [ARCHITECTURE.md](ARCHITECTURE.md)). Until that is there the call is late, the page describes something else, and core refuses the HTML. So `./adopt` has a second function, and it is the one that an application calls:
+
+```ts
+// The same arguments, and the same answer when it settles
+export function hydrateWhenReady(processor, host, options?): Promise<ReturnType<typeof hydrateSurfaces>>;
+
+const surfaces = await hydrateWhenReady(processor, place, { label: 'Assistant' });
+```
+
+It looks through the messages in the blocks for each function of the page's catalogs that has a file of its own (`FunctionEntry.load`), asks for those files, waits until each is there or is given up, and calls `hydrateSurfaces`. It finds a call as `@call` and inside a template, by the one rule that the engine has for a message (`loadCalled` in `engine/check.ts`). A message that nests deeper than the engine takes is not looked through: its frame is refused (`messages`), and the others are taken over.
+
+| | |
+|---|---|
+| What it costs | The takeover waits for one request, of 2,823 bytes gzip: 170 ms at 150 ms for each request, and about 590 ms on what Chrome calls "Slow 4G" (section 9.3 there). Until then the page is the server's: it can be read and typed in, what is typed is kept, and a press is lost, as it is before any takeover (4.4). A page without a pattern asks for nothing, and its surfaces are taken over in the same turn |
+| All surfaces of the call wait | Also one without a pattern. |
+| `hydrateSurfaces` alone | For a page whose surfaces never have a pattern, and for a caller that needs the answer at once. While the file is not there a surface with a pattern is refused with `html`: the page draws it itself and shows the same once the rule is known. What a person typed before is lost, and a button that the rule leaves free is held back for that time. Core's `FORMA_E_HYDRATE_VALUE` on the console does not name this cause |
+| The file does not come | `load` gives up after ten seconds at the latest, and never rejects. The page then takes over a rule that could not run. It says the rule's own sentence, which is what the server wrote if the rule had failed there |
+| A build without `codeSplitting` | The file is part of the page's script, and is there one turn after it was asked for. The wait costs nothing then, and is still needed |
+
 Steps 1 to 3 run for every frame before any is taken over, so the engine holds all the paints when the first tree is described. Steps 4 and 5 then run for one surface after the other, in one task. Nothing that step 5 writes is announced: the page starts to listen for news when it is done (D33 in [ARCHITECTURE.md](ARCHITECTURE.md)).
 
 ### 4.3 When adoption refuses
@@ -251,7 +270,7 @@ Steps 1 to 3 run for every frame before any is taken over, so the engine holds a
 **The run state starts from the served one.** (F) A page that arrived drawn has an empty run store, and the store sends only what it holds. Where the page holds the state, the server builds the new surface from the request's `state`, and `forma.surface.shows` serves only to find the difference. So a first press without `state` would throw the served state away. Only the application knows both the takeover and the client, so it hands the state over:
 
 ```ts
-const { served } = hydrateSurfaces(processor, host);
+const { served } = await hydrateWhenReady(processor, host);
 const drawnFrom = served.find(({ shows }) => shows !== undefined)?.shows;   // one thread has one state, so any of its surfaces names it
 for (const { paint } of served) if (paint) bridge.served(paint);
 // for each run
@@ -286,7 +305,7 @@ A page without the mark makes no request.
 | `data-forma-thread` | The id of the thread: the name that the page's handler gave it, and a digest over the owner and that name. The page sends it with each request, and the agent's route works the digest out again |
 | `data-label` | The label that the server drew the frames with, so the page cannot have another |
 | `data-more` | The thread has more than the document shows: a run is open or was cut, a question waits, words were said, a surface is on it that the screen does not make, such as one that a model wrote, or a surface of the screen could not be put into the document. Absent otherwise |
-| The page, `conversation` of `@getforma/a2ui/conversation` | Takes the frames over (with `hydrate: hydrateSurfaces`), and on `data-more` asks for the thread, waits while a run is open, and then asks for the screen as it is: what the thread has of a surface is its last run's, and the data of the application may have moved on. While a question is open it asks for no screen. Meanwhile a press or a sentence is not sent, and the person is told |
+| The page, `conversation` of `@getforma/a2ui/conversation` | Takes the frames over (with `hydrate: hydrateWhenReady`, and nothing goes out before that is done), and on `data-more` asks for the thread, waits while a run is open, and then asks for the screen as it is: what the thread has of a surface is its last run's, and the data of the application may have moved on. While a question is open it asks for no screen. Meanwhile a press or a sentence is not sent, and the person is told |
 | Without an answer | The page says that it may not show everything. It is not shut: the state is the server's, so its next press acts on the thread as it is, and the page is then sent all of it |
 | The first request | Carries no state and names no run, so it is painted in full, and the bridge keeps the nodes |
 
@@ -301,14 +320,14 @@ A template element is inert: a browser parses what is in it and shows none of it
 | Taking nodes over | Strict adoption in `@getforma/core`, through the public `hydrateIsland` (C) | `adopt/surfaces.ts` holds no adoption code. The tree it hands over is the one that `mountSurface` mounts (D14) |
 | The response | `PageResponse`: `no-store`, the nonce, the policy (C) | Unchanged. The block is data and needs no nonce |
 | HTML that a handler made | `RawHtml::trusted`, on the application's list of raw entries (C) | An application never calls it for a surface. `SurfaceHtml` can only be made by `ssr.rs`, and the helper vouches for it in one place |
-| A place for it in a compiled page | The outlet of native navigation: one literal empty element outside every island, checked again in the rendered markup (C) | The same shape under a name of its own, because an owner has one outlet: `<div data-forma-place="orders"></div>`, filled by `RenderCtx::with_place`. A second surface for one place stands after the first. The application gives that element to `hydrateSurfaces` as the host. A page that does not have the place once, empty and outside every island, is not sent (`RENDER-106`). **Inside a navigation group a full document has its places filled, and the answer to a navigation has them empty**: that markup may hold no script, no style attribute and no media, on the server and in the page's reader. A page that is reached without a full load draws its surface from a request, with the code that the group's one script bundles |
-| A script for the page | A page of a build with `ssr` gets a script only if it has an island, and a page without one may name no other script (`BUILD-611`) (C) | A page that takes a surface over has an island, and `hydrateSurfaces` is called from the page's entry. An island and the renderer each use parts of `@getforma/core` that the other does not: the example has 30,320 bytes gzip of core, where a page may have 28,420 by default, and says so in its own `sizeBudgets`. A page that also draws the agent's questions with `@getforma/a2ui/approvals` is over the 68,500 of the agent UI packages as well: about 72,700 bytes, measured on the example. Whether that ceiling moves is open: D49 in [ARCHITECTURE.md](ARCHITECTURE.md) |
+| A place for it in a compiled page | The outlet of native navigation: one literal empty element outside every island, checked again in the rendered markup (C) | The same shape under a name of its own, because an owner has one outlet: `<div data-forma-place="orders"></div>`, filled by `RenderCtx::with_place`. A second surface for one place stands after the first. The application gives that element to `hydrateWhenReady` as the host. A page that does not have the place once, empty and outside every island, is not sent (`RENDER-106`). **Inside a navigation group a full document has its places filled, and the answer to a navigation has them empty**: that markup may hold no script, no style attribute and no media, on the server and in the page's reader. A page that is reached without a full load draws its surface from a request, with the code that the group's one script bundles |
+| A script for the page | A page of a build with `ssr` gets a script only if it has an island, and a page without one may name no other script (`BUILD-611`) (C) | A page that takes a surface over has an island, and `hydrateWhenReady` is called from the page's entry. An island and the renderer each use parts of `@getforma/core` that the other does not: the example has 30,320 bytes gzip of core, where a page may have 28,420 by default, and says so in its own `sizeBudgets`. A page that also draws the agent's questions with `@getforma/a2ui/approvals` is over the 68,500 of the agent UI packages as well: about 72,700 bytes, measured on the example. Whether that ceiling moves is open: D49 in [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Modules known before the server listens | "The server loads every declared SSR module, binds its schema to the Rust props type and finalizes the route set before listening." (C, [ARCHITECTURE-3.0.md](../../ARCHITECTURE-3.0.md)) | **Two of the three hold as written, and one by our reading.** A view is loaded at startup, by its integrity in the manifest, and no route is added. But a view has no Rust props type to be bound to. It is checked against its catalog document instead, also at startup. So this is a second door beside `pages.bind`, and it changes nothing for what goes through the first. Only the arrangement and the data come with a request. Confirmed on 2026-12-24: the contract of a page does not change |
 | Which build a page belongs to | `data-forma-build` and core's verdict (C) | Not asked again. A page names the scripts of its own build, and what still differs is a refusal |
 
 **What must not become a second way:** an HTML writer or escaper; a marker of our own; adoption code outside core; a way to hand the page a string as HTML; a check of the build; a schedule for starting. The one second thing is the block (4.1).
 
-**Who calls `hydrateSurfaces`** (tried with the prototype, for a surface that is adopted and for one that is refused; the rows that work, and the last one, are tests of `adoption.spec.ts`):
+**Who calls `hydrateWhenReady`** (tried with the prototype, for a surface that is adopted and for one that is refused; the rows that work, and the last one, are tests of `adoption.spec.ts`):
 
 | Caller | |
 |---|---|

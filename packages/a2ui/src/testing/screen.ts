@@ -31,7 +31,7 @@ export interface TestScreen {
   readonly processor: MessageProcessor<ComponentImplementation>;
   /** The element that the surfaces are drawn in. */
   readonly host: HTMLElement;
-  /** The agent sends these, in one call. */
+  /** The agent sends these, in one call. What a function loads later, such as what reads a pattern, is there before they are drawn. */
   send(...messages: AgentToRendererMessage[]): Promise<void>;
   /** The agent changes the data at a path. */
   write(path: string, value: unknown, surfaceId?: string): Promise<void>;
@@ -53,6 +53,16 @@ type Catalogs = Catalog<ComponentImplementation> | readonly Catalog<ComponentImp
 
 /** What goes wrong while the page draws is reported a moment after it. */
 export const drawn = (): Promise<void> => new Promise(resolve => queueMicrotask(resolve));
+
+/**
+ * What the functions of a page's catalogs load later, such as what reads a pattern: asked for now, and nothing when
+ * all of it is there. A page draws first and judges such a rule a moment later. A test waits for the file instead, so
+ * that what it reads after a message is what a person finds when the page is ready.
+ */
+export function loading(processor: MessageProcessor<ComponentImplementation>): Promise<unknown> | undefined {
+  const coming = processor.catalogs.flatMap(({ functions }) => Object.values(functions).flatMap(({ load }) => load?.() ?? []));
+  return coming.length > 0 ? Promise.all(coming) : undefined;
+}
 
 /** The one error of these helpers for what the page reported. */
 const failure = (reports: readonly A2uiReport[]): Error => new Error(`${reports.map(({ code, message, surfaceId, path, componentId, detail }) =>
@@ -97,6 +107,9 @@ export function openScreen(catalogs: Catalogs, { host = document.body.appendChil
   };
   const send = async (...messages: AgentToRendererMessage[]): Promise<void> => {
     settled();
+    // Only when something is on its way: `drawSurface` ends the run right after this call.
+    const coming = loading(processor);
+    if (coming) await coming;
     processor.processMessages(messages);
     await drawn();
     settled();
@@ -153,6 +166,7 @@ const outline = ({ id, type, state, children = [] }: ViewNode, depth = 1): strin
 export async function drawSurface(catalogs: Catalogs, surface: Omit<CreateSurface, 'surfaceId' | 'catalogId'>, options?: ScreenOptions): Promise<TestScreen> {
   const screen = openScreen(catalogs, options);
   const [preferred] = screen.processor.catalogs;
+  await loading(screen.processor);
   const sent = screen.send({ version: '1.0', createSurface: { surfaceId: 'surface', ...(preferred && { catalogId: preferred.id }), ...surface } });
   screen.processor.complete();
   try {

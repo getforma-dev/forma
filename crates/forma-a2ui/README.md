@@ -226,12 +226,13 @@ Everything is made once, before the server listens:
 | `endpoint` | `RunEndpoint::new(store)` of `forma-ag-ui`, with its budget, its audit log and its limits. The threads are in its store |
 | `policy` | What else a page may send, such as the result of a tool that it runs: `DefaultTrustPolicy::new()` for nothing |
 
-The build of the page needs a line too. A route with `conversation` has about 70,400 bytes gzip of agent UI code, where a
-route may have 68,500 by default, and `@getforma/build` stops with `BUILD-819`. Until the matcher for patterns is a file that
-only a page with a pattern loads (FORMA-616), allow it. The first number is for the island that a page drawn by a server needs:
+The build of the page needs two lines. With the first one a page loads what few pages need when it needs it, such as what
+reads the pattern of a rule. Without it all of that is in the page's script, which is then too large, and `@getforma/build`
+stops with `BUILD-819`. The second one is for the island that a page drawn by a server needs:
 
 ```js
-sizeBudgets: { version: 1, routes: { '/list': { forma: { error: 31_000 }, agentUi: { error: 71_000 } } } },
+codeSplitting: true,
+sizeBudgets: { version: 1, routes: { '/list': { forma: { error: 31_000 } } } },
 ```
 
 What the conversation holds, so that an application does not:
@@ -576,7 +577,7 @@ The page writes each number and day in the person's language. The first HTML of 
 
 ## Write a surface into the first response
 
-With the feature `ssr`. `render` writes a surface as HTML, so a page shows it before any script runs, and takes it over with `hydrateSurfaces` of `@getforma/a2ui/adopt` without making a node. The walker of `forma-ir` writes each component from its compiled view, as it writes a page.
+With the feature `ssr`. `render` writes a surface as HTML, so a page shows it before any script runs, and takes it over with `hydrateWhenReady` of `@getforma/a2ui/adopt` without making a node. The walker of `forma-ir` writes each component from its compiled view, as it writes a page.
 
 ```rust
 use forma_a2ui::ssr::{render, Page, Views};
@@ -593,7 +594,7 @@ let page = Page {
     address: Some("https://shop.example/orders".to_owned()),
 };
 let html = render(&surface, &views, &page)?;
-document.push_str(html.as_str());   // into the element that the page gives `hydrateSurfaces` as the host
+document.push_str(html.as_str());   // into the element that the page gives `hydrateWhenReady` as the host
 ```
 
 A Forma build with `ssr` writes one compiled module for each view and names them in its manifest, under the id of the catalog, with the notes (`server.json`) beside them. `Views::new` takes both and checks every view against the document of its catalog. A view that a server cannot draw as a page draws it stops the start, and no request.
@@ -647,7 +648,7 @@ let response = orders.render(&Orders {}, &ctx)?;
 | An island | The page needs an island, whatever it does. The build gives a page without one no script, and says no more than `no interactive region`: the surface is then shown and never becomes live |
 | The size of the page | With an island beside the surface the build stops with `BUILD-819`: the route has about 30,300 bytes gzip of `@getforma/core`, where a page may have 28,420 by default. Allow it for the route: `sizeBudgets: { version: 1, routes: { '/orders': { forma: { error: 31_000 } } } }`. A page that also draws the agent's questions with `@getforma/a2ui/approvals` needs `agentUi: { error: 74_000 }` beside it |
 | `with_surface` | Puts a surface into the place, after what is there, and sets `<html lang>` to the language it was drawn with, because the page compares the two. Another language than the page already has is an error, `OtherLanguage`. All pages of a native navigation group have one language. **The direction is yours**: for a language that is written from the right, put `dir="rtl"` on an element of the page around the place |
-| The place | One empty `<div data-forma-place="NAME"></div>` of the page, outside every island. The page gives that element to `hydrateSurfaces` as the host. A page without it is not sent: `RENDER-106` |
+| The place | One empty `<div data-forma-place="NAME"></div>` of the page, outside every island. The page gives that element to `hydrateWhenReady` as the host. A page without it is not sent: `RENDER-106` |
 | When `render` refuses | Send the page without the surface. The page finds its place empty and asks for a paint with its first request |
 | Who keeps what was offered | A page handler has the thread and no run. `PageSurfaces::of_thread` reads what the thread kept, `serve` records what the new surface offers, and `keep_in` puts it back. Save the thread before the response leaves. A page that is loaded again offers what it did: then the thread is as it was, and there is nothing to save. Each new visitor is a thread in your store, so serve a surface to a person whom your sign-in knows, or keep such threads where they expire |
 | While a run is open | Do not save the thread. The run could not save its end over yours, and what it did would be lost. `thread.is_cut()` says that one may be open. If there is something new to save then, send the page without the surface |

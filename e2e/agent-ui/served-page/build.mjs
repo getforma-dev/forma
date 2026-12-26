@@ -19,13 +19,12 @@ export const result = await build({
   entryPoints: [{ entry: 'src/list.tsx', outfile: 'list.js' }],
   cssEntries: [{ input: [stylesheet, 'src/app.css'], outfile: 'app.css' }],
   routes: { '/list': { js: ['list'], css: ['app'] } },
+  // What few pages need is a file of its own, which a page asks for when it needs it: what reads the pattern of a rule,
+  // the icons, the document of a catalog. Without this line they are in the script of the page, and it is too large.
+  codeSplitting: true,
   // An island and the renderer of @getforma/a2ui each use parts of @getforma/core that the other does not. Together
   // this route has about 30,400 B gzip of core, where a page may have 28,420 by default. The application allows it here.
-  // `conversation` of @getforma/a2ui holds what the script of a page did itself, and the sentences for the person. So
-  // the agent UI code of the route is about 70,400 B, where a page may have 68,500, and its own script about 450 B in
-  // place of 1,370. The whole script grew by some 1,200 B, to 102,700. The second line goes when FORMA-616 is in, which
-  // takes the matcher for patterns off every page that has none.
-  sizeBudgets: { version: 1, routes: { '/list': { forma: { error: 31_000 }, agentUi: { error: 71_000 } } } },
+  sizeBudgets: { version: 1, routes: { '/list': { forma: { error: 31_000 } } } },
   // This application draws with the Basic Catalog alone. Its name here brings the compiled views of that catalog
   // into the manifest, where the server finds them. An application with a catalog of its own names its catalog.ts.
   catalogs: ['@getforma/a2ui/basic'],

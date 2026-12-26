@@ -50,8 +50,17 @@ export interface FunctionEntry {
   /** Absent means `rendererOnly`. */
   readonly allowedCallers?: FunctionDefinition['allowedCallers'];
   readonly requiresUserActivation?: boolean;
-  /** Absent in a function this page only knows the shape of. Runs synchronously and returns a value. */
+  /**
+   * Absent in a function this page only knows the shape of. Runs synchronously and returns a value. One that still
+   * waits for a file of its own throws `LATE`, and reads something tracked before, so that its caller asks again.
+   */
   readonly execute?: (args: Readonly<Record<string, unknown>>, context: FunctionContext) => unknown;
+  /**
+   * Only on a function whose code is a file of its own, which a page loads when it is first needed. Asks for the file,
+   * once in a page, and gives a promise that settles when the file is there or is given up, and never rejects. Gives
+   * nothing once that is known. The engine calls it when a message names the function, before anything is drawn.
+   */
+  readonly load?: () => Promise<unknown> | undefined;
 }
 
 /** What a running function may reach. */
