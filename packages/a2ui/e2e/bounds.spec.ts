@@ -14,6 +14,12 @@ const ROWS = 9998;
 // fifteen times over: more than the half minute of a test. Chromium and WebKit have the time of every other test.
 test.beforeEach(({ browserName }) => { test.slow(browserName === 'firefox'); });
 
+// A WebKit that has once shown its own message about a field takes minutes for a group of thousands of radio buttons, in
+// every page after that: docs/design/agent-ui/CONFORMANCE.md, "A radio button with a name, outside the document". The
+// form for a question shows that message, in a test that runs before these. So these tests have a browser of their own:
+// an option of the worker that a file sets starts one.
+test.use({ headless: true });
+
 test.describe('what every row of a template asks for again has a bound on the sum', () => {
   test('the rows of a list in a setting: beside a choice of 9,000 options, one of 9,996 with 1,000 each is drawn whole, and nine more when the large one has left', async ({ page }) => {
     const seen = await page.evaluate(async rows => {
