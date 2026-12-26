@@ -5,10 +5,14 @@ await build({
   outputDir: 'dist',
   // The server draws the page into the first response, and the agent's screen with it.
   ssr: true,
-  entryPoints: [{ entry: 'src/app.tsx', outfile: 'app.js' }],
+  // The page, which the server draws, and its script, which only a browser runs. The route names both.
+  entryPoints: [
+    { entry: 'src/app.tsx', outfile: 'app.js' },
+    { entry: 'src/assistant.ts', outfile: 'assistant.js', ssr: false },
+  ],
   // The look of what the agent draws, and then your own.
   cssEntries: [{ input: ['node_modules/@getforma/a2ui/dist/basic.css', 'src/app.css'], outfile: 'app.css' }],
-  routes: { '/': { js: ['app'], css: ['app'] } },
+  routes: { '/': { js: ['app', 'assistant'], css: ['app'] } },
   // The agent draws with the standard's Basic Catalog. Its name brings the catalog's compiled views to the server.
   catalogs: ['@getforma/a2ui/basic'],
   // What few pages need is a file of its own, which a page asks for when it needs it. Without this line all of it

@@ -4,15 +4,14 @@ use std::convert::Infallible;
 use std::fmt::Display;
 
 use axum::extract::{FromRequestParts, State};
-use axum::http::{header, request::Parts, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::http::{request::Parts, StatusCode};
 use axum::routing::get;
 use axum::Router;
 use forma_a2ui::basic;
 use forma_a2ui::conversation::{Conversation, Conversations, Failed, Failure, Screen, Setup, Showing, Turn};
 use forma_ag_ui::{DefaultTrustPolicy, MemoryThreadStore, Owner, RunEndpoint};
 use forma_ir::PageProps;
-use forma_server::{assets, load_ir_modules, sw, PageHandle, RenderCtx};
+use forma_server::{assets, load_ir_modules, sw, PageHandle, PageResponse, RenderCtx};
 use rust_embed::Embed;
 
 mod agent;
@@ -68,7 +67,8 @@ impl Conversation for Agent {
     async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
         #[cfg(feature = "model")]
         if let Some(model) = &self.model {
-            return model.draw(turn, "answer").await;
+            // `drawing.with_data(..)` gives the model records of yours. It can show them, and is told no value.
+            return model.draw(turn, "answer", |drawing| drawing).await;
         }
         agent::reply(turn).await
     }
@@ -85,23 +85,13 @@ struct App {
     page: PageHandle<Home>,
 }
 
-/// The page. `serve` puts the screen of this person's thread `bill` into the place of the markup.
-async fn home(State(app): State<App>) -> Response {
+/// The page. `serve` puts the screen of this person's thread `bill` into the place of the markup. The response has the
+/// policy for its nonce and `Cache-Control: no-store`.
+async fn home(State(app): State<App>) -> Result<PageResponse, StatusCode> {
     let ctx = RenderCtx::new().with_title("Split the bill");
     let ctx = app.talk.serve(&You, "bill", ctx).await;
-    match app.page.render(&Home {}, &ctx) {
-        // A `PageResponse` sends the HTML with the policy for its nonce and `Cache-Control: no-store`.
-        Ok(page) => page.into_response(),
-        Err(error) => {
-            tracing::error!(code = error.code(), route = error.route(), "{error}");
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                [(header::CACHE_CONTROL, "no-store"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")],
-                "Internal Server Error",
-            )
-                .into_response()
-        }
-    }
+    let page = app.page.render(&Home {}, &ctx).inspect_err(|why| tracing::error!("{why}"));
+    page.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 /// Says why the server cannot start, and ends it.
@@ -144,6 +134,7 @@ async fn main() {
         // Pictures from your own origin alone, and days as they are written. The page has to say the same.
         media_origins: None,
         time_zone: None,
+        // The agent's name, which stands above its screen.
         label: "Assistant",
         locale: "en",
         // The threads are in memory, and are gone when the server stops.

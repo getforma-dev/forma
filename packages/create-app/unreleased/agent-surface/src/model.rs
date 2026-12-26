@@ -26,7 +26,8 @@ const WAIT: Duration = Duration::from_secs(10);
 
 /// The model, with what it is told about the catalog.
 pub struct Model {
-    kit: ModelKit,
+    /// `ModelKit::with_catalog` adds one of your own.
+    pub kit: ModelKit,
     api: Api,
 }
 
@@ -63,12 +64,18 @@ impl Model {
         Ok(Some(Self { kit: kit.with(about).streaming(), api }))
     }
 
-    /// Has the model draw the surface `surface_id` from what was said in this thread. The surface is on the page
-    /// while the model still writes it, and a screen that is not valid never is.
-    pub async fn draw<C: Conversation>(&self, turn: &mut Turn<'_, C>, surface_id: &str) -> Result<(), Failed> {
+    /// Has the model draw the surface `surface_id` from what was said in this thread, and from what the application
+    /// has for it: `place` puts that into the drawing. The surface is on the page while the model still writes it, and
+    /// a screen that is not valid never is.
+    pub async fn draw<C: Conversation>(
+        &self,
+        turn: &mut Turn<'_, C>,
+        surface_id: &str,
+        place: impl FnOnce(Drawing) -> Drawing,
+    ) -> Result<(), Failed> {
+        let (drawing, mut attempts) = (place(Drawing::new(surface_id, asked(turn))), Vec::new());
         turn.show().await?; // the screen of the application first, in this run
         let mut shown = turn.shown();
-        let (drawing, mut attempts) = (Drawing::new(surface_id, asked(turn)), Vec::new());
         let mut parts = self.kit.stream(&self.api, &mut shown, &drawing, &mut attempts);
         let drawn = loop {
             match parts.next().await {
