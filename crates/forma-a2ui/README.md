@@ -694,11 +694,64 @@ The model writes the screen and nothing around it. For a surface that is not the
 | The application's data | `with_data` puts it under `/app` in the surface's data. The model gets names, types and lengths, and no value. It can bind to it, cannot write there, and a binding to a place that is not there is refused. Names are told, up to 100 in one object, so do not use a person's data as names. The text has at most 16 KB: data that needs more, also without its names, is told as `any` |
 | What a person types over it | An input may be bound under `/app`. The page then has what was typed, and `page` on the server has your value. Each `with_data` sends the data again, also when it is the same, and so takes back what was typed. Leave `with_data` out to keep it. What comes back from under `/app` is the person's: check it like any input |
 | Size | Each message fits into one event, with the application's data in it. Data that does not fit alone is a `DrawError::Application`, before any call |
-| Refused from a model | Every member beside the components and the data: `sendDataModel`, `metadata`, a `surfaceId`, a `catalogId`, `deleteSurface`. The application asks for `sendDataModel` itself, with `with_send_data_model` |
+| Refused from a model | Every member beside the components and the data: `sendDataModel`, `metadata`, a `surfaceId`, a `catalogId`, `deleteSurface`. Beside a component: `@metadata` and `@catalogId`. The application asks for `sendDataModel` itself, with `with_send_data_model` |
 | An answer with `messages` | Refused, with what to write. The kit took `{"messages": [...]}` before, and a catalog's own examples may show whole messages. A recorded reply of that form in a test of yours fails with `DrawError::Refused`, and its first problem says: send only the components and the data |
 | The record | `Attempt`: tokens counted as AG-UI counts them, and codes. No `Debug` or `Display` of the kit shows what was said: `DrawError` prints its kind and the codes. The sentences and the provider's error are in the variant |
 
 **What it does not see.** A valid screen can mislead: a wrong word, a figure the model wrote itself, or a button that says "Cancel" and raises `delete_all`. An event may have any name. So decide on the name and the context of an action when it arrives, never on what the button said, and place the figures yourself.
+
+### A sentence and a table: two catalogs on one screen
+
+A kit takes more catalogs than one. With "Forma Data" of [`@getforma/a2ui-data`](../../packages/a2ui-data/README.md) beside the Basic Catalog, a model answers "How did the depots do?" with a heading, a sentence and a table, on one screen. The numbers come from your query, and no model reads or writes one.
+
+```rust
+use forma_a2ui::agent::{Drawing, Message, ModelKit};
+use forma_a2ui::dataset::{Column, Dataset, Order};
+use forma_a2ui::{ValidationConfig, Validator};
+
+// Once: the catalog of the surface, and a second one beside it. Each with its generated `instructions.md`.
+let kit = ModelKit::new(&basic, BASIC_INSTRUCTIONS)?.with_catalog(&data, DATA_INSTRUCTIONS)?;
+// For each page: it has every catalog of the kit.
+let mut page = Validator::new(kit.catalogs().to_vec(), ValidationConfig::outgoing());
+
+// For each request: what the query returned, as a table, with one sentence that says what it is.
+let columns = [Column::text("depot", "Depot"), Column::number("parcels", "Parcels")];
+let table = Dataset::from_records(columns, &records)?.sorted_by("parcels", Order::Descending)?;
+let drawing = Drawing::new("main", vec![Message::User(question)])
+    .with_dataset("depots", "Parcels delivered by each depot in week 50", &table);
+let mut attempts = Vec::new();
+let messages = kit.draw(&my_model, &mut page, &drawing, &mut attempts).await?;
+```
+
+The model is told one line about the table, and answers with components of both catalogs. It names no catalog:
+
+```text
+/app/depots: Dataset, "Parcels delivered by each depot in week 50". 3 rows. "Depot" (text), "Parcels" (number, descending)
+```
+
+```json
+{"components": [
+  {"id": "root", "component": "Column", "children": ["heading", "said", "depots"]},
+  {"id": "heading", "component": "Text", "text": "## Week 50"},
+  {"id": "said", "component": "Text", "text": "These are the depots, the busiest first."},
+  {"id": "depots", "component": "Table", "title": "Parcels by depot", "data": {"@path": "/app/depots"}}]}
+```
+
+The kit writes `"@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json"` beside the table, and the table that you placed into the data of the `createSurface`, at `/app/depots`.
+
+| | |
+|---|---|
+| The catalogs | The first is the surface's. `with_catalog` adds one, and the order of the calls changes nothing that a model is told. A kit of one catalog tells its model what it told before |
+| Who writes the catalog | The kit, from the name: `@catalogId` beside a component of a further catalog, and `catalogId` beside a call of a function that only a further catalog has. A call without one is a call of the surface's catalog, wherever it stands, as a page reads it. A model that writes `@catalogId` is refused |
+| Refused when the kit is made | The same catalog twice, a component's name that two catalogs have, and a function's name that two of them describe differently. The `CatalogError` names both catalogs and the name |
+| A page without one of the catalogs | `DrawError::Application`, with the id that is missing, and no model is asked |
+| `with_dataset`, `with_figure` | A table and a figure of `dataset`, at `/app/<name>`, beside what `with_data` places. What one drawing places is all that stands under `/app` afterwards |
+| What the model is told | The sentence, each heading with its kind, its unit and its order, and how many rows there are: `200 of 12,400 rows` for a table that is cut. Of a figure its unit, whether it has the number of the period before, and for which period. No cell, no number and no name of a row, at first, in a repair or later. A heading is told, so do not make columns out of a person's data |
+| The sentence | Your text, for the model: what the table is, in a few words. It is told whole, as a JSON string |
+| A name | A letter or `_`, then letters, digits and `_`. Another one, a name twice, or a table beside data of `with_data` that is no object is a `DrawError::Application` |
+| A change without the data | The table stays on the page, and the model is told the same line without its sentence. A kit with the catalog "Forma Data" knows a table and a figure under `/app` by their form, whoever wrote them. Every other kit tells the shape |
+| What it costs | 1,563 tokens more than the Basic Catalog alone for the same request, as the provider counts them. A type that an earlier catalog's text has in the same words is not written again |
+| How well models do it | Three models, ten requests, 100 runs: every first answer valid, and 92 screens with everything that the request was owed. [`evals/agent-ui`](../../evals/agent-ui/README.md) has the requests, the answers and what went wrong |
 
 ### While the model writes
 

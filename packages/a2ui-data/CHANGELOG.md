@@ -9,3 +9,4 @@
 - Both are in the first HTML of a server, with every number as text and its unit in sight, by the same views that the page draws with. `./views.json` has them for the Forma build: `catalogs: ['@getforma/a2ui-data']`.
 - `createDataCatalog({ words })`: the catalog's own words in another language.
 - `data.css`: the look, from the properties of the page that `basic.css` reads.
+- A model draws a `Table` and a `Figure` beside the components of the Basic Catalog (FORMA-605): the model kit of `forma-a2ui` takes this catalog as a second one, and tells a model one line about each table that the application placed, with no cell in it. Nothing in this package changed for it.

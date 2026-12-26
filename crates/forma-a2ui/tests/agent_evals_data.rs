@@ -431,6 +431,10 @@ fn a_model_is_told_one_line_for_each_table_and_figure_of_a_request_and_none_of_i
             );
         }
     }
+    // One request changes a screen without its data placed again.
+    let without = corpus.requests.iter().filter(|request| !request.again);
+    let without: Vec<&str> = without.map(|request| request.id.as_str()).collect();
+    assert_eq!(without, ["d08"]);
 }
 
 fn recorded() -> &'static Vec<Value> {

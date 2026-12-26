@@ -1,6 +1,7 @@
 //! From a catalog to a model and back: what the model is told, and the loop that checks what it writes.
 //!
-//! A [`ModelKit`] holds what every request about one catalog has in common. [`ModelKit::draw`] asks
+//! A [`ModelKit`] holds what every request about one catalog has in common, or about several that share a screen
+//! ([`ModelKit::with_catalog`]). [`ModelKit::draw`] asks
 //! the model for the components and the data of one surface, writes the messages of the standard from them,
 //! holds those to the page's [`Validator`](crate::Validator), and sends the answer back at most twice with
 //! what is wrong. No network call is made here: the application implements [`Provider`] for its model.
@@ -22,7 +23,7 @@
 //! let kit = ModelKit::new(&document, INSTRUCTIONS)?.with("Keep it to one screen.");
 //!
 //! // For each page.
-//! let mut page = Validator::new(vec![kit.catalog().clone()], ValidationConfig::outgoing());
+//! let mut page = Validator::new(kit.catalogs().to_vec(), ValidationConfig::outgoing());
 //!
 //! // For each request.
 //! let drawing = Drawing::new("main", vec![Message::User("How many orders today?".into())])

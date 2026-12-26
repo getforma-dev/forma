@@ -1089,6 +1089,11 @@ fn a_name_that_is_placed_twice_or_that_is_no_name_is_refused_before_a_model_is_a
 
 #[test]
 fn the_catalogs_of_a_kit_are_what_the_validator_of_its_page_is_made_with() {
+    let both = kit();
+    let ids: Vec<&str> = both.catalogs().iter().map(|it| it.id()).collect();
+    assert_eq!(ids, [BASIC, CATALOG_ID], "the surface's first");
+    assert!(Arc::ptr_eq(both.catalog(), &both.catalogs()[0]));
+    // Also for a kit of one catalog, whose components then go out without any.
     let alone = ModelKit::new(&workshop(), WORKSHOP_TEXT).expect("the workshop");
     let ids: Vec<&str> = alone.catalogs().iter().map(|it| it.id()).collect();
     assert_eq!(ids, [alone.catalog().id()]);
@@ -1097,10 +1102,88 @@ fn the_catalogs_of_a_kit_are_what_the_validator_of_its_page_is_made_with() {
     let note = json!({ "components": [{ "id": "root", "component": "Note", "text": "Hello" }] });
     let drawn = draw_with(&alone, &mut page, &ask("Say hello."), vec![reply(&note)]);
     assert_eq!(drawn.outcomes(), [Outcome::Valid]);
+    let root = page.surface("main").and_then(|it| it.component("root"));
+    assert_eq!(root.and_then(|it| it.get("@catalogId")), None);
+}
+
+/// What the lines of the README leave: the messages, the page, the table, and the model with what it was asked.
+type AsInTheReadme = (Vec<Value>, Validator, Dataset, Recorded);
+
+/// The lines of the README, "A sentence and a table". They run here as they stand there, but for the wait.
+#[rustfmt::skip]
+fn as_the_readme_draws(basic: Value, data: Value, records: Vec<Value>, question: String, my_model: Recorded) -> Result<AsInTheReadme, Box<dyn std::error::Error>> {
+    const BASIC_INSTRUCTIONS: &str = BASIC_TEXT;
+    const DATA_INSTRUCTIONS: &str = DATA_TEXT;
+    // README
+    let kit = ModelKit::new(&basic, BASIC_INSTRUCTIONS)?.with_catalog(&data, DATA_INSTRUCTIONS)?;
+    let mut page = Validator::new(kit.catalogs().to_vec(), ValidationConfig::outgoing());
+    let columns = [Column::text("depot", "Depot"), Column::number("parcels", "Parcels")];
+    let table = Dataset::from_records(columns, &records)?.sorted_by("parcels", Order::Descending)?;
+    let drawing = Drawing::new("main", vec![Message::User(question)])
+        .with_dataset("depots", "Parcels delivered by each depot in week 50", &table);
+    let mut attempts = Vec::new();
+    let messages = now(kit.draw(&my_model, &mut page, &drawing, &mut attempts))?;
+    // README
+    Ok((messages, page, table, my_model))
+}
+
+#[test]
+fn the_example_of_the_readme_draws_a_sentence_and_a_table_of_two_catalogs() {
+    let readme = include_str!("../README.md");
+    let section = readme
+        .split("### A sentence and a table: two catalogs on one screen")
+        .nth(1);
+    let section = section
+        .and_then(|it| it.split("\n### ").next())
+        .expect("the section");
+    let block = |kind: &str| {
+        let blocks = section.split(&format!("```{kind}\n")).nth(1);
+        blocks
+            .and_then(|it| it.split("```").next())
+            .expect("a block")
+            .trim()
+    };
+    // The answer of the README is the answer of the model here, and the line of the README is what it was told.
+    let answer: Value = serde_json::from_str(block("json")).expect("the answer of the README");
+    let model = Recorded::new([reply(&answer)]);
+    let records = vec![
+        json!({ "depot": "Harbour", "parcels": 9870 }),
+        json!({ "depot": "Northgate", "parcels": 12840 }),
+        json!({ "depot": "Hillcrest", "parcels": 5690 }),
+    ];
+    let question = "How did the depots do?".to_owned();
+    let drawn = as_the_readme_draws(basic(), data(), records, question, model);
+    let (messages, mut page, table, model) = drawn.expect("a screen");
+    let Some(Message::User(said)) = model.asked()[0].messages.last().cloned() else {
+        panic!("what the kit says");
+    };
+    assert_eq!(said.lines().last(), Some(block("text")));
+
+    let create = &messages[0]["createSurface"];
+    assert_eq!(messages.len(), 1);
+    assert_eq!(create["dataModel"]["app"]["depots"], table.placed());
     assert_eq!(
-        page.surface("main")
-            .and_then(|it| it.component("root"))
-            .and_then(|it| it.get("@catalogId")),
-        None
+        create["dataModel"]["app"]["depots"]["rows"][0]["name"],
+        "Northgate"
     );
+    let catalog = r#""@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json""#;
+    assert!(
+        section.contains(catalog),
+        "the README says what the kit writes"
+    );
+    assert_eq!(create["components"][3]["@catalogId"], CATALOG_ID);
+    assert_eq!(create["components"][2].get("@catalogId"), None);
+    assert_eq!(page.complete("main"), Ok(()));
+
+    // Each line that ran stands in the README, and the one that waits for the model stands there with its wait.
+    let source = include_str!("agent_catalogs.rs");
+    let ran = source.split("    // README\n").nth(1).expect("the lines");
+    for line in ran.lines() {
+        let line = line.trim().replace(
+            "now(kit.draw(&my_model, &mut page, &drawing, &mut attempts))?",
+            "kit.draw(&my_model, &mut page, &drawing, &mut attempts).await?",
+        );
+        assert!(section.contains(&line), "the README has no line {line:?}");
+    }
+    assert_eq!(ran.lines().count(), 8);
 }
