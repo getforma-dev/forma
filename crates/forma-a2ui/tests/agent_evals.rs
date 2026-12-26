@@ -46,7 +46,7 @@ const RECORDINGS: [&str; 2] = [
     "evals/agent-ui/recording/held.jsonl",
 ];
 
-/// Runs of the kit as it was before the tool was flat, made in turns with the final round, with the seconds and
+/// Runs of the kit as it was before the tool was flat, made on the day of the final round, with the seconds and
 /// the verdict of each call. Their answers are of a kit that is gone, so only their time is read.
 const BEFORE: &str = "evals/agent-ui/recording/before.jsonl";
 
@@ -858,11 +858,41 @@ fn the_recorded_answers_meet_the_bar() {
 }
 
 /// Rule 6. The same requests, each for the same model and asked the same way, by the kit as it was before the tool
-/// was flat and by the kit of today, made in turns at the same hour on one machine. Nobody waits longer for a valid
-/// screen than before, by more than a tenth, whichever model draws.
+/// was flat and by the kit of today. Nobody waits longer for a valid screen than before, by more than a tenth,
+/// whichever model draws.
+///
+/// Both kits recorded the requests that were held back side by side. Of the open ones most were recorded by the new
+/// kit when the old one was done, so the held-back ones are held to the bar by themselves too.
 #[test]
 fn nobody_waits_longer_for_a_valid_screen_than_before_the_tool_was_flat() {
-    let before = runs_of(&read(BEFORE));
+    let all = runs_of(&read(BEFORE));
+    let side_by_side = all.iter().filter(|run| {
+        let request = run["request"].as_str().expect("a request");
+        corpus().0.request(request).held
+    });
+    let side_by_side: Vec<Value> = side_by_side.cloned().collect();
+    // The README has these numbers: each model, its runs, its seconds before, and now.
+    assert_eq!(
+        waits_before_and_now(&all),
+        [
+            "claude-haiku-5-5 30 8.1 7.6",
+            "claude-opus-5-6 30 9.9 7.4",
+            "claude-sonnet-5-6 30 6.9 5.6"
+        ]
+    );
+    assert_eq!(
+        waits_before_and_now(&side_by_side),
+        [
+            "claude-haiku-5-5 10 7.1 6.9",
+            "claude-opus-5-6 10 8.6 6.8",
+            "claude-sonnet-5-6 10 5.6 4.8"
+        ]
+    );
+}
+
+/// The mean seconds until a valid screen of each model, in these runs of before and in their runs of the final
+/// round. Fails when a model takes longer than the bar allows.
+fn waits_before_and_now(before: &[Value]) -> Vec<String> {
     let name = |run: &Value| run["run"].as_str().expect("a name").to_owned();
     let names: Vec<String> = before.iter().map(name).collect();
     let today = ran().iter().filter(|ran| names.contains(&ran.name));
@@ -883,12 +913,7 @@ fn nobody_waits_longer_for_a_valid_screen_than_before_the_tool_was_flat() {
     let mean = |runs: &[(String, Option<f64>)], model: &str| {
         let of_model = runs.iter().filter(|(of, _)| of == model);
         let waits: Vec<f64> = of_model.filter_map(|(_, seconds)| *seconds).collect();
-        assert!(
-            waits.len() >= 25,
-            "{model}: {} runs with a screen",
-            waits.len()
-        );
-        report::spread(waits).0
+        (waits.len(), report::spread(waits).0)
     };
     let mut models: Vec<&str> = before.iter().map(|(model, _)| model.as_str()).collect();
     models.sort_unstable();
@@ -896,22 +921,14 @@ fn nobody_waits_longer_for_a_valid_screen_than_before_the_tool_was_flat() {
     assert_eq!(models.len(), 3);
     let mut means = Vec::new();
     for model in models {
-        let (was, is) = (mean(&before, model), mean(&today, model));
+        let ((runs, was), (_, is)) = (mean(&before, model), mean(&today, model));
         assert!(
             is <= SLOWER * was,
             "{model}: {is:.1} seconds until a valid screen, and {was:.1} before"
         );
-        means.push(format!("{model} {was:.1} {is:.1}"));
+        means.push(format!("{model} {runs} {was:.1} {is:.1}"));
     }
-    // The README has these numbers: each model, its seconds before, and now.
-    assert_eq!(
-        means,
-        [
-            "claude-haiku-5-5 8.1 7.6",
-            "claude-opus-5-6 9.9 7.4",
-            "claude-sonnet-5-6 6.9 5.6"
-        ]
-    );
+    means
 }
 
 /// With every setting of every component written into the schema of the tool, the same requests were answered no

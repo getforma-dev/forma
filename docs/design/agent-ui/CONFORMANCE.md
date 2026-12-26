@@ -117,7 +117,7 @@ It runs with the crate's tests, with no model, no key and no network, in about t
 | An answer is valid after at most two repairs | At least 98 % | 200 (100 %) |
 | A person finds everything that the request is owed | At least 90 % | 199 (99.5 %) |
 | A request that no run serves | None | None |
-| The mean time until a valid screen, for each model | Not longer than before the change by more than a tenth | 6 %, 19 % and 25 % shorter |
+| The mean time until a valid screen, for each model | Not longer than before the change by more than a tenth | 6 %, 19 % and 25 % shorter over 30 pairs of runs for each model. 3 %, 14 % and 21 % over the 10 of them that ran side by side. For the smallest model that is no gain: it is not slower |
 
 The gate was passed on 2026-12-25 with the kit of FORMA-515, and again on the same day with the kit of FORMA-602, in which a model writes the components and the data of a surface and the kit writes the messages around them ([ARCHITECTURE.md](ARCHITECTURE.md), D54). A press counts when a page opens its address, and [`addresses.json`](../../../evals/agent-ui/addresses.json) holds the evaluation and the page to the same answer.
 

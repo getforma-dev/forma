@@ -26,7 +26,7 @@ Recorded on 2026-12-25, with the kit of FORMA-602. 200 runs: forty requests, fiv
 | What a rule for the deep settings does | Asked to write only a setting that holds objects inside objects over several lines, the smallest model gave 39 valid first answers of 40 on the four requests with such settings. The rule of before asked for the whole answer that way, and the two larger models paid for it in every answer |
 | The schema of the tool | It names the components and no setting, and is as valid: 103 valid first answers of 105 with it and with the whole one, on the same requests. A model reads 9,816 tokens at the median where it read 15,472 |
 | The rule on where `@checks` stands | Gone. With it 42 of 60 first answers were valid, without it 45 of 60 |
-| People wait less | 6.9 seconds at the mean where it was 8.3, for the same 30 requests and three models at the same hour. The largest model gains most: its answers are no longer formatted from end to end |
+| Nobody waits longer | 6.9 seconds at the mean where it was 8.3, for the same 30 requests and three models. On the ten of them that both kits recorded side by side it is 6.1 where it was 7.1. The largest model gains most: its answers are no longer formatted from end to end. For the smallest no gain is shown |
 
 ## What is here
 
@@ -35,7 +35,7 @@ Recorded on 2026-12-25, with the kit of FORMA-602. 200 runs: forty requests, fiv
 | `requests.json` | The forty requests: what a person asks, the screen that is up, the data that the application places, and what the request is owed |
 | `recording/open.jsonl`, `recording/held.jsonl` | The final round, one run a line: each answer as the model wrote it, with its tokens and seconds |
 | `recording/whole-schema.jsonl` | The open requests once more, with every setting of every component in the schema of the tool |
-| `recording/before.jsonl` | Runs of the kit as it was before the tool was flat, made in turns with the final round: the verdict, the tokens and the seconds of each call. The answers are not kept, because the kit that read them is gone |
+| `recording/before.jsonl` | Runs of the kit as it was before the tool was flat, made on the day of the final round: the verdict, the tokens and the seconds of each call. The answers are not kept, because the kit that read them is gone |
 | `recording/told.json` | The names of the text that the models were told, first and in repairs, and the changes of wording that were accepted since |
 | `src/record.rs` | The recorder, an example of the crate `forma-a2ui`. It asks the models. Not for CI |
 | `src/corpus.rs`, `src/replay.rs` | The requests as an application has them ready, and a recorded run through the kit again |
@@ -115,7 +115,7 @@ A server writes what a page shows at first. A person gets to more than that, so 
 | The provider | The Claude Code command line 2.1.335 in print mode: a new process for each call, in an empty folder, no tools of its own, no settings, default effort, at most four at once. It is signed in already, so no key is read, kept or printed |
 | The tool | The command line takes a schema for the answer and offers it to the model as a tool under its own name. The recorder gives it the schema of `draw_surface` and takes the first call of that tool as the answer. What the command line would do about a wrong one is never waited for |
 | A call | One request to a model. A run is one to three calls. The final round is 203 calls for 200 runs |
-| In turns | The open requests were recorded with the whole schema and by the kit as it was at the same hour, each in a process of its own beside the final round, and the held-back ones beside the kit as it was. So a slow hour is slow for all of them |
+| Side by side | The held-back requests were recorded by both kits at the same time, each in a process of its own. The open ones were started at the same time by both kits and with the whole schema, but the kit as it was had fewer runs to make and was done after 5 of 18 minutes. [What that means for the seconds](#until-a-valid-screen) stands with them |
 
 What a model is told for a new screen of the Basic Catalog, in tokens as the provider counts them:
 
@@ -248,7 +248,7 @@ How long a person waits: the seconds of every call of a run, repairs included, u
 | claude-sonnet-5-6 | 80 | 80 | 5.0 | 4.6 | 8.0 |
 | claude-opus-5-6 | 40 | 40 | 7.6 | 6.8 | 13.7 |
 
-Rule 6 holds that against the kit as it was. Seconds differ from hour to hour on one machine, so the two were recorded in turns: 30 requests, 20 of the open ones and the ten held back, each asked once of each model through `ModelKit::draw` by the kit as it was, in a process beside the one of the final round. The run of the final round for the same request, the same model and the same way of asking stands against it.
+Rule 6 holds that against the kit as it was: 30 requests, 20 of the open ones and the ten held back, each asked once of each model through `ModelKit::draw` by the kit as it was. The run of the final round for the same request, the same model and the same way of asking stands against it.
 
 | | Runs | Before: mean | Median | Slowest tenth | Now: mean | Median | Slowest tenth | Now against before |
 |---|---|---|---|---|---|---|---|---|
@@ -256,6 +256,25 @@ Rule 6 holds that against the kit as it was. Seconds differ from hour to hour on
 | claude-haiku-5-5 | 30 | 8.1 | 7.6 | 15.5 | 7.6 | 6.7 | 14.9 | 6 % less |
 | claude-sonnet-5-6 | 30 | 6.9 | 6.3 | 11.6 | 5.6 | 4.8 | 8.6 | 19 % less |
 | claude-opus-5-6 | 30 | 9.9 | 8.3 | 17.7 | 7.4 | 6.5 | 13.8 | 25 % less |
+
+Seconds differ from hour to hour on one machine, and not all of these pairs met the same minutes:
+
+| Pairs | How the two sides were recorded |
+|---|---|
+| 30, of the held-back requests | Side by side: started together, and done after two and a half and three and a half minutes |
+| 60, of the open requests | Started together, and all within 18 minutes. The kit as it was made two calls at a time and was done after four and a half minutes. The new one made one at a time and had twice the runs. So about 13 of its 60 runs began while the other side was still recording, and none of the largest model's. The lines of these recordings have no time in them, so the 13 are counted by adding up the seconds |
+
+So the pairs that ran side by side are counted by themselves too. A ratio is the mean now against the mean before, with the range that holds 95 % of 10,000 draws of as many pairs:
+
+| | All 30 pairs | The 10 held-back pairs: before, now | Ratio | With the 13 open pairs | Tokens out, all pairs |
+|---|---|---|---|---|---|
+| claude-haiku-5-5 | 0.93 (0.82 to 1.05) | 7.1, 6.9 | 0.97 (0.76 to 1.23) | 1.00 (0.86 to 1.15), 17 pairs | 0.92 |
+| claude-sonnet-5-6 | 0.81 (0.67 to 0.96) | 5.6, 4.8 | 0.86 (0.70 to 1.07) | 0.99 (0.80 to 1.19), 16 pairs | 0.68 |
+| claude-opus-5-6 | 0.75 (0.65 to 0.85) | 8.6, 6.8 | 0.79 (0.67 to 1.00) | 0.79, the same 10 pairs | 0.78 |
+
+- **Each ratio is below the bar of 1.10**, for all pairs and for those that ran side by side. The test holds the mean of all 30 pairs and that of the ten held-back ones to it, for each model.
+- **For the smallest model no gain is shown.** Its 6 % comes from the pairs that did not run side by side, and with so few of the others the range reaches past the bar.
+- **How much the other two gain is not known well.** For the middle one it depends on which pairs are counted. That they write fewer tokens does not depend on the hour.
 
 All 90 runs of each side ended with a valid screen. Of the 90 first answers of before, 88 were valid, and both that were not were broken JSON. The mean of the second round of FORMA-515, which FORMA-602 set as its mark, was 8.2 seconds on twenty of these requests at another hour.
 
@@ -396,7 +415,7 @@ When the test says that the text has changed. It needs the Claude Code command l
 3. Write the two names that `record_surfaces told evals/agent-ui/recording/*.jsonl` prints into `recording/told.json`, and empty `accepted`.
 4. Run the test. It prints the tables of this page. Put the counts into the test and into this page.
 
-**The two comparisons** are recorded beside the open requests, at the same hour, each in a process of its own: give each `--at-once`, so that four calls run in all.
+**The two comparisons** are recorded beside the open requests, each in a process of its own: give each `--at-once`, so that four calls run in all. For a comparison of seconds that is not enough. Both sides need the same `--only`, `--plan` and `--at-once`, so that a run and its counterpart meet the same minutes. Each line says in `began` when its run began, in seconds since 1970: compare only pairs that began while both sides were recording.
 
 | File | How |
 |---|---|
@@ -444,7 +463,7 @@ Without the compiled views of that catalog a report counts what is valid, and no
 - **The search has ten runs of a request, with one model.** It shows the two kinds of break and what ends each: none of 60 against 11 of 20, and 39 of 40 against 24 of 40. It does not rank two texts that differ by a name.
 - **The rule for deep settings was searched with the whole schema and ships with the short one.** The final round is its measure with the short one.
 - **The comparison of the schemas has 105 runs a side**, and five of them are the largest model's. It can tell 98 % from 90 %, and not from 95 %.
-- **Rule 6 rests on 30 runs of each model on each side.** The mean of 30 such runs moves by about a second from one recording to the next. So "6 % less" for the smallest model says "not slower", and no more.
+- **Rule 6 rests on 30 runs of each model on each side.** The mean of 30 such runs moves by about a second from one recording to the next, and only 10 pairs of each model are known to have run side by side. So the rule says "not slower" for the smallest model, and no more. The ranges [above](#until-a-valid-screen) say how far each figure can be trusted.
 - **The Express figures for our screens are an estimate.**
 - **The held-back requests were recorded once.** They are open now. A next change of the instructions needs new ones to hold back.
 - **The Express figures are of the first evaluation**, when a model wrote the messages around a screen as well.

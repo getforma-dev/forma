@@ -21,8 +21,9 @@
 //!
 //! `--plan` names each model with how many runs of a request go through `ModelKit::draw` and how many
 //! through `ModelKit::stream`. A run that is in the file already is not made again. `--at-once` is how many
-//! calls run side by side, four at most and by default: two recordings that are compared for their seconds
-//! run at the same hour, each with two.
+//! calls run side by side, four at most and by default. Two recordings that are compared for their seconds run
+//! side by side, each with two and the same `--only` and `--plan`, so that a run and its counterpart meet the same
+//! minutes. `began` in each line, in seconds since 1970, shows whether they did.
 //! `--whole-schema` offers the tool with every setting of every component in its schema, as
 //! `ModelKit::whole_schema` does. `report`, `print`, `said` and `screen` take it too, for a recording that was made so.
 //!
@@ -56,7 +57,7 @@ use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use forma_a2ui::agent::{
     DrawError, Message, ModelRequest, Part, Piece, Provider, Reply, ReplyParts, StreamingProvider,
@@ -343,6 +344,8 @@ struct Run<'a> {
 fn make(corpus: &Corpus, desk: &Desk, told: &str, run: &Run<'_>) -> Result<Value, Lost> {
     let request = run.request;
     let kit = corpus.kit(request);
+    let began = SystemTime::now().duration_since(UNIX_EPOCH);
+    let began = began.unwrap_or_default().as_secs();
     let model = CommandLine {
         desk,
         model: run.model.clone(),
@@ -378,7 +381,7 @@ fn make(corpus: &Corpus, desk: &Desk, told: &str, run: &Run<'_>) -> Result<Value
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
     Ok(
-        json!({ "run": run.name, "request": request.id, "model": run.model, "how": run.how, "told": told, "outcomes": outcomes, "calls": answers }),
+        json!({ "run": run.name, "request": request.id, "model": run.model, "how": run.how, "began": began, "told": told, "outcomes": outcomes, "calls": answers }),
     )
 }
 
