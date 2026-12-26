@@ -92,8 +92,9 @@ use crate::surface::Surface;
 use crate::validate::Validator;
 
 /// The name of the custom event that says that something was not done, in a run that came to its end all the same:
-/// a press on something that the server does not offer any more, a state or a surface that is too large, or what
-/// [`Turn::refuse`] names. Its value is `{"version": 1, "code": "..."}`. The page tells the person.
+/// a press on something that the server does not offer any more, a state or a surface that is too large, a surface that
+/// a run began to write and never ended (`NOT_FINISHED`, for a page that asks for its screen), or what [`Turn::refuse`]
+/// names. Its value is `{"version": 1, "code": "..."}`. The page tells the person.
 pub const REFUSED: &str = "forma.conversation.refused";
 
 /// The name under which a thread keeps the ids of the surfaces that its screen made last, for a run or for a
@@ -148,7 +149,8 @@ pub trait Conversation: Send + Sync + Sized + 'static {
     /// Your log. Whatever a conversation cannot do, or refuses, it says here, once: a store that fails, a state of
     /// another release, a screen that cannot be made or drawn, a state or a surface that is too large, a state that
     /// does not read back, a press that was refused, a state that was changed and never shown, an `entered` that was
-    /// set for nothing, a `reply` that gave an error. It holds no state and no word of a person.
+    /// set for nothing, a `reply` that gave an error. What the conversation writes itself holds no state and no word of a
+    /// person. An error of yours, in [`Failed::Other`], is there in its own words.
     ///
     /// Two things are not said here. A panic is in the output of the process, and the page hears that the run broke
     /// off. And a store that never answers has not failed: give it a timeout of its own.
@@ -399,7 +401,8 @@ pub struct Turn<'a, C: Conversation> {
     sent: BTreeMap<String, Surface>,
     /// The surfaces that the screen made when it was shown last.
     screen: Vec<String>,
-    /// The surfaces that an earlier run began to write and never ended, until this one takes them away.
+    /// The surfaces that an earlier run began to write and never ended, and one that only the page has, until this
+    /// one takes them away.
     unwritten: Vec<String>,
     /// Whether `show` was called, and whether it worked.
     has_tried: bool,
@@ -426,6 +429,10 @@ impl<C: Conversation> Turn<'_, C> {
 
     /// The press on a surface, if it is of this name. Whether this person may do it is for you to decide. What
     /// its context holds from a field is what the page sent.
+    ///
+    /// **A surface that a model wrote may raise any name, with any context**, behind any label. So where a model
+    /// writes ([`write`](Self::write)), look at `surface_id` before you act on a name of your own screen:
+    /// `turn.pressed("add").filter(|add| add.surface_id == "shopping")`.
     #[must_use]
     pub fn pressed(&self, name: &str) -> Option<&DecodedAction> {
         match &self.page.asks {
@@ -505,10 +512,16 @@ impl<C: Conversation> Turn<'_, C> {
         // A surface that the screen made before and does not make now leaves the page. So does one that an earlier
         // run began to write and never ended: nothing on it can be used.
         let made: Vec<String> = screen.0.iter().map(|(_, it)| it.id().to_owned()).collect();
-        let left = self.screen.iter().filter(|id| !made.contains(id));
-        let gone: Vec<String> = left.chain(&self.unwritten).cloned().collect();
+        let left = self.screen.iter().chain(&self.unwritten);
+        let is_there = |id: &&String| !made.contains(id) && !self.surfaces.is_removed(id);
+        let gone: Vec<String> = left.filter(is_there).cloned().collect();
         for id in &gone {
             updates.push(self.surfaces.remove(id));
+        }
+        // What else the thread has, for a page that missed a run: the screen does not make it, so nothing above
+        // brings it.
+        if !self.has_shown && !self.input.page_shows(&Value::Null) {
+            updates.extend(self.surfaces.others(&self.input, &made));
         }
         self.surfaces.keep(&mut self.run);
         self.run.keep(SCREEN, json!(made));
@@ -634,8 +647,10 @@ impl<C: Conversation> Turn<'_, C> {
     }
 
     /// Sends the next messages of a surface that is written while the run is open, such as those of
-    /// `agent::Stream::next`. `page` is the validator that took them. Each part is kept with the thread before it
-    /// is sent, and nothing on the surface can be used until [`written`](Self::written).
+    /// `agent::Stream::next`. `page` is the validator that took them. Nothing on the surface can be used until
+    /// [`written`](Self::written), which is called also after a model that failed: the kit has taken the page back to
+    /// what was there before, and that can be used again. The thread is saved with the end of the run. If that fails,
+    /// the first press on the surface takes it off the page.
     ///
     /// A model writes a plan beside the surfaces of the screen (with the feature `agent`):
     ///
@@ -653,10 +668,15 @@ impl<C: Conversation> Turn<'_, C> {
     ///     let asked = vec![Message::User(turn.said().unwrap_or_default().to_owned())];
     ///     let (drawing, mut attempts) = (Drawing::new("plan", asked), Vec::new());
     ///     let mut parts = kit.stream(model, &mut shown, &drawing, &mut attempts);
-    ///     while let Some(messages) = parts.next().await.map_err(Failed::other)? {
-    ///         turn.write("plan", parts.page(), &messages).await?;
-    ///     }
-    ///     turn.written("plan", &shown).await
+    ///     let drawn = loop {
+    ///         match parts.next().await {
+    ///             Ok(Some(messages)) => turn.write("plan", parts.page(), &messages).await?,
+    ///             Ok(None) => break Ok(()),
+    ///             Err(error) => break Err(Failed::other(error)),
+    ///         }
+    ///     };
+    ///     turn.written("plan", &shown).await?;   // the plan, or what was there before a model that failed
+    ///     drawn
     /// }
     /// ```
     ///
@@ -678,7 +698,8 @@ impl<C: Conversation> Turn<'_, C> {
         Ok(update.send(&mut self.run).await?)
     }
 
-    /// The surface is written to its end, and offers something again.
+    /// The surface is written to its end, or taken back to what it was after a model that failed. It offers something
+    /// again.
     ///
     /// # Errors
     ///
@@ -847,7 +868,9 @@ const REPLY_FAILED: &str = "The assistant could not answer.";
 /// What a conversation is made of, once. Each member has to be written.
 #[allow(missing_debug_implementations, clippy::exhaustive_structs)]
 pub struct Setup<'a> {
-    /// The documents of the catalogs that the server draws with, as JSON. The newest first.
+    /// The documents of the catalogs that the server draws with, as JSON. The first is the catalog of each surface,
+    /// whose components need no `@catalogId`. Of two versions of one catalog name the newest first. A page may name its
+    /// own in any order.
     pub catalogs: &'a [&'a str],
     /// The text of the build's `manifest.json`, which lists the compiled views of each catalog.
     pub manifest: &'a str,
@@ -1063,7 +1086,11 @@ impl<C: Conversation> Conversations<C> {
         // What this person's thread has kept: also what `serve` recorded when it wrote the document.
         let surfaces = PageSurfaces::of(input);
         // An HTTP 422 when the page has none of these catalogs.
-        let page = PageRequest::read(input, &self.served, &surfaces, SystemTime::now())?;
+        let mut page = PageRequest::read(input, &self.served, &surfaces, SystemTime::now())?;
+        // In the order of `Setup::catalogs`, as `serve` draws: the first is the catalog of a surface, and a page that
+        // names its own in another order was drawn with that one all the same.
+        page.catalogs
+            .sort_by_key(|it| self.catalogs.iter().position(|own| own.id() == it.id()));
         let app = Arc::clone(&self.app);
         let respond = request.respond_as(move |owner, input, run| async move {
             let entered = page.data.clone().map(|data| data.surfaces);
@@ -1075,6 +1102,8 @@ impl<C: Conversation> Conversations<C> {
                 && input.results().is_empty();
             // A thread that has had no run has no state, and its turn begins with the default of the type.
             let settled = serde_json::to_value(&state).unwrap_or_default();
+            let mut unwritten = surfaces.unwritten();
+            unwritten.extend(page.unknown().map(str::to_owned));
             let mut turn = Turn {
                 owner: &owner,
                 state,
@@ -1087,7 +1116,7 @@ impl<C: Conversation> Conversations<C> {
                 input,
                 page,
                 run,
-                unwritten: surfaces.unwritten(),
+                unwritten,
                 surfaces,
                 app: &*app,
                 sent: BTreeMap::new(),
@@ -1099,7 +1128,14 @@ impl<C: Conversation> Conversations<C> {
                 words: 0,
             };
             let result = if is_paint {
-                turn.show().await
+                let halves = turn.unwritten.clone();
+                let shown = turn.show().await;
+                // A page that was loaded again in the middle of a drawing. In a run for something else this would say
+                // that what was asked now was not done.
+                if shown.is_ok() && halves.iter().any(|id| !turn.screen.contains(id)) {
+                    turn.refuse("NOT_FINISHED");
+                }
+                shown
             } else {
                 app.reply(&mut turn).await
             };

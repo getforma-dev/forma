@@ -142,6 +142,11 @@ struct Shop {
     /// For `show and wait`: the agent says that it has shown the list, and waits for the test.
     shown: Gate,
     go_on: Gate,
+    /// What the model answers in place of `PLANNED`, one for each time that it is asked.
+    answers: Mutex<Vec<String>>,
+    /// The plan is never written to its end, or its run waits for the test before it ends.
+    leaves_a_half: AtomicBool,
+    no_end: AtomicBool,
 }
 
 /// Shut until somebody opens it, once for each time.
@@ -293,22 +298,45 @@ impl Conversation for Shop {
                 turn.show().await?;
                 let document = serde_json::from_str(CATALOG).unwrap();
                 let kit = ModelKit::new(&document, INSTRUCTIONS).unwrap().streaming();
-                let model = Recorded::new([Reply {
+                let answers = std::mem::take(&mut *self.answers.lock().unwrap());
+                let answers = if answers.is_empty() {
+                    vec![PLANNED.to_owned()]
+                } else {
+                    answers
+                };
+                let replies = answers.into_iter().map(|arguments| Reply {
                     calls: vec![ToolCall {
                         name: "draw_surface".to_owned(),
-                        arguments: PLANNED.to_owned(),
+                        arguments,
                     }],
                     cut_off: false,
                     usage: Usage::new(Some(100), Some(10)),
-                }]);
+                });
+                let model = Recorded::new(replies).in_pieces_of(9);
                 let mut shown = turn.shown();
                 let asked = vec![Message::User("A plan for the week.".to_owned())];
                 let (drawing, mut attempts) = (Drawing::new("plan", asked), Vec::new());
                 let mut parts = kit.stream(&model, &mut shown, &drawing, &mut attempts);
-                while let Some(messages) = parts.next().await.map_err(Failed::other)? {
-                    turn.write("plan", parts.page(), &messages).await?;
+                let drawn = loop {
+                    match parts.next().await {
+                        Ok(Some(messages)) => {
+                            turn.write("plan", parts.page(), &messages).await?;
+                            if self.leaves_a_half.load(Ordering::Relaxed) {
+                                // The page goes, and with it the run.
+                                self.shown.open();
+                                std::future::pending::<()>().await;
+                            }
+                        }
+                        Ok(None) => break Ok(()),
+                        Err(error) => break Err(Failed::other(error)),
+                    }
+                };
+                turn.written("plan", &shown).await?;
+                if self.no_end.load(Ordering::Relaxed) {
+                    self.shown.open();
+                    self.go_on.pass().await;
                 }
-                return turn.written("plan", &shown).await;
+                return drawn;
             }
             Some(name) => turn.state.items.push(name.to_owned()),
         }
@@ -2138,4 +2166,204 @@ async fn what_an_agent_sets_in_a_field_for_nothing_and_an_event_that_the_thread_
         log.len() == 1 && log[0].starts_with("NOT_ENTERED") && log[0].contains("send_data_model()"),
         "{log:?}"
     );
+}
+
+/// A change of the plan that is up: a title that is right, and in a second component a wrong one or none.
+fn new_plan(wrong: bool) -> String {
+    let second = if wrong { "Nonsense" } else { "Text" };
+    json!({ "components": [
+        { "id": "title", "component": "Text", "text": "Tuesday: stew" },
+        { "id": "done_label", "component": second, "text": "Finished" },
+    ] })
+    .to_string()
+}
+
+fn title(page: &SurfacePage) -> String {
+    let title = page.surface("plan").component("title");
+    title.unwrap()["text"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn a_model_that_fails_leaves_the_surface_that_was_up_and_a_press_on_it_is_taken() {
+    let server = shop();
+    let app = server.talk.app();
+    let mut tab = server.tab("ann", "week").await;
+    say(&mut tab, "plan").await;
+    assert_eq!(title(&tab), "Monday: soup");
+
+    // Each try has a title that is right, which goes out, and then a component that no catalog has.
+    *app.answers.lock().unwrap() = vec![new_plan(true); 3];
+    let events = say(&mut tab, "plan").await;
+    assert_eq!(run_error(&events).as_deref(), Some("REPLY_FAILED"));
+    assert!(
+        json!(events).to_string().contains("Tuesday: stew"),
+        "a part has to go out before the model fails"
+    );
+    assert_eq!(app.codes(), ["REPLY_FAILED"]);
+    // The page is back at what it was, and so is the thread: the button works, and nothing is taken away.
+    assert_eq!(title(&tab), "Monday: soup");
+    let events = tab.run(tab.pressing("plan", "done")).await.unwrap();
+    assert!(refused(&events).is_empty() && taken_away(&events).is_empty());
+    assert_eq!(title(&tab), "Monday: soup");
+    assert!(app.log().is_empty());
+
+    *app.answers.lock().unwrap() = vec![new_plan(false)];
+    say(&mut tab, "plan").await;
+    assert_eq!(title(&tab), "Tuesday: stew");
+}
+
+#[tokio::test]
+async fn a_surface_that_the_thread_does_not_know_leaves_the_page_with_the_first_press_on_it() {
+    // The store fails after the plan was sent, so the page has a plan and the thread has none.
+    let store = Arc::new(Faulty::default());
+    let server = Server::start(Shop::default(), Arc::clone(&store) as Arc<dyn ThreadStore>);
+    let app = server.talk.app();
+    let mut tab = server.tab("ann", "week").await;
+    app.no_end.store(true, Ordering::Relaxed);
+    let breaks = async {
+        app.shown.pass().await;
+        store.no_save.store(true, Ordering::Relaxed);
+        app.go_on.open();
+    };
+    let request = tab.saying("plan");
+    let (events, ()) = tokio::join!(tab.run(request), breaks);
+    assert_eq!(
+        run_error(&events.unwrap()).as_deref(),
+        Some("THREAD_NOT_SAVED")
+    );
+    store.no_save.store(false, Ordering::Relaxed);
+    app.no_end.store(false, Ordering::Relaxed);
+    app.log();
+    let press_on_the_plan = async |tab: &mut SurfacePage| {
+        assert_eq!(title(tab), "Monday: soup");
+        let events = tab.run(tab.pressing("plan", "done")).await.unwrap();
+        assert_eq!(refused(&events), ["PRESS_REFUSED"]);
+        assert_eq!(taken_away(&events), ["plan"]);
+        // The screen's own surface is not known either in the second case below, and stays all the same.
+        assert_eq!(tab.surface_ids().collect::<Vec<_>>(), ["orders"]);
+        assert_eq!(app.codes(), ["PRESS_REFUSED"]);
+    };
+    press_on_the_plan(&mut tab).await;
+
+    // The thread is deleted while a tab is open, and the next document makes it again.
+    say(&mut tab, "plan").await;
+    let id = ThreadId::of(&visitor("ann"), "week");
+    store.delete("ann", id.as_str()).await.unwrap();
+    server.document("ann", "week").await;
+    press_on_the_plan(&mut tab).await;
+    let events = add(&mut tab, "Milk").await;
+    assert!(refused(&events).is_empty());
+    assert_eq!(rows(&tab), ["Milk"]);
+}
+
+#[tokio::test]
+async fn a_page_that_was_loaded_again_in_the_middle_of_a_drawing_hears_that_it_was_not_finished() {
+    let server = shop();
+    let app = server.talk.app();
+    let mut tab = server.tab("ann", "week").await;
+    say(&mut tab, "Milk").await;
+    app.leaves_a_half.store(true, Ordering::Relaxed);
+    let request = tab.saying("plan");
+    tokio::select! {
+        ended = tab.run(request) => panic!("the plan is never finished: {ended:?}"),
+        () = app.shown.pass() => {}
+    }
+    // The page that comes next, as soon as the server has seen that the first one is gone.
+    let mut loaded = server.tab("ann", "week").await;
+    let mut tries = 0;
+    while let Err(busy) = loaded.reload().await {
+        assert_eq!(busy.code, "THREAD_BUSY");
+        tries += 1;
+        assert!(tries < 500, "the run does not end");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(loaded.surface_ids().any(|id| id == "plan"));
+    let events = paint(&mut loaded).await;
+    assert_eq!(taken_away(&events), ["plan"]);
+    assert_eq!(refused(&events), ["NOT_FINISHED"]);
+    assert_eq!(rows(&loaded), ["Milk"]);
+    // It is said once.
+    assert!(refused(&paint(&mut loaded).await).is_empty());
+
+    // Where the next request is for something else, that was done, and nothing says that it was not.
+    let request = loaded.saying("plan");
+    tokio::select! {
+        ended = loaded.run(request) => panic!("the plan is never finished: {ended:?}"),
+        () = app.shown.pass() => {}
+    }
+    let mut other = server.tab("ann", "week").await;
+    let events = loop {
+        match other.run(other.saying("Eggs")).await {
+            Ok(events) => break events,
+            Err(busy) => assert_eq!(busy.code, "THREAD_BUSY"),
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    };
+    assert!(refused(&events).is_empty());
+    assert_eq!(other.surface_ids().collect::<Vec<_>>(), ["orders"]);
+    assert_eq!(rows(&other), ["Milk", "Eggs"]);
+}
+
+#[tokio::test]
+async fn a_tab_that_missed_the_run_in_which_a_model_wrote_a_surface_gets_it_with_its_next_press() {
+    let server = shop();
+    let mut tab = server.tab("ann", "week").await;
+    paint(&mut tab).await;
+    let mut older = server.tab("ann", "week").await;
+    paint(&mut older).await;
+    // With the button, so that no word is said which would tell the older tab that it is behind.
+    tab.run(tab.pressing("orders", "plan")).await.unwrap();
+    assert_eq!(older.surface_ids().collect::<Vec<_>>(), ["orders"]);
+    add(&mut older, "Milk").await;
+    assert_eq!(rows(&older), ["Milk"]);
+    assert_eq!(title(&older), "Monday: soup");
+    // What it has now can be used, and is not sent a second time to a page that follows.
+    let events = add(&mut older, "Eggs").await;
+    assert!(!json!(events).to_string().contains("Monday: soup"));
+    let events = older.run(older.pressing("plan", "done")).await.unwrap();
+    assert!(refused(&events).is_empty());
+    assert!(server.talk.app().log().is_empty());
+}
+
+/// The build of an application with a catalog of its own, which brings the Basic Catalog with it.
+#[derive(Embed)]
+#[folder = "../forma-server/tests/fixtures/catalog-views/"]
+struct Reports;
+
+#[tokio::test]
+async fn a_page_may_name_its_catalogs_in_another_order_than_the_server() {
+    let page = orders();
+    let manifest = assets::asset::<Reports>("manifest.json").expect("the manifest");
+    let reports =
+        assets::asset::<Reports>("catalogs/reports/v1/catalog.json").expect("the document");
+    let setup = Setup {
+        catalogs: &[CATALOG, &reports],
+        manifest: &manifest,
+        file: &|name| assets::asset_bytes::<Reports>(name).map(|bytes| bytes.to_vec()),
+        page: &|ctx| page.render(&Orders {}, ctx),
+        places: &["orders"],
+        origin: ORIGIN,
+        path: "/orders",
+        label: "Assistant",
+        locale: "en",
+        endpoint: RunEndpoint::new(Arc::new(MemoryThreadStore::new()) as Arc<dyn ThreadStore>),
+        policy: DefaultTrustPolicy::new(),
+    };
+    let talk = Conversations::new(Shop::default(), setup).expect("it starts");
+    let id = talk.open(&visitor("ann"), "week").await;
+    for its_own in [[0, 1], [1, 0]] {
+        let router = Router::new().route("/agent", talk.agent());
+        let tab = TestPage::new(router, "/agent").header("x-visitor", "ann");
+        let catalogs = its_own.map(|at| Arc::clone(&talk.catalogs()[at]));
+        let mut tab = SurfacePage::new(tab.on_thread(id.as_str()).naming_runs(), catalogs.into());
+        let events = paint(&mut tab).await;
+        assert_eq!(
+            kinds(&events).last().unwrap(),
+            "RUN_FINISHED",
+            "{its_own:?}"
+        );
+        add(&mut tab, "Milk").await;
+        assert!(rows(&tab).contains(&"Milk".to_owned()));
+    }
+    assert!(talk.app().log().is_empty());
 }
