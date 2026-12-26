@@ -399,7 +399,7 @@ ordinary CI still runs every stage of this entrypoint, and no N7 pass is claimed
 | Job | Command | Stages |
 |---|---|---|
 | `check` | `npm run check -- framework` | everything but the row below |
-| `check-agent-ui` | `npm run check -- agent-ui` | the crates `forma-ag-ui` and `forma-a2ui` with all features; the unit tests of `packages/ag-ui` and `packages/a2ui`; their types, sizes, guards and browser tests; the interop tests |
+| `check-agent-ui` | `npm run check -- agent-ui` | the crates `forma-ag-ui` and `forma-a2ui` with all features; the unit tests of `packages/ag-ui`, `packages/a2ui` and `packages/a2ui-data`; their types, sizes, guards and browser tests; the interop tests |
 
 Both install and build the npm packages. There is one list, the `stages` of
 [check-scheduler-workload.json](../scripts/check-scheduler-workload.json): each stage
@@ -415,7 +415,7 @@ own in `FORMA_A2UI_BROWSER_WORKERS` ([ci.yml](../.github/workflows/ci.yml)).
 
 | Gate | Current owner |
 |---|---|
-| Workspace builds, unit tests, core/router types and packaging | `npm run check` builds/tests all five coordinated npm packages, the three Rust crates and the four experimental agent UI members, whose own checks are `scripts/agent-ui-*`. Published 3.0/3.1 records retain their original four-npm-package scope. |
+| Workspace builds, unit tests, core/router types and packaging | `npm run check` builds/tests all five coordinated npm packages, the three Rust crates and the five experimental agent UI members, whose own checks are `scripts/agent-ui-*`. Published 3.0/3.1 records retain their original four-npm-package scope. |
 | Optional native navigation | The integrated native fixture runs Chromium and the pinned paired size gate; engine qualification repeats it in Firefox/WebKit. Packed P17 additionally runs the native-router starter against candidate archives. |
 | Compiler/native FMIR contract and typed props | The integrated command regenerates the compiler corpus, checks the native fixtures and runs reader tests. |
 | Native/browser parity and values | Blocking parity and generated value-rule checks run against actual compiler, native walker and browser products. |

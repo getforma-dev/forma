@@ -279,7 +279,7 @@ Undo is done on the page: it sends the earlier state as `state`, the current one
 
 - A `CUSTOM` event named `forma.a2ui`, with the value `{"version": 1, "messages": [...]}`, is reserved for `callRendererFunction` and `agentFunctionResponse` (section 5). A client that does not know the name ignores the event (S, `agui/docs/spec/1.0/events/passthrough.mdx:54-57`).
 - Step details use `metadata.forma`, and input the server dropped is named in a `CUSTOM` event `forma.input.dropped`. Neither carries A2UI.
-- A `CUSTOM` event named `forma.conversation.refused`, with the value `{"version": 1, "code": "..."}`, says that something was not done in a run that came to its end all the same ([ARCHITECTURE.md](ARCHITECTURE.md) D55): `PRESS_REFUSED` for a press that the thread does not offer (3.2), `TOO_LARGE` for a state or a surface that is larger than a page reads, or a code of the application's own agent. The page tells the person, and keeps what they typed. A client that does not know the name sees a run that finished.
+- A `CUSTOM` event named `forma.conversation.refused`, with the value `{"version": 1, "code": "..."}`, says that something was not done in a run that came to its end all the same ([ARCHITECTURE.md](ARCHITECTURE.md) D55): `PRESS_REFUSED` for a press that the thread does not offer (3.2), `TOO_LARGE` for a state or a surface that is larger than a page reads, `NOT_FINISHED` for a page that asks for its screen and loses a surface that a run began to write and never ended, or a code of the application's own agent. The page tells the person, and keeps what they typed. A client that does not know the name sees a run that finished.
 
 ### 4.5 `replay`
 
