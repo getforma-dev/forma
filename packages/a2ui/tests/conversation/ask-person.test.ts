@@ -278,6 +278,8 @@ describe('the file of the forms', () => {
 
   it('that cannot come without a network: the person is offered no button that would load the page until the network is back', async () => {
     const network = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const added = vi.spyOn(globalThis, 'addEventListener');
+    const removed = vi.spyOn(globalThis, 'removeEventListener');
     const page = await open('gone', [asks(YES)]);
     reported.splice(0);
     expect([page.sentence(), page.question.querySelector('button')]).toEqual(['The question cannot be shown right now.', null]);
@@ -285,9 +287,15 @@ describe('the file of the forms', () => {
     window.dispatchEvent(new Event('online'));
     expect(page.sentence()).toBe('The question cannot be shown right now.Load the page again');
     expect(page.question.querySelectorAll('button')).toHaveLength(1);
+    const listeners = added.mock.calls.filter(([type]) => type === 'online');
+    expect(listeners).toHaveLength(1);
+    expect(removed.mock.calls.filter(([type]) => type === 'online')).toEqual([]);
     page.stop();
-    window.dispatchEvent(new Event('online'));
     expect(page.question.childNodes).toHaveLength(0);
+    // The sentence is off the page by now, so a listener left behind would show nowhere else.
+    const letGo = removed.mock.calls.filter(([type]) => type === 'online');
+    expect(letGo).toHaveLength(1);
+    expect(letGo[0]?.[1]).toBe(listeners[0]?.[1]);
     page.talk.dispose();
   });
 
