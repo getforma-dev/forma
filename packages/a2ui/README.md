@@ -508,7 +508,7 @@ it('the agent hears what was typed when the button is pressed', async () => {
 | `drawSurface(catalogs, surface, options)` | One whole surface, from the members of a `createSurface`. The first catalog is the one that a component means when it names none |
 | `openScreen(catalogs, options)` | A page without a surface, for messages that you `send` yourself, as they came or piece by piece |
 | `options` | Those of `MessageProcessor` and `renderSurfaces`, such as `locale`, `now` and `mediaOrigins`, and `host`, the element to draw in |
-| `screen.send(...messages)`, `write(path, value)` | The agent speaks again, or changes the data |
+| `screen.send(...messages)`, `write(path, value)` | The agent speaks again, or changes the data. A page loads what reads a pattern with its first pattern, and judges such a rule a moment after it has drawn. These wait for that file, as `drawSurface` does, so a test reads what a person finds when the page is ready |
 | `screen.element(id)`, `data(path)`, `tree()` | What a person sees, what the page holds, and every component with what became of it. Of several with one id, say which: `element('row', { index: 1 })`, `{ surfaceId: 'orders' }` |
 | `screen.actions()` | What the page would tell the agent, the oldest first |
 
@@ -674,6 +674,11 @@ const threadId = main.dataset.thread!;
 const processor = new MessageProcessor({ catalogs: [basicCatalog] });
 const client = createAgUiClient({ url: '/agent', families: [text(), activities(), snapshots(), state(), interrupts()] });
 const bridge = createSurfaceBridge(processor);
+
+// The server works out a rule with a pattern, and the page reads a pattern with a file that it loads later.
+// So it asks for that file first, if a surface in the document names the function. Other pages wait for nothing.
+const blocks = [...main.querySelectorAll('section[data-a2ui-surface] > script[type="application/json"]')];
+if (blocks.some(block => /"@call"\s*:\s*"regex"/.test(block.textContent ?? ''))) await basicCatalog.functions.regex?.load?.();
 
 // Takes over each surface that the server drew into <main>, and draws the ones that arrive later.
 const surfaces = hydrateSurfaces(processor, main, { label: 'Reports assistant' });

@@ -96,7 +96,7 @@ The page compares the language, the time zone and the media list with its own: t
 | Functions | On the server | Why |
 |---|---|---|
 | `required`, `length`, `numeric`, `email`, `and`, `or`, `not`, `formatString` | Computed | The answer depends on the arguments alone |
-| `regex` | Computed, by a port of the match in `basic/regex.ts`, over what `src/regex.rs` reads. No class of the dialect needs a table of Unicode: `\w`, `\d` and `\s` are fixed sets, and there is no `\p` and no flag. If the shared corpus cannot hold it on three browsers (FORMA-534), it becomes late | The one at risk |
+| `regex` | Computed, by a port of the match in `basic/regex.ts`, over what `src/regex.rs` reads. No class of the dialect needs a table of Unicode: `\w`, `\d` and `\s` are fixed sets, and there is no `\p` and no flag. If the shared corpus cannot hold it on three browsers (FORMA-534), it becomes late. A page reads a pattern with a file that it loads later, and has to have it before it takes over (4.2) | The one at risk |
 | `formatNumber`, `formatCurrency`, `formatDate`, `pluralize` | **Late** | They ask `Intl`, and its answer depends on the language data of each browser |
 | A function of an application's own catalog | **Late** | It is JavaScript |
 | `openUrl` | Fails on both sides while drawing: it needs a gesture (S) | |
@@ -212,6 +212,22 @@ An application calls it once for a processor, in place of `renderSurfaces`. For 
 4. Take out what a person typed (4.4). Put a text node into the place of each empty text (section 2). Hand the kernel's tree to core's `hydrateIsland`, in a root of its own, with `adopting()` true. Core refuses: `html`.
 5. Set `adopting()` false. Now late bindings are computed, and `inPage` values, components without a view, replaced `impl`s and fallbacks are drawn. Then the edits are typed again, and `renderer/focus.ts` is told where the person is: it goes by events, and those were before the page ran.
 6. From here on it is `renderSurfaces`: a later surface is mounted, and a full paint puts a surface back where it stood.
+
+**A surface with a pattern needs one file first.** (F) The server works out `regex`, so what it wrote hangs on the answer: a Button that the rule holds back is written held back, with the reason. A page reads a pattern with a file of its own, which it loads with its first pattern (D57 in [ARCHITECTURE.md](ARCHITECTURE.md)). Until that is there the call is late, the page describes a Button that is free, and core refuses the HTML. So a page asks for the file before it takes over, when a surface in the document names the function:
+
+```ts
+const blocks = [...place.querySelectorAll('section[data-a2ui-surface] > script[type="application/json"]')];
+if (blocks.some(block => /"@call"\s*:\s*"regex"/.test(block.textContent ?? ''))) await basicCatalog.functions.regex?.load?.();
+const surfaces = hydrateSurfaces(processor, place, { label: 'Assistant' });
+```
+
+| | |
+|---|---|
+| What it costs | The takeover waits for one request, of 2,823 bytes gzip: 170 ms at 150 ms for each request, and about 590 ms on what Chrome calls "Slow 4G" (section 9.3 there). Until then the page is the server's: it can be read and typed in, what is typed is kept, and a press is lost, as it is before any takeover (4.4). A page without a pattern asks for nothing and waits for nothing |
+| Without the two lines | `html`: the page draws the surface itself, and shows the same once the rule is known. What a person typed before is lost |
+| The file does not come | `load` gives up after ten seconds at the latest, and never rejects. The page then takes over a rule that could not run. It says the rule's own sentence, which is what the server wrote if the rule had failed there |
+| Why `hydrateSurfaces` does not do it | It gives its answer at once, and one surface would have to wait while the others are taken over. That is for the call that owns the page's side of a served surface (FORMA-600) |
+| A build without `codeSplitting` | The file is part of the page's script, and is there one turn after it was asked for. The two lines cost nothing then, and are still needed |
 
 Steps 1 to 3 run for every frame before any is taken over, so the engine holds all the paints when the first tree is described. Steps 4 and 5 then run for one surface after the other, in one task. Nothing that step 5 writes is announced: the page starts to listen for news when it is done (D33 in [ARCHITECTURE.md](ARCHITECTURE.md)).
 

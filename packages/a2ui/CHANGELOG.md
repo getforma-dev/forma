@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- What reads a pattern of `regex` is a file of its own, which a page loads with its first pattern: 2,823 bytes gzip that a page without a pattern no longer has. Until it is there a rule with a pattern is not known: a field is not marked, and a Button is held back. `FunctionEntry.load` asks for such a file, and a page that arrived drawn awaits it before `hydrateSurfaces` when a surface names `regex`. The helpers of `./testing` wait for it by themselves. An application that builds with `@getforma/build` gets the file apart only with `codeSplitting`.
 - A rule of `derive` may stand on a list inside an object and on a list in each row of another: `'data.rows.said'`, `'data.rows.cells.said'`. The generator finds the list by its path, and writes the types of its rows and of its functions.
 - A function for an `inPage` value is given the page's language and time zone as its third argument, `PageLocale`: `locale` and `timeZone` of the `MessageProcessor`, as the standard's functions write. `RenderContext.page` has the same.
 - Start the package: A2UI 1.0 for the browser, on the experimental 0.x line.

@@ -151,6 +151,7 @@ Each must find no difference:
 | Random surfaces | 240 | 240 | 240 | 240 | 240 |
 | All | 532 | 515 | 515 | 515 | 515 |
 
+- The page of the gate starts with what reads a pattern loaded, as a page does that asks for it before it takes over ([SSR.md](SSR.md) section 4.2). The gate is about what the two sides draw, and `packages/a2ui/e2e/pattern-file.spec.ts` holds a page that waits for the file.
 - The server writes only a surface that is whole. The others are surfaces that are still arriving, that hold components nobody refers to, or that need a catalog, a component or a function that is not there.
 - **Random surfaces** are made from the documents of three catalogs, with bindings, templates with and without keys, checks, calls in calls, states, choices, and texts in several scripts and with markup in them. The number of one is its seed. Each run takes the first 240. `FORMA_PARITY=1000` takes a thousand, or any other number. A surface with a difference is made as small as it goes before it is reported.
 - **The comparisons can fail.** A test puts faults into the HTML and into the page: an attribute more, less or other, a text, a marker, an order, a key, a node, or what stands in a field. The first comparison finds 710, the second 762 and the third 222, and none is missed. Each judges as it does for the gate. Core keeps three kinds by its contract, so the second cannot find them: an attribute that the page does not describe and rows in another order are found by the third, and rows without a key by the first.
@@ -359,6 +360,7 @@ How the renderer harness (`packages/a2ui/e2e/conformance.spec.ts`, `npm run test
 - The data of a deleted surface counts no subscriptions, whatever its view did. So `expectActiveSubscriptions` is also checked at the moment the surface tells its listeners that it ends.
 - A `validate` case that expects an error is about a binding, which the renderer reports when it draws it. Its code is `EXPRESSION_ERROR`, and the message says that it is the failure the case means.
 - A step that names no error and no action must cause none, and nothing may reach the page's `onError` or its console.
+- A step is read right after it. A page judges a rule with a pattern a moment later, when it has loaded what reads a pattern (D57 in [ARCHITECTURE.md](ARCHITECTURE.md)). So the page of the cases starts with that file there.
 - A person's input is the keyboard and the pointer. For a slider and for a date the harness sets the control and fires its events, because their keys differ between systems. Nothing writes to the data from outside.
 - The components of a catalog that a case brings are drawn as an application would: one line for each setting. The case compares each line with the setting.
 - `label` of a control is the text of the `<label>` that the browser ties to it.
