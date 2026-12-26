@@ -59,10 +59,11 @@ export function keepPressable(element: Element): void {
 }
 
 /**
- * For the `ref` of a radio button: it gets its `name` once the drawing is done, and by then it is on the page. WebKit
- * looks at every node around a radio button that has a name, each time something that holds it is put into something
- * else outside the document. A drawing is built from the leaves up, so ten thousand of them took most of a minute there
- * (docs/design/agent-ui/CONFORMANCE.md, "Three engines"). A button that a server drew is on the page, and keeps its name.
+ * Takes the `name` of a radio button away until the drawing is done, and by then the button is on the page. WebKit looks
+ * at every node around a radio button that has a name, each time something that holds it is put into something else
+ * outside the document. A drawing is built from the leaves up, so ten thousand of them took most of a minute there
+ * (docs/design/agent-ui/CONFORMANCE.md, "A radio button with a name, outside the document"). A view gives it as the `ref`
+ * of a button that it makes many of. A button that a server drew is on the page, and keeps its name.
  */
 export function nameLater(radio: HTMLInputElement): void {
   const { name } = radio;

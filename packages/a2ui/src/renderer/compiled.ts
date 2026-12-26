@@ -4,7 +4,7 @@ import { createComputed, createSignal, untrack } from '@getforma/core';
 import type { Schema, SchemaNode } from '../../../shared/check.js';
 import type { Catalog, ComponentEntry } from '../engine/catalog.js';
 import { isObject, own } from '../engine/json.js';
-import { dress, keepControls, keepPressable } from './element.js';
+import { dress, keepControls, keepPressable, nameLater } from './element.js';
 import { listen } from './gestures.js';
 import type { Messages } from './messages.js';
 import type { CatalogParts, ComponentParts, Has } from './parts.js';
@@ -152,6 +152,8 @@ export function compiled(schema: Schema, parts: ComponentParts<never>): Componen
         listen(on, self)(element);
         keepPressable(element);
         if (keeps) keepControls(element);
+        // A view that names its radio buttons itself has put them into its own element by now, and nothing around it yet.
+        for (const radio of element.querySelectorAll<HTMLInputElement>('[type=radio][name]')) nameLater(radio);
       });
     },
   };
