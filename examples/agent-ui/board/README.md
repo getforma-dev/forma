@@ -10,7 +10,7 @@ cargo run --manifest-path examples/agent-ui/board/server/Cargo.toml
 
 | Say or do | What it shows | Where |
 |---|---|---|
-| Look at the page | A `Figure` and a `Table` of the catalog Forma Data in a surface of the Basic Catalog. The page loads both catalogs, and the build names both | `screen` in [`agent.rs`](server/src/agent.rs), [`page.tsx`](src/page.tsx), [`build.mjs`](build.mjs) |
+| Look at the page | A `Figure` and a `Table` of the catalog Forma Data in a surface of the Basic Catalog. The page loads both catalogs, and the build names both | `screen` in [`agent.rs`](server/src/agent.rs), [`assistant.ts`](src/assistant.ts), [`build.mjs`](build.mjs) |
 | Press a heading, or **Show more rows** | The press goes to the agent, and the rows come again from the store. The page never sorts: it has a part of the rows | `reply` in `agent.rs` |
 | Say `busiest`, `empty`, `full`, or the name of a station | A sentence from the store, beside the table | `reply` |
 
@@ -37,12 +37,31 @@ placed. No agent writes a number:
         )?
 ```
 
-On the page it is one more catalog, and in the build one more name:
+In the script of the page it is one more catalog, and in the build one more name:
 
 ```ts
   catalogs: [basicCatalog, dataCatalog],
 ```
 
-With `ANTHROPIC_API_KEY` and `--features model`, a model answers what the rules do not know, with a note of the
-Basic Catalog beside the board. A model that draws a table or a figure itself, in one answer with the Basic Catalog,
-is not built yet (FORMA-605).
+## With a model
+
+```bash
+ANTHROPIC_API_KEY=your-key cargo run --manifest-path examples/agent-ui/board/server/Cargo.toml --features model
+```
+
+The board stays as it is, and a model answers what is said, in place of the rules: `where do I take bicycles first`. It
+draws with both catalogs on one small screen, under the question: a heading and a sentence of the Basic Catalog, and a
+`Figure` or a `Table` of Forma Data. The application places what they show, in `answer`:
+
+```rust
+        tables.iter().fold(drawing, |drawing, (name, sentence, table)| drawing.with_dataset(*name, sentence, table))
+```
+
+**The model is told no number and no name of a station.** Of a table it gets one line, and binds to it:
+
+```text
+/app/empty: Dataset, "Stations in order: the first one has the fewest bicycles". 5 of 36 rows. "Station" (text), "Bicycles" (number, ascending)
+```
+
+An answer that is not valid goes back to the model twice. After that the person is told that the assistant could not
+finish, and the page is as it was before the question.

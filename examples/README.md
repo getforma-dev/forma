@@ -10,9 +10,9 @@ that uses it in a browser.
 
 Both draw the first response on the server, work by rules without a key, and take a model in place of the rules the
 way the starter does: [`model.rs`](../packages/create-app/unreleased/agent-surface/src/model.rs) is one file, and
-they include it. The smallest application of all is that starter, `agent-surface`, which `create-app` offers with
-the first release of the agent UI packages. Start there for an application of your own, and come here for what it
-leaves out.
+they include it. In the board that model draws with both catalogs, from records that the application places. The
+smallest application of all is that starter, `agent-surface`, which `create-app` offers with the first release of
+the agent UI packages. Start there for an application of your own, and come here for what it leaves out.
 
 To run one, from the root of this repository:
 

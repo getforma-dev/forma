@@ -13,9 +13,13 @@ export const result = await build({
   app: 'example-assistant',
   outputDir: 'out/dist',
   ssr: true,
-  entryPoints: [{ entry: 'src/page.tsx', outfile: 'page.js' }],
+  // The page, which the server draws, and its script, which only a browser runs. The route names both.
+  entryPoints: [
+    { entry: 'src/page.tsx', outfile: 'page.js' },
+    { entry: 'src/assistant.ts', outfile: 'assistant.js', ssr: false },
+  ],
   cssEntries: [{ input: [stylesheet, '../look.css'], outfile: 'app.css' }],
-  routes: { '/': { js: ['page'], css: ['app'] } },
+  routes: { '/': { js: ['page', 'assistant'], css: ['app'] } },
   catalogs: ['@getforma/a2ui/basic'],
   // What few pages need is a file of its own, which a page asks for when it needs it. Without this line all of it
   // is in the script of the page, and that is larger than a route may load.

@@ -1,21 +1,12 @@
 /* The look of both examples, which is the starter's. What an agent draws takes its colours from these five names. */
 :root {
   color-scheme: light dark;
-  --bg: #f7f6f2;
-  --fg: #1d1c1a;
-  --muted: #625e57;
-  --accent: #1b6b58;
-  --border: #d9d5cb;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #15171a;
-    --fg: #ecebe7;
-    --muted: #a5a29b;
-    --accent: #74d6b6;
-    --border: #30343a;
-  }
+  /* Each for a light page, and then for a dark one. */
+  --bg: light-dark(#f7f6f2, #15171a);
+  --fg: light-dark(#1d1c1a, #ecebe7);
+  --muted: light-dark(#625e57, #a5a29b);
+  --accent: light-dark(#1b6b58, #74d6b6);
+  --border: light-dark(#d9d5cb, #30343a);
 }
 
 body {
@@ -72,7 +63,7 @@ h1 {
 }
 
 .talk,
-.talk ol {
+.talk > ol {
   display: grid;
   gap: 0.6rem;
   margin: 0;
@@ -80,7 +71,7 @@ h1 {
   list-style: none;
 }
 
-.talk li {
+.talk > ol > li {
   max-width: 85%;
   padding: 0.5rem 0.8rem;
   border: 1px solid var(--border);
@@ -88,34 +79,34 @@ h1 {
   overflow-wrap: anywhere;
 }
 
-.talk li.user {
+.talk > ol > li.user {
   justify-self: end;
   background: var(--accent);
   color: var(--bg);
 }
 
-.talk p,
-.talk label {
+.talk > p,
+.talk > form > label {
   margin: 0;
   color: var(--muted);
 }
 
-.talk :empty:not(input) {
+.talk > :empty {
   display: none;
 }
 
-.talk form {
+.talk > form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.5rem;
 }
 
-.talk label {
+.talk > form > label {
   grid-column: 1 / -1;
 }
 
-.talk input,
-.talk button {
+.talk > form > input,
+.talk > form > button {
   padding: 0.55rem 0.85rem;
   border: 1px solid var(--muted);
   border-radius: 0.5rem;
