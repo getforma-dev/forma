@@ -10,7 +10,6 @@ import { MAX_EXPRESSION_PARTS, MAX_REGEX_PATTERN, MAX_REGEX_VALUE } from '../eng
 import { A2UI_BASIC_SCHEMA, BASIC_FUNCTIONS } from '../generated/basic-schema.js';
 import type { ValidationResult } from '../generated/types.js';
 import { wordsFor } from '../renderer/messages.js';
-import { formatDate } from './date.js';
 
 type Execute = NonNullable<FunctionEntry['execute']>;
 type Args = Readonly<Record<string, unknown>>;
@@ -43,40 +42,47 @@ const values = (args: Args): readonly unknown[] => args.values as readonly unkno
 /** Work on a pattern for one step of the evaluation's budget. So an evaluation spends some ten milliseconds on patterns at the most. */
 const PATTERN_WORK = 128;
 
-/** What reads a pattern: `parsePattern` of regex.ts. */
-type Matcher = typeof import('./regex.js').parsePattern;
-
-/**
- * The matcher is a file of its own, so that a page without a pattern does not load it. Here is what the page has of
- * it: nothing while it is on its way, and null when it did not come. This one cell belongs to the page and to no object
- * of the application: an `import()` answers a turn later also for a file that is there, and a rule cannot wait a turn
- * at every key. Whoever reads it while it is empty looks again when it is filled.
- */
-const [matcher, setMatcher] = /* @__PURE__ */ createSignal<Matcher | null | undefined>(undefined);
-let coming: Promise<void> | undefined;
-
-/** How long a rule waits for the matcher before it is one that could not run. A matcher that comes later is still taken. */
+/** How long a call waits for its file before it is one that could not run. A file that comes later is still taken. */
 export const MATCHER_PATIENCE = 10_000;
 
-/** `load` of `regex`: asks for the matcher, once in a page. */
-function loadMatcher(): Promise<void> | undefined {
-  coming ??= new Promise(settle => {
-    const end = (found: Matcher | null = null): void => {
-      clearTimeout(timer);
-      setMatcher(() => found);
-      settle();
-    };
-    const timer = setTimeout(end, MATCHER_PATIENCE);
-    import('./regex').then(file => end(file.parsePattern), () => end());
-  });
-  return matcher() === undefined ? coming : undefined;
+/**
+ * What reads a pattern and what writes a date are files of their own, so that a page without either does not load
+ * them. Here is what the page has of such a file: nothing while it is on its way, and null when it did not come. This
+ * cell belongs to the page and to no object of the application: an `import()` answers a turn later also for a file
+ * that is there, and a rule cannot wait a turn at every key. `load` asks for the file, once in a page. `now` gives it
+ * to a call of the function `name`, which has no value until it is there.
+ */
+function later<T>(name: string, ask: () => Promise<T>): [now: () => T, load: () => Promise<void> | undefined] {
+  const [file, set] = createSignal<T | null | undefined>(undefined);
+  let coming: Promise<void> | undefined;
+  const load = (): Promise<void> | undefined => {
+    coming ??= new Promise(settle => {
+      const end = (found: T | null = null): void => {
+        clearTimeout(timer);
+        set(() => found);
+        settle();
+      };
+      const timer = setTimeout(end, MATCHER_PATIENCE);
+      ask().then(end, () => end());
+    });
+    return file() === undefined ? coming : undefined;
+  };
+  return [() => {
+    // The cell is read here too, so whoever asked asks again when the file is there.
+    if (load()) throw LATE;
+    const found = file();
+    if (!found) throw new A2uiError('EXPRESSION_ERROR', `Function "${name}" could not be loaded.`);
+    return found;
+  }, load];
 }
 
+/** `parsePattern` of regex.ts, and `formatDate` of date.ts. */
+const [matcher, loadMatcher] = /* @__PURE__ */ later('regex', () => import('./regex').then(file => file.parsePattern));
+const [dates, loadDates] = /* @__PURE__ */ later('formatDate', () => import('./date').then(file => file.formatDate));
+const LOAD: Readonly<Record<string, FunctionEntry['load']>> = { regex: loadMatcher, formatDate: loadDates };
+
 function matches({ value, pattern }: Args, context: FunctionContext): boolean {
-  // The cell is read here too, so whoever asked asks again when the matcher is there.
-  if (loadMatcher()) throw LATE;
   const parsePattern = matcher();
-  if (!parsePattern) throw new A2uiError('EXPRESSION_ERROR', 'Function "regex" could not be loaded.');
   const work = (amount: number): void => context.spend('steps', amount / PATTERN_WORK);
   const text = String(pattern);
   const parsed = context.once(`pattern ${text}`, () => {
@@ -148,7 +154,7 @@ const EXECUTE: Readonly<Record<string, Execute>> = {
   formatNumber: (args, context) => formatNumber(args, context),
   // While the data has no currency yet, there is nothing to show.
   formatCurrency: (args, context) => (toText(args.currency) === '' ? '' : formatNumber(args, context, toText(args.currency))),
-  formatDate: ({ value, format }, context) => formatDate(value, toText(format), context),
+  formatDate: ({ value, format }, context) => dates()(value, toText(format), context, A2uiError),
   pluralize,
 
   and: args => values(args).every(toBoolean),
@@ -160,4 +166,4 @@ const EXECUTE: Readonly<Record<string, Execute>> = {
 
 /** What each function takes and returns, and which one needs a gesture, is the standard's own catalog. */
 export const functions: Readonly<Record<string, FunctionEntry>> = Object.fromEntries(Object.entries(BASIC_FUNCTIONS).map(([name, [at, returnType, gesture]]) =>
-  [name, { returnType, table: { schema: A2UI_BASIC_SCHEMA, at }, requiresUserActivation: gesture === 1, ...(EXECUTE[name] && { execute: EXECUTE[name] }), ...(name === 'regex' && { load: loadMatcher }) }]));
+  [name, { returnType, table: { schema: A2UI_BASIC_SCHEMA, at }, requiresUserActivation: gesture === 1, ...(EXECUTE[name] && { execute: EXECUTE[name] }), ...(LOAD[name] && { load: LOAD[name] }) }]));

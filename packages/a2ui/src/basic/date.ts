@@ -1,6 +1,7 @@
-// `formatDate`: a date in the page's language, by a Unicode TR35 pattern.
+// `formatDate`: a date in the page's language, by a Unicode TR35 pattern. A page loads this file with its first date,
+// so it imports nothing: what it shared with the page would be one more file that every page loads.
 import type { FunctionContext } from '../engine/catalog.js';
-import { A2uiError } from '../engine/errors.js';
+import type { A2uiError as EngineError } from '../engine/errors.js';
 
 /** More than any pattern needs, because each field of it costs a formatter's time. */
 const MAX_PATTERN = 256;
@@ -40,9 +41,9 @@ function read(value: unknown): Moment | undefined {
  * zone, a date that names a moment is shown in that zone. A date without a zone names none, and never moves.
  *
  * Years, months and days are those of the Gregorian calendar, because the pattern names them. Digits and names are the
- * locale's. The pattern "ISO" gives the ISO 8601 text.
+ * locale's. The pattern "ISO" gives the ISO 8601 text. `A2uiError` is the engine's own error, which the caller hands over.
  */
-export function formatDate(value: unknown, pattern: string, { locale, timeZone, once, spend }: FunctionContext): string {
+export function formatDate(value: unknown, pattern: string, { locale, timeZone, once, spend }: FunctionContext, A2uiError: typeof EngineError): string {
   if (pattern.length > MAX_PATTERN) throw new A2uiError('EXPRESSION_ERROR', `The format of a date may have ${MAX_PATTERN} characters.`);
   spend('input', pattern.length * FIELD_WORK);
   const moment = read(value);
