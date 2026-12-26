@@ -2,7 +2,7 @@
 // that made it and the data it holds. What it shows is gallery.json. Nothing here is in the published package.
 import type { Interrupt } from '@getforma/ag-ui';
 import { renderInterrupts } from '../src/approvals.js';
-import { basicCatalog, createBasicCatalog, richText } from '../src/basic.js';
+import { basicCatalog, createBasicCatalog, plainText } from '../src/basic.js';
 import { MessageProcessor, renderStatuses, renderSurfaces, type A2uiReport, type UserAction } from '../src/index.js';
 
 interface Entry {
@@ -42,7 +42,7 @@ const setting = (name: Setting): string => {
   const value = query.get(name);
   return (SETTINGS[name] as readonly string[]).includes(value ?? '') ? value as string : SETTINGS[name][0];
 };
-/** Text as Markdown, as a page that names `richText` has it. `text=plain` shows what a page without it shows. */
+/** Text draws its Markdown. `text=plain` shows what a page with `plainText` shows. */
 const plain = query.get('text') === 'plain';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, attributes: Record<string, string> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -104,7 +104,7 @@ function navigation(entries: Entry[], current: string): HTMLElement {
   return nav;
 }
 
-const catalog = plain ? basicCatalog : createBasicCatalog({ components: { Text: { impl: richText } } });
+const catalog = plain ? createBasicCatalog({ components: { Text: { impl: plainText } } }) : basicCatalog;
 const json = (value: unknown): string => JSON.stringify(value, null, 2) ?? '';
 
 /** One entry: its messages, the surface they draw, and what the surface holds and sends. */

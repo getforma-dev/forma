@@ -135,14 +135,20 @@ processor.processMessages(messages);   // as they arrive
 The 18 are Text, Image, Icon, Video, AudioPlayer, Row, Column, List, Card, Tabs, Modal, Divider, Button, TextField, CheckBox,
 ChoicePicker, Slider and DateTimeInput.
 
-An agent may write Markdown in a Text. `basicCatalog` shows it as it is written, `## Orders` too. To draw headings, lists, emphasis
-and code, make the catalog with `richText`:
+An agent writes Markdown in a Text, because the catalog has no other way to say that a line is a heading: `## Orders`.
+`basicCatalog` draws it: headings, lists, emphasis and code are elements, HTML in the text stays text, a link is its
+words and a picture its description. In a Button the words of a heading or a list stand without the block, which HTML
+does not take there. A text of words alone is drawn as it always was. To show every text as it is written, with its
+`#` and `*`, name `plainText`:
 
 ```ts
-import { createBasicCatalog, richText } from '@getforma/a2ui/basic';
+import { createBasicCatalog, plainText } from '@getforma/a2ui/basic';
 
-const basicCatalog = createBasicCatalog({ components: { Text: { impl: richText } } });
+const basicCatalog = createBasicCatalog({ components: { Text: { impl: plainText } } });
 ```
+
+`# Title` is an `h1`, also on a page that has one of its own. If that matters to you, say to your model that its
+headings start at `##`.
 
 Each surface stands in a frame with your label, which no message can change or cover.
 What a component throws in a binding after its first run reaches only `onError` of
@@ -326,15 +332,15 @@ left.
 
 ## Parts of the Basic Catalog in your own way
 
-Text is plain unless you name `richText`, which draws headings, lists, emphasis and code. Icons come from a default set
+Text draws its Markdown unless you name `plainText`, which shows a text as it is written. Icons come from a default set
 unless you give a path for a name, on a grid of 24 by 24. Your function also gets the paths that an agent sends:
 
 ```ts
-import { createBasicCatalog, richText, type IconDerive } from '@getforma/a2ui/basic';
+import { createBasicCatalog, plainText, type IconDerive } from '@getforma/a2ui/basic';
 
 const paths: Record<string, string> = { home: 'M4 11l8-7 8 7v9H4z' };
 const path: IconDerive['path'] = ({ name = '', svgPath }) => svgPath ?? paths[name] ?? '';   // '' is drawn from the default set
-const catalog = createBasicCatalog({ components: { Text: { impl: richText }, Icon: { later: { path } } } });
+const catalog = createBasicCatalog({ components: { Text: { impl: plainText }, Icon: { later: { path } } } });
 ```
 
 ## While a surface arrives
@@ -686,7 +692,8 @@ inspector. To give the same run to your whole page, with its client, take
 event that carries a surface. The page here is the one of [the section above](#carry-it-on-ag-ui), which exports its `views`
 so that the test can take them away. Such a page draws as a real one does, and nothing in it waits for a file. If a
 surface has a rule or a value with a pattern, load what reads one before the page: `await basicCatalog.functions.regex?.load?.()`.
-Without that line a button with such a rule is still held back when the test presses it:
+Without that line a button with such a rule is still held back when the test presses it. A surface with a date needs
+`await basicCatalog.functions.formatDate?.load?.()` in the same way, or the date is not there yet when the test reads it:
 
 ```ts
 // page.test.ts, beside page.ts
@@ -863,7 +870,8 @@ open before the page was loaded: [draw it](#when-the-agent-asks) as on any page.
 | What a person did before | A text, a choice, a check box and a slider are entered again, and each component hears it as it hears a person. A press is lost: nothing listened yet. A word that an input method was still composing stays as the letters it had |
 | What comes late | A number or a date that the browser formats, an icon's drawing, the ids of tabs, the description of an Image: a server does not write them, so they come when the page has taken over. With scripts off a screen reader is not told of a picture. Format in your own code and send the text if it has to be in the first HTML |
 | A component of your own without a view | The server leaves an empty box for it, and the page draws the component when it has taken over |
-| An `impl` of your own in place of a view | Draw what the view draws while `context.adopting()` is true, as `richText` does. Otherwise the page refuses the server's HTML each time, and draws its own |
+| A text with Markdown | The server writes the heading, the list and the emphasis that the page draws, so they are there with scripts off, and the page takes each node over. A page with `plainText` tells its server: `Views::plain("Text")` of `forma-a2ui`. Without that it draws such a surface itself |
+| An `impl` of your own in place of a view | Describe what the server wrote while `context.adopting()` is true: the view, with what the notes of the component's declaration say of it. Otherwise the page refuses the server's HTML each time, and draws its own |
 | `label` | Yours is written if the server had another one |
 | `idPrefix` | Not an option here. The ids in the HTML are written, and start with `a2ui-<surface id>` |
 | The first run | It paints in full once, and the bridge keeps the nodes. From then on a Forma server sends changes |

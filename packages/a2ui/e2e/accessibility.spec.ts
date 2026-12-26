@@ -53,7 +53,7 @@ const KNOWN: Record<string, string[]> = {
   // A sign is drawn in the field over the options, and an empty field has no text to measure.
   'color-contrast input': ['accessibility-choice-picker-filter', 'choice-picker-filterable', 'choice-picker-filtered'],
   // Half out of sight in a box that scrolls.
-  'color-contrast p': ['image-fit'],
+  'color-contrast span.a2ui-text': ['image-fit'],
   'color-contrast button.a2ui-tab': ['tabs-many'],
   // The standard has no setting for captions, so nobody can say on the page whether a film needs any.
   'video-caption video': ['accessibility-video', 'video-default', 'video-loading', 'video-rtl'],

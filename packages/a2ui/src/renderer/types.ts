@@ -58,6 +58,11 @@ export interface RenderContext {
   /** Where the instance's relative paths start, and its row in a template. */
   readonly scope: Scope;
   /**
+   * True where HTML takes no block: the instance stands in a component whose children are in a `button`, as those of a
+   * Button are. Draw text there, with emphasis and code, and no heading, list or paragraph.
+   */
+  readonly phrasing: boolean | undefined;
+  /**
    * A tracked getter for what a property stands for. `as` makes the value a component wants of what the agent sent,
    * which can be of any type. A text, number or boolean wakes a reader only when it is another one.
    *

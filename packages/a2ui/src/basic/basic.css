@@ -198,7 +198,7 @@
         font-size: var(--_a2ui-small);
       }
 
-      /* Headings, lists and code, for a page that names `richText`. A line break in a paragraph is one there too. */
+      /* Headings, lists and code, which an agent writes as Markdown. A line break in a paragraph is one there too. */
       > * { margin: 0; }
       > * + * { margin-block-start: var(--_a2ui-m); }
       > :is(h1, h2, h3, h4, h5, h6) {

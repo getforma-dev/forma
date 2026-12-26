@@ -850,7 +850,7 @@ test('two frames beside each other do not touch, and what says nothing takes no 
 });
 
 test('every sentence of the package is read in its own direction, on a page that runs from right to left too', async ({ page }) => {
-  for (const [name, selector] of [['video', '#video-absent .a2ui-media-notice > span'], ['arriving', '#arriving-ended .a2ui-surface-notice'], ['status', '#status-failed .a2ui-status-text'], ['question', '#question-default .a2ui-questions-text'], ['question', '#question-several .a2ui-questions [data-a2ui-id=text1] p']] as const) {
+  for (const [name, selector] of [['video', '#video-absent .a2ui-media-notice > span'], ['arriving', '#arriving-ended .a2ui-surface-notice'], ['status', '#status-failed .a2ui-status-text'], ['question', '#question-default .a2ui-questions-text'], ['question', '#question-several .a2ui-questions [data-a2ui-id=text1]']] as const) {
     await openGallery(page, name, 'dir=rtl');
     const { text, first, last } = await ends(page, selector);
     // The full stop is on the right.

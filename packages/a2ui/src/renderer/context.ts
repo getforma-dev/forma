@@ -60,6 +60,7 @@ export class Context implements RenderContext {
   readonly surfaceId: string;
   readonly componentId: string;
   readonly scope: Scope;
+  readonly phrasing: boolean | undefined;
   private readonly model: ComponentModel;
   private readonly clicks = new DoubleClicks();
 
@@ -67,6 +68,7 @@ export class Context implements RenderContext {
     this.surfaceId = view.surface.id;
     this.componentId = instance.componentId;
     this.scope = instance.scope;
+    this.phrasing = instance.parent?.phrasing;
     this.model = view.surface.component(instance.componentId);
   }
 
