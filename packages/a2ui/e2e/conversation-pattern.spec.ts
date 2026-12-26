@@ -79,7 +79,7 @@ test.describe('a conversation on a page that arrived drawn with a pattern', () =
         expect((await page.evaluate(() => app.errors))[0]).toBe('EXPRESSION_ERROR: Function "regex" could not be loaded.');
         expect(requests).toEqual([]);
         // The browser says of the file what it says of every file that is not there.
-        expect(problems.splice(0).filter(problem => !/404|Failed to load resource/.test(problem))).toEqual([]);
+        expect(problems.splice(0).filter(problem => !/404|Failed to load resource|Loading failed for the module/.test(problem))).toEqual([]);
         return;
       }
 
