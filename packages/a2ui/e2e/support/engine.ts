@@ -1,6 +1,6 @@
 // What a test needs so that it asks the same of Chromium, Firefox and WebKit. docs/design/agent-ui/CONFORMANCE.md,
 // "Three engines", says which test runs where.
-import { test as base, type CDPSession, type Locator, type Page } from '@playwright/test';
+import { test as base, type CDPSession, type ConsoleMessage, type Locator, type Page } from '@playwright/test';
 
 export const test = base.extend({
   page: async ({ page, browserName }, use) => {
@@ -18,11 +18,17 @@ export const test = base.extend({
 });
 export { expect } from '@playwright/test';
 
+/** What Firefox and WebKit write to the console by themselves when a film or a sound is not there, or is none. */
+const MISSING_MEDIA: Record<string, (text: string, address: string) => boolean> = {
+  firefox: text => /Load of media resource \S+ failed\.|Cannot play media\. No decoders for requested formats/.test(text),
+  // WebKit has one sentence for whatever is not there, a stylesheet too, so the address says what it was.
+  webkit: (text, address) => /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$/.test(text) && /^[^?#]+\.(?:mp[34]|wav|ogg)(?:[?#]|$)/.test(address),
+};
 /**
- * What WebKit and Firefox write to the console by themselves when a film or a sound is not there, or is none. Chromium
- * writes nothing for one, so a test that leaves media out on purpose must not count these lines as a problem of the page.
+ * Whether a line of the console is such a word of the browser, which a test that leaves media out must not count as a
+ * problem of the page. In Chromium no line is one: there a test that leaves something out takes the line away itself.
  */
-export const isOwnWordForMissingMedia = (text: string): boolean => /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$|Load of media resource \S+ failed\.|Cannot play media\. No decoders for requested formats/.test(text);
+export const isOwnWordForMissingMedia = (message: ConsoleMessage): boolean => MISSING_MEDIA[message.page()?.context().browser()?.browserType().name() ?? '']?.(message.text(), message.location().url) ?? false;
 
 /**
  * The keys that put the caret at the start and at the end of a line in a field. On macOS the Home and End keys move no

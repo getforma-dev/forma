@@ -38,7 +38,7 @@ export async function openGallery(page: Page, name: string, settings = '', answe
   const problems: string[] = [];
   page.on('pageerror', error => problems.push(`uncaught: ${error.message}`));
   // A file that is meant to be missing is said by the browser, and is no problem of the page.
-  page.on('console', message => { if ((message.type() === 'error' || message.type() === 'warning') && !/the server responded with a status of 404/.test(message.text()) && !isOwnWordForMissingMedia(message.text())) problems.push(`console: ${message.text()}`); });
+  page.on('console', message => { if ((message.type() === 'error' || message.type() === 'warning') && !/the server responded with a status of 404/.test(message.text()) && !isOwnWordForMissingMedia(message)) problems.push(`console: ${message.text()}`); });
   await page.context().route('**/*', async route => {
     const { origin, pathname, protocol } = new URL(route.request().url());
     // WebKit asks the test for the signs on its own player, which it holds as blobs of the page.

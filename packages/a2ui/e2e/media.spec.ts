@@ -180,3 +180,18 @@ test('nothing is asked for but what the page allows, in whatever way an address 
   expect(new Set(asked)).toEqual(new Set([`${HERE}/ok.svg`, `${CDN}/ok.svg`]));
   expect(problems).toEqual([]);
 });
+
+test('in Firefox and WebKit a film that is not there is no problem of the page, and in every engine that says so a stylesheet or a picture is one', async ({ page, browserName, problems }) => {
+  const add = (name: 'link' | 'img' | 'video', more: object): Promise<unknown> => page.evaluate(([name, more]) => new Promise(done => {
+    const element = Object.assign(document.createElement(name), more);
+    element.addEventListener('error', done, { once: true });
+    document.body.append(element);
+  }).then(() => undefined), [name, more] as const);
+  // The film is first, so its line has arrived with those of the other two. Firefox tells a test nothing of those.
+  await add('video', { src: '/gone.mp4' });
+  await add('link', { rel: 'stylesheet', href: '/gone.css' });
+  await add('img', { src: '/gone.png' });
+  const lines = { chromium: 3, firefox: 0, webkit: 2 }[browserName];
+  await expect.poll(() => problems.length).toBe(lines);
+  expect(problems.splice(0)).toEqual(Array(lines).fill('console: Failed to load resource: the server responded with a status of 404 (Not Found)'));
+});

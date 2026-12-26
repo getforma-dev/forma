@@ -263,6 +263,34 @@ test('Escape closes it after a click on the label or on the dimmed surface, what
   await steps('<main>');
 });
 
+test('Escape is the dialog\'s for a person who went to a date in it, and the page\'s for one who went to a date of the page', async ({ page }) => {
+  // WebKit sends `focus` for a date that a script or the Tab key goes to, and no `focusin`.
+  await draw(page, [{ id: 'root', component: 'Modal', trigger: 'open', content: 'day' }, ...button('open', 'Open details'), { id: 'day', component: 'DateTimeInput', label: 'Day', enableDate: true, value: at('/day') }]);
+  await page.evaluate(() => {
+    const label = Object.assign(document.createElement('label'), { textContent: 'Day of the page' });
+    label.append(Object.assign(document.createElement('input'), { type: 'date' }));
+    document.body.append(label);
+  });
+  const [inside, outside] = [page.getByLabel('Day', { exact: true }), page.getByLabel('Day of the page')];
+  await openByMouse(page);
+  await outside.focus();
+  await inside.focus();
+  await page.keyboard.press('Escape');
+  await expect(dialogs(page)).toHaveCount(0);
+  await openByMouse(page);
+  await inside.focus();
+  await outside.focus();
+  await page.keyboard.press('Escape');
+  // Longer than the event that would have closed it.
+  await page.evaluate(() => new Promise(done => setTimeout(done, 50)));
+  await expect(dialogs(page)).toHaveCount(1);
+  // And in again, with the Tab key.
+  await page.getByRole('button', { name: 'Below' }).focus();
+  expect(await tab(page, 1, 'Shift+Tab')).toEqual(['Day']);
+  await page.keyboard.press('Escape');
+  await expect(dialogs(page)).toHaveCount(0);
+});
+
 test('Escape in a field of the page is the page\'s, also in the shadow root that the surface is in', async ({ page }) => {
   // A panel of the page: the surface is in its slot, or in its shadow root beside the page's own field.
   await page.evaluate(() => {

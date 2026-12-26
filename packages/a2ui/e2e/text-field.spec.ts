@@ -140,6 +140,20 @@ for (const variant of ['shortText', 'longText', 'number', 'obscured']) test.desc
   });
 });
 
+test('a page that puts the surface elsewhere takes a person out of a field without a word of it, and they have left it when they are in a date', async ({ page }) => {
+  await draw(page, { one: '', day: '' }, field(), { id: 'day', component: 'DateTimeInput', label: 'Day', enableDate: true, value: at('/day') });
+  await page.getByLabel('One').click();
+  await page.keyboard.type('half');
+  await data(page, '/one', 'from the agent');
+  // Firefox and WebKit send no event for a field with the focus that is taken off the page.
+  await page.evaluate(() => { const { host } = globalThis.stage; host.remove(); document.body.append(host); });
+  await page.getByLabel('Day').focus();
+  // Their words are in the data, and what the agent sends from here on shows at once.
+  await expect.poll(() => model(page)).toEqual({ one: 'half', day: '' });
+  await data(page, '/one', 'and once more');
+  await expect(page.getByLabel('One')).toHaveValue('and once more');
+});
+
 test('several lines keep their breaks, and Enter in one line sends nothing', async ({ page }) => {
   await draw(page, { one: 'a\nb', two: '' }, field({ variant: 'longText' }), OTHER);
   await page.getByLabel('One').click();

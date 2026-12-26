@@ -115,8 +115,6 @@ async function visitor({ scripts = true, name = `person-${++visitors}`, at: { or
 }
 
 const TAKEN_OVER = [{ surfaceId: 'shopping', refusal: null }];
-/** The Trusted Types policies that `@getforma/core` makes on a page of this application. The policy of the server names them. */
-const OF_CORE = [];
 
 test('with scripts off, the first response shows the list, and it is stored nowhere', async () => {
   const writer = await visitor({ name: 'reads-without-scripts' });
@@ -634,7 +632,7 @@ test('the collector hears a script that the policy refuses, and a Trusted Types 
   await tab.page.evaluate(() => undefined);
   // The policy that is enforced, and the one that only reports, which a debug build of the server sends beside it.
   assert.deepEqual(hears.refused.toSorted(), ['enforce script-src-elem inline', 'enforce trusted-types trusted-types-policy', 'report trusted-types trusted-types-policy']);
-  assert.deepEqual(hears.policies, [...OF_CORE, 'a2ui']);
+  assert.deepEqual(hears.policies, ['a2ui']);
   // The page works all the same: nothing of it was refused.
   assert.deepEqual(await tab.served(), TAKEN_OVER);
   await person.context.close();
@@ -643,8 +641,8 @@ test('the collector hears a script that the policy refuses, and a Trusted Types 
 test('no page of these tests did what the policy of forma-server refuses, and the packages made no Trusted Types policy', () => {
   assert(visitors > 15, `${visitors} people: this test is the last one of the file`);
   assert.deepEqual(heard.refused, []);
-  // Core makes its own, which the policy names. Each page of a person with scripts made it once, and nothing else.
-  assert.deepEqual([...new Set(heard.policies)], OF_CORE);
+  // Core makes the policy `forma` only for `trustedHtml`, which this application does not use.
+  assert.deepEqual(heard.policies, []);
 });
 
 test('the tests of the server pass, which are about a stored list that this version cannot read, a page that is loaded in the middle of a run, a state that a page sends, and how much a list holds', () => {

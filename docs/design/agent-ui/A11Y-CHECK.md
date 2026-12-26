@@ -69,6 +69,18 @@ Since FORMA-534 the browser tests run in WebKit and Firefox too. They read no sc
 - At 2.5 Safari takes the digits of a date in its own way: after two digits it stays in the part, and the right arrow goes on to the next.
 - At 4.4 a dialog that was opened with the mouse goes back to its button too. Safari gives a button that is pressed no focus, so where two buttons open one dialog the person is at the first of them.
 
+## On an iPhone
+
+The tests run Safari's engine on a Mac, with a mouse and a keyboard. An iPhone has another control for a date, a keyboard on the screen, and a finger. So a person does these five steps on a real one, without VoiceOver. They take two minutes, once the phone can open the pages. Do them before a release, and after a change of `renderer/focus.ts`, `gestures.ts`, `dialog.ts`, `adopt/surfaces.ts` or `basic/Slider.tsx`. Any page with these parts will do.
+
+| # | Do | See |
+|---|---|---|
+| I.1 | On a slow connection, open a page whose form the server drew. Tap a text field and type before the script has run, and go on typing | What you typed stays, and so does the keyboard |
+| I.2 | Pick a date with the wheel, press Reset in it, and pick another | The field shows the first date, nothing, and then the other |
+| I.3 | Drag a slider that has no steps and no number yet. On another one like it, tap only the label | The drag shows a number that follows the finger. The tap on the label shows none |
+| I.4 | Open a dialog that has a text field, tap the field, and type with the keyboard on the screen up | The field and the button "Close" stay in sight |
+| I.5 | In a list of choices with a filter, type in the filter while an answer of the agent arrives | The keyboard stays open, and your letters are all there |
+
 ## What to write down
 
-The date, the versions of macOS and the browser, and for each number "right", "wrong" with what you heard, or "not sure". A wrong one is a ticket. If 5.1, 5.2 or 5.6 is wrong in one browser and right in the other, say so: these rest on what the reader does and not on what the page says.
+The date, the versions of macOS or iOS and of the browser, and for each number "right", "wrong" with what you heard, or "not sure". A wrong one is a ticket. If 5.1, 5.2 or 5.6 is wrong in one browser and right in the other, say so: these rest on what the reader does and not on what the page says.

@@ -45,7 +45,7 @@ function script(name: string, mode: Mode): Promise<string> {
 export async function open(page: Page, name: string, problems: string[], mode: Mode = 'production', media = ''): Promise<void> {
   const body = await script(name, mode);
   page.on('pageerror', error => problems.push(`uncaught: ${error.message}`));
-  page.on('console', message => { if ((message.type() === 'error' || message.type() === 'warning') && !isOwnWordForMissingMedia(message.text())) problems.push(`console: ${message.text()}`); });
+  page.on('console', message => { if ((message.type() === 'error' || message.type() === 'warning') && !isOwnWordForMissingMedia(message)) problems.push(`console: ${message.text()}`); });
   // For the windows that the page opens too.
   await page.context().route('**/*', route => {
     const { origin, pathname, protocol } = new URL(route.request().url());

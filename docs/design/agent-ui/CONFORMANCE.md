@@ -304,15 +304,15 @@ Measured on an Apple M-series, two tests at once (2026-12-26):
 
 | What | Chromium | Firefox | WebKit |
 |---|---|---|---|
-| All of `packages/a2ui`: tests, of them ended early, time | 784 with the development build's, 0, 5.7 min | 731, 83, 9.3 min | 731, 86, 7.3 min |
-| The files that say "yes": tests, of them ended early, time | | 323, 22, 3.0 min | 323, 25, 2.1 min |
+| All of `packages/a2ui`: tests, of them ended early, time | 788 with the development build's, 0, 5.5 min | 735, 83, 8.5 min | 735, 86, 7 to 11 min |
+| The files that say "yes": tests, of them ended early, time | | 328, 22, 3.0 min | 328, 25, 2.1 min |
 | `packages/a2ui-data` | 17 tests, 11 s | 17, 11 s | 17, 11 s |
 | The served example, without the server's own tests | 21 tests, 28 s | 21, 52 s | 21, 44 s |
 | The three steps of the job `agent-ui-engines` together | | 4.1 min | 3.0 min |
 
 ### A test that does not run to its end
 
-A test ends early in Firefox and WebKit, and counts as skipped, where it needs something that only Chromium gives a test. The last column above counts them for Firefox: 83 of 731 tests. In WebKit three more end early, for the last two rows here.
+A test ends early in Firefox and WebKit, and counts as skipped, where it needs something that only Chromium gives a test. The last column above counts them for Firefox: 83 of 735 tests. In WebKit three more end early, for the last two rows here.
 
 | Why | Where | In |
 |---|---|---|
@@ -353,7 +353,7 @@ Each of these is what a browser does by itself. None is worked around, and each 
 | WebKit | One step of undo takes back what was pasted and what was taken out after it | Its own steps |
 | WebKit | A player without a sound is no stop for the Tab key | Its own player |
 | WebKit | Under a policy that lets no element have a style attribute, the console says that a part of its own `<select>` was refused. The inspector has one. A page of `forma-server` allows such attributes | It holds its own control to the page's policy |
-| WebKit | The largest surface that the bounds let through is slow: a choice of 9,000 options beside a list of 9,996 rows takes 35 to 60 seconds to draw, where Chromium takes 2 and Firefox 6. The bounds count things and no time ([SECURITY.md](SECURITY.md) section 6) | Not looked into. `bounds.spec.ts` gives each of its tests three times as long in Firefox and WebKit, and in WebKit the test after that one sometimes runs past its time all the same: twice in three whole runs |
+| WebKit | A list whose rows each have a setting of 1,000 options is slow: 9,996 such rows take 48 seconds to draw, where Chromium takes 1 and Firefox 3. The bounds count things and no time ([SECURITY.md](SECURITY.md) section 6) | Working out that setting costs 3 to 8 ms for each row, also for a row that the bound refuses, and all but ten are refused. The number of rows, what is drawn and one large choice cost little: the table below. Why it is so much there is not looked into. `bounds.spec.ts` gives each of its tests three times as long in Firefox and WebKit. By itself it passes there. In a whole run in WebKit its first test, or the one after it, ran past its time in three of four, so all of it in WebKit is no gate yet. No pull request runs it |
 | Firefox | A year says nothing before its fourth digit: until then the date is the one before | Its own control |
 | Firefox | A text area that was scrolled away from its caret stands at the caret again after the page took over or the agent painted the surface again. Putting it back would need a second write a frame later, which `./adopt` has no room for | It brings a selection into view when a page sets it |
 | Firefox | Before the page has taken over, an arrow key moves a served slider without steps by a whole number. Afterwards by a hundredth of its range, as in the others | Its own step for such a slider |
@@ -362,6 +362,16 @@ Each of these is what a browser does by itself. None is worked around, and each 
 | WebKit | From right to left the shade that shows that a table of Forma Data has more to the side stands at the wrong end: where nothing more is, and not where there is more. `packages/a2ui-data/e2e/table.spec.ts` leaves that look out in WebKit | It holds a background that scrolls with what is in a box (`background-attachment: local`) to the wrong end of a box from right to left |
 | Firefox, WebKit | A page is not told that a field with the focus was taken off it, so a page that moves the focus when it hears of the loss moves nothing. The person is in the field that came again | Only Chromium sends that event |
 | All | A dark page has the browser's own colours where the stylesheet names none: `#121212`, `#1c1b22` and `#1e1e1e` | System colours |
+
+The time to draw that list, in seconds, one test at a time on an Apple M-series (2026-12-26). Each row is a ChoicePicker:
+
+| Surface | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| 9,996 rows with 1,000 options each | 1.1 | 2.9 | 48.0 |
+| The same rows beside one choice of 9,000 options | 1.0 | 2.8 | 32.2 |
+| 2,500 rows with 1,000 options each | 0.4 | 1.0 | 20.0 |
+| 9,996 rows without options | 0.5 | 1.2 | 0.7 |
+| One choice of 4,000 options, no rows | 0.1 | 0.2 | 1.7 |
 
 What was a fault of ours, and is repaired with FORMA-534, is in the CHANGELOG of `@getforma/a2ui`: four in Firefox and four in WebKit.
 
