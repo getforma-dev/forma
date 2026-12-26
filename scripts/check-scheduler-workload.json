@@ -3,139 +3,195 @@
   "stages": [
     {
       "id": "s00",
-      "label": "npm ci --ignore-scripts"
+      "label": "npm ci --ignore-scripts",
+      "parts": ["framework", "agent-ui"]
     },
     {
       "id": "s01",
-      "label": "npm advisory gate (fails closed)"
+      "label": "npm advisory gate (fails closed)",
+      "parts": ["framework"]
     },
     {
       "id": "s02",
-      "label": "npm audit signatures"
+      "label": "npm audit signatures",
+      "parts": ["framework"]
     },
     {
       "id": "s03",
-      "label": "router design and reverse-engineering provenance are complete"
+      "label": "router design and reverse-engineering provenance are complete",
+      "parts": ["framework"]
     },
     {
       "id": "s04",
-      "label": "FMIR shared constants are current"
+      "label": "FMIR shared constants are current",
+      "parts": ["framework"]
     },
     {
       "id": "s05",
-      "label": "cargo fmt --all --check"
+      "label": "cargo fmt --all --check",
+      "parts": ["framework"]
     },
     {
       "id": "s06",
-      "label": "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings"
+      "label": "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings",
+      "parts": ["framework"]
     },
     {
       "id": "s07",
-      "label": "cargo test --locked --workspace"
+      "label": "cargo test --locked --workspace",
+      "parts": ["framework"]
     },
     {
       "id": "s08",
-      "label": "cargo test --locked -p forma-server --all-features, and the agent UI crates"
+      "label": "cargo test --locked -p forma-server --all-features, and the agent UI crates",
+      "split": [
+        {
+          "id": "s08-framework",
+          "label": "cargo test --locked -p forma-server --all-features",
+          "parts": ["framework"]
+        },
+        {
+          "id": "s08-agent-ui",
+          "label": "cargo test --locked -p forma-ag-ui -p forma-a2ui --all-features",
+          "parts": ["agent-ui"]
+        }
+      ]
     },
     {
       "id": "s09",
-      "label": "actual renderer 3.1 accepts older writers and refuses 3.2 before bind"
+      "label": "actual renderer 3.1 accepts older writers and refuses 3.2 before bind",
+      "parts": ["framework"]
     },
     {
       "id": "s10",
-      "label": "cargo doc --locked --workspace --no-deps"
+      "label": "cargo doc --locked --workspace --no-deps",
+      "parts": ["framework"]
     },
     {
       "id": "s11",
-      "label": "npm run build (compiler, build, core, router, ag-ui, a2ui, create-app)"
+      "label": "npm run build (compiler, build, core, router, ag-ui, a2ui, create-app)",
+      "parts": ["framework", "agent-ui"]
     },
     {
       "id": "s12",
-      "label": "npm test --workspaces"
+      "label": "npm test --workspaces",
+      "split": [
+        {
+          "id": "s12-framework",
+          "label": "npm test: core, router, compiler, build, create-app",
+          "parts": ["framework"]
+        },
+        {
+          "id": "s12-agent-ui",
+          "label": "npm test: ag-ui, a2ui",
+          "parts": ["agent-ui"]
+        }
+      ]
     },
     {
       "id": "s13",
-      "label": "declared props: compiler bytes match the native typed-handler fixtures"
+      "label": "declared props: compiler bytes match the native typed-handler fixtures",
+      "parts": ["framework"]
     },
     {
       "id": "s14",
-      "label": "packed compiler API and actual optional-compiler compatibility"
+      "label": "packed compiler API and actual optional-compiler compatibility",
+      "parts": ["framework"]
     },
     {
       "id": "s15",
-      "label": "packed integrity gate: resource observations and mandatory native checks"
+      "label": "packed integrity gate: resource observations and mandatory native checks",
+      "parts": ["framework"]
     },
     {
       "id": "s16",
-      "label": "P17's fixture applications and measurement step: staging, pruned lock, resolution, budgets (FORMA-188)"
+      "label": "P17's fixture applications and measurement step: staging, pruned lock, resolution, budgets (FORMA-188)",
+      "parts": ["framework"]
     },
     {
       "id": "s17",
-      "label": "packed decoder: actual built compiler regenerates the timed contracts"
+      "label": "packed decoder: actual built compiler regenerates the timed contracts",
+      "parts": ["framework"]
     },
     {
       "id": "s18",
-      "label": "core: typecheck, size gate, packaging lint, probe anchors"
+      "label": "core: typecheck, size gate, packaging lint, probe anchors",
+      "parts": ["framework"]
     },
     {
       "id": "s19",
-      "label": "expression qualification:100000 generated cases, removed-charge control and independent nightly floor"
+      "label": "expression qualification:100000 generated cases, removed-charge control and independent nightly floor",
+      "parts": ["framework"]
     },
     {
       "id": "s20",
-      "label": "router: types and packed public exports"
+      "label": "router: types and packed public exports",
+      "parts": ["framework"]
     },
     {
       "id": "s21",
-      "label": "build: the packed forma-raw-lint bin"
+      "label": "build: the packed forma-raw-lint bin",
+      "parts": ["framework"]
     },
     {
       "id": "s22",
-      "label": "FMIR contract: historical and current-writer corpus preserve exact payloads and HTML"
+      "label": "FMIR contract: historical and current-writer corpus preserve exact payloads and HTML",
+      "parts": ["framework"]
     },
     {
       "id": "s23",
-      "label": "e2e lanes: fixtures, the SSR site, the preview frame, the fixture applications"
+      "label": "e2e lanes: fixtures, the SSR site, the preview frame, the fixture applications",
+      "parts": ["framework"]
     },
     {
       "id": "s24",
-      "label": "fixture applications' servers: rustfmt and clippy (FORMA-188; an e2e workspace member)"
+      "label": "fixture applications' servers: rustfmt and clippy (FORMA-188; an e2e workspace member)",
+      "parts": ["framework"]
     },
     {
       "id": "s25",
-      "label": "browser tests: build's worker upgrade, the lanes, core's suite (Chromium)"
+      "label": "browser tests: build's worker upgrade, the lanes, core's suite (Chromium)",
+      "parts": ["framework"]
     },
     {
       "id": "s26",
-      "label": "native router: real compiled owners, server and Chromium navigation controls"
+      "label": "native router: real compiled owners, server and Chromium navigation controls",
+      "parts": ["framework"]
     },
     {
       "id": "s27",
-      "label": "hostile widgets: complete reviewed-tier matrix and real removed-grant control"
+      "label": "hostile widgets: complete reviewed-tier matrix and real removed-grant control",
+      "parts": ["framework"]
     },
     {
       "id": "s28",
-      "label": "parity harness (FORMA-183): generator, comparison, serializer, renderBoth"
+      "label": "parity harness (FORMA-183): generator, comparison, serializer, renderBoth",
+      "parts": ["framework"]
     },
     {
       "id": "s29",
-      "label": "blocking parity: step 1, 100 states, typed P1/P2/P3 with no exceptions"
+      "label": "blocking parity: step 1, 100 states, typed P1/P2/P3 with no exceptions",
+      "parts": ["framework"]
     },
     {
       "id": "s30",
-      "label": "value rules: deterministic generator, actual native metadata, 1,000 comparisons/rule"
+      "label": "value rules: deterministic generator, actual native metadata, 1,000 comparisons/rule",
+      "parts": ["framework"]
     },
     {
       "id": "s31",
-      "label": "N3: actual indexed public-set timing, serial Chromium"
+      "label": "N3: actual indexed public-set timing, serial Chromium",
+      "parts": ["framework"]
     },
     {
       "id": "s32",
-      "label": "agent UI: types, packed public exports, sizes, source guard, inventory and vendored specs, the renderer in Chromium"
+      "label": "agent UI: types, packed public exports, sizes, source guard, inventory and vendored specs, the renderer in Chromium",
+      "parts": ["agent-ui"]
     },
     {
       "id": "s33",
-      "label": "agent UI: the official AG-UI schema and client against our producer and reader"
+      "label": "agent UI: the official AG-UI schema and client against our producer and reader",
+      "parts": ["agent-ui"]
     }
   ],
   "serial": [

@@ -1,13 +1,13 @@
 name: CI
 
-# One CI for the whole stack (FORMA-113; v2 R17, G6). The `check` job runs
-# scripts/check.sh, the one command that builds every package in both
-# languages and runs every test from a clean clone; the jobs beside it are the
-# builds that need another toolchain, target or operating system, and the
-# release-workflow lint. No job checks out another repository: the compiler,
-# the walker and the client runtime are all in this tree, so the FMIR contract
-# and the e2e lanes that used to clone forma and formajs build from the
-# workspace (A2 audit F5).
+# One CI for the whole stack (FORMA-113; v2 R17, G6). The jobs `check` and
+# `check-agent-ui` run scripts/check.sh, the one command that builds every
+# package in both languages and runs every test from a clean clone, each its
+# part of it; the jobs beside them are the builds that need another toolchain,
+# target or operating system, and the release-workflow lint. No job checks out
+# another repository: the compiler, the walker and the client runtime are all in
+# this tree, so the FMIR contract and the e2e lanes that used to clone forma and
+# formajs build from the workspace (A2 audit F5).
 on:
   push:
     branches: [main]
@@ -43,19 +43,34 @@ env:
 # repository. The cache and artifact steps authenticate with the runner's own
 # service token, which `permissions:` does not govern.
 jobs:
-  # R17's command. Everything scripts/check.sh lists, in one job, so its wall
-  # time is the number G6 bounds.
+  # R17's command, in two jobs side by side (FORMA-613): `check` runs the
+  # framework's part of the list in scripts/check-scheduler-workload.json and
+  # `check-agent-ui` the agent UI's. Together they are the whole list, which
+  # scripts/check-parts.test.mjs holds. A job that needs `check` waits for both,
+  # and the longer of the two is the number G6 bounds.
   check:
     permissions:
       contents: read
+    strategy:
+      # The other part goes on after a failure, so that one run shows both.
+      fail-fast: false
+      matrix:
+        include:
+          # MEASURED in the last runs of the one job (2026-12-25): the stages of
+          # this part took 13 minutes with a warm cache, and a minute of setup. 25
+          # bounds a cold cache on a slow runner; the two browser install steps
+          # are bounded on their own.
+          - job: check
+            part: framework
+            minutes: 25
+          # From the same runs: 10 to 13 minutes and a minute of setup, with two
+          # browser tests at once.
+          - job: check-agent-ui
+            part: agent-ui
+            minutes: 25
+    name: ${{ matrix.job }}
     runs-on: ubuntu-24.04
-    # MEASURED locally at the rehearsal (FORMA-113; see the ticket's log for
-    # the number); the Rust half alone measured 2.1m in forma's CI with its
-    # cache, the e2e lanes 2m in forma-tools'. Since the agent UI's stages it takes
-    # 24 to 28 minutes (2026-12-25), and 40 bounds a cold cache on a slow runner,
-    # until those stages have a job of their own (FORMA-613). The two browser
-    # install steps are bounded on their own.
-    timeout-minutes: 40
+    timeout-minutes: ${{ matrix.minutes }}
     # FORMA-372's diagnostics test has a v3.2.0 case that needs the release
     # tag, which the shallow checkout does not bring. The variable tells that
     # test the tag is expected here; nothing reads it before that test lands
@@ -80,7 +95,7 @@ jobs:
           workspaces: |
             .
             e2e
-          key: check
+          key: ${{ matrix.job }}
 
       # Chromium in two halves, its system packages from the runner's apt
       # mirror and then the browser from Playwright's CDN, each restored from a
@@ -164,21 +179,25 @@ jobs:
           exit 1
 
       - name: R17's command
-        run: npm run check
+        env:
+          # The browser tests of packages/a2ui at once: one less than the four
+          # processors of this runner. Lower it if a test that watches a clock fails.
+          FORMA_A2UI_BROWSER_WORKERS: '3'
+        run: npm run check -- ${{ matrix.part }}
 
-      # Scheduler admission and both lane logs survive success, failure and
+      # The part, its plan and the commit it ran on survive success, failure and
       # root Playwright output cleanup. No setup or workload moves out of R17.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: r17-scheduler
+          name: r17-scheduler-${{ matrix.part }}
           path: ${{ runner.temp }}/forma-r17-*/
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 30
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && matrix.part == 'framework'
         with:
           name: r17-native-proof
           path: test-results/router-native/
@@ -189,7 +208,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.part }}
           path: |
             test-results/
             packages/core/playwright-report/
@@ -198,7 +217,7 @@ jobs:
           retention-days: 7
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && matrix.part == 'framework'
         with:
           name: indexed-public-set-chromium
           path: test-results/indexed-chromium/**/indexed-public-set.json
@@ -208,7 +227,7 @@ jobs:
       # R17 owns the blocking corpus run; retain its measured report on success
       # and failure without running a duplicate non-blocking job.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && matrix.part == 'framework'
         with:
           name: parity-report
           path: ${{ runner.temp }}/parity/
@@ -217,7 +236,7 @@ jobs:
 
       # Preserve actual source-campaign results even when a later R17 gate fails.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && matrix.part == 'framework'
         with:
           name: security-campaigns
           path: |
