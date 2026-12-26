@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test';
 import type { Counts, Rig } from './pages/rig.js';
 import { CDN, HERE, POLICY, expect, test } from './support/page.js';
 import { arrive, start, write } from './support/served.js';
+import { chromeSession, pressGivesFocus } from './support/engine.js';
 declare const rig: Rig;
 declare global { var taken: ReturnType<Rig['take']>; var served: Element }
 
@@ -258,7 +259,7 @@ test('what a person chose before the scripts load is chosen again: a check box, 
   expect(over.first).toMatchObject({ created: 1, removed: 1, moved: 0 });
 });
 
-test('the radio button that a person chose before the scripts load is the one that is checked', async ({ page }) => {
+test('the radio button that a person chose before the scripts load is the one that is checked', async ({ page, browserName }) => {
   const pick = paint({
     dataModel: { pick: ['a'] },
     components: [{ id: 'root', component: 'ChoicePicker', label: 'Pick', variant: 'mutuallyExclusive', options: [{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }, { label: 'C', value: 'c' }], value: at('/pick') }],
@@ -274,9 +275,11 @@ test('the radio button that a person chose before the scripts load is the one th
   // Only the button that the person chose is chosen again. The one that they left would write an empty choice first.
   expect(written).toMatchObject({ written: ['["b"]'], first: { created: 0, removed: 0, moved: 0, texts: 0 }, kept: true, served: [{ surfaceId: 's' }], errors: [] });
   const seen = (): Promise<unknown> => page.evaluate(() => [[...document.querySelectorAll<HTMLInputElement>('input')].map(({ checked }) => checked), taken.processor.surface('s')!.dataModel.get('/pick'), document.activeElement?.getAttribute('data-key')]);
-  expect(await seen()).toEqual([[false, true, false], ['b'], 'b']);
+  // Where the person is: on the button that they pressed, but in Safari on macOS, where a press gives a button no focus.
+  const on = (key: string): string | null => (pressGivesFocus(browserName) ? key : null);
+  expect(await seen()).toEqual([[false, true, false], ['b'], on('b')]);
   await page.getByLabel('C', { exact: true }).check();
-  expect(await seen()).toEqual([[false, false, true], ['c'], 'c']);
+  expect(await seen()).toEqual([[false, false, true], ['c'], on('c')]);
 });
 
 test('a field that nobody touched is no answer, also where the browser shows another value than the agent sent', async ({ page }) => {
@@ -340,7 +343,7 @@ test('an edit is entered again when the page has taken over: the component knows
 
 test('an input method that is under way is cut when the page takes over: what it had composed stays as text, and the next key starts anew', async ({ page }) => {
   await arrive(page, await write(page, [[ORDERS]]), { script: false });
-  const keys = await page.context().newCDPSession(page);
+  const keys = await chromeSession(page);
   await page.getByLabel('Note').click();
   await page.keyboard.type('ab');
   await keys.send('Input.imeSetComposition', { text: 'にほ', selectionStart: 2, selectionEnd: 2 });

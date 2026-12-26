@@ -2,6 +2,7 @@
 import type { Json } from '../src/index.js';
 import type { Counts, Rig } from './pages/rig.js';
 import { expect, test } from './support/page.js';
+import { chromeSession } from './support/engine.js';
 declare const rig: Rig;
 declare global { var stage: ReturnType<Rig['draw']>; var gone: WeakRef<Element>[] }
 
@@ -95,7 +96,7 @@ test('rows with keys that leave let go of their data and their elements, also on
     return [pressed, set.processor.activeSubscriptions()];
   }, [list(HINT), { id: 'row', component: 'Button', child: 'label', action: { event: { name: 'go', context: { id: at('id') } } } }, { id: 'label', component: 'Text', text: 'Go' }]);
   expect(seen).toEqual([100, 1]);
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   await session.send('HeapProfiler.collectGarbage');
   // The last five are on the page.
   expect(await page.evaluate(() => globalThis.gone.filter(each => each.deref()).length)).toBe(5);

@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import type { Page } from '@playwright/test';
 import type { Counts, Rig } from './pages/rig.js';
 import { expect, test } from './support/page.js';
+import { chromeSession } from './support/engine.js';
 declare const rig: Rig;
 declare global { var stage: ReturnType<Rig['draw']>; var gone: WeakRef<Element>[] }
 
@@ -43,7 +44,7 @@ const tab = async (page: Page, times: number, key = 'Tab'): Promise<string[]> =>
 };
 /** What Chrome tells a screen reader, as role and name. */
 const heard = async (page: Page): Promise<string[]> => {
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   const { nodes } = await session.send('Accessibility.getFullAXTree');
   await session.detach();
   return nodes.filter(({ ignored }) => !ignored).map(({ role, name }) => `${String(role?.value)} ${String(name?.value ?? '')}`.trim());
@@ -442,7 +443,7 @@ test('a surface that is deleted while a dialog in a dialog is open leaves nothin
   });
   expect(seen).toEqual([0, 0, 0, [], []]);
   await page.keyboard.press('Tab');
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   await expect.poll(async () => {
     await session.send('HeapProfiler.collectGarbage');
     return page.evaluate(() => globalThis.gone.filter(each => each.deref()).length);
@@ -546,7 +547,7 @@ test('no audit rule is broken while a dialog is open', async ({ page }) => {
   await draw(page, [column('root', 'modal', 'tabs'), modal('modal', 'open', 'body'), ...button('open', 'Open'), field('body'), { id: 'tabs', component: 'Tabs', tabs: [{ title: 'A', child: 'a' }, { title: 'B', child: 'a' }] }, text('a', 'a')]);
   await openByMouse(page, 'Open');
   await page.evaluate(() => { document.querySelector('main')!.setAttribute('aria-label', 'Page'); });
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   await session.send('Runtime.evaluate', { expression: readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8') });
   const audit = (): Promise<unknown> => page.evaluate(async () => {
     const { violations } = await (globalThis as unknown as { axe: { run(where: Element): Promise<{ violations: { id: string; impact: string; nodes: { html: string }[] }[] }> } }).axe.run(document.querySelector('.a2ui-surface')!);

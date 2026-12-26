@@ -1,7 +1,8 @@
 // The stylesheet of the Basic Catalog: what it promises a page, tested on the gallery under the policy of forma-server.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './support/engine.js';
 import { arrived, contrasts, openGallery, refused, send } from './support/gallery.js';
 
 test.use({ viewport: { width: 1280, height: 900 }, locale: 'en-US', timezoneId: 'UTC' });

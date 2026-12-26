@@ -20,18 +20,22 @@ const written = (page: Page): Promise<unknown> => page.evaluate(() => { rig.desc
 const shown = (page: Page): Promise<string> => page.getByLabel('When').inputValue();
 const lines = (page: Page): Promise<unknown> => page.evaluate(() => [globalThis.stage.find('input').getAttribute('aria-invalid'), ...globalThis.stage.findAll('.a2ui-date-time-input p').map(({ textContent }) => textContent)]);
 const leave = (page: Page): Promise<void> => page.getByLabel('Next').click();
+/** A day in the sentence of a browser, which is its own: Chromium and Firefox write it as the person reads it, and WebKit as the attribute has it. */
+const day = (written: string): RegExp => { const [month, date, year] = written.split('/'); return new RegExp(`${written}|${year}-${month}-${date}`); };
 /** Puts the caret in the first part of the control. */
 const enter = async (page: Page): Promise<void> => { await page.getByLabel('When').focus(); };
 
 test.use({ locale: 'en-US', timezoneId: 'Europe/Berlin' });
 
-test('an update that arrives while a person is changing one part waits until they leave', async ({ page }) => {
+test('an update that arrives while a person is changing one part waits until they leave', async ({ page, browserName }) => {
   await draw(page, { when: '2025-06-15' }, when());
   await enter(page);
   await page.keyboard.type('07');
   expect([await shown(page), await written(page)]).toEqual(['2025-07-15', '2025-07-15']);
   await data(page, '2030-01-01');
   expect(await shown(page)).toBe('2025-07-15');
+  // After two digits Chromium and Firefox are in the next part. In WebKit a person goes there.
+  if (browserName === 'webkit') await page.keyboard.press('ArrowRight');
   await page.keyboard.type('20');
   expect([await shown(page), await written(page)]).toEqual(['2025-07-20', '2025-07-20']);
   await data(page, '2030-01-01');
@@ -64,18 +68,19 @@ test('a part that is taken out leaves the other parts there, and the value keeps
   expect(await written(page)).toBe('2026-07-15T10:30:00+02:00');
 });
 
-test('a year is typed digit by digit, and only the whole one is judged, when they leave', async ({ page }) => {
+test('a year is typed digit by digit, and only the whole one is judged, when they leave', async ({ page, browserName }) => {
   await draw(page, { when: '2025-06-15' }, when({ min: '2025-01-01', max: '2025-12-31' }));
   await enter(page);
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   for (const [key, value] of [['2', '0002-06-15'], ['0', '0020-06-15'], ['2', '0202-06-15'], ['6', '2026-06-15']] as const) {
     await page.keyboard.type(key);
-    expect([await written(page), await lines(page)]).toEqual([value, [null, '', '', '']]);
+    // Firefox says nothing of a year before its fourth digit, so until then the date is the one before.
+    expect([await written(page), await lines(page)]).toEqual([browserName === 'firefox' && key !== '6' ? '2025-06-15' : value, [null, '', '', '']]);
   }
   await leave(page);
   // The sentence is the browser's own.
-  expect(await lines(page)).toEqual(['true', expect.stringContaining('12/31/2025'), '', '']);
+  expect(await lines(page)).toEqual(['true', expect.stringMatching(day('12/31/2025')), '', '']);
   await data(page, '2025-07-01');
   expect(await lines(page)).toEqual([null, '', '', '']);
 });
@@ -95,28 +100,29 @@ test('a limit that means "none" is none, also where its moment falls in the year
 
 test('a date outside the limits has the browser\'s sentence whoever set it, and the sentence names the limit of now', async ({ page }) => {
   await draw(page, { when: '2027-01-01T00:00:00Z' }, when({ ...BOTH, max: '2026-01-01T00:00:00Z' }));
-  expect(await lines(page)).toEqual(['true', expect.stringContaining('01/01/2026'), '', '']);
-  await expect(page.getByLabel('When')).toHaveAccessibleDescription(/01\/01\/2026/);
+  expect(await lines(page)).toEqual(['true', expect.stringMatching(day('01/01/2026')), '', '']);
+  await expect(page.getByLabel('When')).toHaveAccessibleDescription(day('01/01/2026'));
   await page.getByLabel('When').fill('2026-07-01T10:00');
   // While they correct it, it is seen and not read out.
-  expect(await lines(page)).toEqual(['true', '', '', expect.stringContaining('01/01/2026')]);
+  expect(await lines(page)).toEqual(['true', '', '', expect.stringMatching(day('01/01/2026'))]);
   await leave(page);
-  expect(await lines(page)).toEqual(['true', expect.stringContaining('01/01/2026'), '', '']);
+  expect(await lines(page)).toEqual(['true', expect.stringMatching(day('01/01/2026')), '', '']);
   await send(page, when({ ...BOTH, max: '2025-01-01T00:00:00Z' }));
-  expect(await lines(page)).toEqual(['true', expect.stringContaining('01/01/2025'), '', '']);
+  expect(await lines(page)).toEqual(['true', expect.stringMatching(day('01/01/2025')), '', '']);
   await send(page, when({ ...BOTH, min: '2028-01-01T00:00:00Z' }));
-  expect(await lines(page)).toEqual(['true', expect.stringContaining('01/01/2028'), '', '']);
+  expect(await lines(page)).toEqual(['true', expect.stringMatching(day('01/01/2028')), '', '']);
   await send(page, when(BOTH));
   expect(await lines(page)).toEqual([null, '', '', '']);
 });
 
 test('a value with seconds, and a time in a range over midnight, are told the limit and nothing about steps', async ({ page }) => {
   await draw(page, { when: '2025-06-15T08:00:15' }, when({ ...BOTH, max: '2025-06-01T00:00:00' }));
-  expect(await lines(page)).toEqual(['true', expect.stringContaining('06/01/2025'), '', '']);
-  // The sentence is the browser's own. Some builds write the space before PM as one that does not break.
+  expect(await lines(page)).toEqual(['true', expect.stringMatching(day('06/01/2025')), '', '']);
+  // The sentence is the browser's own. Some builds write the space before PM as one that does not break, and WebKit
+  // names only the limit that the time is on the wrong side of, as the attribute has it.
   await data(page, '12:00:15');
   await send(page, when({ enableDate: false, enableTime: true, min: '22:00', max: '06:00' }));
-  expect(await lines(page)).toEqual(['true', expect.stringMatching(/10:00\sPM.*6:00\sAM|6:00\sAM.*10:00\sPM/), '', '']);
+  expect(await lines(page)).toEqual(['true', expect.stringMatching(/10:00\sPM.*6:00\sAM|6:00\sAM.*10:00\sPM|22:00/), '', '']);
   await data(page, '23:00:15');
   expect(await lines(page)).toEqual([null, '', '', '']);
 });

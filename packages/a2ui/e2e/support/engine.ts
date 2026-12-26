@@ -1,0 +1,53 @@
+// What a test needs so that it asks the same of Chromium, Firefox and WebKit. docs/design/agent-ui/CONFORMANCE.md,
+// "Three engines", says which test runs where.
+import { test as base, type CDPSession, type Locator, type Page } from '@playwright/test';
+
+export const test = base.extend({
+  page: async ({ page, browserName }, use) => {
+    // On macOS the Tab key of Safari goes to fields only, and Option with Tab to every control: a setting of the
+    // person's. A test's Tab is the key that goes to every control.
+    if (browserName === 'webkit' && process.platform === 'darwin') {
+      const press = page.keyboard.press.bind(page.keyboard);
+      page.keyboard.press = (key, options) => press(/^(Shift\+)?Tab$/.test(key) ? `Alt+${key}` : key, options);
+    }
+    await use(page);
+    // WebKit takes no charset from the Content-Type of an answer that a test gives, so the document has to name it.
+    // Read as Latin-1, a text outside ASCII is another text, and core refuses to take such a surface over (FORMA-618).
+    if (!page.isClosed() && page.url().startsWith('http')) base.expect(await page.evaluate(() => document.characterSet), 'the document of a test says that it is UTF-8').toBe('UTF-8');
+  },
+});
+export { expect } from '@playwright/test';
+
+/**
+ * What WebKit and Firefox write to the console by themselves when a film or a sound is not there. Chromium writes
+ * nothing for one, so a test that leaves media out on purpose must not count these lines as a problem of the page.
+ */
+export const isOwnWordForMissingMedia = (text: string): boolean => /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$|HTTP load failed with status 404\. Load of media resource/.test(text);
+
+/** Whether this is the engine whose own protocol a test can speak: see `chromeSession`. */
+export const isChromium = (page: Page): boolean => page.context().browser()?.browserType().name() === 'chromium';
+
+/**
+ * Whether a button, a box or a slider that is pressed with the mouse has the focus then. In Safari on macOS it has
+ * not: the system gives the focus to fields only.
+ */
+export const pressGivesFocus = (browserName: string): boolean => !(browserName === 'webkit' && process.platform === 'darwin');
+
+/**
+ * A press with the mouse, for a test that goes on with the keyboard. Where the browser gave the control no focus
+ * (Safari on macOS, and Firefox there for a slider), a person gets to it with the Tab key, and the test stands there at once.
+ */
+export async function pressAndStay(control: Locator): Promise<void> {
+  await control.click();
+  if (!(await control.evaluate(element => element === document.activeElement))) await control.focus();
+}
+
+/**
+ * A session of Chrome's own protocol, for what no page can ask a browser: what a screen reader is told, an input
+ * method in the middle of a word, a memory that is collected now, a slower processor. Firefox and WebKit have no such
+ * protocol, so there the test ends at this call and counts as skipped.
+ */
+export async function chromeSession(page: Page): Promise<CDPSession> {
+  test.skip(page.context().browser()?.browserType().name() !== 'chromium', "needs Chrome's own protocol, which Firefox and WebKit do not have");
+  return page.context().newCDPSession(page);
+}

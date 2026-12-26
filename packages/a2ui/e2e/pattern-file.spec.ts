@@ -113,7 +113,7 @@ test.describe('what reads a pattern', () => {
     const asked: string[] = [];
     await page.route(`${HERE}/app/**`, async route => {
       const name = new URL(route.request().url()).pathname.replace('/app/', '');
-      if (name === '') return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'content-security-policy': policy }, body: `<!doctype html><html lang="en"><title>A2UI</title><body><main>${surfaces}</main><script type="module"${nonce && ` nonce="${nonce}"`} src="/app/main.js"></script>` });
+      if (name === '') return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'content-security-policy': policy }, body: `<!doctype html><html lang="en"><meta charset="utf-8"><title>A2UI</title><body><main>${surfaces}</main><script type="module"${nonce && ` nonce="${nonce}"`} src="/app/main.js"></script>` });
       if (name !== 'main.js') asked.push(name.split('-')[0]!);
       if (name.startsWith('regex')) {
         if (coming === 'never') return route.fulfill({ status: 404, body: '' });

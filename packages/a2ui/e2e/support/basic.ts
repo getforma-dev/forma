@@ -2,6 +2,7 @@
 // what a screen reader is told of a component by its role and its name.
 import type { Page, Route } from '@playwright/test';
 import type { Rig } from '../pages/rig.js';
+import { chromeSession } from './engine.js';
 declare global { var stage: ReturnType<Rig['draw']>; var written: unknown[] }
 
 /** A picture of 8 by 4 points. */
@@ -60,7 +61,7 @@ export const written = (page: Page): Promise<unknown[]> => page.evaluate(() => g
 
 /** All that Chrome tells a screen reader of the page. */
 async function told(page: Page) {
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   const { nodes } = await session.send('Accessibility.getFullAXTree');
   await session.detach();
   return nodes.filter(({ ignored }) => !ignored);

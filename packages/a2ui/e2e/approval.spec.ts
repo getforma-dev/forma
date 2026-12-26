@@ -1,5 +1,6 @@
 // The form for a question of the agent, as a person uses it: with a keyboard, with a screen reader and on a small screen.
-import { expect, test as plain, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test as plain } from './support/engine.js';
 import type { Approval } from './pages/approval.js';
 import { audit, reading, toldOf } from './support/accessibility.js';
 import { open } from './support/page.js';

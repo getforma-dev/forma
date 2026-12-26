@@ -2,7 +2,8 @@
 // Then what the tests of the Basic Catalog do on it again and again: draw, send, and read what came of it.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { test as base, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { isOwnWordForMissingMedia, test as base } from './engine.js';
 import { formaClientPlugin } from '@getforma/compiler';
 import { build } from 'esbuild';
 import type { Rig } from '../pages/rig.js';
@@ -44,12 +45,13 @@ function script(name: string, mode: Mode): Promise<string> {
 export async function open(page: Page, name: string, problems: string[], mode: Mode = 'production', media = ''): Promise<void> {
   const body = await script(name, mode);
   page.on('pageerror', error => problems.push(`uncaught: ${error.message}`));
-  page.on('console', message => { if (message.type() === 'error' || message.type() === 'warning') problems.push(`console: ${message.text()}`); });
+  page.on('console', message => { if ((message.type() === 'error' || message.type() === 'warning') && !isOwnWordForMissingMedia(message.text())) problems.push(`console: ${message.text()}`); });
   // For the windows that the page opens too.
   await page.context().route('**/*', route => {
-    const { origin, pathname } = new URL(route.request().url());
+    const { origin, pathname, protocol } = new URL(route.request().url());
+    if (protocol === 'blob:') return route.continue();
     if (origin !== HERE) return route.fulfill({ contentType: 'text/html', body: '' });
-    if (pathname === '/') return route.fulfill({ contentType: 'text/html', headers: { 'content-security-policy': POLICY + (media && `; img-src ${media}; media-src ${media}`) }, body: '<!doctype html><html lang="en"><title>A2UI</title><body><script type="module" src="/page.js"></script>' });
+    if (pathname === '/') return route.fulfill({ contentType: 'text/html', headers: { 'content-security-policy': POLICY + (media && `; img-src ${media}; media-src ${media}`) }, body: '<!doctype html><html lang="en"><meta charset="utf-8"><title>A2UI</title><body><script type="module" src="/page.js"></script>' });
     if (pathname === '/page.js') return route.fulfill({ contentType: 'text/javascript', body });
     // The published stylesheet, for a page that links it.
     if (pathname === '/basic.css') return route.fulfill({ contentType: 'text/css', body: readFileSync(resolve(PACKAGE, 'dist/basic.css')) });
@@ -69,7 +71,7 @@ export const test = base.extend<{ problems: string[]; mode: Mode; media: string;
     base.expect(problems).toEqual([]);
   }, { auto: true }],
 });
-export { expect } from '@playwright/test';
+export { expect } from './engine.js';
 
 /** The first of the two packages in this folder whose published files are older than their source. */
 export function staleIn(packages: string): string | undefined {

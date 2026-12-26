@@ -3,7 +3,8 @@
 // gallery.pixels.ts, for the machine that made them.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './support/engine.js';
 import { COMPONENTS, RENDERER, SURFACES, arrived, contrasts, openGallery, pageOf, refused, reports, send } from './support/gallery.js';
 
 interface Entry { id: string; group: string; page: string; state: string; direction?: string; opened?: boolean }

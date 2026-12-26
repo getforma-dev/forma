@@ -1,6 +1,7 @@
 // A surface that goes takes everything with it.
 import type { Rig } from './pages/rig.js';
 import { expect, test } from './support/page.js';
+import { chromeSession } from './support/engine.js';
 declare const rig: Rig;
 declare global { var gone: WeakRef<Element>[]; var kept: ReturnType<Rig['draw']>[] }
 
@@ -71,7 +72,7 @@ for (const end of ENDS) test(`no listener or effect is left after teardown: ${en
   });
 
   // And nothing on the page remembers the elements.
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   await session.send('HeapProfiler.collectGarbage');
   expect(await page.evaluate(() => globalThis.gone.map(each => each.deref()?.nodeName ?? null))).toEqual([null, null]);
 });
@@ -90,7 +91,7 @@ test('rows that leave let go of their data, and their elements, while the surfac
     return steps;
   });
   expect(seen).toEqual([101, 2, 0]);
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   await session.send('HeapProfiler.collectGarbage');
   expect(await page.evaluate(() => globalThis.gone.filter(each => each.deref()).length)).toBe(0);
 });
@@ -117,7 +118,7 @@ test('a child that the agent no longer names is let go of while the surface live
     set.send(messages.components([{ id: 'root', component: 'Column', children: ['card', 'press', 'stays'] }, { id: 'card', component: 'Card', child: 'new' }, { id: 'press', component: 'Button', child: 'new', action: { event: { name: 'go' } } }, text('new')]));
   });
   expect(await page.locator('[data-a2ui-id]').evaluateAll(all => all.map(each => each.getAttribute('data-a2ui-id')))).toEqual(['root', 'card', 'new', 'press', 'new', 'stays']);
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   await expect.poll(async () => {
     await session.send('HeapProfiler.collectGarbage');
     return page.evaluate(() => globalThis.gone.filter(each => each.deref()).length);
@@ -141,7 +142,7 @@ test('the last surface of a page is let go of when it is deleted, with what was 
     set!.send(rig.messages.components([{ id: 'root', component: 'Text', text: 'x' }]));
   });
   await page.evaluate(() => { globalThis.kept[0]!.send(rig.messages.remove()); });
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   await expect.poll(async () => {
     await session.send('HeapProfiler.collectGarbage');
     return page.evaluate(() => globalThis.gone.filter(each => each.deref()).length);

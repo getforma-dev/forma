@@ -2,15 +2,23 @@
 // forma-server sends: the application in served-page/, built by its own build and served by its own server. The
 // browser gets everything from that server. Where a test needs a document that a server would not write, it changes
 // the response on its way.
+//
+// `FORMA_BROWSER` names the engine: chromium (the default), firefox or webkit. Every page of every test is heard for
+// what the policy refuses and for the Trusted Types policies that are made on it, and the last test holds both lists.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { chromium } from '@playwright/test';
+import * as engines from '@playwright/test';
 import { SERVED, startServer } from './server.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const ENGINE = process.env.FORMA_BROWSER ?? 'chromium';
+if (!['chromium', 'firefox', 'webkit'].includes(ENGINE)) throw new Error(`FORMA_BROWSER is chromium, firefox or webkit, and not ${ENGINE}`);
+const engine = engines[ENGINE];
+/** What the policy of the server refused on any page of this file, and each Trusted Types policy that a page made. */
+const heard = { refused: [], policies: [] };
 let server;
 let browser;
 before(async () => {
@@ -18,19 +26,35 @@ before(async () => {
   const run = (command, args) => execFileSync(command, args, { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] });
   run('npm', ['run', 'build', '-w', 'packages/compiler', '-w', 'packages/build']);
   run(process.execPath, ['e2e/agent-ui/served-page/build.mjs']);
-  const channel = process.env.FORMA_BROWSER_CHANNEL ?? (existsSync(chromium.executablePath()) ? undefined : 'chrome');
-  [server, browser] = await Promise.all([startServer(SERVED), chromium.launch({ channel })]);
+  // An installed Chrome stands in for a Chromium that Playwright has not installed. The other two have no stand-in.
+  const channel = ENGINE === 'chromium' ? process.env.FORMA_BROWSER_CHANNEL ?? (existsSync(engine.executablePath()) ? undefined : 'chrome') : undefined;
+  [server, browser] = await Promise.all([startServer(SERVED), engine.launch({ channel })]);
 });
 after(async () => {
   await browser?.close();
   await server?.stop();
 });
 
+/**
+ * What WebKit says on every page of a debug build of forma-server: such a build sends the Trusted Types policy a second
+ * time, to report only and to nobody (`report_only_policy` in crates/forma-server/src/csp.rs). A release build does not.
+ */
+const OF_A_DEBUG_BUILD = /was delivered in report-only mode, but does not specify a 'report-to'/;
+
 let visitors = 0;
 /** A person with a browser of their own. `scripts: false` is one who has them turned off. `at` is another server than the one of most tests. */
-async function visitor({ scripts = true, name = `person-${++visitors}`, at: { origin } = server } = {}) {
+async function visitor({ scripts = true, name = `person-${++visitors}`, at: { origin } = server, hears = heard } = {}) {
   const context = await browser.newContext({ javaScriptEnabled: scripts });
   await context.addCookies([{ name: 'visitor', value: name, url: origin }]);
+  // The collector, before any script of the page: the browser's own event for a refusal, also of a policy that only
+  // reports, and the one function that makes a Trusted Types policy.
+  await context.exposeBinding('formaHeard', (_source, list, what) => { hears[list].push(what); });
+  await context.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', ({ disposition, effectiveDirective, blockedURI }) => window.formaHeard('refused', `${disposition} ${effectiveDirective} ${blockedURI}`));
+    const { trustedTypes } = window;
+    const make = trustedTypes.createPolicy.bind(trustedTypes);
+    trustedTypes.createPolicy = (name, rules) => { window.formaHeard('policies', name); return make(name, rules); };
+  });
   // Before any script of the page: the nodes of the surface as the server wrote them.
   await context.addInitScript(() => {
     document.addEventListener('readystatechange', () => {
@@ -45,7 +69,7 @@ async function visitor({ scripts = true, name = `person-${++visitors}`, at: { or
   async function open({ change, agent, isWhole = true } = {}) {
     const page = await context.newPage();
     page.on('pageerror', error => problems.push(error.message));
-    page.on('console', message => { if (message.type() === 'error') problems.push(message.text()); });
+    page.on('console', message => { if (message.type() === 'error' && !OF_A_DEBUG_BUILD.test(message.text())) problems.push(message.text()); });
     const responses = [];
     if (change) await page.route('**/list', async route => {
       const response = await route.fetch();
@@ -90,6 +114,8 @@ async function visitor({ scripts = true, name = `person-${++visitors}`, at: { or
 }
 
 const TAKEN_OVER = [{ surfaceId: 'shopping', refusal: null }];
+/** The Trusted Types policies that `@getforma/core` makes on a page of this application. The policy of the server names them. */
+const OF_CORE = [];
 
 test('with scripts off, the first response shows the list, and it is stored nowhere', async () => {
   const writer = await visitor({ name: 'reads-without-scripts' });
@@ -593,6 +619,30 @@ test('a page that one person left open cannot put their list into the list of th
   assert.deepEqual(await back.rows(), ['A secret']);
   assert.equal(await thread(back), await thread(left));
   await alice.context.close();
+});
+
+test('the collector hears a script that the policy refuses, and a Trusted Types policy whose name is not on the list', async () => {
+  const hears = { refused: [], policies: [] };
+  const person = await visitor({ hears });
+  const tab = await person.open({ change: html => { const changed = html.replace('<body', '<script>window.ran = true</script><body'); assert.notEqual(changed, html); return changed; } });
+  assert.equal(await tab.page.evaluate(() => window.ran), undefined, 'the script without the nonce did not run');
+  const made = await tab.page.evaluate(() => { try { window.trustedTypes.createPolicy('a2ui', { createHTML: text => text }); return 'made'; } catch { return 'refused'; } });
+  assert.equal(made, 'refused');
+  // What the page said has arrived by the time it answers again.
+  await tab.page.evaluate(() => undefined);
+  // The policy that is enforced, and the one that only reports, which a debug build of the server sends beside it.
+  assert.deepEqual(hears.refused.toSorted(), ['enforce script-src-elem inline', 'enforce trusted-types trusted-types-policy', 'report trusted-types trusted-types-policy']);
+  assert.deepEqual(hears.policies, [...OF_CORE, 'a2ui']);
+  // The page works all the same: nothing of it was refused.
+  assert.deepEqual(await tab.served(), TAKEN_OVER);
+  await person.context.close();
+});
+
+test('no page of these tests did what the policy of forma-server refuses, and the packages made no Trusted Types policy', () => {
+  assert(visitors > 15, `${visitors} people: this test is the last one of the file`);
+  assert.deepEqual(heard.refused, []);
+  // Core makes its own, which the policy names. Each page of a person with scripts made it once, and nothing else.
+  assert.deepEqual([...new Set(heard.policies)], OF_CORE);
 });
 
 test('the tests of the server pass, which are about a stored list that this version cannot read, a page that is loaded in the middle of a run, a state that a page sends, and how much a list holds', () => {

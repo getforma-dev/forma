@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test';
 import { at, data, draw, expect, model, reports, send, test, type Body } from './support/page.js';
 import { spoken, watch, written } from './support/basic.js';
+import { pressAndStay } from './support/engine.js';
 
 const options = (...values: string[]): Body[] => values.map(value => ({ value, label: value.toUpperCase() }));
 const picker = (more: Body = {}): Body => ({ id: 'root', component: 'ChoicePicker', label: 'Fruit', value: at('/fruit'), options: options('apple', 'pear', 'plum'), ...more });
@@ -11,7 +12,7 @@ const seen = (page: Page): Promise<string[]> => page.evaluate(() => [...document
 
 test('options that change while the person is on one: the choice and the focus stay, and a chosen one that leaves is still chosen when it is back', async ({ page }) => {
   await draw(page, [several()], { fruit: ['pear'] });
-  await page.getByLabel('PLUM').click();
+  await pressAndStay(page.getByLabel('PLUM'));
   await send(page, several({ options: options('plum', 'fig', 'pear', 'apple') }));
   expect(await seen(page)).toEqual(['PLUM*', 'FIG', 'PEAR*', 'APPLE']);
   await expect(page.getByLabel('PLUM')).toBeFocused();
@@ -20,7 +21,7 @@ test('options that change while the person is on one: the choice and the focus s
   expect(await seen(page)).toEqual(['Pflaume*', 'FIG']);
   await expect(page.getByLabel('Pflaume')).toBeFocused();
   // The one that is not shown is not lost when another is pressed.
-  await page.getByLabel('FIG').click();
+  await pressAndStay(page.getByLabel('FIG'));
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Space');
   expect(await model(page)).toEqual({ fruit: ['pear', 'fig'], name: 'Pflaume' });
@@ -33,6 +34,7 @@ test('one of a list: a group of radio buttons with one stop for the Tab key, and
   await watch(page, '/fruit');
   const [first, second] = [page.getByRole('radiogroup', { name: 'Fruit' }), page.getByRole('radiogroup', { name: 'Second' })];
   await first.getByText('APPLE').click();
+  await first.getByRole('radio', { name: 'APPLE' }).focus();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');

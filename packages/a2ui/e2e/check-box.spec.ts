@@ -26,7 +26,7 @@ test('a press on the box, a press on its words and the Space key each write once
   await draw(page, FORM);
   await watch(page, '/agreed');
   const box = page.getByRole('checkbox');
-  const ways = [() => box.click(), () => page.getByText('I agree').click(), () => page.keyboard.press('Space'), () => page.getByText('I agree').dblclick()];
+  const ways = [() => box.click(), async () => { await page.getByText('I agree').click(); await box.focus(); }, () => page.keyboard.press('Space'), () => page.getByText('I agree').dblclick()];
   const steps: unknown[] = [];
   for (const press of ways) {
     await press();

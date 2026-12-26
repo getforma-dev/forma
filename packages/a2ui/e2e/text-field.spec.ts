@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test';
 import type { Rig } from './pages/rig.js';
 import { expect, test } from './support/page.js';
+import { chromeSession } from './support/engine.js';
 declare const rig: Rig;
 declare global { var stage: ReturnType<Rig['draw']>; var heard: string[] }
 
@@ -126,7 +127,7 @@ for (const variant of ['shortText', 'longText', 'number', 'obscured']) test.desc
   // An input method does not compose in a password.
   if (variant !== 'obscured') test('in the middle of a composition', async ({ page }) => {
     await start(page);
-    const session = await page.context().newCDPSession(page);
+    const session = await chromeSession(page);
     await session.send('Input.imeSetComposition', { text: 'に', selectionStart: 1, selectionEnd: 1 });
     await data(page, '/one', '77');
     await session.send('Input.imeSetComposition', { text: 'にほ', selectionStart: 2, selectionEnd: 2 });

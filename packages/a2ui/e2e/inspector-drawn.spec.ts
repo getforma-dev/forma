@@ -1,5 +1,5 @@
 // The inspector beside a page that a server drew: a surface that was taken over is shown like one that the page drew.
-import { expect, test as base } from '@playwright/test';
+import { expect, test as base } from './support/engine.js';
 import type { inspect as Inspect } from '../src/inspector.js';
 import type { Rig } from './pages/rig.js';
 import { open } from './support/page.js';

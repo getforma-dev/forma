@@ -2,7 +2,8 @@
 // the same with it and without it.
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { test as base, type Download, type Locator, type Page } from '@playwright/test';
+import type { Download, Locator, Page } from '@playwright/test';
+import { chromeSession, test as base } from './support/engine.js';
 import type { AxeResults } from 'axe-core';
 import type { Bench } from './pages/inspector.js';
 import { ENTRIES } from './support/gallery.js';
@@ -482,7 +483,7 @@ test('holds on to no surface and no run that is gone, and leaves nothing after a
     desk.reports.length = 0;
     await new Promise(resolve => setTimeout(resolve, 500));
   });
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   const collect = async (): Promise<Record<string, number>> => {
     await session.send('HeapProfiler.collectGarbage');
     const { metrics } = await session.send('Performance.getMetrics');
@@ -603,7 +604,7 @@ for (const colorScheme of ['light', 'dark'] as const) test(`can be used with the
   await page.keyboard.press('Enter');
   await expect(page.getByRole('tab', { name: 'Problems (1)' })).toBeFocused();
   const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   await session.send('Runtime.evaluate', { expression: `${axe}; 0` });
   const seen: string[] = [];
   for (let index = 0; index < 7; index += 1) {

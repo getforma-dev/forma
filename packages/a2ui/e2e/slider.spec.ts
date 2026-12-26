@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test';
 import { at, data, draw, expect, model, reports, send, test, text, type Body } from './support/page.js';
 import { spoken, watch, written } from './support/basic.js';
+import { pressGivesFocus } from './support/engine.js';
 
 const slider = (more: Body = {}): Body => ({ id: 'level', component: 'Slider', label: 'Level', max: 100, value: at('/level'), ...more });
 const start = (page: Page, more: Body = {}, level: unknown = 0): Promise<void> => draw(page, [{ id: 'root', component: 'Column', children: ['level', 'copy'] }, slider(more), text('copy', at('/level'))], { level });
@@ -52,6 +53,8 @@ test('without steps the numbers are short, and both ends are reached', async ({ 
   const move = await hold(page);
   for (let part = 0; part < 1; part += 0.09) await move(part);
   await page.mouse.up();
+  // Where a slider that was moved with the mouse has no focus, a person goes to it first.
+  await page.getByRole('slider').focus();
   await page.keyboard.press('End');
   await page.keyboard.press('Home');
   const numbers = await written(page) as number[];
@@ -113,7 +116,7 @@ test('its rule is said with the slider and beside it', async ({ page }) => {
   await expect(page.locator('.a2ui-error[aria-live=polite]')).toHaveText('');
 });
 
-test('without a number it says so, to a stylesheet and to a reader, and a press where it stands writes that number', async ({ page }) => {
+test('without a number it says so, to a stylesheet and to a reader, and a press where it stands writes that number', async ({ page, browserName }) => {
   await start(page, { steps: 10 }, null);
   await watch(page, '/level');
   const [level, target] = [page.locator('.a2ui-slider'), page.getByRole('slider', { name: 'Level' })];
@@ -122,7 +125,8 @@ test('without a number it says so, to a stylesheet and to a reader, and a press 
   expect(await said()).toEqual(['true', '\u2013', '']);
   // A press on the label gives it the focus, and is no choice of a number.
   await page.locator('.a2ui-slider label span').click();
-  await expect(target).toBeFocused();
+  // In Safari on macOS a slider gets no focus from a press, nor from one on its label.
+  if (pressGivesFocus(browserName)) await expect(target).toBeFocused();
   expect(await written(page)).toEqual([]);
   await target.click();
   expect([await written(page), await said()]).toEqual([[50], [null, '50', '50']]);
