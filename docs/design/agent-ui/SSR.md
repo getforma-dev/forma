@@ -76,7 +76,7 @@ A `button` or a `span` moves nothing by itself: HTML's rules for authors allow n
 |---|---|---|
 | The language | The page's `locale` option, else the document's `lang`. The server draws with one language and writes it in the block. FORMA-512 writes the same in `<html lang>`, which `forma-server` fixes to `en` today | F |
 | The time zone | The page's `timeZone` option. Without one, a date is shown as it is written (S). The server draws with the same choice and writes it in the block | S, F |
-| The direction of the text | The application's. No call writes it: an Arabic surface has `lang="ar"` and stands at the left. Write `dir` on an element of the page around the place, and the surface follows it, on the server and in the page | F |
+| The direction of the text | The application's. No language sets it: without a word of the application an Arabic surface has `lang="ar"` and stands at the left. `RenderCtx::with_dir("rtl")` of `forma-server` writes `<html dir>` (FORMA-596). For a part of a page write `dir` on an element around the place. The surface follows either, on the server and in the page | F |
 | The clock | Nothing that is drawn reads it. Only the `timestamp` of an action does | F |
 | Where media may come from | `mediaOrigins`. A browser loads an image while it reads the HTML, before any code of the page runs. So the server's list is the only check at that time, and it has no default (AS-11). The page's list starts as its own origin, so a server whose page sets none names the application's public origin. A complete address is written only in a form that every browser reads as it stands: printable ASCII, a host of letters, digits, hyphens and dots that is no number, a path without `.` and `..` parts. A relative address continues the address of the page, which the application gives as `Page::address`. Without it a relative address is left out. What the server leaves out for the form of the address, such as `/shop/../a.png`, the page leaves out too while it takes over. If its own list allows the address, it writes it afterwards (D50 in [ARCHITECTURE.md](ARCHITECTURE.md)) | F |
 | The browser's own language data | Cannot be known. Section 3 | F |
@@ -538,7 +538,7 @@ impl PageSurfaces { pub fn of_thread(thread: &Thread) -> Self; pub fn keep_in(&s
 // crates/forma-ag-ui/src/store.rs: two functions become public
 impl Thread { pub fn keep(&mut self, name: &str, value: Value); pub fn is_cut(&self) -> bool; }   // as `Run::keep`, outside a run; and whether the page has to ask for the rest (4.4)
 // crates/forma-server/src/render.rs (FORMA-512): added, and a page that names neither keeps every byte
-impl RenderCtx { pub fn with_place(self, name: impl Into<String>, html: RawHtml) -> Self; pub fn with_lang(self, lang: impl Into<String>) -> Self; pub fn lang(&self) -> Option<&str>; }
+impl RenderCtx { pub fn with_place(self, name: impl Into<String>, html: RawHtml) -> Self; pub fn with_lang(self, lang: impl Into<String>) -> Self; pub fn lang(&self) -> Option<&str>; pub fn with_dir(self, dir: impl Into<String>) -> Self; }
 // RenderError gains Place { route, place, message }, `RENDER-106`: a page that does not have the place once, as one empty div outside every island, is not sent
 ```
 
