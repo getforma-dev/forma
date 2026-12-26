@@ -251,7 +251,7 @@ Every browser test of the agent UI runs in Chromium, Firefox and WebKit (FORMA-5
 
 A pull request runs everything in Chromium. Beside that the job `agent-ui-engines` runs, in Firefox and in WebKit, what can differ between engines: the files that say "yes", which are the takeover, the focus and the keyboard, dialogs, dates and numbers, text in fields, media, streams, the policy and the look from right to left. It runs on macOS, where WebKit is the engine of Safari. `scripts/agent-ui-engines.test.mjs` holds this table to the files that are there and to the job.
 
-| File | Every pull request, in Firefox and WebKit | About | Tests that end at Chrome's protocol |
+| File | Every pull request, in Firefox and WebKit | About | Tests that end early in Firefox |
 |---|---|---|---|
 | `packages/a2ui/e2e/accessibility.spec.ts` | no | What a person hears and reaches with a keyboard | 13 |
 | `packages/a2ui/e2e/actions.spec.ts` | no | An action and the gesture that it came from |  |
@@ -300,11 +300,19 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui-data/e2e/table.spec.ts` | yes | Table and Figure of Forma Data | |
 | `e2e/agent-ui/served.test.mjs` | yes | The application that `forma-server` answers, under its policy | |
 
-**ENGINES-TIMES**
+Measured on an Apple M-series, two tests at once (2026-12-26):
+
+| What | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| All of `packages/a2ui`: tests, of them ended early, time | 784 with the development build's, 0, 5.7 min | 731, 83, 9.3 min | 731, 86, 7.3 min |
+| The files that say "yes": tests, of them ended early, time | | 323, 22, 3.0 min | 323, 25, 2.1 min |
+| `packages/a2ui-data` | 17 tests, 11 s | 17, 11 s | 17, 11 s |
+| The served example, without the server's own tests | 21 tests, 28 s | 21, 52 s | 21, 44 s |
+| The three steps of the job `agent-ui-engines` together | | 4.1 min | 3.0 min |
 
 ### A test that does not run to its end
 
-A test ends early in Firefox and WebKit, and counts as skipped, where it needs something that only Chromium gives a test. The last column above counts them: ENGINES-ENDS of ENGINES-ALL in each of the two.
+A test ends early in Firefox and WebKit, and counts as skipped, where it needs something that only Chromium gives a test. The last column above counts them for Firefox: 83 of 731 tests. In WebKit three more end early, for the last two rows here.
 
 | Why | Where | In |
 |---|---|---|
@@ -318,15 +326,15 @@ A test ends early in Firefox and WebKit, and counts as skipped, where it needs s
 
 | Claim | Chromium | Firefox | WebKit |
 |---|---|---|---|
-| G5, the same HTML, and taken over with no node gone and each write explained | All 515 surfaces | All 515 | ENGINES-G5-WEBKIT |
-| G5, the same afterwards: every element with its attributes, its texts, the state of a field, its place and its size | All 515 | All 515 | ENGINES-G5-WEBKIT-AFTER |
+| G5, the same HTML, and taken over with no node gone and each write explained | All 515 surfaces | All 515 | All 515 |
+| G5, the same afterwards: every element with its attributes, its texts, the state of a field, its place and its size | All 515 | All 515 | All 515 |
 | G5, the same afterwards: what a screen reader is told | Yes | No: only Chrome says it to a test | No |
 | G5, what moves when the page takes over | Yes | No: only Chromium keeps that count | No |
-| G5, the faults that are put in and found | 710, 762 and 222 | The same numbers, without another name for a reader | ENGINES-G5-FAULTS |
+| G5, the faults that are put in and found | 710, 762 and 222 | The same numbers, without another name for a reader | The same |
 | The policy of `forma-server`: nothing refused, and no Trusted Types policy made by the packages | Yes | Yes | Yes |
 | Upstream's cases for a renderer (G3) | All | All but the 8 that ask what a screen reader is told, and their 8 counterparts | The same |
 
-- A picture without an address gets one size on both sides of the third comparison in every engine (above). In Firefox and WebKit a picture whose address failed gets it too: where its place is as wide as what is in it, it is as wide as its description was at that moment, and the server's document has none yet. In Chromium those are compared as they are.
+- A picture without an address gets one size on both sides of the third comparison in every engine (above). In Firefox and WebKit a picture whose address failed gets it too, and so does a picture of an own component, which says nothing of whether it is there: where its place is as large as what is in it, such a picture is as large as its description was at that moment, and the server's document has none yet. Without that, 1 of the 240 random surfaces differed in Firefox and 2 in WebKit, each by a few pixels around such a picture. In Chromium those are compared as they are.
 - WebKit has no `overflow-clip-margin`. It keeps the word in the text of the style attribute that a server wrote, and leaves it out of what a page sets: the same box, written in two ways, and no difference for the third comparison.
 - All three engines enforce Trusted Types and tell a page of each refusal. The collector of `policy.spec.ts` and of `served.test.mjs` is the browser's own event, and each has a test that makes it speak.
 
@@ -350,6 +358,7 @@ Each of these is what a browser does by itself. None is worked around, and each 
 | Firefox | Before the page has taken over, an arrow key moves a served slider without steps by a whole number. Afterwards by a hundredth of its range, as in the others | Its own step for such a slider |
 | Firefox | In a forced palette a colour that is mixed from the palette's text and page stays the mix. Chromium paints the text colour | Its own rule for system colours |
 | Firefox | From the last field of a page the Tab key leaves the page. The field is not left by that, so what is wrong with it is not said at that moment | Where its Tab key goes |
+| WebKit | From right to left the shade that shows that a table of Forma Data has more to the side stands at the wrong end: where nothing more is, and not where there is more. `packages/a2ui-data/e2e/table.spec.ts` leaves that look out in WebKit | It holds a background that scrolls with what is in a box (`background-attachment: local`) to the wrong end of a box from right to left |
 | Firefox, WebKit | A page is not told that a field with the focus was taken off it, so a page that moves the focus when it hears of the loss moves nothing. The person is in the field that came again | Only Chromium sends that event |
 | All | A dark page has the browser's own colours where the stylesheet names none: `#121212`, `#1c1b22` and `#1e1e1e` | System colours |
 
