@@ -359,6 +359,7 @@ Each of these is what a browser does by itself. None is worked around, and each 
 | WebKit | A player without a sound is no stop for the Tab key | Its own player |
 | WebKit | Under a policy that lets no element have a style attribute, the console says that a part of its own `<select>` was refused. The inspector has one. A page of `forma-server` allows such attributes | It holds its own control to the page's policy |
 | WebKit | A component of an own catalog whose view gives thousands of radio buttons a `name` is slow to build: one with 10,000 of them takes 4.2 seconds, where Chromium takes 1.3 and Firefox 0.5. One with 1,000 takes 0.09, as in the others. The ChoicePicker of the Basic Catalog takes as long as in the others: "A radio button with a name, outside the document" below | Outside a document it looks at every node around such a button, each time the button or something that holds it is put into something else. A view puts its own list together with the names that it gives |
+| WebKit | A surface with thousands of radio buttons is slow to leave the page when it is deleted, or when its root becomes another component: 11 to 13 seconds for 10,000 buttons among 9,996 rows, where Chromium and Firefox take 0.2. Rows that leave the data take 0.3 | The same look at every node around a radio button with a name, when the buttons leave the document in one piece. Not worked around: "A radio button with a name, outside the document" below |
 | WebKit | Once the browser has shown its own message about a field, as it does for a form that is sent with a wrong value, a group of thousands of radio buttons is slow in every page after that: 1,000 take a second, 2,000 nine, and 3,000 half a minute, in a plain page. Chromium and Firefox take 1 to 4 ms. "A group of radio buttons after WebKit's own message" below | Its own, and not worked around: how the buttons come into the group makes no difference. `bounds.spec.ts` has a browser of its own for it |
 | Firefox | A year says nothing before its fourth digit: until then the date is the one before | Its own control |
 | Firefox | A text area that was scrolled away from its caret stands at the caret again after the page took over or the agent painted the surface again. Putting it back would need a second write a frame later, which `./adopt` has no room for | It brings a selection into view when a page sets it |
@@ -413,6 +414,17 @@ The time to draw, in seconds, from the message to the next turn of the page, scr
 | One component of 10,000 radio buttons, no rows | 1.3 | 0.5 | 4.2 | 23.8 |
 
 What is left is the second row, and the row of WebKit in the table of differences: a view puts its own list together with the names that it gives, and that grows with the square of its buttons. With 1,000 the component takes 0.09 seconds, and 0.07 in Chromium. The view can give its buttons a `ref` that does what `nameLater` does. The package exports none.
+
+**On the way off the page** nothing is changed, and WebKit looks once more: by then the buttons have their names, and a surface, or a part of one, leaves the document in one piece. Seconds for the first list of the table above to leave, one run each:
+
+| The list leaves because | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| its surface is deleted | 0.13 | 0.16 | 12.7 |
+| its view is disposed | 0.10 | 0.17 | 12.8 |
+| its root is sent as another component | 0.13 | 0.17 | 10.8 |
+| the rows leave the data | 0.19 | 0.17 | 0.3 |
+
+Before FORMA-630 the first and the third took 11.6 seconds in WebKit. The way around it is the same: the names are taken away before a part leaves, in the frame when a view ends and in the kernel for each instance that leaves. It is not built. The names had 60 bytes gzip to cost, and cost 51.
 
 ### A group of radio buttons after WebKit's own message
 
