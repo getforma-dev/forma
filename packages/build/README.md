@@ -348,8 +348,9 @@ remain the class ceilings below.
 
 | Class | Which routes | Forma's code | All of the route's JavaScript |
 |---|---|---|---|
-| `no-interactive-region` | A server-rendered page with no island, or a route that lists no script | none | none (a service worker counted) |
+| `no-interactive-region` | A server-rendered page with no island and no script of its own, or a route that lists no script | none | none (a service worker counted) |
 | `islands` | A server-rendered page with islands | 28,420 B | 75 KiB (76,800 B), 365 KiB for a canvas |
+| `page-script` | A server-rendered page with no island, whose route names [scripts of its own](#the-script-of-a-page-without-an-island) | 28,420 B | as `islands` |
 | `navigation-group` | A compiler-checked native owner in an explicitly built closed group | 40,708 B (ordinary core ceiling + prospective 12 KiB increment) | 64 KiB (65,536 B), including the worker; canvas does not raise it |
 | `whole-page-mount` | An entry declared `ssr: false`, or any route of an application built without `ssr` | 28,420 B | as `islands` |
 
@@ -714,15 +715,40 @@ had to delete by hand — see the CHANGELOG.)
 The compiler's successful entry product determines whether an SSR page needs
 browser code. A page with no reachable island definitions keeps its native IR,
 CSS and fonts, but its manifest has `mode: "ssr"`, `js: []` and no module
-preloads. Conditional islands still require JavaScript even when one request
+preloads, unless its route names scripts of its own. Conditional islands still require JavaScript even when one request
 renders no island. Explicit `ssr: false` entries retain normal browser output.
 
 The first configured route entry remains its native owner before filtering.
 Keep that name in `routes[route].js`; do not replace the configuration with the
-filtered manifest array. Additional route entries must declare `ssr: false`.
-A static owner cannot request extra scripts or executable `serverInlined`
-output: those contradictions fail with `BUILD-611`. Other explicitly inlined
-resources remain available to their configured consumers.
+filtered manifest array. Additional route entries must declare `ssr: false`: a
+second server-rendered entry fails with `BUILD-611`. So does the entry of a page
+without an island in `serverInlined`, because it has no browser output. Other
+explicitly inlined resources remain available to their configured consumers.
+
+#### The script of a page without an island
+
+A page may need a script and no island: a plain form that a script listens to, or
+the surface of an agent. Give the script an entry of its own, and name it after the
+page's entry:
+
+```ts
+entryPoints: [
+  { entry: "src/orders.tsx", outfile: "orders.js" },                   // the page, drawn by the server
+  { entry: "src/orders-form.ts", outfile: "orders-form.js", ssr: false }, // its script
+],
+routes: { "/orders": { js: ["orders", "orders-form"], css: ["app"] } },
+```
+
+The manifest then has `js: ["orders-form.<hash>.js"]`. Nothing of `orders.tsx` is
+sent, also not what it imports, so a script that only the page's entry imports does
+not run. The script gets what any script of a page gets: the nonce, its digest, the
+preloads and the service worker. The route's class is `page-script`, and all of its
+bytes count. Several scripts are allowed. Without `codeSplitting` each has its own
+copy of what it uses.
+
+With `catalogs`, the build warns when a page has a place for a surface
+(`data-forma-place`) and no script: a surface there would be shown and never become
+live. Watch mode looks when it starts.
 
 Split output keeps every static and dynamic JavaScript dependency of active
 entries, plus CSS/font resources; chunks used only by a removed static entry

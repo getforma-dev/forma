@@ -285,7 +285,7 @@ A page without the mark makes no request.
 | The response | `PageResponse`: `no-store`, the nonce, the policy (C) | Unchanged. The block is data and needs no nonce |
 | HTML that a handler made | `RawHtml::trusted`, on the application's list of raw entries (C) | An application never calls it for a surface. `SurfaceHtml` can only be made by `ssr.rs`, and the helper vouches for it in one place |
 | A place for it in a compiled page | The outlet of native navigation: one literal empty element outside every island, checked again in the rendered markup (C) | The same shape under a name of its own, because an owner has one outlet: `<div data-forma-place="orders"></div>`, filled by `RenderCtx::with_place`. A second surface for one place stands after the first. The application gives that element to `hydrateSurfaces` as the host. A page that does not have the place once, empty and outside every island, is not sent (`RENDER-106`). **Inside a navigation group a full document has its places filled, and the answer to a navigation has them empty**: that markup may hold no script, no style attribute and no media, on the server and in the page's reader. A page that is reached without a full load draws its surface from a request, with the code that the group's one script bundles |
-| A script for the page | A page of a build with `ssr` gets a script only if it has an island, and a page without one may name no other script (`BUILD-611`) (C) | A page that takes a surface over has an island, and `hydrateSurfaces` is called from the page's entry. An island and the renderer each use parts of `@getforma/core` that the other does not: the example has 30,320 bytes gzip of core, where a page may have 28,420 by default, and says so in its own `sizeBudgets`. A page that also draws the agent's questions with `@getforma/a2ui/approvals` is over the 68,500 of the agent UI packages as well: about 72,700 bytes, measured on the example. Whether that ceiling moves is open: D49 in [ARCHITECTURE.md](ARCHITECTURE.md) |
+| A script for the page | The entry of a page without an island is never sent. Its route may name scripts after it, each an entry with `ssr: false` (class `page-script`, FORMA-617) (C) | `hydrateSurfaces` is called from such a script, and the page needs no island. The example has 25,861 bytes gzip of core, where a page may have 28,420. An island beside the surface is allowed. It brings parts of `@getforma/core` that the renderer does not use, 30,331 in all, and the application says so in its own `sizeBudgets`. A page that also draws the agent's questions with `@getforma/a2ui/approvals` is over the 68,500 of the agent UI packages: 72,543 bytes, measured on the example. A page with a place for a surface and no script is named in a warning of the build: D49 in [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Modules known before the server listens | "The server loads every declared SSR module, binds its schema to the Rust props type and finalizes the route set before listening." (C, [ARCHITECTURE-3.0.md](../../ARCHITECTURE-3.0.md)) | **Two of the three hold as written, and one by our reading.** A view is loaded at startup, by its integrity in the manifest, and no route is added. But a view has no Rust props type to be bound to. It is checked against its catalog document instead, also at startup. So this is a second door beside `pages.bind`, and it changes nothing for what goes through the first. Only the arrangement and the data come with a request. Confirmed on 2026-12-24: the contract of a page does not change |
 | Which build a page belongs to | `data-forma-build` and core's verdict (C) | Not asked again. A page names the scripts of its own build, and what still differs is a refusal |
 
@@ -295,7 +295,7 @@ A page without the mark makes no request.
 
 | Caller | |
 |---|---|
-| The page's entry | Works |
+| A script of the page | Works |
 | An island elsewhere on the page, from a `ref` or an effect | Works |
 | An island elsewhere, in its body | **Wrong.** While core adopts the island, `h()` gives descriptions and not elements. A surface that has to be mounted then shows the text `[object Object]`, and stays that way. An adopted one works, so the fault shows only on a refusal |
 | An island on the host element, or around it | **Wrong.** Its component would have to describe the served frame. Core refuses the island, and the call is never made |
@@ -356,23 +356,23 @@ Measured on one surface: a Card, a Column, a List from a template (each row a Ro
 - On the server (spike): 36 µs for 14 components, 1.42 ms with 200 rows. No module is loaded for a request.
 - On the server as built (FORMA-510), in a release build on an Apple M-series, the fastest of 200 drawings of the surface above, on a machine that other work kept busy: 147 µs for 36 components, 0.70 ms for 306 and 6.7 ms for 3,006, with 5,812, 42,058 and 407,224 bytes of HTML and 1,280, 4,226 and 35,492 bytes of the block (`cargo run --release -p forma-a2ui --features ssr --example served_cost`). That is `render` whole: the strict check of the paint, the block, every value and the walk. `Views::new` checks the 18 views of the Basic Catalog once, in 1.7 ms.
 
-**On the example (FORMA-512).** `e2e/agent-ui/served-page` is a whole application: a `forma-server` page with a heading, an island and the list, under the server's own policy with Trusted Types, and an agent on the same server. Its surface is a Column with a picture, a List from a template, a field and a Button. Three pages of the same list: the document as the server writes it; the same with one attribute left out, so that the page refuses it and mounts its own drawing; and the same with the place empty, as without server drawing, where the page asks for its thread and draws what comes. Medians of five loads, in three passes (the last row in two) on a machine that other work kept busy, with a debug build of the server (`node e2e/agent-ui/served-page/measure.mjs`). "Slow" is as above. The last component counts as painted at the first frame after it is in the document.
+**On the example (FORMA-512).** `e2e/agent-ui/served-page` is a whole application: a `forma-server` page with a heading, a plain form and the list, and one script, under the server's own policy with Trusted Types, and an agent on the same server. Its surface is a Column with a picture, a List from a template, a field and a Button. Three pages of the same list: the document as the server writes it; the same with one attribute left out, so that the page refuses it and mounts its own drawing; and the same with the place empty, as without server drawing, where the page asks for its thread and draws what comes. Medians of five loads, the mean of two passes on a machine that other work kept busy, with a debug build of the server (`node e2e/agent-ui/served-page/measure.mjs`). "Slow" is as above. The last component counts as painted at the first frame after it is in the document.
 
 | Components (elements) | 36 (50) | 306 (320) |
 |---|---|---|
-| The surface's HTML: bytes, gzip | 7,914, 1,480 | 54,617, 4,713 |
-| The block: bytes, gzip | 1,904, 671 | 10,676, 2,048 |
-| The document, gzip: served, without server drawing | 2,178, 782 | 5,695, 780 |
-| The surface is painted, slow: adopted, mounted over, without server drawing | 127, 130, 573 ms | 164, 142, 686 ms |
-| Ready for a press, slow: adopted, mounted over, without server drawing | 521, 570, 633 ms | 632, 624, 760 ms |
-| The surface is painted, not slowed: adopted, without server drawing | 86, 156 ms | 143, 142 ms |
-| All work of the main thread until then, not slowed: adopted, mounted over, without server drawing | 51, 60, 60 ms | 72, 75, 65 ms |
+| The surface's HTML: bytes, gzip | 7,909, 1,464 | 54,612, 4,688 |
+| The block: bytes, gzip | 1,904, 662 | 10,676, 2,042 |
+| The document, gzip: served, without server drawing | 2,099, 716 | 5,604, 715 |
+| The surface is painted, slow: adopted, mounted over, without server drawing | 140, 110, 550 ms | 157, 102, 701 ms |
+| Ready for a press, slow: adopted, mounted over, without server drawing | 545, 532, 580 ms | 650, 572, 757 ms |
+| The surface is painted, not slowed: adopted, without server drawing | 83, 129 ms | 127, 136 ms |
+| All work of the main thread until then, not slowed: adopted, mounted over, without server drawing | 49, 58, 54 ms | 70, 70, 62 ms |
 
-- **On the slow profile the served list is painted four to five times sooner**, as the prototype said. Not slowed, and on a busy machine, the passes differ by more than the pages do at 306 components.
-- **A served page is ready for a press about 100 ms sooner here**, and not a little later as on the prototype's page. That page had its messages in the document. A real page without server drawing asks the agent for them, and that request is what the served page saves.
+- **On the slow profile the served list is painted about four times sooner**. The prototype said five times. Not slowed, and on a busy machine, the passes differ by more than the pages do at 306 components.
+- **A served page is ready for a press 35 to 105 ms sooner here**, and not a little later as on the prototype's page. The two passes differed by up to 106 ms for one page, so this is a direction and not a size. That page had its messages in the document. A real page without server drawing asks the agent for them, and that request is what the served page saves.
 - The times of a script alone cannot be told apart on this page: what the page without server drawing does is spread over the answer of the agent. The row above is everything the main thread did: reading the HTML, the script, style and layout.
 - **Refused loads: none.** Every load of the document as the server writes it was taken over with every node: 20 loads of the measurement, and each load of `e2e/agent-ui/served.test.mjs`, also after a reload, Back and Forward, and in a second tab.
-- **The route's script** is 101,530 bytes gzip of the 145,115 that such a route may have: 68,315 of the agent UI packages (of 68,500, with `./adopt` in it), 30,320 of `@getforma/core`, and the rest of the application. The core's part is 1,900 over the 28,420 that a page may have by default (section 5).
+- **The route's script** is 95,333 bytes gzip, with the worker 96,865 of the 144,974 that such a route may have: 68,174 of the agent UI packages (of 68,500, with `./adopt` in it), 25,861 of `@getforma/core` (of 28,420), and the rest of the application. The page has no island (section 5), and needs no limit of its own. Its agent sends no text messages, so the script leaves out the family `text()`, with which the agent UI code would be 68,568.
 
 | Script | gzip, the prototype | gzip, as built (FORMA-511) | Allowance |
 |---|---|---|---|
@@ -504,7 +504,7 @@ impl RenderCtx { pub fn with_place(self, name: impl Into<String>, html: RawHtml)
 
 **Published code that P5 changes**, all of it added and none of it changed: `forma-ir` (FORMA-509), `forma-server` (the place, `lang` and `RENDER-106`), `@getforma/build` (the modules of the views, and the name `'@getforma/a2ui/basic'` in `catalogs`). Existing pages keep every byte. `@getforma/core` does not change.
 
-**For G5.** The gate is zero differences in the three comparisons of FORMA-513. It passed: [CONFORMANCE.md](CONFORMANCE.md#gate-g5) has the counts and what came late. Beside it, whoever decides reads three numbers from the example of FORMA-512: how many loads were refused, the times of section 8, and how much of the gallery was late. The first two are in section 8, "On the example": no load was refused, and the list is painted four to five times sooner on the slow profile. The third is in CONFORMANCE.md.
+**For G5.** The gate is zero differences in the three comparisons of FORMA-513. It passed: [CONFORMANCE.md](CONFORMANCE.md#gate-g5) has the counts and what came late. Beside it, whoever decides reads three numbers from the example of FORMA-512: how many loads were refused, the times of section 8, and how much of the gallery was late. The first two are in section 8, "On the example": no load was refused, and the list is painted about four times sooner on the slow profile. The third is in CONFORMANCE.md.
 
 ### What the spike left open
 

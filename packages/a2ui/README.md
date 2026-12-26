@@ -644,7 +644,7 @@ of JSON with the messages that paint it ([the design](../../docs/design/agent-ui
 before any script has run. `hydrateSurfaces` takes those nodes over. It makes none of them again, so the focus, the
 cursor and a film that plays stay as they are, and what a person typed meanwhile is typed again.
 
-Call it once, in place of `renderSurfaces`, before the first run. This is the whole page:
+Call it once, in place of `renderSurfaces`, before the first run. This is the whole script of the page:
 
 ```ts
 import { activities, createAgUiClient, interrupts, selectInterrupts, selectState, snapshots, state, text, type RunRequest } from '@getforma/ag-ui';
@@ -710,7 +710,7 @@ async function recover() {
   if (selectInterrupts(client.store).length === 0 && (isMissing() || !bridge.trusted())) await run({ paint: true });
   isBehind = false;
 }
-void recover(); // not awaited: an open run may take minutes, and the islands of the page start meanwhile
+void recover(); // not awaited: an open run may take minutes
 ```
 
 [`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page) is a whole application with this page: its build, the server
@@ -730,10 +730,10 @@ open before the page was loaded: [draw it](#when-the-agent-asks) as on any page.
 
 | | |
 |---|---|
-| The page needs an island | Whatever it does. The build gives a page without one no script, and says no more than `no interactive region`: the surface is then shown and never becomes live |
-| Its size | With an island beside the surface `@getforma/build` stops with `BUILD-819`: the route has about 30,300 bytes gzip of `@getforma/core`, where a page may have 28,420 by default. Allow it for the route: `sizeBudgets: { version: 1, routes: { '/reports': { forma: { error: 31_000 } } } }`. With `renderInterrupts` the agent UI code is over its 68,500 too, at about 72,600: `agentUi: { error: 74_000 }` |
+| The page needs its script | An entry of its own with `ssr: false`, named after the page's in the build: `js: ['reports', 'assistant']`. The page needs no island. A script that only the page's entry imports is not sent, and the surface is then shown and never becomes live. The build warns of a page that has a place for a surface and no script |
+| Its size | The script above has about 25,800 bytes gzip of `@getforma/core`, where a page may have 28,420, and 68,498 of the agent UI packages, where it may have 68,500. Leave out a family that your agent never sends: without `text()` it is about 400 less. An island beside the surface is allowed, and brings core to about 30,300. `@getforma/build` then stops with `BUILD-819`, until you allow it for the route: `sizeBudgets: { version: 1, routes: { '/reports': { forma: { error: 31_000 } } } }`. With `renderInterrupts` the agent UI code is over its 68,500, at about 72,900: `agentUi: { error: 74_000 }` |
 | `threadId` | One of each person's own, never a constant. A page that stays open while somebody else signs in sends its state under the new cookie. The server refuses a thread that is not theirs |
-| Where to call it | In the page's entry, or in a `ref` or an effect. Never in the body of a component, and not for an element that is an island itself |
+| Where to call it | In the page's script, or in a `ref` or an effect of an island. Never in the body of a component, and not for an element that is an island itself |
 | `host` | The element whose children the frames are, or a function that gives that element for a surface id. A frame anywhere else is not looked at |
 | How many | An engine holds 32 surfaces, so a document brings no more. The engine refuses the 33rd as it would in a stream |
 | What a person did before | A text, a choice, a check box and a slider are entered again, and each component hears it as it hears a person. A press is lost: nothing listened yet. A word that an input method was still composing stays as the letters it had |
