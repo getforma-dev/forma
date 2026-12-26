@@ -89,7 +89,7 @@ export function takeStarter(name) {
   const app = join(outside, name);
   cpSync(STARTER, app, { recursive: true, errorOnExist: true, force: false, filter: source => !NEVER_COPY.has(basename(source)) });
   restoreGitignores(app);
-  replacePlaceholders(app, { '{{PROJECT_NAME}}': name, '{{APP_NAME}}': applicationName(name), '{{project-name}}': name });
+  replacePlaceholders(app, { __PROJECT_NAME__: name, '{{PROJECT_NAME}}': name, '{{APP_NAME}}': applicationName(name), '{{project-name}}': name });
 
   // In place of a registry: the crates by a patch, and the packages by their archives. Cargo starts from the lock of
   // the two examples, and npm from the one of a template, so the application builds with versions that were reviewed.

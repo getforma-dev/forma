@@ -39,7 +39,7 @@ pub struct IssuedActions {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct IssuedSurface {
+pub(crate) struct IssuedSurface {
     /// Larger than that of the surfaces that offered something before it. See [`IssuedActions::put`].
     #[serde(default)]
     offered: u64,
@@ -148,6 +148,17 @@ impl IssuedActions {
     #[cfg(feature = "agui")]
     pub(crate) fn offer_nothing(&mut self, surface_id: &str, send_data_model: bool) {
         self.put(surface_id, send_data_model, Vec::new());
+    }
+
+    /// What a surface offers now, to put back later.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn surface(&self, surface_id: &str) -> Option<&IssuedSurface> {
+        self.surfaces.get(surface_id)
+    }
+
+    #[cfg(feature = "conversation")]
+    pub(crate) fn put_back(&mut self, surface_id: &str, offers: IssuedSurface) {
+        self.surfaces.insert(surface_id.to_owned(), offers);
     }
 
     /// Forgets a surface that was deleted: nothing on it can be used any more.

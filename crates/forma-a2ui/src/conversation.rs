@@ -348,7 +348,8 @@ pub enum Failed {
     /// that is left out when it is empty and has no `default`. Nothing was saved and nothing sent, as above: with
     /// such a state the thread could not be read again.
     NotKept,
-    /// The run cannot be written: the page has gone, the store failed, or an event breaks an order rule.
+    /// The run cannot be written: the page has gone, the store failed, an event breaks an order rule, or a page would
+    /// read no more of it. In the last case a surface that was being written goes back to what it was.
     Run(RunError<ThreadSinkError>),
     /// Something else, in the application's words for its log: its database, or its model.
     Other(String),
@@ -507,8 +508,9 @@ impl<C: Conversation> Turn<'_, C> {
     /// - [`Failed::Run`] with a store that failed. The run takes nothing more, and ends with `THREAD_NOT_SAVED`.
     ///
     /// The log has heard of each, and the person is told when the run ends. So a thread never holds what cannot be
-    /// shown or read. Any other error is of [`screen`](Conversation::screen), or the page has gone: what was saved
-    /// is there when it comes back.
+    /// shown or read. Any other error is of [`screen`](Conversation::screen), or the page did not get all of the
+    /// screen: it has gone, or the run has sent as much as a page reads ([`SequenceError::RunTooLarge`]). Then the
+    /// state is saved, and the page gets its screen with the next run.
     pub async fn show(&mut self) -> Result<(), Failed> {
         self.has_tried = true;
         let state = serde_json::to_value(&self.state).map_err(Failed::other)?;
@@ -754,13 +756,28 @@ impl<C: Conversation> Turn<'_, C> {
     ///
     /// When the rest does not fit into one event, or the run cannot be written.
     pub async fn written(&mut self, surface_id: &str, page: &Validator) -> Result<(), Failed> {
+        let before = self.surfaces.clone();
         let rest = self.surfaces.written(page, surface_id)?;
         // Not after a model that failed and left nothing of it.
         if page.surface(surface_id).is_some() {
             self.unfinished.retain(|id| id != surface_id);
         }
         self.surfaces.keep(&mut self.run);
-        Ok(rest.send(&mut self.run).await?)
+        let sent = rest.send(&mut self.run).await;
+        if matches!(sent, Err(RunError::Sequence(_))) {
+            // The run did not take it, so nobody has the end of the surface, and it is not written.
+            self.surfaces = before;
+            self.surfaces.keep(&mut self.run);
+        }
+        Ok(sent?)
+    }
+
+    /// When the run may send no more, the surfaces that it was writing go back to what they were. The run knows it, and
+    /// not the error: `reply` may have dropped that, or made another one of it.
+    async fn take_back(&mut self) {
+        if self.run.is_full() {
+            self.surfaces.take_back(&mut self.run).await;
+        }
     }
 
     /// Ends the run, however `reply` ended.
@@ -786,6 +803,7 @@ impl<C: Conversation> Turn<'_, C> {
                 "STATE_NOT_SHOWN",
                 &"the state was changed after the last show(), or never shown, so it is not saved",
             );
+            self.take_back().await;
             // On an error the page has gone.
             let _ = self.run.fail(NOT_KEPT, "STATE_NOT_SHOWN").await;
             return;
@@ -795,6 +813,7 @@ impl<C: Conversation> Turn<'_, C> {
         if result.is_ok() && !self.has_tried {
             result = self.show().await;
         }
+        self.take_back().await;
         let mut is_said = false;
         let ended = match result {
             // The page has gone, which is nobody's fault, or the store failed, which was said when it did.

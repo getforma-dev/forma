@@ -18,6 +18,12 @@ const WORDS = {
   stopped: 'The assistant could not finish. Look at the page before you try again.',
   /** The agent did not get it, and may get it the next time. */
   failed: 'The assistant did not get that. Try again.',
+  /** In place of `busy`, `failed` and `spent` when the server says how long: its `Retry-After`, in seconds. Not after `TOO_MANY_RUNS`: nobody knows when a run ends, so that time is only the shortest there is. */
+  wait: (seconds: number): string => {
+    const [size, unit] = seconds > 5400 ? [3600, 'hours'] : seconds > 90 ? [60, 'minutes'] : [1, 'seconds'];
+    // One is said as two: longer than it has to be is never wrong.
+    return `Not right now. Try again in ${Math.max(2, Math.ceil(seconds / size))} ${unit}.`;
+  },
   /** The server refuses the request as it is, so the same one again changes nothing. */
   broken: 'That cannot be done from this page right now.',
   /** The thread did not come when the page opened. */
@@ -47,7 +53,7 @@ const WORDS = {
 /** The sentences of `tellPerson`, and `codes` for a code of your own agent, such as `{ LIST_FULL: 'The list is full.' }`. */
 export type PersonWords = typeof WORDS & { codes: Readonly<Record<string, string>> };
 
-type Word = keyof typeof WORDS;
+type Word = Exclude<keyof typeof WORDS, 'wait'>;
 /** The codes of `forma-ag-ui` and `forma-a2ui` that have a sentence of their own. Every other one is `failed`, `stopped` when a run ended with it, or `broken` when the server will say the same again. */
 const BY_CODE: Readonly<Record<string, Word>> = {
   THREAD_NOT_YOURS: 'stale', A2UI_CATALOG_MISMATCH: 'stale', NO_OWNER: 'signedOut', BUDGET_SPENT: 'spent', THREAD_CHANGED: 'busy',
@@ -72,8 +78,10 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     // The server has understood such a request and will not take it: every 4xx but a wait (408, 409, 429).
     const isRefusal = kind === 'failed' && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
     const word: Word | undefined = Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : kind === 'done' ? undefined : isRefusal ? 'broken' : kind === 'refused' ? 'failed' : kind === 'failed' && result?.status === 'failed' ? 'stopped' : kind;
-    const sentence = own ?? (word && all[word]);
-    const hasButton = own === undefined && word !== undefined && WITH_BUTTON.includes(word);
+    // An outcome of `busy` without a result was never sent, and has no such time.
+    const seconds = code !== 'TOO_MANY_RUNS' && (kind === 'failed' || kind === 'busy') && result?.failure?.retryAfter;
+    const sentence = own ?? (seconds ? all.wait(seconds) : word && all[word]);
+    const hasButton = own === undefined && word !== undefined && !seconds && WITH_BUTTON.includes(word);
     if (sentence === undefined) return element.replaceChildren();
     if (element.firstChild?.nodeValue !== sentence || (element.childNodes.length > 1) !== hasButton) {
       element.replaceChildren(sentence, ...(hasButton ? [button(all.reload, () => location.reload())] : []));

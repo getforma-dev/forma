@@ -321,6 +321,13 @@ impl Tree {
         self.longest = longest;
     }
 
+    /// Whether there is a component that the root does not reach. Only a cycle, which no message may bring, would
+    /// hide one.
+    #[cfg(feature = "agui")]
+    pub(crate) fn leaves_out(&self) -> bool {
+        self.placed.contains_key(ROOT) && !self.loose.is_empty()
+    }
+
     /// What a run left open: no root, children that did not come, and the components sent since the last
     /// call that the root does not reach.
     pub(crate) fn unresolved(&mut self) -> Vec<Fault> {

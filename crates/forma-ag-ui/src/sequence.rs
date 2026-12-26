@@ -147,6 +147,9 @@ pub enum SequenceError {
     RunOver,
     /// `RUN_STARTED`, `RUN_FINISHED` and `RUN_ERROR` are written by `start`, `finish` and `fail`.
     RunEvent,
+    /// A page would not read the run to its end: see [`Run`](crate::Run#how-much-a-run-may-send).
+    /// End the run. However you do, the page hears `RUN_TOO_LARGE`.
+    RunTooLarge,
     /// `RUN_STARTED` declares the version this crate speaks.
     Version,
     /// `RUN_FINISHED` carries the thread id and the run id of `RUN_STARTED`.
@@ -256,6 +259,7 @@ impl fmt::Display for SequenceError {
             Self::StillRunning => f.write_str("a run ends before the next one starts"),
             Self::RunOver => f.write_str("the run is over: only RUN_STARTED may follow, or RUN_ERROR after RUN_FINISHED"),
             Self::RunEvent => f.write_str("RUN_STARTED, RUN_FINISHED and RUN_ERROR are written by `start`, `finish` and `fail`"),
+            Self::RunTooLarge => f.write_str("the run has sent as much as a page reads of one response"),
             Self::Version => write!(f, "RUN_STARTED declares protocol version {PROTOCOL_VERSION}"),
             Self::OtherRun => f.write_str("RUN_FINISHED carries the ids of its RUN_STARTED"),
             Self::AlreadyOpen { kind, id } => write!(f, "the {kind} `{id}` is already open"),

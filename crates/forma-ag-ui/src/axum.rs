@@ -24,7 +24,7 @@ use tokio::time::{sleep, timeout};
 use crate::audit::{Audit, RunAudit, Whose};
 use crate::channel::{ChannelError, ChannelSink, RunStream};
 use crate::input::parse_input;
-use crate::limits::{Gate, Lease, Limits, RunBudget, Slot};
+use crate::limits::{Gate, Lease, Limits, Refusal, RunBudget, Slot};
 use crate::record::{Open, Place, Record, ThreadSink, SAVE_TIME};
 use crate::replay;
 use crate::run::{Run, RunError, RunIds, Sink};
@@ -507,11 +507,11 @@ impl<O: Owner> RunRequest<O> {
         owner: O,
         headers: &HeaderMap,
         body: Body,
-    ) -> Result<Self, Rejection> {
+    ) -> Result<Self, Refusal> {
         let limits = &endpoint.limits;
         let key = owner.owner_key();
         if key.is_empty() {
-            return Err(Rejection::NoOwner);
+            return Err(Rejection::NoOwner.into());
         }
         endpoint.gate.request(&key, limits)?;
         let body = read(body, headers, limits).await?;
@@ -567,7 +567,7 @@ impl<O: Owner> RunRequest<O> {
         };
         if is_replay {
             if thread.has_run(&ids.run_id) {
-                return Err(Rejection::RunIdUsed);
+                return Err(Rejection::RunIdUsed.into());
             }
             // The policy still says what the application hears of the page.
             request.messages.clear();
@@ -651,7 +651,7 @@ impl<O: Owner> RunRequest<O> {
         // To ask again costs nothing, and the page could not go on without it.
         if let Some(budget) = endpoint.budget.as_ref().filter(|_| !asks_again) {
             if !budget.allow(&key, &ids.thread_id).await {
-                return Err(Rejection::BudgetSpent);
+                return Err(Rejection::BudgetSpent.into());
             }
         }
         let dropped = dropped_value(&admitted.dropped);
@@ -1054,6 +1054,15 @@ async fn read(body: Body, headers: &HeaderMap, limits: &Limits) -> Result<Vec<u8
     timeout(limits.body_time, whole)
         .await
         .unwrap_or(Err(Rejection::BodyTooSlow))
+}
+
+impl IntoResponse for Refusal {
+    fn into_response(self) -> Response {
+        let after = self
+            .wait
+            .map(|wait| [(header::RETRY_AFTER, wait.to_string())]);
+        (after, self.rejection).into_response()
+    }
 }
 
 impl IntoResponse for Rejection {

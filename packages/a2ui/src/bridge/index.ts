@@ -4,11 +4,12 @@ import type { Event as AgUiEvent, RunAgentInput, RunHooks, RunResult, RunStore }
 import { batch, createSignal } from '@getforma/core';
 import { toWireError } from '../engine/errors.js';
 import { jsonEquals } from '../engine/json.js';
+import { JUDGED } from '../engine/judged.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import type { ErrorMessage, UserAction } from '../generated/types.js';
 import { countValues, wellFormed } from '../../../shared/json.js';
-import { activityOf, addedBy, carriesCalls, isRestated, isSurfaceActivity, messagesIn, notCarriedBy, statusIn, writeRequest, type Content, type Status } from './carriage.js';
-import { changesTo, createdBy, deletedBy, removal, targetOf, tried } from './repaint.js';
+import { activityOf, addedBy, carriesCalls, holdsLeftBehind, isRestated, isSurfaceActivity, messagesIn, notCarriedBy, statusIn, writeRequest, type Content, type Status } from './carriage.js';
+import { changesTo, createdBy, deletedBy, isComplete, removal, targetOf, tried } from './repaint.js';
 
 export interface BridgeOptions {
   /** Describes the page's catalogs to the agent too. Only for an agent that is known to take them. The default is false. */
@@ -186,13 +187,18 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     const created = createdBy(messages);
     if (isWhole) for (const surfaceId of lost.get(activity) ?? []) release(activity, surfaceId);
     const kept = new Map<string, unknown[]>();
+    /** What the root of these does not reach is no mistake. */
+    const judged = new Set(holdsLeftBehind(contents.get(activity)) ? created : []);
     const mayStay = (surfaceId: string): boolean => isSame || sure.has(surfaceId);
     if ([...created].some(mayStay)) {
       const next = tried(processor, messages);
       for (const surfaceId of created) {
         const [live, fresh] = [processor.surface(surfaceId), next?.surface(surfaceId)];
         const changes = live && fresh && mayStay(surfaceId) && changesTo(live, fresh, isSame);
-        if (changes) kept.set(surfaceId, changes);
+        if (!next || !changes) continue;
+        kept.set(surfaceId, changes);
+        // The changes bring every component at once, so the live surface cannot tell which of them a message left behind.
+        if (isComplete(next, surfaceId)) judged.add(surfaceId);
       }
     }
     const attempt = (): boolean => apply([
@@ -206,6 +212,7 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
       kept.clear();
       isRight = attempt();
     }
+    for (const surfaceId of judged) processor[JUDGED](surfaceId);
     own(activity, messages, isRight);
   };
 
@@ -271,7 +278,7 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
       const change = activity === about ? event : undefined;
       const added = change?.type === 'ACTIVITY_DELTA' ? addedBy(change.patch) : undefined;
       // The store keeps the content when a snapshot says the same, and the page may still have changed since.
-      if (before === undefined || (change?.type === 'ACTIVITY_SNAPSHOT' && change.replace !== false)) draw(activity, content, heirs, before !== undefined && isRestated(event) && jsonEquals(content, before));
+      if (before === undefined || (change?.type === 'ACTIVITY_SNAPSHOT' && change.replace !== false)) draw(activity, content, heirs, before !== undefined && isRestated(event) && jsonEquals(messagesIn(content), messagesIn(before)));
       else if (content === before) {
         // The patch did not apply. Or it changed nothing, and then this costs one full paint.
         if (change?.type === 'ACTIVITY_DELTA') doubt();

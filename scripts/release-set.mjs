@@ -353,7 +353,8 @@ export function stageNpmLock(manifest, lock, packages, artifactDir, local = fals
   return { manifest, lock };
 }
 export function stageCargoLock(text, packages, local = false, rootName, recorded) {
-  if (!local && recorded) return mergeRecordedCargoLock(text, packages, recorded);
+  // The records are sorted anew, and one that had a blank line behind it may be the last now. Cargo writes none there.
+  if (!local && recorded) return mergeRecordedCargoLock(text, packages, recorded).replace(/(\r?\n)+$/, '$1');
   if (local) assertCargoCandidateLock(text, packages, rootName);
   return text.split(/(?=\[\[package\]\])/).map(block => {
     const name = /^name = "([^"]+)"/m.exec(block)?.[1];

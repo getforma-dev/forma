@@ -48,6 +48,7 @@ family reads still reaches `onEvent`, checked.
 
 After an HTTP error `failure` has its `status`, the `message` and `code` of its body, and `retryAfter`: the seconds of the
 server's `Retry-After`. It is absent when the server sent none, one that cannot be read, or one of more than 23 days.
+After `failed` it has the `message`, the `code` and the `metadata` of the agent's `RUN_ERROR`.
 
 ## The families
 

@@ -126,8 +126,8 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
         const { outcome = { type: 'success' }, result } = event;
         ended = present({ status: 'finished', outcome, result });
       } else if (event.type === 'RUN_ERROR') {
-        const { message, code } = event;
-        ended = { status: 'failed', failure: present({ kind: 'run-error', message, code }) };
+        const { message, code, metadata } = event;
+        ended = { status: 'failed', failure: present({ kind: 'run-error', message, code, metadata }) };
       }
       writer.reduce(event);
       writer.notify();

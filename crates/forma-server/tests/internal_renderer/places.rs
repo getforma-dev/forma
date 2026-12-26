@@ -240,3 +240,29 @@ fn the_document_says_the_language_that_the_handler_set_and_en_without_one() {
         );
     }
 }
+
+#[test]
+fn the_document_has_the_direction_that_the_handler_set_and_keeps_every_byte_without_one() {
+    let (manifest, module, slots) = (manifest(), page(), SlotData::new(0));
+    let config = config(&manifest, &module, &slots);
+    for render in [try_render, render_browser_shell] {
+        let html = |ctx: &RenderCtx| document(render(&config, ctx).expect("renders")).0;
+        // A language that is written from the right changes nothing by itself.
+        let plain = html(&RenderCtx::new().with_lang("ar"));
+        assert!(plain.starts_with("<!DOCTYPE html>\n<html lang=\"ar\">\n<head>\n"));
+        assert!(!plain.contains(" dir="));
+        for (given, written) in [
+            ("rtl", "rtl"),
+            (
+                "rtl\"><script>alert(1)</script>",
+                "rtl&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;",
+            ),
+        ] {
+            let turned = html(&RenderCtx::new().with_lang("ar").with_dir(given));
+            let start = format!("<html lang=\"ar\" dir=\"{written}\">\n");
+            assert!(turned.contains(&start), "{turned}");
+            // Nothing else is another.
+            assert_eq!(turned.replace(&start, "<html lang=\"ar\">\n"), plain);
+        }
+    }
+}

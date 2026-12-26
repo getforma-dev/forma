@@ -23,12 +23,12 @@ use forma_a2ui::conversation::{
     Turn, NOT_FINISHED, REFUSED,
 };
 use forma_a2ui::testing::SurfacePage;
-use forma_a2ui::{Catalog, Surface};
+use forma_a2ui::{Catalog, Surface, Validator};
 use forma_ag_ui::testing::TestPage;
 use forma_ag_ui::types::{Event, Interrupt, ResumeEntryStatus, Tool};
 use forma_ag_ui::{
     BoxFuture, DefaultTrustPolicy, Limits, MemoryThreadStore, Owner, Rejection, RunEndpoint,
-    RunRequest, RunStream, StoreError, Stored, Thread, ThreadStore,
+    RunError, RunRequest, RunStream, SequenceError, StoreError, Stored, Thread, ThreadStore,
 };
 use forma_ir::PageProps;
 use forma_server::{assets, load_ir_modules, PageHandle, RenderCtx};
@@ -353,6 +353,98 @@ impl Conversation for Shop {
                     drawn
                 };
             }
+            // A plan that is never written to its end, because the run may send no more: of words, or of the plan.
+            Some(
+                what @ ("words without an end"
+                | "words without an end, unheard"
+                | "words without an end, renamed"
+                | "words without an end, and a change"
+                | "a plan without an end"),
+            ) => {
+                turn.show().await?;
+                let mut page = turn.shown();
+                if page.surface("plan").is_none() {
+                    write_plan(turn, &mut page, "createSurface", &json!({})).await?;
+                }
+                let half = json!({ "components": [{ "id": "title", "component": "Text", "text": "Half a plan" }] });
+                write_plan(turn, &mut page, "updateComponents", &half).await?;
+                let long = "z".repeat(500_000);
+                for _ in 0..40 {
+                    match what {
+                        "words without an end" => turn.say(long.clone()).await?,
+                        "words without an end, renamed" => {
+                            let said = turn.say(long.clone()).await;
+                            said.map_err(Failed::other)?;
+                        }
+                        "a plan without an end" => {
+                            let data = json!({ "path": "/long", "value": long });
+                            write_plan(turn, &mut page, "updateDataModel", &data).await?;
+                        }
+                        // The mistake of an agent that does not look at what `say` said.
+                        _ => drop(turn.say(long.clone()).await),
+                    }
+                }
+                match what {
+                    "words without an end, unheard" => {}
+                    "words without an end, and a change" => {
+                        turn.state.items.push("Lost".to_owned());
+                    }
+                    _ => unreachable!("20 MB went out"),
+                }
+                return Ok(());
+            }
+            Some("a plan with very much in it") => {
+                turn.show().await?;
+                let mut page = turn.shown();
+                let much = json!({ "dataModel": { "much": vec![1; 110_000] } });
+                write_plan(turn, &mut page, "createSurface", &much).await?;
+                return turn.written("plan", &page).await;
+            }
+            // The second change waits for the end, because the page has no room for changes. Then there is none for the end.
+            Some("a plan whose end is too much") => {
+                turn.show().await?;
+                let mut page = turn.shown();
+                for (title, action) in [("Tuesday", "plan_two"), ("Wednesday", "plan_three")] {
+                    let next = json!({ "components": [
+                        { "id": "title", "component": "Text", "text": title },
+                        { "id": "done", "component": "Button", "child": "done_label", "action": { "event": { "name": action } } },
+                    ] });
+                    write_plan(turn, &mut page, "updateComponents", &next).await?;
+                }
+                for _ in 0..143 {
+                    turn.say("z".repeat(100_000)).await?;
+                }
+                let ended = turn.written("plan", &page).await;
+                assert!(is_run_too_large(&ended), "{ended:?}");
+                return ended;
+            }
+            Some("a shorter plan") => {
+                turn.show().await?;
+                let mut page = turn.shown();
+                let root = json!({ "id": "root", "component": "Column", "children": ["title"] });
+                let less = json!({ "components": [root] });
+                write_plan(turn, &mut page, "updateComponents", &less).await?;
+                return turn.written("plan", &page).await;
+            }
+            // The application's own code changes a surface that a model wrote.
+            Some("a number in the plan") => {
+                let old = turn.surfaces.shown(&turn.page, "plan");
+                let old = old.expect("the page has the plan");
+                let mut new = old.clone();
+                new.data("/number", json!(7))?;
+                let update = turn.surfaces.show(Some(&old), &new)?;
+                turn.surfaces.keep(&mut turn.run);
+                return Ok(update.send(&mut turn.run).await?);
+            }
+            Some("a thing after very many words") => {
+                for _ in 0..142 {
+                    turn.say("z".repeat(100_000)).await?;
+                }
+                turn.state.items.push("y".repeat(300_000));
+                let shown = turn.show().await;
+                assert!(is_run_too_large(&shown), "{shown:?}");
+                return shown;
+            }
             Some(name) => turn.state.items.push(name.to_owned()),
         }
         turn.show().await
@@ -362,6 +454,31 @@ impl Conversation for Shop {
         assert!(!failure.thread_id.is_empty());
         self.log.lock().unwrap().push(failure.to_string());
     }
+}
+
+/// Writes one message of the plan, as an agent does that has no kit.
+async fn write_plan(
+    turn: &mut Turn<'_, Shop>,
+    page: &mut Validator,
+    kind: &str,
+    body: &Value,
+) -> Result<(), Failed> {
+    let mut body = body.clone();
+    body["surfaceId"] = json!("plan");
+    if kind == "createSurface" {
+        body["catalogId"] = json!(turn.page.catalogs[0].id());
+        body["components"] = serde_json::from_str::<Value>(PLANNED).unwrap()["components"].take();
+    }
+    let message = json!({ "version": "1.0", kind: body });
+    page.check(&message)?;
+    turn.write("plan", page, &[message]).await
+}
+
+fn is_run_too_large(result: &Result<(), Failed>) -> bool {
+    let Err(Failed::Run(RunError::Sequence(why))) = result else {
+        return false;
+    };
+    *why == SequenceError::RunTooLarge
 }
 
 /// A store that fails when a test says so.
@@ -876,6 +993,137 @@ async fn a_surface_that_a_model_wrote_comes_back_with_the_thread() {
         .cloned()
         .unwrap();
     assert!(seen.contains("refused None"), "{seen}");
+    assert!(server.talk.app().log().is_empty());
+}
+
+#[tokio::test]
+async fn a_run_that_may_send_no_more_in_the_middle_of_a_surface_takes_it_back_to_what_it_was() {
+    let server = shop();
+    let is_too_large = |events: &[Event]| {
+        assert_eq!(run_error(events).as_deref(), Some("RUN_TOO_LARGE"));
+        let log = server.talk.app().log();
+        assert!(
+            matches!(&*log, [one] if one.contains("as much as a page reads")),
+            "{log:?}"
+        );
+    };
+    // There was no plan, so there is none now, for the page and for the thread.
+    let has_plan = |tab: &SurfacePage| tab.surface_ids().any(|id| id == "plan");
+    let mut tab = server.tab("ann", "week").await;
+    is_too_large(&say(&mut tab, "words without an end").await);
+    assert!(!has_plan(&tab));
+
+    // The page is loaded again: with 14 MB of words in it, it could send no request.
+    let mut tab = server.tab("ann", "week").await;
+    tab.reload().await.unwrap();
+    assert!(!has_plan(&tab));
+
+    // There was one, and it is there again as it was, and can be used.
+    say(&mut tab, "plan").await;
+    let shows = |tab: &SurfacePage| {
+        let plan = tab.surface("plan");
+        let title = &plan.component("title").unwrap()["text"];
+        assert_eq!((title, plan.data()), (&json!("Monday: soup"), json!({})));
+    };
+    shows(&tab);
+    is_too_large(&say(&mut tab, "a plan without an end").await);
+    shows(&tab);
+    let mut loaded = server.tab("ann", "week").await;
+    loaded.reload().await.unwrap();
+    for mut tab in [tab, loaded] {
+        shows(&tab);
+        let events = tab.run(tab.pressing("plan", "done")).await.unwrap();
+        assert!(refused(&events).is_empty());
+        shows(&tab);
+    }
+    assert!(server.talk.app().log().is_empty());
+}
+
+/// Both tabs show the plan as it was, and its button is one that the thread offers. The first one has so many words
+/// in it that it can send no request.
+async fn have_the_plan_as_it_was(full: &SurfacePage, loaded: &mut SurfacePage) {
+    let title = |tab: &SurfacePage| tab.surface("plan").component("title").unwrap()["text"].clone();
+    assert_eq!([title(full), title(loaded)], ["Monday: soup"; 2]);
+    let events = loaded.run(loaded.pressing("plan", "done")).await.unwrap();
+    assert!(refused(&events).is_empty());
+    assert_eq!(title(loaded), "Monday: soup");
+}
+
+#[tokio::test]
+async fn a_surface_whose_end_the_run_did_not_take_goes_back_to_what_it_was() {
+    let server = shop();
+    let mut tab = server.tab("ann", "week").await;
+    say(&mut tab, "a plan with very much in it").await;
+    let events = say(&mut tab, "a plan whose end is too much").await;
+    assert_eq!(run_error(&events).as_deref(), Some("RUN_TOO_LARGE"));
+    // The page had the half of it that was not held back.
+    let painted = events.iter().filter(|event| {
+        matches!(event, Event::ActivitySnapshot(it) if json!(it.content).to_string().contains("Tuesday"))
+    });
+    assert_eq!(painted.count(), 1);
+    let mut loaded = server.tab("ann", "week").await;
+    loaded.reload().await.unwrap();
+    have_the_plan_as_it_was(&tab, &mut loaded).await;
+}
+
+#[tokio::test]
+async fn a_surface_goes_back_also_when_the_agent_does_not_say_that_the_run_took_no_more() {
+    for how in ["unheard", "renamed", "and a change"] {
+        let server = shop();
+        let mut tab = server.tab("ann", "week").await;
+        say(&mut tab, "plan").await;
+        let events = say(&mut tab, &format!("words without an end, {how}")).await;
+        assert_eq!(
+            run_error(&events).as_deref(),
+            Some("RUN_TOO_LARGE"),
+            "{how}"
+        );
+        let mut loaded = server.tab("ann", "week").await;
+        loaded.reload().await.unwrap();
+        // The next run takes away what was never written to its end.
+        say(&mut loaded, "nothing").await;
+        have_the_plan_as_it_was(&tab, &mut loaded).await;
+    }
+}
+
+#[tokio::test]
+async fn a_state_that_was_saved_when_the_run_took_no_more_is_on_the_page_after_the_next_run() {
+    let server = shop();
+    let mut tab = server.tab("ann", "week").await;
+    say(&mut tab, "Milk").await;
+    let events = say(&mut tab, "a thing after very many words").await;
+    assert_eq!(run_error(&events).as_deref(), Some("RUN_TOO_LARGE"));
+    let items = |state: &Value| state["items"].as_array().map(Vec::len);
+    assert_eq!(items(&server.state("ann", "week").await), Some(2));
+    assert_eq!(rows(&tab), ["Milk"]);
+    let mut loaded = server.tab("ann", "week").await;
+    loaded.reload().await.unwrap();
+    assert_eq!(rows(&loaded), ["Milk"]);
+    say(&mut loaded, "nothing").await;
+    assert_eq!(rows(&loaded).len(), 2);
+}
+
+/// The page of the test holds a server to a surface with nothing in it that the root does not reach, unless the paint
+/// says that an update left it behind.
+#[tokio::test]
+async fn a_plan_that_an_update_took_a_line_off_is_painted_again_and_again_and_is_no_mistake() {
+    let server = shop();
+    let mut tab = server.tab("ann", "week").await;
+    say(&mut tab, "plan").await;
+    say(&mut tab, "a shorter plan").await;
+    let mut other = tab;
+    for _ in 0..2 {
+        // Another tab has nothing yet, so it gets all of it, with what was left behind.
+        other = server.tab("ann", "week").await;
+        say(&mut other, "a shorter plan").await;
+        let ids: Vec<_> = other.surface("plan").component_ids().collect();
+        assert_eq!(ids.len(), 4, "{ids:?}");
+    }
+    // What was left behind is no reason for the server either to paint in full again.
+    let events = say(&mut other, "a number in the plan").await;
+    let kinds = kinds(&events);
+    assert!(kinds.contains(&"ACTIVITY_DELTA".to_owned()), "{kinds:?}");
+    assert_eq!(other.surface("plan").data(), json!({ "number": 7 }));
     assert!(server.talk.app().log().is_empty());
 }
 

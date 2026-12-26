@@ -161,6 +161,39 @@ test('every server node is the same object after adoption', async ({ page }) => 
   expect(await shown(page, 'other')).toBe('Third');
 });
 
+test('a component that an update left behind is not drawn, and the next update finds it as on a page that was never loaded again', async ({ page }) => {
+  const root = (...children: string[]): object => ({ id: 'root', component: 'Column', children });
+  const rest = [
+    { id: 'name', component: 'Text', text: 'Ines' },
+    { id: 'line', component: 'Row', children: ['phone'] }, { id: 'phone', component: 'Text', text: '+1 555 0177' },
+    { id: 'list', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'Text', text: at('n') },
+  ];
+  const dataModel = { rows: [{ n: 'one' }, { n: 'two' }] };
+  // What the server has after the update that took the line and the list off.
+  await arrive(page, await write(page, [[paint({ dataModel, components: [root('name'), ...rest] })]]));
+  await page.evaluate(() => {
+    // As an application has it, where the end of a run reports what is missing.
+    globalThis.taken = rig.take(undefined, {}, { validation: { ...rig.STRICT_VALIDATION, allowMissingRoot: true, allowDanglingReferences: true, allowOrphanComponents: true } });
+  });
+  expect(await page.evaluate(() => [taken.served, taken.kept() === taken.nodes, rig.errors])).toEqual([[{ surfaceId: 's' }], true, []]);
+  expect(await shown(page)).toBe('Ines');
+  const seen = await page.evaluate(([before, less, more]) => {
+    const { components } = rig.messages;
+    const never = rig.draw(before);
+    never.send(components([less]));
+    const texts = (): (string | null | undefined)[] => [taken.view('s')?.element.querySelector('.a2ui-surface-content')?.textContent, never.view.element.querySelector('.a2ui-surface-content')?.textContent].map(text => text?.replaceAll('\u200b', ''));
+    const steps = [texts()];
+    // The end of a run says nothing of what was left behind. The next update names it again.
+    for (const processor of [taken.processor, never.processor]) processor.complete();
+    taken.send(components([more]));
+    never.send(components([more]));
+    for (const processor of [taken.processor, never.processor]) processor.complete();
+    steps.push(texts());
+    return { steps, reports: [taken.codes(), never.codes()] };
+  }, [{ dataModel, components: [root('name', 'line', 'list'), ...rest] }, root('name'), root('list', 'line', 'name')] as [Record<string, unknown>, Record<string, unknown>, Record<string, unknown>]);
+  expect(seen).toEqual({ steps: [['Ines', 'Ines'], ['onetwo+1 555 0177Ines', 'onetwo+1 555 0177Ines']], reports: [[], []] });
+});
+
 test('text typed before the scripts load is kept, with the focus and the caret', async ({ page }) => {
   await arrive(page, await write(page, [[ORDERS]]), { script: false });
   await page.getByLabel('Note').click();

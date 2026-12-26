@@ -41,7 +41,7 @@ Numbers have two sources. *Spike*: the scratch code of FORMA-463, one surface of
 | An empty text | Nothing, between the two markers of its place. Where the walker writes a page it puts U+200B there. That would take the room of a line, and the stylesheet hides an error or a hint that is `:empty`. The page puts a text node there before core looks (D50 in [ARCHITECTURE.md](ARCHITECTURE.md)) | F | A surface that looks otherwise than the page draws it, or a refusal |
 | A child position | A keyed list: `<!--f:l0-->`, the rows, `<!--/f:l0-->`. Adoption matches a marker by kind and place, never by number (C, spike), so `0` is right everywhere | C | |
 | A template | One row for each item the list holds when the page is written. Its key ends in `:<path>/<index>`, or in the value of the key hint | F | |
-| Pending, unknown type, cyclic, too deep | Cannot occur. The server draws only what `Surface::paint` takes: every strict rule, and whole (AS-3). A surface that is still being written is not served, and the page gets it by the stream. Neither is one of more than 12 levels of components, where the page draws 51: each level takes stack of the thread that answers (D46) | F | A page that waits for what could have been drawn |
+| Pending, unknown type, cyclic, too deep | Cannot occur. The server draws only what `Surface::paint` takes: every strict rule, and whole (AS-3). A component that nothing names is a mistake in a surface that the application builds. In one that is made of messages an update may have left it behind, so there it is let through, and is not in the HTML. A surface that is still being written is not served, and the page gets it by the stream. Neither is one of more than 12 levels of components, where the page draws 51: each level takes stack of the thread that answers (D46) | F | A page that waits for what could have been drawn |
 | Failed | Cannot occur on the server: a view computes nothing. A walk that passes a limit refuses the whole surface. A component that throws in the page while it takes over makes core refuse, and the mounted tree has its `a2ui:failed` row | F | |
 | A component with no view (`browserOnly`) | An empty `<div hidden>` with the mark and the key `~<key>`. The page draws the same row while `adopting()`, and the component afterwards: one element replaced (spike) | F | A hole until the page runs |
 | A replaced `impl` (`createBasicCatalog`) | The generated view, as [DEFINITION.md](DEFINITION.md) section 9 says. The page draws that view too while `adopting()`, and the replacement afterwards | F | The page keeps the generated view in its bundle |
@@ -76,7 +76,7 @@ A `button` or a `span` moves nothing by itself: HTML's rules for authors allow n
 |---|---|---|
 | The language | The page's `locale` option, else the document's `lang`. The server draws with one language and writes it in the block. FORMA-512 writes the same in `<html lang>`, which `forma-server` fixes to `en` today | F |
 | The time zone | The page's `timeZone` option. Without one, a date is shown as it is written (S). The server draws with the same choice and writes it in the block | S, F |
-| The direction of the text | The application's. No call writes it: an Arabic surface has `lang="ar"` and stands at the left. Write `dir` on an element of the page around the place, and the surface follows it, on the server and in the page | F |
+| The direction of the text | The application's. No language sets it: without a word of the application an Arabic surface has `lang="ar"` and stands at the left. `RenderCtx::with_dir("rtl")` of `forma-server` writes `<html dir>` (FORMA-596). For a part of a page write `dir` on an element around the place. The surface follows either, on the server and in the page | F |
 | The clock | Nothing that is drawn reads it. Only the `timestamp` of an action does | F |
 | Where media may come from | `mediaOrigins`. A browser loads an image while it reads the HTML, before any code of the page runs. So the server's list is the only check at that time, and it has no default (AS-11). The page's list starts as its own origin, so a server whose page sets none names the application's public origin. A complete address is written only in a form that every browser reads as it stands: printable ASCII, a host of letters, digits, hyphens and dots that is no number, a path without `.` and `..` parts. A relative address continues the address of the page, which the application gives as `Page::address`. Without it a relative address is left out. What the server leaves out for the form of the address, such as `/shop/../a.png`, the page leaves out too while it takes over. If its own list allows the address, it writes it afterwards (D50 in [ARCHITECTURE.md](ARCHITECTURE.md)) | F |
 | The browser's own language data | Cannot be known. Section 3 | F |
@@ -170,7 +170,7 @@ One `<script type="application/json">`, a direct child of the frame, after the c
 | Member | Holds | Used for |
 |---|---|---|
 | `v` | `1` | With any other number the page reads nothing else |
-| `messages` | What draws the surface in a fresh renderer (S, [BRIDGE.md](BRIDGE.md) 2.3): one `createSurface` with its components and data, from `Surface::paint` | The page's engine |
+| `messages` | What draws the surface in a fresh renderer (S, [BRIDGE.md](BRIDGE.md) 2.3): one `createSurface` with its components and data, from `Surface::paint`. A component that an update left behind is among them, although nobody sees it: no message can delete one, so a page that was not loaded again still has it, and a later update may name it by its id alone. Without it that update would name a child that this page never got (FORMA-603) | The page's engine |
 | `computed` | Names of functions of the Basic Catalog | Section 3 |
 | `locale`, `timeZone`, `mediaOrigins` | What the server drew with. `timeZone` may be absent | Compared with the page's own |
 | `messageId`, `shows` | Only from `PageSurfaces::serve`: the activity the paint belongs to, and the run state it was drawn from. No `shows` when the server keeps the state to itself | `SurfaceBridge.served`; the state of the first request (4.4) |
@@ -207,7 +207,7 @@ interface Evaluation { readonly computed?: ReadonlySet<string> }   // while it i
 An application calls it once for a processor, in place of `renderSurfaces`. For each served frame, in this order, before the page opens its first run:
 
 1. An earlier frame of this call has the same surface id, whatever became of it: `repeated`. Else read the block. It cannot be read, or `v` is not 1: `block` or `version`.
-2. Give `messages` to the processor in one call. It reports an error, as it does for a surface it already has (S): `messages`.
+2. Give `messages` to the processor in one call. It reports an error, as it does for a surface it already has (S): `messages`. A server judged the paint, so what its root does not reach is not reported at the end of the next run, as it is not on a page that was there when the update left it behind.
 3. Compare the three settings with the surface's `environment` and the options: `settings`.
 4. Take out what a person typed (4.4). Put a text node into the place of each empty text (section 2). Hand the kernel's tree to core's `hydrateIsland`, in a root of its own, with `adopting()` true. Core refuses: `html`.
 5. Set `adopting()` false. Now late bindings are computed, and `inPage` values, components without a view, replaced `impl`s and fallbacks are drawn. Then the edits are typed again, and `renderer/focus.ts` is told where the person is: it goes by events, and those were before the page ran.
@@ -538,7 +538,7 @@ impl PageSurfaces { pub fn of_thread(thread: &Thread) -> Self; pub fn keep_in(&s
 // crates/forma-ag-ui/src/store.rs: two functions become public
 impl Thread { pub fn keep(&mut self, name: &str, value: Value); pub fn is_cut(&self) -> bool; }   // as `Run::keep`, outside a run; and whether the page has to ask for the rest (4.4)
 // crates/forma-server/src/render.rs (FORMA-512): added, and a page that names neither keeps every byte
-impl RenderCtx { pub fn with_place(self, name: impl Into<String>, html: RawHtml) -> Self; pub fn with_lang(self, lang: impl Into<String>) -> Self; pub fn lang(&self) -> Option<&str>; }
+impl RenderCtx { pub fn with_place(self, name: impl Into<String>, html: RawHtml) -> Self; pub fn with_lang(self, lang: impl Into<String>) -> Self; pub fn lang(&self) -> Option<&str>; pub fn with_dir(self, dir: impl Into<String>) -> Self; }
 // RenderError gains Place { route, place, message }, `RENDER-106`: a page that does not have the place once, as one empty div outside every island, is not sent
 ```
 

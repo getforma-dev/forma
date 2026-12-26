@@ -1022,6 +1022,30 @@ fn a_change_goes_out_only_while_the_page_has_room_for_its_values() {
     }
 }
 
+/// What the paint says of a component that was left behind is a value of the content too.
+#[test]
+fn what_a_paint_says_beside_its_messages_takes_room_like_any_other_value() {
+    let left = |numbers, number| {
+        let mut whole = json!(table(numbers, number).paint().expect("it is whole"));
+        let components = whole["createSurface"]["components"].as_array_mut();
+        let more = json!({ "id": "left", "component": "Text", "text": "x" });
+        components.expect("components").push(more);
+        Surface::from_messages(&[whole], &[grid()]).expect("a surface")
+    };
+    for (numbers, fits) in [(39_975, true), (39_976, false)] {
+        let mut surfaces = PageSurfaces::default();
+        let whole = left(60_000, 1);
+        let paint = event(&surfaces.show(None, &whole).expect("shown"));
+        let update = surfaces.show(Some(&whole), &left(numbers, 2));
+        let sent = event(&update.expect("shown"));
+        assert_eq!(sent["type"] == "ACTIVITY_DELTA", fits, "{numbers}");
+        if fits {
+            let added = count_values(&sent["patch"][0]["value"]);
+            assert_eq!(count_values(&paint["content"]) + added, 100_000);
+        }
+    }
+}
+
 /// In one run the page cannot ask for a full paint, so the server counts what it adds.
 #[test]
 fn the_changes_of_one_run_never_fill_an_activity_past_what_a_page_takes() {
@@ -1751,6 +1775,59 @@ mod written {
             json!(true),
             "as the thread created it: {all}"
         );
+    }
+
+    /// A page reports what nothing reaches as the agent's mistake, and does not where the paint says who left it (2.3).
+    #[tokio::test]
+    async fn a_full_paint_says_when_an_update_left_a_component_behind_and_only_then() {
+        let says =
+            |update: &SurfaceUpdate| event(update)["content"].get("forma.leftBehind").cloned();
+        let request = read(&asking(&json!({})), &PageSurfaces::default()).await;
+        let mut surfaces = PageSurfaces::default();
+        let mut page = surfaces.page(&request.catalogs);
+        let mut send = |page: &mut Validator, part: Value| {
+            assert_eq!(page.check(&part), Ok(()));
+            let update = surfaces.add(&request, page, "orders", &[part]);
+            (update.expect("it fits"), surfaces.clone())
+        };
+        // A creation is all new. What nothing names in it is the writer's own mistake.
+        let whole = json!(orders("3 orders").paint().expect("it is whole"));
+        let mut with_more = whole.clone();
+        let components = with_more["createSurface"]["components"].as_array_mut();
+        components
+            .expect("components")
+            .push(json!({ "id": "lost", "component": "Text", "text": "x" }));
+        assert_eq!(says(&send(&mut page.clone(), with_more).0), None);
+        assert_eq!(says(&send(&mut page, whole).0), None);
+
+        // An update takes the button off. The page that has the surface gets it as a change.
+        let root = json!({ "id": "root", "component": "Column", "children": ["total"] });
+        let less = message(
+            "updateComponents",
+            json!({ "surfaceId": "orders", "components": [root] }),
+        );
+        let (update, after) = send(&mut page, less);
+        assert_eq!(event(&update)["type"], "ACTIVITY_DELTA");
+        // In a later run every other page gets all of it, from whoever writes it and from the application's own code.
+        let mut later: PageSurfaces = serde_json::from_value(json!(after)).expect("it reads");
+        assert_eq!(page.check(&label("Order")), Ok(()));
+        let update = later.add(&request, &page, "orders", &[label("Order")]);
+        assert_eq!(says(&update.expect("it fits")), Some(json!(true)));
+
+        let surface = Surface::from_messages(
+            &[
+                json!({ "version": "1.0", "createSurface": { "surfaceId": "orders", "catalogId": request.catalogs[0].id(), "components": [
+                { "id": "root", "component": "Text", "text": "x" }, { "id": "left", "component": "Text", "text": "y" },
+            ] } }),
+            ],
+            &request.catalogs,
+        );
+        let shown = PageSurfaces::default().show(None, &surface.expect("a surface"));
+        let shown = shown.expect("it is shown");
+        assert_eq!(says(&shown), Some(json!(true)));
+        let shown = PageSurfaces::default().show(None, &orders("3 orders"));
+        assert_eq!(says(&shown.expect("it is shown")), None);
+        assert_eq!(says(&later.remove("orders")), None);
     }
 
     #[tokio::test]

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The two refusals of the crate's own limits, `TOO_MANY_REQUESTS` and `TOO_MANY_RUNS`, have a `Retry-After` in whole seconds (FORMA-615).
+- A run ends with `RUN_ERROR` and the code `RUN_TOO_LARGE` before a page gives up its response: after 14,680,064 bytes or 9,900 events. The event that would go past it is refused with `SequenceError::RunTooLarge` (FORMA-598).
 - `TrustedInput::is_question_new`: whether this request brought the question, or the thread had it already, as when a request brings only the answer to an interrupt (FORMA-527).
 - `Thread::keep` is public: a handler that has the thread and no run, such as the one that writes a page, keeps something with it as `Run::keep` does in a run (FORMA-512).
 - `Thread::is_cut` is public: such a handler can tell the page that a run is open or was cut, so that the page asks for the rest (FORMA-512).

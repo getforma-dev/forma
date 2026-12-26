@@ -26,7 +26,7 @@ export const ROWS = [
   ['ag-ui: state(), snapshots(), metadata(), usage(), interrupts(), ./forma', /^ag-ui:src\/(families\/(state|snapshots|metadata|usage|interrupts)|forma)\.ts$/],
   ['ag-ui: tools(), the registry, consent, parameters', /^ag-ui:src\/(tools|parameters|families\/tools)\.ts$/],
   ['a2ui engine: JSON, pointer, data model', /^a2ui:src\/engine\/(json|pointer|data-model)\.ts$/],
-  ['a2ui engine: surface, component model, processor', /^a2ui:src\/engine\/(surface|processor|catalog|older-keys|listeners)\.ts$/],
+  ['a2ui engine: surface, component model, processor', /^a2ui:src\/engine\/(surface|processor|catalog|older-keys|listeners|judged)\.ts$/],
   ['a2ui engine: check.ts, topology.ts, validation.ts, limits.ts, the message table and the checker', /^a2ui:(src\/engine\/(check|topology|validation|limits)\.ts|src\/generated\/schema\.ts|\.\.\/shared\/check\.ts)$/],
   ['a2ui engine: dynamic values, expressions, functions.ts, actions', /^a2ui:src\/engine\/(dynamic|expression|functions|action|coerce|address)\.ts$/],
   ['a2ui engine: reports, capabilities, metadata', /^a2ui:src\/engine\/(errors|capabilities|metadata)\.ts$/],
