@@ -4,7 +4,6 @@
 // the response on its way.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -165,7 +164,7 @@ test('both scripts of the README of @getforma/a2ui can grow, beside an island to
     .replace('<h1>Shopping</h1>', '<h1>Shopping</h1><More />')
     .replace(/^mount\(/m, 'await activateIslands({ More });\nmount('));
   // What an application adds: a line of its own, 6,000 characters of its own text, and the forms for the agent's questions.
-  const words = Array.from({ length: 600 }, (_, index) => createHash('sha256').update(`${index}`).digest('hex').slice(0, 10)).join('');
+  const words = GUIDE.replace(/\s+/g, ' ').slice(0, 6_000);
 
   for (const [name, section] of [['one-call', 'A conversation, in one call'], ['by-hand', 'A page that arrives drawn']]) {
     writeFileSync(new URL('assistant.ts', README), `import { renderInterrupts } from '@getforma/a2ui/approvals';\n${scriptOf(section)}\nconsole.log('ready', ${JSON.stringify(words)}, renderInterrupts);\n`);
