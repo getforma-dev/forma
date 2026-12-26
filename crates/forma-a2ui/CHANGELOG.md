@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- The log line of a refused answer says where its first problem is: `refused ["VALIDATION_FAILED"] in Button.action`. `Attempt::place` has it. It holds names of the catalogs alone, and never an id, a key, a value or a name that the model made up (FORMA-627).
 - Each feature builds by itself: `agui` alone did not (FORMA-628).
 - A surface that was made of messages is painted and written as HTML also when an update left a component behind in it that nothing names any more. The HTML does not have it, and the paint beside it does, because a later update may name it again. In a surface that you build yourself it is refused, as before. A full paint of `PageSurfaces` that has such a component says so with `forma.leftBehind`, and the page does not report it as a mistake. What changes in such a surface goes out as a change again, and not as a full paint each time (FORMA-603).
 - A conversation whose run may send no more in the middle of a surface takes that surface back to what it was before, also when `reply` drops the error (FORMA-598).

@@ -9,6 +9,7 @@ use super::answer::{
     arguments, in_answer, made_up_bindings, not_a_models, refused_patterns, too_large, written, APP,
 };
 use super::catalogs::{as_a_model_writes, name_catalogs, told, Source};
+use super::logged::place;
 use super::model::{Message, ModelRequest, Provider, Reply};
 use super::placed::{describe, Placed};
 use super::repair::{report, Refusal};
@@ -227,15 +228,17 @@ impl ModelKit {
                     return Err(DrawError::Provider(error));
                 }
             };
+            let mut attempt = Attempt::new(reply.usage, Outcome::Valid);
             let refusal = match start.judge(&reply) {
                 Ok((messages, after)) => {
-                    attempts.push(Attempt::new(reply.usage, Outcome::Valid));
+                    attempts.push(attempt);
                     *page = after;
                     return Ok(messages);
                 }
                 Err(refusal) => refusal,
             };
-            attempts.push(Attempt::new(reply.usage, Outcome::of(&refusal)));
+            attempt.refused(&refusal);
+            attempts.push(attempt);
             if repairs == MAX_REPAIRS {
                 return Err(DrawError::Refused(match refusal {
                     Refusal::Unreadable(_) => Vec::new(),
@@ -579,37 +582,45 @@ impl<'a> Start<'a> {
         let mut page = self.page.clone();
         let mut sent: Vec<Value> = self.first.iter().cloned().collect();
         let arguments = arguments(reply).map_err(Refusal::Unreadable)?;
-        let refused = |problems| Refusal::Refused {
-            components: Some(arguments.get("components").cloned().unwrap_or_default()),
-            problems,
+        let sources = &self.kit.sources;
+        let refused = |components: Option<Value>, problems: Vec<Problem>, page: &Validator| {
+            let at = |first| place(first, components.as_ref(), page.surface(id), sources);
+            Refusal::Refused {
+                place: problems.first().and_then(at),
+                components,
+                problems,
+            }
         };
+        let of_answer = || Some(arguments.get("components").cloned().unwrap_or_default());
         let catalog = self.is_new().then(|| self.kit.catalog().id());
-        for (mut message, at) in written(&arguments, id, catalog).map_err(refused)? {
+        let messages = written(&arguments, id, catalog);
+        for (mut message, at) in
+            messages.map_err(|problems| refused(of_answer(), problems, &page))?
+        {
             let taken = self.take(&mut page, &mut message);
             taken.map_err(|problems| {
                 let problems = problems.into_iter();
-                refused(problems.map(|one| in_answer(one, &message, &at)).collect())
+                let problems = problems.map(|one| in_answer(one, &message, &at));
+                refused(of_answer(), problems.collect(), &page)
             })?;
             sent.push(message);
         }
-        let whole = |problems| Refusal::Refused {
-            components: None,
-            problems,
-        };
-        page.complete(id).map_err(whole)?;
+        let completed = page.complete(id);
+        completed.map_err(|problems| refused(None, problems, &page))?;
         // A surface without any component is complete for the validator, and shows a person nothing.
         let root = page
             .surface(id)
             .and_then(|surface| surface.component("root"));
         if root.is_none() {
-            return Err(whole(vec![Problem {
+            let problem = Problem {
                 code: ErrorCode::IntegrityError,
                 surface_id: id.to_owned(),
                 component_id: None,
                 path: String::new(),
                 message: "The screen has no component \"root\", so there is nothing to see."
                     .to_owned(),
-            }]));
+            };
+            return Err(refused(None, vec![problem], &page));
         }
         Ok((sent, page))
     }
@@ -644,7 +655,8 @@ impl Drawing {
     }
 }
 
-/// One call of the model, for a log. It has no text of the prompt or the answer.
+/// One call of the model, for a log. It has no text of the prompt or the answer: beside numbers and codes only names
+/// of the catalogs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Attempt {
@@ -652,6 +664,10 @@ pub struct Attempt {
     pub usage: Usage,
     /// What became of it.
     pub outcome: Outcome,
+    /// Where the first problem of a refused answer is: the component and the setting, as `Button.action`. For a name
+    /// that a model made up it says "a component that no catalog has" or "a setting that Button does not take". `None`
+    /// when the problem is about no component.
+    pub place: Option<String>,
 }
 
 /// What became of an answer.
@@ -672,7 +688,7 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    pub(super) fn of(refusal: &Refusal) -> Self {
+    fn of(refusal: &Refusal) -> Self {
         let Refusal::Refused { problems, .. } = refusal else {
             return Self::Unreadable;
         };
@@ -688,7 +704,18 @@ impl Outcome {
 
 impl Attempt {
     pub(super) fn new(usage: Usage, outcome: Outcome) -> Self {
-        Self { usage, outcome }
+        Self {
+            usage,
+            outcome,
+            place: None,
+        }
+    }
+
+    pub(super) fn refused(&mut self, refusal: &Refusal) {
+        self.outcome = Outcome::of(refusal);
+        if let Refusal::Refused { place, .. } = refusal {
+            self.place.clone_from(place);
+        }
     }
 }
 
@@ -701,7 +728,11 @@ impl fmt::Display for Attempt {
             Outcome::Unfinished => "unfinished".to_owned(),
             Outcome::Refused(codes) => format!("refused {}", json!(codes)),
         };
-        write!(formatter, "{outcome}, {}", self.usage)
+        formatter.write_str(&outcome)?;
+        if let Some(place) = &self.place {
+            write!(formatter, " in {place}")?;
+        }
+        write!(formatter, ", {}", self.usage)
     }
 }
 

@@ -700,7 +700,7 @@ let drawing = Drawing::new("main", vec![Message::User(question)]).with_data(repo
 let mut attempts = Vec::new();
 let drawn = kit.draw(&my_model, &mut page, &drawing, &mut attempts).await;
 for attempt in &attempts {
-    log::info!("{attempt}");                 // refused ["VALIDATION_FAILED"], 8434 tokens in, 4480 out
+    log::info!("{attempt}");                 // refused ["VALIDATION_FAILED"] in Button.action, 8434 tokens in, 4480 out
 }
 for message in drawn? { /* send it */ }
 ```
@@ -721,7 +721,7 @@ The model writes the screen and nothing around it. For a surface that is not the
 | Size | Each message fits into one event, with the application's data in it. Data that does not fit alone is a `DrawError::Application`, before any call |
 | Refused from a model | Every member beside the components and the data: `sendDataModel`, `metadata`, a `surfaceId`, a `catalogId`, `deleteSurface`. Beside a component: `@metadata` and `@catalogId`. The application asks for `sendDataModel` itself, with `with_send_data_model` |
 | An answer with `messages` | Refused, with what to write. The kit took `{"messages": [...]}` before, and a catalog's own examples may show whole messages. A recorded reply of that form in a test of yours fails with `DrawError::Refused`, and its first problem says: send only the components and the data |
-| The record | `Attempt`: tokens counted as AG-UI counts them, and codes. No `Debug` or `Display` of the kit shows what was said: `DrawError` prints its kind and the codes. The sentences and the provider's error are in the variant. So a log line of the error itself says only "the model did not answer". For the reason, write your provider's error so that it holds no key, and log that one: `if let Err(DrawError::Provider(why)) = &drawn { tracing::warn!("{why}"); }` |
+| The record | `Attempt`: tokens counted as AG-UI counts them, codes, and in `place` the component and the setting of the first problem, as the catalog names them. A name that the model made up is not written: "a component that no catalog has", "a setting that Button does not take". No `Debug` or `Display` of the kit shows what was said: `DrawError` prints its kind and the codes. The sentences and the provider's error are in the variant. So a log line of the error itself says only "the model did not answer". For the reason, write your provider's error so that it holds no key, and log that one: `if let Err(DrawError::Provider(why)) = &drawn { tracing::warn!("{why}"); }` |
 
 **What it does not see.** A valid screen can mislead: a wrong word, a figure the model wrote itself, or a button that says "Cancel" and raises `delete_all`. An event may have any name. So decide on the name and the context of an action when it arrives, never on what the button said, and place the figures yourself.
 

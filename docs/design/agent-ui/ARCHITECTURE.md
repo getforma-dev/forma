@@ -1619,7 +1619,7 @@ impl Drawing {
     pub fn with_figure(self, name: impl Into<String>, sentence: impl Into<String>, figure: &Figure) -> Self;
     pub fn with_send_data_model(self) -> Self;
 }
-pub struct Attempt { pub usage: Usage, pub outcome: Outcome }               // Valid, Unreadable, Refused(codes), NoAnswer, Unfinished
+pub struct Attempt { pub usage: Usage, pub outcome: Outcome, pub place: Option<String> }   // Valid, Unreadable, Refused(codes), NoAnswer, Unfinished. `place` is `Button.action`: words of the catalogs alone
 pub enum DrawError<E> { Application(Vec<Problem>), Provider(E), Refused(Vec<Problem>), Unfinished }   // Debug: the kind and the codes
 pub const MAX_REPAIRS: usize = 2;
 

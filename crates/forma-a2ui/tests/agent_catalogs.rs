@@ -1108,6 +1108,91 @@ fn a_change_without_the_data_placed_again_tells_what_the_page_still_has() {
     );
 }
 
+/// Through `draw`, and through `stream`.
+fn both_ways(kit: &ModelKit, page: &Validator, drawing: &Drawing, replies: &[Reply]) -> [Drawn; 2] {
+    let page = || page.clone();
+    let streaming = kit.clone().streaming();
+    [
+        draw_with(kit, &mut page(), drawing, replies.to_vec()),
+        stream_with(&streaming, &mut page(), drawing, replies.to_vec()),
+    ]
+}
+
+#[test]
+fn a_refused_attempt_names_the_component_and_the_setting_and_nothing_that_a_model_wrote() {
+    let kit = kit();
+    let table = |more: Value| {
+        let mut table = json!({ "id": "MARK", "component": "Table", "title": "MARK", "data": { "@path": "/app/parcels" } });
+        for (name, value) in more.as_object().expect("settings") {
+            table[name] = value.clone();
+        }
+        let root = json!({ "id": "root", "component": "Column", "children": ["MARK"] });
+        json!({ "components": [root, table], "dataModel": { "MARK": "MARK" } })
+    };
+    let unknown = "a component that no catalog has";
+    let cases = [
+        (
+            table(json!({ "title": { "MARK": "MARK" } })),
+            Some("Table.title"),
+        ),
+        (
+            table(json!({ "title": { "@call": "MARK", "args": {} } })),
+            Some("Table.title"),
+        ),
+        (
+            table(json!({ "data": { "@path": "/app/MARK" } })),
+            Some("Table.data"),
+        ),
+        (
+            table(
+                json!({ "data": { "columns": [{ "key": "MARK", "label": "MARK", "kind": "MARK" }], "rows": [] } }),
+            ),
+            Some("Table.data"),
+        ),
+        (
+            table(json!({ "MARK": "MARK" })),
+            Some("a setting that Table does not take"),
+        ),
+        (table(json!({ "component": "MARK" })), Some(unknown)),
+        (
+            table(json!({ "component": { "MARK": "MARK" } })),
+            Some(unknown),
+        ),
+        // The screen as a whole: the component is named by its id alone.
+        (
+            json!({ "components": [{ "id": "root", "component": "Column", "children": ["MARK"] }] }),
+            Some("Column"),
+        ),
+        (
+            json!({ "components": [], "dataModel": { "app": "MARK" } }),
+            None,
+        ),
+        (json!({ "MARK": "MARK" }), None),
+    ];
+    for (answer, place) in cases {
+        let replies = vec![reply(&answer); 3];
+        for drawn in both_ways(&kit, &page(&kit), &week_drawing(), &replies) {
+            assert!(drawn.result.is_err(), "{answer}");
+            assert_eq!(drawn.attempts.len(), 3);
+            for attempt in &drawn.attempts {
+                assert_eq!(attempt.place.as_deref(), place, "{answer}");
+                let line = attempt.to_string();
+                assert!(
+                    !line.contains("MARK") && !format!("{attempt:?}").contains("MARK"),
+                    "{line}"
+                );
+                let within = place.map_or("], 100 tokens in".to_owned(), |it| {
+                    format!("] in {it}, 100 tokens in")
+                });
+                assert!(
+                    line.starts_with("refused [\"") && line.contains(&within),
+                    "{line}"
+                );
+            }
+        }
+    }
+}
+
 /// A page may hold what the application wrote itself, with all that the standard allows beside a component.
 #[test]
 fn what_a_model_may_not_write_is_not_shown_to_it_on_a_screen_that_the_application_wrote() {
