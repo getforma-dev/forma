@@ -126,8 +126,13 @@ test('a person changes a field and presses the button, then says a sentence, all
   // What a person types is held to what a bill can be.
   await person.say('-5 for 99999 with 1e999 %');
   await page.waitForFunction(() => document.querySelectorAll('#said li').length === 6);
-  assert.equal(await page.getByLabel('People').inputValue(), '12');
-  assert.equal(await page.getByLabel('Tip, in percent').inputValue(), '30');
+  // A slider shows no more than its own end, so the sums say what the agent kept.
+  assert.equal(await page.locator('[data-a2ui-id="sum"]').textContent(), '5.00 and 30 % tip is 6.50, between 12');
+  assert.equal(await person.each().textContent(), '0.55 each');
+  await page.getByLabel('The bill').fill('99999999999999999999');
+  await page.getByRole('button', { name: 'Split it' }).click();
+  await page.waitForFunction(() => document.querySelector('[data-a2ui-id="sum"]').textContent.startsWith('1000000.00 and 30 %'));
+  assert.equal(await page.getByLabel('The bill').inputValue(), '1000000.00');
 
   // Loaded again: the screen is in the first response as the thread has it, and the words come back with the thread.
   await person.say('60 for 4 with 0 %');
