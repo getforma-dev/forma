@@ -185,6 +185,8 @@ test.describe('at 320 pixels with text at 200 %', () => {
         const more = await shade();
         await box.evaluate((box, rtl) => { box.scrollLeft = rtl ? -box.scrollWidth : box.scrollWidth; }, direction === 'rtl');
         expect([more < 245, await shade()], `${entry} ${direction}: ${more}`).toEqual([true, 255]);
+        // For a picture the test's tool adds a style to the page. The policy refuses it, and WebKit says so on the console.
+        if (browserName === 'webkit') problems.splice(0, Infinity, ...problems.filter(problem => !/Refused to apply a stylesheet/.test(problem)));
       }
     }
   });
