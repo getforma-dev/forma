@@ -899,7 +899,6 @@ pub(crate) fn unanswered(entries: &[Entry]) -> impl Iterator<Item = &ToolCall> {
         .filter(move |call| !answered(call))
 }
 
-/// The id of a message. One of an unknown role has none.
 /// Whether a thread keeps a state: one that a page would read in one event. It is as it was afterwards.
 pub(crate) fn keeps(state: &mut Value) -> bool {
     if patch::count_values(state) > MAX_STATE {
@@ -913,6 +912,7 @@ pub(crate) fn keeps(state: &mut Value) -> bool {
     size.is_some()
 }
 
+/// The id of a message. One of an unknown role has none.
 pub(crate) fn id_of(message: &Message) -> Option<&str> {
     Some(match message {
         Message::Developer(message) => &message.id,
