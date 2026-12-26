@@ -187,6 +187,32 @@ test.describe('at 320 pixels with text at 200 %', () => {
   });
 });
 
+for (const [name, width, settings] of [['a wide screen', 1280, ''], ['a telephone', 360, ''], ['a telephone with text at 200 %', 360, '&text=200']] as const) {
+  test(`three figures side by side keep each number in one piece on ${name}, and what does not fit is scrolled to`, async ({ page, problems }) => {
+    await page.setViewportSize({ width, height: 740 });
+    await openGallery(page, problems, `page=Figures in a row${settings}`);
+    const row = page.locator('#figures-in-a-row .a2ui-row');
+    const { lines, wide, words, reached } = await row.evaluate(row => {
+      const linesOf = (element: Element): number => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+      };
+      const figures = [...row.querySelectorAll('.a2ui-figure')];
+      row.scrollLeft = row.scrollWidth;
+      return {
+        lines: figures.map(figure => linesOf(figure.querySelector('.a2ui-figure-number > .a2ui-said')!)),
+        // No word of a name is broken either: it has at most a line for each word.
+        words: figures.map(figure => figure.querySelector('.a2ui-figure-label')!).every(label => linesOf(label) <= label.textContent!.split(' ').length),
+        wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        reached: figures.at(-1)!.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1,
+      };
+    });
+    expect({ lines, wide, words, reached }).toEqual({ lines: [1, 1, 1], wide: 0, words: true, reached: true });
+    await expect(row.locator('.a2ui-figure-number > .a2ui-said').first()).toHaveText('-€11,484.50');
+  });
+}
+
 test('a press on a heading asks for the order and changes nothing, and the button for more asks for more', async ({ page, problems }) => {
   await openGallery(page, problems, 'page=Table states');
   const cut = page.locator('#table-cut');

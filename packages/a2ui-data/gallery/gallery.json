@@ -4418,6 +4418,83 @@
      }
     }
    ]
+  },
+  {
+   "id": "figures-in-a-row",
+   "page": "Figures in a row",
+   "state": "row",
+   "name": "Three figures side by side, without a weight",
+   "messages": [
+    {
+     "version": "1.0",
+     "createSurface": {
+      "surfaceId": "figures-in-a-row",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+      "components": [
+       {
+        "id": "root",
+        "component": "Row",
+        "children": [
+         "profit",
+         "ontime",
+         "claims"
+        ]
+       },
+       {
+        "id": "profit",
+        "component": "Figure",
+        "@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+        "label": "Profit",
+        "figure": {
+         "@path": "/app/profit"
+        }
+       },
+       {
+        "id": "ontime",
+        "component": "Figure",
+        "@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+        "label": "Delivered on time",
+        "figure": {
+         "@path": "/app/ontime"
+        }
+       },
+       {
+        "id": "claims",
+        "component": "Figure",
+        "@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+        "label": "Open claims",
+        "figure": {
+         "@path": "/app/claims"
+        }
+       }
+      ],
+      "dataModel": {
+       "app": {
+        "profit": {
+         "value": -11484.5,
+         "unit": "EUR",
+         "previous": -10920,
+         "period": "week 49",
+         "good": "up"
+        },
+        "ontime": {
+         "value": 79.1,
+         "unit": "percent",
+         "previous": 81.4,
+         "period": "week 49",
+         "good": "up"
+        },
+        "claims": {
+         "value": 87,
+         "previous": 80,
+         "period": "week 49",
+         "good": "down"
+        }
+       }
+      }
+     }
+    }
+   ]
   }
  ]
 }

@@ -5,6 +5,7 @@
 body { margin: 0; background: Canvas; color: CanvasText; }
 main { display: grid; gap: 1.5rem; max-inline-size: 60rem; margin-inline: auto; padding: 1rem; box-sizing: border-box; }
 section { display: grid; gap: 0.5rem; min-inline-size: 0; }
+section > * { min-inline-size: 0; }
 h2 { margin: 0; font-size: 0.8125rem; font-weight: 400; opacity: 0.7; }
 pre { margin: 0; font-size: 0.75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 pre:empty { display: none; }

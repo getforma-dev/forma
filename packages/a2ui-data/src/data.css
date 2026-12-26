@@ -361,16 +361,17 @@
   }
 
   :where(.a2ui-figure) {
-    display: grid;
-    /* Beside one that is taller, because its name takes two lines, the number stays under its own name. */
-    align-content: start;
+    display: flex;
+    flex-direction: column;
+    align-items: start;
     gap: var(--_data-xs);
-    justify-items: start;
+    /* In a row it gets no narrower than its longest word or its number: then the row scrolls, as basic.css has it. */
+    min-inline-size: auto;
 
     /* Two sentences side by side are not read as one. */
     &:not(:last-child) { padding-inline-end: var(--_data-m); }
 
-    > p { margin: 0; overflow-wrap: anywhere; }
+    > p { margin: 0; max-inline-size: 100%; overflow-wrap: break-word; }
     > .a2ui-figure-label { color: var(--_data-muted); }
     > .a2ui-figure-number {
       font-size: var(--_data-largest);
@@ -379,6 +380,8 @@
       letter-spacing: -0.01em;
 
       > .a2ui-unit { color: var(--_data-muted); font-size: 0.5em; font-weight: 400; letter-spacing: 0; }
+      /* A part of a number reads as another number. Where nothing scrolls, one that is wider than the page breaks all the same. */
+      .a2ui-row & > :is(.a2ui-number, .a2ui-said) { white-space: nowrap; }
     }
     /* An arrow and the word. Which way is good news adds a colour, and never the only sign. */
     > .a2ui-figure-change {
