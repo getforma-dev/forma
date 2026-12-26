@@ -18,6 +18,8 @@ interface App {
   written: string[];
   mount(messages: Body[]): void;
   takeOver(wait: boolean): Promise<{ refusal: string | null; nodes: number; kept: number }>;
+  /** What became of every frame, after `takeOver`. */
+  refusals: (string | null)[];
   state(): { wrong: string | null; problem: string; quiet: string; disabled: string | null; why: string; value: string; data: unknown };
 }
 declare const app: App;
@@ -49,6 +51,7 @@ const SCRIPT = `
     const arrived = [...main.querySelectorAll('*')];
     const { served } = wait ? await hydrateWhenReady(processor, main) : hydrateSurfaces(processor, main);
     watch();
+    app.refusals = served.map(({ refusal }) => refusal ?? null);
     return { refusal: served[0].refusal ?? null, nodes: arrived.length, kept: arrived.filter(node => node.isConnected).length };
   };
   app.state = () => {
@@ -307,6 +310,32 @@ test.describe('what reads a pattern', () => {
     await expect(page.locator('[data-a2ui-id=when]')).toHaveText('2026');
     await expect(page.locator('svg path').last()).toHaveAttribute('d', /^M/);
     expect(asked).toEqual(['icons']);
+  });
+
+  test('a page that arrived drawn with one block that nests too deep refuses that frame alone, asks for nothing on its account, and takes the others over', async ({ page }) => {
+    const [plain, ruled] = [await served(page, PLAIN), await served(page, form('12345'))];
+    // As in Firefox and WebKit, where a deep value is too much for `JSON.stringify`. Chrome writes one of any depth.
+    await page.addInitScript(() => {
+      const { stringify } = JSON;
+      JSON.stringify = ((...of: Parameters<typeof stringify>) => {
+        let layer: unknown[] = [of[0]];
+        for (let depth = 0; layer.length > 0; depth += 1) {
+          if (depth > 1_000) throw new RangeError('Maximum call stack size exceeded.');
+          layer = layer.flatMap(value => (typeof value === 'object' && value !== null ? Object.values(value) : []));
+        }
+        return stringify(...of);
+      }) as typeof stringify;
+    });
+    const deep = `${'['.repeat(5_000)}${JSON.stringify(ZIP)}${']'.repeat(5_000)}`;
+    const frame = `<section class="a2ui-surface" data-a2ui-surface="deep"><p class="a2ui-surface-label">A2UI</p><div class="a2ui-surface-content"></div><script type="application/json">{"v":1,"messages":[{"version":"1.0","createSurface":{"surfaceId":"deep","catalogId":"${BASIC}","dataModel":${deep}}}]}</script></section>`;
+    for (const [html, files] of [[plain, ['icons']], [ruled, ['regex']]] as const) {
+      const asked = await open(page, 10, frame + html);
+      await page.evaluate(() => app.takeOver(true));
+      expect(await page.evaluate(() => app.refusals)).toEqual(['messages', null]);
+      await page.getByRole('button', { name: 'Send' }).click();
+      expect(await page.evaluate(() => app.actions)).toEqual(['go']);
+      expect(asked).toEqual(files);
+    }
   });
 
   test('a page that arrived drawn, when the file is not there: the button stays held back with the sentence that the server wrote, and it is reported once', async ({ page, problems }) => {

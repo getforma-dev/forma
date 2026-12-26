@@ -5,7 +5,8 @@
 // `renderer/mount.ts` does everything around it. A drawing that core refuses is mounted in its place.
 import { createEffect, createSignal, h, hydrateIsland } from '@getforma/core';
 import { loadCalled } from '../engine/check.js';
-import { isObject, own } from '../engine/json.js';
+import { isObject, nestsDeeper, own } from '../engine/json.js';
+import { MAX_NESTING } from '../engine/limits.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import { CONTENT } from '../renderer/dialog.js';
 import { drawRoot, type Position, type View } from '../renderer/kernel.js';
@@ -188,8 +189,9 @@ const framesOf = (host: Host): HTMLElement[] => {
  * types is kept.
  */
 export async function hydrateWhenReady(processor: MessageProcessor<ComponentImplementation>, host: Host, options?: Omit<MountOptions, 'idPrefix'>): Promise<ReturnType<typeof hydrateSurfaces>> {
-  // Written anew, so that it reads the same whatever the server puts between two members.
-  const messages = framesOf(host).map(frame => (read(frame) as { messages?: unknown }).messages);
+  // Written anew, so that it reads the same whatever the server puts between two members. What the engine will refuse
+  // for its depth is left out: it needs no file, and in Firefox and WebKit `JSON.stringify` throws on a deep value.
+  const messages = framesOf(host).flatMap(frame => (read(frame) as { messages?: unknown[] }).messages ?? []).filter(message => !nestsDeeper(message, MAX_NESTING));
   await Promise.all(loadCalled(JSON.stringify(messages), processor.catalogs));
   return hydrateSurfaces(processor, host, options);
 }
